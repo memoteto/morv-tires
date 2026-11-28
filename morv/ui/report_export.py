@@ -1,6 +1,7 @@
 """Compact Arabic report pages with fixed print metadata, shared by PDF and preview."""
 import re
 from datetime import datetime
+from decimal import Decimal
 from html import escape
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
@@ -186,3 +187,121 @@ def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: s
                      painter, rect.width(), rect.height(), writer.newPage)
     finally:
         painter.end()
+
+
+def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
+    from openpyxl import Workbook
+    from openpyxl.drawing.image import Image
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.page import PageMargins
+    from openpyxl.worksheet.properties import PageSetupProperties
+
+    shop = shop or Shop()
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "التقرير"
+    sheet.sheet_view.rightToLeft = True
+    sheet.sheet_view.showGridLines = False
+    count = len(table.headers)
+    widths = []
+    for i, (header, field) in enumerate(zip(table.headers, table.kinds, strict=True)):
+        texts = (fmt(cells[i]) if field == MONEY and type(cells[i]) is int
+                 else str(cells[i] if cells[i] is not None else "") for _, cells in table.rows)
+        longest = max((len(t) for t in texts), default=0)
+        minimum = 42 if i == table.stretch and field not in (CODE, DATE, MONEY) else 14
+        widths.append(min(68 if i == table.stretch else 36, max(minimum, len(header) + 4, longest + 4)))
+    widths[-1] = max(widths[-1], 30)
+    for col, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+
+    def put(row, col, value, *, size=10, bold=False, color="text", align="right", numeric=False, fill=None):
+        cell = sheet.cell(row, col, value)
+        if isinstance(value, str):
+            # Never interpret user-controlled content as an executable spreadsheet formula.
+            cell.data_type = "s"
+        cell.font = Font(name="Arial", size=size, bold=bold, color=LIGHT[color][1:])
+        cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=True,
+                                   readingOrder=1 if numeric else 2)
+        if fill:
+            cell.fill = PatternFill("solid", fgColor=LIGHT[fill][1:])
+        return cell
+
+    def text_height(value, width):
+        usable = max(1, width - 4)
+        lines = sum(max(1, (len(part) + usable - 1) // usable) for part in str(value).split("\n"))
+        return min(409, max(17, lines * 15))
+
+    def band(row, start, end, value, **style):
+        if start < end:
+            sheet.merge_cells(start_row=row, start_column=start, end_row=row, end_column=end)
+        put(row, start, value, **style)
+        sheet.row_dimensions[row].height = max(sheet.row_dimensions[row].height or 0,
+                                                text_height(value, sum(widths[start - 1:end])))
+
+    period, notes = _subtitle(table)
+    title_end = max(1, count - 1)
+    band(1, 1, title_end, table.title, size=16, bold=True)
+    sheet.row_dimensions[1].height = max(29, sheet.row_dimensions[1].height)
+    band(2, 1, title_end, period, size=10, color="muted")
+    identity_row = 1
+    if shop.show_logo and shop.logo_path:
+        try:
+            logo = Image(str(shop.logo_path))
+        except OSError:
+            logo = None
+        if logo is not None:
+            scale = max(logo.width, logo.height, 1)
+            logo.width = max(1, logo.width * 36 // scale)
+            logo.height = max(1, logo.height * 36 // scale)
+            sheet.add_image(logo, f"{get_column_letter(count)}1")
+            identity_row += 1
+    for i, line in enumerate(identity_lines(shop)):
+        band(identity_row, count, count, line, size=10 if i == 0 and shop.name else 9,
+             bold=i == 0 and bool(shop.name), color="muted", align="left")
+        identity_row += 1
+    note_row = max(3, identity_row)
+    band(note_row, 1, count, notes, size=9, color="muted")
+    header_row = note_row + 1
+    border = Border(bottom=Side(style="thin", color=LIGHT["border"][1:]))
+    for col, header in enumerate(table.headers, start=1):
+        cell = put(header_row, col, header, bold=True, fill="border", align="center")
+        cell.border = border
+    sheet.row_dimensions[header_row].height = 30
+    for row, (kind, values) in enumerate(table.rows, start=header_row + 1):
+        height = 17
+        for col, (value, field) in enumerate(zip(values, table.kinds, strict=True), start=1):
+            money = field == MONEY and type(value) is int
+            numeric = money or type(value) is int
+            if money:
+                if abs(value) >= 10**15:
+                    raise ValueError("المبلغ أكبر من دقة Excel الرقمية المضمونة")
+                display = Decimal(value).scaleb(-2)
+            else:
+                display = value if numeric else "" if value is None else str(value)
+            cell = put(row, col, display, bold=kind in REPORT_ROW_BACKGROUND,
+                       color="total_text" if kind == "grand" else "text",
+                       align="left" if numeric or field in (CODE, DATE) else "right",
+                       numeric=numeric or field in (CODE, DATE), fill=REPORT_ROW_BACKGROUND.get(kind))
+            if money:
+                cell.number_format = "#,##0.00;-#,##0.00;0.00"
+            cell.border = border
+            if isinstance(display, str):
+                height = max(height, text_height(display, widths[col - 1]))
+        sheet.row_dimensions[row].height = height
+
+    sheet.freeze_panes = f"A{header_row + 1}"
+    sheet.print_title_rows = f"1:{header_row}"
+    sheet.print_area = f"A1:{get_column_letter(count)}{header_row + len(table.rows)}"
+    sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+    sheet.page_setup.orientation = "landscape" if count > 4 else "portrait"
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.page_margins = PageMargins(left=0.47, right=0.47, top=0.47, bottom=0.55, header=0.2, footer=0.25)
+    printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    user = " ".join(operator.split()).replace("&", "&&")
+    sheet.oddFooter.right.text = f"تاريخ ووقت الطباعة: {printed_at}" + (f" · بواسطة: {user}" if user else "")
+    sheet.oddFooter.left.text = "صفحة &P من &N"
+    sheet.oddFooter.right.size = sheet.oddFooter.left.size = 8
+    workbook.save(path)

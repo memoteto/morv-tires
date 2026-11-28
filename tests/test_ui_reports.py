@@ -83,6 +83,91 @@ class ReportsPageTest(unittest.TestCase):
         with open(os.path.join(self.tmp, "r.pdf"), "rb") as f:
             self.assertEqual(f.read(4), b"%PDF")
 
+    def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from decimal import Decimal
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_from_string
+        from morv.infra import reports, treasury
+        treasury.add_partner(self.con, self.session.user, "شريك اختبار")
+        self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-1','إطار','اطار',100,100,100)")
+        page = self.page()
+        for key in reports.KEYS:
+            with self.subTest(key=key):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+                self.assertEqual(page.table.key, key)
+                path = self.tmp / f"{key}.xlsx"
+                page.export_xlsx_to(str(path))
+                workbook = load_workbook(path)
+                try:
+                    sheet = workbook.active
+                    self.assertTrue(sheet.sheet_view.rightToLeft)
+                    header = coordinate_from_string(sheet.freeze_panes)[1] - 1
+                    self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
+                    self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    for row, (_, values) in enumerate(page.table.rows, start=header + 1):
+                        for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
+                            cell = sheet.cell(row, col)
+                            if field == reports.MONEY and type(value) is int:
+                                self.assertEqual(Decimal(str(cell.value)) * 100, value)
+                                self.assertEqual(cell.data_type, "n")
+                            elif value is None or value == "":
+                                self.assertIn(cell.value, (None, ""))
+                            elif type(value) is int:
+                                self.assertEqual(cell.value, value)
+                            else:
+                                self.assertEqual(cell.value, str(value))
+                finally:
+                    workbook.close()
+
+    def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
+        from decimal import Decimal
+        from openpyxl import load_workbook
+        from PIL import Image
+        from morv.infra import paths, reports
+        from morv.infra.shop import Shop, LOGO_FILE
+        from morv.ui import report_export, tokens
+        Image.new("RGB", (64, 32), "white").save(paths.data_dir() / LOGO_FILE)
+        table = reports.Table("test", "=title", "من 2026-11-01 إلى 2026-11-28 · ملاحظة",
+                              ("البيان", "الكود", "المبلغ"), (reports.TEXT, reports.CODE, reports.MONEY),
+                              (("line", ("=1+1", "00021", -20001)),
+                               ("grand", ("@literal", "+012", 0))))
+        shop = Shop(name="محل اختبار", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+        path = self.tmp / "sample.xlsx"
+        report_export.export_xlsx(table, str(path), shop=shop, operator="المدير")
+        workbook = load_workbook(path)
+        try:
+            sheet = workbook.active
+            header = sheet[sheet.freeze_panes].row - 1
+            self.assertEqual(sheet["A1"].data_type, "s")
+            self.assertEqual(sheet["A1"].value, "=title")
+            self.assertEqual(sheet.cell(header + 1, 1).data_type, "s")
+            self.assertEqual(sheet.cell(header + 1, 1).value, "=1+1")
+            self.assertEqual(sheet.cell(header + 1, 2).value, "00021")
+            self.assertEqual(sheet.cell(header + 2, 2).value, "+012")
+            amount = sheet.cell(header + 1, 3)
+            self.assertEqual(Decimal(str(amount.value)), Decimal("-200.01"))
+            self.assertEqual(amount.number_format, "#,##0.00;-#,##0.00;0.00")
+            self.assertEqual(sheet.cell(header + 2, 3).value, 0)
+            self.assertEqual(sheet.cell(header + 2, 3).fill.fgColor.rgb[-6:], tokens.LIGHT["primary_soft"][1:])
+            self.assertEqual(len(sheet._images), 1)
+            self.assertIn("المدير", sheet.oddFooter.right.text)
+            self.assertEqual(sheet.oddFooter.left.text, "صفحة &P من &N")
+        finally:
+            workbook.close()
+
+    def test_spreadsheet_dialog_defaults_to_xlsx_and_retains_csv(self):
+        from unittest.mock import patch
+        page = self.page()
+        for name, selected, method in (("report", "Excel (*.xlsx)", "export_xlsx_to"),
+                                       ("report", "CSV (*.csv)", "export_csv_to")):
+            with patch("morv.ui.reports_page.QFileDialog.getSaveFileName", return_value=(name, selected)) as dialog:
+                with patch.object(page, method) as export:
+                    page.export_csv()
+                self.assertTrue(dialog.call_args.args[2].endswith(".xlsx"))
+                export.assert_called_once_with(name + (".xlsx" if method == "export_xlsx_to" else ".csv"))
+
     def test_report_header_tracks_the_loaded_report(self):
         page = self.page()
         for key in ("vat", "income", "trial"):

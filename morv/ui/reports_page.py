@@ -1,4 +1,6 @@
 """Reports screen: a report picker, period and account controls, and CSV or PDF export."""
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QPushButton,
@@ -256,10 +258,23 @@ class ReportsPage(ListPage):
         report_export.export_pdf(self._export_table(), path, shop=shop.load(self.session.con),
                                  operator=self.session.user.display_name)
 
+    def export_xlsx_to(self, path: str) -> None:
+        report_export.export_xlsx(self._export_table(), path, shop=shop.load(self.session.con),
+                                  operator=self.session.user.display_name)
+
     def export_csv(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "تصدير التقرير", f"{self.table.title}.csv", "Excel (*.csv)")
-        if path:
+        path, selected = QFileDialog.getSaveFileName(self, "تصدير التقرير", f"{self.table.title}.xlsx",
+                                                      "Excel (*.xlsx);;CSV (*.csv)")
+        if not path:
+            return
+        suffix = Path(path).suffix.lower()
+        if suffix not in (".xlsx", ".csv"):
+            suffix = ".csv" if selected == "CSV (*.csv)" else ".xlsx"
+            path += suffix
+        if suffix == ".csv":
             self.export_csv_to(path)
+        else:
+            self.export_xlsx_to(path)
 
     def export_pdf(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "حفظ التقرير", f"{self.table.title}.pdf", "PDF (*.pdf)")
