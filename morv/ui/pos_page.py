@@ -11,10 +11,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayou
 from morv.core import sales_rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import customer_receipts, customers, items, sale_view, sales, settings, users
+from morv.infra import (customer_receipts, customers, inventory, items, sale_view, sales, settings,
+                        users)
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
+from morv.ui import dot_pick_dialog
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
@@ -540,7 +542,11 @@ class PosPage(QWidget):
         h.addWidget(num_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
         item_w = QWidget()
-        iw = QHBoxLayout(item_w)
+        iv = QVBoxLayout(item_w)
+        iv.setContentsMargins(0, 0, 0, 0)
+        iv.setSpacing(2)
+        name_w = QWidget()
+        iw = QHBoxLayout(name_w)
         iw.setContentsMargins(0, 0, 0, 0)
         iw.setSpacing(6)
         ic = QLabel()
@@ -548,6 +554,10 @@ class PosPage(QWidget):
         name_lbl = wrapping_line_label(name)
         iw.addWidget(ic)
         iw.addWidget(name_lbl, 1)
+        iv.addWidget(name_w)
+        batch_btn = self._batch_button(item_id)
+        if batch_btn is not None:
+            iv.addWidget(batch_btn, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
         h.addWidget(item_w, 1, Qt.AlignmentFlag.AlignTop)
 
         qty_spin = QSpinBox()
@@ -595,7 +605,12 @@ class PosPage(QWidget):
 
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
               "num_lbl": num_lbl, "qty_spin": qty_spin, "price_edit": price_edit,
-              "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl}
+              "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl,
+              "batch_btn": batch_btn, "picks": None, "pick_reason": None}
+        if batch_btn is not None:
+            batch_btn.clicked.connect(lambda _=False, rw=row: self._pick_batches(rw))
+            qty_spin.valueChanged.connect(lambda _=0, rw=row: self._forget_picks_on_qty(rw))
+            self._show_batch(row)
         qty_spin.valueChanged.connect(self._on_row_changed)
         price_edit.textChanged.connect(self._on_row_changed)
         disc_edit.textChanged.connect(self._on_row_changed)
@@ -609,6 +624,40 @@ class PosPage(QWidget):
         self._rows_container.insertWidget(self._rows_container.count() - 1, row_w)
         self._renumber()
         self._on_row_changed()
+
+    def _lots_for(self, item_id: int) -> list:
+        try:
+            return inventory.available_lots(self.session.con, item_id)
+        except Exception:                            # noqa: BLE001 - a listing must never block a sale
+            return []
+
+    def _batch_button(self, item_id: int):
+        """Only a stored item sitting in more than one batch gives the seller anything to choose."""
+        if len(self._lots_for(item_id)) < 2:
+            return None
+        return dot_pick_dialog.opener_button("دفعة: تلقائي (الأقدم تصنيعًا)")
+
+    def _show_batch(self, row: dict) -> None:
+        btn = row.get("batch_btn")
+        if btn is not None:
+            btn.setText(dot_pick_dialog.batch_label(self._lots_for(row["item_id"]), row["picks"]))
+
+    def _forget_picks_on_qty(self, row: dict) -> None:
+        if not row["picks"]:
+            return
+        row["picks"], row["pick_reason"] = None, None
+        self._show_batch(row)
+        self.notice.show_message(
+            f"تغيّرت كمية «{row['name']}» فأُلغي اختيار الدفعة السابق وعاد إلى الأقدم تصنيعًا. "
+            "اختر الدفعة من جديد إن كان العميل يطلب دفعة بعينها.", "warn")
+
+    def _pick_batches(self, row: dict) -> None:
+        chosen = dot_pick_dialog.pick_batches(self.session, row["item_id"], row["qty_spin"].value(),
+                                              row["picks"], self)
+        if chosen is None:
+            return
+        row["picks"], row["pick_reason"] = chosen
+        self._show_batch(row)
 
     def _tier_price(self, retail, wholesale, super_price):
         prices = {"price_retail": retail, "price_wholesale": wholesale, "price_super": super_price}
@@ -671,7 +720,8 @@ class PosPage(QWidget):
             qty = row["qty_spin"].value()
             if disc < 0 or disc > qty * unit:
                 return None, f"السطر {i} ({row['name']}): خصم السطر أكبر من قيمة السطر."
-            lines.append(SaleLineIn(item_id=row["item_id"], qty=qty, unit_price=unit, line_discount=disc))
+            lines.append(SaleLineIn(item_id=row["item_id"], qty=qty, unit_price=unit, line_discount=disc,
+                                    picks=row.get("picks"), pick_reason=row.get("pick_reason")))
         return lines, None
 
     def subtotal_minor(self) -> int:

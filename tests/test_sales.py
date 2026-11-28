@@ -245,3 +245,123 @@ class SalesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaleLotPickTest(unittest.TestCase):
+    """Choosing a DOT batch at sale time: what moves, what FIFO costs, and what is refused."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "picks.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.cashier = users.create_user(self.con, self.admin, "cash1", "كاشير", "Cash12345", "cashier")
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) "
+                         "VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        self.sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        self.tire = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-1','TR-1','tr-1',20000,18000,16000) RETURNING id").fetchone()[0]
+        self.buy(2, 1000, "0121", "pk-buy-0001")            # older manufacturing, cheaper layer
+        self.buy(2, 1500, "2222", "pk-buy-0002")            # newer manufacturing, dearer layer
+        self.old, self.new = (r[0] for r in inventory.available_lots(self.con, self.tire))
+        self.n = 0
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def buy(self, qty, cost, dot, key):
+        purchasing.post_invoice(self.con, self.admin, request_key=key, supplier_id=self.sup,
+                                supplier_invoice_no=f"S-{key}", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(self.tire, qty, cost, dot)])
+
+    def post(self, lines, by=None, key=None):
+        self.n += 1
+        gross = sum(ln.qty * ln.unit_price for ln in lines)
+        return sales.post_sale(self.con, by or self.admin, request_key=key or f"pk-sale-{self.n:04d}",
+                               customer_id=None, lines=lines,
+                               payments=[Payment("cash", gross, received=gross)], sale_date="2026-11-10")
+
+    def moves(self):
+        return self.con.execute("SELECT lot_id, qty, picked_non_oldest, override_reason FROM stock_movements "
+                                "WHERE kind='issue' ORDER BY id").fetchall()
+
+    def on_hand(self, lot_id):
+        return self.con.execute("SELECT qty_on_hand FROM stock_lots WHERE id=?", (lot_id,)).fetchone()[0]
+
+    def test_available_lots_follows_the_automatic_choice_order(self):
+        order = [r[0] for r in inventory.available_lots(self.con, self.tire)]
+        self.assertEqual(order, [self.old, self.new], "display must not invent its own order")
+        self.assertEqual(list(inventory.suggest_lots(self.con, self.tire, 3)), order)
+        self.assertEqual(inventory.suggest_lots(self.con, self.tire, 1), {self.old: 1})
+
+    def test_check_picks_is_the_same_gate_the_issue_path_uses(self):
+        self.assertEqual(inventory.check_picks(self.con, self.tire, 2, {self.new: 2}), {self.new: 2})
+        for bad, pattern in (({self.new: 3}, "رصيد"), ({self.new: 1}, "لا يساوي"), ({9999: 1}, "لا تتبع")):
+            with self.subTest(picks=bad), self.assertRaises(inventory.StockError) as caught:
+                inventory.check_picks(self.con, self.tire, 2, bad)
+            self.assertRegex(str(caught.exception), pattern)
+
+    def test_choosing_the_newer_batch_moves_it_but_fifo_cost_stays_oldest(self):
+        self.post([SaleLineIn(self.tire, 1, 20000, picks={self.new: 1}, pick_reason="طلب العميل DOT 2222")])
+        self.assertEqual(self.moves(), [(self.new, -1, 1, "طلب العميل DOT 2222")])
+        self.assertEqual((self.on_hand(self.old), self.on_hand(self.new)), (2, 1))
+        cost = self.con.execute("SELECT cost_total FROM stock_issues ORDER BY id DESC LIMIT 1").fetchone()[0]
+        self.assertEqual(cost, 1000, "cost must follow the oldest cost layer, not the batch handed over")
+        layer = self.con.execute("SELECT qty_remaining FROM cost_layers ORDER BY id LIMIT 1").fetchone()[0]
+        self.assertEqual(layer, 1, "the first FIFO layer is the one that was drawn down")
+
+    def test_one_line_may_be_split_across_two_batches(self):
+        self.post([SaleLineIn(self.tire, 3, 20000, picks={self.old: 1, self.new: 2},
+                              pick_reason="تقسيم على دفعتين")])
+        self.assertEqual(sorted(self.moves()), sorted([(self.old, -1, 1, "تقسيم على دفعتين"),
+                                                       (self.new, -2, 1, "تقسيم على دفعتين")]))
+        self.assertEqual((self.on_hand(self.old), self.on_hand(self.new)), (1, 0))
+
+    def test_two_lines_of_one_item_cannot_overdraw_the_same_batch(self):
+        before = self.moves()
+        with self.assertRaises(SaleError):
+            self.post([SaleLineIn(self.tire, 2, 20000, picks={self.new: 2}, pick_reason="السطر الأول"),
+                       SaleLineIn(self.tire, 2, 20000, picks={self.new: 2}, pick_reason="السطر الثاني")])
+        self.assertEqual(self.moves(), before, "nothing may post when the two lines together overdraw a batch")
+        self.assertEqual(self.on_hand(self.new), 2)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_a_batch_emptied_before_posting_is_refused(self):
+        self.post([SaleLineIn(self.tire, 2, 20000, picks={self.new: 2}, pick_reason="أفرغت الدفعة")])
+        self.assertEqual(self.on_hand(self.new), 0)
+        before = self.moves()
+        with self.assertRaises(SaleError):                      # the picked batch is gone since the dialog opened
+            self.post([SaleLineIn(self.tire, 1, 20000, picks={self.new: 1}, pick_reason="اختيار قديم")])
+        self.assertEqual(self.moves(), before)
+
+    def test_a_cashier_without_the_permission_cannot_leave_the_oldest(self):
+        before = self.moves()
+        with self.assertRaisesRegex(SaleError, "صلاحية|سبب"):
+            self.post([SaleLineIn(self.tire, 1, 20000, picks={self.new: 1}, pick_reason="طلب العميل")],
+                      by=self.cashier)
+        self.assertEqual(self.moves(), before)
+        self.post([SaleLineIn(self.tire, 1, 20000, picks={self.old: 1})], by=self.cashier)
+        self.assertEqual(self.moves()[-1][:3], (self.old, -1, 0), "the oldest batch needs no permission")
+
+    def test_a_retry_with_another_reason_replays_and_keeps_the_first_reason(self):
+        first = self.post([SaleLineIn(self.tire, 1, 20000, picks={self.new: 1}, pick_reason="السبب الأول")],
+                          key="pk-retry-0001")
+        again = sales.post_sale(self.con, self.admin, request_key="pk-retry-0001", customer_id=None,
+                                lines=[SaleLineIn(self.tire, 1, 20000, picks={self.new: 1},
+                                                  pick_reason="سبب مختلف تمامًا")],
+                                payments=[Payment("cash", 20000, received=20000)], sale_date="2026-11-10")
+        self.assertEqual((again.id, again.replayed), (first.id, True))
+        self.assertEqual(self.moves(), [(self.new, -1, 1, "السبب الأول")],
+                         "the posted document is immutable; a retry must not rewrite its reason")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 1)
+
+    def test_changing_the_picked_batch_on_a_retry_is_refused_as_different_content(self):
+        self.post([SaleLineIn(self.tire, 1, 20000, picks={self.new: 1}, pick_reason="الأصل")], key="pk-diff-0001")
+        with self.assertRaisesRegex(SaleError, "محتوى مختلف"):
+            sales.post_sale(self.con, self.admin, request_key="pk-diff-0001", customer_id=None,
+                            lines=[SaleLineIn(self.tire, 1, 20000, picks={self.old: 1})],
+                            payments=[Payment("cash", 20000, received=20000)], sale_date="2026-11-10")

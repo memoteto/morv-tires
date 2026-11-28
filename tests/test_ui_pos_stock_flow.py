@@ -172,3 +172,49 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 3)
         self.assert_balances({"1110": 125000, "1310": 200000, "4110": -300000,
                               "4130": -25000, "5110": 160000, "1410": 510000})
+
+
+    def lots(self):
+        return inventory.available_lots(self.con, self.ids["tire"])
+
+    def test_the_batch_control_appears_only_where_there_is_a_choice(self):
+        form = self.page()
+        tyre = self.add_item(form, "tire", "إطار", 1)
+        battery = self.add_item(form, "battery", "بطارية", 1)
+        service = self.add_item(form, "service", "خدمة", 1)
+        self.assertIsNotNone(tyre["batch_btn"], "the tyre sits in two batches, so it offers a choice")
+        self.assertIsNone(battery["batch_btn"], "one batch is no choice")
+        self.assertIsNone(service["batch_btn"], "a service holds no stock")
+        self.assertIn("تلقائي", tyre["batch_btn"].text())
+        self.assertTrue(tyre["batch_btn"].isVisible())
+        from PySide6.QtCore import Qt
+        self.assertEqual(tyre["batch_btn"].focusPolicy(), Qt.FocusPolicy.StrongFocus,
+                         "the control must be reachable by keyboard")
+
+    def test_a_chosen_batch_reaches_the_posted_line_and_leaves_fifo_alone(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        newer = [lot for lot in self.lots() if lot[2] == "2424"][0][0]
+        row["picks"], row["pick_reason"] = {newer: 1}, "طلب العميل DOT 2424"
+        form._show_batch(row)
+        self.assertIn("2424", row["batch_btn"].text())
+        lines, error = form._validate_lines()
+        self.assertIsNone(error)
+        self.assertEqual((lines[0].picks, lines[0].pick_reason), ({newer: 1}, "طلب العميل DOT 2424"))
+
+    def test_changing_the_quantity_drops_the_choice_and_tells_the_user(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        newer = [lot for lot in self.lots() if lot[2] == "2424"][0][0]
+        row["picks"], row["pick_reason"] = {newer: 1}, "طلب العميل"
+        form._show_batch(row)
+        row["qty_spin"].setValue(2)
+        self.app.processEvents()
+        self.assertIsNone(row["picks"], "a stale pick must never reach posting")
+        self.assertIsNone(row["pick_reason"])
+        self.assertTrue(form.notice.isVisible(), "dropping the choice silently would mislead the seller")
+        self.assertIn("أُلغي اختيار الدفعة", form.notice.text())
+        self.assertIn("تلقائي", row["batch_btn"].text())
+        lines, error = form._validate_lines()
+        self.assertIsNone(error)
+        self.assertIsNone(lines[0].picks)
