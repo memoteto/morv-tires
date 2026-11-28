@@ -69,7 +69,7 @@ class ReportsPageTest(unittest.TestCase):
                          [group for group, _keys in GROUPS])
         for key in ("trial", "ledger", "sales_profit", "aging", "suspended", "daily_sales", "top_items",
                     "slow_moving", "journal", "suppliers", "income", "credit_aging", "stock_valuation",
-                    "expenses", "collections", "purchases", "returns", "item_card", "supplier_aging"):
+                    "expenses", "collections", "purchases", "returns", "item_card", "supplier_aging", "vat"):
             page.report_combo.setCurrentIndex(page.report_combo.findData(key))
             self.assertEqual(page.table.key, key)
             self.assertEqual(page.model.columnCount(), len(page.table.headers))
@@ -83,13 +83,248 @@ class ReportsPageTest(unittest.TestCase):
         with open(os.path.join(self.tmp, "r.pdf"), "rb") as f:
             self.assertEqual(f.read(4), b"%PDF")
 
+    def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from decimal import Decimal
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_from_string
+        from morv.infra import reports, treasury
+        treasury.add_partner(self.con, self.session.user, "شريك اختبار")
+        self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-1','إطار','اطار',100,100,100)")
+        page = self.page()
+        for key in reports.KEYS:
+            with self.subTest(key=key):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+                self.assertEqual(page.table.key, key)
+                path = self.tmp / f"{key}.xlsx"
+                page.export_xlsx_to(str(path))
+                workbook = load_workbook(path)
+                try:
+                    sheet = workbook.active
+                    self.assertTrue(sheet.sheet_view.rightToLeft)
+                    header = coordinate_from_string(sheet.freeze_panes)[1] - 1
+                    self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
+                    self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    for row, (_, values) in enumerate(page.table.rows, start=header + 1):
+                        for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
+                            cell = sheet.cell(row, col)
+                            if field == reports.MONEY and type(value) is int:
+                                self.assertEqual(Decimal(str(cell.value)) * 100, value)
+                                self.assertEqual(cell.data_type, "n")
+                            elif value is None or value == "":
+                                self.assertIn(cell.value, (None, ""))
+                            elif type(value) is int:
+                                self.assertEqual(cell.value, value)
+                            else:
+                                self.assertEqual(cell.value, str(value))
+                finally:
+                    workbook.close()
+
+    def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
+        from decimal import Decimal
+        from openpyxl import load_workbook
+        from PIL import Image
+        from morv.infra import paths, reports
+        from morv.infra.shop import Shop, LOGO_FILE
+        from morv.ui import report_export, tokens
+        Image.new("RGB", (64, 32), "white").save(paths.data_dir() / LOGO_FILE)
+        table = reports.Table("test", "=title", "من 2026-11-01 إلى 2026-11-28 · ملاحظة",
+                              ("البيان", "الكود", "المبلغ"), (reports.TEXT, reports.CODE, reports.MONEY),
+                              (("line", ("=1+1", "00021", -20001)),
+                               ("grand", ("@literal", "+012", 0))))
+        shop = Shop(name="محل اختبار", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+        path = self.tmp / "sample.xlsx"
+        report_export.export_xlsx(table, str(path), shop=shop, operator="المدير")
+        workbook = load_workbook(path)
+        try:
+            sheet = workbook.active
+            header = sheet[sheet.freeze_panes].row - 1
+            title = next(cell for cell in sheet[1] if cell.value == "=title")
+            self.assertGreater(title.column, 1)
+            self.assertEqual(title.data_type, "s")
+            self.assertEqual(title.alignment.horizontal, "left")
+            self.assertEqual(sheet["A2"].value, "محل اختبار")
+            self.assertEqual(sheet["A2"].alignment.horizontal, "right")
+            self.assertEqual(sheet["A3"].value, "هاتف: 01000000000")
+            self.assertEqual(sheet["A4"].value, "رقم التسجيل الضريبي: 123-456-789")
+            self.assertEqual(sheet._images[0].anchor._from.col, 0)
+            self.assertEqual(sheet.cell(header + 1, 1).data_type, "s")
+            self.assertEqual(sheet.cell(header + 1, 1).value, "=1+1")
+            self.assertEqual(sheet.cell(header + 1, 2).value, "00021")
+            self.assertEqual(sheet.cell(header + 2, 2).value, "+012")
+            amount = sheet.cell(header + 1, 3)
+            self.assertEqual(Decimal(str(amount.value)), Decimal("-200.01"))
+            self.assertEqual(amount.number_format, "#,##0.00;-#,##0.00;0.00")
+            self.assertEqual(sheet.cell(header + 2, 3).value, 0)
+            self.assertEqual(sheet.cell(header + 2, 3).fill.fgColor.rgb[-6:], tokens.LIGHT["primary_soft"][1:])
+            self.assertEqual(len(sheet._images), 1)
+            self.assertIn("المدير", sheet.oddFooter.right.text)
+            self.assertEqual(sheet.oddFooter.left.text, "صفحة &P من &N")
+        finally:
+            workbook.close()
+
+    def test_spreadsheet_dialog_defaults_to_xlsx_and_retains_csv(self):
+        from unittest.mock import patch
+        page = self.page()
+        for name, selected, method in (("report", "Excel (*.xlsx)", "export_xlsx_to"),
+                                       ("report", "CSV (*.csv)", "export_csv_to")):
+            with patch("morv.ui.reports_page.QFileDialog.getSaveFileName", return_value=(name, selected)) as dialog:
+                with patch.object(page, method) as export:
+                    page.export_csv()
+                self.assertTrue(dialog.call_args.args[2].endswith(".xlsx"))
+                export.assert_called_once_with(name + (".xlsx" if method == "export_xlsx_to" else ".csv"))
+
+    def test_report_header_tracks_the_loaded_report(self):
+        page = self.page()
+        for key in ("vat", "income", "trial"):
+            with self.subTest(key=key):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+                self.assertEqual(page.table.key, key)
+                self.assertEqual(page.count_label.text(), page.total())
+                self.assertIn(page.table.title, page.count_label.text())
+                self.assertIn(page.table.subtitle, page.count_label.text())
+
+    def test_switching_reports_closes_old_preview_even_with_matching_row_ids(self):
+        page = self.page()
+        page.resize(900, 550)
+        page.show()
+        self.app.processEvents()
+        page.show_preview_id(page.model.rows[0][0])
+        self.assertFalse(page.preview.isHidden())
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat"))
+        self.assertEqual(page.table.key, "vat")
+        self.assertIsNone(page.current_id)
+        self.assertTrue(page.preview.isHidden())
+        self.assertFalse(page.list_panel.isHidden())
+        page.show_preview_id(page.model.rows[1][0])
+        self.assertEqual(page.preview_title.text(), "ضريبة المبيعات")
+        page.report_combo.setCurrentIndex(page.report_combo.findData("income"))
+        self.assertTrue(page.preview.isHidden())
+        self.assertIsNone(page.current_id)
+        self.assertFalse(page.list_panel.isHidden())
+
+    def test_vat_report_uses_the_existing_picker_and_export(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat"))
+        self.assertEqual(page.table.key, "vat")
+        self.assertTrue(page.account_combo.isHidden())
+        self.assertTrue(page.compare_box.isHidden())
+        for ext, fn in (("csv", page.export_csv_to), ("pdf", page.export_pdf_to)):
+            path = self.tmp / f"vat.{ext}"
+            fn(str(path))
+            self.assertGreater(path.stat().st_size, 100)
+        self.assertIn("صافي ضريبة الفترة", (self.tmp / "vat.csv").read_text(encoding="utf-8-sig"))
+        self.assertEqual((self.tmp / "vat.pdf").read_bytes()[:4], b"%PDF")
+
     def test_pdf_header_is_a_visible_paragraph_with_ltr_dates(self):
         from morv.ui.report_export import table_html
         page = self.page()
         html = table_html(page.table)
         self.assertNotIn("<h2>", html)
         self.assertIn("font-size:16pt", html)
-        self.assertIn("<span dir='ltr'>", html.split("</p>")[1])      # the subtitle line
+        self.assertIn("<span dir='ltr'>", html)
+        self.assertNotIn("تاريخ ووقت الطباعة", html)
+
+    def test_report_row_styles_follow_theme_and_leave_detail_rows_plain(self):
+        from PySide6.QtCore import Qt
+        from morv.ui import theme, tokens
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat"))
+        previous = self.app.palette()
+        try:
+            for colors in (tokens.LIGHT, tokens.DARK):
+                self.app.setPalette(theme.palette(colors))
+                for row, (_, kind, _) in enumerate(page.model.rows):
+                    index = page.model.index(row, 0)
+                    font = page.model.data(index, Qt.ItemDataRole.FontRole)
+                    brush = page.model.data(index, Qt.ItemDataRole.BackgroundRole)
+                    if kind == "line":
+                        self.assertIsNone(font)
+                        self.assertIsNone(brush)
+                    else:
+                        self.assertTrue(font.bold())
+                        self.assertEqual(brush.color().name(), colors[tokens.REPORT_ROW_BACKGROUND[kind]].lower())
+        finally:
+            self.app.setPalette(previous)
+
+    def test_pdf_columns_and_signed_values_follow_reading_order(self):
+        from PySide6.QtGui import QTextDocument
+        from morv.infra.reports import CODE, DATE, MONEY, TEXT, Table
+        from morv.ui.report_export import table_html
+        table = Table("test", "تقرير", "من 2026-11-01 إلى 2026-11-28",
+                      ("البيان", "المستند", "التاريخ", "المبلغ"), (TEXT, CODE, DATE, MONEY),
+                      (("grand", ("اختبار", "INV-123", "2026-11-01", -20000)),))
+        doc = QTextDocument()
+        from morv.infra.shop import Shop
+        doc.setHtml(table_html(table, shop=Shop(name="محل اختبار")))
+        doc.setTextWidth(800)
+        doc.documentLayout().documentSize()
+        head, frame = doc.rootFrame().childFrames()
+        title = head.cellAt(0, 0).firstCursorPosition().block()
+        identity = head.cellAt(0, 1).firstCursorPosition().block()
+        self.assertEqual(title.text(), table.title)
+        self.assertEqual(identity.text(), "محل اختبار")
+        self.assertLess(doc.documentLayout().blockBoundingRect(title).x(),
+                        doc.documentLayout().blockBoundingRect(identity).x())
+        self.assertEqual(frame.columns(), len(table.headers))
+        blocks = [frame.cellAt(0, col).firstCursorPosition().block() for col in range(4)]
+        self.assertEqual([block.text() for block in blocks], list(reversed(table.headers)))
+        xs = [doc.documentLayout().blockBoundingRect(block).x() for block in blocks]
+        self.assertEqual(xs, sorted(set(xs)))
+        cells = [frame.cellAt(1, col).firstCursorPosition().block() for col in range(4)]
+        for block, expected in zip(cells, ("-200.00", "2026-11-01", "INV-123", "اختبار"), strict=True):
+            self.assertEqual(block.text().strip("\u202a\u202c"), expected)
+        amount = cells[0]
+        line = amount.layout().lineAt(0)
+        sign = amount.text().index("-")
+        self.assertLess(line.cursorToX(sign)[0], line.cursorToX(sign + 1)[0])
+        self.assertIn("محل اختبار", doc.toPlainText())
+        self.assertNotIn("تاريخ ووقت الطباعة", doc.toPlainText())
+
+    def test_report_pdf_receives_the_configured_shop_name(self):
+        from unittest.mock import patch
+        from morv.infra import settings
+        settings.put(self.con, "shop.name", "محل اختبار")
+        page = self.page()
+        with patch("morv.ui.report_export.export_pdf") as export:
+            page.export_pdf_to("unused.pdf")
+        from morv.infra import shop
+        export.assert_called_once_with(page.table, "unused.pdf", shop=shop.load(self.con),
+                                       operator=self.session.user.display_name)
+
+    def test_pdf_compact_identity_and_fixed_footer_on_every_page(self):
+        from dataclasses import replace
+        from PySide6.QtGui import QColor
+        from morv.infra.shop import Shop
+        from morv.ui import report_export, tokens
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat"))
+        table = page.table
+        shop = Shop(name="محل اختبار", phone="01000000000", activity="نشاط اختباري",
+                    address="عنوان اختباري", tax_registered=True, tax_id="123-456-789",
+                    commercial_register="987654")
+        html = report_export.table_html(table, shop=shop)
+        for value in ("محل اختبار", "01000000000", "123-456-789", "رقم التسجيل الضريبي", "ضريبة القيمة المضافة"):
+            self.assertIn(value, html)
+        for value in ("نشاط اختباري", "عنوان اختباري", "987654", "تاريخ ووقت الطباعة"):
+            self.assertNotIn(value, html)
+        self.assertNotIn("123-456-789", report_export.table_html(table, shop=replace(shop, tax_registered=False)))
+        self.assertIn("تاريخ ووقت الطباعة", report_export._footer_html("2026-11-28 19:45", "المدير", 2, 3))
+        self.assertIn("المدير", report_export._footer_html("2026-11-28 19:45", "المدير", 2, 3))
+        rect = report_export._page_layout(table).paintRectPixels(96)
+        long_table = replace(table, rows=table.rows * 12)
+        body, body_h, footer_h = report_export._page_documents(
+            long_table, shop, "2026-11-28 19:45", "المدير", rect.width(), rect.height())
+        self.assertGreater(body.pageCount(), 1)
+        self.assertAlmostEqual(body_h + footer_h + 10, rect.height())
+        self.assertEqual(body.rootFrame().childFrames()[-1].format().headerRowCount(), 1)
+        y = round(rect.height() - footer_h - 5)
+        for t, index in ((table, 0), (long_table, 0), (long_table, body.pageCount() - 1)):
+            with self.subTest(page=index, rows=len(t.rows)):
+                image = report_export.preview_image(t, shop=shop, printed_at="2026-11-28 19:45",
+                                                    operator="المدير", page_index=index)
+                self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
 
     def test_slow_moving_offers_day_thresholds_and_journal_exports_everything(self):
         import os
