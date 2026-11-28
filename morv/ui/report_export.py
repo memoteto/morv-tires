@@ -37,7 +37,7 @@ def identity_lines(shop: Shop) -> tuple[str, ...]:
     return tuple(part for part in (
         shop.name.strip(),
         f"هاتف: {shop.phone or shop.phone2}" if shop.phone or shop.phone2 else "",
-        f"التسجيل الضريبي: {shop.tax_id}" if shop.tax_registered and shop.tax_id else "",
+        f"رقم التسجيل الضريبي: {shop.tax_id}" if shop.tax_registered and shop.tax_id else "",
     ) if part)
 
 
@@ -62,10 +62,11 @@ def _header_html(table: Table, shop: Shop, logo: bool) -> str:
     if lines or logo:
         image = f"<td width='42' valign='middle'><img src='{_LOGO}'></td>" if logo else ""
         head = ("<table dir='ltr' width='100%' cellspacing='0' cellpadding='0'><tr>"
-                f"{image}<td width='37%' dir='rtl' valign='middle' align='left'>{identity}</td>"
-                f"<td dir='rtl' valign='top' align='right'>{title}</td></tr></table>")
+                f"<td dir='rtl' valign='top' align='left'>{title}</td>"
+                f"<td width='37%' dir='rtl' valign='middle' align='right'>{identity}</td>"
+                f"{image}</tr></table>")
     else:
-        head = f"<div align='right'>{title}</div>"
+        head = f"<div align='left'>{title}</div>"
     rule = f"<hr style='color:{LIGHT['primary']}'/>"
     detail = (f"<p align='right' style='font-size:8.5pt;color:{LIGHT['muted']};"
               f"margin-top:3px;margin-bottom:4px'>{_rich(notes)}</p>" if notes else "")
@@ -240,10 +241,14 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
                                                 text_height(value, sum(widths[start - 1:end])))
 
     period, notes = _subtitle(table)
-    title_end = max(1, count - 1)
-    band(1, 1, title_end, table.title, size=16, bold=True)
+    # Column A is the physical right edge in an RTL sheet. Keep the data columns unchanged.
+    identity_end = 1
+    while identity_end < count - 1 and sum(widths[:identity_end]) < 30:
+        identity_end += 1
+    title_start = min(count, identity_end + 1)
+    band(1, title_start, count, table.title, size=16, bold=True, align="left")
     sheet.row_dimensions[1].height = max(29, sheet.row_dimensions[1].height)
-    band(2, 1, title_end, period, size=10, color="muted")
+    band(2, title_start, count, period, size=10, color="muted", align="left")
     identity_row = 1
     if shop.show_logo and shop.logo_path:
         try:
@@ -254,11 +259,11 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
             scale = max(logo.width, logo.height, 1)
             logo.width = max(1, logo.width * 36 // scale)
             logo.height = max(1, logo.height * 36 // scale)
-            sheet.add_image(logo, f"{get_column_letter(count)}1")
+            sheet.add_image(logo, "A1")
             identity_row += 1
     for i, line in enumerate(identity_lines(shop)):
-        band(identity_row, count, count, line, size=10 if i == 0 and shop.name else 9,
-             bold=i == 0 and bool(shop.name), color="muted", align="left")
+        band(identity_row, 1, identity_end, line, size=10 if i == 0 and shop.name else 9,
+             bold=i == 0 and bool(shop.name), color="muted", align="right")
         identity_row += 1
     note_row = max(3, identity_row)
     band(note_row, 1, count, notes, size=9, color="muted")

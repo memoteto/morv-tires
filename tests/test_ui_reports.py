@@ -140,8 +140,15 @@ class ReportsPageTest(unittest.TestCase):
         try:
             sheet = workbook.active
             header = sheet[sheet.freeze_panes].row - 1
-            self.assertEqual(sheet["A1"].data_type, "s")
-            self.assertEqual(sheet["A1"].value, "=title")
+            title = next(cell for cell in sheet[1] if cell.value == "=title")
+            self.assertGreater(title.column, 1)
+            self.assertEqual(title.data_type, "s")
+            self.assertEqual(title.alignment.horizontal, "left")
+            self.assertEqual(sheet["A2"].value, "محل اختبار")
+            self.assertEqual(sheet["A2"].alignment.horizontal, "right")
+            self.assertEqual(sheet["A3"].value, "هاتف: 01000000000")
+            self.assertEqual(sheet["A4"].value, "رقم التسجيل الضريبي: 123-456-789")
+            self.assertEqual(sheet._images[0].anchor._from.col, 0)
             self.assertEqual(sheet.cell(header + 1, 1).data_type, "s")
             self.assertEqual(sheet.cell(header + 1, 1).value, "=1+1")
             self.assertEqual(sheet.cell(header + 1, 2).value, "00021")
@@ -253,7 +260,13 @@ class ReportsPageTest(unittest.TestCase):
         doc.setHtml(table_html(table, shop=Shop(name="محل اختبار")))
         doc.setTextWidth(800)
         doc.documentLayout().documentSize()
-        frame = doc.rootFrame().childFrames()[-1]
+        head, frame = doc.rootFrame().childFrames()
+        title = head.cellAt(0, 0).firstCursorPosition().block()
+        identity = head.cellAt(0, 1).firstCursorPosition().block()
+        self.assertEqual(title.text(), table.title)
+        self.assertEqual(identity.text(), "محل اختبار")
+        self.assertLess(doc.documentLayout().blockBoundingRect(title).x(),
+                        doc.documentLayout().blockBoundingRect(identity).x())
         self.assertEqual(frame.columns(), len(table.headers))
         blocks = [frame.cellAt(0, col).firstCursorPosition().block() for col in range(4)]
         self.assertEqual([block.text() for block in blocks], list(reversed(table.headers)))
@@ -292,7 +305,7 @@ class ReportsPageTest(unittest.TestCase):
                     address="عنوان اختباري", tax_registered=True, tax_id="123-456-789",
                     commercial_register="987654")
         html = report_export.table_html(table, shop=shop)
-        for value in ("محل اختبار", "01000000000", "123-456-789", "ضريبة القيمة المضافة"):
+        for value in ("محل اختبار", "01000000000", "123-456-789", "رقم التسجيل الضريبي", "ضريبة القيمة المضافة"):
             self.assertIn(value, html)
         for value in ("نشاط اختباري", "عنوان اختباري", "987654", "تاريخ ووقت الطباعة"):
             self.assertNotIn(value, html)
