@@ -17,6 +17,9 @@ KINDS = ("transfer", "expense", "partner_withdrawal", "partner_deposit", "partne
 LABELS = {"transfer": "تحويل داخلي", "expense": "مصروف", "partner_withdrawal": "سحب شريك",
           "partner_deposit": "إيداع تمويل من شريك", "partner_capital": "زيادة رأس مال شريك",
           "supplier_payment": "سداد مورد", "reversal": "عكس حركة"}
+VAT_KINDS = ("vat_settlement", "vat_payment")
+LABELS.update(vat_settlement="تسوية ضريبة القيمة المضافة", vat_payment="سداد ضريبة القيمة المضافة")
+VAT_INPUT, VAT_OUTPUT = "1520", "2350"
 PARTNER_KINDS = ("partner_withdrawal", "partner_deposit", "partner_capital")
 MAX_PARTNERS = 99
 
@@ -39,6 +42,24 @@ class PostedMovement:
     number: str
     amount: int
     replayed: bool
+
+
+@dataclass(frozen=True)
+class VatPosition:
+    period_end: str
+    movement_date: str
+    input_balance: int
+    output_balance: int
+    current_input: int
+    current_output: int
+
+    @property
+    def offset(self) -> int:
+        return max(0, min(self.input_balance, self.output_balance))
+
+    @property
+    def payable(self) -> int:
+        return max(0, self.output_balance - self.input_balance)
 
 
 @dataclass(frozen=True)
@@ -151,6 +172,10 @@ def expense_accounts(con: sqlite3.Connection) -> list[tuple]:
 
 def _sides(kind, money, other, partner_account, capital_account):
     """(debit, credit) accounts; money is the chosen cash or bank account, other the counterpart."""
+    if kind == "vat_settlement":
+        return VAT_OUTPUT, VAT_INPUT
+    if kind == "vat_payment":
+        return VAT_OUTPUT, money
     if kind == "transfer":
         return other, money
     if kind == "expense":
@@ -171,15 +196,21 @@ def _account_ok(con, code, what) -> None:
 
 
 def _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id, day,
-                 reference, confirmed, skip_closed) -> PostedMovement:
+                 reference, confirmed, skip_closed, *, expected_vat: VatPosition | None = None) -> PostedMovement:
     """Body of post_movement; the caller owns the transaction."""
-    h = _digest(kind, day, amount, money_account, other_account, partner_id, supplier_id, memo, reference)
+    parts = (kind, day, amount, money_account, other_account, partner_id, supplier_id, memo, reference)
+    period_end = expected_vat.period_end if expected_vat is not None else None
+    h = _digest(*parts, period_end) if period_end else _digest(*parts)
     old = con.execute("SELECT id, number, amount, payload_hash FROM treasury_movements WHERE request_key=?",
                       (key,)).fetchone()
     if old:
         if old[3] != h:
             raise TreasuryError("مفتاح الطلب سبق استخدامه لحركة بمحتوى مختلف")
         return PostedMovement(old[0], old[1], old[2], True)
+    if kind in VAT_KINDS:
+        if expected_vat is None:
+            raise TreasuryError("معاينة الضريبة مطلوبة قبل الترحيل")
+        _validate_vat(con, kind, amount, reference, expected_vat)
     partner_account = capital_account = None
     if partner_id:
         row = con.execute("SELECT current_account, capital_account, active FROM partners WHERE id=?",
@@ -203,12 +234,15 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     number = f"TM-{day[:4]}-{movement_id:06d}"
     entry_id = ledger.post_entry(con, by, day, "treasury_movement", movement_id,
                                  f"{LABELS[kind]} {number}: {memo}", [(debit, amount, 0), (credit, 0, amount)])
-    con.execute(
-        "INSERT INTO treasury_movements (id, number, request_key, payload_hash, kind, movement_date, amount, "
-        "debit_account, credit_account, partner_id, supplier_id, reference, memo, journal_entry_id, user_id) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (movement_id, number, key, h, kind, day, amount, debit, credit, partner_id, supplier_id, reference,
-         memo, entry_id, by.id))
+    columns = ("id, number, request_key, payload_hash, kind, movement_date, amount, debit_account, credit_account, "
+               "partner_id, supplier_id, reference, memo, journal_entry_id, user_id")
+    values = (movement_id, number, key, h, kind, day, amount, debit, credit, partner_id, supplier_id,
+              reference, memo, entry_id, by.id)
+    if period_end:
+        columns += ", vat_period_end"
+        values += (period_end,)
+    marks = ",".join("?" for _ in values)
+    con.execute(f"INSERT INTO treasury_movements ({columns}) VALUES ({marks})", values)
     audit(con, by, "treasury.movement", "treasury_movement", movement_id, f"{number} · {kind} · {amount}")
     return PostedMovement(movement_id, number, amount, False)
 
@@ -218,7 +252,7 @@ def _prepare(con, by, request_key, kind, amount, memo, money_account, other_acco
     """Validates a movement without writing; returns (key, memo, reference, day, partner, supplier)."""
     _require_manage(con, by)
     key = _key(request_key)
-    if kind not in KINDS:
+    if kind not in KINDS + VAT_KINDS:
         raise TreasuryError("نوع الحركة غير صالح")
     if type(amount) is not int or amount <= 0:
         raise TreasuryError("المبلغ يجب أن يكون عددًا صحيحًا موجبًا بالقرش")
@@ -233,7 +267,10 @@ def _prepare(con, by, request_key, kind, amount, memo, money_account, other_acco
     locked = ledger.locked_through(con)
     if locked and day <= locked:
         raise TreasuryError(f"التاريخ داخل فترة مالية مقفلة حتى {locked}")
-    if money_account not in MONEY_ACCOUNTS:
+    if kind == "vat_settlement":
+        if money_account is not None or other_account is not None:
+            raise TreasuryError("تسوية الضريبة لا تتضمن حسابًا نقديًا")
+    elif money_account not in MONEY_ACCOUNTS:
         raise TreasuryError("حساب الخزينة يجب أن يكون الصندوق أو أحد حسابات البنوك والمحافظ")
     if kind == "transfer" and (other_account not in MONEY_ACCOUNTS or other_account == money_account):
         raise TreasuryError("التحويل يحتاج حسابين مختلفين من الصندوق والبنوك والمحافظ")
@@ -255,12 +292,82 @@ def post_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, a
                   supplier_id: int | None = None, movement_date: str | None = None,
                   reference: str | None = None, confirmed: bool = False) -> PostedMovement:
     """Posts one manual movement or writes nothing; unusual-but-valid ones need confirmed=True."""
+    if kind not in KINDS:
+        raise TreasuryError("نوع الحركة غير صالح لهذا المستند")
     key, memo, reference, day, partner_id, supplier_id = _prepare(
         con, by, request_key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
         movement_date, reference)
     with transaction(con):
         return _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
                             day, reference, confirmed, False)
+
+
+def vat_position(con: sqlite3.Connection, period_end: str, movement_date: str | None = None) -> VatPosition:
+    """Cumulative balances include later treasury entries explicitly attributed to the same period."""
+    try:
+        cutoff = ledger.valid_date(period_end, "نهاية الفترة الضريبية")
+        day = ledger.valid_date(movement_date or date.today().isoformat(), "تاريخ الحركة")
+    except ledger.LedgerError as e:
+        raise TreasuryError(str(e)) from e
+    if cutoff > day:
+        raise TreasuryError("نهاية الفترة الضريبية لا تتجاوز تاريخ الحركة")
+    rows = con.execute(
+        "SELECT l.account_code, "
+        "coalesce(sum(CASE WHEN coalesce(m.vat_period_end, e.entry_date)<=? THEN l.debit-l.credit ELSE 0 END),0), "
+        "coalesce(sum(l.debit-l.credit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id "
+        "LEFT JOIN treasury_movements m ON e.source_type='treasury_movement' AND m.id=e.source_id "
+        "AND m.journal_entry_id=e.id WHERE e.status='posted' AND e.entry_date<=? "
+        "AND l.account_code IN ('1520','2350') GROUP BY l.account_code", (cutoff, day)).fetchall()
+    balances = {code: (period, current) for code, period, current in rows}
+    i, ci = balances.get(VAT_INPUT, (0, 0))
+    o, co = balances.get(VAT_OUTPUT, (0, 0))
+    return VatPosition(cutoff, day, i, -o, ci, -co)
+
+
+def _validate_vat(con, kind, amount, reference, expected: VatPosition) -> None:
+    position = vat_position(con, expected.period_end, expected.movement_date)
+    if position != expected:
+        raise TreasuryError("تغيّرت أرصدة الضريبة؛ أعد المعاينة قبل الترحيل")
+    if con.execute("SELECT 1 FROM treasury_movements WHERE vat_period_end IS NOT NULL AND movement_date>? LIMIT 1",
+                   (position.movement_date,)).fetchone():
+        raise TreasuryError("لا تسجل حركة ضريبية بتاريخ أسبق من حركة ضريبية مرحّلة")
+    if min(position.input_balance, position.output_balance, position.current_input, position.current_output) < 0:
+        raise TreasuryError("رصيد ضريبي غير معتاد؛ راجع دفتر الأستاذ قبل التسوية أو السداد")
+    if kind == "vat_settlement":
+        existing = con.execute(
+            "SELECT 1 FROM treasury_movements m WHERE m.kind='vat_settlement' AND m.vat_period_end>=? "
+            "AND NOT EXISTS (SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) LIMIT 1",
+            (position.period_end,)).fetchone()
+        if existing:
+            raise TreasuryError("توجد تسوية قائمة لهذه الفترة أو لفترة لاحقة")
+        if not position.offset or amount != position.offset:
+            raise TreasuryError("مبلغ التسوية يجب أن يساوي الرصيد القابل للمقاصة")
+        if amount > min(position.current_input, position.current_output):
+            raise TreasuryError("الرصيد الحالي لا يغطي تسوية الفترة؛ راجع دفتر الأستاذ")
+    else:
+        if position.offset:
+            raise TreasuryError("سوِّ الرصيد القابل للمقاصة قبل سداد الضريبة")
+        if not reference:
+            raise TreasuryError("مرجع سداد الضريبة مطلوب")
+        if amount > min(position.payable, position.current_output):
+            raise TreasuryError("المبلغ أكبر من الضريبة المستحقة القابلة للسداد")
+        if con.execute(
+            "SELECT 1 FROM treasury_movements m WHERE m.kind='vat_payment' AND m.reference=? COLLATE NOCASE "
+            "AND NOT EXISTS (SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) LIMIT 1",
+            (reference,)).fetchone():
+            raise TreasuryError("مرجع سداد الضريبة مستخدم في حركة قائمة")
+
+
+def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, amount: int, memo: str,
+                      expected: VatPosition, money_account: str | None = None, reference: str | None = None,
+                      confirmed: bool = False) -> PostedMovement:
+    if kind not in VAT_KINDS or not isinstance(expected, VatPosition):
+        raise TreasuryError("نوع الحركة الضريبية أو المعاينة غير صالح")
+    key, memo, reference, day, _, _ = _prepare(
+        con, by, request_key, kind, amount, memo, money_account, None, None, None, expected.movement_date, reference)
+    with transaction(con):
+        return _post_locked(con, by, key, kind, amount, memo, money_account, None, None, None,
+                            day, reference, confirmed, False, expected_vat=expected)
 
 
 def _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed=False) -> list[str]:
@@ -315,11 +422,16 @@ def reverse_movement(con: sqlite3.Connection, by, *, request_key: str, movement_
         entry_id = ledger.post_entry(con, by, day, "treasury_movement", new_id,
                                      f"{LABELS['reversal']} {src[1]} {number}: {memo}",
                                      [(src[4], src[2], 0), (src[3], 0, src[2])])
-        con.execute(
-            "INSERT INTO treasury_movements (id, number, request_key, payload_hash, kind, movement_date, amount, "
-            "debit_account, credit_account, partner_id, supplier_id, memo, reverses_id, journal_entry_id, user_id) "
-            "VALUES (?,?,?,?,'reversal',?,?,?,?,?,?,?,?,?,?)",
-            (new_id, number, key, h, day, src[2], src[4], src[3], src[5], src[6], memo, movement_id, entry_id, by.id))
+        columns = ("id, number, request_key, payload_hash, kind, movement_date, amount, debit_account, "
+                   "credit_account, partner_id, supplier_id, memo, reverses_id, journal_entry_id, user_id")
+        values = (new_id, number, key, h, "reversal", day, src[2], src[4], src[3], src[5], src[6],
+                  memo, movement_id, entry_id, by.id)
+        if src[0] in VAT_KINDS:
+            period = con.execute("SELECT vat_period_end FROM treasury_movements WHERE id=?", (movement_id,)).fetchone()[0]
+            columns += ", vat_period_end"
+            values += (period,)
+        marks = ",".join("?" for _ in values)
+        con.execute(f"INSERT INTO treasury_movements ({columns}) VALUES ({marks})", values)
         audit(con, by, "treasury.reverse", "treasury_movement", new_id, f"{number} عكس {src[1]}")
     return PostedMovement(new_id, number, src[2], False)
 
