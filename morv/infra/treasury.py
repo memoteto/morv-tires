@@ -162,6 +162,11 @@ def movement_info(con: sqlite3.Connection, movement_id: int) -> tuple | None:
         "LEFT JOIN suppliers s ON s.id = m.supplier_id WHERE m.id = ?", (movement_id,)).fetchone()
 
 
+def movement_vat_period(con: sqlite3.Connection, movement_id: int) -> str | None:
+    row = con.execute("SELECT vat_period_end FROM treasury_movements WHERE id=?", (movement_id,)).fetchone()
+    return row[0] if row else None
+
+
 def expense_accounts(con: sqlite3.Connection) -> list[tuple]:
     marks = ",".join("?" * len(EXPENSE_ACCOUNTS))
     return con.execute(f"SELECT code, name FROM accounts WHERE code IN ({marks}) AND active = 1 ORDER BY code",

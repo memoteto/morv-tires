@@ -4,6 +4,11 @@ from dataclasses import dataclass
 
 ACCOUNTS = ("1110", "1130", "1210", "1220", "1230")
 _IN = "(" + ",".join(f"'{a}'" for a in ACCOUNTS) + ")"
+VAT_SETTLEMENT_FILTER = "vat_settlement"
+_VAT_WHERE = ("l.account_code='2350' AND EXISTS (SELECT 1 FROM treasury_movements m "
+              "LEFT JOIN treasury_movements o ON o.id=m.reverses_id "
+              "WHERE m.journal_entry_id=l.entry_id AND m.vat_period_end IS NOT NULL "
+              "AND coalesce(o.kind,m.kind)='vat_settlement')")
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,8 @@ def balances(con: sqlite3.Connection) -> tuple[tuple[str, int], ...]:
 
 
 def _where(account: str | None) -> tuple[str, tuple]:
+    if account == VAT_SETTLEMENT_FILTER:
+        return _VAT_WHERE, ()
     if account in ACCOUNTS:
         return "l.account_code = ?", (account,)
     return f"l.account_code IN {_IN}", ()
@@ -36,7 +43,7 @@ def movements(con: sqlite3.Connection, account: str | None = None, query: str = 
     """Newest posting first. Without an account the table is walked newest-first and stops at the limit;
     the account index would force sorting every cash line (measured 99ms vs 0.5ms on 200k lines)."""
     where, args = _where(account)
-    index_hint = "" if account in ACCOUNTS else "NOT INDEXED"
+    index_hint = "" if account in ACCOUNTS or account == VAT_SETTLEMENT_FILTER else "NOT INDEXED"
     text = (query or "").strip()
     if text:
         where += " AND (instr(e.memo, ?) > 0 OR instr(e.entry_date, ?) > 0)"
@@ -53,7 +60,10 @@ def account_names(con: sqlite3.Connection, codes) -> dict[str, str]:
     return dict(con.execute(f"SELECT code, name FROM accounts WHERE code IN ({marks})", tuple(codes)).fetchall())
 
 
-def count(con: sqlite3.Connection) -> int:
+def count(con: sqlite3.Connection, account: str | None = None) -> int:
+    if account == VAT_SETTLEMENT_FILTER:
+        return con.execute("SELECT count(*) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id "
+                           f"WHERE e.status='posted' AND {_VAT_WHERE}").fetchone()[0]
     return con.execute(f"SELECT count(*) FROM journal_lines l WHERE l.account_code IN {_IN}").fetchone()[0]
 
 
