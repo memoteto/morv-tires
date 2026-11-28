@@ -111,7 +111,6 @@ def pick_batches(session, item_id: int, qty: int, picks: dict | None, parent=Non
 def opener_button(text: str):
     """Built here so the sale page gets a focusable control from a shared component, not its own button."""
     from morv.ui.widgets import icon_button
-    btn = icon_button(text, "inventory")
-    btn.setObjectName("batchPick")
+    btn = icon_button(text, "inventory")      # Standard styling: no new object name, no theme rule
     btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     return btn
