@@ -1,0 +1,5 @@
+source_ref=phase-p04e3-vat-settlement
+source_sha=839154c950737a18944181ab735284d779253a3f
+checkout_sha=039d4607fe31a89bd2e9d1fd8a2faaf6ded69ce4
+run_id=46180462202
+run_attempt=1
