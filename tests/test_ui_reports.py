@@ -131,7 +131,8 @@ class ReportsPageTest(unittest.TestCase):
         html = table_html(page.table)
         self.assertNotIn("<h2>", html)
         self.assertIn("font-size:16pt", html)
-        self.assertIn("<span dir='ltr'>", html.split("</p>")[1])      # the subtitle line
+        self.assertIn("<span dir='ltr'>", html)
+        self.assertNotIn("تاريخ ووقت الطباعة", html)
 
     def test_report_row_styles_follow_theme_and_leave_detail_rows_plain(self):
         from PySide6.QtCore import Qt
@@ -163,10 +164,11 @@ class ReportsPageTest(unittest.TestCase):
                       ("البيان", "المستند", "التاريخ", "المبلغ"), (TEXT, CODE, DATE, MONEY),
                       (("grand", ("اختبار", "INV-123", "2026-11-01", -20000)),))
         doc = QTextDocument()
-        doc.setHtml(table_html(table, shop_name="محل اختبار", printed_on="2026-11-28"))
+        from morv.infra.shop import Shop
+        doc.setHtml(table_html(table, shop=Shop(name="محل اختبار")))
         doc.setTextWidth(800)
         doc.documentLayout().documentSize()
-        frame = doc.rootFrame().childFrames()[0]
+        frame = doc.rootFrame().childFrames()[-1]
         self.assertEqual(frame.columns(), len(table.headers))
         blocks = [frame.cellAt(0, col).firstCursorPosition().block() for col in range(4)]
         self.assertEqual([block.text() for block in blocks], list(reversed(table.headers)))
@@ -180,7 +182,7 @@ class ReportsPageTest(unittest.TestCase):
         sign = amount.text().index("-")
         self.assertLess(line.cursorToX(sign)[0], line.cursorToX(sign + 1)[0])
         self.assertIn("محل اختبار", doc.toPlainText())
-        self.assertIn("تاريخ الطباعة", doc.toPlainText())
+        self.assertNotIn("تاريخ ووقت الطباعة", doc.toPlainText())
 
     def test_report_pdf_receives_the_configured_shop_name(self):
         from unittest.mock import patch
@@ -189,7 +191,42 @@ class ReportsPageTest(unittest.TestCase):
         page = self.page()
         with patch("morv.ui.report_export.export_pdf") as export:
             page.export_pdf_to("unused.pdf")
-        export.assert_called_once_with(page.table, "unused.pdf", shop_name="محل اختبار")
+        from morv.infra import shop
+        export.assert_called_once_with(page.table, "unused.pdf", shop=shop.load(self.con),
+                                       operator=self.session.user.display_name)
+
+    def test_pdf_compact_identity_and_fixed_footer_on_every_page(self):
+        from dataclasses import replace
+        from PySide6.QtGui import QColor
+        from morv.infra.shop import Shop
+        from morv.ui import report_export, tokens
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat"))
+        table = page.table
+        shop = Shop(name="محل اختبار", phone="01000000000", activity="نشاط اختباري",
+                    address="عنوان اختباري", tax_registered=True, tax_id="123-456-789",
+                    commercial_register="987654")
+        html = report_export.table_html(table, shop=shop)
+        for value in ("محل اختبار", "01000000000", "123-456-789", "ضريبة القيمة المضافة"):
+            self.assertIn(value, html)
+        for value in ("نشاط اختباري", "عنوان اختباري", "987654", "تاريخ ووقت الطباعة"):
+            self.assertNotIn(value, html)
+        self.assertNotIn("123-456-789", report_export.table_html(table, shop=replace(shop, tax_registered=False)))
+        self.assertIn("تاريخ ووقت الطباعة", report_export._footer_html("2026-11-28 19:45", "المدير", 2, 3))
+        self.assertIn("المدير", report_export._footer_html("2026-11-28 19:45", "المدير", 2, 3))
+        rect = report_export._page_layout(table).paintRectPixels(96)
+        long_table = replace(table, rows=table.rows * 12)
+        body, body_h, footer_h = report_export._page_documents(
+            long_table, shop, "2026-11-28 19:45", "المدير", rect.width(), rect.height())
+        self.assertGreater(body.pageCount(), 1)
+        self.assertAlmostEqual(body_h + footer_h + 10, rect.height())
+        self.assertEqual(body.rootFrame().childFrames()[-1].format().headerRowCount(), 1)
+        y = round(rect.height() - footer_h - 5)
+        for t, index in ((table, 0), (long_table, 0), (long_table, body.pageCount() - 1)):
+            with self.subTest(page=index, rows=len(t.rows)):
+                image = report_export.preview_image(t, shop=shop, printed_at="2026-11-28 19:45",
+                                                    operator="المدير", page_index=index)
+                self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
 
     def test_slow_moving_offers_day_thresholds_and_journal_exports_everything(self):
         import os

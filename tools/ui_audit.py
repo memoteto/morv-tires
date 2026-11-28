@@ -345,6 +345,13 @@ def _capture_vat_report(win, app, out, tag, report):
                 or not page.export_pdf_btn.isEnabled() or not page.export_csv_btn.isEnabled()):
             raise RuntimeError("audit: VAT report or export controls unavailable")
         _capture_checked(win, app, out, f"page_reports_vat_{tag}", report)
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+        sample = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+        image = report_export.preview_image(page.table, shop=sample, printed_at="2026-11-28 19:45",
+                                            operator="المدير")
+        if not image.save(str(out / f"print_report_vat_{tag}.png")):
+            raise RuntimeError("audit: could not save report print preview")
     finally:
         page.from_edit.setText(previous_from)
         page.to_edit.setText(previous_to)

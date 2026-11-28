@@ -253,7 +253,8 @@ class ReportsPage(ListPage):
         reports.to_csv(self._export_table(), path)
 
     def export_pdf_to(self, path: str) -> None:
-        report_export.export_pdf(self._export_table(), path, shop_name=shop.load(self.session.con).name)
+        report_export.export_pdf(self._export_table(), path, shop=shop.load(self.session.con),
+                                 operator=self.session.user.display_name)
 
     def export_csv(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "تصدير التقرير", f"{self.table.title}.csv", "Excel (*.csv)")
