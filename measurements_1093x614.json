@@ -1,0 +1,114 @@
+{
+  "small_confirm_1093x614_light": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      460,
+      179
+    ],
+    "size": [
+      460,
+      179
+    ]
+  },
+  "medium_movement_1093x614_light": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      600,
+      501
+    ],
+    "size": [
+      600,
+      501
+    ]
+  },
+  "large_item_1093x614_light": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      900,
+      554
+    ],
+    "size": [
+      900,
+      554
+    ]
+  },
+  "table_return_1093x614_light": {
+    "clipped_buttons": [],
+    "tables": [
+      {
+        "name": "QTableView",
+        "viewport_w": 1011,
+        "columns_w": 1011,
+        "h_scroll": false,
+        "rows": 4
+      }
+    ],
+    "window": [
+      1053,
+      554
+    ],
+    "size": [
+      1053,
+      554
+    ]
+  },
+  "small_confirm_1093x614_dark": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      460,
+      179
+    ],
+    "size": [
+      460,
+      179
+    ]
+  },
+  "medium_movement_1093x614_dark": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      600,
+      501
+    ],
+    "size": [
+      600,
+      501
+    ]
+  },
+  "large_item_1093x614_dark": {
+    "clipped_buttons": [],
+    "tables": [],
+    "window": [
+      900,
+      554
+    ],
+    "size": [
+      900,
+      554
+    ]
+  },
+  "table_return_1093x614_dark": {
+    "clipped_buttons": [],
+    "tables": [
+      {
+        "name": "QTableView",
+        "viewport_w": 1011,
+        "columns_w": 1011,
+        "h_scroll": false,
+        "rows": 4
+      }
+    ],
+    "window": [
+      1053,
+      554
+    ],
+    "size": [
+      1053,
+      554
+    ]
+  }
+}
