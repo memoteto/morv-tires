@@ -15,7 +15,7 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import icon_button, muted, primary_button
+from morv.ui.widgets import activate_button, icon_button, muted, primary_button
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -55,7 +55,7 @@ class ListPage(QWidget):
             self.add_btn = (primary_button(self.add_label, self.add_icon) if self.add_primary
                             else icon_button(self.add_label, self.add_icon) if self.add_icon
                             else QPushButton(self.add_label))
-            self.add_btn.clicked.connect(lambda: self.open_dialog(None))
+            self.add_btn.clicked.connect(lambda: self.open_dialog(None) if self.can_edit() else None)
             self.add_btn.setEnabled(self.can_edit())
             head.addWidget(self.add_btn)
         root.addLayout(head)
@@ -178,7 +178,7 @@ class ListPage(QWidget):
         body.addWidget(self.preview, 1)
         root.addLayout(body, 1)
 
-        QShortcut(QKeySequence("Ctrl+N"), self, activated=lambda: self.open_dialog(None) if self.can_edit() else None)
+        QShortcut(QKeySequence("Ctrl+N"), self, activated=lambda: activate_button(self.add_btn))
         QShortcut(QKeySequence("Esc"), self, activated=self.hide_preview)
         QShortcut(QKeySequence("F2"), self, activated=self.search.setFocus)
         self.current_id = None

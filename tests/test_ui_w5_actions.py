@@ -83,6 +83,10 @@ class CentralActionTest(unittest.TestCase):
                 page.allowed = state != "permission_denied"
                 self.shortcut(page, "Ctrl+N").activated.emit()
                 self.assertEqual(page.opened, [None] if state == "enabled" else [])
+                if state in ("permission_denied", "enabled"):
+                    page.opened.clear()
+                    page.add_btn.click()
+                    self.assertEqual(page.opened, [None] if state == "enabled" else [])
                 page.close()
 
     def test_modal_footer_primary_is_physically_right_of_cancel(self):
