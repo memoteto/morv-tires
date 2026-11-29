@@ -260,10 +260,12 @@ def field(title: str, widget: QWidget, locked: bool = False) -> QWidget:
     v = QVBoxLayout(w)
     v.setContentsMargins(0, 0, 0, 0)
     v.setSpacing(6)
+    label = field_label(title)
+    label.setWordWrap(True)
     if locked:
         h = QHBoxLayout()
         h.setSpacing(4)
-        h.addWidget(field_label(title))
+        h.addWidget(label)
         ic = QLabel()
         ic.setPixmap(icons.icon("lock", ICON_MUTED, 13).pixmap(13, 13))
         h.addWidget(ic)
@@ -271,7 +273,7 @@ def field(title: str, widget: QWidget, locked: bool = False) -> QWidget:
         h.addStretch(1)
         v.addLayout(h)
     else:
-        v.addWidget(field_label(title))
+        v.addWidget(label)
     v.addWidget(widget)
     return w
 
