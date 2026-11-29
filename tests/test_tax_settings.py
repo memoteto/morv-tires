@@ -46,8 +46,8 @@ class TaxSettingsTests(unittest.TestCase):
         self.assertFalse(tax_settings.load(self.con).enabled)
         self.assertEqual(self.audit_rows(), [])
 
-    def test_a_cashier_granted_settings_edit_is_still_refused(self):
-        users.set_permission(self.con, self.admin, self.cashier.id, "settings.edit", True)
+    def test_a_cashier_granted_the_permission_is_still_refused(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "tax.settings", True)
         with self.assertRaises(TaxSettingsError):
             tax_settings.save(self.con, self.cashier, TaxSettings(enabled=True), "سبب كافٍ")
 

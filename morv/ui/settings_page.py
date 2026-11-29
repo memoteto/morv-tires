@@ -55,7 +55,7 @@ SETTINGS_GROUPS = (
     ("الإدارة المالية", "treasury", (
         ("partners", "الشركاء", "customers", "treasury.manage"),
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
-        ("tax", "الضريبة", "reports", "settings.edit"),
+        ("tax", "الضريبة", "reports", "tax.settings"),
     )),
     ("الأمان والبيانات", "shield", (
         ("users", "المستخدمون والصلاحيات", "user", "users.manage"),

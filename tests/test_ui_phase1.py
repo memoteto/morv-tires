@@ -159,7 +159,7 @@ class SettingsTest(_Base):
         self.make_admin()
         k = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         admin_page = SettingsPage(self.session())        # kept in a variable, or Qt takes it and its tabs away
-        self.assertEqual(len(admin_page.destinations), 10)
+        self.assertEqual(len(admin_page.destinations), 11)
         self.assertIsNotNone(admin_page.fields_tab)
         p = SettingsPage(self.session(k))
         self.assertEqual(len(p.destinations), 3)               # appearance, shortcuts and backup only

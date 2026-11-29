@@ -5,7 +5,7 @@ from datetime import date
 
 from morv.infra import settings
 from morv.infra.db.connection import transaction
-from morv.infra.users import audit
+from morv.infra.users import audit, has_permission
 
 # Flip only when the installment tax engine exists and its formula is approved legally and by accounting.
 INSTALLMENT_TAX_ENGINE_READY = False
@@ -78,7 +78,7 @@ def save(con: sqlite3.Connection, by, new: TaxSettings, reason: str) -> TaxSetti
     """Manager only; one transaction writes the changed keys and one audit row with old and new values."""
     reason = (reason or "").strip()
     with transaction(con):
-        if by is None or not by.is_manager:
+        if by is None or not by.is_manager or not has_permission(con, by, "tax.settings"):
             raise TaxSettingsError("تغيير الإعدادات الضريبية للمدير فقط")
         if len(reason) < 3:
             raise TaxSettingsError("اكتب سبب التغيير (3 أحرف على الأقل)")

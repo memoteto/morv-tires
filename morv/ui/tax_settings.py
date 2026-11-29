@@ -15,7 +15,7 @@ class TaxTab(FormBody):
     def __init__(self, session):
         super().__init__()
         self.session = session
-        self.editable = session.user.is_manager and session.can("settings.edit")
+        self.editable = session.user.is_manager and session.can("tax.settings")
         data = tax_settings.load(session.con)
         vat, inner, _ = section_card("ضريبة القيمة المضافة", "cash")
         self.vat_enabled = QCheckBox("تفعيل ضريبة القيمة المضافة")

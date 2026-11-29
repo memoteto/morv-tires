@@ -21,7 +21,7 @@ class TaxTabTest(unittest.TestCase):
         self.addCleanup(self.con.close)
         self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
-        users.set_permission(self.con, self.admin, self.cashier.id, "settings.edit", True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "tax.settings", True)
         self.session, self.cashier_session = Session(self.con, self.admin), Session(self.con, self.cashier)
         self.app = get_app()
 
