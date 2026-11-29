@@ -34,6 +34,7 @@ LAYOUT = dict(
     page_margin_y=16, page_header_min=56, page_footer_min=48,
     page_back_min=38, page_back_icon=18, page_back_gap=8,
     shop_logo_preview=80, form_field_min=180, print_policy_min_height=80,
+    form_input_min_height=38, form_label_gap=6, form_permission_gap=4, form_row_gap=10,
     print_preview_min_height=300, print_preview_min_width=170,
     settings_card_min=320, settings_group_header_min=54, settings_link_min=44,
     settings_user_list_max=320, settings_partner_preview_max=420,

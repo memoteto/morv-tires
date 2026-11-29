@@ -85,3 +85,36 @@ class CentralFieldTitleTest(unittest.TestCase):
         idle = QSignalSpy(grid._timer.timeout)
         QTest.qWait(100)
         self.assertEqual(idle.count(), 0, "adaptive fields must not reflow continuously at idle")
+
+    def test_central_field_metrics_follow_tokens_without_local_styles(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QComboBox, QLineEdit, QSpinBox
+
+        from morv.ui import theme
+        from morv.ui.tokens import LAYOUT
+        from morv.ui.widgets import field, form
+
+        metrics = {"form_input_min_height": 46, "form_label_gap": 9,
+                   "form_permission_gap": 7, "form_row_gap": 13}
+        with patch.dict(LAYOUT, metrics):
+            editor = QLineEdit()
+            wrapper = own_widget(self, field("المبلغ", editor, locked=True))
+            self.assertEqual(wrapper.layout().spacing(), metrics["form_label_gap"])
+            self.assertEqual(wrapper.layout().itemAt(0).layout().spacing(),
+                             metrics["form_permission_gap"])
+            self.assertEqual(form().spacing(), metrics["form_row_gap"])
+            self.assertEqual(wrapper.styleSheet(), "")
+            self.assertEqual(editor.styleSheet(), "")
+            for dark in (False, True):
+                with self.subTest(dark=dark):
+                    qss = theme.qss(dict(theme.colors(dark), fs=theme.DEFAULT_SIZE))
+                    for selector in ("QLineEdit", "QComboBox", "QSpinBox", "QComboBox#payMethod",
+                                     "QDateEdit#statementDate, QDateEdit#dateEdit"):
+                        rule = qss.split(selector + " {", 1)[1].split("}", 1)[0]
+                        self.assertIn("min-height:46px;", rule)
+                    for widget_type in (QLineEdit, QComboBox, QSpinBox):
+                        control = own_widget(self, widget_type())
+                        control.setStyleSheet(qss)
+                        control.ensurePolished()
+                        self.assertGreaterEqual(control.minimumSizeHint().height(), 46)
