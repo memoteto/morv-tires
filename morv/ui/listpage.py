@@ -152,10 +152,14 @@ class SummaryDetailRow(QWidget):
                    or value_width < LAYOUT["summary_field_value_min"]
                    or text_width > value_width * 2)
         if stacked != self._stacked:
+            self.row.removeWidget(self.key_label)
             self.row.removeWidget(self.value_label)
+            self.key_label.setWordWrap(stacked)
             if stacked:
+                self.row.addWidget(self.key_label, 0, 0, 1, 2)
                 self.row.addWidget(self.value_label, 1, 0, 1, 2)
             else:
+                self.row.addWidget(self.key_label, 0, 0)
                 self.row.addWidget(self.value_label, 0, 1)
             self._stacked = stacked
         self.row.setSpacing(5 if stacked else 8)
