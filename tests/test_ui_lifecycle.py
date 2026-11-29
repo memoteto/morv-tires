@@ -67,6 +67,10 @@ class WindowLifecycleTest(unittest.TestCase):
         from shiboken6 import isValid
         return sum(1 for w in self.app.allWidgets() if isValid(w))
 
+    def widget_names(self):
+        from shiboken6 import isValid
+        return sorted(f"{type(w).__name__}({w.objectName()})" for w in self.app.allWidgets() if isValid(w))
+
     def visit_every_page(self, w):
         from morv.ui.shell import NAV
         for key, *_ in NAV:
@@ -83,14 +87,19 @@ class WindowLifecycleTest(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
 
     def test_opening_and_closing_the_main_window_repeatedly_leaks_no_widgets(self):
-        counts = []
+        counts, names = [], []
         for _ in range(3):
             w, close = self.open_window()
             self.visit_every_page(w)
             close()
             counts.append(self.alive_widgets())
-        self.assertEqual(counts[1], counts[0], f"widgets grew between cycles: {counts}")
-        self.assertEqual(counts[2], counts[1], f"widgets grew between cycles: {counts}")
+            names.append(self.widget_names())
+        for earlier, later in zip(names, names[1:], strict=False):
+            grown = list(later)
+            for name in earlier:
+                if name in grown:
+                    grown.remove(name)
+            self.assertEqual(grown, [], f"widgets survived a closed window: {grown}; counts {counts}")
 
     def test_changing_the_theme_repeatedly_keeps_widgets_and_stylesheet_stable(self):
         w, close = self.open_window()
