@@ -336,6 +336,12 @@ def _validate_vat(con, kind, amount, reference, expected: VatPosition) -> None:
     if con.execute("SELECT 1 FROM treasury_movements WHERE vat_period_end IS NOT NULL AND movement_date>? LIMIT 1",
                    (position.movement_date,)).fetchone():
         raise TreasuryError("لا تسجل حركة ضريبية بتاريخ أسبق من حركة ضريبية مرحّلة")
+    # A later cumulative cutoff already includes earlier liabilities. Reversed pairs no longer consume them.
+    if con.execute(
+        "SELECT 1 FROM treasury_movements m WHERE m.kind IN ('vat_settlement','vat_payment') AND m.vat_period_end>? "
+        "AND NOT EXISTS (SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) LIMIT 1",
+        (position.period_end,)).fetchone():
+        raise TreasuryError("توجد حركة ضريبية قائمة لفترة لاحقة؛ استخدم نهاية تلك الفترة أو فترة أحدث")
     if min(position.input_balance, position.output_balance, position.current_input, position.current_output) < 0:
         raise TreasuryError("رصيد ضريبي غير معتاد؛ راجع دفتر الأستاذ قبل التسوية أو السداد")
     if kind == "vat_settlement":

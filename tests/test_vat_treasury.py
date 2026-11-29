@@ -101,6 +101,27 @@ class VatTreasuryTest(_Fixture, unittest.TestCase):
         self.assertEqual(before, self.snapshot(before))
         self.assertEqual(self.balance("2350"), -14000)
 
+    def test_current_cutoff_can_pay_remaining_vat_after_earlier_payment(self):
+        settings.put(self.con, "tax.enabled", "1")
+        settings.put(self.con, "tax.rate", "1400")
+        for n, day in enumerate(("2026-11-03", "2026-11-20"), start=1):
+            sales.post_sale(self.con, self.admin, request_key=f"vat-current-sale-{n}", customer_id=None, sale_date=day,
+                            lines=[SaleLineIn(self.service, 1, 100000)],
+                            payments=[Payment("cash", 114000, received=114000)],
+                            prices_tax_inclusive=False)
+        first = self.pos("2026-11-03", "2026-11-04")
+        self.move("vat_payment", 14000, "vat-current-pay-01", expected=first,
+                  money_account="1110", reference="CURRENT-1")
+        current = self.pos("2026-11-20", "2026-11-21")
+        self.assertEqual((current.offset, current.payable), (0, 14000))
+        self.move("vat_payment", 7000, "vat-current-pay-02", expected=current,
+                  money_account="1110", reference="CURRENT-2")
+        self.move("vat_payment", 7000, "vat-current-pay-03",
+                  expected=self.pos("2026-11-20", "2026-11-21"),
+                  money_account="1110", reference="CURRENT-3", confirmed=True)
+        self.assertEqual(self.balance("2350"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_input_surplus_and_stale_preview(self):
         self.seed(buy=100000, sell=90000)
         old = self.pos()
