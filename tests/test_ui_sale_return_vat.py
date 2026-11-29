@@ -12,7 +12,7 @@ from tests.test_sale_output_vat import _Fixture
 
 @require_qt()
 class SaleReturnUiTest(_Fixture, unittest.TestCase):
-    version = 38
+    version = 44
 
     def setUp(self):
         super().setUp()
