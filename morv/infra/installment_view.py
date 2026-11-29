@@ -26,6 +26,7 @@ class ContractView:
     whatsapp_ok: int
     guarantor_name: str
     rows: tuple
+    interest_tax: int = 0
 
 
 def _like(query: str) -> str:
@@ -115,7 +116,10 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
         raise LookupError("العقد غير موجود")
     rows = con.execute("SELECT no, due_date, amount, principal, markup, balance_after FROM installment_rows "
                        "WHERE contract_id=? ORDER BY no", (contract_id,)).fetchall()
-    return ContractView(*head, rows=tuple(rows))
+    tax = con.execute("SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN installment_contracts c "
+                      "ON c.journal_entry_id = l.entry_id WHERE c.id=? AND l.account_code='2350'",
+                      (contract_id,)).fetchone()[0]
+    return ContractView(*head, rows=tuple(rows), interest_tax=tax)
 
 
 @dataclass(frozen=True)

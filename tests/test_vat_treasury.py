@@ -14,7 +14,7 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class VatTreasuryTest(_Fixture, unittest.TestCase):
-    version = 41
+    version = 43
 
     def seed(self, *, buy=50000, sell=100000):
         settings.put(self.con, "tax.enabled", "1")

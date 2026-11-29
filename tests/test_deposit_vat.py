@@ -17,7 +17,7 @@ WIDE = ("2020-01-01", "2099-12-31")
 
 
 class DepositVatTest(_Fixture, unittest.TestCase):
-    version = 42
+    version = 43
 
     def setUp(self):
         super().setUp()

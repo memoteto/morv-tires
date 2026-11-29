@@ -8,12 +8,14 @@ from datetime import date
 from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import ledger
+from morv.core import installment_tax as tax_calc
+from morv.infra import installment_tax, ledger, settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
 RECEIVABLE_ACCOUNT = "1320"
 DEFERRED_INTEREST_ACCOUNT = "2410"
+OUTPUT_VAT_ACCOUNT = "2350"
 DOWN_METHODS = ("cash", "card", "transfer", "wallet")
 
 
@@ -50,8 +52,10 @@ class PostedPayment:
 COLLECT_METHODS = ("cash", "card", "transfer", "wallet")
 
 
-def _hash(sale_id, day, down, rate_bp, months, first_due, down_method) -> str:
+def _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method=None) -> str:
     body = [sale_id, day, down, rate_bp, months, first_due, down_method]
+    if tax_method:
+        body.append(tax_method)
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -74,8 +78,12 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
                   months: int, first_due: str, national_id: str, down_method: str | None = None,
                   contract_date: str | None = None, address: str = "", work_place: str = "",
                   whatsapp_ok: bool = False, guarantor: Guarantor | None = None,
-                  notes: str | None = None) -> PostedContract:
-    """Posts the contract, its schedule and its entry together, or writes nothing at all."""
+                  notes: str | None = None, tax_method: str | None = None,
+                  expected_tax: int | None = None) -> PostedContract:
+    """Posts the contract, its schedule and its entry together, or writes nothing at all.
+
+    Interest VAT, when active, is paid at signing with tax_method and booked to output VAT, never to the rows.
+    """
     if by is None or not has_permission(con, by, "installments.manage"):
         raise ContractError("لا تملك صلاحية اعتماد عقود التقسيط")
     key = (request_key or "").strip()
@@ -92,7 +100,7 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         down_method = None
 
     with transaction(con):
-        h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method)
+        h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method)
         old = con.execute("SELECT id, number, months, instalments_total, contract_total, payload_hash "
                           "FROM installment_contracts WHERE request_key=?", (key,)).fetchone()
         if old:
@@ -111,6 +119,16 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         customer = con.execute("SELECT active FROM customers WHERE id=?", (sale[4],)).fetchone()
         if not customer[0]:
             raise ContractError("العميل موقوف")
+        try:
+            itax = installment_tax.quote(con, sale_id=sale_id, day=day, financed=terms.financed,
+                                         gross=terms.cash_price, markup=terms.markup, months=months)
+        except tax_calc.InterestTaxError as e:
+            raise ContractError(str(e)) from e
+        tax = itax.tax if itax else 0
+        if expected_tax is not None and expected_tax != tax:
+            raise ContractError("تغيّرت ضريبة الفوائد عن المعروضة؛ راجع العقد قبل الاعتماد")
+        if tax and tax_method not in DOWN_METHODS:
+            raise ContractError("طريقة دفع ضريبة الفوائد عند التعاقد مطلوبة")
 
         contract_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM installment_contracts").fetchone()[0]
         number = f"IC-{day[:4]}-{contract_id:06d}"
@@ -119,6 +137,8 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
             entry += [(PAYMENT_ACCOUNT[down_method], down, 0), (RECEIVABLE_ACCOUNT, 0, down)]
         if terms.markup:
             entry += [(RECEIVABLE_ACCOUNT, terms.markup, 0), (DEFERRED_INTEREST_ACCOUNT, 0, terms.markup)]
+        if tax:
+            entry += [(PAYMENT_ACCOUNT[tax_method], tax, 0), (OUTPUT_VAT_ACCOUNT, 0, tax)]
         entry_id = None
         if entry:
             try:
@@ -127,17 +147,19 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
             except ledger.LedgerError as e:
                 raise ContractError(str(e)) from e
         g = guarantor or Guarantor()
-        con.execute(
-            "INSERT INTO installment_contracts (id, number, request_key, payload_hash, sale_id, customer_id, "
-            "contract_date, cash_price, down, financed, rate_bp, markup, months, instalments_total, contract_total, "
-            "first_due, down_method, national_id, address, work_place, whatsapp_ok, guarantor_name, guarantor_mobile, "
-            "guarantor_nid, guarantor_relation, notes, journal_entry_id, user_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (contract_id, number, key, h, sale_id, sale[4], day, terms.cash_price, down, terms.financed, rate_bp,
-             terms.markup, months, terms.instalments_total, terms.contract_total, terms.rows[0].due_date, down_method,
-             nid, address.strip() or None, work_place.strip() or None, int(bool(whatsapp_ok)),
-             g.name.strip() or None, g.mobile.strip() or None, g.national_id.strip() or None,
-             g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id))
+        columns = ("id, number, request_key, payload_hash, sale_id, customer_id, contract_date, cash_price, down, "
+                   "financed, rate_bp, markup, months, instalments_total, contract_total, first_due, down_method, "
+                   "national_id, address, work_place, whatsapp_ok, guarantor_name, guarantor_mobile, guarantor_nid, "
+                   "guarantor_relation, notes, journal_entry_id, user_id")
+        values = [contract_id, number, key, h, sale_id, sale[4], day, terms.cash_price, down, terms.financed, rate_bp,
+                  terms.markup, months, terms.instalments_total, terms.contract_total, terms.rows[0].due_date,
+                  down_method, nid, address.strip() or None, work_place.strip() or None, int(bool(whatsapp_ok)),
+                  g.name.strip() or None, g.mobile.strip() or None, g.national_id.strip() or None,
+                  g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id]
+        if itax:
+            columns += ", " + ", ".join(_TAX_COLUMNS)
+            values += _tax_values(con, itax, tax_method)
+        con.execute(f"INSERT INTO installment_contracts ({columns}) VALUES ({','.join('?' * len(values))})", values)
         for r in terms.rows:
             con.execute("INSERT INTO installment_rows (contract_id, no, due_date, principal, markup, amount, "
                         "balance_after) VALUES (?,?,?,?,?,?,?)",
@@ -145,6 +167,16 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         audit(con, by, "installment.contract", "installment_contract", contract_id,
               f"{number} · {terms.contract_total} · {months}")
     return PostedContract(contract_id, number, months, terms.monthly, terms.contract_total, False)
+
+
+_TAX_COLUMNS = ("tax_method", "tax_reference_bp", "tax_reference_date", "tax_rate_bp", "tax_base",
+                "tax_reference_interest", "tax_taxable_interest", "tax_amount", "tax_pay_method")
+
+
+def _tax_values(con: sqlite3.Connection, itax, pay_method) -> list:
+    """Snapshot stored in the contract: method, reference rate and its date, VAT rate and every amount."""
+    return [itax.method, itax.reference_bp, settings.get(con, "tax.installment.reference_date"), itax.rate_bp,
+            itax.base, itax.reference_interest, itax.taxable_interest, itax.tax, pay_method if itax.tax else None]
 
 
 def _payment_hash(contract_id, day, amount, method) -> str:
