@@ -34,6 +34,19 @@ def transaction(con: sqlite3.Connection):
         raise
 
 
+@contextmanager
+def read_snapshot(con: sqlite3.Connection):
+    """One consistent view for several reads on a reader connection; WAL keeps writers unblocked."""
+    if con.in_transaction:
+        raise NestedTransaction("لقطة قراءة داخل معاملة: استدعِ الدالة من خارج transaction()")
+    con.execute("BEGIN")
+    try:
+        yield con
+    finally:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+
+
 def _apply_pragmas(con: sqlite3.Connection) -> None:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=FULL")

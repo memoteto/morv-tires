@@ -51,6 +51,27 @@ class RunAsyncTest(unittest.TestCase):
         self.assertEqual(delivered_on, threading.main_thread().name)
         self.assertNotEqual(worker_thread, threading.main_thread().name)
 
+    def test_journal_csv_is_written_by_a_reader_off_the_ui_thread(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.infra import ledger, reports, users
+        from morv.infra.db.connection import transaction
+        con = self.file_db()
+        admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
+        with transaction(con):
+            ledger.post_entry(con, admin, "2026-11-02", "sale", 1, "بيع", [("1110", 500, 0), ("4110", 0, 500)])
+        target = Path(tempfile.mkdtemp()) / "journal.csv"
+        self.addCleanup(shutil.rmtree, target.parent, True)
+        owner, got = own_widget(self, QWidget()), []
+        self.workers.run_async(lambda c: (threading.current_thread().name,
+                                          reports.journal_csv(c, "2026-11-01", "2026-11-30", str(target))),
+                               lambda r, e: got.append((r, e)), owner, con)
+        self.pump(lambda: got)
+        (worker_thread, _), err = got[0]
+        self.assertEqual(err, "")
+        self.assertNotEqual(worker_thread, threading.main_thread().name)
+        self.assertIn("1 قيدًا", target.read_text(encoding="utf-8-sig"))
+
     def test_error_is_reported_not_swallowed(self):
         from PySide6.QtWidgets import QWidget
         con = self.file_db()
