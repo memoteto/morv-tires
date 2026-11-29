@@ -754,6 +754,7 @@ class PosPage(QWidget):
     def _drop_row(self, row: dict) -> None:
         self._rows.remove(row)
         self._rows_container.removeWidget(row["widget"])
+        row["widget"].hide()                         # It stays painted until the deferred delete runs
         row["widget"].deleteLater()
         if not self._rows:
             self.empty_label.show()

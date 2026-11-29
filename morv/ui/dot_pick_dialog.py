@@ -1,12 +1,14 @@
 """Compact menu for choosing the DOT batch one sale row hands over, without touching FIFO cost."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QPushButton, QTableView, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableView, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import inventory
+from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.tokens import ICON_PRIMARY
 from morv.ui.widgets import field_label, ltr_edit, muted
 
 PERMISSION = "stock.pick_lot"
@@ -43,7 +45,7 @@ class DotPickDialog(Modal):
                     bold.setBold(True)
                     cell.setFont(bold)
             if lot_id == selected:
-                cells[_LOT].setText("●")
+                cells[_LOT].setIcon(icons.icon("check", ICON_PRIMARY, 16))
             self.model.appendRow(cells)
 
         self.view = QTableView()
@@ -52,8 +54,11 @@ class DotPickDialog(Modal):
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.verticalHeader().hide()
-        self.view.horizontalHeader().setStretchLastSection(True)
-        self.view.setColumnWidth(_LOT, 28)
+        header = self.view.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(_LOT, QHeaderView.ResizeMode.Fixed)
+        self.view.setColumnWidth(_LOT, 32)
+        self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.view.setMinimumHeight(min(60 + 32 * max(len(lots), 1), 260))
         for row in range(self.model.rowCount()):
             if self.model.item(row, _LOT).data(Qt.ItemDataRole.UserRole) == selected:

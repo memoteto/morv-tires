@@ -120,6 +120,13 @@ def _settle(app) -> None:
         app.processEvents()
 
 
+def _flush_deleted(app) -> None:
+    """Rows removed by the page are deleted later; flush them so no ghost is painted in a screenshot."""
+    from PySide6.QtCore import QEvent
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    app.processEvents()
+
+
 def _seed_search_examples(con, admin):
     from morv.core.text import norm_ar
     from morv.infra import purchasing
@@ -229,6 +236,7 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
         shown = [r for r in page._rows if r["item_id"] == item_id]
         if len(shown) != 2 or len({r["price_edit"].text() for r in shown}) != 2:
             raise RuntimeError("audit: expected two rows with two batch prices")
+        page.invoice_layout.primary_area.ensureWidgetVisible(shown[-1]["widget"])
         _capture_checked(win, app, out, f"page_pos_lots_{tag}", report)
         lots, free, auto = page._row_stock(shown[0])
         dlg = dot_pick_dialog.DotPickDialog(
@@ -241,6 +249,7 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
             dlg.close()
     finally:
         page._reset_after_post()
+        _flush_deleted(app)
         _settle(app)
 
 
@@ -275,6 +284,8 @@ def _capture_pos_vat(win, page, session, app, out, tag, report):
     finally:
         settings.put(con, "tax.enabled", previous)
         page._reset_after_post()
+        page.refresh()
+        _flush_deleted(app)
         _settle(app)
 
 
