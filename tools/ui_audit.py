@@ -565,6 +565,44 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
         _settle(app)
 
 
+def _capture_w4(win, app, out, tag, report, screen_h):
+    """Capture the shared toast, field error and dangerous confirmation with synthetic content."""
+    from PySide6.QtWidgets import QLineEdit
+    from morv.ui.modal import Confirm, Modal
+    from morv.ui.notifications import notify
+    from morv.ui.widgets import field
+
+    toast = notify(win, "تم الحفظ", "تم اعتماد المستند التجريبي بنجاح.")
+    try:
+        _capture_checked(win, app, out, f"w4_toast_{tag}", report)
+    finally:
+        toast.dismiss()
+    dlg = Modal("التحقق من البيانات", win)
+    try:
+        amount = field("المبلغ", QLineEdit("100.00"))
+        dlg.body.addWidget(amount)
+        dlg.body.addWidget(field("المرجع", QLineEdit("TEST-001")))
+        amount.set_error("أدخل مبلغًا صحيحًا لا يتجاوز الرصيد المستحق قبل اعتماد العملية المالية.")
+        dlg.notice.show_message("يرجى مراجعة البيانات قبل المتابعة.", "warn")
+        dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_w4_validation_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _settle(app)
+    dlg = Confirm("تأكيد العملية", "هل تريد تنفيذ هذه العملية؟", win, danger=True)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_w4_confirm_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _settle(app)
+
+
 def run(out: Path, size: tuple) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -676,6 +714,7 @@ def run(out: Path, size: tuple) -> dict:
             _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
+            _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:

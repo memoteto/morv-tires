@@ -5,7 +5,8 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout
                                QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
-from morv.ui.widgets import Notice, primary_button
+from morv.ui.notifications import notify
+from morv.ui.widgets import Notice, danger_button, primary_button
 
 
 class _ContentFitFilter(QObject):
@@ -142,8 +143,9 @@ class Modal(QDialog):
             self.move(max(available.left(), min(self.x(), available.right() - self.width() + 1)),
                       max(available.top(), min(self.y(), available.bottom() - self.height() + 1)))
 
-    def add_footer(self, primary_text: str, on_primary, secondary_text: str = "إلغاء") -> QPushButton:
-        btn = primary_button(primary_text)
+    def add_footer(self, primary_text: str, on_primary, secondary_text: str = "إلغاء", *,
+                   danger: bool = False) -> QPushButton:
+        btn = danger_button(primary_text) if danger else primary_button(primary_text)
         btn.clicked.connect(on_primary)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=on_primary)
         cancel = QPushButton(secondary_text)
@@ -152,6 +154,10 @@ class Modal(QDialog):
         self.footer_layout.insertWidget(1, cancel)
         self.footer.show()
         return btn
+
+    def notify(self, title: str, details: str = "", level: str = "success"):
+        """Show a short non-blocking notification without changing the fixed notice."""
+        return notify(self, title, details, level)
 
     def add_footer_widget(self, w) -> None:
         self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
@@ -234,9 +240,7 @@ class Confirm(Modal):
         lbl = QLabel(text)
         lbl.setWordWrap(True)
         self.body.addWidget(lbl)
-        btn = self.add_footer(yes_text, self.accept, "لا")
-        if danger:
-            btn.setObjectName("danger")
+        self.add_footer(yes_text, self.accept, "لا", danger=danger)
 
 
 class Message(Modal):

@@ -165,6 +165,14 @@ QLabel#summaryRecordValue {{ font-size:{t['fs']+1}px; font-weight:600; }}
 QPushButton#danger {{ color:{t['danger']}; border-color:{t['danger']}; }}
 QPushButton#success {{ color:{t['success']}; border-color:{t['success']}; }}
 QPushButton:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
+QFrame#centralToast {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:10px; }}
+QLabel#toastTitle {{ font-weight:700; color:{t['text']}; }}
+QLabel#toastDetails {{ color:{t['muted']}; }}
+QToolButton#toastClose {{ background:transparent; border:0; border-radius:5px; }}
+QToolButton#toastClose:hover {{ background:{t['surface2']}; }}
+QProgressBar#toastProgress {{ background:{t['surface2']}; border:0; border-radius:2px; }}
+QProgressBar#toastProgress::chunk {{ background:{t['primary']}; border-radius:2px; }}
+QLabel#fieldError {{ color:{t['danger']}; font-weight:600; }}
 QLabel#noticeError {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeSuccess {{ background:{t['success_soft']}; color:{t['success']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:8px; padding:8px 12px; }}

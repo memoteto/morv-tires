@@ -253,9 +253,33 @@ def form() -> QFormLayout:
     return f
 
 
-def field(title: str, widget: QWidget, locked: bool = False) -> QWidget:
+class Field(QWidget):
+    """A shared field wrapper with an optional persistent validation message."""
+
+    def __init__(self, control: QWidget):
+        super().__init__()
+        self.control = control
+        self._error = None
+
+    def set_error(self, message: str = "") -> None:
+        """Show or clear a validation message below the input without changing its value."""
+        if self._error is None:
+            if not message:
+                return
+            self._error = QLabel()
+            self._error.setObjectName("fieldError")
+            self._error.setWordWrap(True)
+            self._error.setTextFormat(Qt.TextFormat.PlainText)
+            self._error.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+            self.layout().addWidget(self._error)
+        self._error.setText(message)
+        self._error.setVisible(bool(message))
+        self.updateGeometry()
+
+
+def field(title: str, widget: QWidget, locked: bool = False) -> Field:
     """A label above its input (the approved layout); locked marks a value changed only with permission."""
-    w = QWidget()
+    w = Field(widget)
     v = QVBoxLayout(w)
     v.setContentsMargins(0, 0, 0, 0)
     v.setSpacing(tokens.LAYOUT["form_label_gap"])

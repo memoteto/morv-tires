@@ -145,6 +145,20 @@ class UiRulesTest(unittest.TestCase):
                         continue
                     self.assertNotIn(node.args[0].value, reserved, str(path))
 
+    def test_notification_style_ids_are_owned_by_shared_components(self):
+        """Keep W4 visual implementations in the shared notification and field APIs."""
+        owners = {"centralToast": "notifications.py", "toastTitle": "notifications.py",
+                  "toastDetails": "notifications.py", "toastClose": "notifications.py",
+                  "toastProgress": "notifications.py", "fieldError": "widgets.py"}
+        for path in py_files(PKG / "ui"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "setObjectName" and node.args
+                        and isinstance(node.args[0], ast.Constant)):
+                    name = node.args[0].value
+                    if name in owners:
+                        self.assertEqual(path.name, owners[name], str(path))
+
     def test_forbidden_calls(self):
         banned = ["FramelessWindowHint", "setIndexWidget", "setDirection(", "QMessageBox"]
         for f in py_files(PKG):
