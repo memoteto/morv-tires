@@ -43,7 +43,7 @@ class SettingsHubTest(unittest.TestCase):
         self.assertTrue(page.back.isHidden())
         self.assertEqual(len(page.hub.cards), 4)
         self.assertEqual(set(page.destinations), set(page.links))
-        self.assertEqual(len(page.links), 10)
+        self.assertEqual(len(page.links), 11)
         self.assertTrue(all(not btn.icon().isNull() for btn in page.links.values()))
         page.links["shop"].click()
         self.assertEqual(page.current_key, "shop")
