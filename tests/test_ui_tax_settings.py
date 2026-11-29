@@ -90,18 +90,24 @@ class TaxTabTest(unittest.TestCase):
         tab.save()
         self.assertFalse(tax_settings.load(self.con).enabled)
 
-    def test_installment_tax_is_locked_off_and_has_no_effect_on_a_save(self):
+    def test_installment_tax_options_save_with_reference_data_and_base(self):
         from morv.infra import tax_settings
         tab = self.tab()
-        self.assertFalse(tab.interest_enabled.isEnabled())
-        self.assertFalse(tab.interest_enabled.isChecked())
+        self.assertTrue(tab.interest_enabled.isEnabled())
+        self.assertEqual(tab.base.currentData(), "before_tax")
         tab.reference_rate.setText("20")
         tab.reference_date.setText("2026-11-01")
-        tab.reason.setText("إدخال المعدل المرجعي")
+        tab.interest_enabled.setChecked(True)
+        tab.reason.setText("محاولة دون ضريبة عامة")
+        tab.save()
+        self.assertFalse(tax_settings.load(self.con).installment_enabled)       # general VAT is still off
+        tab.vat_enabled.setChecked(True)
+        tab.base.setCurrentIndex(tab.base.findData("after_tax"))
+        tab.reason.setText("إعداد تجريبي")
         tab.save()
         saved = tax_settings.load(self.con)
-        self.assertEqual((saved.reference_rate_bp, saved.reference_date, saved.installment_enabled),
-                         (2000, "2026-11-01", False))
+        self.assertEqual((saved.reference_rate_bp, saved.reference_date, saved.installment_enabled,
+                          saved.installment_base), (2000, "2026-11-01", True, "after_tax"))
 
     def test_a_non_manager_sees_the_page_read_only(self):
         tab = self.tab(self.cashier_session)

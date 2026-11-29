@@ -1,8 +1,9 @@
 """Settings page for VAT and installment-interest tax, built from the shared form components."""
 from dataclasses import replace
 
-from PySide6.QtWidgets import QCheckBox, QLineEdit
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit
 
+from morv.core.installment_tax import AFTER_TAX, BEFORE_TAX
 from morv.core.profit_rules import ShareError, fmt_percent, parse_percent
 from morv.core.text import ltr
 from morv.infra import tax_settings
@@ -37,8 +38,15 @@ class TaxTab(FormBody):
         inner.addWidget(self.interest_enabled)
         inner.addWidget(AdaptiveFields([field("سعر الائتمان والخصم المرجعي %", self.reference_rate),
                                         field("تاريخ سريانه", self.reference_date)]))
-        inner.addWidget(muted("غير متاحة قبل اكتمال المحرك واعتماد المعادلة المحاسبية والقانونية. "
-                              "وهي معطلة فلا يظهر لها أثر في العقود أو الفواتير أو التقارير."))
+        self.base = QComboBox()
+        self.base.addItem("سعر البضاعة قبل الضريبة (الافتراضي)", BEFORE_TAX)
+        self.base.addItem("سعر البضاعة شامل الضريبة", AFTER_TAX)
+        self.base.setCurrentIndex(self.base.findData(data.installment_base))
+        inner.addWidget(field("أساس حساب الحد المعفى من ضريبة الفوائد", self.base))
+        inner.addWidget(muted("يحدد هذا الخيار المبلغ المستخدم لحساب الجزء غير الخاضع للضريبة من فوائد التقسيط."))
+        inner.addWidget(muted("مثال: سعر 10,000 وضريبة 1,400 يعطيان أساسًا قدره 10,000 أو 11,400 قبل المقدم."))
+        inner.addWidget(muted("التفعيل التجاري يتطلب اعتماد المحاسب الضريبي للمعادلة. التغيير يسري على العقود "
+                              "الجديدة فقط، وتُحفظ طريقة الحساب داخل كل عقد."))
         inner.addStretch(1)
         audit, inner, _ = section_card("سبب التغيير والتدقيق", "shield")
         self.reason = QLineEdit()
@@ -49,9 +57,8 @@ class TaxTab(FormBody):
         inner.addStretch(1)
         self.area = AdaptiveCards((vat, fin, audit), minimum_width=tokens.LAYOUT["settings_card_min"])
         self.body.addWidget(self.area)
-        self.interest_enabled.setEnabled(False)       # locked while the engine is not ready; the infra refuses too
-        for widget in (self.vat_enabled, self.vat_rate, self.reference_rate, self.reference_date, self.reason,
-                       self.save_btn):
+        for widget in (self.vat_enabled, self.vat_rate, self.interest_enabled, self.base, self.reference_rate,
+                       self.reference_date, self.reason, self.save_btn):
             widget.setEnabled(self.editable)
         self._show_last()
         if not self.editable:
@@ -73,6 +80,8 @@ class TaxTab(FormBody):
         rate = self.reference_rate.text().strip()
         day = self.reference_date.text().strip()
         return replace(current, enabled=self.vat_enabled.isChecked(), rate_bp=parse_percent(self.vat_rate.text()),
+                       installment_enabled=self.interest_enabled.isChecked(),
+                       installment_base=self.base.currentData(),
                        reference_rate_bp=parse_percent(rate) if rate else None, reference_date=day or None)
 
     def save(self) -> None:

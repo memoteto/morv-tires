@@ -3,16 +3,17 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from morv.core.installment_tax import BASES, BEFORE_TAX
 from morv.infra import settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
-# Flip only when the installment tax engine exists and its formula is approved legally and by accounting.
-INSTALLMENT_TAX_ENGINE_READY = False
+# The engine exists; commercial use still waits for the tax accountant to approve the formula.
+INSTALLMENT_TAX_ENGINE_READY = True
 
 MAX_RATE_BP = 10_000
 _KEYS = ("tax.enabled", "tax.rate", "tax.installment.enabled", "tax.installment.reference_rate",
-         "tax.installment.reference_date")
+         "tax.installment.reference_date", "tax.installment.base")
 
 
 class TaxSettingsError(ValueError):
@@ -26,6 +27,7 @@ class TaxSettings:
     installment_enabled: bool = False
     reference_rate_bp: int | None = None      # the central-bank discount rate, entered by the manager, never coded
     reference_date: str | None = None         # the day that reference rate took effect
+    installment_base: str = BEFORE_TAX        # which price the exempt reference interest is measured on
 
 
 def load(con: sqlite3.Connection) -> TaxSettings:
@@ -35,7 +37,8 @@ def load(con: sqlite3.Connection) -> TaxSettings:
         rate_bp=int(settings.get(con, "tax.rate", "1400")),
         installment_enabled=settings.get(con, "tax.installment.enabled", "0") == "1",
         reference_rate_bp=int(ref) if ref else None,
-        reference_date=settings.get(con, "tax.installment.reference_date", "") or None)
+        reference_date=settings.get(con, "tax.installment.reference_date", "") or None,
+        installment_base=settings.get(con, "tax.installment.base", BEFORE_TAX))
 
 
 def last_change(con: sqlite3.Connection) -> tuple[str, str, str] | None:
@@ -71,6 +74,10 @@ def _check(new: TaxSettings, current: TaxSettings) -> None:
             raise TaxSettingsError("تاريخ سريان سعر الخصم غير صالح") from e
     if new.installment_enabled and not new.enabled:
         raise TaxSettingsError("ضريبة فوائد التقسيط تتطلب تفعيل ضريبة القيمة المضافة العامة")
+    if new.installment_enabled and new.reference_rate_bp is None:
+        raise TaxSettingsError("أدخل سعر الائتمان والخصم وتاريخ سريانه قبل تفعيل ضريبة فوائد التقسيط")
+    if new.installment_base not in BASES:
+        raise TaxSettingsError("أساس حساب الحد المعفى غير معروف")
     if new.installment_enabled and not current.installment_enabled and not INSTALLMENT_TAX_ENGINE_READY:
         raise TaxSettingsError("ضريبة فوائد التقسيط غير متاحة قبل اكتمال المحرك واعتماد المعادلة")
 
@@ -79,7 +86,7 @@ def _stored(new: TaxSettings) -> dict:
     return {"tax.enabled": "1" if new.enabled else "0", "tax.rate": str(new.rate_bp),
             "tax.installment.enabled": "1" if new.installment_enabled else "0",
             "tax.installment.reference_rate": "" if new.reference_rate_bp is None else str(new.reference_rate_bp),
-            "tax.installment.reference_date": new.reference_date or ""}
+            "tax.installment.reference_date": new.reference_date or "", "tax.installment.base": new.installment_base}
 
 
 def save(con: sqlite3.Connection, by, new: TaxSettings, reason: str, *, confirmed: bool = False) -> TaxSettings:

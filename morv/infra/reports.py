@@ -833,6 +833,11 @@ def vat(con, start: str, end: str) -> Table:
             FROM sale_returns r JOIN period_entries e
                 ON e.id=r.journal_entry_id AND e.source_type='sale_return' AND e.source_id=r.id
             UNION ALL
+            SELECT e.id, 'installment_interest', 0, c.tax_amount
+            FROM installment_contracts c JOIN period_entries e
+                ON e.id=c.journal_entry_id AND e.source_type='installment_contract' AND e.source_id=c.id
+            WHERE c.tax_amount > 0
+            UNION ALL
             SELECT e.id, 'purchase', coalesce(sum(l.deductible_tax_amount),0), 0
             FROM purchase_invoices p JOIN period_entries e
                 ON e.id=p.journal_entry_id AND e.source_type='purchase_invoice' AND e.source_id=p.id
@@ -880,7 +885,8 @@ def vat(con, start: str, end: str) -> Table:
     sale, sale_return = get("sale")[1], get("sale_return")[1]
     purchase, purchase_return, reversal = (get(k)[0] for k in
                                            ("purchase", "purchase_return", "purchase_reversal"))
-    net_o = sale + sale_return
+    interest = get("installment_interest")[1]
+    net_o = sale + sale_return + interest
     net_i = purchase + purchase_return + reversal
     period_i = sum(v[0] for k, v in groups.items() if k != "opening")
     period_o = sum(v[1] for k, v in groups.items() if k != "opening")
@@ -894,6 +900,7 @@ def vat(con, start: str, end: str) -> Table:
         ("head", ("ضريبة المخرجات", "")),
         ("line", ("ضريبة المبيعات", sale)),
         ("line", ("ضريبة مرتجعات البيع", sale_return)),
+        *([("line", ("ضريبة فوائد التقسيط", interest))] if interest or "installment_interest" in groups else []),
         ("total", ("صافي ضريبة المخرجات", net_o)),
         ("head", ("ضريبة المدخلات القابلة للخصم", "")),
         ("line", ("ضريبة المشتريات القابلة للخصم", purchase)),
