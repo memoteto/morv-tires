@@ -1,6 +1,5 @@
-# Temporary diagnostic for PR #198; no application or required CI changes.
-# Native PageHeap run 46244575289 reached its 35-minute timeout before the
-# target test. Use the same original shard and preserve its relative order.
+# Temporary diagnostic for PR #198, separate from required CI.
+# Replay the exact merge commit and shard that crashed in CI #771.
 name: W1 Qt diagnostic
 on:
   pull_request:
@@ -9,91 +8,132 @@ on:
       - '.github/workflows/w1-qt-diagnostic.yml'
 
 jobs:
-  isolate-prefix:
+  targeted-state:
     if: github.event.pull_request.number == 198
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        case: [control, ui-only, ui-first-half, ui-second-half, non-ui]
-    name: Qt prefix isolation (${{ matrix.case }})
+        case: [control, flush, passive-filter, state-trace, preview-default, preview-themed]
+    name: Qt state isolation (${{ matrix.case }})
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
       PYTHONUTF8: '1'
+      DIAG_CASE: ${{ matrix.case }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'ae501270637d837aa0c04ae06700d80fe7443822'
+          ref: '3f6521f4ff31587f4b156ab1c00b3548d774c8c1'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Select diagnostic prefix without changing test bodies
+      - name: Apply one guarded experiment in disposable checkout
         if: matrix.case != 'control'
         shell: pwsh
         run: |
           @'
+          import os
           from pathlib import Path
-          p = Path("tools/ci_shards.py")
-          src = p.read_text(encoding="utf-8")
-          anchor = "    selected = plan[args.index]\n"
-          # Insert after the original plan, leaving discovery, runner and
-          # manifest checks untouched. The control uses the original script.
-          block = """
-              if len(selected) != 356:
-                  raise RuntimeError("Unexpected original shard size")
-              case = os.environ["MORV_DIAGNOSTIC_CASE"]
-              target = "tests.test_ui_transient_windows"
-              module = lambda test: type(test).__module__
-              tail = [test for test in selected if module(test) == target]
-              if len(tail) != 4:
-                  raise RuntimeError("Unexpected transient test group")
-              prefix = [test for test in selected if module(test) != target]
-              ui = list(dict.fromkeys(module(t) for t in prefix if module(t).startswith("tests.test_ui_")))
-              if len(ui) < 2:
-                  raise RuntimeError("Not enough UI modules")
-              split = len(ui) // 2
-              if case == "ui-only":
-                  keep = set(ui)
-              elif case == "ui-first-half":
-                  keep = set(ui[:split])
-              elif case == "ui-second-half":
-                  keep = set(ui[split:])
-              elif case == "non-ui":
-                  keep = {module(t) for t in prefix} - set(ui)
-              else:
-                  raise RuntimeError("Unknown diagnostic case")
-              selected = [t for t in selected if module(t) in keep or module(t) == target]
-              print("DIAGNOSTIC_CASE", case, "MODULES", sorted(keep), "TESTS", len(selected), flush=True)
-              print("DIAGNOSTIC_IDS", [t.id() for t in selected], flush=True)
-          """
-          if src.count(anchor) != 1:
-              raise RuntimeError("Unexpected shard runner; refusing experiment")
-          new = src.replace(anchor, anchor + block)
-          compile(new, str(p), "exec")
-          p.write_text(new, encoding="utf-8")
+          
+          case = os.environ["DIAG_CASE"]
+          
+          def replace(path, before, after):
+              p = Path(path)
+              source = p.read_text(encoding="utf-8")
+              if source.count(before) != 1:
+                  raise RuntimeError("Unexpected source at " + path)
+              new = source.replace(before, after)
+              compile(new, str(p), "exec")
+              p.write_text(new, encoding="utf-8")
+          
+          target = "tests/test_ui_transient_windows.py"
+          anchor = '        _step("theme-filter-install")\n'
+          if case == "flush":
+              replace(target, anchor,
+                      '        from PySide6.QtCore import QEvent\n'
+                      '        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)\n'
+                      + anchor)
+          elif case == "passive-filter":
+              # Diagnostic negative control ONLY: keep the filter installed but
+              # bypass its Python inspection in this one test, never in navigation.
+              replace(target, anchor,
+                      '        type(watch).eventFilter = lambda self, obj, event: False\n' + anchor)
+          elif case == "state-trace":
+              replace(target, anchor,
+                      '        print("QT_STATE", self.app.font().family(), self.app.font().pixelSize(),\n'
+                      '              self.app.font().pointSize(), self.app.layoutDirection(),\n'
+                      '              len(self.app.styleSheet()), len(self.app.topLevelWidgets()), flush=True)\n'
+                      + anchor)
+              replace("morv/ui/theme.py",
+                      '    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)\n'
+                      '    app.setFont(pick_font(font_size, font_family))\n'
+                      '    app.setPalette(palette(t))\n'
+                      '    app.setStyleSheet(qss(t))\n',
+                      '    print("THEME_STAGE direction", flush=True)\n'
+                      '    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)\n'
+                      '    print("THEME_STAGE font", flush=True)\n'
+                      '    app.setFont(pick_font(font_size, font_family))\n'
+                      '    print("THEME_STAGE palette", flush=True)\n'
+                      '    app.setPalette(palette(t))\n'
+                      '    print("THEME_STAGE stylesheet", flush=True)\n'
+                      '    app.setStyleSheet(qss(t))\n'
+                      '    print("THEME_STAGE done", flush=True)\n')
+          elif case in ("preview-default", "preview-themed"):
+              path = "tests/test_ui_preview_layout.py"
+              if case == "preview-themed":
+                  replace(path, '        self.app = get_app()\n        self.page = SamplePage(None)\n',
+                          '        self.app = get_app()\n'
+                          '        from morv.ui import theme\n'
+                          '        theme.apply(self.app, False, theme.DEFAULT_FONT, theme.DEFAULT_SIZE)\n'
+                          '        self.page = SamplePage(None)\n')
+              replace(path, '        self.assertTrue(self.page._filter_layout_state[0])\n',
+                      '        from morv.ui.tokens import LAYOUT\n'
+                      '        buttons = list(self.page.filter_buttons.values())\n'
+                      '        available = self.page.width() - 2 * LAYOUT["page_margin"]\n'
+                      '        needed = LAYOUT["search_min"] + sum(b.sizeHint().width() for b in buttons) + 8 * len(buttons)\n'
+                      '        print("REFLOW_STATE", {"available": available, "needed": needed,\n'
+                      '              "page_width": self.page.width(), "font": self.app.font().family(),\n'
+                      '              "pixel_size": self.app.font().pixelSize(), "stylesheet_len": len(self.app.styleSheet()),\n'
+                      '              "hints": [b.sizeHint().width() for b in buttons],\n'
+                      '              "wrapped": self.page._filter_layout_state}, flush=True)\n'
+                      '        self.assertTrue(self.page._filter_layout_state[0])\n')
+          else:
+              raise RuntimeError("Unknown experiment")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff -- tools/ci_shards.py
-      - name: Replay selected prefix and unchanged transient-window tests
+          git diff
+      - name: Replay exact failing 339-test Windows shard
+        if: matrix.case != 'preview-default' && matrix.case != 'preview-themed'
         shell: pwsh
         env:
-          MORV_DIAGNOSTIC_CASE: ${{ matrix.case }}
-          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-3
+          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-2
         run: |
           git rev-parse HEAD
-          python tools/ci_shards.py run --platform windows-latest --count 4 --index 3 --report shard-report.json
+          python tools/ci_shards.py run --platform windows-latest --count 4 --index 2 --report shard-report.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload execution manifest if produced
+          $report = Get-Content shard-report.json -Raw | ConvertFrom-Json
+          if (!$report.success -or $report.selected_ids.Count -ne 339 -or $report.started_ids.Count -ne 339) {
+              throw 'Unexpected shard or incomplete execution'
+          }
+      - name: Compare filter reflow under default and central theme
+        if: matrix.case == 'preview-default' || matrix.case == 'preview-themed'
+        shell: pwsh
+        env:
+          MORV_DATA_DIR: ${{ runner.temp }}/morv-preview
+        run: |
+          python -m unittest -v tests.test_ui_preview_layout.PreviewLayoutTest.test_filters_reflow_without_losing_buttons
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload diagnostic execution manifest
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: w1-prefix-${{ matrix.case }}
+          name: w1-state-${{ matrix.case }}
           path: shard-report.json
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 7
