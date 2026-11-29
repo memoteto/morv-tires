@@ -5,9 +5,11 @@ from unittest.mock import patch
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT, Payment
 from morv.infra import customer_deposits as cd
+from morv.infra import sale_returns
 from morv.infra import customer_receipts, ledger, reports, settings
 from morv.infra.customer_deposits import DepositError
 from morv.infra.customer_statement import CUSTOMER_ACCOUNT
+from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
 from tests.test_sale_output_vat import _Fixture
 
@@ -143,6 +145,46 @@ class DepositVatTest(_Fixture, unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT tax_total, total FROM sales WHERE id=?", (sale.id,)).fetchone(),
                          (14000, 114000))
         self.assertEqual(self.vat_report(), before)
+        self.assert_no_tax_in_deposit_entries()
+
+    def test_deposit_first_then_taxable_invoice_then_application_in_one_flow(self):
+        settings.put(self.con, "tax.enabled", "1")
+        self.deposit("deposit", 114000, "transfer")
+        self.assertEqual((self.held(), self.debt(), self.balance("2350")), (114000, 0, 0))
+        sale = self.credit_sale()
+        self.assertEqual((self.held(), self.debt(), self.balance("2340"), self.balance("2350")),
+                         (114000, 114000, -114000, -14000))
+        self.deposit("apply", 114000)
+        self.assertEqual((self.held(), self.debt(), self.balance("2340"), self.balance(CUSTOMER_ACCOUNT)), (0, 0, 0, 0))
+        self.assertEqual((self.balance("1210"), self.balance("1110"), self.balance("2350")), (114000, 0, -14000))
+        self.assertEqual(self.con.execute("SELECT tax_total FROM sales WHERE id=?", (sale.id,)).fetchone()[0], 14000)
+        self.vat_report()
+        self.assert_no_tax_in_deposit_entries()
+
+    def returned_after_application(self, qty):
+        settings.put(self.con, "tax.enabled", "1")
+        sale = self.post(self.key(), [SaleLineIn(self.service, 2, 50000)], [Payment("credit", 114000)],
+                         customer_id=self.customer, prices_tax_inclusive=False)
+        self.deposit("deposit", 114000)
+        self.deposit("apply", 114000)
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key=self.key(), sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, qty)], reason="اختبار مرتجع", refund_method="cash",
+                                 return_date="2026-11-20")
+        return sale
+
+    def test_partial_return_after_application_refunds_cash_and_reverses_proportional_tax(self):
+        self.returned_after_application(1)
+        self.assertEqual((self.debt(), self.held(), self.balance("2340"), self.balance(CUSTOMER_ACCOUNT)), (0, 0, 0, 0))
+        self.assertEqual((self.balance("1110"), self.balance("2350")), (57000, -7000))
+        self.vat_report()
+        self.assert_no_tax_in_deposit_entries()
+
+    def test_full_return_after_application_refunds_everything_and_clears_the_tax(self):
+        self.returned_after_application(2)
+        self.assertEqual((self.debt(), self.held(), self.balance("2340"), self.balance(CUSTOMER_ACCOUNT)), (0, 0, 0, 0))
+        self.assertEqual((self.balance("1110"), self.balance("2350")), (0, 0))
+        self.vat_report()
         self.assert_no_tax_in_deposit_entries()
 
     def last_apply(self):
