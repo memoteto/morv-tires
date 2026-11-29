@@ -1,0 +1,5 @@
+source_ref=ui/w6-customer-vehicle
+source_sha=3876c9f1d476f2a1050f6fb164d153946be2a1dd
+checkout_sha=d60ab8619a61acbf11c0a867ee3fe143db79e971
+run_id=46299096240
+run_attempt=1
