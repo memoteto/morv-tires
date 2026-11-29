@@ -52,10 +52,12 @@ class PostedPayment:
 COLLECT_METHODS = ("cash", "card", "transfer", "wallet")
 
 
-def _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method=None) -> str:
+def _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method=None, collection=None) -> str:
     body = [sale_id, day, down, rate_bp, months, first_due, down_method]
     if tax_method:
         body.append(tax_method)
+    if collection == tax_calc.MONTHLY:
+        body.append(collection)
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -79,10 +81,11 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
                   contract_date: str | None = None, address: str = "", work_place: str = "",
                   whatsapp_ok: bool = False, guarantor: Guarantor | None = None,
                   notes: str | None = None, tax_method: str | None = None,
-                  expected_tax: int | None = None) -> PostedContract:
+                  expected_tax: int | None = None, tax_collection: str = tax_calc.UPFRONT) -> PostedContract:
     """Posts the contract, its schedule and its entry together, or writes nothing at all.
 
-    Interest VAT, when active, is paid at signing with tax_method and booked to output VAT, never to the rows.
+    Interest VAT, when active, is booked to output VAT in full at signing, never into the interest or EIR.
+    Upfront: paid at signing with tax_method. Monthly: added to the receivable and spread beside the rows.
     """
     if by is None or not has_permission(con, by, "installments.manage"):
         raise ContractError("لا تملك صلاحية اعتماد عقود التقسيط")
@@ -98,9 +101,11 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         raise ContractError("طريقة تحصيل المقدم مطلوبة")
     if not down:
         down_method = None
+    if tax_collection not in tax_calc.COLLECTIONS:
+        raise ContractError("طريقة تحصيل ضريبة الفوائد غير معروفة")
 
     with transaction(con):
-        h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method)
+        h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method, tax_collection)
         old = con.execute("SELECT id, number, months, instalments_total, contract_total, payload_hash "
                           "FROM installment_contracts WHERE request_key=?", (key,)).fetchone()
         if old:
@@ -120,14 +125,15 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         if not customer[0]:
             raise ContractError("العميل موقوف")
         try:
-            itax = installment_tax.quote(con, sale_id=sale_id, day=day, financed=terms.financed,
+            itax = installment_tax.quote(con, sale_id=sale_id, sale_date=sale[2], financed=terms.financed,
                                          gross=terms.cash_price, markup=terms.markup, months=months)
         except tax_calc.InterestTaxError as e:
             raise ContractError(str(e)) from e
         tax = itax.tax if itax else 0
         if expected_tax is not None and expected_tax != tax:
             raise ContractError("تغيّرت ضريبة الفوائد عن المعروضة؛ راجع العقد قبل الاعتماد")
-        if tax and tax_method not in DOWN_METHODS:
+        monthly = bool(itax) and tax_collection == tax_calc.MONTHLY
+        if tax and not monthly and tax_method not in DOWN_METHODS:
             raise ContractError("طريقة دفع ضريبة الفوائد عند التعاقد مطلوبة")
 
         contract_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM installment_contracts").fetchone()[0]
@@ -138,7 +144,8 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         if terms.markup:
             entry += [(RECEIVABLE_ACCOUNT, terms.markup, 0), (DEFERRED_INTEREST_ACCOUNT, 0, terms.markup)]
         if tax:
-            entry += [(PAYMENT_ACCOUNT[tax_method], tax, 0), (OUTPUT_VAT_ACCOUNT, 0, tax)]
+            booked = RECEIVABLE_ACCOUNT if monthly else PAYMENT_ACCOUNT[tax_method]
+            entry += [(booked, tax, 0), (OUTPUT_VAT_ACCOUNT, 0, tax)]
         entry_id = None
         if entry:
             try:
@@ -158,25 +165,28 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
                   g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id]
         if itax:
             columns += ", " + ", ".join(_TAX_COLUMNS)
-            values += _tax_values(con, itax, tax_method)
+            values += _tax_values(con, itax, None if monthly else tax_method, tax_collection)
         con.execute(f"INSERT INTO installment_contracts ({columns}) VALUES ({','.join('?' * len(values))})", values)
-        for r in terms.rows:
-            con.execute("INSERT INTO installment_rows (contract_id, no, due_date, principal, markup, amount, "
-                        "balance_after) VALUES (?,?,?,?,?,?,?)",
-                        (contract_id, r.no, r.due_date, r.principal, r.markup, r.amount, r.balance_after))
+        shares = tax_calc.split_monthly(tax, months) if monthly else (0,) * months
+        for r, share in zip(terms.rows, shares, strict=True):
+            cols, vals = "contract_id, no, due_date, principal, markup, amount, balance_after", [
+                contract_id, r.no, r.due_date, r.principal, r.markup, r.amount, r.balance_after]
+            if monthly:
+                cols, vals = cols + ", tax", vals + [share]
+            con.execute(f"INSERT INTO installment_rows ({cols}) VALUES ({','.join('?' * len(vals))})", vals)
         audit(con, by, "installment.contract", "installment_contract", contract_id,
               f"{number} · {terms.contract_total} · {months}")
     return PostedContract(contract_id, number, months, terms.monthly, terms.contract_total, False)
 
 
 _TAX_COLUMNS = ("tax_method", "tax_reference_bp", "tax_reference_date", "tax_rate_bp", "tax_base",
-                "tax_reference_interest", "tax_taxable_interest", "tax_amount", "tax_pay_method")
+                "tax_reference_interest", "tax_taxable_interest", "tax_amount", "tax_pay_method", "tax_collection")
 
 
-def _tax_values(con: sqlite3.Connection, itax, pay_method) -> list:
+def _tax_values(con: sqlite3.Connection, itax, pay_method, collection) -> list:
     """Snapshot stored in the contract: method, reference rate and its date, VAT rate and every amount."""
     return [itax.method, itax.reference_bp, settings.get(con, "tax.installment.reference_date"), itax.rate_bp,
-            itax.base, itax.reference_interest, itax.taxable_interest, itax.tax, pay_method if itax.tax else None]
+            itax.base, itax.reference_interest, itax.taxable_interest, itax.tax, pay_method if itax.tax else None, collection]
 
 
 def _payment_hash(contract_id, day, amount, method) -> str:
@@ -186,8 +196,8 @@ def _payment_hash(contract_id, day, amount, method) -> str:
 def remaining_rows(con: sqlite3.Connection, contract_id: int) -> list[tuple]:
     """Unpaid/partly-paid rows, oldest due first: (row_id, no, due_date, amount, remaining)."""
     rows = con.execute(
-        "SELECT r.id, r.no, r.due_date, r.amount, "
-        "r.amount - coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, "
+        "r.amount + r.tax - coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
         "WHERE l.row_id=r.id),0) - coalesce((SELECT sum(a.amount) "
         "FROM installment_return_allocations a WHERE a.row_id=r.id),0) AS remaining "
         "FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)).fetchall()

@@ -27,6 +27,17 @@ class ContractView:
     guarantor_name: str
     rows: tuple
     interest_tax: int = 0
+    tax_collection: str | None = None
+
+    @property
+    def instalments_due(self) -> int:
+        """Everything the schedule collects: principal, interest and any tax spread over the rows."""
+        return self.instalments_total + sum(r[6] for r in self.rows)
+
+    @property
+    def customer_total(self) -> int:
+        """Down payment plus schedule plus interest tax, however the tax is collected."""
+        return self.contract_total + self.interest_tax
 
 
 def _like(query: str) -> str:
@@ -76,11 +87,12 @@ def collection_view(con: sqlite3.Connection, contract_id: int, today: str | None
         raise LookupError("العقد غير موجود")
     number, sale_number, cust_name, cust_mobile, nid, months, instalments_total = head
     raw = con.execute(
-        "SELECT r.id, r.no, r.due_date, r.amount, coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
         "WHERE l.row_id = r.id), 0), coalesce((SELECT sum(a.amount) FROM installment_return_allocations a "
         "WHERE a.row_id=r.id),0) FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)
     ).fetchall()
     rows, paid_total, overdue_count, overdue_amount, next_due = [], 0, 0, 0, None
+    scheduled = sum(r[3] for r in raw)          # principal + interest + any spread tax
     for _, no, due_date, original, paid, canceled in raw:
         amount = original - canceled
         paid_total += paid
@@ -101,7 +113,7 @@ def collection_view(con: sqlite3.Connection, contract_id: int, today: str | None
             next_due = (due_date, remaining)
         rows.append(CollectRow(no, due_date, amount, paid, remaining, status, tone))
     return CollectionView(contract_id, number, sale_number, cust_name, cust_mobile, nid,
-                          instalments_total // months, paid_total, sum(r.remaining for r in rows),
+                          scheduled // months, paid_total, sum(r.remaining for r in rows),
                           overdue_count, overdue_amount, next_due, tuple(rows))
 
 
@@ -114,12 +126,14 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
         "WHERE c.id=?", (contract_id,)).fetchone()
     if not head:
         raise LookupError("العقد غير موجود")
-    rows = con.execute("SELECT no, due_date, amount, principal, markup, balance_after FROM installment_rows "
+    rows = con.execute("SELECT no, due_date, amount, principal, markup, balance_after, tax FROM installment_rows "
                        "WHERE contract_id=? ORDER BY no", (contract_id,)).fetchall()
     tax = con.execute("SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN installment_contracts c "
                       "ON c.journal_entry_id = l.entry_id WHERE c.id=? AND l.account_code='2350'",
                       (contract_id,)).fetchone()[0]
-    return ContractView(*head, rows=tuple(rows), interest_tax=tax)
+    collection = con.execute("SELECT tax_collection FROM installment_contracts WHERE id=?", (contract_id,)).fetchone()[0]
+    return ContractView(*head, rows=tuple(rows), interest_tax=tax,
+                        tax_collection=collection or ("upfront" if tax else None))
 
 
 @dataclass(frozen=True)
@@ -165,8 +179,8 @@ _KIND = {                                    # A fully returned contract reads d
 
 # Per-row sums are grouped once rather than re-read per aggregate, and the schedule is reached
 # through installment_rows(contract_id, no), so a search touches only the contracts it matched.
-_NET = "(r.amount - coalesce(canc.amt, 0) - coalesce(paid.amt, 0))"
-_DUE = "(r.amount - coalesce(canc.amt, 0))"
+_NET = "(r.amount + r.tax - coalesce(canc.amt, 0) - coalesce(paid.amt, 0))"
+_DUE = "(r.amount + r.tax - coalesce(canc.amt, 0))"
 
 _AGG_CTE = f"""
 WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_payment_lines GROUP BY row_id),
