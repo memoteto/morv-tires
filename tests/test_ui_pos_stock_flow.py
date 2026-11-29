@@ -1,6 +1,6 @@
 """POS integration tests from item selection to posted stock, FIFO and ledger entries."""
 from morv.core.text import norm_ar
-from morv.infra import customer_receipts, inventory, ledger, purchasing, suppliers
+from morv.infra import customer_receipts, inventory, ledger, lot_prices, purchasing, suppliers
 
 from tests.qt_app import require_qt
 from tests.test_ui_pos_customer_lookup import PosFixture
@@ -172,3 +172,235 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 3)
         self.assert_balances({"1110": 125000, "1310": 200000, "4110": -300000,
                               "4130": -25000, "5110": 160000, "1410": 510000})
+
+
+    def lots(self):
+        return inventory.available_lots(self.con, self.ids["tire"])
+
+    def lot_of(self, dot):
+        return [lot for lot in self.lots() if lot[2] == dot][0][0]
+
+    def rows_of(self, form, kind):
+        return [r for r in form._rows if r["item_id"] == self.ids[kind]]
+
+    def test_the_dot_cell_shows_the_suggested_batch_and_a_dash_where_none_applies(self):
+        from PySide6.QtCore import Qt
+        form = self.page()
+        tyre = self.add_item(form, "tire", "إطار", 1)
+        battery = self.add_item(form, "battery", "بطارية", 1)
+        service = self.add_item(form, "service", "خدمة", 1)
+        self.assertIn("2324", tyre["dot_btn"].text(), "the oldest manufacture is suggested, not a generic word")
+        self.assertTrue(tyre["dot_btn"].isEnabled())
+        self.assertEqual(tyre["dot_btn"].focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertEqual(battery["dot_btn"].text(), "—")
+        self.assertEqual(service["dot_btn"].text(), "—")
+        self.assertFalse(battery["dot_btn"].isEnabled() or service["dot_btn"].isEnabled())
+        self.assertEqual(form._line_table.headers[2].text(), "DOT")
+
+    def test_a_quantity_beyond_one_batch_becomes_one_visible_row_per_batch(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in rows],
+                         [(3, self.lot_of("2324")), (1, self.lot_of("2424"))])
+        self.assertIn("2424", rows[1]["dot_btn"].text())
+        self.assertIn("قُسّمت", form.notice.text(), "the split must be announced, never hidden")
+        lines, error = form._validate_lines()
+        self.assertIsNone(error)
+        self.assertEqual([(ln.qty, ln.picks) for ln in lines],
+                         [(3, {self.lot_of("2324"): 3}), (1, {self.lot_of("2424"): 1})])
+
+    def test_a_split_sale_posts_one_line_per_batch_without_changing_fifo(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        older, newer = self.lot_of("2324"), self.lot_of("2424")    # Emptied lots leave the list after posting
+        form.pay1_received.setText("6000.00")
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(self.con.execute("SELECT qty FROM sale_lines ORDER BY line_no").fetchall(), [(3,), (1,)])
+        self.assertEqual({lot: q for lot, q in self.con.execute(
+            "SELECT lot_id, -qty FROM stock_movements WHERE kind='issue'")},
+            {older: 3, newer: 1})
+        self.assertEqual(self.con.execute("SELECT sum(picked_non_oldest) FROM stock_movements").fetchone()[0], 0,
+                         "following the automatic order is never an override")
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_a_manual_batch_reaches_the_posted_line_and_leaves_fifo_alone(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        newer = self.lot_of("2424")
+        row["lot_id"], row["reason"] = newer, "طلب العميل DOT 2424"
+        form._settle(row["item_id"])
+        self.assertIn("2424", row["dot_btn"].text())
+        lines, error = form._validate_lines()
+        self.assertIsNone(error)
+        self.assertEqual((lines[0].picks, lines[0].pick_reason), ({newer: 1}, "طلب العميل DOT 2424"))
+
+    def test_a_manual_batch_with_more_than_it_holds_spills_the_rest_to_the_next_batch(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 3)
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in rows],
+                         [(2, self.lot_of("2424")), (1, self.lot_of("2324"))])
+        self.assertIsNone(rows[1]["reason"], "the spilled part follows the automatic order")
+
+    def test_repeated_item_rows_never_claim_the_same_stock_twice(self):
+        form = self.page()
+        self.add_item(form, "tire", "إطار", 3)
+        self.add_item(form, "tire", "إطار", 3)
+        for item_id in {r["item_id"] for r in form._rows}:
+            form._settle(item_id)
+        used = {}
+        for r in self.rows_of(form, "tire"):
+            if r["lot"] is not None:
+                used[r["lot"]] = used.get(r["lot"], 0) + r["qty_spin"].value()
+        on_hand = {lot[0]: lot[4] for lot in self.lots()}
+        self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
+        form.post_btn.click()
+        self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+        self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
+
+    def test_removing_a_row_moves_the_freed_stock_to_the_rows_below(self):
+        form = self.page()
+        first = self.add_item(form, "tire", "إطار", 3)
+        second = self.add_item(form, "tire", "إطار", 2)
+        form._settle(self.ids["tire"])
+        self.assertEqual(second["lot"], self.lot_of("2424"))
+        form._remove_row(first)
+        self.assertEqual(second["lot"], self.lot_of("2324"))
+
+    def test_reducing_a_row_merges_the_automatic_remainder_back(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual(len(self.rows_of(form, "tire")), 2)
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in self.rows_of(form, "tire")],
+                         [(3, self.lot_of("2324"))])
+
+    def test_the_menu_opens_for_a_quantity_above_stock_and_keeps_the_reason(self):
+        from morv.infra import users
+        from morv.ui import dot_pick_dialog
+        users.set_permission(self.con, self.session.user, self.session.user.id, "stock.pick_lot", True)
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 9)
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        lots, free, auto = form._row_stock(self.rows_of(form, "tire")[0])
+        dlg = dot_pick_dialog.DotPickDialog(self.session, lots, free, self.lot_of("2424"), auto,
+                                            lambda _lot: 150000, "طلب العميل", form)
+        self.assertEqual(dlg.reason.text(), "طلب العميل", "reopening must not forget why")
+        self.assertTrue(dlg.reason_row.isVisibleTo(dlg))
+        dlg.save()
+        self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
+
+    def test_a_quantity_above_all_stock_stays_one_row_and_is_refused_by_the_engine(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 9)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual(len(self.rows_of(form, "tire")), 1, "a shortage is not a reason to invent rows")
+        self.assertIsNone(row["lot"])
+        form.pay1_received.setText("13500.00")
+        form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+
+    def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):
+        form = self.page()
+        self.add_item(form, "tire", "إطار", 4)             # Typed, never committed with Enter
+        form.pay1_received.setText("6000.00")
+        form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.assertEqual(len(self.rows_of(form, "tire")), 2)
+        self.assertIn("راجع", form.notice.text())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+
+    def test_without_the_permission_ctrl_s_cannot_change_the_batch(self):
+        from morv.ui import dot_pick_dialog
+
+        class Limited:
+            con = self.con
+
+            @staticmethod
+            def can(_permission):
+                return False
+
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        lots, free, auto = form._row_stock(row)
+        dlg = dot_pick_dialog.DotPickDialog(Limited, lots, free, None, auto, lambda _lot: 150000, None, form)
+        self.assertFalse(dlg.save_btn.isEnabled())
+        dlg.save()
+        self.assertIsNone(dlg.result_lot)
+        self.assertEqual(dlg.result(), 0)
+
+    def price_lots(self):
+        user = self.session.user
+        lot_prices.set_prices(self.con, user, self.lot_of("2324"), 140000, 130000, 120000)
+        lot_prices.set_prices(self.con, user, self.lot_of("2424"), 160000, 155000, 145000)
+
+    def test_each_batch_row_carries_its_own_price_without_averaging(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([r["price_edit"].text() for r in rows], ["1400.00", "1600.00"])
+        self.assertEqual(form.subtotal_minor(), 3 * 140000 + 160000)
+
+    def test_a_tier_change_reprices_untouched_rows_and_keeps_a_typed_price(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        first, second = self.rows_of(form, "tire")
+        second["price_edit"].setText("1650.00")
+        form._set_tier("wholesale")
+        self.assertEqual(first["price_edit"].text(), "1300.00")
+        self.assertEqual(second["price_edit"].text(), "1650.00", "a typed price is the seller's decision")
+
+    def test_choosing_another_batch_moves_the_price_with_it(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        self.assertEqual(row["price_edit"].text(), "1400.00")
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        self.assertEqual(row["price_edit"].text(), "1600.00")
+
+    def test_a_sale_from_two_priced_batches_posts_two_lines_at_their_prices(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        form.pay1_received.setText("5800.00")
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(self.con.execute("SELECT qty, unit_price FROM sale_lines ORDER BY line_no").fetchall(),
+                         [(3, 140000), (1, 160000)])
+        self.assertEqual(form.posted.total, 580000)
+
+    def test_the_lot_price_dialog_saves_clears_and_refuses_bad_values(self):
+        from morv.ui.lot_price_dialog import LotPriceDialog
+        lot = self.lot_of("2324")
+        dlg = LotPriceDialog(self.session, lot)
+        dlg.edits[0].setText("1400.00")
+        dlg.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (140000, None, None))
+        bad = LotPriceDialog(self.session, lot)
+        bad.edits[1].setText("abc")
+        bad.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (140000, None, None))
+        self.assertTrue(bad.notice.text())
+        clear = LotPriceDialog(self.session, lot)
+        clear.edits[0].setText("")
+        clear.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (None, None, None))

@@ -8,7 +8,7 @@ from datetime import date
 from morv.core import sales_rules as rules, tax
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
-from morv.infra import customer_receipts, inventory, ledger, settings
+from morv.infra import customer_receipts, inventory, ledger, lot_prices, settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
 
@@ -146,18 +146,14 @@ def compute_sale_totals(con, lines: list, invoice_discount: int = 0, *,
 def _check_pricing(con, by, lines: list, invoice_discount: int) -> list:
     """Enforce the price and discount rules; returns notes for the audit trail."""
     notes = []
-    if not has_permission(con, by, "sales.price_override"):
-        for i, ln in enumerate(lines, start=1):
-            row = con.execute("SELECT price_retail, price_wholesale, price_super FROM items WHERE id=?",
-                              (ln.item_id,)).fetchone()
-            if row and ln.unit_price not in row:
-                raise SaleError(f"السطر {i}: السعر ليس من أسعار الصنف ولا تملك صلاحية تعديل السعر")
-    else:
-        for ln in lines:
-            row = con.execute("SELECT price_retail, price_wholesale, price_super FROM items WHERE id=?",
-                              (ln.item_id,)).fetchone()
-            if row and ln.unit_price not in row:
-                notes.append(f"سعر معدّل للصنف {ln.item_id}: {ln.unit_price}")
+    override = has_permission(con, by, "sales.price_override")
+    for i, ln in enumerate(lines, start=1):
+        allowed = lot_prices.allowed_prices(con, ln.item_id, tuple(ln.picks or ()))
+        if allowed is None or ln.unit_price in allowed:
+            continue
+        if not override:
+            raise SaleError(f"السطر {i}: السعر ليس من أسعار الصنف ولا تملك صلاحية تعديل السعر")
+        notes.append(f"سعر معدّل للصنف {ln.item_id}: {ln.unit_price}")
     discount = invoice_discount + sum(ln.line_discount for ln in lines)
     if discount:
         gross = sum(ln.qty * ln.unit_price for ln in lines)

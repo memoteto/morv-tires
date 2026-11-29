@@ -54,6 +54,7 @@ FEATURE_SLOT = {
     "inventory.valuation.history": "page_actions",
     "inventory.valuation.reverse": "record_actions",
     "inventory.reconcile": "page_actions",
+    "inventory.lot_price.set": "record_actions",
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
@@ -79,6 +80,7 @@ FEATURE_HOST = {
     "inventory.valuation.create": ("stock_pages", "StockPage"),
     "inventory.valuation.create_for_item": ("stock_pages", "StockPage"),
     "inventory.valuation.history": ("stock_pages", "StockPage"),
+    "inventory.lot_price.set": ("stock_pages", "LotsPage"),
 }
 
 
