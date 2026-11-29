@@ -1,7 +1,7 @@
 """Regression: default modals must fit the actual available screen near parent edges."""
 import unittest
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
@@ -88,3 +88,86 @@ class ModalScreenBoundsTest(unittest.TestCase):
                 self.assertTrue(dialog.rect().contains(footer.geometry().translated(
                     footer.parentWidget().mapTo(dialog, footer.parentWidget().rect().topLeft()))))
                 dialog.close()
+
+
+@require_qt()
+class ModalDefaultsTest(unittest.TestCase):
+    def setUp(self):
+        self.app = get_app()
+        assert_no_widget_leaks(self)
+
+    def settle(self):
+        for _ in range(8):
+            self.app.processEvents()
+
+    def test_semantic_sizes_inherit_screen_limits_and_table_contract(self):
+        from morv.ui.modal import Modal
+        from morv.ui.tokens import LAYOUT
+
+        for size, width in (("small", 460), ("medium", 600), ("large", 900),
+                            ("table", LAYOUT["document_dialog_width"])):
+            with self.subTest(size=size):
+                dlg = own_widget(self, Modal("نموذج", size=size))
+                screen = dlg.screen().availableGeometry()
+                self.assertEqual(dlg.width(), min(width, screen.width() - 40))
+                self.assertEqual(dlg.table_mode, size == "table")
+                self.assertEqual(dlg.scroll is None, size == "table")
+
+    def test_new_form_refits_visible_content_without_local_handlers(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel, QWidget
+        from morv.ui.modal import Modal
+
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        dlg = own_widget(self, Modal("نموذج جديد"))
+        dlg.body.addWidget(QLabel("تفاصيل"))
+        details = QWidget()
+        details.setMinimumHeight(1000)
+        dlg.body.addWidget(details)
+        details.hide()
+        save = dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        self.settle()
+        compact = dlg.height()
+        self.assertEqual(dlg.scroll.verticalScrollBar().maximum(), 0)
+
+        details.show()
+        self.settle()
+        self.assertGreater(dlg.height(), compact)
+        self.assertGreater(dlg.scroll.verticalScrollBar().maximum(), 0)
+        self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+        self.assertFalse(dlg.scroll.isAncestorOf(save))
+        cancel = dlg.footer_layout.itemAt(1).widget()
+        self.assertGreater(save.x(), cancel.x())
+        footer_before = dlg.footer.mapTo(dlg, dlg.footer.rect().topLeft())
+        dlg.scroll.verticalScrollBar().setValue(dlg.scroll.verticalScrollBar().maximum())
+        self.settle()
+        self.assertEqual(dlg.footer.mapTo(dlg, dlg.footer.rect().topLeft()), footer_before)
+        details.hide()
+        self.settle()
+        self.assertEqual(dlg.height(), compact)
+        self.assertEqual(dlg.scroll.verticalScrollBar().maximum(), 0)
+
+    def test_screen_change_reapplies_bounds_to_a_visible_form(self):
+        from unittest.mock import Mock, patch
+        from PySide6.QtCore import QRect
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.modal import Modal
+
+        dlg = own_widget(self, Modal("نموذج", size="large"))
+        for _ in range(40):
+            dlg.body.addWidget(QLabel("حقل"))
+        dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        self.settle()
+        available = QRect(-900, 0, 720, 540)
+        screen = Mock()
+        screen.availableGeometry.return_value = available
+        with patch.object(dlg, "screen", return_value=screen):
+            dlg._screen_changed(screen)
+            self.settle()
+            self.assertEqual(dlg.width(), 680)
+            self.assertLessEqual(dlg.height(), 480)
+            self.assertTrue(available.contains(dlg.frameGeometry()))
+            self.assertTrue(dlg.footer.isVisibleTo(dlg))

@@ -1,5 +1,5 @@
 """The one modal window of the app, without an OS title bar."""
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget)
@@ -8,11 +8,27 @@ from morv.ui import icons, tokens
 from morv.ui.widgets import Notice, primary_button
 
 
+class _ContentFitFilter(QObject):
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.parent().request_content_fit()
+        return False
+
+
 class Modal(QDialog):
-    def __init__(self, title: str, parent=None, width: int = 560, *,
-                 table_mode: bool = False, height: int = 680, keep_on_screen: bool = True):
+    def __init__(self, title: str, parent=None, width: int | None = None, *,
+                 size: str = "medium", table_mode: bool = False, height: int | None = None,
+                 keep_on_screen: bool = True):
+        widths = {key: tokens.LAYOUT[f"modal_{key}_width"] for key in ("small", "medium", "large")}
+        widths["table"] = tokens.LAYOUT["document_dialog_width"]
+        if size not in widths:
+            raise ValueError(f"Unknown modal size: {size}")
         super().__init__(parent)
-        self.table_mode = table_mode
+        self.table_mode = table_mode = table_mode or size == "table"
+        self._preferred_width = widths[size] if width is None else width
+        self._preferred_height = tokens.LAYOUT["document_dialog_height"] if height is None else height
+        self._watched_screen = None
+        self._screen_connected = False
         self.keep_on_screen = keep_on_screen
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setModal(True)
@@ -21,9 +37,7 @@ class Modal(QDialog):
         self._drag: QPoint | None = None
         anchor = self.parentWidget().window() if self.parentWidget() else None
         screen = (anchor.screen() if anchor else self.screen()) or QGuiApplication.primaryScreen()
-        if screen:                       # never wider than the opening screen
-            width = min(width, screen.availableGeometry().width() - 40)
-        self.setFixedWidth(width)
+        self.setFixedWidth(self._preferred_width)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -62,6 +76,8 @@ class Modal(QDialog):
             # Prefers the content size; the maximum height then brings the scrollbar
             self.scroll.setSizeAdjustPolicy(QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
         body_widget = QWidget()
+        self._content_filter = _ContentFitFilter(self)
+        body_widget.installEventFilter(self._content_filter)
         body_widget.setObjectName("modalBody")
         self.body = QVBoxLayout(body_widget)
         self.body.setContentsMargins(22, 16, 22, 16)
@@ -88,12 +104,43 @@ class Modal(QDialog):
         self.footer.hide()
         col.addWidget(self.footer)
 
-        # Use the same opening screen for both dimension limits.
-        if screen:
-            self.setMaximumHeight(screen.availableGeometry().height() - 60)
-        if table_mode:
-            self.setFixedHeight(min(height, self.maximumHeight()))
+        self._apply_screen_limits(screen)
         QShortcut(QKeySequence("Esc"), self, activated=self.reject)
+
+    def _apply_screen_limits(self, screen) -> None:
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        self.setFixedWidth(max(1, min(self._preferred_width,
+                                     available.width() - tokens.LAYOUT["modal_screen_margin_x"])))
+        limit = max(1, available.height() - tokens.LAYOUT["modal_screen_margin_y"])
+        if self.table_mode:
+            self.setFixedHeight(min(self._preferred_height, limit))
+        else:
+            self.setMaximumHeight(limit)
+
+    def _screen_changed(self, screen) -> None:
+        if screen is None:
+            return
+        if self._watched_screen is not screen:
+            if self._watched_screen is not None:
+                self._watched_screen.availableGeometryChanged.disconnect(self._screen_geometry_changed)
+            self._watched_screen = screen
+            screen.availableGeometryChanged.connect(self._screen_geometry_changed)
+        self._apply_screen_limits(screen)
+        if self.isVisible():
+            if not self.table_mode:
+                self._refit_visible_content()
+            self._clamp_position()
+
+    def _screen_geometry_changed(self, _geometry) -> None:
+        self._screen_changed(self.screen())
+
+    def _clamp_position(self) -> None:
+        if self.keep_on_screen and self.screen():
+            available = self.screen().availableGeometry()
+            self.move(max(available.left(), min(self.x(), available.right() - self.width() + 1)),
+                      max(available.top(), min(self.y(), available.bottom() - self.height() + 1)))
 
     def add_footer(self, primary_text: str, on_primary, secondary_text: str = "إلغاء") -> QPushButton:
         btn = primary_button(primary_text)
@@ -120,7 +167,7 @@ class Modal(QDialog):
         self.resize(self.width(), min(self.sizeHint().height(), self.maximumHeight()))
 
     def request_content_fit(self, *_args) -> None:
-        """Opt in after changing visible form content; coalesce layout updates."""
+        """Coalesce content changes; retained for existing explicit callers."""
         if not self.table_mode and self.isVisible():
             self._content_fit_timer.start()
 
@@ -167,21 +214,22 @@ class Modal(QDialog):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self._screen_changed(self.screen())
+        if not self._screen_connected and self.windowHandle():
+            self.windowHandle().screenChanged.connect(self._screen_changed)
+            self._screen_connected = True
         if not self.table_mode:
             self._fit_height()
         anchor = self.parentWidget().window() if self.parentWidget() else None
-        geo = anchor.frameGeometry() if anchor else QGuiApplication.primaryScreen().availableGeometry()
+        geo = anchor.frameGeometry() if anchor else self.screen().availableGeometry()
         pos = geo.center() - self.rect().center()
-        if self.keep_on_screen:
-            available = self.screen().availableGeometry()
-            pos.setX(max(available.left(), min(pos.x(), available.right() - self.width() + 1)))
-            pos.setY(max(available.top(), min(pos.y(), available.bottom() - self.height() + 1)))
         self.move(pos)
+        self._clamp_position()
 
 
 class Confirm(Modal):
     def __init__(self, title: str, text: str, parent=None, danger: bool = False, yes_text: str = "نعم"):
-        super().__init__(title, parent, width=460)
+        super().__init__(title, parent, size="small")
         lbl = QLabel(text)
         lbl.setWordWrap(True)
         self.body.addWidget(lbl)
@@ -192,7 +240,7 @@ class Confirm(Modal):
 
 class Message(Modal):
     def __init__(self, title: str, text: str, parent=None, error: bool = False):
-        super().__init__(title, parent, width=460)
+        super().__init__(title, parent, size="small")
         n = Notice()
         n.show_message(text, "error" if error else "success")
         self.body.addWidget(n)
