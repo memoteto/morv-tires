@@ -1,7 +1,7 @@
 """Shared table-document layout: business rules stay in each document model."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSizePolicy, QSpinBox,
-                               QStyledItemDelegate, QTableView, QWidget)
+                               QStyledItemDelegate, QTableView)
 
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
