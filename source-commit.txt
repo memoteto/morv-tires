@@ -1,0 +1,5 @@
+source_ref=test/qt-lifecycle-guards
+source_sha=1da175e4f98cf917a2ec9639fda668196008f56c
+checkout_sha=8bad144303a0461b67af7ae3f4620843ded9247e
+run_id=46256719182
+run_attempt=1
