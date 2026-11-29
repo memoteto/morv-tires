@@ -1,0 +1,5 @@
+source_ref=diag/lifecycle-on-w1
+source_sha=cf75d1157b3fb0de989445a191a3025125ea0fd9
+checkout_sha=618abc62720806732eacd9b2fde5d91abcd00e50
+run_id=46257448947
+run_attempt=1
