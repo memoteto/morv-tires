@@ -29,10 +29,10 @@ class RunAsyncTest(unittest.TestCase):
     def file_db(self):
         from morv.infra.db.bootstrap import open_main_db
         tmp = Path(tempfile.mkdtemp())
-        os.environ["MORV_DATA_DIR"] = str(tmp)
-        con = open_main_db(tmp / "morv_tires.db")
         self.addCleanup(shutil.rmtree, tmp, True)
+        os.environ["MORV_DATA_DIR"] = str(tmp)
         self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
+        con = open_main_db(tmp / "morv_tires.db")
         self.addCleanup(con.close)
         self.addCleanup(self.workers.wait_all)
         return con
@@ -151,6 +151,42 @@ class RunAsyncTest(unittest.TestCase):
                 self.assertIsInstance(page.fetch(reader, "", page.filter_key, 0), list)
         self.assertIsNotNone(dashboard_view.get(reader, period="today"))
 
+    def test_failed_setup_and_test_dispose_widgets_before_closing_database(self):
+        import sqlite3
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from shiboken6 import isValid
+
+        for fail_setup in (False, True):
+            with self.subTest(fail_setup=fail_setup):
+                destroyed, timed_out, widgets = [], [], []
+
+                class FailingCase(unittest.TestCase):
+                    def setUp(self, widgets=widgets, destroyed=destroyed,
+                              timed_out=timed_out, fail_setup=fail_setup):
+                        assert_no_widget_leaks(self)
+                        con = sqlite3.connect(":memory:")
+                        self.addCleanup(con.close)
+                        widget = own_widget(self, QWidget())
+                        widgets.append(widget)
+                        widget.destroyed.connect(lambda: destroyed.append(con.execute("SELECT 1").fetchone()))
+                        timer = QTimer(widget, singleShot=True, interval=0)
+                        timer.timeout.connect(lambda: timed_out.append(True))
+                        timer.start()
+                        if fail_setup:
+                            self.fail("intentional setup failure")
+
+                    def runTest(self):
+                        self.fail("intentional test failure")
+
+                result = unittest.TestResult()
+                FailingCase().run(result)
+                self.assertEqual(len(result.failures), 1)
+                self.assertEqual(result.errors, [])
+                self.assertEqual(destroyed, [(1,)])
+                self.assertEqual(timed_out, [])
+                self.assertFalse(isValid(widgets[0]))
+
 
 @require_qt()
 class NavigationRefreshTest(unittest.TestCase):
@@ -159,15 +195,15 @@ class NavigationRefreshTest(unittest.TestCase):
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui.session import Session
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, admin)
         self.app = get_app()
         assert_no_widget_leaks(self)
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
-        self.addCleanup(self.con.close)
 
     def test_returning_to_a_screen_shows_rows_added_meanwhile(self):
         from morv.ui.shell import MainWindow

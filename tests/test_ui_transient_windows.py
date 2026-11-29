@@ -1,21 +1,12 @@
 """No widget may be shown before it has a parent, since a parentless show flashes a native window."""
-import faulthandler
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
-
-faulthandler.enable()                        # A native crash in these Qt paths must name its frame, not exit quietly
-
-
-def _step(label: str) -> None:
-    print(f"TRANSIENT_STEP {label}", flush=True)
-    sys.stderr.flush()
 
 
 def _parentless_show_watcher():
@@ -100,12 +91,9 @@ class TransientWindowTest(unittest.TestCase):
     def test_applying_the_theme_under_a_show_filter_is_survivable(self):
         from morv.ui import theme
         watch = _parentless_show_watcher()
-        _step("theme-filter-install")
         self.app.installEventFilter(watch)
         try:
-            _step("theme-apply")
             theme.apply(self.app, False, theme.DEFAULT_FONT, theme.DEFAULT_SIZE)
-            _step("theme-applied")
         finally:
             self.app.removeEventFilter(watch)
         self.assertEqual(watch.errors, [], "the filter raised during the application-wide style cascade")
@@ -117,29 +105,19 @@ class TransientWindowTest(unittest.TestCase):
                         "the manager must hold this, or the installments buttons prove nothing")
         watch = _parentless_show_watcher()
         window = None
-        _step("filter-install")
         self.app.installEventFilter(watch)
         try:
-            _step("window-build")
             window = MainWindow(self.session, self.app)
             window.health_timer.stop()
-            _step("window-show")
             window.show()
             for key, *_ in NAV:
-                _step(f"go:{key}")
                 window.go_key(key)
                 self.app.processEvents()
-                _step(f"done:{key}")
-            _step("offenders")
             found = watch.offenders()
-            _step(f"offenders-ok:{len(found)}")
         finally:
             # Off before teardown: the filter would inspect widgets Qt is in the middle of destroying
-            _step("filter-remove")
             self.app.removeEventFilter(watch)
             if window is not None:
-                _step("dispose")
                 dispose(window, self.app)
-            _step("teardown-done")
         self.assertEqual(watch.errors, [], "the filter raised while watching navigation")
         self.assertEqual(found, [], "these were shown before anything owned them")
