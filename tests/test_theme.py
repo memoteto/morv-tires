@@ -16,9 +16,10 @@ def contrast(a: str, b: str) -> float:
 
 def qss_text(t: dict) -> str:
     from pathlib import Path
+    from morv.ui.tokens import LAYOUT
     src = (Path(__file__).resolve().parent.parent / "morv" / "ui" / "theme.py").read_text(encoding="utf-8")
     body = src.split('return f"""', 1)[1].split('"""', 1)[0]
-    return eval('f"""' + body + '"""', {"t": t})
+    return eval('f"""' + body + '"""', {"t": t, "LAYOUT": LAYOUT})
 
 
 class TooltipTest(unittest.TestCase):
