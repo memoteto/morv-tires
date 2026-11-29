@@ -6,6 +6,23 @@ from tests.qt_app import get_app, require_qt
 
 @require_qt()
 class PreviewLayoutTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from morv.ui import theme
+
+        app = get_app()
+        font, palette = app.font(), app.palette()
+        direction, stylesheet = app.layoutDirection(), app.styleSheet()
+
+        def restore_theme():
+            app.setLayoutDirection(direction)
+            app.setFont(font)
+            app.setPalette(palette)
+            app.setStyleSheet(stylesheet)
+
+        cls.addClassCleanup(restore_theme)
+        theme.apply(app, False, theme.DEFAULT_FONT, theme.DEFAULT_SIZE)
+
     def setUp(self):
         from PySide6.QtWidgets import QPushButton
         from morv.ui.listpage import ListPage

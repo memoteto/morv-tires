@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
@@ -15,23 +15,22 @@ class PurchasesUiTest(unittest.TestCase):
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui.session import Session
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.session = Session(self.con, self.admin)
         self.cashier_session = Session(self.con, self.cashier)
         self.app = get_app()
+        assert_no_widget_leaks(self)
         self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
         self.sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
         self.tire = self.item("tire", "TR-1", "إطار وهمي")
         self.battery = self.item("battery", "BT-1", "بطارية وهمية")
         self.service = self.item("service", "SV-1", "خدمة وهمية")
-
-    def tearDown(self):
-        self.con.close()
-        os.environ.pop("MORV_DATA_DIR", None)
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def item(self, kind, code, name):
         return self.con.execute(
@@ -39,13 +38,7 @@ class PurchasesUiTest(unittest.TestCase):
             "VALUES (?,?,?,?,100,100,100)", (kind, code, name, name)).lastrowid
 
     def destroy_on_cleanup(self, widget):
-        def _destroy():
-            from PySide6.QtCore import QEvent
-            widget.deleteLater()
-            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-            self.app.processEvents()
-        self.addCleanup(_destroy)
-        return widget
+        return own_widget(self, widget)
 
     def dialog(self, session=None):
         stack = self.page(session)
@@ -77,6 +70,26 @@ class PurchasesUiTest(unittest.TestCase):
         return self.con.execute("SELECT count(*) FROM purchase_invoices").fetchone()[0]
 
     # ---------- Dialog ----------
+    def test_compact_form_releases_summary_when_returning_to_list(self):
+        from PySide6.QtCore import QEvent
+        from shiboken6 import isValid
+
+        page = self.page()
+        page.resize(600, 600)
+        page.open_form()
+        page.show()
+        self.app.processEvents()
+        form = page.form_page
+        workspace = form.invoice_layout
+        self.assertEqual(workspace.columns, 1)
+        panel = workspace._summary_panel
+        self.assertIs(panel.parentWidget(), workspace)
+        page.back_to_list()
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.app.processEvents()
+        self.assertFalse(isValid(form))
+        self.assertFalse(isValid(panel))
+
     def test_post_invoice_end_to_end(self):
         from morv.infra import inventory
         dlg = self.dialog()

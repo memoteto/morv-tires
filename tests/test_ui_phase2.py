@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
@@ -15,27 +15,20 @@ class _Base(unittest.TestCase):
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui.session import Session
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.session = Session(self.con, self.admin)
         self.cashier_session = Session(self.con, self.cashier)
         self.app = get_app()
-
-    def tearDown(self):
-        self.con.close()
-        os.environ.pop("MORV_DATA_DIR", None)
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        assert_no_widget_leaks(self)
 
     def destroy_on_cleanup(self, widget):
-        def _destroy():
-            from PySide6.QtCore import QEvent
-            widget.deleteLater()
-            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-            self.app.processEvents()
-        self.addCleanup(_destroy)
-        return widget
+        return own_widget(self, widget)
 
 
 class CustomersPageTest(_Base):
@@ -44,7 +37,7 @@ class CustomersPageTest(_Base):
         from morv.infra.customers import Customer
         from morv.ui.customers_page import CustomersPage
         customers.create(self.con, self.admin, Customer(None, "أحمد محمود", "01012345678"))
-        page = CustomersPage(self.session)
+        page = self.destroy_on_cleanup(CustomersPage(self.session))
         self.assertFalse(page.preview.isVisibleTo(page))
         self.assertEqual(page.model.rowCount(), 1)
         page.show_preview(page.model.rows[0])
@@ -58,7 +51,7 @@ class CustomersPageTest(_Base):
         from morv.ui.customers_page import CustomersPage
         customers.create(self.con, self.admin, Customer(None, "أحمد", "01012345678"))
         customers.create(self.con, self.admin, Customer(None, "محمد", "01111111111"))
-        page = CustomersPage(self.session)
+        page = self.destroy_on_cleanup(CustomersPage(self.session))
         page.search.setText("احمد")
         page.reload()
         self.assertEqual([r[1] for r in page.model.rows], ["أحمد"])
@@ -71,7 +64,7 @@ class CustomersPageTest(_Base):
         from morv.infra.customers import Customer, Vehicle
         from morv.ui.customers_page import CustomerDialog
         customers.create(self.con, self.admin, Customer(None, "أحمد", "01012345678"))
-        dlg = CustomerDialog(self.session, None)
+        dlg = self.destroy_on_cleanup(CustomerDialog(self.session, None))
         dlg.name.setText("سامي")
         dlg.mobile.setText("01012345678")
         dlg.save()
@@ -85,22 +78,23 @@ class CustomersPageTest(_Base):
 
     def test_cashier_can_add_but_not_change_level(self):
         from morv.ui.customers_page import CustomerDialog, CustomersPage
-        page = CustomersPage(self.cashier_session)
+        page = self.destroy_on_cleanup(CustomersPage(self.cashier_session))
         self.assertTrue(page.add_btn.isEnabled())
-        dlg = CustomerDialog(self.cashier_session, None)
+        dlg = self.destroy_on_cleanup(CustomerDialog(self.cashier_session, None))
         self.assertFalse(dlg.level.isEnabled())
 
 
 class SuppliersPageTest(_Base):
     def test_cashier_read_only(self):
         from morv.ui.suppliers_page import SuppliersPage
-        cashier_page, admin_page = SuppliersPage(self.cashier_session), SuppliersPage(self.session)
+        cashier_page = self.destroy_on_cleanup(SuppliersPage(self.cashier_session))
+        admin_page = self.destroy_on_cleanup(SuppliersPage(self.session))
         self.assertFalse(cashier_page.add_btn.isEnabled())
         self.assertTrue(admin_page.add_btn.isEnabled())
 
     def test_dialog_saves(self):
         from morv.ui.suppliers_page import SupplierDialog
-        dlg = SupplierDialog(self.session, None)
+        dlg = self.destroy_on_cleanup(SupplierDialog(self.session, None))
         dlg.name.setText("شركة الإطارات")
         dlg.mobile.setText("01222222222")
         dlg.save()
@@ -111,8 +105,8 @@ class InventoryPageTest(_Base):
     def test_tabs_and_item_dialog_from_fields(self):
         from morv.infra import items
         from morv.ui.inventory_page import InventoryPage, ItemDialog
-        admin_page = InventoryPage(self.session)            # kept in a variable, or Qt takes it and its tabs away
-        cashier_page = InventoryPage(self.cashier_session)
+        admin_page = self.destroy_on_cleanup(InventoryPage(self.session))
+        cashier_page = self.destroy_on_cleanup(InventoryPage(self.cashier_session))
         self.assertEqual(admin_page.tabs.count(), 3)        # card fields moved into settings
         self.assertEqual(cashier_page.tabs.count(), 3)
         dlg = self.destroy_on_cleanup(ItemDialog(self.session, None))
@@ -224,7 +218,7 @@ class InventoryPageTest(_Base):
         from morv.infra.items import Item
         from morv.ui.inventory_page import ItemsPage
         items.create(self.con, self.admin, Item(None, "service", "SV-001", "تركيب", barcode="12345678", price_retail=5000))
-        page = ItemsPage(self.session)
+        page = self.destroy_on_cleanup(ItemsPage(self.session))
         page.search.setText("12345678")
         page.scan_enter()
         self.assertTrue(page.preview.isVisibleTo(page))
@@ -233,7 +227,7 @@ class InventoryPageTest(_Base):
         from morv.infra import items
         from morv.ui.inventory_page import ItemFieldsTab
         from PySide6.QtCore import Qt
-        tab = ItemFieldsTab(self.session)
+        tab = self.destroy_on_cleanup(ItemFieldsTab(self.session))
         tab.kind.setCurrentIndex(1)   # the tyre
         row = next(i for i in range(tab.table.rowCount()) if tab.table.item(i, 0).data(Qt.ItemDataRole.UserRole) == "season")
         tab.table.item(row, 2).setCheckState(Qt.CheckState.Unchecked)
@@ -249,14 +243,14 @@ class ModalTest(_Base):
         from morv.ui.inventory_page import ItemDialog
         from morv.ui.customers_page import CustomerDialog
         avail = QGuiApplication.primaryScreen().availableGeometry().height()
-        for dlg in (ItemDialog(self.session, None), CustomerDialog(self.session, None)):
+        for cls in (ItemDialog, CustomerDialog):
+            dlg = self.destroy_on_cleanup(cls(self.session, None))
             dlg.show()
             self.app.processEvents()
             self.assertLessEqual(dlg.height(), avail - 60)
             self.assertTrue(dlg.footer.isVisibleTo(dlg))
             self.assertTrue(dlg.windowFlags() & Qt.WindowType.FramelessWindowHint)   # without an OS title bar
             dlg.close()
-            dlg.deleteLater()
         self.app.processEvents()
 
 
@@ -292,11 +286,15 @@ class CustomerStatementUiTest(unittest.TestCase):
         from morv.infra.sales import SaleLineIn
         from morv.ui.session import Session
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, self.admin)
         self.app = get_app()
+        assert_no_widget_leaks(self)
         self.service = self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
             "VALUES ('service','SV-1','خدمة','خدمه',50000,50000,50000) RETURNING id").fetchone()[0]
@@ -307,19 +305,13 @@ class CustomerStatementUiTest(unittest.TestCase):
                         lines=[SaleLineIn(self.service, 1, 100000)], payments=[Payment("credit", 100000)],
                         sale_date="2026-02-01")
 
-    def tearDown(self):
-        self.con.close()
-        os.environ.pop("MORV_DATA_DIR", None)
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
     def dialog(self):
         from morv.infra import customer_statement
         from morv.ui.customer_statement_dialog import CustomerStatementDialog
         dlg = CustomerStatementDialog(
             "عميل وهمي",
             lambda f, t: customer_statement.statement(self.con, self.cust, f, t))
-        self.addCleanup(dlg.deleteLater)
-        return dlg
+        return own_widget(self, dlg)
 
     def test_dialog_shows_the_movement_and_the_balance(self):
         dlg = self.dialog()

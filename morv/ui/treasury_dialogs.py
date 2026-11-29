@@ -27,7 +27,7 @@ _ROWS = {
 
 class MovementDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("حركة خزينة جديدة", parent, width=600)
+        super().__init__("حركة خزينة جديدة", parent)
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         con = session.con

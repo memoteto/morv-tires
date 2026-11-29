@@ -23,3 +23,7 @@ If Graphify's metadata commit differs from the current commit, inspect relevant 
 - Never ship generated graphs, reports, caches, tools or their dependencies inside the application, EXE, or installer.
 - Keep the existing application, CI and packaging paths independent of knowledge-map generation. Do not make product startup, builds or business operations depend on Graphify.
 - A map must cover all tracked SQL migrations before publication; coverage means source-file representation, not proof that every SQL statement or relationship was extracted correctly.
+
+## Central business dialogs (W1)
+
+New business dialogs inherit `Modal(title, parent, size="small"|"medium"|"large")`; medium is the default. Use `DocumentTableDialog` for document tables (`size="table"` internally). Screen bounds, automatic form refitting, scrolling and the fixed action footer are inherited; add content to `body` and actions via `add_footer` without local geometry or QSS. Legacy explicit width/height arguments remain supported during the staged migration. Login and first-run setup retain their existing specialized root windows. W2–W8 behavior is not implied by W1.

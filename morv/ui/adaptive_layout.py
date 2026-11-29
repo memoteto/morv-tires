@@ -131,7 +131,7 @@ class InvoiceWorkspace(QWidget):
         self.primary_area = scroll_content(self._main_host)
         self.summary_area = scroll_content(self._summary_host)
         self.areas = (self.primary_area, self.summary_area)
-        self._summary_panel = QFrame()
+        self._summary_panel = QFrame(self)
         self._summary_panel.setObjectName("invoiceSummaryPane")
         self._panel_layout = QVBoxLayout(self._summary_panel)
         self._panel_layout.setContentsMargins(0, 0, 0, 0)

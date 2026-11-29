@@ -17,6 +17,34 @@ def require_qt():
     return unittest.skip("PySide6 غير مثبتة على هذا الجهاز")
 
 
+def assert_no_widget_leaks(test):
+    """Observe this test's widget lifetime without deleting or flushing anything."""
+    from shiboken6 import getCppPointer, isValid
+    app = get_app()
+    before = {getCppPointer(w)[0] for w in app.allWidgets() if isValid(w)}
+
+    def check():
+        remaining = [f"{type(w).__name__}({w.objectName()})" for w in app.allWidgets()
+                     if isValid(w) and getCppPointer(w)[0] not in before]
+        test.assertEqual(remaining, [], "widgets survived their owning test")
+
+    test.addCleanup(check)
+
+
+def own_widget(test, widget):
+    """Register explicit disposal immediately, after registering database cleanup."""
+    from shiboken6 import isValid
+    from morv.ui.widgets import dispose
+
+    def destroy():
+        if isValid(widget):
+            dispose(widget, get_app())
+        test.assertFalse(isValid(widget))
+
+    test.addCleanup(destroy)
+    return widget
+
+
 _app = None
 
 
