@@ -174,3 +174,31 @@ class CentralNotificationTest(unittest.TestCase):
         dlg.show()
         yes.click()
         self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+
+
+    def test_dangerous_confirmation_uses_the_rendered_danger_style(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.ui import theme, tokens
+        from morv.ui.modal import Confirm
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, Confirm("تأكيد العملية", "هل تريد المتابعة؟", danger=True))
+                dlg.show()
+                QTest.qWait(80)
+                button = dlg.footer.findChild(QPushButton, "danger")
+                img = button.grab().toImage()
+                colors = tokens.DARK if dark else tokens.LIGHT
+                # Sample the centre of the upper straight border, not text or rounded corners.
+                danger = QColor(colors["danger"])
+                primary = QColor(colors["primary"])
+                found = {img.pixelColor(img.width() // 2, y).name()
+                         for y in range(min(4, img.height()))}
+                self.assertIn(danger.name(), found, str(found))
+                self.assertNotIn(primary.name(), found, str(found))
+                dlg.close()
