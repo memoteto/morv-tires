@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayou
 from morv.core import sales_rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import (customer_receipts, customers, inventory, items, sale_view, sales, settings,
-                        users)
+from morv.infra import (customer_receipts, customers, inventory, items, lot_prices, sale_view, sales,
+                        settings, users)
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
@@ -400,6 +400,8 @@ class PosPage(QWidget):
         self.tier_combo.setCurrentIndex(max(self.tier_combo.findData(self.tier), 0))
         self.tier_combo.blockSignals(False)
         self.tier_chip.setText(f"فئة السعر: {TIER_SHORT[self.tier]}")
+        for row in getattr(self, "_rows", ()):      # Untouched prices follow the new tier; typed ones stay
+            self._apply_auto_price(row)
         if hasattr(self, "item_search") and self.item_search.popup.isVisible():
             self.item_search.search()
 
@@ -610,7 +612,8 @@ class PosPage(QWidget):
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
               "num_lbl": num_lbl, "qty_spin": qty_spin, "price_edit": price_edit,
               "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl,
-              "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None}
+              "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None,
+              "auto_price": price_edit.text()}
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
@@ -651,6 +654,7 @@ class PosPage(QWidget):
             if not tracked:
                 row["lot"] = None
                 self._show_dot(row, None, False)
+                self._apply_auto_price(row)
                 continue
             if row["lot_id"] is not None and free.get(row["lot_id"], 0) <= 0:
                 row["lot_id"], row["reason"] = None, None
@@ -659,6 +663,7 @@ class PosPage(QWidget):
             if lot is None or qty > sum(free.values()):   # Short of stock: the engine refuses it at posting
                 row["lot"] = None
                 self._show_dot(row, None, True)
+                self._apply_auto_price(row)
                 previous = None
                 moved = moved or old_lot is not None
                 continue
@@ -670,6 +675,7 @@ class PosPage(QWidget):
                 moved = True
             free[lot] -= take
             row["lot"] = lot
+            self._apply_auto_price(row)              # Before the merge test, which compares price texts
             moved = moved or old_lot != lot
             if (previous is not None and previous["lot"] == lot and row["lot_id"] is None
                     and previous["lot_id"] is None and not row["disc_edit"].text().strip()
@@ -715,18 +721,23 @@ class PosPage(QWidget):
     def _pick_lot(self, row: dict) -> None:
         lots, free, auto = self._row_stock(row)
         chosen = dot_pick_dialog.pick_lot(self.session, row["item_id"], free, row["lot_id"], auto,
-                                          lambda _lot: self._row_price(row), row["reason"], self)
+                                          lambda lot: lot_prices.tier_price(self.session.con, row["item_id"], lot,
+                                                                            self.tier),
+                                          row["reason"], self)
         if chosen is None:
             return
         row["lot_id"], row["reason"] = chosen
         self._settle(row["item_id"])
 
-    def _row_price(self, row: dict) -> int:
-        try:
-            it = items.get(self.session.con, row["item_id"])
-        except items.ItemError:
-            return 0
-        return self._tier_price(it.price_retail, it.price_wholesale, it.price_super)
+    def _apply_auto_price(self, row: dict) -> None:
+        """Follow the batch's price at this tier, but never overwrite a price the seller typed."""
+        if row["price_edit"].text() != row["auto_price"]:
+            return
+        cents = lot_prices.tier_price(self.session.con, row["item_id"], row["lot"], self.tier)
+        if cents <= 0:
+            return
+        row["auto_price"] = f"{cents // 100}.{cents % 100:02d}"
+        row["price_edit"].setText(row["auto_price"])
 
     def _tier_price(self, retail, wholesale, super_price):
         prices = {"price_retail": retail, "price_wholesale": wholesale, "price_super": super_price}

@@ -1,6 +1,6 @@
 """POS integration tests from item selection to posted stock, FIFO and ledger entries."""
 from morv.core.text import norm_ar
-from morv.infra import customer_receipts, inventory, ledger, purchasing, suppliers
+from morv.infra import customer_receipts, inventory, ledger, lot_prices, purchasing, suppliers
 
 from tests.qt_app import require_qt
 from tests.test_ui_pos_customer_lookup import PosFixture
@@ -341,3 +341,66 @@ class PosStockFlowTest(PosFixture):
         dlg.save()
         self.assertIsNone(dlg.result_lot)
         self.assertEqual(dlg.result(), 0)
+
+    def price_lots(self):
+        user = self.session.user
+        lot_prices.set_prices(self.con, user, self.lot_of("2324"), 140000, 130000, 120000)
+        lot_prices.set_prices(self.con, user, self.lot_of("2424"), 160000, 155000, 145000)
+
+    def test_each_batch_row_carries_its_own_price_without_averaging(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([r["price_edit"].text() for r in rows], ["1400.00", "1600.00"])
+        self.assertEqual(form.subtotal_minor(), 3 * 140000 + 160000)
+
+    def test_a_tier_change_reprices_untouched_rows_and_keeps_a_typed_price(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        first, second = self.rows_of(form, "tire")
+        second["price_edit"].setText("1650.00")
+        form._set_tier("wholesale")
+        self.assertEqual(first["price_edit"].text(), "1300.00")
+        self.assertEqual(second["price_edit"].text(), "1650.00", "a typed price is the seller's decision")
+
+    def test_choosing_another_batch_moves_the_price_with_it(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 1)
+        self.assertEqual(row["price_edit"].text(), "1400.00")
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        self.assertEqual(row["price_edit"].text(), "1600.00")
+
+    def test_a_sale_from_two_priced_batches_posts_two_lines_at_their_prices(self):
+        self.price_lots()
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        form.pay1_received.setText("5800.00")
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(self.con.execute("SELECT qty, unit_price FROM sale_lines ORDER BY line_no").fetchall(),
+                         [(3, 140000), (1, 160000)])
+        self.assertEqual(form.posted.total, 580000)
+
+    def test_the_lot_price_dialog_saves_clears_and_refuses_bad_values(self):
+        from morv.ui.lot_price_dialog import LotPriceDialog
+        lot = self.lot_of("2324")
+        dlg = LotPriceDialog(self.session, lot)
+        dlg.edits[0].setText("1400.00")
+        dlg.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (140000, None, None))
+        bad = LotPriceDialog(self.session, lot)
+        bad.edits[1].setText("abc")
+        bad.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (140000, None, None))
+        self.assertTrue(bad.notice.text())
+        clear = LotPriceDialog(self.session, lot)
+        clear.edits[0].setText("")
+        clear.save()
+        self.assertEqual(lot_prices.get(self.con, lot), (None, None, None))

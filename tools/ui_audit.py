@@ -204,6 +204,46 @@ def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=Non
     print(f"audit: captured {name}", flush=True)
 
 
+def _capture_pos_lots(win, page, session, app, out, tag, report, height):
+    """A tyre sold from two batches with different prices: one row per batch, then the batch menu."""
+    from morv.infra import inventory, lot_prices, purchasing
+    from morv.ui import dot_pick_dialog
+
+    con = session.con
+    if page._rows:
+        raise RuntimeError("audit: POS lots requires an empty audit draft")
+    item_id, kind, name = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-SEARCH-0'").fetchone()
+    if len(inventory.available_lots(con, item_id)) < 2:
+        supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+        purchasing.post_invoice(con, session.user, request_key="audit-lots-second", supplier_id=supplier_id,
+                                supplier_invoice_no="AUDIT-LOTS", invoice_date="2026-11-02",
+                                lines=[purchasing.PurchaseLine(item_id, 8, 700000, "2424")])
+        older, newer = (lot[0] for lot in inventory.available_lots(con, item_id))
+        lot_prices.set_prices(con, session.user, older, 1180000, 1100000, 1050000)
+        lot_prices.set_prices(con, session.user, newer, 1320000, 1250000, 1200000)
+    try:
+        row = page._add_row(item_id, kind, name)
+        row["qty_spin"].setValue(14)
+        row["qty_spin"].editingFinished.emit()
+        _settle(app)
+        shown = [r for r in page._rows if r["item_id"] == item_id]
+        if len(shown) != 2 or len({r["price_edit"].text() for r in shown}) != 2:
+            raise RuntimeError("audit: expected two rows with two batch prices")
+        _capture_checked(win, app, out, f"page_pos_lots_{tag}", report)
+        lots, free, auto = page._row_stock(shown[0])
+        dlg = dot_pick_dialog.DotPickDialog(
+            session, lots, free, shown[0]["lot_id"], auto,
+            lambda lot: lot_prices.tier_price(con, item_id, lot, page.tier), None, page)
+        dlg.show()
+        try:
+            _capture_checked(dlg, app, out, f"dialog_pos_dot_menu_{tag}", report, dialog=True, screen_h=height)
+        finally:
+            dlg.close()
+    finally:
+        page._reset_after_post()
+        _settle(app)
+
+
 def _capture_pos_vat(win, page, session, app, out, tag, report):
     from morv.infra import settings
 
@@ -569,6 +609,8 @@ def run(out: Path, size: tuple) -> dict:
                                          f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                     _capture_pos_vat(win, win.stack.currentWidget(), session, app, out,
                                      f"{w}x{h}_{mode}", report)
+                    _capture_pos_lots(win, win.stack.currentWidget(), session, app, out,
+                                      f"{w}x{h}_{mode}", report, h)
                 if key == "purchases":
                     page = win.stack.currentWidget()
                     page.open_form()

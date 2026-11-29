@@ -4,8 +4,9 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import inventory, stock_view
+from morv.infra import inventory, lot_prices, stock_view
 from morv.ui.listpage import ListPage
+from morv.ui.lot_price_dialog import LotPriceDialog
 from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog, StockAdjustmentDialog
 from morv.ui.widgets import info
 
@@ -61,7 +62,16 @@ class LotsPage(ListPage):
         details = [("الدفعة", ltr(row[1])), ("تاريخ الاستلام", ltr(row[5]))]
         if row[8] is not None:
             details.append(("تكلفة الوحدة", ltr(fmt(row[8]))))
+        own = lot_prices.get(self.session.con, row_id)
+        if any(own):
+            details += [(f"سعر {name} للدفعة", ltr(fmt(price)))
+                        for name, price in zip(("القطاعي", "الجملة", "جملة الجملة"), own, strict=True) if price]
+        else:
+            details.append(("سعر البيع", "يتبع سعر الصنف"))
         self.summary_details(details)
+        if self.session.can("items.prices"):
+            self.record_feature_action("inventory.lot_price.set", "أسعار بيع الدفعة",
+                                       lambda: self.open_prices(row_id), "edit")
         self.summary_section("حركة الدفعة", "truck")
         moves = stock_view.lot_movements(self.session.con, row_id)
         if moves:
@@ -82,6 +92,9 @@ class LotsPage(ListPage):
         else:
             self.summary_note("لا توجد حركات مسجلة لهذه الدفعة.")
 
+    def open_prices(self, lot_id: int) -> None:
+        if LotPriceDialog(self.session, lot_id, self).exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=lot_id)
 
 
 class StockPage(ListPage):
