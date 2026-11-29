@@ -547,6 +547,12 @@ def dispose(widget, app) -> None:
     app.processEvents()
 
 
+def activate_button(button: QPushButton | None) -> None:
+    """Keyboard activation must respect the same available action as a mouse click."""
+    if button is not None and button.isVisible() and button.isEnabled():
+        button.click()
+
+
 def primary_button(text: str, icon_name: str | None = None) -> QPushButton:
     b = QPushButton(text)
     b.setObjectName("primary")

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout
 
 from morv.ui import icons, tokens
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, danger_button, primary_button
+from morv.ui.widgets import Notice, activate_button, danger_button, primary_button
 
 
 class _ContentFitFilter(QObject):
@@ -147,7 +147,7 @@ class Modal(QDialog):
                    danger: bool = False) -> QPushButton:
         btn = danger_button(primary_text) if danger else primary_button(primary_text)
         btn.clicked.connect(on_primary)
-        QShortcut(QKeySequence("Ctrl+S"), self, activated=on_primary)
+        QShortcut(QKeySequence("Ctrl+S"), self, activated=lambda: activate_button(btn))
         cancel = QPushButton(secondary_text)
         cancel.clicked.connect(self.reject)
         self.footer_layout.insertWidget(0, btn)
