@@ -215,13 +215,14 @@ class PosStockFlowTest(PosFixture):
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 4)
         row["qty_spin"].editingFinished.emit()
+        older, newer = self.lot_of("2324"), self.lot_of("2424")    # Emptied lots leave the list after posting
         form.pay1_received.setText("6000.00")
         form.post_btn.click()
         self.assertIsNotNone(form.posted, form.notice.text())
         self.assertEqual(self.con.execute("SELECT qty FROM sale_lines ORDER BY line_no").fetchall(), [(3,), (1,)])
         self.assertEqual({lot: q for lot, q in self.con.execute(
             "SELECT lot_id, -qty FROM stock_movements WHERE kind='issue'")},
-            {self.lot_of("2324"): 3, self.lot_of("2424"): 1})
+            {older: 3, newer: 1})
         self.assertEqual(self.con.execute("SELECT sum(picked_non_oldest) FROM stock_movements").fetchone()[0], 0,
                          "following the automatic order is never an override")
         self.assertEqual(inventory.reconcile(self.con), [])
@@ -312,7 +313,7 @@ class PosStockFlowTest(PosFixture):
 
     def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):
         form = self.page()
-        row = self.add_item(form, "tire", "إطار", 4)       # Typed, never committed with Enter
+        self.add_item(form, "tire", "إطار", 4)             # Typed, never committed with Enter
         form.pay1_received.setText("6000.00")
         form.post_btn.click()
         self.assertIsNone(form.posted)

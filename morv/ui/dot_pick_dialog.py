@@ -27,6 +27,7 @@ class DotPickDialog(Modal):
         self.model = QStandardItemModel(0, 4, self)
         self.model.setHorizontalHeaderLabels(["", "DOT", "المتاح", "سعر البيع"])
         selected = current if current is not None else auto
+        self._chosen_lot = selected if avail.get(selected, 0) > 0 and self.allowed else None
         for lot_id, _ref, dot, _received, _on_hand in lots:
             free = avail.get(lot_id, 0)
             cells = [QStandardItem(""), QStandardItem(ltr(dot or "—")), QStandardItem(ltr(str(free))),
@@ -57,7 +58,7 @@ class DotPickDialog(Modal):
         for row in range(self.model.rowCount()):
             if self.model.item(row, _LOT).data(Qt.ItemDataRole.UserRole) == selected:
                 self.view.selectRow(row)
-        self.view.selectionModel().selectionChanged.connect(lambda *_: self._refresh())
+        self.view.selectionModel().selectionChanged.connect(self._on_selected)
         self.view.activated.connect(lambda _index: self.save())
         self.body.addWidget(self.view)
 
@@ -74,9 +75,14 @@ class DotPickDialog(Modal):
         self.save_btn: QPushButton = self.add_footer("اعتماد الدفعة", self.save, "إلغاء")
         self._refresh()
 
-    def _chosen(self) -> int | None:
+    def _on_selected(self) -> None:
         rows = self.view.selectionModel().selectedRows()
-        return self.model.item(rows[0].row(), _LOT).data(Qt.ItemDataRole.UserRole) if rows else None
+        if rows:
+            self._chosen_lot = self.model.item(rows[0].row(), _LOT).data(Qt.ItemDataRole.UserRole)
+        self._refresh()
+
+    def _chosen(self) -> int | None:
+        return self._chosen_lot
 
     def _refresh(self) -> None:
         chosen = self._chosen()
