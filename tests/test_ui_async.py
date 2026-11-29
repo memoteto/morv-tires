@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
@@ -15,6 +15,7 @@ class RunAsyncTest(unittest.TestCase):
     def setUp(self):
         from morv.ui import workers
         self.app = get_app()
+        assert_no_widget_leaks(self)
         self.workers = workers
         workers.SYNC = False
         self.addCleanup(setattr, workers, "SYNC", True)
@@ -33,12 +34,13 @@ class RunAsyncTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.addCleanup(con.close)
+        self.addCleanup(self.workers.wait_all)
         return con
 
     def test_result_is_delivered_on_the_ui_thread(self):
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
         con = self.file_db()
+        owner = own_widget(self, QWidget())
         got = []
         self.workers.run_async(lambda c: threading.current_thread().name,
                                lambda r, e: got.append((r, e, threading.current_thread().name)), owner, con)
@@ -51,23 +53,26 @@ class RunAsyncTest(unittest.TestCase):
 
     def test_error_is_reported_not_swallowed(self):
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
         got = []
 
         def boom(_c):
             raise ValueError("bad query")
 
-        self.workers.run_async(boom, lambda r, e: got.append((r, e)), owner, self.file_db())
+        self.workers.run_async(boom, lambda r, e: got.append((r, e)), owner, con)
         self.pump(lambda: got)
         self.assertEqual(got, [(None, "bad query")])
 
     def test_owner_destroyed_mid_fetch_neither_crashes_nor_calls_back(self):
         from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
         gate = threading.Event()
+        self.addCleanup(gate.set)
         got = []
-        self.workers.run_async(lambda c: gate.wait(5), lambda r, e: got.append(r), owner, self.file_db())
+        self.workers.run_async(lambda c: gate.wait(5), lambda r, e: got.append(r), owner, con)
         owner.deleteLater()
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         gate.set()
@@ -93,7 +98,9 @@ class RunAsyncTest(unittest.TestCase):
         def boom(_c):
             raise ValueError("x")
 
-        self.workers.run_async(boom, lambda r, e: got.append(e), QWidget(), self.file_db())
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
+        self.workers.run_async(boom, lambda r, e: got.append(e), owner, con)
         self.pump(lambda: got)
         self.assertEqual(len(seen), 1)
         with self.assertRaises(sqlite3.ProgrammingError):
@@ -119,7 +126,7 @@ class RunAsyncTest(unittest.TestCase):
         for cls in (CustomersPage, ItemsPage, ContractsPage, PurchasesListPage, SalesPage, LotsPage,
                     StockPage, SuppliersPage):
             with self.subTest(page=cls.__name__):
-                page = cls(session)
+                page = own_widget(self, cls(session))
                 self.assertIsInstance(page.fetch(reader, "", page.filter_key, 0), list)
         self.assertIsNotNone(dashboard_view.get(reader, period="today"))
 
@@ -136,6 +143,7 @@ class NavigationRefreshTest(unittest.TestCase):
         admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, admin)
         self.app = get_app()
+        assert_no_widget_leaks(self)
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.addCleanup(self.con.close)

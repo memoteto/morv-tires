@@ -1,144 +1,18 @@
-# Temporary W1 experiments. Never used to satisfy the required CI gate.
+# Temporary W1 verification; remove after recording the run evidence.
 name: W1 Qt diagnostic
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths:
-      - '.github/workflows/w1-qt-diagnostic.yml'
-
 jobs:
   lifetime:
     if: github.event.pull_request.number == 198
-    runs-on: windows-latest
-    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        case: [control, inventory, per-test, before-theme]
-    name: Qt lifetime (${{ matrix.case }})
-    env:
-      QT_QPA_PLATFORM: offscreen
-      MORV_REQUIRE_QT: '1'
-      PYTHONUTF8: '1'
-      DIAG_CASE: ${{ matrix.case }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: '3f6521f4ff31587f4b156ab1c00b3548d774c8c1'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - run: python -m pip install -r requirements.txt
-      - name: Trace surviving widgets or test controlled disposal
-        if: matrix.case != 'control'
-        shell: pwsh
-        run: |
-          @'
-          import os
-          from pathlib import Path
-          
-          case = os.environ["DIAG_CASE"]
-          p = Path("tools/ci_shards.py")
-          src = p.read_text(encoding="utf-8")
-          anchor = "class TrackingResult(unittest.TextTestResult):\n"
-          if src.count(anchor) != 1:
-              raise RuntimeError("Unexpected TrackingResult")
-          
-          helper = '''def _qt_snapshot():
-              from PySide6.QtWidgets import QApplication
-              from shiboken6 import getCppPointer, isValid
-              app = QApplication.instance()
-              if app is None:
-                  return {}
-              return {getCppPointer(w)[0]: w for w in app.topLevelWidgets() if isValid(w)}
-          
-          
-          def _qt_dispose(widgets):
-              from PySide6.QtCore import QEvent
-              from PySide6.QtWidgets import QApplication
-              from shiboken6 import isValid
-              from morv.ui.workers import wait_all
-              app = QApplication.instance()
-              wait_all()
-              for widget in widgets:
-                  if isValid(widget):
-                      widget.deleteLater()
-              app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-              app.processEvents()
-          
-          
-          '''
-          
-          old = """    def startTest(self, test):
-                  self.started.append(test.id())
-                  super().startTest(test)
-          """
-          new = """    def startTest(self, test):
-                  self._before = set(_qt_snapshot())
-                  if not hasattr(self, "_origins"):
-                      self._origins = {}
-                  if test.id().endswith(".test_applying_the_theme_under_a_show_filter_is_survivable"):
-                      remaining = _qt_snapshot()
-                      for ptr, widget in remaining.items():
-                          print("REMAINING", hex(ptr), type(widget).__name__, widget.objectName(),
-                                "owner-test", self._origins.get(ptr, "unknown"), flush=True)
-                      print("QT_REMAINING_COUNT", len(remaining), flush=True)
-                      if os.environ["DIAG_CASE"] == "before-theme":
-                          _qt_dispose(list(remaining.values()))
-                          print("AFTER_TARGET_CLEANUP", len(_qt_snapshot()), flush=True)
-                          del remaining
-                          self._before = set(_qt_snapshot())
-                  self.started.append(test.id())
-                  super().startTest(test)
-          
-              def stopTest(self, test):
-                  current = _qt_snapshot()
-                  self._origins = {ptr: name for ptr, name in self._origins.items() if ptr in current}
-                  new = {ptr: widget for ptr, widget in current.items() if ptr not in self._before}
-                  for ptr, widget in new.items():
-                      self._origins[ptr] = test.id()
-                      print("NEW_TOP_LEVEL", hex(ptr), type(widget).__name__, widget.objectName(),
-                            test.id(), flush=True)
-                  if new and os.environ["DIAG_CASE"] == "per-test":
-                      _qt_dispose(list(new.values()))
-                      print("AFTER_TEST_CLEANUP", test.id(), len(_qt_snapshot()), flush=True)
-                  super().stopTest(test)
-          """
-          if src.count(old) != 1:
-              raise RuntimeError("Unexpected startTest")
-          if case not in ("inventory", "per-test", "before-theme"):
-              raise RuntimeError("Unknown diagnostic case")
-          new_src = src.replace(anchor, helper + anchor).replace(old, new)
-          compile(new_src, str(p), "exec")
-          p.write_text(new_src, encoding="utf-8")
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Replay exact 339-test shard with unchanged assertions
-        shell: pwsh
-        env:
-          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-2
-        run: |
-          python tools/ci_shards.py run --platform windows-latest --count 4 --index 2 --report shard-report.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $report = Get-Content shard-report.json -Raw | ConvertFrom-Json
-          if (!$report.success -or $report.selected_ids.Count -ne 339 -or $report.started_ids.Count -ne 339) {
-              throw 'Unexpected shard or incomplete execution'
-          }
-      - name: Upload diagnostic execution manifest
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: w1-lifetime-${{ matrix.case }}
-          path: shard-report.json
-          if-no-files-found: ignore
-          retention-days: 7
-  preview-regression:
-    if: github.event.pull_request.number == 198
-    runs-on: windows-latest
-    timeout-minutes: 8
+        os: [ubuntu-latest, windows-latest]
+        trial: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
@@ -151,11 +25,18 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - name: Linux Qt libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
       - run: python -m pip install -r requirements.txt
-      - name: Run isolated preview layout class with explicit theme
-        shell: pwsh
+      - name: Replay the original 339 tests in their original order
         env:
-          MORV_DATA_DIR: ${{ runner.temp }}/morv-preview
-        run: |
-          python -m unittest -v tests.test_ui_preview_layout
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          MORV_DATA_DIR: ${{ runner.temp }}/w1-replay
+        run: python tools/w1_replay.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w1-replay-${{ matrix.os }}-${{ matrix.trial }}
+          path: w1-replay-result.json
+          if-no-files-found: error
+          retention-days: 30

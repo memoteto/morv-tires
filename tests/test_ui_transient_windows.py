@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 faulthandler.enable()                        # A native crash in these Qt paths must name its frame, not exit quietly
 
@@ -69,15 +69,15 @@ class TransientWindowTest(unittest.TestCase):
         self.user = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, self.user)
         self.app = get_app()
+        assert_no_widget_leaks(self)
 
     def test_a_notice_waits_for_a_parent_before_it_turns_visible(self):
         from PySide6.QtWidgets import QVBoxLayout, QWidget
         from morv.ui.widgets import Notice
-        n = Notice()
+        n = own_widget(self, Notice())
         n.show_message("تنبيه للمستخدم")
         self.assertFalse(n.isVisible(), "a parentless notice becomes a top-level window and flashes on screen")
-        host = QWidget()
-        self.addCleanup(host.deleteLater)
+        host = own_widget(self, QWidget())
         QVBoxLayout(host).addWidget(n)
         host.show()
         self.app.processEvents()
@@ -87,9 +87,8 @@ class TransientWindowTest(unittest.TestCase):
     def test_an_emptied_notice_is_hidden_again(self):
         from PySide6.QtWidgets import QVBoxLayout, QWidget
         from morv.ui.widgets import Notice
-        host = QWidget()
-        self.addCleanup(host.deleteLater)
-        n = Notice()
+        host = own_widget(self, QWidget())
+        n = own_widget(self, Notice())
         QVBoxLayout(host).addWidget(n)
         host.show()
         n.show_message("خطأ")
