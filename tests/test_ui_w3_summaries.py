@@ -147,3 +147,44 @@ class CentralSummaryTest(unittest.TestCase):
         self.assertEqual(table.model().data(table.model().index(0, 2)), "1,731.35")
         self.assertTrue(wide.footer.isVisible())
         self.assertLessEqual(wide.scroll.widget().width(), wide.scroll.viewport().width())
+
+    def test_kpi_amounts_align_to_physical_right_in_both_tile_types(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.core.text import ltr
+        from morv.ui import theme
+        from morv.ui.modal import Modal
+        from morv.ui.widgets import kpi_tile
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, Modal("مؤشرات تجريبية", size="medium"))
+                expected = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
+                for clickable in (False, True):
+                    box, amount, sub = kpi_tile("الرصيد", clickable=clickable, initial="0")
+                    dlg.body.addWidget(box)
+                    amount.setText(ltr("123,456,789.01"))
+                    sub.setText("12 عقدًا")
+                    self.assertEqual(amount.alignment(), expected)
+                    self.assertEqual(amount.text(), ltr("123,456,789.01"))
+                    if clickable:
+                        self.assertIsInstance(box, QPushButton)
+                        self.assertTrue(box.isCheckable())
+                        box.click()
+                        self.assertTrue(box.isChecked())
+                    else:
+                        self.assertNotIsInstance(box, QPushButton)
+                dlg.add_footer("إغلاق", dlg.accept)
+                dlg.show()
+                QTest.qWait(100)
+                for index in range(2):
+                    box = dlg.body.itemAt(index).widget()
+                    amount = box.layout().itemAt(1).widget()
+                    self.assertGreaterEqual(amount.width(),
+                                            amount.fontMetrics().horizontalAdvance(amount.text()))
+                    self.assertEqual(amount.alignment(), expected)
+                dlg.close()
