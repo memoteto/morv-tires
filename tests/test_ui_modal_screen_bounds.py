@@ -19,6 +19,39 @@ class ModalScreenBoundsTest(unittest.TestCase):
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
+    def test_modal_size_limits_follow_parent_screen_not_primary(self):
+        from unittest.mock import Mock
+
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.modal import Modal
+
+        primary = QGuiApplication.primaryScreen().availableGeometry()
+        # Simulated secondary screen: different size and origin, no real second
+        # display required in the offscreen CI environment.
+        secondary = QRect(primary.right() + 1, primary.top(),
+                          primary.width() - 120, primary.height() - 100)
+        screen = Mock()
+        screen.availableGeometry.return_value = secondary
+
+        class ParentOnSecondary(QWidget):
+            def screen(self):
+                return screen
+
+        parent = ParentOnSecondary()
+        self.windows.append(parent)
+        for table_mode in (False, True):
+            with self.subTest(table_mode=table_mode):
+                dialog = Modal("نموذج", parent, width=primary.width(),
+                               table_mode=table_mode, height=primary.height())
+                self.windows.append(dialog)
+                self.assertEqual(dialog.width(), secondary.width() - 40)
+                self.assertEqual(dialog.maximumHeight(), secondary.height() - 60)
+                if table_mode:
+                    self.assertEqual(dialog.height(), secondary.height() - 60)
+
     def test_default_form_stays_inside_screen_near_parent_edges(self):
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QGuiApplication
