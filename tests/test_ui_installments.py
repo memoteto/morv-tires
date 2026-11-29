@@ -106,6 +106,35 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(f._terms.monthly, 115000)
         self.assertEqual(f._terms.contract_total, 1350000)
 
+    def enable_interest_tax(self):
+        from dataclasses import replace
+        from morv.infra import tax_settings
+        base = replace(tax_settings.load(self.con), enabled=True, installment_enabled=True,
+                       reference_rate_bp=1000, reference_date="2026-11-01")
+        tax_settings.save(self.con, self.admin, base, "إعداد اختبار")
+
+    def test_tax_collection_choice_is_absent_while_the_tax_is_off(self):
+        _p, f = self.opened_form()
+        self.assertIsNone(f._itax)
+        self.assertTrue(f.tax_value.isHidden() and f.signing_value.isHidden())
+        self.assertNotIn("منها ضريبة", [c[0] for c in f.model.columns])
+
+    def test_tax_collection_choice_changes_the_figures_and_is_stored_in_the_contract(self):
+        self.enable_interest_tax()
+        _p, f = self.opened_form()
+        f.down.setText("2000.00")
+        self.assertEqual(f._itax.tax, 9333)           # 150000 interest - 83333 reference = 66667 taxable, at 14%
+        self.assertEqual(f.tax_collection.currentData(), "upfront")
+        upfront_signing = f.signing_value.text()
+        f.tax_collection.setCurrentIndex(f.tax_collection.findData("monthly"))
+        self.assertNotEqual(f.signing_value.text(), upfront_signing)
+        self.assertEqual(sum(r[6] for r in f.model.rows), f._itax.tax)
+        f.national_id.setText(NID)
+        f.post()
+        self.assertIsNotNone(f.posted)
+        self.assertEqual(self.con.execute("SELECT tax_collection, tax_pay_method FROM installment_contracts"
+                                          ).fetchone(), ("monthly", None))
+
     def test_bad_terms_block_approval_without_crashing(self):
         _p, f = self.opened_form()
         f.down.setText("20000.00")

@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 BEFORE_TAX, AFTER_TAX = "before_tax", "after_tax"
 BASES = (BEFORE_TAX, AFTER_TAX)
+UPFRONT, MONTHLY = "upfront", "monthly"
+COLLECTIONS = (UPFRONT, MONTHLY)
 
 
 class InterestTaxError(ValueError):
@@ -22,6 +24,19 @@ class InterestTax:
 
 def _half_up(numerator: int, denominator: int) -> int:
     return (numerator * 2 + denominator) // (denominator * 2)
+
+
+def split_monthly(tax: int, months: int) -> tuple[int, ...]:
+    """Equal shares of the tax per instalment; the last one carries the piaster difference."""
+    if tax < 0 or months < 1:
+        raise InterestTaxError("بيانات توزيع ضريبة الفوائد غير صالحة")
+    share = tax // months
+    return (*([share] * (months - 1)), tax - share * (months - 1))
+
+
+def customer_figures(down: int, tax: int, contract_total: int, collection: str) -> tuple[int, int]:
+    """(due at signing, everything the customer pays); the tax is paid at signing only when upfront."""
+    return down + (tax if collection == UPFRONT else 0), contract_total + tax
 
 
 def financing_base(method: str, financed: int, gross: int, goods_tax: int) -> int:

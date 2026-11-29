@@ -165,6 +165,8 @@ class PartialModificationMigrationTest(unittest.TestCase):
             )
             # v14 predates reversals; current code reads the view, so an old schema gets the equivalent one
             con.execute("CREATE VIEW active_interest_recognitions AS SELECT * FROM interest_recognitions")
+            # Same for the spread interest tax: current collection code reads installment_rows.tax (0044)
+            con.execute("ALTER TABLE installment_rows ADD COLUMN tax INTEGER NOT NULL DEFAULT 0")
             interest_recognition.recognise_month(
                 con, manager, contract_id=contract.id, period="2025-07",
                 entry_date="2025-08-01",

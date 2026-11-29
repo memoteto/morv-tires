@@ -193,17 +193,19 @@ class ContractsPage(ListPage):
             (f"الفائدة {ltr(f'{c.rate_bp / 100:g}%')}", ltr(fmt(c.markup))),
         ]
         if c.interest_tax:
-            details.append(("ضريبة الفوائد (دُفعت عند التعاقد)", ltr(fmt(c.interest_tax))))
+            how = "موزعة على الأقساط" if c.tax_collection == "monthly" else "دُفعت عند التعاقد"
+            details.append((f"ضريبة الفوائد ({how})", ltr(fmt(c.interest_tax))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
         details.append(("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق"))
         self.summary_details(details)
         self.summary_section("جدول الأقساط", "cash")
+        spread = c.tax_collection == "monthly"
         self.summary_table(
-            ["القسط", "الاستحقاق", "المبلغ", "الأصل", "الفائدة"],
-            [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2])), ltr(fmt(r[3])), ltr(fmt(r[4])))
-             for r in c.rows],
-            column_alignments=(Qt.AlignmentFlag.AlignCenter,) * 5,
+            ["القسط", "الاستحقاق", "المبلغ", "الأصل", "الفائدة", *(["الضريبة"] if spread else [])],
+            [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2] + r[6])), ltr(fmt(r[3])), ltr(fmt(r[4])),
+              *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
+            column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
             keep_table=True)
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
@@ -352,8 +354,14 @@ class ContractForm(QWidget):
         t.addWidget(field("المقدم *", self.down), 1, 1)
         t.addWidget(field("عدد الأشهر", self.months), 1, 2)
         t.addWidget(field("تاريخ أول قسط", self.first_due), 2, 0)
-        t.addWidget(field("الدفع عند التعاقد (المقدم والضريبة)" if self._tax_is_active() else "تحصيل المقدم",
+        t.addWidget(field("طريقة الدفع عند التعاقد" if self._tax_is_active() else "تحصيل المقدم",
                           self.down_method), 2, 1)
+        self.tax_collection = QComboBox()
+        self.tax_collection.addItem("تُحصَّل كاملة عند التعاقد (الافتراضي)", tax_calc.UPFRONT)
+        self.tax_collection.addItem("موزعة على الأقساط الشهرية", tax_calc.MONTHLY)
+        if self._tax_is_active():
+            t.addWidget(field("طريقة تحصيل ضريبة الفوائد", self.tax_collection), 2, 2)
+            self.tax_collection.currentIndexChanged.connect(self.recompute)
         terms_lay.addLayout(t)
         col.addWidget(terms_box)
 
@@ -364,6 +372,7 @@ class ContractForm(QWidget):
             ("قيمة القسط", lambda r: ltr(fmt(r[2]))),
             ("منها أصل", lambda r: ltr(fmt(r[3]))),
             ("منها فائدة", lambda r: ltr(fmt(r[4]))),
+            *([("منها ضريبة", lambda r: ltr(fmt(r[6])) if r[6] else "—")] if self._tax_is_active() else []),
             ("المتبقي بعد السداد", lambda r: ltr(fmt(r[5]))),
         ])
         self.view = QTableView()
@@ -405,8 +414,18 @@ class ContractForm(QWidget):
         self.tax_value = QLabel()
         grid.addWidget(self.tax_title, 7, 0)
         grid.addWidget(self.tax_value, 7, 1, alignment=Qt.AlignmentFlag.AlignLeading)
-        self.tax_title.hide()
-        self.tax_value.hide()
+        self.signing_title = muted("المطلوب تحصيله عند التعاقد")
+        self.signing_value = QLabel()
+        self.total_title = muted("إجمالي ما سيدفعه العميل")
+        self.total_value = QLabel()
+        for row, (title, value) in enumerate(((self.signing_title, self.signing_value),
+                                              (self.total_title, self.total_value)), 8):
+            grid.addWidget(title, row, 0)
+            grid.addWidget(value, row, 1, alignment=Qt.AlignmentFlag.AlignLeading)
+        self._tax_widgets = (self.tax_title, self.tax_value, self.signing_title, self.signing_value,
+                             self.total_title, self.total_value)
+        for widget in self._tax_widgets:
+            widget.hide()
         inner.addLayout(grid)
         col.addWidget(card)
 
@@ -418,6 +437,9 @@ class ContractForm(QWidget):
             col.addWidget(b)
         col.addStretch(1)
         return col
+
+    def _collection(self) -> str:
+        return self.tax_collection.currentData() or tax_calc.UPFRONT
 
     def _tax_is_active(self) -> bool:
         return tax_settings.installment_tax_active(self.session.con)
@@ -446,7 +468,7 @@ class ContractForm(QWidget):
             return
         try:
             self._itax = installment_tax.quote(
-                self.session.con, sale_id=self.sale[0], day=self.contract_date.text().strip(),
+                self.session.con, sale_id=self.sale[0], sale_date=self.sale[3],
                 financed=terms.financed, gross=terms.cash_price, markup=terms.markup, months=terms.months)
         except tax_calc.InterestTaxError as e:
             self._itax = None
@@ -457,8 +479,10 @@ class ContractForm(QWidget):
         self._terms = terms
         self.notice.show_message("")
         self.post_btn.setEnabled(True)
-        self.model.reset_rows([(r.no, r.due_date, r.amount, r.principal, r.markup, r.balance_after)
-                               for r in terms.rows])
+        shares = (tax_calc.split_monthly(self._itax.tax, terms.months)
+                  if self._itax and self._collection() == tax_calc.MONTHLY else (0,) * terms.months)
+        self.model.reset_rows([(r.no, r.due_date, r.amount + s, r.principal, r.markup, r.balance_after, s)
+                               for r, s in zip(terms.rows, shares, strict=True)])
         self._show_summary(terms)
 
     def _show_summary(self, terms) -> None:
@@ -467,13 +491,21 @@ class ContractForm(QWidget):
             for label in self.summary.values():
                 label.setText("—")
             self._itax = None
-        self.tax_title.setVisible(self._itax is not None)
-        self.tax_value.setVisible(self._itax is not None)
-        if self._itax is not None:
+        for widget in self._tax_widgets:
+            widget.setVisible(self._itax is not None)
+        monthly = terms.monthly if terms else 0
+        if self._itax is not None and terms is not None:
+            collection = self._collection()
+            signing, total = tax_calc.customer_figures(terms.down, self._itax.tax, terms.contract_total, collection)
+            if collection == tax_calc.MONTHLY:
+                monthly += self._itax.tax // terms.months
+            self.tax_title.setText("ضريبة الفوائد (تُقيَّد كاملة عند التعاقد)")
             self.tax_value.setText(f"{ltr(fmt(self._itax.tax))} جنيه")
+            self.signing_value.setText(f"{ltr(fmt(signing))} جنيه")
+            self.total_value.setText(f"{ltr(fmt(total))} جنيه")
         if terms is None:
             return
-        self.monthly_label.setText(f"القسط الشهري: {ltr(fmt(terms.monthly))} جنيه × {ltr(str(terms.months))}")
+        self.monthly_label.setText(f"القسط الشهري: {ltr(fmt(monthly))} جنيه × {ltr(str(terms.months))}")
         shown = {
             "سعر الكاش (قطاعي)": terms.cash_price,
             "المقدم": terms.down,
@@ -502,6 +534,7 @@ class ContractForm(QWidget):
                 contract_date=self.contract_date.text().strip(), address=self.address.text(),
                 work_place=self.work_place.text(), whatsapp_ok=self.whatsapp_ok.isChecked(), guarantor=g,
                 tax_method=self.down_method.currentData() if self._itax else None,
+                tax_collection=self._collection(),
                 expected_tax=self._itax.tax if self._itax else None)
         except ContractError as e:
             self.notice.show_message(f"لم يُعتمد العقد: {e}")

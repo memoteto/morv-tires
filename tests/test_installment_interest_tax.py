@@ -54,8 +54,8 @@ class CalculatorTest(unittest.TestCase):
                 calc.compute(**args)
 
 
-class ContractTaxTest(_Fixture, unittest.TestCase):
-    version = 43
+class TaxHelpers(_Fixture):
+    version = 44
 
     def setUp(self):
         super().setUp()
@@ -87,6 +87,8 @@ class ContractTaxTest(_Fixture, unittest.TestCase):
         return self.con.execute(f"SELECT {', '.join(cols)} FROM installment_contracts WHERE id=?",
                                 (contract_id,)).fetchone()
 
+
+class ContractTaxTest(TaxHelpers, unittest.TestCase):
     def test_default_base_is_before_tax_and_snapshot_is_stored(self):
         c = self.contract()
         self.assertEqual(self.row(c.id), ("before_tax", REF, "2026-11-01", 1400, 100000, 27250, 6950, 973, "cash"))

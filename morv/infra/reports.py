@@ -252,7 +252,7 @@ def installment_aging(con, end: str) -> Table:
     today = date.fromisoformat(end)
     per: dict[str, list] = {}
     for number, name, due, remaining in con.execute(
-            "SELECT c.number, cu.name, r.due_date, r.amount - "
+            "SELECT c.number, cu.name, r.due_date, r.amount + r.tax - "
             "coalesce((SELECT sum(l.amount) FROM installment_payment_lines l JOIN installment_payments p "
             "ON p.id = l.payment_id WHERE l.row_id = r.id AND p.payment_date <= ?), 0) - "
             "coalesce((SELECT sum(a.amount) FROM installment_return_allocations a JOIN sale_returns sr "
