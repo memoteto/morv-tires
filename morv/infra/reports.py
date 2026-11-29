@@ -1,12 +1,15 @@
 """Report catalog: each report builds one uniform read-only Table from posted ledger data."""
 import csv
+import os
 import sqlite3
 from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from pathlib import Path
 
 from morv.core.money import fmt
 from morv.infra import customer_receipts, income_statement, ledger, suspended_balances
+from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -399,6 +402,29 @@ def journal(con, start: str, end: str, full: bool = False) -> Table:
     return Table("journal", TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا{note}",
                  ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"),
                  (DATE, CODE, TEXT, TEXT, MONEY, MONEY), tuple(rows), 2)
+
+
+def journal_csv(con, start: str, end: str, path: str) -> None:
+    """Stream the whole journal to CSV in one read snapshot; same bytes as to_csv of journal(full=True)."""
+    start, end = _range(start, end)
+    kinds = (DATE, CODE, TEXT, TEXT, MONEY, MONEY)
+    part = path + ".part"       # a failed export must neither leave half a file nor damage an older one
+    try:
+        with read_snapshot(con), open(part, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            _csv_head(w, TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا",
+                      ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"))
+            debit_total = credit_total = 0
+            for (_id, day, source, source_id, memo), lines in _journal_groups(con, start, end):
+                w.writerow(_csv_row((day, f"{SOURCE_TEXT.get(source, source)} #{source_id}", memo, "", None, None), kinds))
+                for code, name, debit, credit in lines:
+                    w.writerow(_csv_row(("", "", "", f"{code} {name}", debit, credit), kinds))
+                    debit_total, credit_total = debit_total + debit, credit_total + credit
+            w.writerow(_csv_row(("", "", "الإجمالي", "", debit_total, credit_total), kinds))
+        os.replace(part, path)
+    except BaseException:
+        Path(part).unlink(missing_ok=True)
+        raise
 
 
 def daily_sales(con, start: str, end: str) -> Table:
@@ -936,13 +962,20 @@ def _safe(text: str) -> str:
     return "'" + text if text.startswith(_FORMULA_LEAD) else text
 
 
+def _csv_row(cells, kinds) -> list[str]:
+    return [_cell(v, k).replace(",", "") if k == MONEY else _safe(_cell(v, k)) for v, k in zip(cells, kinds, strict=True)]
+
+
+def _csv_head(w, title: str, subtitle: str, headers) -> None:
+    w.writerow([_safe(title)])
+    w.writerow([_safe(subtitle)])
+    w.writerow([_safe(h) for h in headers])
+
+
 def to_csv(table: Table, path: str) -> None:
     """UTF-8 with BOM so Excel opens Arabic correctly; money as plain pounds with two decimals."""
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow([_safe(table.title)])
-        w.writerow([_safe(table.subtitle)])
-        w.writerow([_safe(h) for h in table.headers])
+        _csv_head(w, table.title, table.subtitle, table.headers)
         for _kind, cells in table.rows:
-            w.writerow([_cell(v, k).replace(",", "") if k == MONEY else _safe(_cell(v, k))
-                        for v, k in zip(cells, table.kinds, strict=True)])
+            w.writerow(_csv_row(cells, table.kinds))

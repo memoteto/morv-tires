@@ -13,6 +13,7 @@ from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import report_export, tokens
 from morv.ui.listpage import ListPage, TupleModel
 from morv.ui.widgets import DateEdit, muted
+from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
 CUSTOM = "custom"
@@ -243,24 +244,49 @@ class ReportsPage(ListPage):
         self.summary_details([(h, _cell_text(v, k)) for h, v, k in zip(self.table.headers, cells, self.table.kinds,
                                                                        strict=True)])
 
-    def _export_table(self):
-        """The shown table, or the full one when the screen stops at a row limit (the journal)."""
-        key, account, from_text, to_text, compare = self._params
+    def _run_export(self, work, on_ok=None) -> None:
+        """Run work(reader) off the UI thread; failures show on the count label instead of escaping the slot."""
+        self._set_exporting(True)
+
+        def done(result, err):
+            self._set_exporting(False)
+            try:
+                if not err and on_ok is not None:
+                    on_ok(result)
+            except Exception as e:
+                err = str(e) or type(e).__name__
+            if err:
+                self.count_label.setText(f"تعذّر التصدير: {err}")
+
+        run_async(work, done, self, self.session.con)
+
+    def _set_exporting(self, busy: bool) -> None:
+        self.export_csv_btn.setEnabled(not busy and self.table is not None)
+        self.export_pdf_btn.setEnabled(not busy and self.table is not None)
+
+    def _export_with(self, render) -> None:
+        """render(table) runs here; the journal's full table (the screen is cut) is fetched off-thread first."""
         if self.table.key != "journal":
-            return self.table
+            render(self.table)
+            return
+        key, account, from_text, to_text, compare = self._params
         start, end = self._range(self.filter_key, from_text, to_text)
-        return reports.build(self.session.con, key, start, end, account, compare, full=True)
+        self._run_export(lambda con: reports.build(con, key, start, end, account, compare, full=True), render)
 
     def export_csv_to(self, path: str) -> None:
-        reports.to_csv(self._export_table(), path)
+        if self.table.key != "journal":
+            reports.to_csv(self.table, path)
+            return
+        start, end = self._range(self.filter_key, self._params[2], self._params[3])
+        self._run_export(lambda con: reports.journal_csv(con, start, end, path))
 
     def export_pdf_to(self, path: str) -> None:
-        report_export.export_pdf(self._export_table(), path, shop=shop.load(self.session.con),
-                                 operator=self.session.user.display_name)
+        self._export_with(lambda table: report_export.export_pdf(
+            table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name))
 
     def export_xlsx_to(self, path: str) -> None:
-        report_export.export_xlsx(self._export_table(), path, shop=shop.load(self.session.con),
-                                  operator=self.session.user.display_name)
+        self._export_with(lambda table: report_export.export_xlsx(
+            table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name))
 
     def export_csv(self) -> None:
         path, selected = QFileDialog.getSaveFileName(self, "تصدير التقرير", f"{self.table.title}.xlsx",

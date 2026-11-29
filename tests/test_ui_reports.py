@@ -338,6 +338,43 @@ class ReportsPageTest(unittest.TestCase):
         page.export_csv_to(path)
         self.assertGreater(os.path.getsize(path), 50)
 
+    def journal_page(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+        return page
+
+    def test_journal_csv_is_streamed_and_equals_the_full_table_export(self):
+        from morv.infra import reports
+        page = self.journal_page()
+        start, end = page._range(page.filter_key, page._params[2], page._params[3])
+        reports.to_csv(reports.journal(self.con, start, end, full=True), os.path.join(self.tmp, "ref.csv"))
+        page.export_csv_to(os.path.join(self.tmp, "out.csv"))
+        with open(os.path.join(self.tmp, "ref.csv"), "rb") as ref, open(os.path.join(self.tmp, "out.csv"), "rb") as out:
+            self.assertEqual(out.read(), ref.read())
+
+    def test_journal_pdf_and_xlsx_receive_the_full_table_not_the_screen_cut(self):
+        from unittest.mock import patch
+
+        from morv.infra import reports
+        page = self.journal_page()
+        for name in ("export_pdf", "export_xlsx"):
+            with self.subTest(name=name):
+                with patch.object(reports, "JOURNAL_LIMIT", 0), patch(f"morv.ui.report_export.{name}") as export:
+                    getattr(page, f"{name}_to")("unused")
+                table = export.call_args.args[0]
+                self.assertNotIn("عُرضت أول", table.subtitle)
+                self.assertEqual(len([r for r in table.rows if r[0] == "head"]), 1)
+
+    def test_failed_export_is_reported_and_buttons_come_back(self):
+        from unittest.mock import patch
+        page = self.journal_page()
+        with patch("morv.infra.reports.journal_csv", side_effect=OSError("disk full")):
+            page.export_csv_to(os.path.join(self.tmp, "out.csv"))
+        self.assertIn("تعذّر التصدير", page.count_label.text())
+        self.assertIn("disk full", page.count_label.text())
+        self.assertTrue(page.export_csv_btn.isEnabled())
+        self.assertTrue(page.export_pdf_btn.isEnabled())
+
     def test_compare_checkbox_adds_the_previous_period_columns_for_income_only(self):
         page = self.page()
         self.assertFalse(page.compare_box.isHidden())
