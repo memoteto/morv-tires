@@ -401,19 +401,27 @@ class AdaptiveFields(QWidget):
         self.fields = tuple(fields)
         self.minimum_width = LAYOUT["form_field_min"] if minimum_width is None else minimum_width
         self.columns = 0
+        self._placed_fields = None
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(LAYOUT["pane_gap"])
         self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for i, widget in enumerate(self.fields):
+            self.grid.addWidget(widget, i, 0)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._reflow)
         self._reflow()
 
+    def _visible_fields(self):
+        # A hidden ancestor must not remove its children from the form.
+        return tuple(w for w in self.fields if not (
+            w.isHidden() and w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)))
+
     def _field_minimum(self):
         return max((max(self.minimum_width, w.minimumWidth(), w.minimumSizeHint().width())
-                    for w in self.fields), default=0)
+                    for w in self._visible_fields()), default=0)
 
     def minimumSizeHint(self):
         # Permit the parent card to shrink before rearranging the same inputs.
@@ -426,17 +434,21 @@ class AdaptiveFields(QWidget):
         return super().event(event)
 
     def _reflow(self):
-        columns = 2 if len(self.fields) > 1 and self.width() >= (
+        visible = self._visible_fields()
+        columns = 2 if len(visible) > 1 and self.width() >= (
             2 * self._field_minimum() + LAYOUT["pane_gap"]) else 1
-        if columns == self.columns:
+        if columns == self.columns and visible == self._placed_fields:
             return
         for widget in self.fields:
             self.grid.removeWidget(widget)
         for col in range(2):
             self.grid.setColumnStretch(col, int(col < columns))
-        for i, widget in enumerate(self.fields):
+        # Keep hidden inputs owned by the same layout, after the visible inputs.
+        order = visible + tuple(w for w in self.fields if w not in visible)
+        for i, widget in enumerate(order):
             self.grid.addWidget(widget, i // columns, i % columns)
         self.columns = columns
+        self._placed_fields = visible
         self.grid.invalidate()
         self.updateGeometry()
 
