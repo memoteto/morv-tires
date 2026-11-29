@@ -190,7 +190,7 @@ class CentralSummaryTest(unittest.TestCase):
                 dlg.close()
 
     def test_document_metric_amounts_remain_fully_visible_with_long_captions(self):
-        from PySide6.QtCore import Qt
+        from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtTest import QTest
 
         from morv.core.text import ltr
@@ -219,6 +219,17 @@ class CentralSummaryTest(unittest.TestCase):
                     self.assertGreaterEqual(
                         label.contentsRect().width(), label.fontMetrics().horizontalAdvance(value),
                         f"Clipped financial amount in document metric: {caption}")
-                self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+                    card = label.parentWidget()
+                    self.assertTrue(card.contentsRect().contains(label.geometry()))
+                    self.assertTrue(dlg.body.contentsRect().contains(card.geometry()))
+                self.assertTrue(dlg.table_mode)
+                self.assertIsNone(dlg.scroll)
+                body = dlg.body.parentWidget()
+                self.assertLessEqual(body.minimumSizeHint().width(), body.width())
+                body_rect = QRect(body.mapTo(dlg, QPoint(0, 0)), body.size())
+                footer_rect = QRect(dlg.footer.mapTo(dlg, QPoint(0, 0)), dlg.footer.size())
+                self.assertTrue(dlg.rect().contains(body_rect))
+                self.assertTrue(dlg.rect().contains(footer_rect))
+                self.assertFalse(body_rect.intersects(footer_rect))
                 self.assertTrue(dlg.footer.isVisible())
                 dlg.close()
