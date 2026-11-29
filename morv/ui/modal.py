@@ -10,7 +10,7 @@ from morv.ui.widgets import Notice, primary_button
 
 class Modal(QDialog):
     def __init__(self, title: str, parent=None, width: int = 560, *,
-                 table_mode: bool = False, height: int = 680, keep_on_screen: bool = False):
+                 table_mode: bool = False, height: int = 680, keep_on_screen: bool = True):
         super().__init__(parent)
         self.table_mode = table_mode
         self.keep_on_screen = keep_on_screen
