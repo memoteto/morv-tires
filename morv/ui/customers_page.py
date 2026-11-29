@@ -1,20 +1,18 @@
 """Customers screen: searchable list, row preview, add and edit dialog."""
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
-                               QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QSpinBox, QWidget)
 
 from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
 from morv.infra import customer_statement, customers
 from morv.infra.customers import Customer, Vehicle
-from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui import tokens
 from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
 from morv.ui.modal import Modal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
-from morv.ui.widgets import (Notice, ask, danger_button, field, form, ltr_edit, menu_button, muted,
+from morv.ui.widgets import (Notice, ask, danger_button, form, ltr_edit, menu_button, muted,
                              primary_button)
 
 
@@ -137,6 +135,7 @@ class CustomerDialog(Modal):
         self.saved = None
         self.vehicles: list[Vehicle] = list(c.vehicles) if c else []
         lay = self.body
+        f = form()
         self.name = QLineEdit(c.name if c else "")
         self.name.setPlaceholderText("الاسم ثلاثي على الأقل")
         self.mobile = ltr_edit("01xxxxxxxxx")
@@ -155,12 +154,13 @@ class CustomerDialog(Modal):
         self.notes = QPlainTextEdit(c.notes if c else "")
         self.notes.setPlaceholderText("تظهر للكاشير تلقائيًا عند اختيار العميل في الفاتورة")
         self.notes.setFixedHeight(64)
-        lay.addWidget(AdaptiveFields([
-            field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
-            field("فئة السعر", self.level), field("نوع العميل", self.ctype),
-        ]))
-        lay.addWidget(field("العنوان", self.address))
-        lay.addWidget(field("ملاحظات", self.notes))
+        f.addRow("اسم العميل *", self.name)
+        f.addRow("رقم الموبايل *", self.mobile)
+        f.addRow("فئة السعر", self.level)
+        f.addRow("نوع العميل", self.ctype)
+        f.addRow("العنوان", self.address)
+        f.addRow("ملاحظات", self.notes)
+        lay.addLayout(f)
 
         vh = QHBoxLayout()
         vh.addWidget(muted("المركبات"), 1)
@@ -180,9 +180,7 @@ class CustomerDialog(Modal):
         self.more.toggled.connect(lambda on: self.more_box.setVisible(on))
         lay.addWidget(self.more)
         self.more_box = QWidget()
-        mf = QVBoxLayout(self.more_box)
-        mf.setContentsMargins(0, 0, 0, 0)
-        mf.setSpacing(tokens.LAYOUT["pane_gap"])
+        mf = form()
         self.national_id = ltr_edit("14 رقمًا")
         self.national_id.setText(c.national_id if c else "")
         self.work = QLineEdit(c.work_place if c else "")
@@ -197,16 +195,15 @@ class CustomerDialog(Modal):
         self.tax.setText(c.tax_id if c else "")
         self.wa = QCheckBox("يوافق العميل على تلقي تذكيرات الأقساط عبر واتساب")
         self.wa.setChecked(bool(c and c.whatsapp_ok))
-        mf.addWidget(field("الرقم القومي", self.national_id))
-        hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
-        hint.setWordWrap(True)
-        mf.addWidget(hint)
-        mf.addWidget(AdaptiveFields([
-            field("جهة العمل", self.work), field("هاتف إضافي", self.mobile2),
-            field("حد البيع الآجل", self.limit), field("مدة السداد (أيام)", self.days),
-        ]))
-        mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
-        mf.addWidget(self.wa)
+        mf.addRow("الرقم القومي", self.national_id)
+        mf.addRow("", muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ"))
+        mf.addRow("جهة العمل", self.work)
+        mf.addRow("هاتف إضافي", self.mobile2)
+        mf.addRow("حد البيع الآجل", self.limit)
+        mf.addRow("مدة السداد (أيام)", self.days)
+        mf.addRow("الرقم الضريبي / السجل", self.tax)
+        mf.addRow("", self.wa)
+        self.more_box.setLayout(mf)
         self.more_box.setVisible(False)
         lay.addWidget(self.more_box)
         if c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit, c.tax_id, c.whatsapp_ok)):

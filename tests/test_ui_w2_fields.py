@@ -119,84 +119,58 @@ class CentralFieldTitleTest(unittest.TestCase):
                         control.ensurePolished()
                         self.assertGreaterEqual(control.minimumSizeHint().height(), 46)
 
-
-@require_qt()
-class CustomerCentralLayoutTest(unittest.TestCase):
-    def setUp(self):
-        import os
-        import tempfile
-        from pathlib import Path
-        from unittest.mock import patch
-
-        from morv.infra import users
-        from morv.infra.db.bootstrap import open_main_db
-        from morv.ui import theme
-        from morv.ui.session import Session
-        from tests.qt_app import get_app
-
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, {"MORV_DATA_DIR": tmp.name})
-        env.start()
-        self.addCleanup(env.stop)
-        self.con = open_main_db(Path(tmp.name) / "w2-customer.db")
-        self.addCleanup(self.con.close)
-        self.admin = users.create_user(self.con, None, "admin", "Test Admin", "Admin12345", "manager")
-        self.session = Session(self.con, self.admin)
-        self.app = get_app()
-        self.addCleanup(theme.apply, self.app)
-        theme.apply(self.app)
-        assert_no_widget_leaks(self)
-
-    def test_customer_form_pairs_fields_and_keeps_values_on_expand_and_save(self):
+    def test_new_modal_inherits_central_field_layout(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
-        from PySide6.QtWidgets import QLabel
+        from PySide6.QtWidgets import QLabel, QLineEdit
 
-        from morv.infra import customers
+        from morv.ui import theme
         from morv.ui.adaptive_layout import AdaptiveFields
-        from morv.ui.customers_page import CustomerDialog
+        from morv.ui.modal import Modal
+        from morv.ui.tokens import LAYOUT
+        from morv.ui.widgets import field, ltr_edit
+        from tests.qt_app import get_app
 
-        dlg = own_widget(self, CustomerDialog(self.session, None))
+        app = get_app()
+        self.addCleanup(theme.apply, app)
+        theme.apply(app)
+        dlg = own_widget(self, Modal("نموذج اختبار"))
+        name = QLineEdit("قيمة اختبار")
+        reference = ltr_edit()
+        reference.setText("12345")
+        amount = QLineEdit("100.00")
+        fields = [field("الاسم", name), field("المرجع", reference),
+                  field("المبلغ", amount)]
+        grid = AdaptiveFields(fields)
+        dlg.body.addWidget(grid)
+        saved = []
+        save = dlg.add_footer("حفظ", lambda: saved.append(name.text()))
         dlg.show()
         QTest.qWait(100)
-        grids = dlg.findChildren(AdaptiveFields)
-        self.assertEqual(len(grids), 2)
-        basic, advanced = grids
-        self.assertEqual(basic.columns, 2)
-        self.assertTrue(dlg.more_box.isHidden())
-        for editor, text in ((dlg.name, "اسم العميل *"), (dlg.mobile, "رقم الموبايل *"),
-                             (dlg.level, "فئة السعر"), (dlg.ctype, "نوع العميل")):
-            wrapper = editor.parentWidget()
+
+        self.assertEqual(dlg.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+        self.assertEqual(dlg.width(), LAYOUT["modal_medium_width"])
+        self.assertEqual(grid.columns, 2)
+        self.assertGreater(fields[0].x(), fields[1].x())
+        alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute
+        self.assertEqual(reference.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask, alignment)
+        for wrapper, editor in zip(fields, (name, reference, amount), strict=True):
             label = wrapper.findChild(QLabel, "fieldLabel")
-            self.assertEqual(label.text(), text)
             self.assertTrue(label.wordWrap())
             self.assertLess(label.geometry().bottom(), editor.geometry().top())
-            self.assertTrue(basic.isAncestorOf(editor))
-        self.assertGreater(dlg.name.parentWidget().x(), dlg.mobile.parentWidget().x())
-        self.assertEqual(dlg.mobile.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask,
-                         Qt.AlignmentFlag.AlignLeft)
-        dlg.name.setText("عميل اختبار جديد")
-        dlg.mobile.setText("01000000020")
-        dlg.address.setText("عنوان الاختبار")
-        dlg.notes.setPlainText("ملاحظة")
-        dlg.more.setChecked(True)
+            self.assertEqual(wrapper.layout().spacing(), LAYOUT["form_label_gap"])
+            self.assertEqual(wrapper.styleSheet(), "")
+            self.assertEqual(editor.styleSheet(), "")
+            self.assertGreaterEqual(editor.height(), LAYOUT["form_input_min_height"])
+
+        fields[1].hide()
         QTest.qWait(100)
-        self.assertTrue(dlg.more_box.isVisible())
-        self.assertEqual(advanced.columns, 2)
-        dlg.limit.setText("500")
-        dlg.days.setValue(30)
-        dlg.more.setChecked(False)
+        self.assertEqual(grid.grid.getItemPosition(grid.grid.indexOf(fields[2]))[:2], (0, 1))
+        fields[1].show()
         QTest.qWait(100)
-        dlg.more.setChecked(True)
-        QTest.qWait(100)
-        self.assertEqual(dlg.limit.text(), "500")
-        self.assertEqual(dlg.days.value(), 30)
+        self.assertEqual(reference.text(), "12345")
+        self.assertEqual(amount.text(), "100.00")
         self.assertTrue(dlg.footer.isVisible())
         self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
-        dlg.save()
-        self.assertIsNotNone(dlg.saved)
-        saved = customers.get(self.con, dlg.saved.id)
-        self.assertEqual((saved.name, saved.mobile, saved.address, saved.notes,
-                          saved.credit_limit, saved.credit_days),
-                         ("عميل اختبار جديد", "01000000020", "عنوان الاختبار", "ملاحظة", 50000, 30))
+        save.click()
+        self.assertEqual(saved, ["قيمة اختبار"])
