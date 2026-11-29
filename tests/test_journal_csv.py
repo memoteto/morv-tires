@@ -1,5 +1,6 @@
 """Streamed journal CSV: same bytes as the table export, one read snapshot, clean failure."""
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -82,6 +83,57 @@ class JournalCsvTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"old")
         self.assertEqual([p.name for p in self.dir.glob("*.part")], [])
         self.assertFalse(self.con.in_transaction)
+
+    def test_overlapping_exports_to_one_path_never_corrupt_it(self):
+        target = str(self.dir / "shared.csv")
+        real = reports._journal_groups
+        started, release = threading.Event(), threading.Event()
+        errors = []
+
+        def slow(con, start, end):
+            for i, item in enumerate(real(con, start, end)):
+                if i == 2:
+                    started.set()
+                    release.wait(5)
+                yield item
+
+        def first():
+            reader = open_reader(self.dir / "morv_tires.db")
+            try:
+                with patch.object(reports, "_journal_groups", slow):
+                    reports.journal_csv(reader, "2026-11-01", "2026-11-30", target)
+            except Exception as e:       # noqa: BLE001 - surfaced by the assertion below
+                errors.append(e)
+            finally:
+                reader.close()
+
+        t = threading.Thread(target=first)
+        t.start()
+        self.assertTrue(started.wait(5))
+        reports.journal_csv(self.con, "2026-11-01", "2026-11-30", target)      # a second export meanwhile
+        release.set()
+        t.join(10)
+        self.assertEqual(errors, [])
+        reports.to_csv(reports.journal(self.con, "2026-11-01", "2026-11-30", full=True), str(self.dir / "ref.csv"))
+        self.assertEqual(Path(target).read_bytes(), (self.dir / "ref.csv").read_bytes())
+        self.assertEqual([p.name for p in self.dir.glob("*.part")], [])
+
+    def test_a_failed_export_removes_only_its_own_temp_file(self):
+        other = self.dir / "out.csv.someone-else.part"
+        other.write_bytes(b"in use by another export")
+        real = reports._journal_groups
+
+        def broken(con, start, end):
+            for i, item in enumerate(real(con, start, end)):
+                if i == 2:
+                    raise OSError("disk full")
+                yield item
+
+        with patch.object(reports, "_journal_groups", broken):
+            with self.assertRaises(OSError):
+                reports.journal_csv(self.con, "2026-11-01", "2026-11-30", str(self.dir / "out.csv"))
+        self.assertEqual(other.read_bytes(), b"in use by another export")
+        self.assertEqual([p.name for p in self.dir.glob("*.part")], [other.name])
 
     def test_snapshot_refuses_nesting_and_always_ends(self):
         with transaction(self.con):

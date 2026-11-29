@@ -68,6 +68,7 @@ class ReportsPage(ListPage):
 
     def extra_header(self) -> QWidget:
         self.table = None
+        self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
         row = QHBoxLayout(host)
@@ -218,8 +219,8 @@ class ReportsPage(ListPage):
         super()._on_fetch_done(rows, err, keep_id, gen)
         if rows is None or err or gen != self._fetch_gen:
             return
-        self.export_csv_btn.setEnabled(self.table is not None)
-        self.export_pdf_btn.setEnabled(self.table is not None)
+        self.export_csv_btn.setEnabled(self.table is not None and not self._exporting)
+        self.export_pdf_btn.setEnabled(self.table is not None and not self._exporting)
         if rows.error:
             self.empty_label.setText(rows.error)
             self.empty_label.setVisible(True)
@@ -246,6 +247,8 @@ class ReportsPage(ListPage):
 
     def _run_export(self, work, on_ok=None) -> None:
         """Run work(reader) off the UI thread; failures show on the count label instead of escaping the slot."""
+        if self._exporting:
+            return
         self._set_exporting(True)
 
         def done(result, err):
@@ -261,6 +264,7 @@ class ReportsPage(ListPage):
         run_async(work, done, self, self.session.con)
 
     def _set_exporting(self, busy: bool) -> None:
+        self._exporting = busy
         self.export_csv_btn.setEnabled(not busy and self.table is not None)
         self.export_pdf_btn.setEnabled(not busy and self.table is not None)
 

@@ -375,6 +375,22 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page.export_csv_btn.isEnabled())
         self.assertTrue(page.export_pdf_btn.isEnabled())
 
+    def test_refresh_during_an_export_keeps_the_export_buttons_off_and_blocks_a_second_export(self):
+        from unittest.mock import patch
+        page = self.journal_page()
+        pending = []
+        with patch("morv.ui.reports_page.run_async", side_effect=lambda w, d, o, c: pending.append(d)) as run:
+            page.export_csv_to(os.path.join(self.tmp, "a.csv"))
+            self.assertFalse(page.export_csv_btn.isEnabled())
+            page.refresh()                                   # a reload lands while the export is still running
+            self.assertFalse(page.export_csv_btn.isEnabled())
+            self.assertFalse(page.export_pdf_btn.isEnabled())
+            page.export_csv_to(os.path.join(self.tmp, "b.csv"))
+            self.assertEqual(run.call_count, 1)
+        pending[0](None, "")
+        self.assertTrue(page.export_csv_btn.isEnabled())
+        self.assertTrue(page.export_pdf_btn.isEnabled())
+
     def test_compare_checkbox_adds_the_previous_period_columns_for_income_only(self):
         page = self.page()
         self.assertFalse(page.compare_box.isHidden())

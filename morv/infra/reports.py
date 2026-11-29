@@ -2,6 +2,7 @@
 import csv
 import os
 import sqlite3
+import uuid
 from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -408,9 +409,9 @@ def journal_csv(con, start: str, end: str, path: str) -> None:
     """Stream the whole journal to CSV in one read snapshot; same bytes as to_csv of journal(full=True)."""
     start, end = _range(start, end)
     kinds = (DATE, CODE, TEXT, TEXT, MONEY, MONEY)
-    part = path + ".part"       # a failed export must neither leave half a file nor damage an older one
+    part = f"{path}.{uuid.uuid4().hex}.part"     # unique per export; a failure never touches an older file or another export
     try:
-        with read_snapshot(con), open(part, "w", newline="", encoding="utf-8-sig") as f:
+        with read_snapshot(con), open(part, "x", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             _csv_head(w, TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا",
                       ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"))
