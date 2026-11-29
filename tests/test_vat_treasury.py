@@ -5,7 +5,7 @@ from datetime import date
 from unittest.mock import patch
 
 from morv.core.sales_rules import Payment
-from morv.infra import ledger, purchasing, reports, settings, treasury
+from morv.infra import ledger, purchasing, reports, sales, settings, treasury
 from morv.infra.db.connection import transaction
 from morv.infra.db.migrator import current_version, migrate
 from morv.infra.purchasing import PurchaseLine
@@ -72,6 +72,34 @@ class VatTreasuryTest(_Fixture, unittest.TestCase):
         self.assertEqual(stock, self.snapshot(("stock_lots", "cost_layers", "sales", "purchase_invoices")))
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
         self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_paid_later_cutoff_cannot_be_paid_again_through_older_cutoff(self):
+        settings.put(self.con, "tax.enabled", "1")
+        settings.put(self.con, "tax.rate", "1400")
+
+        def sell(key, day):
+            sales.post_sale(self.con, self.admin, request_key=key, customer_id=None, sale_date=day,
+                            lines=[SaleLineIn(self.service, 1, 100000)],
+                            payments=[Payment("cash", 114000, received=114000)],
+                            prices_tax_inclusive=False)
+
+        sell("vat-period-sale-01", "2026-11-03")
+        sell("vat-period-sale-02", "2026-11-10")
+        later = self.pos("2026-11-10", "2026-11-11")
+        self.assertEqual((later.offset, later.payable), (0, 28000))
+        self.move("vat_payment", 28000, "vat-period-pay-01", expected=later,
+                  money_account="1110", reference="PERIOD-RECEIPT-1")
+        self.assertEqual(self.balance("2350"), 0)
+
+        sell("vat-period-sale-03", "2026-11-20")
+        older = self.pos("2026-11-03", "2026-11-21")
+        self.assertEqual(self.balance("2350"), -14000)
+        before = self.snapshot(("treasury_movements", "journal_entries", "journal_lines"))
+        with self.assertRaises(treasury.TreasuryError):
+            self.move("vat_payment", 14000, "vat-period-pay-02", expected=older,
+                      money_account="1110", reference="PERIOD-RECEIPT-2", confirmed=True)
+        self.assertEqual(before, self.snapshot(before))
+        self.assertEqual(self.balance("2350"), -14000)
 
     def test_input_surplus_and_stale_preview(self):
         self.seed(buy=100000, sell=90000)
