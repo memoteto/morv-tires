@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 3064 nodes · 6476 edges · 177 communities (96 shown, 81 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 283 edges (avg confidence: 0.94)
+- 3064 nodes · 6479 edges · 177 communities (96 shown, 81 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 285 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4139c0a2`
+- Built from commit: `92a6eb8d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -32,8 +32,8 @@
 - Community 15
 - Community 16
 - Community 17
-- Community 18
 - Community 19
+- Community 20
 - Community 21
 - Community 22
 - Community 23
@@ -74,9 +74,9 @@
 - Community 58
 - Community 59
 - Community 60
-- Community 61
 - Community 62
 - Community 63
+- Community 64
 - Community 65
 - Community 66
 - Community 67
@@ -254,11 +254,11 @@ Nodes (42): cost_allocations, cost_allocations_issue, cost_allocations_layer, co
 Cohesion: 0.10
 Nodes (24): _check_key(), choices(), _clearing_zero(), current(), _digest(), _entry(), _header(), opening_of() (+16 more)
 
-### Community 18 - "Community 18"
+### Community 19 - "Community 19"
 Cohesion: 0.07
 Nodes (8): InterestRecognitionDialog, ask(), Confirm, _ContentFitFilter, info(), Message, Modal, ReverseOpeningDialog
 
-### Community 19 - "Community 19"
+### Community 20 - "Community 20"
 Cohesion: 0.11
 Nodes (22): AdjustLine, _digest(), _entry_lines(), _gain_cost(), history(), _new_header(), post_adjustment(), PostedAdjustment (+14 more)
 
@@ -274,39 +274,39 @@ Nodes (16): _digest(), distribute(), _key(), latest_distribution(), Posted, prev
 Cohesion: 0.14
 Nodes (16): applied_deposits(), cash_refunded(), collected_unrefunded(), customer_balance(), deposit_balance(), _digest(), history(), _key() (+8 more)
 
-### Community 27 - "Community 27"
+### Community 26 - "Community 26"
 Cohesion: 0.15
 Nodes (17): _allocate_freight(), _check_items(), compute_allocations(), compute_line_taxes(), last_cost(), _legacy_payload_hash(), LineAllocation, LineTax (+9 more)
 
-### Community 28 - "Community 28"
+### Community 27 - "Community 27"
 Cohesion: 0.15
 Nodes (22): BackupInfo, change_backup_password(), _checked_device_dek(), device_dek(), device_key_state(), health(), _keyring(), list_backups() (+14 more)
 
-### Community 30 - "Community 30"
+### Community 29 - "Community 29"
 Cohesion: 0.11
 Nodes (5): FormBody, HeaderPlacement, InvoiceWorkspace, PageFrame, scroll_content()
 
-### Community 31 - "Community 31"
+### Community 30 - "Community 30"
 Cohesion: 0.13
 Nodes (3): PartyInfoStrip, PartyPopup, PartySearch
 
-### Community 32 - "Community 32"
+### Community 31 - "Community 31"
 Cohesion: 0.13
 Nodes (22): installment_contracts, installment_contracts_customer, installment_contracts_no_delete, installment_contracts_no_update, installment_rows, installment_rows_due, installment_rows_no_delete, installment_rows_no_update (+14 more)
 
-### Community 33 - "Community 33"
+### Community 32 - "Community 32"
 Cohesion: 0.15
 Nodes (15): account_statement(), build(), credit_aging(), daily_sales(), installment_aging(), item_card(), partner_statement(), _range() (+7 more)
 
-### Community 35 - "Community 35"
+### Community 34 - "Community 34"
 Cohesion: 0.19
 Nodes (13): cancel(), _digest(), drifted(), gaps(), history(), _key(), latest(), program_balance() (+5 more)
 
-### Community 36 - "Community 36"
+### Community 35 - "Community 35"
 Cohesion: 0.14
 Nodes (24): cost_allocations, cost_allocations_issue, cost_allocations_layer, cost_allocations_no_delete, cost_allocations_no_update, cost_allocations_return, sale_return_lines, sale_return_lines_no_delete (+16 more)
 
-### Community 37 - "Community 37"
+### Community 36 - "Community 36"
 Cohesion: 0.15
 Nodes (23): cost_allocations, cost_allocations_issue, cost_allocations_layer, cost_allocations_no_delete, cost_allocations_no_update, cost_allocations_purchase_return, cost_allocations_return, purchase_return_lines (+15 more)
 
@@ -394,15 +394,15 @@ Nodes (9): allocate(), fmt(), MoneyError, parse_money(), percent_of(), to_latin(
 Cohesion: 0.16
 Nodes (17): customer_vehicles, customer_vehicles_customer, customer_vehicles_plate, customers, customers_name_norm, item_attrs, item_attrs_key_value, item_fields (+9 more)
 
-### Community 61 - "Community 61"
+### Community 62 - "Community 62"
 Cohesion: 0.15
 Nodes (5): AdaptiveCards, AppearanceTab, AuditTab, ShortcutsTab, _table()
 
-### Community 62 - "Community 62"
+### Community 63 - "Community 63"
 Cohesion: 0.15
 Nodes (4): _Receiver, run_async(), wait_all(), _Worker
 
-### Community 63 - "Community 63"
+### Community 64 - "Community 64"
 Cohesion: 0.16
 Nodes (8): compute(), customer_figures(), financing_base(), _half_up(), InterestTax, InterestTaxError, split_monthly(), quote()
 
@@ -580,17 +580,17 @@ Nodes (4): bank_reconciliations, bank_reconciliations_no_delete, bank_reconcilia
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `PosPage` connect `Community 2` to `Community 71`, `Community 40`, `Community 42`, `Community 108`, `Community 77`, `Community 140`, `Community 48`, `Community 95`, `Community 59`, `Community 29`, `Community 30`, `Community 31`?**
-  _High betweenness centrality (0.067) - this node is a cross-community bridge._
+- **Why does `PosPage` connect `Community 2` to `Community 71`, `Community 40`, `Community 42`, `Community 108`, `Community 77`, `Community 140`, `Community 48`, `Community 59`, `Community 28`, `Community 29`, `Community 30`, `Community 95`?**
+  _High betweenness centrality (0.083) - this node is a cross-community bridge._
 - **Are the 14 inferred relationships involving `PosPage` (e.g. with `MoneyError` and `SaleError`) actually correct?**
   _`PosPage` has 14 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.0655631288542681 - nodes in this community are weakly interconnected._
-- **Why does `MainWindow` connect `Community 29` to `Community 34`, `Community 2`, `Community 4`, `Community 5`, `Community 101`, `Community 12`, `Community 49`, `Community 146`, `Community 148`, `Community 21`, `Community 86`, `Community 54`, `Community 89`, `Community 58`?**
-  _High betweenness centrality (0.050) - this node is a cross-community bridge._
+- **Why does `MainWindow` connect `Community 28` to `Community 33`, `Community 2`, `Community 4`, `Community 5`, `Community 101`, `Community 12`, `Community 49`, `Community 146`, `Community 148`, `Community 21`, `Community 86`, `Community 54`, `Community 89`, `Community 58`?**
+  _High betweenness centrality (0.052) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `Modal` (e.g. with `Notice` and `BackupTab`) actually correct?**
   _`Modal` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.052943354313217325 - nodes in this community are weakly interconnected._
-- **Why does `Notice` connect `Community 95` to `Community 34`, `Community 2`, `Community 66`, `Community 5`, `Community 134`, `Community 126`, `Community 72`, `Community 41`, `Community 74`, `Community 12`, `Community 18`, `Community 53`, `Community 25`, `Community 58`, `Community 30`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Why does `Notice` connect `Community 95` to `Community 33`, `Community 2`, `Community 66`, `Community 5`, `Community 134`, `Community 72`, `Community 41`, `Community 74`, `Community 12`, `Community 19`, `Community 53`, `Community 25`, `Community 58`, `Community 29`, `Community 126`?**
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
