@@ -55,6 +55,8 @@ LAYOUT = dict(
     search_min=190, filter_min=95, field_label_max=160, field_spacing=10,
     summary_field_stack_below=300, summary_field_label_min=80,
     summary_field_value_min=100, summary_record_columns=3,
+    summary_card_padding=10, summary_gap=8, summary_metric_gap=5,
+    summary_detail_gap=10, summary_record_cell_gap=3,
     summary_table_min_column=72, summary_table_max_column=250,
     summary_table_row_height=36, summary_table_datetime_row_height=52, summary_table_visible_rows=6,
     summary_table_cards_below=580, summary_cards_min_height=144,

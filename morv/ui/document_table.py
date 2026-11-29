@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBo
 
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
+from morv.ui.summary_widgets import amount_row
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import card, field, icon_button, muted
 
@@ -133,16 +134,4 @@ class DocumentTableDialog(Modal):
 
     @staticmethod
     def amount_row(layout, caption, *, strong=False):
-        widget = QWidget()
-        row = QHBoxLayout(widget)
-        row.setContentsMargins(0, 0, 0, 0)
-        label = QLabel(caption) if strong else muted(caption)
-        value = QLabel()
-        if strong:
-            label.setObjectName("cardTitle")
-            value.setObjectName("totalValue")
-        row.addWidget(label)
-        row.addStretch(1)
-        row.addWidget(value)
-        layout.addWidget(widget)
-        return value
+        return amount_row(layout, caption, strong=strong)

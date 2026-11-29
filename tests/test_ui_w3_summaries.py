@@ -53,3 +53,46 @@ class CentralSummaryTest(unittest.TestCase):
         self.assertTrue(detail.value_label.text().endswith("0.00"))
         self.assertEqual(detail.key_label.text(), title)
         self.assertTrue(detail.key_label.wordWrap())
+
+    def test_new_modal_uses_shared_summary_widgets_without_a_list_page(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLabel
+
+        from morv.ui import summary_widgets, theme
+        from morv.ui.listpage import SummaryDetailRow
+        from morv.ui.modal import Modal
+        from morv.ui.tokens import LAYOUT
+
+        self.assertIs(SummaryDetailRow, summary_widgets.SummaryDetailRow)
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, Modal("ملخص مستقل"))
+                dlg.body.addWidget(summary_widgets.section("الأرصدة", "cash"))
+                cards = summary_widgets.metrics([("الرصيد", "123,456,789.01")])
+                dlg.body.addWidget(cards)
+                details = summary_widgets.details([("المرجع", "TEST-001")])
+                dlg.body.addWidget(details)
+                dlg.body.addWidget(summary_widgets.note("ملاحظة اختبار"))
+                total = summary_widgets.amount_row(dlg.body, "الإجمالي", strong=True)
+                total.setText("123,456,789.01")
+                dlg.add_footer("إغلاق", dlg.accept)
+                dlg.show()
+                QTest.qWait(100)
+                amount = cards.findChild(QLabel, "summaryMetricValue")
+                self.assertEqual(amount.text(), total.text())
+                self.assertEqual(amount.toolTip(), total.text())
+                self.assertGreaterEqual(amount.width(),
+                                        amount.fontMetrics().horizontalAdvance(amount.text()))
+                self.assertTrue(amount.alignment() & Qt.AlignmentFlag.AlignAbsolute)
+                self.assertTrue(amount.alignment() & Qt.AlignmentFlag.AlignRight)
+                self.assertEqual(cards.layout().spacing(), LAYOUT["summary_gap"])
+                self.assertEqual(details.layout().spacing(), LAYOUT["summary_detail_gap"])
+                self.assertEqual(total.objectName(), "totalValue")
+                self.assertEqual(cards.styleSheet(), "")
+                self.assertEqual(total.styleSheet(), "")
+                self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+                self.assertTrue(dlg.footer.isVisible())
+                dlg.close()
