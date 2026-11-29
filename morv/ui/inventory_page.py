@@ -157,7 +157,7 @@ class ItemDialog(Modal):
     FIRST = ("brand", "model", "barcode", "name", "code", "price_retail", "price_wholesale", "price_super", "min_qty")
 
     def __init__(self, session, it: Item | None, parent=None):
-        super().__init__("تعديل صنف" if it else "صنف جديد", parent, width=700)
+        super().__init__("تعديل صنف" if it else "صنف جديد", parent, size="large")
         self.session, self.it, self.saved = session, it, None
         kinds = QHBoxLayout()
         kinds.addWidget(muted("نوع الصنف"))
