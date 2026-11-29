@@ -171,3 +171,17 @@ class ModalDefaultsTest(unittest.TestCase):
             self.assertLessEqual(dlg.height(), 480)
             self.assertTrue(available.contains(dlg.frameGeometry()))
             self.assertTrue(dlg.footer.isVisibleTo(dlg))
+
+    def test_content_fit_stops_when_the_form_is_idle(self):
+        from PySide6.QtTest import QSignalSpy, QTest
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.modal import Modal
+
+        dlg = own_widget(self, Modal("نموذج ثابت"))
+        dlg.body.addWidget(QLabel("تفاصيل"))
+        dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        QTest.qWait(100)
+        fits = QSignalSpy(dlg._content_fit_timer.timeout)
+        QTest.qWait(100)
+        self.assertEqual(fits.count(), 0, "content fitting must not reschedule itself at idle")

@@ -179,7 +179,8 @@ class Modal(QDialog):
         # chrome and the current body hint, not another cached dialog sizeHint.
         center_y = self.frameGeometry().center().y()
         chrome = max(0, self.height() - self.scroll.height())
-        self.body.invalidate()
+        # Content changes already invalidate this layout; invalidating it here
+        # emits another LayoutRequest and keeps the zero-delay timer running.
         self.body.activate()
         wanted = self.scroll.widget().sizeHint().height()
         available = self.screen().availableGeometry()
