@@ -351,18 +351,41 @@ SOURCE_TEXT = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_i
                "stock_issue": "صرف مخزون"}
 
 
+def _journal_groups(con, start: str, end: str):
+    """Yield ((id, day, source, source_id, memo), lines) per posted entry from one ordered cursor."""
+    # Materialised and ordered first, so the lines of each entry stream out without sorting the whole join.
+    cur = con.execute("WITH e AS MATERIALIZED (SELECT id, entry_date, source_type, source_id, memo FROM journal_entries "
+                      "WHERE status = 'posted' AND entry_date BETWEEN ? AND ? ORDER BY entry_date, id) "
+                      "SELECT e.id, e.entry_date, e.source_type, e.source_id, coalesce(e.memo, ''), "
+                      "l.account_code, a.name, l.debit, l.credit FROM e "
+                      "LEFT JOIN journal_lines l ON l.entry_id = e.id LEFT JOIN accounts a ON a.code = l.account_code "
+                      "ORDER BY e.entry_date, e.id, l.line_no", (start, end))
+    try:
+        head, lines = None, []
+        for entry_id, day, source, source_id, memo, code, name, debit, credit in cur:
+            if head is None or entry_id != head[0]:
+                if head is not None:
+                    yield head, lines
+                head, lines = (entry_id, day, source, source_id, memo), []
+            if code is not None:
+                lines.append((code, name, debit, credit))
+        if head is not None:
+            yield head, lines
+    finally:
+        cur.close()
+
+
+def _journal_count(con, start: str, end: str) -> int:
+    return con.execute("SELECT count(*) FROM journal_entries WHERE status = 'posted' AND entry_date BETWEEN ? AND ?",
+                       (start, end)).fetchone()[0]
+
+
 def journal(con, start: str, end: str, full: bool = False) -> Table:
     """Posted entries with all their lines, oldest first; the screen stops at a line limit, exports do not."""
     start, end = _range(start, end)
     rows, shown, truncated = [], 0, False
     debit_total = credit_total = 0
-    entries = con.execute("SELECT id, entry_date, source_type, source_id, coalesce(memo, '') FROM journal_entries "
-                          "WHERE status = 'posted' AND entry_date BETWEEN ? AND ? ORDER BY entry_date, id",
-                          (start, end)).fetchall()
-    for entry_id, day, source, source_id, memo in entries:
-        lines = con.execute("SELECT l.account_code, a.name, l.debit, l.credit FROM journal_lines l "
-                            "JOIN accounts a ON a.code = l.account_code WHERE l.entry_id = ? ORDER BY l.line_no",
-                            (entry_id,)).fetchall()
+    for (_id, day, source, source_id, memo), lines in _journal_groups(con, start, end):
         if not full and shown + len(lines) > JOURNAL_LIMIT:
             truncated = True
             break
@@ -373,7 +396,7 @@ def journal(con, start: str, end: str, full: bool = False) -> Table:
         shown += len(lines)
     rows.append(("grand", ("", "", "الإجمالي", "", debit_total, credit_total)))
     note = f" · عُرضت أول {shown} سطرًا فقط؛ ضيّق الفترة أو صدّر التقرير للكل" if truncated else ""
-    return Table("journal", TITLES["journal"], f"من {start} إلى {end} · {len(entries)} قيدًا{note}",
+    return Table("journal", TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا{note}",
                  ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"),
                  (DATE, CODE, TEXT, TEXT, MONEY, MONEY), tuple(rows), 2)
 
