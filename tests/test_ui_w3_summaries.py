@@ -188,3 +188,37 @@ class CentralSummaryTest(unittest.TestCase):
                                             amount.fontMetrics().horizontalAdvance(amount.text()))
                     self.assertEqual(amount.alignment(), expected)
                 dlg.close()
+
+    def test_document_metric_amounts_remain_fully_visible_with_long_captions(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        from morv.core.text import ltr
+        from morv.ui import theme
+        from morv.ui.document_table import DocumentTableDialog
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, DocumentTableDialog("ملخص مستند مستقل"))
+                entries = [
+                    ("إجمالي قيمة الفاتورة بعد التسويات", ltr("123,456,789.01")),
+                    ("إجمالي المبالغ المستحقة للتحصيل", ltr("98,765,432.10")),
+                    ("إجمالي المبالغ المتبقية على الحساب", ltr("24,691,356.91")),
+                ]
+                labels = dlg.add_document_metrics(entries)
+                dlg.add_footer("إغلاق", dlg.accept)
+                dlg.show()
+                QTest.qWait(100)
+                for caption, value in entries:
+                    label = labels[caption]
+                    self.assertEqual(label.text(), value)
+                    self.assertTrue(label.alignment() & Qt.AlignmentFlag.AlignAbsolute)
+                    self.assertTrue(label.alignment() & Qt.AlignmentFlag.AlignRight)
+                    self.assertGreaterEqual(
+                        label.contentsRect().width(), label.fontMetrics().horizontalAdvance(value),
+                        f"Clipped financial amount in document metric: {caption}")
+                self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+                self.assertTrue(dlg.footer.isVisible())
+                dlg.close()
