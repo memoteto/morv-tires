@@ -250,7 +250,7 @@ def form() -> QFormLayout:
     f.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     f.setLabelAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
     f.setFormAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
-    f.setSpacing(10)
+    f.setSpacing(tokens.LAYOUT["form_row_gap"])
     return f
 
 
@@ -259,11 +259,13 @@ def field(title: str, widget: QWidget, locked: bool = False) -> QWidget:
     w = QWidget()
     v = QVBoxLayout(w)
     v.setContentsMargins(0, 0, 0, 0)
-    v.setSpacing(6)
+    v.setSpacing(tokens.LAYOUT["form_label_gap"])
+    label = field_label(title)
+    label.setWordWrap(True)
     if locked:
         h = QHBoxLayout()
-        h.setSpacing(4)
-        h.addWidget(field_label(title))
+        h.setSpacing(tokens.LAYOUT["form_permission_gap"])
+        h.addWidget(label)
         ic = QLabel()
         ic.setPixmap(icons.icon("lock", ICON_MUTED, 13).pixmap(13, 13))
         h.addWidget(ic)
@@ -271,7 +273,7 @@ def field(title: str, widget: QWidget, locked: bool = False) -> QWidget:
         h.addStretch(1)
         v.addLayout(h)
     else:
-        v.addWidget(field_label(title))
+        v.addWidget(label)
     v.addWidget(widget)
     return w
 

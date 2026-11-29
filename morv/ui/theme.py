@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 
-from morv.ui.tokens import DARK, LIGHT
+from morv.ui.tokens import DARK, LAYOUT, LIGHT
 
 # OFL Arabic fonts shipped with the app, so it never depends on what Windows has
 FONTS_DIR = Path(__file__).with_name("fonts")
@@ -92,7 +92,7 @@ QLabel#printPreview {{ background:{t['surface2']}; border:1px solid {t['border']
 QToolButton#topButton {{ background:transparent; border:1px solid {t['border']}; border-radius:8px; padding:6px 10px; }}
 QToolButton#topButton:hover {{ background:{t['surface2']}; }}
 QLineEdit {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;
-            min-height:38px; padding:0 10px; selection-background-color:{t['select']}; }}
+            min-height:{LAYOUT['form_input_min_height']}px; padding:0 10px; selection-background-color:{t['select']}; }}
 QLineEdit:focus {{ border:2px solid {t['primary']}; }}
 QPushButton {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;
               min-height:38px; padding:0 14px; }}
@@ -188,7 +188,7 @@ QTabWidget::pane {{ border:1px solid {t['border']}; border-radius:12px; backgrou
 QTabBar::tab {{ padding:8px 16px; margin:0 2px; border:1px solid transparent; border-bottom:0;
                 border-top-left-radius:8px; border-top-right-radius:8px; color:{t['muted']}; }}
 QTabBar::tab:selected {{ background:{t['surface']}; border-color:{t['border']}; color:{t['text']}; font-weight:600; }}
-QComboBox {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px; min-height:38px;
+QComboBox {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px;
              padding-left:24px; padding-right:8px; }}
 QComboBox::drop-down {{ subcontrol-origin:padding; subcontrol-position:center left; width:20px; border:0;
                        background:transparent; }}
@@ -205,7 +205,7 @@ QListWidget#userList::item {{ padding:10px; border-radius:8px; }}
 QListWidget#userList::item:selected {{ background:{t['primary_soft']}; color:{t['text']}; }}
 QDateEdit#statementDate, QDateEdit#dateEdit {{ background:{t['surface']}; color:{t['text']};
                               border:1px solid {t['border_strong']}; border-radius:8px;
-                              min-height:38px; padding:0 8px 0 28px; }}
+                              min-height:{LAYOUT['form_input_min_height']}px; padding:0 8px 0 28px; }}
 QDateEdit#statementDate:focus, QDateEdit#dateEdit:focus {{ border:2px solid {t['primary']}; }}
 QDateEdit#statementDate::drop-down, QDateEdit#dateEdit::drop-down {{ subcontrol-origin:border; subcontrol-position:top left;
                                      width:26px; border:0; background:transparent; }}
@@ -245,7 +245,8 @@ QWidget#modalFooter {{ background:{t['surface2']}; border-top:1px solid {t['bord
 QScrollArea {{ background:transparent; border:0; }}
 QScrollArea#previewScroll {{ background:transparent; border:0; }}
 QScrollArea > QWidget > QWidget {{ background:transparent; }}
-QSpinBox {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']}; border-radius:8px; min-height:38px; padding:0 10px; }}
+QSpinBox {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
+            border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px; padding:0 10px; }}
 QPlainTextEdit {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']}; border-radius:8px; padding:6px 10px; }}
 QToolTip {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
             border-radius:6px; padding:4px 8px; }}
@@ -287,7 +288,7 @@ QFrame#payBox {{ background:{t['surface2']}; border:1px solid {t['border']}; bor
 QFrame#changeBox {{ background:{t['success_soft']}; border:0; border-radius:8px; }}
 QLabel#changeLabel {{ color:{t['success']}; font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#changeValue {{ color:{t['success']}; font-size:{t['fs']+4}px; font-weight:700; }}
-QComboBox#payMethod {{ min-height:38px; padding-left:24px; padding-right:10px; font-weight:600; }}
+QComboBox#payMethod {{ min-height:{LAYOUT['form_input_min_height']}px; padding-left:24px; padding-right:10px; font-weight:600; }}
 QPushButton#primaryLarge {{ background:{t['primary']}; color:{t['on_primary']}; border:0; border-radius:10px;
                            min-height:54px; font-size:{t['fs']+4}px; font-weight:700; }}
 QPushButton#primaryLarge:disabled {{ background:{t['border']}; color:{t['muted']}; }}
