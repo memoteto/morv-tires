@@ -19,8 +19,9 @@ class Modal(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)   # so the rounded corners show
         self.setObjectName("modal")
         self._drag: QPoint | None = None
-        screen = QGuiApplication.primaryScreen()
-        if screen:                       # never wider than the available screen
+        anchor = self.parentWidget().window() if self.parentWidget() else None
+        screen = (anchor.screen() if anchor else self.screen()) or QGuiApplication.primaryScreen()
+        if screen:                       # never wider than the opening screen
             width = min(width, screen.availableGeometry().width() - 40)
         self.setFixedWidth(width)
 
@@ -87,8 +88,7 @@ class Modal(QDialog):
         self.footer.hide()
         col.addWidget(self.footer)
 
-        # Maximum height is the screen minus a margin, so the buttons always show
-        screen = QGuiApplication.primaryScreen()
+        # Use the same opening screen for both dimension limits.
         if screen:
             self.setMaximumHeight(screen.availableGeometry().height() - 60)
         if table_mode:
