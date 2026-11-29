@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout
                                QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
+from morv.ui.notifications import notify
 from morv.ui.widgets import Notice, primary_button
 
 
@@ -152,6 +153,10 @@ class Modal(QDialog):
         self.footer_layout.insertWidget(1, cancel)
         self.footer.show()
         return btn
+
+    def notify(self, title: str, details: str = "", level: str = "success"):
+        """Show a short non-blocking notification without changing the fixed notice."""
+        return notify(self, title, details, level)
 
     def add_footer_widget(self, w) -> None:
         self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
