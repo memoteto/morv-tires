@@ -215,6 +215,7 @@ class PosStockFlowTest(PosFixture):
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 4)
         row["qty_spin"].editingFinished.emit()
+        form.pay1_received.setText("6000.00")
         form.post_btn.click()
         self.assertIsNotNone(form.posted, form.notice.text())
         self.assertEqual(self.con.execute("SELECT qty FROM sale_lines ORDER BY line_no").fetchall(), [(3,), (1,)])
@@ -283,7 +284,9 @@ class PosStockFlowTest(PosFixture):
                          [(3, self.lot_of("2324"))])
 
     def test_the_menu_opens_for_a_quantity_above_stock_and_keeps_the_reason(self):
+        from morv.infra import users
         from morv.ui import dot_pick_dialog
+        users.set_permission(self.con, self.session.user, self.session.user.id, "stock.pick_lot", True)
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 9)
         row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
@@ -295,6 +298,29 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(dlg.reason_row.isVisibleTo(dlg))
         dlg.save()
         self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
+
+    def test_a_quantity_above_all_stock_stays_one_row_and_is_refused_by_the_engine(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 9)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual(len(self.rows_of(form, "tire")), 1, "a shortage is not a reason to invent rows")
+        self.assertIsNone(row["lot"])
+        form.pay1_received.setText("13500.00")
+        form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+
+    def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)       # Typed, never committed with Enter
+        form.pay1_received.setText("6000.00")
+        form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.assertEqual(len(self.rows_of(form, "tire")), 2)
+        self.assertIn("راجع", form.notice.text())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
 
     def test_without_the_permission_ctrl_s_cannot_change_the_batch(self):
         from morv.ui import dot_pick_dialog

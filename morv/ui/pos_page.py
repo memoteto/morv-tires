@@ -635,51 +635,58 @@ class PosPage(QWidget):
         except Exception:                            # noqa: BLE001 - a listing must never block a sale
             return []
 
-    def _settle(self, item_id: int) -> None:
-        """Give each row of the item one batch, in row order, exactly as the stock engine will see them."""
+    def _settle(self, item_id: int, *, refresh: bool = True) -> bool:
+        """Assign one batch per row in row order, as the engine will issue them; True if anything moved."""
         lots = self._lots_for(item_id)
         free = {lot[0]: lot[4] for lot in lots}
         dots = {lot[0]: lot[2] for lot in lots}
-        changed, previous, i = [], None, 0
+        tracked = any(dots.values())                 # Only DOT-tracked stock is split per batch
+        notes, moved, previous, i = [], False, None, 0
         while i < len(self._rows):
             row = self._rows[i]
             i += 1
             if row["item_id"] != item_id:
                 continue
-            if not lots:
+            old_lot, qty = row["lot"], row["qty_spin"].value()
+            if not tracked:
                 row["lot"] = None
                 self._show_dot(row, None, False)
                 continue
-            qty = row["qty_spin"].value()
             if row["lot_id"] is not None and free.get(row["lot_id"], 0) <= 0:
                 row["lot_id"], row["reason"] = None, None
-                changed.append(f"نفد رصيد الدفعة المختارة لـ«{row['name']}» فعاد السطر إلى الأقدم تصنيعًا.")
+                notes.append(f"نفد رصيد الدفعة المختارة لـ«{row['name']}» فعاد السطر إلى الأقدم تصنيعًا.")
             lot = row["lot_id"] if row["lot_id"] is not None else next((k for k in free if free[k] > 0), None)
-            if lot is None:                          # No stock left: the engine refuses it at posting
+            if lot is None or qty > sum(free.values()):   # Short of stock: the engine refuses it at posting
                 row["lot"] = None
-                self._show_dot(row, None, any(dots.values()))
+                self._show_dot(row, None, True)
                 previous = None
+                moved = moved or old_lot is not None
                 continue
             take = min(qty, free[lot])
             if take < qty:
                 self._set_qty(row, take)
                 self._add_row(item_id, row["kind"], row["name"], qty=qty - take, index=i, settle=False)
-                changed.append(f"قُسّمت كمية «{row['name']}» على دفعات حسب الرصيد المتاح.")
+                notes.append(f"قُسّمت كمية «{row['name']}» على دفعات حسب الرصيد المتاح.")
+                moved = True
             free[lot] -= take
             row["lot"] = lot
+            moved = moved or old_lot != lot
             if (previous is not None and previous["lot"] == lot and row["lot_id"] is None
                     and previous["lot_id"] is None and not row["disc_edit"].text().strip()
                     and previous["price_edit"].text() == row["price_edit"].text()):
                 self._set_qty(previous, previous["qty_spin"].value() + take)
                 self._drop_row(row)
                 i -= 1
+                moved = True
                 continue
             previous = row
-            self._show_dot(row, lot, any(dots.values()), dots.get(lot))
-        self._renumber()
-        self._on_row_changed()
-        if changed:
-            self.notice.show_message(" ".join(dict.fromkeys(changed)), "warn")
+            self._show_dot(row, lot, True, dots.get(lot))
+        if refresh:
+            self._renumber()
+            self._on_row_changed()
+        if notes:
+            self.notice.show_message(" ".join(dict.fromkeys(notes)), "warn")
+        return moved or bool(notes)
 
     @staticmethod
     def _set_qty(row: dict, qty: int) -> None:
@@ -992,8 +999,12 @@ class PosPage(QWidget):
         if self.customer.pending:
             self._fail("اختر العميل من نتائج البحث أو اختر عميل نقدي قبل الاعتماد.")
             return
-        for item_id in dict.fromkeys(row["item_id"] for row in self._rows):
-            self._settle(item_id)                    # A typed quantity may not have been committed yet
+        # A typed quantity may not have been committed yet. Refreshing the quote here would hide a rate change.
+        if any([self._settle(i, refresh=False) for i in dict.fromkeys(r["item_id"] for r in self._rows)]):
+            self._renumber()
+            self._on_row_changed()
+            self._fail("تغيّر توزيع الدفعات على السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
+            return
         lines, err = self._validate_lines()
         if err:
             self._fail(err)

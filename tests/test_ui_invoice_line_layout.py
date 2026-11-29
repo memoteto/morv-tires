@@ -142,6 +142,10 @@ class InvoiceLineLayoutTest(PosFixture):
                 for i, (header, cell) in enumerate(zip(headers, cells, strict=True)):
                     if purchase and i == 4 and row["kind"] == "battery":
                         continue
+                    if not purchase and i == 2 and page._line_table.compact_sale_dot:
+                        self.assertFalse(header.isVisibleTo(page))
+                        self.assertTrue(cell.isVisibleTo(page))
+                        continue
                     if purchase and ((i == 5 and page._line_table.compact_discount)
                                      or (i == 6 and page._line_table.compact_freight)):
                         self.assertFalse(header.isVisibleTo(page))
