@@ -5,6 +5,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
 
+DOT_COLUMN_WIDTH = 80
+
 
 def wrapping_line_label(text=""):
     label = QLabel(text)
@@ -19,9 +21,11 @@ def wrapping_line_label(text=""):
 class InvoiceLineTable(QWidget):
     """Only the name column stretches; all other columns share measured widths."""
 
-    def __init__(self, headings, *, purchase=False):
+    def __init__(self, headings, *, purchase=False, dot_column=False):
         super().__init__()
         self.purchase = purchase
+        # A sale may carry one fixed-width DOT column right after the name; indexes below shift by it.
+        self.lead = 1 if dot_column else 0
         self._sale_tax_header = None
         self.total_column = len(headings) - 2
         self.compact_discount = purchase
@@ -126,7 +130,7 @@ class InvoiceLineTable(QWidget):
 
     def _place_sale_discount(self, widget):
         primary, secondary = widget._invoice_primary, widget._invoice_secondary
-        cell = widget._invoice_cells[4]
+        cell = widget._invoice_cells[4 + self.lead]
         compact = self.compact_sale_discount
         if compact != (secondary.indexOf(cell) >= 0):
             restore_focus = cell.hasFocus()
@@ -135,7 +139,7 @@ class InvoiceLineTable(QWidget):
                 secondary.insertWidget(1, cell, 0, Qt.AlignmentFlag.AlignTop)
             else:
                 secondary.removeWidget(cell)
-                primary.insertWidget(4, cell, 0, Qt.AlignmentFlag.AlignTop)
+                primary.insertWidget(4 + self.lead, cell, 0, Qt.AlignmentFlag.AlignTop)
             cell.show()
             if restore_focus:
                 cell.setFocus()
@@ -154,8 +158,8 @@ class InvoiceLineTable(QWidget):
         header = self._sale_tax_header
         layout = self.headers[0].parentWidget().layout()
         if enabled and header not in self.headers:
-            self.headers.insert(5, header)
-            layout.insertWidget(5, header)
+            self.headers.insert(5 + self.lead, header)
+            layout.insertWidget(5 + self.lead, header)
             header.show()
         elif not enabled and header in self.headers:
             self.headers.remove(header)
@@ -186,7 +190,7 @@ class InvoiceLineTable(QWidget):
         return widget.fontMetrics().horizontalAdvance(text)
 
     def _align_row_height(self, cells):
-        reference = cells[3].layout().itemAt(0).widget() if self.purchase else cells[3]
+        reference = cells[3].layout().itemAt(0).widget() if self.purchase else cells[3 + self.lead]
         reference.ensurePolished()
         height = max(reference.minimumHeight(), reference.minimumSizeHint().height(),
                      reference.sizeHint().height())
@@ -195,7 +199,7 @@ class InvoiceLineTable(QWidget):
         if self.purchase:
             labels += (cells[6].layout().itemAt(1).widget(),)  # calculated freight share
         elif self.sale_tax_visible:
-            labels += (cells[5],)
+            labels += (cells[5 + self.lead],)
         for label in labels:
             if label.minimumHeight() != height or label.maximumHeight() != height:
                 label.setFixedHeight(height)
@@ -217,26 +221,29 @@ class InvoiceLineTable(QWidget):
                 sale_rows.append(widget)
                 cells = widget._invoice_cells
                 if self.sale_tax_visible:
-                    cells = cells[:5] + (widget._invoice_tax_cell,) + cells[5:]
+                    cells = cells[:5 + self.lead] + (widget._invoice_tax_cell,) + cells[5 + self.lead:]
                 cells_by_row.append(cells)
 
         widths = [self._text_width(label, label.text()) + 2 for label in self.headers]
         widths[0] = max(widths[0], self._text_width(self.headers[0], "999") + 2)
         inset = LAYOUT["invoice_line_edit_inset"]
-        for column in (3, 4):
+        qty_col, price_col, disc_col, tax_col = (2 + self.lead, 3 + self.lead, 4 + self.lead, 5 + self.lead)
+        if self.lead:
+            widths[2] = DOT_COLUMN_WIDTH
+        for column in (price_col, disc_col):
             samples = ("9999", "WWYY") if self.purchase and column == 4 else ("999,999.99",)
             widths[column] = max(widths[column], max(self._text_width(self.headers[column], sample)
                                                      for sample in samples) + inset)
         total = self.total_column
         widths[total] = max(widths[total], self._text_width(self.headers[total], "999,999.99") + 4)
         if self.sale_tax_visible:
-            widths[5] = max(widths[5], self._text_width(self.headers[5], "999,999.99") + 4)
+            widths[tax_col] = max(widths[tax_col], self._text_width(self.headers[tax_col], "999,999.99") + 4)
         widths[-1] = LAYOUT["invoice_line_delete_width"]
 
         for cells in cells_by_row[1:]:
             widths[0] = max(widths[0], self._text_width(cells[0], cells[0].text()) + 2)
-            widths[2] = max(widths[2], cells[2].minimumSizeHint().width())
-            for column in (3, 4):
+            widths[qty_col] = max(widths[qty_col], cells[qty_col].minimumSizeHint().width())
+            for column in (price_col, disc_col):
                 cell = cells[column]
                 editor = cell.layout().itemAt(0).widget() if self.purchase and column == 3 else cell
                 # A generic line edit's minimum hint reserves room for unrelated longer text.
@@ -258,10 +265,10 @@ class InvoiceLineTable(QWidget):
                                     for sample in ("999,999.99", edit.placeholderText(), edit.text()[:17])) + inset
                 widths[6] = max(widths[6], freight_width, self._text_width(value, value.text()) + 4)
             if self.sale_tax_visible:
-                widths[5] = max(widths[5], self._text_width(cells[5], cells[5].text()) + 4)
+                widths[tax_col] = max(widths[tax_col], self._text_width(cells[tax_col], cells[tax_col].text()) + 4)
             widths[total] = max(widths[total], self._text_width(cells[total], cells[total].text()) + 4)
 
-        name_min = max(widths[1], max(widths[3], widths[4], widths[total])
+        name_min = max(widths[1], max(widths[price_col], widths[disc_col], widths[total])
                        + LAYOUT["invoice_line_name_icon_space"])
         if self.purchase:
             wide_min = (sum(widths) - widths[1] + name_min + 2 * LAYOUT["invoice_line_margin"]
@@ -277,7 +284,7 @@ class InvoiceLineTable(QWidget):
             wide_min = (sum(widths) - widths[1] + name_min + 2 * LAYOUT["invoice_line_margin"]
                         + (len(widths) - 1) * LAYOUT["invoice_line_column_gap"])
             self.compact_sale_discount = self.sale_tax_visible and wide_min > self._discount_budget
-            self.headers[4].setVisible(not self.compact_sale_discount)
+            self.headers[disc_col].setVisible(not self.compact_sale_discount)
             for widget in sale_rows:
                 self._place_sale_discount(widget)
         for cells in cells_by_row:

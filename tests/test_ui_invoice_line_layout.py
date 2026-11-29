@@ -112,10 +112,10 @@ class InvoiceLineLayoutTest(PosFixture):
 
         win, page = self.invoice(purchase)
         price_key = "cost_edit" if purchase else "price_edit"
-        headings = ("#", "الصنف" if purchase else "الصنف / الخدمة", "الكمية",
-                    "تكلفة الوحدة" if purchase else "السعر",
-                    "DOT" if purchase else "الخصم")
-        headings += (("الخصم", "الشحن") if purchase else ()) + ("الإجمالي",)
+        if purchase:
+            headings = ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي")
+        else:
+            headings = ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي")
         # The summary and the line table can legitimately share label text.
         # Assert the complete ordered header set, then measure those exact widgets.
         self.assertEqual(tuple(label.text() for label in page._line_table.headers),
@@ -130,13 +130,15 @@ class InvoiceLineLayoutTest(PosFixture):
             win.resize(width, height)
             self.settle()
             for row in page._rows:
-                cells = [row["num_lbl"], self.name_label(page, row).parentWidget(),
-                         row["qty_spin"].parentWidget(),
-                         row[price_key].parentWidget() if purchase else row[price_key],
-                         row["dot_edit"] if purchase else row["disc_edit"], row["total_lbl"]]
                 if purchase:
-                    cells.insert(5, row["disc_edit"].parentWidget())
-                    cells.insert(6, row["freight_row"])
+                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(),
+                             row["qty_spin"].parentWidget(), row[price_key].parentWidget(),
+                             row["dot_edit"], row["disc_edit"].parentWidget(), row["freight_row"],
+                             row["total_lbl"]]
+                else:
+                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(), row["dot_btn"],
+                             row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
+                             row["total_lbl"]]
                 for i, (header, cell) in enumerate(zip(headers, cells, strict=True)):
                     if purchase and i == 4 and row["kind"] == "battery":
                         continue
@@ -165,9 +167,9 @@ class InvoiceLineLayoutTest(PosFixture):
         page.refresh()
         page.invoice_disc.setText("100.00")
         self.assertTrue(page._line_table.sale_tax_visible)
-        header = page._line_table.headers[5]
+        header = page._line_table.headers[6]
         self.assertEqual(header.text(), "الضريبة")
-        discount_header = page._line_table.headers[4]
+        discount_header = page._line_table.headers[5]
         page._rows[0]["disc_edit"].setText("25.00")
         for width, height in ((1024, 640), (1366, 768), (1920, 1080)):
             win.resize(width, height)
@@ -203,7 +205,7 @@ class InvoiceLineLayoutTest(PosFixture):
         self.fits(page.invoice_layout, "POS_VAT_DISABLED_HORIZONTAL_OVERFLOW")
         self.assertEqual(page._rows[0]["disc_edit"].text(), "25.00")
         self.assertTrue(all(row["tax_lbl"].isHidden() for row in page._rows))
-        self.assertEqual(page._line_table.headers[5].text(), "الإجمالي")
+        self.assertEqual(page._line_table.headers[6].text(), "الإجمالي")
         self.assertEqual(len(page._rows), 4)
 
     def test_purchase_discount_has_room_and_keeps_both_modes(self):

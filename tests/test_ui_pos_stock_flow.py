@@ -177,44 +177,140 @@ class PosStockFlowTest(PosFixture):
     def lots(self):
         return inventory.available_lots(self.con, self.ids["tire"])
 
-    def test_the_batch_control_appears_only_where_there_is_a_choice(self):
+    def lot_of(self, dot):
+        return [lot for lot in self.lots() if lot[2] == dot][0][0]
+
+    def rows_of(self, form, kind):
+        return [r for r in form._rows if r["item_id"] == self.ids[kind]]
+
+    def test_the_dot_cell_shows_the_suggested_batch_and_a_dash_where_none_applies(self):
+        from PySide6.QtCore import Qt
         form = self.page()
         tyre = self.add_item(form, "tire", "إطار", 1)
         battery = self.add_item(form, "battery", "بطارية", 1)
         service = self.add_item(form, "service", "خدمة", 1)
-        self.assertIsNotNone(tyre["batch_btn"], "the tyre sits in two batches, so it offers a choice")
-        self.assertIsNone(battery["batch_btn"], "one batch is no choice")
-        self.assertIsNone(service["batch_btn"], "a service holds no stock")
-        self.assertIn("تلقائي", tyre["batch_btn"].text())
-        self.assertTrue(tyre["batch_btn"].isVisible())
-        from PySide6.QtCore import Qt
-        self.assertEqual(tyre["batch_btn"].focusPolicy(), Qt.FocusPolicy.StrongFocus,
-                         "the control must be reachable by keyboard")
+        self.assertIn("2324", tyre["dot_btn"].text(), "the oldest manufacture is suggested, not a generic word")
+        self.assertTrue(tyre["dot_btn"].isEnabled())
+        self.assertEqual(tyre["dot_btn"].focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertEqual(battery["dot_btn"].text(), "—")
+        self.assertEqual(service["dot_btn"].text(), "—")
+        self.assertFalse(battery["dot_btn"].isEnabled() or service["dot_btn"].isEnabled())
+        self.assertEqual(form._line_table.headers[2].text(), "DOT")
 
-    def test_a_chosen_batch_reaches_the_posted_line_and_leaves_fifo_alone(self):
+    def test_a_quantity_beyond_one_batch_becomes_one_visible_row_per_batch(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in rows],
+                         [(3, self.lot_of("2324")), (1, self.lot_of("2424"))])
+        self.assertIn("2424", rows[1]["dot_btn"].text())
+        self.assertIn("قُسّمت", form.notice.text(), "the split must be announced, never hidden")
+        lines, error = form._validate_lines()
+        self.assertIsNone(error)
+        self.assertEqual([(ln.qty, ln.picks) for ln in lines],
+                         [(3, {self.lot_of("2324"): 3}), (1, {self.lot_of("2424"): 1})])
+
+    def test_a_split_sale_posts_one_line_per_batch_without_changing_fifo(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(self.con.execute("SELECT qty FROM sale_lines ORDER BY line_no").fetchall(), [(3,), (1,)])
+        self.assertEqual({lot: q for lot, q in self.con.execute(
+            "SELECT lot_id, -qty FROM stock_movements WHERE kind='issue'")},
+            {self.lot_of("2324"): 3, self.lot_of("2424"): 1})
+        self.assertEqual(self.con.execute("SELECT sum(picked_non_oldest) FROM stock_movements").fetchone()[0], 0,
+                         "following the automatic order is never an override")
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_a_manual_batch_reaches_the_posted_line_and_leaves_fifo_alone(self):
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 1)
-        newer = [lot for lot in self.lots() if lot[2] == "2424"][0][0]
-        row["picks"], row["pick_reason"] = {newer: 1}, "طلب العميل DOT 2424"
-        form._show_batch(row)
-        self.assertIn("2424", row["batch_btn"].text())
+        newer = self.lot_of("2424")
+        row["lot_id"], row["reason"] = newer, "طلب العميل DOT 2424"
+        form._settle(row["item_id"])
+        self.assertIn("2424", row["dot_btn"].text())
         lines, error = form._validate_lines()
         self.assertIsNone(error)
         self.assertEqual((lines[0].picks, lines[0].pick_reason), ({newer: 1}, "طلب العميل DOT 2424"))
 
-    def test_changing_the_quantity_drops_the_choice_and_tells_the_user(self):
+    def test_a_manual_batch_with_more_than_it_holds_spills_the_rest_to_the_next_batch(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 3)
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        rows = self.rows_of(form, "tire")
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in rows],
+                         [(2, self.lot_of("2424")), (1, self.lot_of("2324"))])
+        self.assertIsNone(rows[1]["reason"], "the spilled part follows the automatic order")
+
+    def test_repeated_item_rows_never_claim_the_same_stock_twice(self):
+        form = self.page()
+        self.add_item(form, "tire", "إطار", 3)
+        self.add_item(form, "tire", "إطار", 3)
+        for item_id in {r["item_id"] for r in form._rows}:
+            form._settle(item_id)
+        used = {}
+        for r in self.rows_of(form, "tire"):
+            if r["lot"] is not None:
+                used[r["lot"]] = used.get(r["lot"], 0) + r["qty_spin"].value()
+        on_hand = {lot[0]: lot[4] for lot in self.lots()}
+        self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
+        form.post_btn.click()
+        self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
+        self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
+
+    def test_removing_a_row_moves_the_freed_stock_to_the_rows_below(self):
+        form = self.page()
+        first = self.add_item(form, "tire", "إطار", 3)
+        second = self.add_item(form, "tire", "إطار", 2)
+        form._settle(self.ids["tire"])
+        self.assertEqual(second["lot"], self.lot_of("2424"))
+        form._remove_row(first)
+        self.assertEqual(second["lot"], self.lot_of("2324"))
+
+    def test_reducing_a_row_merges_the_automatic_remainder_back(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 4)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual(len(self.rows_of(form, "tire")), 2)
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in self.rows_of(form, "tire")],
+                         [(3, self.lot_of("2324"))])
+
+    def test_the_menu_opens_for_a_quantity_above_stock_and_keeps_the_reason(self):
+        from morv.ui import dot_pick_dialog
+        form = self.page()
+        row = self.add_item(form, "tire", "إطار", 9)
+        row["lot_id"], row["reason"] = self.lot_of("2424"), "طلب العميل"
+        form._settle(row["item_id"])
+        lots, free, auto = form._row_stock(self.rows_of(form, "tire")[0])
+        dlg = dot_pick_dialog.DotPickDialog(self.session, lots, free, self.lot_of("2424"), auto,
+                                            lambda _lot: 150000, "طلب العميل", form)
+        self.assertEqual(dlg.reason.text(), "طلب العميل", "reopening must not forget why")
+        self.assertTrue(dlg.reason_row.isVisibleTo(dlg))
+        dlg.save()
+        self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
+
+    def test_without_the_permission_ctrl_s_cannot_change_the_batch(self):
+        from morv.ui import dot_pick_dialog
+
+        class Limited:
+            con = self.con
+
+            @staticmethod
+            def can(_permission):
+                return False
+
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 1)
-        newer = [lot for lot in self.lots() if lot[2] == "2424"][0][0]
-        row["picks"], row["pick_reason"] = {newer: 1}, "طلب العميل"
-        form._show_batch(row)
-        row["qty_spin"].setValue(2)
-        self.app.processEvents()
-        self.assertIsNone(row["picks"], "a stale pick must never reach posting")
-        self.assertIsNone(row["pick_reason"])
-        self.assertTrue(form.notice.isVisible(), "dropping the choice silently would mislead the seller")
-        self.assertIn("أُلغي اختيار الدفعة", form.notice.text())
-        self.assertIn("تلقائي", row["batch_btn"].text())
-        lines, error = form._validate_lines()
-        self.assertIsNone(error)
-        self.assertIsNone(lines[0].picks)
+        lots, free, auto = form._row_stock(row)
+        dlg = dot_pick_dialog.DotPickDialog(Limited, lots, free, None, auto, lambda _lot: 150000, None, form)
+        self.assertFalse(dlg.save_btn.isEnabled())
+        dlg.save()
+        self.assertIsNone(dlg.result_lot)
+        self.assertEqual(dlg.result(), 0)

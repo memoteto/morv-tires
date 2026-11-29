@@ -224,7 +224,7 @@ class PosPage(QWidget):
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
-            ("#", "الصنف / الخدمة", "الكمية", "السعر", "الخصم", "الإجمالي", ""))
+            ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
 
@@ -533,7 +533,8 @@ class PosPage(QWidget):
         self._refresh_credit()
 
     # ---------- Lines: one self-contained row per item, added on pick ----------
-    def _add_row(self, item_id: int, kind: str, name: str) -> None:
+    def _add_row(self, item_id: int, kind: str, name: str, *, qty: int = 1, index: int | None = None,
+                 settle: bool = True) -> dict:
         row_w = QWidget()
         h = self._line_table.sale_row_layout(row_w)
 
@@ -555,22 +556,25 @@ class PosPage(QWidget):
         iw.addWidget(ic)
         iw.addWidget(name_lbl, 1)
         iv.addWidget(name_w)
-        batch_btn = self._batch_button(item_id)
-        if batch_btn is not None:
-            iv.addWidget(batch_btn, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
         h.addWidget(item_w, 1, Qt.AlignmentFlag.AlignTop)
+
+        dot_btn = dot_pick_dialog.opener_button("—")
+        dot_btn.setEnabled(False)
+        h.addWidget(dot_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         qty_spin = QSpinBox()
         qty_spin.setRange(1, 100000)
-        qty_spin.setValue(1)
+        qty_spin.setValue(qty)
         qty_spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         qty_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         minus_btn = QPushButton("−")
         minus_btn.setObjectName("stepperBtn")
         minus_btn.clicked.connect(qty_spin.stepDown)
+        minus_btn.clicked.connect(lambda _=False: self._settle(item_id))
         plus_btn = QPushButton("+")
         plus_btn.setObjectName("stepperBtn")
         plus_btn.clicked.connect(qty_spin.stepUp)
+        plus_btn.clicked.connect(lambda _=False: self._settle(item_id))
         qty_w = QWidget()
         qh = QHBoxLayout(qty_w)
         qh.setContentsMargins(0, 0, 0, 0)
@@ -606,24 +610,24 @@ class PosPage(QWidget):
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
               "num_lbl": num_lbl, "qty_spin": qty_spin, "price_edit": price_edit,
               "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl,
-              "batch_btn": batch_btn, "picks": None, "pick_reason": None}
-        if batch_btn is not None:
-            batch_btn.clicked.connect(lambda _=False, rw=row: self._pick_batches(rw))
-            qty_spin.valueChanged.connect(lambda _=0, rw=row: self._forget_picks_on_qty(rw))
-            self._show_batch(row)
+              "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None}
+        dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
+        # Settling on every keystroke would rewrite a number while it is still being typed.
+        qty_spin.editingFinished.connect(lambda: self._settle(item_id))
         qty_spin.valueChanged.connect(self._on_row_changed)
         price_edit.textChanged.connect(self._on_row_changed)
         disc_edit.textChanged.connect(self._on_row_changed)
         del_btn.clicked.connect(lambda _=False, rw=row: self._remove_row(rw))
 
         self._line_table.register_sale_row(row_w, tax_lbl)
-        self._rows.append(row)
+        position = len(self._rows) if index is None else index
+        self._rows.insert(position, row)
         self.empty_label.hide()
-        # Insert before the trailing stretch (always the layout's last item)
-        # so rows stay stacked at the top instead of it.
-        self._rows_container.insertWidget(self._rows_container.count() - 1, row_w)
-        self._renumber()
-        self._on_row_changed()
+        # Rows sit before the trailing stretch (always the layout's last item) so they stay stacked at the top.
+        self._rows_container.insertWidget(position + 1, row_w)       # Index 0 is the empty-invoice hint
+        if settle:
+            self._settle(item_id)
+        return row
 
     def _lots_for(self, item_id: int) -> list:
         try:
@@ -631,33 +635,91 @@ class PosPage(QWidget):
         except Exception:                            # noqa: BLE001 - a listing must never block a sale
             return []
 
-    def _batch_button(self, item_id: int):
-        """Only a stored item sitting in more than one batch gives the seller anything to choose."""
-        if len(self._lots_for(item_id)) < 2:
-            return None
-        return dot_pick_dialog.opener_button("دفعة: تلقائي (الأقدم تصنيعًا)")
+    def _settle(self, item_id: int) -> None:
+        """Give each row of the item one batch, in row order, exactly as the stock engine will see them."""
+        lots = self._lots_for(item_id)
+        free = {lot[0]: lot[4] for lot in lots}
+        dots = {lot[0]: lot[2] for lot in lots}
+        changed, previous, i = [], None, 0
+        while i < len(self._rows):
+            row = self._rows[i]
+            i += 1
+            if row["item_id"] != item_id:
+                continue
+            if not lots:
+                row["lot"] = None
+                self._show_dot(row, None, False)
+                continue
+            qty = row["qty_spin"].value()
+            if row["lot_id"] is not None and free.get(row["lot_id"], 0) <= 0:
+                row["lot_id"], row["reason"] = None, None
+                changed.append(f"نفد رصيد الدفعة المختارة لـ«{row['name']}» فعاد السطر إلى الأقدم تصنيعًا.")
+            lot = row["lot_id"] if row["lot_id"] is not None else next((k for k in free if free[k] > 0), None)
+            if lot is None:                          # No stock left: the engine refuses it at posting
+                row["lot"] = None
+                self._show_dot(row, None, any(dots.values()))
+                previous = None
+                continue
+            take = min(qty, free[lot])
+            if take < qty:
+                self._set_qty(row, take)
+                self._add_row(item_id, row["kind"], row["name"], qty=qty - take, index=i, settle=False)
+                changed.append(f"قُسّمت كمية «{row['name']}» على دفعات حسب الرصيد المتاح.")
+            free[lot] -= take
+            row["lot"] = lot
+            if (previous is not None and previous["lot"] == lot and row["lot_id"] is None
+                    and previous["lot_id"] is None and not row["disc_edit"].text().strip()
+                    and previous["price_edit"].text() == row["price_edit"].text()):
+                self._set_qty(previous, previous["qty_spin"].value() + take)
+                self._drop_row(row)
+                i -= 1
+                continue
+            previous = row
+            self._show_dot(row, lot, any(dots.values()), dots.get(lot))
+        self._renumber()
+        self._on_row_changed()
+        if changed:
+            self.notice.show_message(" ".join(dict.fromkeys(changed)), "warn")
 
-    def _show_batch(self, row: dict) -> None:
-        btn = row.get("batch_btn")
-        if btn is not None:
-            btn.setText(dot_pick_dialog.batch_label(self._lots_for(row["item_id"]), row["picks"]))
+    @staticmethod
+    def _set_qty(row: dict, qty: int) -> None:
+        row["qty_spin"].blockSignals(True)
+        row["qty_spin"].setValue(qty)
+        row["qty_spin"].blockSignals(False)
 
-    def _forget_picks_on_qty(self, row: dict) -> None:
-        if not row["picks"]:
-            return
-        row["picks"], row["pick_reason"] = None, None
-        self._show_batch(row)
-        self.notice.show_message(
-            f"تغيّرت كمية «{row['name']}» فأُلغي اختيار الدفعة السابق وعاد إلى الأقدم تصنيعًا. "
-            "اختر الدفعة من جديد إن كان العميل يطلب دفعة بعينها.", "warn")
+    @staticmethod
+    def _show_dot(row: dict, lot, has_dot: bool, dot: str | None = None) -> None:
+        btn = row["dot_btn"]
+        btn.setText(ltr(dot) if dot else "—")
+        btn.setEnabled(lot is not None and has_dot)
+        btn.setToolTip("اختيار دفعة DOT" if btn.isEnabled() else "")
 
-    def _pick_batches(self, row: dict) -> None:
-        chosen = dot_pick_dialog.pick_batches(self.session, row["item_id"], row["qty_spin"].value(),
-                                              row["picks"], self)
+    def _row_stock(self, row: dict) -> tuple[list, dict, int | None]:
+        """Lots, what is still free for this row after the rows above it, and the automatic batch."""
+        lots = self._lots_for(row["item_id"])
+        free = {lot[0]: lot[4] for lot in lots}
+        for other in self._rows:
+            if other is row:
+                break
+            if other["item_id"] == row["item_id"] and other["lot"] in free:
+                free[other["lot"]] -= other["qty_spin"].value()
+        return lots, free, next((k for k in free if free[k] > 0), None)
+
+    def _pick_lot(self, row: dict) -> None:
+        lots, free, auto = self._row_stock(row)
+        chosen = dot_pick_dialog.pick_lot(self.session, row["item_id"], free, row["lot_id"], auto,
+                                          lambda _lot: self._row_price(row), row["reason"], self)
         if chosen is None:
             return
-        row["picks"], row["pick_reason"] = chosen
-        self._show_batch(row)
+        row["lot_id"], row["reason"] = chosen
+        self._settle(row["item_id"])
+
+    def _row_price(self, row: dict) -> int:
+        try:
+            it = items.get(self.session.con, row["item_id"])
+        except items.ItemError:
+            return 0
+        return self._tier_price(it.price_retail, it.price_wholesale, it.price_super)
 
     def _tier_price(self, retail, wholesale, super_price):
         prices = {"price_retail": retail, "price_wholesale": wholesale, "price_super": super_price}
@@ -671,14 +733,16 @@ class PosPage(QWidget):
         cents = self._tier_price(it.price_retail, it.price_wholesale, it.price_super)
         return f"{cents // 100}.{cents % 100:02d}"
 
-    def _remove_row(self, row: dict) -> None:
+    def _drop_row(self, row: dict) -> None:
         self._rows.remove(row)
         self._rows_container.removeWidget(row["widget"])
         row["widget"].deleteLater()
         if not self._rows:
             self.empty_label.show()
-        self._renumber()
-        self._on_row_changed()
+
+    def _remove_row(self, row: dict) -> None:
+        self._drop_row(row)
+        self._settle(row["item_id"])                 # The freed stock moves up to the rows below
 
     def _renumber(self) -> None:
         for i, row in enumerate(self._rows, start=1):
@@ -721,7 +785,8 @@ class PosPage(QWidget):
             if disc < 0 or disc > qty * unit:
                 return None, f"السطر {i} ({row['name']}): خصم السطر أكبر من قيمة السطر."
             lines.append(SaleLineIn(item_id=row["item_id"], qty=qty, unit_price=unit, line_discount=disc,
-                                    picks=row.get("picks"), pick_reason=row.get("pick_reason")))
+                                    picks={row["lot"]: qty} if row["lot"] is not None else None,
+                                    pick_reason=row["reason"] if row["lot_id"] is not None else None))
         return lines, None
 
     def subtotal_minor(self) -> int:
@@ -927,6 +992,8 @@ class PosPage(QWidget):
         if self.customer.pending:
             self._fail("اختر العميل من نتائج البحث أو اختر عميل نقدي قبل الاعتماد.")
             return
+        for item_id in dict.fromkeys(row["item_id"] for row in self._rows):
+            self._settle(item_id)                    # A typed quantity may not have been committed yet
         lines, err = self._validate_lines()
         if err:
             self._fail(err)
