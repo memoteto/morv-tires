@@ -39,6 +39,8 @@ LAYOUT = dict(
     settings_user_list_max=320, settings_partner_preview_max=420,
     compact_card_padding_x=14, compact_card_padding_y=10, compact_card_spacing=6,
     adaptive_table_row_min=36, adaptive_table_control_target=92,
+    modal_small_width=460, modal_medium_width=600, modal_large_width=900,
+    modal_screen_margin_x=40, modal_screen_margin_y=60,
     document_dialog_width=1120, document_dialog_height=700,
     document_margin_x=16, document_margin_y=8, document_table_min=64,
     document_spacing=4, document_card_padding_x=10, document_card_padding_y=6,

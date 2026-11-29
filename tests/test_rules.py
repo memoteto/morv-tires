@@ -112,6 +112,23 @@ class MoneyTest(unittest.TestCase):
 
 
 class UiRulesTest(unittest.TestCase):
+    def test_business_dialogs_use_the_central_modal(self):
+        allowed = {("modal.py", "Modal"), ("login.py", "LoginDialog"),
+                   ("setup_wizard.py", "SetupWizard")}
+        for path in py_files(PKG / "ui"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            aliases = {alias.asname or alias.name for node in ast.walk(tree)
+                       if isinstance(node, ast.ImportFrom) and node.module == "PySide6.QtWidgets"
+                       for alias in node.names if alias.name == "QDialog"}
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                direct = any((isinstance(base, ast.Name) and base.id in aliases)
+                             or (isinstance(base, ast.Attribute) and base.attr == "QDialog")
+                             for base in node.bases)
+                if direct:
+                    self.assertIn((path.name, node.name), allowed, str(path))
+
     def test_forbidden_calls(self):
         banned = ["FramelessWindowHint", "setIndexWidget", "setDirection(", "QMessageBox"]
         for f in py_files(PKG):
