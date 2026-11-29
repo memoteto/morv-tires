@@ -172,6 +172,7 @@ QToolButton#toastClose {{ background:transparent; border:0; border-radius:5px; }
 QToolButton#toastClose:hover {{ background:{t['surface2']}; }}
 QProgressBar#toastProgress {{ background:{t['surface2']}; border:0; border-radius:2px; }}
 QProgressBar#toastProgress::chunk {{ background:{t['primary']}; border-radius:2px; }}
+QLabel#fieldError {{ color:{t['danger']}; font-weight:600; }}
 QLabel#noticeError {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeSuccess {{ background:{t['success_soft']}; color:{t['success']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:8px; padding:8px 12px; }}

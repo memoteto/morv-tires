@@ -108,3 +108,69 @@ class CentralNotificationTest(unittest.TestCase):
         dlg.notice.show_message("")
         self.assertTrue(dlg.notice.isHidden())
         dlg.close()
+
+
+    def test_field_error_is_persistent_below_input_and_can_be_cleared(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLabel, QLineEdit
+
+        from morv.ui import theme
+        from morv.ui.modal import Modal
+        from morv.ui.widgets import field
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, Modal("اختبار التحقق من الحقول"))
+                editor = QLineEdit("100.00")
+                wrapper = field("المبلغ", editor)
+                dlg.body.addWidget(wrapper)
+                dlg.body.addWidget(field("المرجع", QLineEdit("TEST-001"), locked=True))
+                dlg.add_footer("إغلاق", dlg.accept)
+                dlg.show()
+                editor.setFocus()
+                QTest.qWait(100)
+                self.assertIsNone(wrapper.findChild(QLabel, "fieldError"))
+                message = "أدخل مبلغًا صحيحًا لا يتجاوز الرصيد المستحق قبل اعتماد العملية المالية."
+                wrapper.set_error(message)
+                QTest.qWait(150)
+                label = wrapper.findChild(QLabel, "fieldError")
+                self.assertTrue(label.isVisible())
+                self.assertTrue(label.wordWrap())
+                self.assertEqual(label.text(), message)
+                self.assertGreater(label.geometry().top(), editor.geometry().bottom())
+                self.assertEqual(label.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask,
+                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+                self.assertEqual(label.styleSheet(), "")
+                self.assertEqual(editor.text(), "100.00")
+                self.assertIs(dlg.focusWidget(), editor)
+                self.assertTrue(dlg.footer.isVisible())
+                self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+                wrapper.set_error("راجع القيمة")
+                self.assertEqual(wrapper.findChildren(QLabel, "fieldError"), [label])
+                wrapper.set_error()
+                QTest.qWait(100)
+                self.assertTrue(label.isHidden())
+                self.assertEqual(editor.text(), "100.00")
+                dlg.close()
+
+    def test_dangerous_confirmation_keeps_accept_and_reject_separate(self):
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        from morv.ui import theme
+        from morv.ui.modal import Confirm
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        dlg = own_widget(self, Confirm("تأكيد الإجراء", "هل تريد تنفيذ العملية؟", danger=True))
+        dlg.show()
+        yes = dlg.footer.findChild(QPushButton, "danger")
+        no = next(b for b in dlg.footer.findChildren(QPushButton) if b.text() == "لا")
+        self.assertTrue(yes.isVisible())
+        no.click()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Rejected)
+        dlg.show()
+        yes.click()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
