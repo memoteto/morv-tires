@@ -123,8 +123,10 @@ class CentralFieldTitleTest(unittest.TestCase):
 @require_qt()
 class CustomerCentralLayoutTest(unittest.TestCase):
     def setUp(self):
+        import os
         import tempfile
         from pathlib import Path
+        from unittest.mock import patch
 
         from morv.infra import users
         from morv.infra.db.bootstrap import open_main_db
@@ -134,6 +136,9 @@ class CustomerCentralLayoutTest(unittest.TestCase):
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, {"MORV_DATA_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
         self.con = open_main_db(Path(tmp.name) / "w2-customer.db")
         self.addCleanup(self.con.close)
         self.admin = users.create_user(self.con, None, "admin", "Test Admin", "Admin12345", "manager")
@@ -191,7 +196,7 @@ class CustomerCentralLayoutTest(unittest.TestCase):
         self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
         dlg.save()
         self.assertIsNotNone(dlg.saved)
-        saved = customers.get(self.con, dlg.saved)
+        saved = customers.get(self.con, dlg.saved.id)
         self.assertEqual((saved.name, saved.mobile, saved.address, saved.notes,
                           saved.credit_limit, saved.credit_days),
                          ("عميل اختبار جديد", "01000000020", "عنوان الاختبار", "ملاحظة", 50000, 30))
