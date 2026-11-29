@@ -774,6 +774,14 @@ def vat(con, start: str, end: str) -> Table:
                 CASE r.kind WHEN 'return' THEN -r.deductible_tax_total ELSE r.deductible_tax_total END, 0
             FROM purchase_returns r JOIN period_entries e
                 ON e.id=r.journal_entry_id AND e.source_type='purchase_return' AND e.source_id=r.id
+            UNION ALL
+            SELECT e.id, coalesce(o.kind,m.kind),
+                CASE WHEN m.debit_account='1520' THEN m.amount WHEN m.credit_account='1520' THEN -m.amount ELSE 0 END,
+                CASE WHEN m.credit_account='2350' THEN m.amount WHEN m.debit_account='2350' THEN -m.amount ELSE 0 END
+            FROM treasury_movements m JOIN period_entries e
+                ON e.id=m.journal_entry_id AND e.source_type='treasury_movement' AND e.source_id=m.id
+            LEFT JOIN treasury_movements o ON o.id=m.reverses_id
+            WHERE coalesce(o.kind,m.kind) IN ('vat_settlement','vat_payment') AND m.vat_period_end IS NOT NULL
         ), vat_entries AS (
             SELECT e.id, e.entry_date,
                 sum(CASE WHEN l.account_code='1520' THEN l.debit-l.credit ELSE 0 END) AS i,
@@ -807,7 +815,8 @@ def vat(con, start: str, end: str) -> Table:
     net_i = purchase + purchase_return + reversal
     period_i = sum(v[0] for k, v in groups.items() if k != "opening")
     period_o = sum(v[1] for k, v in groups.items() if k != "opening")
-    other_i, other_o = period_i - net_i, period_o - net_o
+    other_i, other_o, _ = get("other")
+    settled, paid = -get("vat_settlement")[1], -get("vat_payment")[1]
     closing_i, closing_o = opening_i + period_i, opening_o + period_o
     accounts = dict(account_choices(con))
     input_account = accounts.get("1520", "1520")
@@ -826,6 +835,8 @@ def vat(con, start: str, end: str) -> Table:
         ("head", ("أرصدة دفتر الأستاذ", "")),
         ("line", (f"رصيد {input_account} أول الفترة (مدين)", opening_i)),
         ("line", (f"رصيد {output_account} أول الفترة (دائن)", opening_o)),
+        ("line", ("تسويات الضريبة بين الحسابين (صافي العكس)", settled)),
+        ("line", ("سداد الضريبة (صافي العكس)", paid)),
         ("line", (f"حركات أخرى في {input_account}", other_i)),
         ("line", (f"حركات أخرى في {output_account}", other_o)),
         ("line", (f"رصيد {input_account} آخر الفترة (مدين)", closing_i)),

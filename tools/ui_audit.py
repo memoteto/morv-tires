@@ -26,11 +26,18 @@ def _dialogs(session, item_id):
     from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
     from morv.ui.suppliers_page import SupplierDialog
     from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, SafeCountDialog
+    def vat_movement(kind):
+        dlg = MovementDialog(session)
+        dlg.kind.setCurrentIndex(dlg.kind.findData(kind))
+        return dlg
+
     return [("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
             ("item", lambda: ItemDialog(session, None)), ("customer", lambda: CustomerDialog(session, None)),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
             ("treasury_movement", lambda: MovementDialog(session)), ("treasury_close", lambda: CloseDialog(session)),
+            ("vat_settlement", lambda: vat_movement("vat_settlement")),
+            ("vat_payment", lambda: vat_movement("vat_payment")),
             ("safe_count", lambda: SafeCountDialog(session)),
             ("reconciliation", lambda: ReconciliationDialog(session)),
             ("profit_distribution", lambda: DistributionDialog(session)),

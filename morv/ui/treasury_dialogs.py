@@ -20,6 +20,8 @@ _ROWS = {
     "partner_deposit": ("يُستلم في", None),
     "partner_capital": ("يُستلم في", None),
     "supplier_payment": ("يُدفع من", None),
+    "vat_settlement": ("", None),
+    "vat_payment": ("يُدفع من", None),
 }
 
 
@@ -36,10 +38,15 @@ class MovementDialog(Modal):
 
         f = form()
         self.kind = QComboBox()
-        for k in treasury.KINDS:
+        for k in treasury.KINDS + treasury.VAT_KINDS:
             self.kind.addItem(treasury.LABELS[k], k)
         self.date = DateEdit()
         self.date.setText(date.today().isoformat())
+        self.vat_period = DateEdit()
+        self.vat_period.setText(date.today().isoformat())
+        self.vat_info = muted("")
+        self.vat_after = muted("")
+        self._vat_position = None
         self.money = QComboBox()
         for code in treasury_view.ACCOUNTS:
             self.money.addItem(f"{self._names[code]} ({fmt(self._balances[code])})", code)
@@ -61,23 +68,32 @@ class MovementDialog(Modal):
         self._labels: dict[str, QLabel] = {}
         for key, text, widget in (
             ("kind", "نوع الحركة *", self.kind), ("date", "التاريخ *", self.date),
+            ("vat_period", "نهاية الفترة الضريبية *", self.vat_period),
+            ("vat_info", "", self.vat_info),
             ("money", "", self.money), ("other", "", self.other),
             ("partner", "الشريك *", self.partner), ("partner_info", "", self.partner_info),
             ("supplier", "المورد *", self.supplier), ("supplier_info", "", self.supplier_info),
-            ("amount", "المبلغ *", self.amount), ("memo", "البيان *", self.memo),
+            ("amount", "المبلغ *", self.amount), ("vat_after", "", self.vat_after),
+            ("memo", "البيان *", self.memo),
             ("reference", "المرجع", self.reference),
         ):
             label = QLabel(text)
             self._labels[key] = label
             f.addRow(label, widget)
         self._widgets = {"other": self.other, "partner": self.partner, "partner_info": self.partner_info,
-                         "supplier": self.supplier, "supplier_info": self.supplier_info}
+                         "supplier": self.supplier, "supplier_info": self.supplier_info,
+                         "money": self.money, "vat_period": self.vat_period, "vat_info": self.vat_info,
+                         "vat_after": self.vat_after}
         self.body.addLayout(f)
         self.kind.currentIndexChanged.connect(self._kind_changed)
         self.supplier.currentIndexChanged.connect(self._party_info)
         self.partner.currentIndexChanged.connect(self._party_info)
+        self.save_btn = self.add_footer("تسجيل الحركة", self.save)
+        self.date.textChanged.connect(self._refresh_vat)
+        self.vat_period.textChanged.connect(self._refresh_vat)
+        self.amount.textChanged.connect(self._vat_state)
+        self.reference.textChanged.connect(self._vat_state)
         self._kind_changed()
-        self.add_footer("تسجيل الحركة", self.save)
         self.amount.setFocus()
 
     def _show(self, key: str, on: bool) -> None:
@@ -102,7 +118,78 @@ class MovementDialog(Modal):
         self._show("partner_info", partner_kind)
         self._show("supplier", kind == "supplier_payment")
         self._show("supplier_info", kind == "supplier_payment")
+        is_vat = kind in treasury.VAT_KINDS
+        settlement = kind == "vat_settlement"
+        self._show("money", not settlement)
+        for key in ("vat_period", "vat_info", "vat_after"):
+            self._show(key, is_vat)
+        self.amount.setReadOnly(settlement)
+        self._labels["reference"].setText("مرجع السداد *" if kind == "vat_payment" else "المرجع")
+        self.reference.setPlaceholderText("رقم إيصال السداد" if kind == "vat_payment" else "رقم إيصال أو عقد (اختياري)")
+        self._labels["amount"].setText("مبلغ المقاصة" if settlement else "المبلغ *")
+        self.save_btn.setText("تسجيل التسوية" if settlement else "تسجيل السداد" if is_vat else "تسجيل الحركة")
+        if is_vat:
+            self._refresh_vat()
+        else:
+            self._vat_position = None
+            self.save_btn.setEnabled(True)
         self._party_info()
+        self.request_content_fit()
+
+    def _refresh_vat(self, *_args) -> None:
+        kind = self.kind.currentData()
+        if kind not in treasury.VAT_KINDS:
+            return
+        self._vat_position = None
+        try:
+            position = treasury.vat_position(self.session.con, self.vat_period.text(), self.date.text())
+        except TreasuryError as e:
+            self.vat_info.setText(str(e))
+            self.amount.setText("0.00")
+        else:
+            self._vat_position = position
+            self.vat_info.setText(
+                f"المدخلات: {ltr(fmt(position.input_balance))} · المخرجات: {ltr(fmt(position.output_balance))}\n"
+                f"المقاصة المتاحة: {ltr(fmt(position.offset))} · صافي المستحق: {ltr(fmt(position.payable))}")
+            self.amount.setText(fmt(position.offset if kind == "vat_settlement" else position.payable))
+        self._vat_state()
+        self.request_content_fit()
+
+    def _vat_state(self, *_args) -> None:
+        kind = self.kind.currentData()
+        if kind not in treasury.VAT_KINDS:
+            return
+        position = self._vat_position
+        reason = ""
+        try:
+            amount = parse_money(self.amount.text())
+        except MoneyError:
+            amount = 0
+        if position is None:
+            reason = "حدد تاريخ الحركة ونهاية الفترة بصورة صحيحة"
+        elif min(position.input_balance, position.output_balance, position.current_input, position.current_output) < 0:
+            reason = "رصيد غير معتاد؛ راجع دفتر الأستاذ"
+        elif kind == "vat_settlement":
+            if not position.offset or amount != position.offset:
+                reason = "لا يوجد رصيد قابل للمقاصة"
+            elif amount > min(position.current_input, position.current_output):
+                reason = "الرصيد الحالي لا يغطي المقاصة"
+        elif position.offset:
+            reason = "سجّل المقاصة أولًا قبل السداد"
+        elif not 0 < amount <= min(position.payable, position.current_output):
+            reason = "لا يوجد مبلغ مستحق بهذا المقدار"
+        elif not self.reference.text().strip():
+            reason = "أدخل مرجع السداد"
+        if reason:
+            self.vat_after.setText(reason)
+        else:
+            i = position.input_balance - amount if kind == "vat_settlement" else position.input_balance
+            o = position.output_balance - amount
+            self.vat_after.setText(f"بعد الحركة: المدخلات {ltr(fmt(i))} · المخرجات {ltr(fmt(o))}\n"
+                                   + ("لا حركة نقدية" if kind == "vat_settlement" else
+                                      f"المتبقي المستحق: {ltr(fmt(max(0, o - i)))}"))
+        self.save_btn.setEnabled(not reason)
+        self.request_content_fit()
 
     def _party_info(self) -> None:
         con = self.session.con
@@ -116,6 +203,9 @@ class MovementDialog(Modal):
 
     def save(self) -> None:
         kind = self.kind.currentData()
+        if kind in treasury.VAT_KINDS and not self.save_btn.isEnabled():
+            self.notice.show_message(self.vat_after.text())
+            return
         if kind in treasury.PARTNER_KINDS and self.partner.currentData() is None:
             self.notice.show_message("أضف المالك أو الشركاء أولًا من الإعدادات")
             return
@@ -128,15 +218,26 @@ class MovementDialog(Modal):
                     money_account=self.money.currentData(), other_account=self.other.currentData(),
                     partner_id=self.partner.currentData(), supplier_id=self.supplier.currentData(),
                     movement_date=self.date.text().strip(), reference=self.reference.text())
+        post = treasury.post_movement
+        if kind in treasury.VAT_KINDS:
+            post = treasury.post_vat_movement
+            args = dict(request_key=self._key, kind=kind, amount=amount, memo=self.memo.text(),
+                        expected=self._vat_position, reference=self.reference.text(),
+                        money_account=None if kind == "vat_settlement" else self.money.currentData())
         try:
             try:
-                self.saved = treasury.post_movement(self.session.con, self.session.user, **args)
+                self.saved = post(self.session.con, self.session.user, **args)
             except NeedsConfirmation as e:
                 if not ask(self, "تأكيد الحركة", "\n".join(f"• {w}" for w in e.warnings) + "\n\nهل تريد المتابعة؟",
                            danger=True):
                     return
-                self.saved = treasury.post_movement(self.session.con, self.session.user, confirmed=True, **args)
+                self.saved = post(self.session.con, self.session.user, confirmed=True, **args)
         except (TreasuryError, ledger.LedgerError) as e:
+            if kind in treasury.VAT_KINDS:
+                current = self._vat_position
+                self._refresh_vat()
+                if self._vat_position == current and kind == "vat_payment":
+                    self.amount.setText(fmt(amount))
             self.notice.show_message(str(e))
             return
         self.accept()

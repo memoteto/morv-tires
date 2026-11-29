@@ -29,14 +29,15 @@ class TreasuryPage(ListPage):
     search_placeholder = "البيان أو التاريخ (F2)"
     empty_message = "لا توجد حركات مطابقة"
     filters_as_dropdown = True
-    filters = [("all", "كل الحسابات")] + [(code, name) for code, name in ACCOUNT_NAMES.items()]
+    filters = [("all", "كل الحسابات النقدية")] + [(code, name) for code, name in ACCOUNT_NAMES.items()] + [
+        (treasury_view.VAT_SETTLEMENT_FILTER, "تسويات الضريبة")]
     columns = [
         ("التاريخ", lambda r: ltr(r[1])),
-        ("الحساب", lambda r: ACCOUNT_NAMES.get(r[2], r[2])),
-        ("البيان", lambda r: r[3] or "—"),
-        ("النوع", lambda r: SOURCE_LABELS.get(r[4], r[4])),
-        ("وارد", lambda r: ltr(fmt(r[5])) if r[5] else "—"),
-        ("صادر", lambda r: ltr(fmt(r[6])) if r[6] else "—"),
+        ("الحساب", lambda r: "غير نقدي" if r[2] == "2350" else ACCOUNT_NAMES.get(r[2], r[2])),
+        ("البيان", lambda r: f"{r[3]} · {ltr(fmt(r[5] or r[6]))}" if r[2] == "2350" else r[3] or "—"),
+        ("النوع", lambda r: "تسوية ضريبية" if r[2] == "2350" else SOURCE_LABELS.get(r[4], r[4])),
+        ("وارد", lambda r: ltr(fmt(r[5])) if r[5] and r[2] != "2350" else "—"),
+        ("صادر", lambda r: ltr(fmt(r[6])) if r[6] and r[2] != "2350" else "—"),
     ]
 
     def __init__(self, session):
@@ -55,8 +56,14 @@ class TreasuryPage(ListPage):
     def open_dialog(self, row_id) -> None:
         if not self.can_edit():
             return
-        if MovementDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
-            self.reload(self.current_id)
+        dlg = MovementDialog(self.session, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            if dlg.kind.currentData() == "vat_settlement":
+                self.set_filter(treasury_view.VAT_SETTLEMENT_FILTER)
+            elif dlg.kind.currentData() == "vat_payment":
+                self.set_filter("all")
+            else:
+                self.reload(self.current_id)
 
     def can_view(self, con=None) -> bool:
         return self.session.can("treasury.view", con)
@@ -144,6 +151,8 @@ class TreasuryPage(ListPage):
     def total(self) -> str:
         if not self.can_view():
             return "لا تملك صلاحية الاطلاع على الخزينة"
+        if self.filter_key == treasury_view.VAT_SETTLEMENT_FILTER:
+            return f"{treasury_view.count(self.session.con, self.filter_key)} حركة غير نقدية · اضغط صفًا لمعاينة القيد"
         return f"{treasury_view.count(self.session.con)} حركة · اضغط صفًا لمعاينة القيد كاملًا"
 
     def build_preview(self, row_id: int) -> None:
@@ -155,6 +164,9 @@ class TreasuryPage(ListPage):
         info = treasury.movement_info(self.session.con, entry.source_id) if entry.source_type == "treasury_movement" else None
         if info:
             details = [("رقم الحركة", ltr(info[0])), ("نوع الحركة", treasury.LABELS[info[1]])] + details
+            period = treasury.movement_vat_period(self.session.con, entry.source_id)
+            if period:
+                details.append(("نهاية الفترة الضريبية", ltr(period)))
             if info[3]:
                 details.append(("الطرف", info[3]))
             if info[2]:

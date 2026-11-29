@@ -99,6 +99,91 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         page = self.page()
         self.assertEqual(len(page.model.rows), 2)
 
+    def test_vat_settlement_and_payment_use_the_existing_dialog_and_separate_filter(self):
+        from morv.infra import ledger, treasury, treasury_view
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog, ReverseDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "purchase_invoice", 7001, "اختبار",
+                              [("1520", 9000, 0), ("2110", 0, 9000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 7002, "اختبار",
+                              [("1110", 14000, 0), ("2350", 0, 14000)])
+        cash = ledger.account_balance(self.con, "1110")
+        dlg = MovementDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+        dlg.vat_period.setText("2026-11-03")
+        self.assertTrue(dlg.money.isHidden())
+        self.assertTrue(dlg.amount.isReadOnly())
+        self.assertEqual(dlg.amount.text(), "90.00")
+        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertIn("لا حركة نقدية", dlg.vat_after.text())
+        dlg.memo.setText("تسوية اختبار")
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), cash)
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 0)
+        page = self.page()
+        page.set_filter(treasury_view.VAT_SETTLEMENT_FILTER)
+        self.assertEqual(len(page.model.rows), 1)
+        row = page.model.rows[0]
+        self.assertEqual(row[2], "2350")
+        page.show_preview_id(row[0])
+        self.assertEqual(treasury.movement_vat_period(self.con, dlg.saved.id), "2026-11-03")
+        payment = MovementDialog(self.session)
+        self.addCleanup(dispose, payment, self.app)
+        payment.kind.setCurrentIndex(payment.kind.findData("vat_payment"))
+        payment.vat_period.setText("2026-11-03")
+        self.assertFalse(payment.money.isHidden())
+        self.assertFalse(payment.amount.isReadOnly())
+        self.assertEqual(payment.amount.text(), "50.00")
+        self.assertFalse(payment.save_btn.isEnabled())
+        payment.memo.setText("سداد اختبار")
+        payment.reference.setText("TEST-RECEIPT")
+        payment.amount.setText("50.01")
+        self.assertFalse(payment.save_btn.isEnabled())
+        payment.amount.setText("20")
+        self.assertTrue(payment.save_btn.isEnabled())
+        payment.save()
+        self.assertIsNotNone(payment.saved)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), cash - 2000)
+        self.assertEqual(ledger.account_balance(self.con, "2350"), -3000)
+        self.assertEqual(len(treasury_view.movements(self.con, treasury_view.VAT_SETTLEMENT_FILTER)), 1)
+        self.assertEqual(len(treasury_view.movements(self.con, "all")), 3)
+        rev = ReverseDialog(self.session, dlg.saved.id)
+        self.addCleanup(dispose, rev, self.app)
+        rev.memo.setText("تصحيح التسوية")
+        rev.save()
+        self.assertIsNotNone(rev.saved)
+        self.assertEqual(treasury_view.count(self.con, treasury_view.VAT_SETTLEMENT_FILTER), 2)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), cash - 2000)
+
+    def test_vat_dialog_requires_new_preview_after_balances_change(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "purchase_invoice", 7001, "اختبار",
+                              [("1520", 9000, 0), ("2110", 0, 9000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 7002, "اختبار",
+                              [("1110", 14000, 0), ("2350", 0, 14000)])
+        dlg = MovementDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+        dlg.vat_period.setText("2026-11-03")
+        dlg.memo.setText("تسوية اختبار")
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "purchase_invoice", 7003, "اختبار",
+                              [("1520", 1000, 0), ("2110", 0, 1000)])
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(dlg.amount.text(), "100.00")
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 10000)
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+
     def test_partner_kind_without_partners_is_refused_with_a_hint(self):
         from morv.ui.treasury_dialogs import MovementDialog
         from morv.ui.widgets import dispose
