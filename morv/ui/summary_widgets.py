@@ -2,10 +2,12 @@
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHeaderView, QHBoxLayout, QLabel,
+                               QScrollArea, QSizePolicy, QStackedLayout, QTableView, QVBoxLayout, QWidget)
 
 from morv.core.text import RLM
 from morv.ui import icons, tokens
+from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
 
@@ -207,3 +209,100 @@ def amount_row(layout, caption, *, strong=False):
     row.addWidget(value)
     layout.addWidget(widget)
     return value
+
+
+def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = False) -> str:
+    text = str(value)
+    if not one_line_dates and header == "التاريخ" and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text):
+        return text.replace(" ", "\n", 1)
+    return text
+
+
+class SummaryAdaptiveTable(QWidget):
+    def __init__(self, table: QTableView, cards: QWidget, row_count: int):
+        super().__init__()
+        self.setObjectName("summaryAdaptiveTable")
+        self.table = table
+        self.cards_scroll = QScrollArea()
+        self.cards_scroll.setObjectName("summaryCardsScroll")
+        self.cards_scroll.setWidgetResizable(True)
+        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cards_scroll.setWidget(cards)
+        self.cards_scroll.setFixedHeight(min(
+            LAYOUT["summary_cards_max_height"],
+            max(LAYOUT["summary_cards_min_height"], row_count * LAYOUT["summary_cards_row_height"])))
+        self.stack = QStackedLayout(self)
+        self.stack.setContentsMargins(0, 0, 0, 0)
+        self.stack.addWidget(table)
+        self.stack.addWidget(self.cards_scroll)
+        self._adapt()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._adapt()
+
+    def _adapt(self) -> None:
+        use_cards = self.width() < LAYOUT["summary_table_cards_below"]
+        target = self.cards_scroll if use_cards else self.table
+        if self.stack.currentWidget() is not target:
+            self.stack.setCurrentWidget(target)
+        height = target.height()
+        if self.minimumHeight() != height or self.maximumHeight() != height:
+            self.setFixedHeight(height)
+
+
+def add_table(layout, headers: list[str], rows: list[tuple], *,
+              column_alignments=None, one_line_dates: bool = False,
+              keep_table: bool = False, multiline_rows: bool = False,
+              records_factory=records) -> QTableView:
+    """Add a read-only summary table or responsive cards and return the table."""
+    table = QTableView()
+    table.setObjectName("summaryTable")
+    model = TupleModel(
+        [(header, lambda row, pos=index, name=header:
+          _summary_cell_text(row[pos], name, one_line_dates=one_line_dates))
+         for index, header in enumerate(headers)],
+        column_alignments=column_alignments)
+    model.reset_rows(rows)
+    table._summary_model = model
+    table.setModel(model)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.verticalHeader().hide()
+    timestamp_columns = [i for i, name in enumerate(headers)
+                         if name == "التاريخ" and any(
+                             re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", str(row[i]))
+                             for row in rows)]
+    row_height = (LAYOUT["summary_table_datetime_row_height"]
+                  if timestamp_columns and not one_line_dates else LAYOUT["summary_table_row_height"])
+    if multiline_rows:
+        row_height = max(row_height, 2 * LAYOUT["summary_table_row_height"])
+    table.verticalHeader().setDefaultSectionSize(row_height)
+    table.setWordWrap(multiline_rows or not one_line_dates)
+    if multiline_rows:
+        table.verticalHeader().setMinimumSectionSize(row_height)
+        table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    header = table.horizontalHeader()
+    header.setMinimumSectionSize(LAYOUT["summary_table_min_column"])
+    if len(headers) <= 3:
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for index in timestamp_columns:
+            header.setSectionResizeMode(index, QHeaderView.ResizeMode.ResizeToContents)
+    else:
+        header.setMaximumSectionSize(LAYOUT["summary_table_max_column"])
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    table.setTextElideMode(Qt.TextElideMode.ElideNone)
+    table.setFixedHeight(40 + row_height *
+                         min(len(rows), LAYOUT["summary_table_visible_rows"]) +
+                         (18 if len(headers) > 3 else 0))
+    if len(headers) > 3 and not keep_table:
+        cards = records_factory(headers, rows)
+        adaptive = SummaryAdaptiveTable(table, cards, len(rows))
+        layout.addWidget(adaptive)
+    else:
+        layout.addWidget(table)
+    return table

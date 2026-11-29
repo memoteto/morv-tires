@@ -7,10 +7,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, 
                                QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTableView,
                                QVBoxLayout, QWidget)
 
+from morv.core import installment_tax as tax_calc
 from morv.core import installments as calc
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import installment_view, installments
+from morv.infra import installment_tax, installment_view, installments, tax_settings
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage, TupleModel
@@ -191,6 +192,8 @@ class ContractsPage(ListPage):
             ("المقدم", ltr(fmt(c.down))),
             (f"الفائدة {ltr(f'{c.rate_bp / 100:g}%')}", ltr(fmt(c.markup))),
         ]
+        if c.interest_tax:
+            details.append(("ضريبة الفوائد (دُفعت عند التعاقد)", ltr(fmt(c.interest_tax))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
         details.append(("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق"))
@@ -233,6 +236,7 @@ class ContractForm(QWidget):
         self._busy = False
         self._request_key = uuid.uuid4().hex
         self._terms = None
+        self._itax = None
 
         # The form + schedule table are taller than the default window; scroll rather than overlap.
         scroll = QScrollArea(self)
@@ -348,7 +352,8 @@ class ContractForm(QWidget):
         t.addWidget(field("المقدم *", self.down), 1, 1)
         t.addWidget(field("عدد الأشهر", self.months), 1, 2)
         t.addWidget(field("تاريخ أول قسط", self.first_due), 2, 0)
-        t.addWidget(field("تحصيل المقدم", self.down_method), 2, 1)
+        t.addWidget(field("الدفع عند التعاقد (المقدم والضريبة)" if self._tax_is_active() else "تحصيل المقدم",
+                          self.down_method), 2, 1)
         terms_lay.addLayout(t)
         col.addWidget(terms_box)
 
@@ -396,6 +401,12 @@ class ContractForm(QWidget):
             self.summary[key] = value
             grid.addWidget(muted(key), row, 0)
             grid.addWidget(value, row, 1, alignment=Qt.AlignmentFlag.AlignLeading)
+        self.tax_title = muted("ضريبة الفوائد (تُدفع عند التعاقد)")
+        self.tax_value = QLabel()
+        grid.addWidget(self.tax_title, 7, 0)
+        grid.addWidget(self.tax_value, 7, 1, alignment=Qt.AlignmentFlag.AlignLeading)
+        self.tax_title.hide()
+        self.tax_value.hide()
         inner.addLayout(grid)
         col.addWidget(card)
 
@@ -407,6 +418,9 @@ class ContractForm(QWidget):
             col.addWidget(b)
         col.addStretch(1)
         return col
+
+    def _tax_is_active(self) -> bool:
+        return tax_settings.installment_tax_active(self.session.con)
 
     def _toggle_guarantor(self, on: bool) -> None:
         self.guarantor.setVisible(on)
@@ -420,12 +434,23 @@ class ContractForm(QWidget):
 
     def recompute(self, *_args) -> None:
         self._terms = None
+        self._itax = None
         try:
             terms = calc.plan(self.sale[4], parse_money(self.down.text() or "0"), self._rate_bp(),
                               self.months.value(), self.first_due.text().strip())
         except (calc.InstalmentError, MoneyError, ValueError) as e:
             self.model.reset_rows([])
             self._show_summary(None)
+            self.notice.show_message(str(e), "warn")
+            self.post_btn.setEnabled(False)
+            return
+        try:
+            self._itax = installment_tax.quote(
+                self.session.con, sale_id=self.sale[0], day=self.contract_date.text().strip(),
+                financed=terms.financed, gross=terms.cash_price, markup=terms.markup, months=terms.months)
+        except tax_calc.InterestTaxError as e:
+            self._itax = None
+            self._show_summary(terms)
             self.notice.show_message(str(e), "warn")
             self.post_btn.setEnabled(False)
             return
@@ -441,6 +466,12 @@ class ContractForm(QWidget):
             self.monthly_label.setText("—")
             for label in self.summary.values():
                 label.setText("—")
+            self._itax = None
+        self.tax_title.setVisible(self._itax is not None)
+        self.tax_value.setVisible(self._itax is not None)
+        if self._itax is not None:
+            self.tax_value.setText(f"{ltr(fmt(self._itax.tax))} جنيه")
+        if terms is None:
             return
         self.monthly_label.setText(f"القسط الشهري: {ltr(fmt(terms.monthly))} جنيه × {ltr(str(terms.months))}")
         shown = {
@@ -469,7 +500,9 @@ class ContractForm(QWidget):
                 first_due=self.first_due.text().strip(), national_id=self.national_id.text(),
                 down_method=self.down_method.currentData() if self._terms.down else None,
                 contract_date=self.contract_date.text().strip(), address=self.address.text(),
-                work_place=self.work_place.text(), whatsapp_ok=self.whatsapp_ok.isChecked(), guarantor=g)
+                work_place=self.work_place.text(), whatsapp_ok=self.whatsapp_ok.isChecked(), guarantor=g,
+                tax_method=self.down_method.currentData() if self._itax else None,
+                expected_tax=self._itax.tax if self._itax else None)
         except ContractError as e:
             self.notice.show_message(f"لم يُعتمد العقد: {e}")
         except Exception as e:      # the engine is atomic, so nothing half-written remains

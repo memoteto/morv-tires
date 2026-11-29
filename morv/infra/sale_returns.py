@@ -90,6 +90,9 @@ def _installment_settlement(con, sale_id: int, amount: int, day: str) -> Install
     ).fetchone()
     if contract is None:
         raise ReturnError("لا يمكن إلغاء فاتورة التقسيط قبل اعتماد عقدها")
+    if con.execute("SELECT 1 FROM journal_lines l JOIN installment_contracts c ON c.journal_entry_id=l.entry_id "
+                   "WHERE c.id=? AND l.account_code='2350'", (contract[0],)).fetchone():
+        raise ReturnError("عقد عليه ضريبة فوائد؛ إلغاؤه يحتاج مستند تسوية ضريبية مرتبطًا لم يُعتمد بعد")
     cid, cash_price, down, down_method, markup, contract_date = contract
     if amount != cash_price:
         raise ReturnError("مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")

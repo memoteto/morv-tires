@@ -59,40 +59,44 @@ class TaxSettingsTests(unittest.TestCase):
             tax_settings.save(self.con, self.admin, tax_settings.load(self.con), "لا شيء تغيّر")
         self.assertEqual(self.audit_rows(), [])
 
-    def test_installment_tax_cannot_be_enabled_before_the_engine_is_ready(self):
-        wanted = replace(tax_settings.load(self.con), enabled=True, installment_enabled=True)
-        with self.assertRaises(TaxSettingsError) as ctx:
-            tax_settings.save(self.con, self.admin, wanted, "محاولة تفعيل مبكر")
-        self.assertIn("المحرك", str(ctx.exception))
-        self.assertFalse(tax_settings.load(self.con).installment_enabled)
-        settings.put(self.con, "tax.enabled", "1")
-        settings.put(self.con, "tax.installment.enabled", "1")      # even a forced value never switches it on
-        self.assertFalse(tax_settings.installment_tax_active(self.con))
-        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
-            self.assertTrue(tax_settings.installment_tax_active(self.con))
+    def test_installment_tax_cannot_be_enabled_while_the_engine_flag_is_off(self):
+        wanted = replace(tax_settings.load(self.con), enabled=True, installment_enabled=True,
+                         reference_rate_bp=2725, reference_date="2026-11-01")
+        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", False):
+            with self.assertRaises(TaxSettingsError) as ctx:
+                tax_settings.save(self.con, self.admin, wanted, "محاولة تفعيل مبكر")
+            self.assertIn("المحرك", str(ctx.exception))
+            self.assertFalse(tax_settings.load(self.con).installment_enabled)
+            settings.put(self.con, "tax.enabled", "1")
+            settings.put(self.con, "tax.installment.enabled", "1")      # even a forced value never switches it on
+            self.assertFalse(tax_settings.installment_tax_active(self.con))
+        self.assertTrue(tax_settings.installment_tax_active(self.con))
 
     def test_installment_tax_also_needs_general_vat_on(self):
         settings.put(self.con, "tax.installment.enabled", "1")
-        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
-            self.assertFalse(tax_settings.installment_tax_active(self.con))       # general VAT is still off
-            settings.put(self.con, "tax.enabled", "1")
-            self.assertTrue(tax_settings.installment_tax_active(self.con))
-            settings.put(self.con, "tax.enabled", "0")
-            self.assertFalse(tax_settings.installment_tax_active(self.con))
+        self.assertFalse(tax_settings.installment_tax_active(self.con))           # general VAT is still off
         settings.put(self.con, "tax.enabled", "1")
-        self.assertFalse(tax_settings.installment_tax_active(self.con))           # engine not ready
+        self.assertTrue(tax_settings.installment_tax_active(self.con))
+        settings.put(self.con, "tax.enabled", "0")
+        self.assertFalse(tax_settings.installment_tax_active(self.con))
 
-    def test_enabling_installment_tax_is_refused_without_general_vat_even_when_the_engine_is_ready(self):
+    def test_enabling_installment_tax_needs_general_vat_and_reference_data(self):
         off = tax_settings.load(self.con)
-        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
-            with self.assertRaises(TaxSettingsError) as ctx:
-                tax_settings.save(self.con, self.admin, replace(off, installment_enabled=True), "سبب كافٍ")
-            self.assertIn("ضريبة القيمة المضافة العامة", str(ctx.exception))
-            on = tax_settings.save(self.con, self.admin, replace(off, enabled=True, installment_enabled=True), "سبب كافٍ")
-            self.assertTrue(on.installment_enabled)
-            with self.assertRaises(TaxSettingsError):                              # cannot drop VAT under it
-                tax_settings.save(self.con, self.admin, replace(on, enabled=False), "سبب كافٍ", confirmed=True)
-        self.assertTrue(tax_settings.load(self.con).enabled)
+        with self.assertRaises(TaxSettingsError) as ctx:
+            tax_settings.save(self.con, self.admin, replace(off, installment_enabled=True), "سبب كافٍ")
+        self.assertIn("ضريبة القيمة المضافة العامة", str(ctx.exception))
+        with self.assertRaises(TaxSettingsError) as ctx:
+            tax_settings.save(self.con, self.admin, replace(off, enabled=True, installment_enabled=True), "سبب كافٍ")
+        self.assertIn("سعر الائتمان والخصم", str(ctx.exception))
+        full = replace(off, enabled=True, installment_enabled=True, reference_rate_bp=2725, reference_date="2026-11-01")
+        on = tax_settings.save(self.con, self.admin, full, "سبب كافٍ")
+        self.assertEqual((on.installment_enabled, on.installment_base), (True, "before_tax"))
+        with self.assertRaises(TaxSettingsError):                                  # cannot drop VAT under it
+            tax_settings.save(self.con, self.admin, replace(on, enabled=False), "سبب كافٍ", confirmed=True)
+        with self.assertRaises(TaxSettingsError):
+            tax_settings.save(self.con, self.admin, replace(on, installment_base="other"), "سبب كافٍ")
+        after = tax_settings.save(self.con, self.admin, replace(on, installment_base="after_tax"), "سبب كافٍ")
+        self.assertEqual(after.installment_base, "after_tax")
 
     def test_switching_vat_off_or_lowering_its_rate_needs_explicit_confirmation(self):
         on = tax_settings.save(self.con, self.admin, TaxSettings(enabled=True, rate_bp=1400), "تفعيل تجريبي")

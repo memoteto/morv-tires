@@ -96,3 +96,54 @@ class CentralSummaryTest(unittest.TestCase):
                 self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
                 self.assertTrue(dlg.footer.isVisible())
                 dlg.close()
+
+    def test_new_modal_inherits_adaptive_summary_table(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLabel
+
+        from morv.ui import summary_widgets, theme
+        from morv.ui.listpage import SummaryAdaptiveTable, TupleModel
+        from morv.ui.modal import Modal
+        from morv.ui.table_model import TupleModel as SharedTupleModel
+        from morv.ui.tokens import LAYOUT
+
+        self.assertIs(TupleModel, SharedTupleModel)
+        self.assertIs(SummaryAdaptiveTable, summary_widgets.SummaryAdaptiveTable)
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        headers = ["القسط", "التاريخ", "المبلغ", "الأصل", "الفائدة"]
+        rows = [("1", "2026-11-29 12:00", "1,731.35", "1,549.00", "182.35")]
+        dlg = own_widget(self, Modal("جدول ملخص مستقل", size="small"))
+        table = summary_widgets.add_table(dlg.body, headers, rows,
+                                          column_alignments=(Qt.AlignmentFlag.AlignCenter,) * 5)
+        dlg.add_footer("إغلاق", dlg.accept)
+        dlg.show()
+        QTest.qWait(100)
+        wrapper = table.parentWidget()
+        self.assertIsInstance(wrapper, SummaryAdaptiveTable)
+        self.assertLess(wrapper.width(), LAYOUT["summary_table_cards_below"])
+        self.assertIs(wrapper.stack.currentWidget(), wrapper.cards_scroll)
+        self.assertIn("1,731.35", [label.text() for label in wrapper.cards_scroll.findChildren(QLabel)])
+        self.assertEqual(table.model().rowCount(), 1)
+        self.assertEqual(table.model().data(table.model().index(0, 1)), "2026-11-29\n12:00")
+        self.assertEqual(table.model().data(table.model().index(0, 2)), "1,731.35")
+        self.assertEqual(table.model().data(table.model().index(0, 2), Qt.ItemDataRole.TextAlignmentRole),
+                         Qt.AlignmentFlag.AlignCenter)
+        self.assertEqual(wrapper.styleSheet(), "")
+        self.assertTrue(dlg.footer.isVisible())
+        self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+        dlg.close()
+
+        wide = own_widget(self, Modal("جدول ملخص واسع", size="large"))
+        table = summary_widgets.add_table(wide.body, headers, rows)
+        wide.add_footer("إغلاق", wide.accept)
+        wide.show()
+        QTest.qWait(100)
+        wrapper = table.parentWidget()
+        self.assertGreaterEqual(wrapper.width(), LAYOUT["summary_table_cards_below"])
+        self.assertIs(wrapper.stack.currentWidget(), table)
+        self.assertTrue(table.horizontalHeader().isVisible())
+        self.assertEqual(table.model().data(table.model().index(0, 2)), "1,731.35")
+        self.assertTrue(wide.footer.isVisible())
+        self.assertLessEqual(wide.scroll.widget().width(), wide.scroll.viewport().width())

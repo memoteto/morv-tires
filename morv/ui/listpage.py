@@ -1,115 +1,24 @@
 """Shared list-and-preview skeleton for the master-data screens."""
 import re
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QTableView,
+                               QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTableView,
                                QVBoxLayout, QWidget)
 
 from morv.core.text import RLM
 from morv.infra.db.connection import ClosedDatabase
 from morv.ui import icons, placement, tokens
 from morv.ui import summary_widgets
+from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
+from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import icon_button, muted, primary_button
 from morv.ui.workers import run_async
 
 PAGE = 300
-
-
-class TupleModel(QAbstractTableModel):
-    def __init__(self, columns: list, icon_for=None, *, column_alignments=None):
-        super().__init__()
-        self.columns = columns
-        if column_alignments is not None and len(column_alignments) != len(columns):
-            raise ValueError("Column alignments do not match table columns")
-        self.column_alignments = tuple(column_alignments) if column_alignments is not None else None
-        self.icon_for = icon_for
-        self.icon_color = tokens.ICON_MUTED
-        self._icon_cache: dict = {}
-        self.rows: list = []
-
-    def reset_rows(self, rows: list) -> None:
-        self.beginResetModel()
-        self.rows = list(rows)
-        self.endResetModel()
-
-    def append_rows(self, rows: list) -> None:
-        if not rows:
-            return
-        self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows) + len(rows) - 1)
-        self.rows.extend(rows)
-        self.endInsertRows()
-
-    def rowCount(self, parent=None) -> int:
-        return 0 if parent is not None and parent.isValid() else len(self.rows)
-
-    def columnCount(self, parent=None) -> int:
-        return len(self.columns)
-
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole:
-            return self.columns[index.column()][1](self.rows[index.row()])
-        if role == Qt.ItemDataRole.TextAlignmentRole and self.column_alignments is not None:
-            return self.column_alignments[index.column()]
-        if role == Qt.ItemDataRole.DecorationRole and index.column() == 0 and self.icon_for:
-            name = self.icon_for(self.rows[index.row()])
-            if name not in self._icon_cache:
-                from morv.ui import icons
-                self._icon_cache[name] = icons.icon(name, self.icon_color, 18)
-            return self._icon_cache[name]
-        return None
-
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal:
-            if role == Qt.ItemDataRole.DisplayRole:
-                return self.columns[section][0]
-            if role == Qt.ItemDataRole.TextAlignmentRole and self.column_alignments is not None:
-                return self.column_alignments[section]
-        return None
-
-
-def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = False) -> str:
-    text = str(value)
-    if not one_line_dates and header == "التاريخ" and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text):
-        return text.replace(" ", "\n", 1)
-    return text
-
-
-class SummaryAdaptiveTable(QWidget):
-    def __init__(self, table: QTableView, cards: QWidget, row_count: int):
-        super().__init__()
-        self.setObjectName("summaryAdaptiveTable")
-        self.table = table
-        self.cards_scroll = QScrollArea()
-        self.cards_scroll.setObjectName("summaryCardsScroll")
-        self.cards_scroll.setWidgetResizable(True)
-        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.cards_scroll.setWidget(cards)
-        self.cards_scroll.setFixedHeight(min(
-            LAYOUT["summary_cards_max_height"],
-            max(LAYOUT["summary_cards_min_height"], row_count * LAYOUT["summary_cards_row_height"])))
-        self.stack = QStackedLayout(self)
-        self.stack.setContentsMargins(0, 0, 0, 0)
-        self.stack.addWidget(table)
-        self.stack.addWidget(self.cards_scroll)
-        self._adapt()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._adapt()
-
-    def _adapt(self) -> None:
-        use_cards = self.width() < LAYOUT["summary_table_cards_below"]
-        target = self.cards_scroll if use_cards else self.table
-        if self.stack.currentWidget() is not target:
-            self.stack.setCurrentWidget(target)
-        height = target.height()
-        if self.minimumHeight() != height or self.maximumHeight() != height:
-            self.setFixedHeight(height)
 
 
 class ListPage(QWidget):
@@ -512,55 +421,10 @@ class ListPage(QWidget):
     def summary_table(self, headers: list[str], rows: list[tuple], *,
                       column_alignments=None, one_line_dates: bool = False,
                       keep_table: bool = False, multiline_rows: bool = False) -> QTableView:
-        table = QTableView()
-        table.setObjectName("summaryTable")
-        model = TupleModel(
-            [(header, lambda row, pos=index, name=header:
-              _summary_cell_text(row[pos], name, one_line_dates=one_line_dates))
-             for index, header in enumerate(headers)],
-            column_alignments=column_alignments)
-        model.reset_rows(rows)
-        table._summary_model = model
-        table.setModel(model)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.verticalHeader().hide()
-        timestamp_columns = [i for i, name in enumerate(headers)
-                             if name == "التاريخ" and any(
-                                 re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", str(row[i]))
-                                 for row in rows)]
-        row_height = (LAYOUT["summary_table_datetime_row_height"]
-                      if timestamp_columns and not one_line_dates else LAYOUT["summary_table_row_height"])
-        if multiline_rows:
-            row_height = max(row_height, 2 * LAYOUT["summary_table_row_height"])
-        table.verticalHeader().setDefaultSectionSize(row_height)
-        table.setWordWrap(multiline_rows or not one_line_dates)
-        if multiline_rows:
-            table.verticalHeader().setMinimumSectionSize(row_height)
-            table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header = table.horizontalHeader()
-        header.setMinimumSectionSize(LAYOUT["summary_table_min_column"])
-        if len(headers) <= 3:
-            header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-            for index in timestamp_columns:
-                header.setSectionResizeMode(index, QHeaderView.ResizeMode.ResizeToContents)
-        else:
-            header.setMaximumSectionSize(LAYOUT["summary_table_max_column"])
-            header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        table.setTextElideMode(Qt.TextElideMode.ElideNone)
-        table.setFixedHeight(40 + row_height *
-                             min(len(rows), LAYOUT["summary_table_visible_rows"]) +
-                             (18 if len(headers) > 3 else 0))
-        if len(headers) > 3 and not keep_table:
-            cards = self._summary_records_widget(headers, rows)
-            adaptive = SummaryAdaptiveTable(table, cards, len(rows))
-            self.preview_layout.addWidget(adaptive)
-        else:
-            self.preview_layout.addWidget(table)
-        return table
+        return summary_widgets.add_table(
+            self.preview_layout, headers, rows, column_alignments=column_alignments,
+            one_line_dates=one_line_dates, keep_table=keep_table, multiline_rows=multiline_rows,
+            records_factory=self._summary_records_widget)
 
     def summary_note(self, message: str, icon_name: str = "alert") -> None:
         self.preview_layout.addWidget(summary_widgets.note(message, icon_name))
