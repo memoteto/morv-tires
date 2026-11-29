@@ -1,6 +1,6 @@
-# Temporary diagnostic only, PR #198. Previous replay evidence: run 46243042104.
-# All cases run the same unmodified shard selection. Only the experimental
-# working copies register teardown for the eight standalone page fixtures.
+# Temporary native memory diagnostic for PR #198.
+# Previous results: 46243042104 (native replay), 46243602035 (fixture disposal).
+# Keep the reproducibly failing 356-test shard pinned, without modifying any tests.
 name: W1 Qt diagnostic
 on:
   pull_request:
@@ -9,14 +9,15 @@ on:
       - '.github/workflows/w1-qt-diagnostic.yml'
 
 jobs:
-  fixture-lifetime:
+  native-heap:
     if: github.event.pull_request.number == 198
     runs-on: windows-latest
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        case: [control, dispose-pages, dispose-pages-repeat]
-    name: Qt fixture lifetime (${{ matrix.case }})
+        mode: [standard, full]
+    name: Qt native heap (${{ matrix.mode }})
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
@@ -24,43 +25,78 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '216eac6dfc72bdf1e09a3370a544b880594d15f9'
+          ref: '58768ebf7a89c6b99dc96ef13ea8a78f502121d1'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Register existing disposal helper on experimental page fixtures only
-        if: matrix.case != 'control'
-        shell: pwsh
-        run: |
-          @'
-          from pathlib import Path
-          p = Path("tests/test_ui_async.py")
-          source = p.read_text(encoding="utf-8")
-          before = '                page = cls(session)\n                self.assertIsInstance(page.fetch(reader, "", page.filter_key, 0), list)'
-          after = '                page = cls(session)\n                from morv.ui.widgets import dispose\n                self.addCleanup(dispose, page, self.app)\n                self.assertIsInstance(page.fetch(reader, "", page.filter_key, 0), list)'
-          if source.count(before) != 1:
-              raise RuntimeError("Unexpected fixture source; refusing experiment")
-          p.write_text(source.replace(before, after), encoding="utf-8")
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff -- tests/test_ui_async.py
-      - name: Run original complete failing shard
+      - name: Locate Windows SDK debugger and enable heap verification
         shell: pwsh
         env:
+          HEAP_MODE: ${{ matrix.mode }}
           MORV_DATA_DIR: ${{ runner.temp }}/morv_data-3
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $root = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64'
+          $cdb = Join-Path $root 'cdb.exe'
+          $gflags = Join-Path $root 'gflags.exe'
+          $python = (Get-Command python.exe -ErrorAction Stop).Source
+          if (!(Test-Path $cdb) -or !(Test-Path $gflags)) {
+              throw "SDK x64 debugging tools unavailable: $root"
+          }
+          $out = Join-Path $PWD 'heap-diagnostic'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
           git rev-parse HEAD
-          python tools/ci_shards.py run --platform windows-latest --count 4 --index 3 --report shard-report.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload execution manifest if produced
+          Write-Host "Python: $python; heap mode: $env:HEAP_MODE"
+          $image = Split-Path -Leaf $python
+          $flags = @('/p', '/enable', $image)
+          if ($env:HEAP_MODE -eq 'full') { $flags += '/full' }
+          # Initial debugger break runs this file. Stop on the first relevant
+          # exception, before the Python crash handler or later heap detection.
+          @'
+          .echo INITIAL_DEBUGGER_BREAK
+          sxe -c ".echo NATIVE_DIAGNOSTIC_STOP_AV; .lastevent; .exr -1; .ecxr; kv; ~* kb; lm; !analyze -v; q" av
+          sxe -c ".echo NATIVE_DIAGNOSTIC_STOP_HEAP; .lastevent; .exr -1; .ecxr; kv; ~* kb; lm; !analyze -v; q" 0xc0000374
+          sxe -c ".echo NATIVE_DIAGNOSTIC_STOP_FASTFAIL; .lastevent; .exr -1; .ecxr; kv; ~* kb; lm; !analyze -v; q" 0xc0000409
+          sxe -c ".echo NATIVE_DIAGNOSTIC_STOP_BREAKPOINT; .lastevent; .exr -1; kv; ~* kb; lm; !analyze -v; q" bpe
+          g
+          '@ | Set-Content -Encoding ascii (Join-Path $out 'debugger.txt')
+          try {
+              & $gflags @flags
+              if ($LASTEXITCODE -ne 0) { throw "gflags enable failed: $LASTEXITCODE" }
+              & $gflags /p | Tee-Object -FilePath (Join-Path $out 'heap-flags.txt')
+              if ($LASTEXITCODE -ne 0) { throw "gflags query failed: $LASTEXITCODE" }
+              if (!(Select-String -Path (Join-Path $out 'heap-flags.txt') -SimpleMatch $image -Quiet)) {
+                  throw "PageHeap not confirmed for $image"
+              }
+              $env:_NT_SYMBOL_PATH = 'srv*' + (Join-Path $env:RUNNER_TEMP 'symbols') + '*https://msdl.microsoft.com/download/symbols'
+              & $cdb -G -logo (Join-Path $out 'native-stack.log') -cf (Join-Path $out 'debugger.txt') $python tools/ci_shards.py run --platform windows-latest --count 4 --index 3 --report shard-report.json
+              $debugExit = $LASTEXITCODE
+              Write-Host "Debugger exit: $debugExit"
+              $log = Join-Path $out 'native-stack.log'
+              if (!(Test-Path $log)) { throw 'Debugger log not produced' }
+              if (Select-String -Path $log -Pattern '^NATIVE_DIAGNOSTIC_STOP_' -Quiet) {
+                  throw 'Native exception captured; inspect native-stack.log'
+              }
+              if ($debugExit -ne 0) { throw "Debugger failed: $debugExit" }
+              if (!(Test-Path shard-report.json)) { throw 'Original test shard did not complete' }
+              $report = Get-Content shard-report.json -Raw | ConvertFrom-Json
+              if (!$report.success -or $report.selected_ids.Count -ne 356 -or $report.started_ids.Count -ne 356) {
+                  throw 'Original 356-test shard did not pass in full'
+              }
+          } finally {
+              & $gflags /p /disable $image
+              if ($LASTEXITCODE -ne 0) { throw "gflags cleanup failed: $LASTEXITCODE" }
+          }
+      - name: Upload diagnostic logs even when native execution fails
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: w1-fixture-lifetime-${{ matrix.case }}
-          path: shard-report.json
+          name: w1-native-heap-${{ matrix.mode }}
+          path: |
+            heap-diagnostic/
+            shard-report.json
           if-no-files-found: warn
           retention-days: 7
