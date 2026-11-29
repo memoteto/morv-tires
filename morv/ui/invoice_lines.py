@@ -31,6 +31,7 @@ class InvoiceLineTable(QWidget):
         self.compact_discount = purchase
         self.compact_sale_discount = False
         self.compact_sale_dot = False
+        self.sale_min_width = 0
         self.compact_freight = purchase
         self._discount_budget = 0
         outer = QVBoxLayout(self)
@@ -300,6 +301,7 @@ class InvoiceLineTable(QWidget):
         else:
             wide_min = (sum(widths) - widths[1] + name_min + 2 * LAYOUT["invoice_line_margin"]
                         + (len(widths) - 1) * LAYOUT["invoice_line_column_gap"])
+            self.sale_min_width = wide_min
             self.compact_sale_dot = bool(self.lead) and 0 < self._discount_budget < wide_min
             if self.compact_sale_dot:
                 wide_min -= widths[2] + LAYOUT["invoice_line_column_gap"]

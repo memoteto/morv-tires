@@ -12,7 +12,7 @@ from morv.ui.tokens import ICON_PRIMARY
 from morv.ui.widgets import field_label, ltr_edit, muted
 
 PERMISSION = "stock.pick_lot"
-_LOT, _DOT, _AVAILABLE, _PRICE = range(4)
+_DOT, _AVAILABLE, _PRICE = range(3)
 
 
 class DotPickDialog(Modal):
@@ -26,15 +26,15 @@ class DotPickDialog(Modal):
         self.result_reason: str | None = None
         self.allowed = session.can(PERMISSION)
 
-        self.model = QStandardItemModel(0, 4, self)
-        self.model.setHorizontalHeaderLabels(["", "DOT", "المتاح", "سعر البيع"])
+        self.model = QStandardItemModel(0, 3, self)
+        self.model.setHorizontalHeaderLabels(["DOT", "المتاح", "سعر البيع"])
         selected = current if current is not None else auto
         self._chosen_lot = selected if avail.get(selected, 0) > 0 and self.allowed else None
         for lot_id, _ref, dot, _received, _on_hand in lots:
             free = avail.get(lot_id, 0)
-            cells = [QStandardItem(""), QStandardItem(ltr(dot or "—")), QStandardItem(ltr(str(free))),
+            cells = [QStandardItem(ltr(dot or "—")), QStandardItem(ltr(str(free))),
                      QStandardItem(ltr(fmt(price_of(lot_id))))]
-            cells[_LOT].setData(lot_id, Qt.ItemDataRole.UserRole)
+            cells[_DOT].setData(lot_id, Qt.ItemDataRole.UserRole)
             for cell in cells:
                 cell.setEditable(False)
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -45,7 +45,7 @@ class DotPickDialog(Modal):
                     bold.setBold(True)
                     cell.setFont(bold)
             if lot_id == selected:
-                cells[_LOT].setIcon(icons.icon("check", ICON_PRIMARY, 16))
+                cells[_DOT].setIcon(icons.icon("check", ICON_PRIMARY, 16))
             self.model.appendRow(cells)
 
         self.view = QTableView()
@@ -56,12 +56,10 @@ class DotPickDialog(Modal):
         self.view.verticalHeader().hide()
         header = self.view.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(_LOT, QHeaderView.ResizeMode.Fixed)
-        self.view.setColumnWidth(_LOT, 32)
         self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.view.setMinimumHeight(min(60 + 32 * max(len(lots), 1), 260))
         for row in range(self.model.rowCount()):
-            if self.model.item(row, _LOT).data(Qt.ItemDataRole.UserRole) == selected:
+            if self.model.item(row, _DOT).data(Qt.ItemDataRole.UserRole) == selected:
                 self.view.selectRow(row)
         self.view.selectionModel().selectionChanged.connect(self._on_selected)
         self.view.activated.connect(lambda _index: self.save())
@@ -83,7 +81,7 @@ class DotPickDialog(Modal):
     def _on_selected(self) -> None:
         rows = self.view.selectionModel().selectedRows()
         if rows:
-            self._chosen_lot = self.model.item(rows[0].row(), _LOT).data(Qt.ItemDataRole.UserRole)
+            self._chosen_lot = self.model.item(rows[0].row(), _DOT).data(Qt.ItemDataRole.UserRole)
         self._refresh()
 
     def _chosen(self) -> int | None:

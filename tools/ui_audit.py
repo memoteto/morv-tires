@@ -237,6 +237,9 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
         if len(shown) != 2 or len({r["price_edit"].text() for r in shown}) != 2:
             raise RuntimeError("audit: expected two rows with two batch prices")
         page.invoice_layout.primary_area.ensureWidgetVisible(shown[-1]["widget"])
+        table = page._line_table
+        print(f"audit: pos lots {tag} budget={table._discount_budget} need={table.sale_min_width} "
+              f"widths={[h.minimumWidth() for h in table.headers]}", flush=True)
         _capture_checked(win, app, out, f"page_pos_lots_{tag}", report)
         lots, free, auto = page._row_stock(shown[0])
         dlg = dot_pick_dialog.DotPickDialog(
