@@ -235,9 +235,8 @@ def kpi_tile(title: str, *, danger: bool = False, clickable: bool = False, sub: 
     inner.addWidget(muted(title))
     value = QLabel(initial)
     value.setObjectName("cardTitleDanger" if danger else "cardTitle")
-    if not clickable:
-        value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute
-                           | Qt.AlignmentFlag.AlignVCenter)
+    value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute
+                       | Qt.AlignmentFlag.AlignVCenter)
     inner.addWidget(value)
     sub_lbl = muted("") if sub else None
     if sub_lbl is not None:

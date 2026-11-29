@@ -1,167 +1,24 @@
 """Shared list-and-preview skeleton for the master-data screens."""
 import re
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QTableView,
+                               QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTableView,
                                QVBoxLayout, QWidget)
 
 from morv.core.text import RLM
 from morv.infra.db.connection import ClosedDatabase
 from morv.ui import icons, placement, tokens
+from morv.ui import summary_widgets
+from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
+from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
+from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import icon_button, muted, primary_button
 from morv.ui.workers import run_async
 
 PAGE = 300
-
-
-class TupleModel(QAbstractTableModel):
-    def __init__(self, columns: list, icon_for=None, *, column_alignments=None):
-        super().__init__()
-        self.columns = columns
-        if column_alignments is not None and len(column_alignments) != len(columns):
-            raise ValueError("Column alignments do not match table columns")
-        self.column_alignments = tuple(column_alignments) if column_alignments is not None else None
-        self.icon_for = icon_for
-        self.icon_color = tokens.ICON_MUTED
-        self._icon_cache: dict = {}
-        self.rows: list = []
-
-    def reset_rows(self, rows: list) -> None:
-        self.beginResetModel()
-        self.rows = list(rows)
-        self.endResetModel()
-
-    def append_rows(self, rows: list) -> None:
-        if not rows:
-            return
-        self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows) + len(rows) - 1)
-        self.rows.extend(rows)
-        self.endInsertRows()
-
-    def rowCount(self, parent=None) -> int:
-        return 0 if parent is not None and parent.isValid() else len(self.rows)
-
-    def columnCount(self, parent=None) -> int:
-        return len(self.columns)
-
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole:
-            return self.columns[index.column()][1](self.rows[index.row()])
-        if role == Qt.ItemDataRole.TextAlignmentRole and self.column_alignments is not None:
-            return self.column_alignments[index.column()]
-        if role == Qt.ItemDataRole.DecorationRole and index.column() == 0 and self.icon_for:
-            name = self.icon_for(self.rows[index.row()])
-            if name not in self._icon_cache:
-                from morv.ui import icons
-                self._icon_cache[name] = icons.icon(name, self.icon_color, 18)
-            return self._icon_cache[name]
-        return None
-
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal:
-            if role == Qt.ItemDataRole.DisplayRole:
-                return self.columns[section][0]
-            if role == Qt.ItemDataRole.TextAlignmentRole and self.column_alignments is not None:
-                return self.column_alignments[section]
-        return None
-
-
-def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = False) -> str:
-    text = str(value)
-    if not one_line_dates and header == "التاريخ" and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text):
-        return text.replace(" ", "\n", 1)
-    return text
-
-
-class SummaryAdaptiveTable(QWidget):
-    def __init__(self, table: QTableView, cards: QWidget, row_count: int):
-        super().__init__()
-        self.setObjectName("summaryAdaptiveTable")
-        self.table = table
-        self.cards_scroll = QScrollArea()
-        self.cards_scroll.setObjectName("summaryCardsScroll")
-        self.cards_scroll.setWidgetResizable(True)
-        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.cards_scroll.setWidget(cards)
-        self.cards_scroll.setFixedHeight(min(
-            LAYOUT["summary_cards_max_height"],
-            max(LAYOUT["summary_cards_min_height"], row_count * LAYOUT["summary_cards_row_height"])))
-        self.stack = QStackedLayout(self)
-        self.stack.setContentsMargins(0, 0, 0, 0)
-        self.stack.addWidget(table)
-        self.stack.addWidget(self.cards_scroll)
-        self._adapt()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._adapt()
-
-    def _adapt(self) -> None:
-        use_cards = self.width() < LAYOUT["summary_table_cards_below"]
-        target = self.cards_scroll if use_cards else self.table
-        if self.stack.currentWidget() is not target:
-            self.stack.setCurrentWidget(target)
-        height = target.height()
-        if self.minimumHeight() != height or self.maximumHeight() != height:
-            self.setFixedHeight(height)
-
-
-class SummaryDetailRow(QWidget):
-    def __init__(self, key: str, value: str):
-        super().__init__()
-        self.setObjectName("summaryDetailRow")
-        self.key_label = muted(key)
-        self.key_label.setWordWrap(False)
-        self.value_label = QLabel(RLM + (value or "—"))
-        self.value_label.setWordWrap(True)
-        self.value_label.setMinimumWidth(0)
-        self.value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.value_label.setToolTip(value or "—")
-        self.row = QGridLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(8)
-        self.row.setColumnStretch(1, 1)
-        self.row.addWidget(self.key_label, 0, 0)
-        self.row.addWidget(self.value_label, 0, 1)
-        self._stacked = False
-        self._adapt()
-
-    def set_value(self, value: str) -> None:
-        self.value_label.setText(value or "—")
-        self.value_label.setToolTip(value or "—")
-        self._adapt()
-        self.updateGeometry()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._adapt()
-
-    def _adapt(self) -> None:
-        width = self.width()
-        required = self.key_label.fontMetrics().horizontalAdvance(self.key_label.text()) + 8
-        key_width = min(LAYOUT["field_label_max"],
-                        max(LAYOUT["summary_field_label_min"], required))
-        value_width = max(0, width - key_width - 8)
-        text_width = self.value_label.fontMetrics().horizontalAdvance(self.value_label.text())
-        stacked = (width < LAYOUT["summary_field_stack_below"]
-                   or required > LAYOUT["field_label_max"]
-                   or value_width < LAYOUT["summary_field_value_min"]
-                   or text_width > value_width * 2)
-        if stacked != self._stacked:
-            self.row.removeWidget(self.value_label)
-            if stacked:
-                self.row.addWidget(self.value_label, 1, 0, 1, 2)
-            else:
-                self.row.addWidget(self.value_label, 0, 1)
-            self._stacked = stacked
-        self.row.setSpacing(5 if stacked else 8)
-        self.row.setColumnMinimumWidth(0, 0 if stacked else key_width)
-        self.key_label.setMinimumWidth(0 if stacked else key_width)
-        self.key_label.setMaximumWidth(16777215 if stacked else key_width)
 
 
 class ListPage(QWidget):
@@ -543,115 +400,18 @@ class ListPage(QWidget):
         self.preview_layout.addWidget(self._detail_row(key, value))
 
     def summary_section(self, title: str, icon_name: str | None = None) -> None:
-        section = QFrame()
-        section.setObjectName("summarySection")
-        row = QHBoxLayout(section)
-        row.setContentsMargins(4, 10, 4, 8)
-        row.setSpacing(8)
-        if icon_name:
-            image = QLabel()
-            image.setPixmap(icons.icon(icon_name, tokens.ICON_MUTED, 18).pixmap(18, 18))
-            row.addWidget(image)
-        label = QLabel(title)
-        label.setObjectName("summarySectionTitle")
-        row.addWidget(label, 1)
-        self.preview_layout.addWidget(section)
+        self.preview_layout.addWidget(summary_widgets.section(title, icon_name))
 
     def summary_metrics(self, metrics: list[tuple[str, str]]) -> None:
-        if not metrics:
-            return
-        wrapper = QWidget()
-        grid = QGridLayout(wrapper)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(8)
-        columns = len(metrics) if len(metrics) <= 3 else 2
-        for index, (label, value) in enumerate(metrics):
-            tile = QFrame()
-            tile.setObjectName("summaryMetric")
-            layout = QVBoxLayout(tile)
-            layout.setContentsMargins(10, 10, 10, 10)
-            layout.setSpacing(5)
-            caption = QLabel(label)
-            caption.setObjectName("muted")
-            caption.setWordWrap(True)
-            caption.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
-            amount = QLabel(str(value))
-            amount.setObjectName("summaryMetricValue")
-            amount.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
-            clean_value = str(value).strip("\u2066\u2069\u200f")
-            atomic = bool(re.fullmatch(r"[-+]?[A-Za-z0-9٠-٩][A-Za-z0-9٠-٩ .,:/+%()_×=\-]*", clean_value))
-            amount.setWordWrap(not atomic)
-            if atomic:
-                amount.setToolTip(clean_value)
-            amount.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            layout.addWidget(caption)
-            layout.addWidget(amount)
-            grid.addWidget(tile, index // columns, index % columns)
-        self.preview_layout.addWidget(wrapper)
+        if metrics:
+            self.preview_layout.addWidget(summary_widgets.metrics(metrics))
 
     def summary_details(self, details: list[tuple[str, str]]) -> None:
-        if not details:
-            return
-        card = QFrame()
-        card.setObjectName("summaryDetails")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(10)
-        for key, value in details:
-            layout.addWidget(SummaryDetailRow(key, str(value)))
-        self.preview_layout.addWidget(card)
+        if details:
+            self.preview_layout.addWidget(summary_widgets.details(details))
 
     def _summary_records_widget(self, headers: list[str], rows: list[tuple]) -> QWidget:
-        wrapper = QWidget()
-        layout = QVBoxLayout(wrapper)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        for row in rows:
-            if len(row) != len(headers):
-                raise ValueError("Summary record fields do not match column headers")
-            card = QFrame()
-            card.setObjectName("summaryRecord")
-            body = QVBoxLayout(card)
-            body.setContentsMargins(10, 10, 10, 10)
-            body.setSpacing(8)
-            title = QLabel(str(row[0]))
-            title.setObjectName("summaryRecordTitle")
-            title.setWordWrap(True)
-            title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            title.setToolTip(str(row[0]))
-            body.addWidget(title)
-            grid = QGridLayout()
-            grid.setContentsMargins(0, 0, 0, 0)
-            grid.setSpacing(8)
-            for col in range(LAYOUT["summary_record_columns"]):
-                grid.setColumnStretch(col, 1)
-            index = 0
-            for header, value in zip(headers[1:], row[1:], strict=True):
-                if value is None or value == "":
-                    continue
-                cell = QWidget()
-                cell.setMinimumWidth(0)
-                cell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-                column = QVBoxLayout(cell)
-                column.setContentsMargins(0, 0, 0, 0)
-                column.setSpacing(3)
-                caption = muted(header)
-                caption.setObjectName("summaryRecordLabel")
-                caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                data = QLabel(str(value))
-                data.setObjectName("summaryRecordValue")
-                data.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                data.setWordWrap(True)
-                data.setToolTip(str(value))
-                data.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                column.addWidget(caption)
-                column.addWidget(data)
-                grid.addWidget(cell, index // LAYOUT["summary_record_columns"],
-                               index % LAYOUT["summary_record_columns"])
-                index += 1
-            body.addLayout(grid)
-            layout.addWidget(card)
-        return wrapper
+        return summary_widgets.records(headers, rows)
 
     def summary_records(self, headers: list[str], rows: list[tuple]) -> QWidget:
         wrapper = self._summary_records_widget(headers, rows)
@@ -661,68 +421,13 @@ class ListPage(QWidget):
     def summary_table(self, headers: list[str], rows: list[tuple], *,
                       column_alignments=None, one_line_dates: bool = False,
                       keep_table: bool = False, multiline_rows: bool = False) -> QTableView:
-        table = QTableView()
-        table.setObjectName("summaryTable")
-        model = TupleModel(
-            [(header, lambda row, pos=index, name=header:
-              _summary_cell_text(row[pos], name, one_line_dates=one_line_dates))
-             for index, header in enumerate(headers)],
-            column_alignments=column_alignments)
-        model.reset_rows(rows)
-        table._summary_model = model
-        table.setModel(model)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.verticalHeader().hide()
-        timestamp_columns = [i for i, name in enumerate(headers)
-                             if name == "التاريخ" and any(
-                                 re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", str(row[i]))
-                                 for row in rows)]
-        row_height = (LAYOUT["summary_table_datetime_row_height"]
-                      if timestamp_columns and not one_line_dates else LAYOUT["summary_table_row_height"])
-        if multiline_rows:
-            row_height = max(row_height, 2 * LAYOUT["summary_table_row_height"])
-        table.verticalHeader().setDefaultSectionSize(row_height)
-        table.setWordWrap(multiline_rows or not one_line_dates)
-        if multiline_rows:
-            table.verticalHeader().setMinimumSectionSize(row_height)
-            table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header = table.horizontalHeader()
-        header.setMinimumSectionSize(LAYOUT["summary_table_min_column"])
-        if len(headers) <= 3:
-            header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-            for index in timestamp_columns:
-                header.setSectionResizeMode(index, QHeaderView.ResizeMode.ResizeToContents)
-        else:
-            header.setMaximumSectionSize(LAYOUT["summary_table_max_column"])
-            header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        table.setTextElideMode(Qt.TextElideMode.ElideNone)
-        table.setFixedHeight(40 + row_height *
-                             min(len(rows), LAYOUT["summary_table_visible_rows"]) +
-                             (18 if len(headers) > 3 else 0))
-        if len(headers) > 3 and not keep_table:
-            cards = self._summary_records_widget(headers, rows)
-            adaptive = SummaryAdaptiveTable(table, cards, len(rows))
-            self.preview_layout.addWidget(adaptive)
-        else:
-            self.preview_layout.addWidget(table)
-        return table
+        return summary_widgets.add_table(
+            self.preview_layout, headers, rows, column_alignments=column_alignments,
+            one_line_dates=one_line_dates, keep_table=keep_table, multiline_rows=multiline_rows,
+            records_factory=self._summary_records_widget)
 
     def summary_note(self, message: str, icon_name: str = "alert") -> None:
-        note = QFrame()
-        note.setObjectName("summaryNote")
-        row = QHBoxLayout(note)
-        row.setContentsMargins(10, 10, 10, 10)
-        row.setSpacing(8)
-        image = QLabel()
-        image.setPixmap(icons.icon(icon_name, tokens.ICON_MUTED, 18).pixmap(18, 18))
-        text = muted(message)
-        row.addWidget(image, 0, Qt.AlignmentFlag.AlignTop)
-        row.addWidget(text, 1)
-        self.preview_layout.addWidget(note)
+        self.preview_layout.addWidget(summary_widgets.note(message, icon_name))
 
     def heading(self, text: str, sub: str = "") -> None:
         self.preview_title.setText(text)

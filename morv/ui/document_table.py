@@ -1,10 +1,11 @@
 """Shared table-document layout: business rules stay in each document model."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSizePolicy, QSpinBox,
-                               QStyledItemDelegate, QTableView, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
+                               QStyledItemDelegate, QTableView)
 
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
+from morv.ui.summary_widgets import amount_row, is_atomic_value
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import card, field, icon_button, muted
 
@@ -61,19 +62,18 @@ class DocumentTableDialog(Modal):
         grid = QGridLayout()
         grid.setSpacing(LAYOUT["document_spacing"])
         labels = {}
-        # One line per card; both Arabic and isolated LTR values align to the physical right.
+        # Prefer one line; wrap captions rather than clipping financial values.
         alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
         for i, (caption, value) in enumerate(entries):
             box, layout = self.document_card()
             row = QHBoxLayout()
             row.setSpacing(LAYOUT["document_metric_gap"])
             title = muted(caption)
-            title.setWordWrap(False)
             title.setAlignment(alignment)
             label = QLabel(value)
             label.setObjectName("cardTitle")
             label.setAlignment(alignment)
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            label.setWordWrap(not is_atomic_value(value))
             label.setToolTip(value)
             row.addWidget(title)
             row.addWidget(label, 1)
@@ -133,16 +133,4 @@ class DocumentTableDialog(Modal):
 
     @staticmethod
     def amount_row(layout, caption, *, strong=False):
-        widget = QWidget()
-        row = QHBoxLayout(widget)
-        row.setContentsMargins(0, 0, 0, 0)
-        label = QLabel(caption) if strong else muted(caption)
-        value = QLabel()
-        if strong:
-            label.setObjectName("cardTitle")
-            value.setObjectName("totalValue")
-        row.addWidget(label)
-        row.addStretch(1)
-        row.addWidget(value)
-        layout.addWidget(widget)
-        return value
+        return amount_row(layout, caption, strong=strong)

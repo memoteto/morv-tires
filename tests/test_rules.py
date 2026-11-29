@@ -129,6 +129,22 @@ class UiRulesTest(unittest.TestCase):
                 if direct:
                     self.assertIn((path.name, node.name), allowed, str(path))
 
+    def test_summary_table_style_ids_are_owned_by_shared_widgets(self):
+        """Prevent copies of the shared summary table implementation in business screens."""
+        reserved = {"summaryTable", "summaryAdaptiveTable", "summaryCardsScroll"}
+        for path in py_files(PKG / "ui"):
+            if path.name == "summary_widgets.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "setObjectName" and node.args
+                        and isinstance(node.args[0], ast.Constant)):
+                    # Existing opening-balance line editor, not a summary preview; W6 owns migration.
+                    if (path.name == "opening_dialogs.py" and node.args[0].value == "summaryTable"
+                            and ast.unparse(node.func.value) == "self.line_table"):
+                        continue
+                    self.assertNotIn(node.args[0].value, reserved, str(path))
+
     def test_forbidden_calls(self):
         banned = ["FramelessWindowHint", "setIndexWidget", "setDirection(", "QMessageBox"]
         for f in py_files(PKG):
