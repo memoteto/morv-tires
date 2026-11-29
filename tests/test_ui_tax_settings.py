@@ -46,6 +46,38 @@ class TaxTabTest(unittest.TestCase):
         self.assertIn("تجربة على قاعدة اختبار", tab.last.text())
         self.assertEqual(tab.reason.text(), "")
 
+    def test_disabling_or_lowering_asks_first_and_a_refusal_writes_nothing(self):
+        from unittest.mock import patch
+
+        from morv.infra import tax_settings
+        tab = self.tab()
+        tab.vat_enabled.setChecked(True)
+        tab.reason.setText("تفعيل تجريبي")
+        tab.save()
+        for change in (lambda: tab.vat_enabled.setChecked(False), lambda: tab.vat_rate.setText("12")):
+            tab.vat_enabled.setChecked(True)
+            tab.vat_rate.setText("14")
+            change()
+            tab.reason.setText("تغيير تجريبي")
+            with patch("morv.ui.tax_settings.ask", return_value=False) as asked:
+                tab.save()
+            self.assertEqual(asked.call_count, 1)
+            self.assertEqual(tax_settings.load(self.con), tax_settings.TaxSettings(enabled=True, rate_bp=1400))
+        tab.vat_rate.setText("12")
+        with patch("morv.ui.tax_settings.ask", return_value=True) as asked:
+            tab.save()
+        self.assertIn("14", asked.call_args.args[2])
+        self.assertEqual(tax_settings.load(self.con).rate_bp, 1200)
+
+    def test_raising_the_rate_does_not_ask(self):
+        from unittest.mock import patch
+        tab = self.tab()
+        tab.vat_rate.setText("15")
+        tab.reason.setText("رفع تجريبي")
+        with patch("morv.ui.tax_settings.ask") as asked:
+            tab.save()
+        asked.assert_not_called()
+
     def test_a_missing_reason_or_a_bad_rate_writes_nothing_and_shows_the_error(self):
         from morv.infra import tax_settings
         tab = self.tab()

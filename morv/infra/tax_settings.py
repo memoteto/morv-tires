@@ -47,7 +47,13 @@ def last_change(con: sqlite3.Connection) -> tuple[str, str, str] | None:
 
 def installment_tax_active(con: sqlite3.Connection) -> bool:
     """The one switch every installment screen and engine asks; off means no trace of the tax at all."""
-    return INSTALLMENT_TAX_ENGINE_READY and load(con).installment_enabled
+    current = load(con)
+    return INSTALLMENT_TAX_ENGINE_READY and current.enabled and current.installment_enabled
+
+
+def needs_confirmation(current: TaxSettings, new: TaxSettings) -> bool:
+    """Switching general VAT off or lowering its rate is saved only after an explicit confirmation."""
+    return (current.enabled and not new.enabled) or new.rate_bp < current.rate_bp
 
 
 def _check(new: TaxSettings, current: TaxSettings) -> None:
@@ -63,6 +69,8 @@ def _check(new: TaxSettings, current: TaxSettings) -> None:
             date.fromisoformat(new.reference_date)
         except ValueError as e:
             raise TaxSettingsError("تاريخ سريان سعر الخصم غير صالح") from e
+    if new.installment_enabled and not new.enabled:
+        raise TaxSettingsError("ضريبة فوائد التقسيط تتطلب تفعيل ضريبة القيمة المضافة العامة")
     if new.installment_enabled and not current.installment_enabled and not INSTALLMENT_TAX_ENGINE_READY:
         raise TaxSettingsError("ضريبة فوائد التقسيط غير متاحة قبل اكتمال المحرك واعتماد المعادلة")
 
@@ -74,7 +82,7 @@ def _stored(new: TaxSettings) -> dict:
             "tax.installment.reference_date": new.reference_date or ""}
 
 
-def save(con: sqlite3.Connection, by, new: TaxSettings, reason: str) -> TaxSettings:
+def save(con: sqlite3.Connection, by, new: TaxSettings, reason: str, *, confirmed: bool = False) -> TaxSettings:
     """Manager only; one transaction writes the changed keys and one audit row with old and new values."""
     reason = (reason or "").strip()
     with transaction(con):
@@ -88,8 +96,12 @@ def save(con: sqlite3.Connection, by, new: TaxSettings, reason: str) -> TaxSetti
         changed = [k for k in _KEYS if before[k] != after[k]]
         if not changed:
             raise TaxSettingsError("لا تغيير لحفظه")
+        risky = needs_confirmation(current, new)
+        if risky and not confirmed:
+            raise TaxSettingsError("إيقاف الضريبة أو تخفيض نسبتها يحتاج تأكيدًا صريحًا")
         for key in changed:
             settings.put(con, key, after[key])
-        detail = " | ".join([f"السبب: {reason}"] + [f"{k}: {before[k] or '-'} ← {after[k] or '-'}" for k in changed])
+        detail = " | ".join([f"السبب: {reason}"] + [f"{k}: {before[k] or '-'} ← {after[k] or '-'}" for k in changed]
+                            + (["تأكيد صريح"] if risky else []))
         audit(con, by, "tax.settings.change", entity="settings", detail=detail)
     return load(con)

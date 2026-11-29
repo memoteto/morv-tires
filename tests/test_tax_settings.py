@@ -60,14 +60,62 @@ class TaxSettingsTests(unittest.TestCase):
         self.assertEqual(self.audit_rows(), [])
 
     def test_installment_tax_cannot_be_enabled_before_the_engine_is_ready(self):
-        wanted = replace(tax_settings.load(self.con), installment_enabled=True)
-        with self.assertRaises(TaxSettingsError):
+        wanted = replace(tax_settings.load(self.con), enabled=True, installment_enabled=True)
+        with self.assertRaises(TaxSettingsError) as ctx:
             tax_settings.save(self.con, self.admin, wanted, "محاولة تفعيل مبكر")
+        self.assertIn("المحرك", str(ctx.exception))
         self.assertFalse(tax_settings.load(self.con).installment_enabled)
+        settings.put(self.con, "tax.enabled", "1")
         settings.put(self.con, "tax.installment.enabled", "1")      # even a forced value never switches it on
         self.assertFalse(tax_settings.installment_tax_active(self.con))
         with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
             self.assertTrue(tax_settings.installment_tax_active(self.con))
+
+    def test_installment_tax_also_needs_general_vat_on(self):
+        settings.put(self.con, "tax.installment.enabled", "1")
+        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
+            self.assertFalse(tax_settings.installment_tax_active(self.con))       # general VAT is still off
+            settings.put(self.con, "tax.enabled", "1")
+            self.assertTrue(tax_settings.installment_tax_active(self.con))
+            settings.put(self.con, "tax.enabled", "0")
+            self.assertFalse(tax_settings.installment_tax_active(self.con))
+        settings.put(self.con, "tax.enabled", "1")
+        self.assertFalse(tax_settings.installment_tax_active(self.con))           # engine not ready
+
+    def test_enabling_installment_tax_is_refused_without_general_vat_even_when_the_engine_is_ready(self):
+        off = tax_settings.load(self.con)
+        with patch.object(tax_settings, "INSTALLMENT_TAX_ENGINE_READY", True):
+            with self.assertRaises(TaxSettingsError) as ctx:
+                tax_settings.save(self.con, self.admin, replace(off, installment_enabled=True), "سبب كافٍ")
+            self.assertIn("ضريبة القيمة المضافة العامة", str(ctx.exception))
+            on = tax_settings.save(self.con, self.admin, replace(off, enabled=True, installment_enabled=True), "سبب كافٍ")
+            self.assertTrue(on.installment_enabled)
+            with self.assertRaises(TaxSettingsError):                              # cannot drop VAT under it
+                tax_settings.save(self.con, self.admin, replace(on, enabled=False), "سبب كافٍ", confirmed=True)
+        self.assertTrue(tax_settings.load(self.con).enabled)
+
+    def test_switching_vat_off_or_lowering_its_rate_needs_explicit_confirmation(self):
+        on = tax_settings.save(self.con, self.admin, TaxSettings(enabled=True, rate_bp=1400), "تفعيل تجريبي")
+        for wanted in (replace(on, enabled=False), replace(on, rate_bp=1200)):
+            with self.subTest(wanted=wanted):
+                self.assertTrue(tax_settings.needs_confirmation(on, wanted))
+                with self.assertRaises(TaxSettingsError) as ctx:
+                    tax_settings.save(self.con, self.admin, wanted, "سبب كافٍ")
+                self.assertIn("تأكيدًا صريحًا", str(ctx.exception))
+                self.assertEqual(tax_settings.load(self.con), on)
+        saved = tax_settings.save(self.con, self.admin, replace(on, rate_bp=1200), "تخفيض تجريبي", confirmed=True)
+        self.assertEqual(saved.rate_bp, 1200)
+        self.assertIn("تأكيد صريح", self.audit_rows()[-1][1])
+        off = tax_settings.save(self.con, self.admin, replace(saved, enabled=False), "إيقاف تجريبي", confirmed=True)
+        self.assertFalse(off.enabled)
+
+    def test_raising_the_rate_or_turning_vat_on_needs_no_confirmation(self):
+        base = tax_settings.load(self.con)
+        self.assertFalse(tax_settings.needs_confirmation(base, replace(base, enabled=True)))
+        self.assertFalse(tax_settings.needs_confirmation(base, replace(base, rate_bp=1500)))
+        saved = tax_settings.save(self.con, self.admin, replace(base, enabled=True, rate_bp=1500), "رفع تجريبي")
+        self.assertEqual((saved.enabled, saved.rate_bp), (True, 1500))
+        self.assertNotIn("تأكيد صريح", self.audit_rows()[-1][1])
 
     def test_reference_rate_and_date_go_together_and_are_validated(self):
         base = tax_settings.load(self.con)
@@ -101,7 +149,7 @@ class TaxSettingsTests(unittest.TestCase):
                             self.con.execute("SELECT * FROM journal_lines").fetchall())
         before = snapshot()
         on = tax_settings.save(self.con, self.admin, TaxSettings(enabled=True, rate_bp=1500), "تفعيل تجريبي")
-        tax_settings.save(self.con, self.admin, replace(on, enabled=False), "إيقاف تجريبي")
+        tax_settings.save(self.con, self.admin, replace(on, enabled=False), "إيقاف تجريبي", confirmed=True)
         self.assertEqual(snapshot(), before)
 
 

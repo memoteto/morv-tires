@@ -8,7 +8,7 @@ from morv.core.text import ltr
 from morv.infra import tax_settings
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, FormBody
-from morv.ui.widgets import DateEdit, field, ltr_edit, muted, section_card
+from morv.ui.widgets import DateEdit, ask, field, ltr_edit, muted, section_card
 
 
 class TaxTab(FormBody):
@@ -62,6 +62,12 @@ class TaxTab(FormBody):
         self.last.setText("لم تُغيَّر الإعدادات بعد" if last is None
                           else f"آخر تعديل: {ltr(last[0])} · {last[1]} · السبب: {last[2]}")
 
+    @staticmethod
+    def _warning(current, wanted) -> str:
+        what = ("إيقاف ضريبة القيمة المضافة" if current.enabled and not wanted.enabled
+                else f"تخفيض النسبة من {fmt_percent(current.rate_bp)}% إلى {fmt_percent(wanted.rate_bp)}%")
+        return f"سيتم {what}. يسري على المستندات الجديدة فقط ولا يغيّر المستندات المرحّلة. هل تؤكد؟"
+
     def collect(self) -> tax_settings.TaxSettings:
         current = tax_settings.load(self.session.con)
         rate = self.reference_rate.text().strip()
@@ -71,7 +77,13 @@ class TaxTab(FormBody):
 
     def save(self) -> None:
         try:
-            saved = tax_settings.save(self.session.con, self.session.user, self.collect(), self.reason.text())
+            current = tax_settings.load(self.session.con)
+            wanted = self.collect()
+            confirmed = tax_settings.needs_confirmation(current, wanted)
+            if confirmed and not ask(self, "تأكيد تغيير الضريبة", self._warning(current, wanted), danger=True):
+                return
+            saved = tax_settings.save(self.session.con, self.session.user, wanted, self.reason.text(),
+                                      confirmed=confirmed)
         except (tax_settings.TaxSettingsError, ShareError) as error:
             self.notice.show_message(str(error))
             return
