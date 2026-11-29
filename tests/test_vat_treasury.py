@@ -122,6 +122,97 @@ class VatTreasuryTest(_Fixture, unittest.TestCase):
         self.assertEqual(self.balance("2350"), 0)
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
+    def test_reverse_older_vat_movements_with_later_payment_still_active(self):
+        self.seed()
+        settled = self.move("vat_settlement", 7000, "vat-cross-settle-01")
+        first = self.move("vat_payment", 7000, "vat-cross-pay-01",
+                          money_account="1110", reference="CROSS-1")
+        sales.post_sale(self.con, self.admin, request_key="vat-cross-sale-02", customer_id=None,
+                        sale_date="2026-11-20", lines=[SaleLineIn(self.service, 1, 100000)],
+                        payments=[Payment("cash", 114000, received=114000)], prices_tax_inclusive=False)
+        later = self.pos("2026-11-20", "2026-11-21")
+        self.move("vat_payment", 14000, "vat-cross-pay-02", expected=later,
+                  money_account="1110", reference="CROSS-2")
+        self.assertEqual((self.balance("1520"), self.balance("2350")), (0, 0))
+        cash = self.balance("1110")
+        stock = self.snapshot(("stock_lots", "cost_layers", "sales", "purchase_invoices"))
+        with patch("morv.infra.treasury.date") as clock:
+            clock.today.return_value = date(2026, 11, 22)
+            reverse = treasury.reverse_movement(
+                self.con, self.admin, request_key="vat-cross-reverse-01", movement_id=settled.id,
+                memo="اختبار عكس تسوية قديمة")
+            self.assertEqual(treasury.movement_vat_period(self.con, reverse.id), "2026-11-10")
+        self.assertEqual((self.balance("1520"), self.balance("2350"), self.balance("1110")),
+                         (7000, -7000, cash))
+        before = self.snapshot(("treasury_movements", "journal_entries", "journal_lines"))
+        with self.assertRaisesRegex(treasury.TreasuryError, "فترة لاحقة"):
+            self.move("vat_settlement", 7000, "vat-cross-refuse-01",
+                      expected=self.pos("2026-11-10", "2026-11-22"))
+        self.assertEqual(before, self.snapshot(before))
+        self.move("vat_settlement", 7000, "vat-cross-settle-02",
+                  expected=self.pos("2026-11-20", "2026-11-22"))
+        self.assertEqual((self.balance("1520"), self.balance("2350")), (0, 0))
+
+        with patch("morv.infra.treasury.date") as clock:
+            clock.today.return_value = date(2026, 11, 23)
+            reverse = treasury.reverse_movement(
+                self.con, self.admin, request_key="vat-cross-reverse-02", movement_id=first.id,
+                memo="اختبار عكس سداد قديم")
+            self.assertEqual(treasury.movement_vat_period(self.con, reverse.id), "2026-11-10")
+        self.assertEqual((self.balance("1520"), self.balance("2350"), self.balance("1110")),
+                         (0, -7000, cash + 7000))
+        before = self.snapshot(("treasury_movements", "journal_entries", "journal_lines"))
+        with self.assertRaisesRegex(treasury.TreasuryError, "فترة لاحقة"):
+            self.move("vat_payment", 7000, "vat-cross-refuse-02",
+                      expected=self.pos("2026-11-10", "2026-11-23"),
+                      money_account="1110", reference="CROSS-3")
+        self.assertEqual(before, self.snapshot(before))
+        self.move("vat_payment", 7000, "vat-cross-pay-03",
+                  expected=self.pos("2026-11-20", "2026-11-23"),
+                  money_account="1110", reference="CROSS-3")
+        self.assertEqual((self.balance("1520"), self.balance("2350"), self.balance("1110")), (0, 0, cash))
+        table = reports.vat(self.con, "2026-11-01", "2026-11-23")
+        self.assertIn("تطابق الدفتر", table.subtitle)
+        values = dict(c for _, c in table.rows)
+        self.assertEqual(values["تسويات الضريبة بين الحسابين (صافي العكس)"], 7000)
+        self.assertEqual(values["سداد الضريبة (صافي العكس)"], 21000)
+        self.assertEqual(stock, self.snapshot(stock))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_reverse_later_cutoff_reopens_earlier_cutoff_without_double_payment(self):
+        settings.put(self.con, "tax.enabled", "1")
+        settings.put(self.con, "tax.rate", "1400")
+        for n, day in enumerate(("2026-11-03", "2026-11-20"), start=1):
+            sales.post_sale(self.con, self.admin, request_key=f"vat-reopen-sale-{n}", customer_id=None, sale_date=day,
+                            lines=[SaleLineIn(self.service, 1, 100000)],
+                            payments=[Payment("cash", 114000, received=114000)], prices_tax_inclusive=False)
+        cash = self.balance("1110")
+        payment = self.move("vat_payment", 28000, "vat-reopen-pay-01",
+                            expected=self.pos("2026-11-20", "2026-11-21"),
+                            money_account="1110", reference="REOPEN-1")
+        with patch("morv.infra.treasury.date") as clock:
+            clock.today.return_value = date(2026, 11, 22)
+            reverse = treasury.reverse_movement(
+                self.con, self.admin, request_key="vat-reopen-reverse", movement_id=payment.id,
+                memo="اختبار إلغاء سداد الفترة الأحدث")
+            again = treasury.reverse_movement(
+                self.con, self.admin, request_key="vat-reopen-reverse", movement_id=payment.id,
+                memo="اختبار إلغاء سداد الفترة الأحدث")
+            self.assertEqual((again.id, again.replayed), (reverse.id, True))
+        self.assertEqual((self.balance("2350"), self.balance("1110")), (-28000, cash))
+        older = self.pos("2026-11-03", "2026-11-22")
+        self.assertEqual(older.payable, 14000)
+        self.move("vat_payment", 14000, "vat-reopen-pay-02", expected=older,
+                  money_account="1110", reference="REOPEN-2")
+        self.assertEqual((self.balance("2350"), self.balance("1110")), (-14000, cash - 14000))
+        current = self.pos("2026-11-20", "2026-11-23")
+        self.assertEqual(current.payable, 14000)
+        self.move("vat_payment", 14000, "vat-reopen-pay-03", expected=current,
+                  money_account="1110", reference="REOPEN-3")
+        self.assertEqual((self.balance("2350"), self.balance("1110")), (0, cash - 28000))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_input_surplus_and_stale_preview(self):
         self.seed(buy=100000, sell=90000)
         old = self.pos()
