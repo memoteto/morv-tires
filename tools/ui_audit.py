@@ -16,7 +16,7 @@ CHROME_PX = 40
 
 
 def _dialogs(session, item_id):
-    from morv.ui.customers_page import CustomerDialog
+    from morv.ui.customers_page import CustomerDialog, VehicleDialog
     from morv.ui.inventory_page import ItemDialog
     from morv.ui.opening_dialogs import OpeningBalancesDialog
     from morv.ui.period_dialogs import PeriodLockDialog
@@ -31,9 +31,15 @@ def _dialogs(session, item_id):
         dlg.kind.setCurrentIndex(dlg.kind.findData(kind))
         return dlg
 
+    def expanded_customer():
+        dlg = CustomerDialog(session, None)
+        dlg.more.setChecked(True)
+        return dlg
+
     return [("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
             ("item", lambda: ItemDialog(session, None)), ("customer", lambda: CustomerDialog(session, None)),
+            ("customer_expanded", expanded_customer), ("customer_vehicle", VehicleDialog),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
             ("treasury_movement", lambda: MovementDialog(session)), ("treasury_close", lambda: CloseDialog(session)),
             ("vat_settlement", lambda: vat_movement("vat_settlement")),

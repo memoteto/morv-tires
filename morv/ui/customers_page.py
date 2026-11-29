@@ -1,18 +1,19 @@
 """Customers screen: searchable list, row preview, add and edit dialog."""
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
-                               QPlainTextEdit, QPushButton, QSpinBox, QWidget)
+                               QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
 from morv.infra import customer_statement, customers
 from morv.infra.customers import Customer, Vehicle
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
 from morv.ui.modal import Modal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
-from morv.ui.widgets import (Notice, ask, danger_button, form, ltr_edit, menu_button, muted,
+from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
 
@@ -129,13 +130,12 @@ class CustomersPage(ListPage):
 
 class CustomerDialog(Modal):
     def __init__(self, session, c: Customer | None, parent=None):
-        super().__init__("تعديل عميل" if c else "عميل جديد", parent, width=640)
+        super().__init__("تعديل عميل" if c else "عميل جديد", parent)
         self.session = session
         self.c = c
         self.saved = None
         self.vehicles: list[Vehicle] = list(c.vehicles) if c else []
         lay = self.body
-        f = form()
         self.name = QLineEdit(c.name if c else "")
         self.name.setPlaceholderText("الاسم ثلاثي على الأقل")
         self.mobile = ltr_edit("01xxxxxxxxx")
@@ -154,13 +154,12 @@ class CustomerDialog(Modal):
         self.notes = QPlainTextEdit(c.notes if c else "")
         self.notes.setPlaceholderText("تظهر للكاشير تلقائيًا عند اختيار العميل في الفاتورة")
         self.notes.setFixedHeight(64)
-        f.addRow("اسم العميل *", self.name)
-        f.addRow("رقم الموبايل *", self.mobile)
-        f.addRow("فئة السعر", self.level)
-        f.addRow("نوع العميل", self.ctype)
-        f.addRow("العنوان", self.address)
-        f.addRow("ملاحظات", self.notes)
-        lay.addLayout(f)
+        lay.addWidget(AdaptiveFields([
+            field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
+            field("فئة السعر", self.level, locked=not self.level.isEnabled()), field("نوع العميل", self.ctype),
+        ]))
+        lay.addWidget(field("العنوان", self.address))
+        lay.addWidget(field("ملاحظات", self.notes))
 
         vh = QHBoxLayout()
         vh.addWidget(muted("المركبات"), 1)
@@ -177,10 +176,10 @@ class CustomerDialog(Modal):
         self._refresh_vehicles()
 
         self.more = QCheckBox("بيانات التقسيط والآجل")
-        self.more.toggled.connect(lambda on: self.more_box.setVisible(on))
         lay.addWidget(self.more)
         self.more_box = QWidget()
-        mf = form()
+        mf = QVBoxLayout(self.more_box)
+        mf.setContentsMargins(0, 0, 0, 0)
         self.national_id = ltr_edit("14 رقمًا")
         self.national_id.setText(c.national_id if c else "")
         self.work = QLineEdit(c.work_place if c else "")
@@ -195,17 +194,22 @@ class CustomerDialog(Modal):
         self.tax.setText(c.tax_id if c else "")
         self.wa = QCheckBox("يوافق العميل على تلقي تذكيرات الأقساط عبر واتساب")
         self.wa.setChecked(bool(c and c.whatsapp_ok))
-        mf.addRow("الرقم القومي", self.national_id)
-        mf.addRow("", muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ"))
-        mf.addRow("جهة العمل", self.work)
-        mf.addRow("هاتف إضافي", self.mobile2)
-        mf.addRow("حد البيع الآجل", self.limit)
-        mf.addRow("مدة السداد (أيام)", self.days)
-        mf.addRow("الرقم الضريبي / السجل", self.tax)
-        mf.addRow("", self.wa)
-        self.more_box.setLayout(mf)
+        mf.addWidget(field("الرقم القومي", self.national_id))
+        hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
+        hint.setWordWrap(True)
+        mf.addWidget(hint)
+        self.limit_field = field("حد البيع الآجل", self.limit)
+        self.limit.textChanged.connect(lambda: self.limit_field.set_error())
+        mf.addWidget(AdaptiveFields([
+            field("جهة العمل", self.work), field("هاتف إضافي", self.mobile2),
+            self.limit_field, field("مدة السداد (أيام)", self.days),
+        ]))
+        mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
+        mf.addWidget(self.wa)
         self.more_box.setVisible(False)
         lay.addWidget(self.more_box)
+        self.more.toggled.connect(self.more_box.setVisible)
+        self.more.toggled.connect(self.request_content_fit)
         if c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit, c.tax_id, c.whatsapp_ok)):
             self.more.setChecked(True)
 
@@ -233,8 +237,12 @@ class CustomerDialog(Modal):
         try:
             limit = parse_money(self.limit.text()) if self.limit.text().strip() else 0
         except MoneyError as e:
-            self.notice.show_message(f"حد الآجل: {e}")
+            self.more.setChecked(True)
+            self.notice.show_message("")
+            self.limit_field.set_error(f"حد الآجل: {e}")
+            self.scroll.ensureWidgetVisible(self.limit_field)
             return
+        self.limit_field.set_error()
         c = Customer(self.c.id if self.c else None, self.name.text(), self.mobile.text(), self.mobile2.text(),
                      self.national_id.text(), self.ctype.currentData(), self.level.currentData(), limit,
                      self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
@@ -249,10 +257,9 @@ class CustomerDialog(Modal):
 
 class VehicleDialog(Modal):
     def __init__(self, parent=None):
-        super().__init__("مركبة", parent, width=460)
+        super().__init__("مركبة", parent, size="small")
         self.vehicle = None
         lay = self.body
-        f = form()
         self.make = QLineEdit()
         self.make.setPlaceholderText("تويوتا")
         self.model = QLineEdit()
@@ -264,11 +271,12 @@ class VehicleDialog(Modal):
         self.tire_r = ltr_edit("نفس الأمامي")
         self.battery = ltr_edit("70Ah")
         self.odo = ltr_edit("84500")
-        for lbl, w in (("الماركة", self.make), ("الموديل", self.model), ("السنة", self.year), ("رقم اللوحة", self.plate),
-                       ("مقاس الإطار الأمامي", self.tire_f), ("مقاس الإطار الخلفي", self.tire_r),
-                       ("مقاس البطارية", self.battery), ("آخر عداد كم", self.odo)):
-            f.addRow(lbl, w)
-        lay.addLayout(f)
+        lay.addWidget(AdaptiveFields([
+            field("الماركة", self.make), field("الموديل", self.model),
+            field("السنة", self.year), field("رقم اللوحة", self.plate),
+            field("مقاس الإطار الأمامي", self.tire_f), field("مقاس الإطار الخلفي", self.tire_r),
+            field("مقاس البطارية", self.battery), field("آخر عداد كم", self.odo),
+        ]))
         self.add_footer("إضافة", self.go)
 
     def go(self) -> None:
