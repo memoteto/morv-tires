@@ -1,0 +1,84 @@
+# Temporary diagnostic workflow for PR #198. Remove after root cause is established.
+name: W1 Qt diagnostic
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/w1-qt-diagnostic.yml'
+
+jobs:
+  reproduce:
+    if: github.event.pull_request.number == 198
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: baseline-same-order
+            ref: 'a9f47ad6741c1a20df869134246ec00204f082fa'
+            selection: legacy
+          - case: w1-same-order
+            ref: '7222b094acb00c13083213da02ae0d942f910179'
+            selection: legacy
+          - case: w1-with-screen-tests
+            ref: '7222b094acb00c13083213da02ae0d942f910179'
+            selection: all
+          - case: w1-theme-alone
+            ref: '7222b094acb00c13083213da02ae0d942f910179'
+            selection: isolated
+    name: Qt diagnostic (${{ matrix.case }})
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: '1'
+      PYTHONUTF8: '1'
+      MORV_DATA_DIR: ${{ runner.temp }}/morv-w1-diagnostic
+      DIAGNOSTIC_SELECTION: ${{ matrix.selection }}
+      DIAGNOSTIC_MODULES: 'tests.test_app_entry tests.test_ci_image_retention tests.test_credit_aging tests.test_customer_receipts tests.test_db tests.test_db_reader tests.test_defects tests.test_hardening tests.test_installment_contracts tests.test_lot_prices tests.test_money tests.test_permissions_enforced tests.test_purchase_return_settlement_migration tests.test_purchase_return_vat tests.test_reports_batch4 tests.test_safe_count tests.test_sale_output_vat tests.test_sale_payments_lookup_migration tests.test_sales tests.test_shop_sections tests.test_tax tests.test_treasury_movements tests.test_ui_async tests.test_ui_backup_layout tests.test_ui_date_edit tests.test_ui_installments tests.test_ui_invoice_search tests.test_ui_item_fields_layout tests.test_ui_item_vat tests.test_ui_modal_screen_bounds tests.test_ui_placement tests.test_ui_pos_vat tests.test_ui_preview_layout tests.test_ui_stock_adjustments tests.test_ui_stock_tabs tests.test_ui_transient_windows'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Replay failing test prefix with controlled selection
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          @'
+          import os
+          import sys
+          import unittest
+
+          from tools.ci_shards import ROOT, iter_tests, TrackingResult
+
+          discovered = list(iter_tests(unittest.defaultTestLoader.discover(
+              str(ROOT / "tests"), top_level_dir=str(ROOT))))
+          selection = os.environ["DIAGNOSTIC_SELECTION"]
+          modules = os.environ["DIAGNOSTIC_MODULES"].split()
+          if selection == "legacy":
+              modules.remove("tests.test_ui_modal_screen_bounds")
+          elif selection == "isolated":
+              modules = ["tests.test_ui_transient_windows"]
+          actual = {type(test).__module__ for test in discovered}
+          if set(modules) - actual:
+              raise RuntimeError(f"Missing modules: {set(modules) - actual}")
+          selected = [test for test in discovered if type(test).__module__ in modules]
+          if selection == "isolated":
+              selected = [test for test in selected
+                          if test.id().endswith(".test_applying_the_theme_under_a_show_filter_is_survivable")]
+          # End at the test that crashes; do not hide its failure or run a retry.
+          stop = next(i for i, test in enumerate(selected)
+                      if test.id().endswith(".test_applying_the_theme_under_a_show_filter_is_survivable"))
+          selected = selected[:stop + 1]
+          print(f"DIAGNOSTIC {selection}: {len(selected)} tests", flush=True)
+          result = unittest.TextTestRunner(verbosity=2, resultclass=TrackingResult).run(
+              unittest.TestSuite(selected))
+          success = result.wasSuccessful() and len(result.started) == len(selected)
+          sys.stdout.flush()
+          sys.stderr.flush()
+          os._exit(0 if success else 1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
