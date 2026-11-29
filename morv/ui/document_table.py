@@ -40,8 +40,7 @@ class DocumentTableDialog(Modal):
     """Fixed controls, summary and footer; only the document table scrolls."""
 
     def __init__(self, title, parent=None):
-        super().__init__(title, parent, width=LAYOUT["document_dialog_width"],
-                         table_mode=True, height=LAYOUT["document_dialog_height"], keep_on_screen=True)
+        super().__init__(title, parent, size="table")
         x, y = LAYOUT["document_margin_x"], LAYOUT["document_margin_y"]
         self.body.setContentsMargins(x, y, x, y)
         self.body.setSpacing(LAYOUT["document_spacing"])

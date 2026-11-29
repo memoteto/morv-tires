@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
@@ -15,6 +15,7 @@ class RunAsyncTest(unittest.TestCase):
     def setUp(self):
         from morv.ui import workers
         self.app = get_app()
+        assert_no_widget_leaks(self)
         self.workers = workers
         workers.SYNC = False
         self.addCleanup(setattr, workers, "SYNC", True)
@@ -28,17 +29,18 @@ class RunAsyncTest(unittest.TestCase):
     def file_db(self):
         from morv.infra.db.bootstrap import open_main_db
         tmp = Path(tempfile.mkdtemp())
-        os.environ["MORV_DATA_DIR"] = str(tmp)
-        con = open_main_db(tmp / "morv_tires.db")
         self.addCleanup(shutil.rmtree, tmp, True)
+        os.environ["MORV_DATA_DIR"] = str(tmp)
         self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
+        con = open_main_db(tmp / "morv_tires.db")
         self.addCleanup(con.close)
+        self.addCleanup(self.workers.wait_all)
         return con
 
     def test_result_is_delivered_on_the_ui_thread(self):
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
         con = self.file_db()
+        owner = own_widget(self, QWidget())
         got = []
         self.workers.run_async(lambda c: threading.current_thread().name,
                                lambda r, e: got.append((r, e, threading.current_thread().name)), owner, con)
@@ -60,7 +62,7 @@ class RunAsyncTest(unittest.TestCase):
             ledger.post_entry(con, admin, "2026-11-02", "sale", 1, "بيع", [("1110", 500, 0), ("4110", 0, 500)])
         target = Path(tempfile.mkdtemp()) / "journal.csv"
         self.addCleanup(shutil.rmtree, target.parent, True)
-        owner, got = QWidget(), []
+        owner, got = own_widget(self, QWidget()), []
         self.workers.run_async(lambda c: (threading.current_thread().name,
                                           reports.journal_csv(c, "2026-11-01", "2026-11-30", str(target))),
                                lambda r, e: got.append((r, e)), owner, con)
@@ -72,23 +74,26 @@ class RunAsyncTest(unittest.TestCase):
 
     def test_error_is_reported_not_swallowed(self):
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
         got = []
 
         def boom(_c):
             raise ValueError("bad query")
 
-        self.workers.run_async(boom, lambda r, e: got.append((r, e)), owner, self.file_db())
+        self.workers.run_async(boom, lambda r, e: got.append((r, e)), owner, con)
         self.pump(lambda: got)
         self.assertEqual(got, [(None, "bad query")])
 
     def test_owner_destroyed_mid_fetch_neither_crashes_nor_calls_back(self):
         from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QWidget
-        owner = QWidget()
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
         gate = threading.Event()
+        self.addCleanup(gate.set)
         got = []
-        self.workers.run_async(lambda c: gate.wait(5), lambda r, e: got.append(r), owner, self.file_db())
+        self.workers.run_async(lambda c: gate.wait(5), lambda r, e: got.append(r), owner, con)
         owner.deleteLater()
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         gate.set()
@@ -114,7 +119,9 @@ class RunAsyncTest(unittest.TestCase):
         def boom(_c):
             raise ValueError("x")
 
-        self.workers.run_async(boom, lambda r, e: got.append(e), QWidget(), self.file_db())
+        con = self.file_db()
+        owner = own_widget(self, QWidget())
+        self.workers.run_async(boom, lambda r, e: got.append(e), owner, con)
         self.pump(lambda: got)
         self.assertEqual(len(seen), 1)
         with self.assertRaises(sqlite3.ProgrammingError):
@@ -140,9 +147,45 @@ class RunAsyncTest(unittest.TestCase):
         for cls in (CustomersPage, ItemsPage, ContractsPage, PurchasesListPage, SalesPage, LotsPage,
                     StockPage, SuppliersPage):
             with self.subTest(page=cls.__name__):
-                page = cls(session)
+                page = own_widget(self, cls(session))
                 self.assertIsInstance(page.fetch(reader, "", page.filter_key, 0), list)
         self.assertIsNotNone(dashboard_view.get(reader, period="today"))
+
+    def test_failed_setup_and_test_dispose_widgets_before_closing_database(self):
+        import sqlite3
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from shiboken6 import isValid
+
+        for fail_setup in (False, True):
+            with self.subTest(fail_setup=fail_setup):
+                destroyed, timed_out, widgets = [], [], []
+
+                class FailingCase(unittest.TestCase):
+                    def setUp(self, widgets=widgets, destroyed=destroyed,
+                              timed_out=timed_out, fail_setup=fail_setup):
+                        assert_no_widget_leaks(self)
+                        con = sqlite3.connect(":memory:")
+                        self.addCleanup(con.close)
+                        widget = own_widget(self, QWidget())
+                        widgets.append(widget)
+                        widget.destroyed.connect(lambda: destroyed.append(con.execute("SELECT 1").fetchone()))
+                        timer = QTimer(widget, singleShot=True, interval=0)
+                        timer.timeout.connect(lambda: timed_out.append(True))
+                        timer.start()
+                        if fail_setup:
+                            self.fail("intentional setup failure")
+
+                    def runTest(self):
+                        self.fail("intentional test failure")
+
+                result = unittest.TestResult()
+                FailingCase().run(result)
+                self.assertEqual(len(result.failures), 1)
+                self.assertEqual(result.errors, [])
+                self.assertEqual(destroyed, [(1,)])
+                self.assertEqual(timed_out, [])
+                self.assertFalse(isValid(widgets[0]))
 
 
 @require_qt()
@@ -152,14 +195,15 @@ class NavigationRefreshTest(unittest.TestCase):
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui.session import Session
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, admin)
         self.app = get_app()
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
-        self.addCleanup(self.con.close)
+        assert_no_widget_leaks(self)
 
     def test_returning_to_a_screen_shows_rows_added_meanwhile(self):
         from morv.ui.shell import MainWindow

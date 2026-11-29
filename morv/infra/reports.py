@@ -2,6 +2,8 @@
 import csv
 import os
 import sqlite3
+import threading
+import time
 import uuid
 from calendar import monthrange
 from dataclasses import dataclass, replace
@@ -405,6 +407,23 @@ def journal(con, start: str, end: str, full: bool = False) -> Table:
                  (DATE, CODE, TEXT, TEXT, MONEY, MONEY), tuple(rows), 2)
 
 
+_PUBLISH_LOCK = threading.Lock()
+_PUBLISH_TRIES, _PUBLISH_WAIT = 20, 0.05
+
+
+def _publish(part: str, path: str) -> None:
+    """Replace path with part; Windows refuses overlapping or shared replaces, so serialize and retry."""
+    with _PUBLISH_LOCK:
+        for attempt in range(1, _PUBLISH_TRIES + 1):
+            try:
+                os.replace(part, path)
+                return
+            except PermissionError:
+                if attempt == _PUBLISH_TRIES:
+                    raise
+                time.sleep(_PUBLISH_WAIT)
+
+
 def journal_csv(con, start: str, end: str, path: str) -> None:
     """Stream the whole journal to CSV in one read snapshot; same bytes as to_csv of journal(full=True)."""
     start, end = _range(start, end)
@@ -422,7 +441,7 @@ def journal_csv(con, start: str, end: str, path: str) -> None:
                     w.writerow(_csv_row(("", "", "", f"{code} {name}", debit, credit), kinds))
                     debit_total, credit_total = debit_total + debit, credit_total + credit
             w.writerow(_csv_row(("", "", "الإجمالي", "", debit_total, credit_total), kinds))
-        os.replace(part, path)
+        _publish(part, path)
     except BaseException:
         Path(part).unlink(missing_ok=True)
         raise
