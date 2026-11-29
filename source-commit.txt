@@ -1,0 +1,5 @@
+source_ref=feat/pos-dot-batch-choice
+source_sha=8ca4279afad63ada98ae793af8d07cefd864405b
+checkout_sha=28cda9488df5b12d0d21483aa651c06db0b9d69c
+run_id=46231433019
+run_attempt=1
