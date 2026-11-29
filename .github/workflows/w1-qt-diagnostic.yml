@@ -83,3 +83,84 @@ jobs:
           os._exit(0 if success else 1)
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  full-replay:
+    if: github.event.pull_request.number == 198
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [native, native-repeat, observe]
+    name: Qt full replay (${{ matrix.case }})
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '6354a7658ee6d1326653a93da9ad550d0a649eb3'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Replay original failing shard without changing its selection
+        if: matrix.case != 'observe'
+        shell: pwsh
+        env:
+          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-3
+        run: |
+          git rev-parse HEAD
+          python tools/ci_shards.py run --platform windows-latest --count 4 --index 3 --report shard-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Observe Qt state before module boundaries and the failing test
+        if: matrix.case == 'observe'
+        shell: pwsh
+        env:
+          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-3
+        run: |
+          git rev-parse HEAD
+          @'
+          import sys
+          from collections import Counter
+
+          from tools import ci_shards
+
+          class ObservedResult(ci_shards.TrackingResult):
+              last_module = None
+
+              def startTest(self, test):
+                  super().startTest(test)
+                  module = type(test).__module__
+                  target = test.id().endswith(
+                      ".test_applying_the_theme_under_a_show_filter_is_survivable")
+                  if module != self.last_module or target:
+                      self.last_module = module
+                      from PySide6.QtWidgets import QApplication
+                      app = QApplication.instance()
+                      if app is not None:
+                          import shiboken6
+                          widgets = app.topLevelWidgets()
+                          kinds = Counter(type(w).__name__ for w in widgets
+                                          if shiboken6.isValid(w))
+                          print("QT_STATE", test.id(), "top_levels", len(widgets),
+                                "types", dict(sorted(kinds.items())), flush=True)
+                          del widgets
+                      else:
+                          print("QT_STATE", test.id(), "no QApplication", flush=True)
+
+          ci_shards.TrackingResult = ObservedResult
+          sys.argv = ["ci_shards.py", "run", "--platform", "windows-latest",
+                      "--count", "4", "--index", "3", "--report", "shard-report.json"]
+          ci_shards.main()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload execution manifest if produced
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w1-full-replay-${{ matrix.case }}
+          path: shard-report.json
+          if-no-files-found: warn
+          retention-days: 7
