@@ -126,6 +126,18 @@ class MonthlyTaxTest(TaxHelpers, unittest.TestCase):
                                       "ORDER BY no", (c.id,)).fetchall() for c in (up, mo)]
         self.assertEqual(cashflows[0], cashflows[1])
 
+    def test_displayed_totals_match_the_schedule_and_the_receivable_in_both_modes(self):
+        for kw in ({"tax_collection": M, "tax_method": None}, {}, {"tax_collection": M, "tax_method": None, "down": 14000}):
+            before = self.balance("1320")
+            view = installment_view.get_contract(self.con, self.contract(**kw).id)
+            due = sum(r[2] + r[6] for r in view.rows)
+            spread = sum(r[6] for r in view.rows)
+            self.assertEqual(view.instalments_due, due)
+            self.assertEqual(view.customer_total, view.down + due + (view.interest_tax - spread))
+            self.assertEqual(self.balance("1320") - before, due)              # the receivable is the schedule
+            self.assertEqual(installment_view.collection_view(self.con, view.id).remaining_total, due)
+            self.assertEqual(spread, view.interest_tax if view.tax_collection == M else 0)
+
     def test_cancelling_or_returning_is_refused_in_this_mode_too(self):
         c = self.monthly()
         sale_id, line_id = self.con.execute(

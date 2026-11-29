@@ -2,9 +2,11 @@
 import os
 import shutil
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
+from morv.core.money import fmt
 from tests.qt_app import get_app, require_qt
 
 NID = "29001011201234"
@@ -134,6 +136,25 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertIsNotNone(f.posted)
         self.assertEqual(self.con.execute("SELECT tax_collection, tax_pay_method FROM installment_contracts"
                                           ).fetchone(), ("monthly", None))
+
+    def test_monthly_tax_totals_and_remaining_column_match_the_schedule(self):
+        self.enable_interest_tax()
+        _p, f = self.opened_form()
+        f.down.setText("2000.00")
+        f.tax_collection.setCurrentIndex(f.tax_collection.findData("monthly"))
+        rows, tax = f.model.rows, f._itax.tax
+        self.assertEqual(sum(r[2] for r in rows), f._terms.instalments_total + tax)       # shown instalments
+        for i, r in enumerate(rows):
+            self.assertEqual(r[5], sum(x[2] for x in rows[i + 1:]))                       # remaining after paying
+        shown = f.summary["إجمالي الأقساط (بدون المقدم)"].text()
+        self.assertIn(fmt(f._terms.instalments_total + tax), "".join(ch for ch in shown if unicodedata.category(ch) != "Cf"))
+        f.national_id.setText(NID)
+        f.post()
+        from morv.infra import installment_view
+        cid = self.con.execute("SELECT id FROM installment_contracts").fetchone()[0]
+        view = installment_view.get_contract(self.con, cid)
+        self.assertEqual(view.instalments_due, sum(r[2] for r in rows))
+        self.assertEqual(view.customer_total, f._terms.contract_total + tax)
 
     def test_bad_terms_block_approval_without_crashing(self):
         _p, f = self.opened_form()

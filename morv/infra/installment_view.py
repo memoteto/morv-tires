@@ -29,6 +29,16 @@ class ContractView:
     interest_tax: int = 0
     tax_collection: str | None = None
 
+    @property
+    def instalments_due(self) -> int:
+        """Everything the schedule collects: principal, interest and any tax spread over the rows."""
+        return self.instalments_total + sum(r[6] for r in self.rows)
+
+    @property
+    def customer_total(self) -> int:
+        """Down payment plus schedule plus interest tax, however the tax is collected."""
+        return self.contract_total + self.interest_tax
+
 
 def _like(query: str) -> str:
     return f"%{(query or '').strip()}%"

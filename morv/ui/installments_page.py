@@ -181,7 +181,8 @@ class ContractsPage(ListPage):
         self.heading(ltr(c.number), f"{c.customer_name} · {ltr(c.customer_mobile)}")
         self.summary_metrics([
             ("إجمالي العقد", ltr(fmt(c.contract_total))),
-            ("إجمالي الأقساط", ltr(fmt(c.instalments_total))),
+            ("إجمالي الأقساط" + (" (شامل الضريبة)" if c.tax_collection == "monthly" else ""),
+             ltr(fmt(c.instalments_due))),
             ("المبلغ المموّل", ltr(fmt(c.financed))),
         ])
         self.summary_section("بيانات العقد", "calendar")
@@ -195,6 +196,7 @@ class ContractsPage(ListPage):
         if c.interest_tax:
             how = "موزعة على الأقساط" if c.tax_collection == "monthly" else "دُفعت عند التعاقد"
             details.append((f"ضريبة الفوائد ({how})", ltr(fmt(c.interest_tax))))
+            details.append(("إجمالي ما سيدفعه العميل", ltr(fmt(c.customer_total))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
         details.append(("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق"))
@@ -481,8 +483,9 @@ class ContractForm(QWidget):
         self.post_btn.setEnabled(True)
         shares = (tax_calc.split_monthly(self._itax.tax, terms.months)
                   if self._itax and self._collection() == tax_calc.MONTHLY else (0,) * terms.months)
-        self.model.reset_rows([(r.no, r.due_date, r.amount + s, r.principal, r.markup, r.balance_after, s)
-                               for r, s in zip(terms.rows, shares, strict=True)])
+        self.model.reset_rows([(r.no, r.due_date, r.amount + s, r.principal, r.markup,
+                                r.balance_after + sum(shares[i + 1:]), s)
+                               for i, (r, s) in enumerate(zip(terms.rows, shares, strict=True))])
         self._show_summary(terms)
 
     def _show_summary(self, terms) -> None:
@@ -512,7 +515,8 @@ class ContractForm(QWidget):
             "المبلغ المموّل": terms.financed,
             "الفائدة": terms.markup,
             "فائدة كل شهر": terms.markup // terms.months,
-            "إجمالي الأقساط (بدون المقدم)": terms.instalments_total,
+            "إجمالي الأقساط (بدون المقدم)": terms.instalments_total + (
+                self._itax.tax if self._itax and self._collection() == tax_calc.MONTHLY else 0),
             "إجمالي العقد": terms.contract_total,
         }
         for key, value in shown.items():
