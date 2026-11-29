@@ -1,6 +1,7 @@
 """Streamed journal CSV: same bytes as the table export, one read snapshot, clean failure."""
 import tempfile
 import threading
+import traceback
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -103,7 +104,7 @@ class JournalCsvTests(unittest.TestCase):
                 with patch.object(reports, "_journal_groups", slow):
                     reports.journal_csv(reader, "2026-11-01", "2026-11-30", target)
             except Exception as e:       # noqa: BLE001 - surfaced by the assertion below
-                errors.append(e)
+                errors.append("".join(traceback.format_exception(e)))
             finally:
                 reader.close()
 
