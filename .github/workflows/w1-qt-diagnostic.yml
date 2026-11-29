@@ -1,5 +1,4 @@
-# Temporary diagnostic for PR #198, separate from required CI.
-# Replay the exact merge commit and shard that crashed in CI #771.
+# Temporary W1 experiments. Never used to satisfy the required CI gate.
 name: W1 Qt diagnostic
 on:
   pull_request:
@@ -8,20 +7,21 @@ on:
       - '.github/workflows/w1-qt-diagnostic.yml'
 
 jobs:
-  targeted-state:
+  lifetime:
     if: github.event.pull_request.number == 198
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        case: [control, flush, passive-filter, state-trace, preview-default, preview-themed]
-    name: Qt state isolation (${{ matrix.case }})
+        case: [control, inventory, per-test, before-theme]
+    name: Qt lifetime (${{ matrix.case }})
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
       PYTHONUTF8: '1'
       DIAG_CASE: ${{ matrix.case }}
+      MORV_DATA_DIR: ${{ runner.temp }}/morv_data-2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Apply one guarded experiment in disposable checkout
+      - name: Trace surviving widgets or test controlled disposal
         if: matrix.case != 'control'
         shell: pwsh
         run: |
@@ -40,100 +40,120 @@ jobs:
           from pathlib import Path
           
           case = os.environ["DIAG_CASE"]
+          p = Path("tools/ci_shards.py")
+          src = p.read_text(encoding="utf-8")
+          anchor = "class TrackingResult(unittest.TextTestResult):\n"
+          if src.count(anchor) != 1:
+              raise RuntimeError("Unexpected TrackingResult")
           
-          def replace(path, before, after):
-              p = Path(path)
-              source = p.read_text(encoding="utf-8")
-              if source.count(before) != 1:
-                  raise RuntimeError("Unexpected source at " + path)
-              new = source.replace(before, after)
-              compile(new, str(p), "exec")
-              p.write_text(new, encoding="utf-8")
+          helper = '''def _qt_snapshot():
+              from PySide6.QtWidgets import QApplication
+              from shiboken6 import getCppPointer, isValid
+              app = QApplication.instance()
+              if app is None:
+                  return {}
+              return {getCppPointer(w)[0]: w for w in app.topLevelWidgets() if isValid(w)}
           
-          target = "tests/test_ui_transient_windows.py"
-          anchor = '        _step("theme-filter-install")\n'
-          if case == "flush":
-              replace(target, anchor,
-                      '        from PySide6.QtCore import QEvent\n'
-                      '        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)\n'
-                      + anchor)
-          elif case == "passive-filter":
-              # Diagnostic negative control ONLY: keep the filter installed but
-              # bypass its Python inspection in this one test, never in navigation.
-              replace(target, anchor,
-                      '        type(watch).eventFilter = lambda self, obj, event: False\n' + anchor)
-          elif case == "state-trace":
-              replace(target, anchor,
-                      '        print("QT_STATE", self.app.font().family(), self.app.font().pixelSize(),\n'
-                      '              self.app.font().pointSize(), self.app.layoutDirection(),\n'
-                      '              len(self.app.styleSheet()), len(self.app.topLevelWidgets()), flush=True)\n'
-                      + anchor)
-              replace("morv/ui/theme.py",
-                      '    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)\n'
-                      '    app.setFont(pick_font(font_size, font_family))\n'
-                      '    app.setPalette(palette(t))\n'
-                      '    app.setStyleSheet(qss(t))\n',
-                      '    print("THEME_STAGE direction", flush=True)\n'
-                      '    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)\n'
-                      '    print("THEME_STAGE font", flush=True)\n'
-                      '    app.setFont(pick_font(font_size, font_family))\n'
-                      '    print("THEME_STAGE palette", flush=True)\n'
-                      '    app.setPalette(palette(t))\n'
-                      '    print("THEME_STAGE stylesheet", flush=True)\n'
-                      '    app.setStyleSheet(qss(t))\n'
-                      '    print("THEME_STAGE done", flush=True)\n')
-          elif case in ("preview-default", "preview-themed"):
-              path = "tests/test_ui_preview_layout.py"
-              if case == "preview-themed":
-                  replace(path, '        self.app = get_app()\n        self.page = SamplePage(None)\n',
-                          '        self.app = get_app()\n'
-                          '        from morv.ui import theme\n'
-                          '        theme.apply(self.app, False, theme.DEFAULT_FONT, theme.DEFAULT_SIZE)\n'
-                          '        self.page = SamplePage(None)\n')
-              replace(path, '        self.assertTrue(self.page._filter_layout_state[0])\n',
-                      '        from morv.ui.tokens import LAYOUT\n'
-                      '        buttons = list(self.page.filter_buttons.values())\n'
-                      '        available = self.page.width() - 2 * LAYOUT["page_margin"]\n'
-                      '        needed = LAYOUT["search_min"] + sum(b.sizeHint().width() for b in buttons) + 8 * len(buttons)\n'
-                      '        print("REFLOW_STATE", {"available": available, "needed": needed,\n'
-                      '              "page_width": self.page.width(), "font": self.app.font().family(),\n'
-                      '              "pixel_size": self.app.font().pixelSize(), "stylesheet_len": len(self.app.styleSheet()),\n'
-                      '              "hints": [b.sizeHint().width() for b in buttons],\n'
-                      '              "wrapped": self.page._filter_layout_state}, flush=True)\n'
-                      '        self.assertTrue(self.page._filter_layout_state[0])\n')
-          else:
-              raise RuntimeError("Unknown experiment")
+          
+          def _qt_dispose(widgets):
+              from PySide6.QtCore import QEvent
+              from PySide6.QtWidgets import QApplication
+              from shiboken6 import isValid
+              from morv.ui.workers import wait_all
+              app = QApplication.instance()
+              wait_all()
+              for widget in widgets:
+                  if isValid(widget):
+                      widget.deleteLater()
+              app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+              app.processEvents()
+          
+          
+          '''
+          
+          old = """    def startTest(self, test):
+                  self.started.append(test.id())
+                  super().startTest(test)
+          """
+          new = """    def startTest(self, test):
+                  self._before = set(_qt_snapshot())
+                  if not hasattr(self, "_origins"):
+                      self._origins = {}
+                  if test.id().endswith(".test_applying_the_theme_under_a_show_filter_is_survivable"):
+                      remaining = _qt_snapshot()
+                      for ptr, widget in remaining.items():
+                          print("REMAINING", hex(ptr), type(widget).__name__, widget.objectName(),
+                                "owner-test", self._origins.get(ptr, "unknown"), flush=True)
+                      print("QT_REMAINING_COUNT", len(remaining), flush=True)
+                      if os.environ["DIAG_CASE"] == "before-theme":
+                          _qt_dispose(list(remaining.values()))
+                          print("AFTER_TARGET_CLEANUP", len(_qt_snapshot()), flush=True)
+                          del remaining
+                          self._before = set(_qt_snapshot())
+                  self.started.append(test.id())
+                  super().startTest(test)
+          
+              def stopTest(self, test):
+                  current = _qt_snapshot()
+                  self._origins = {ptr: name for ptr, name in self._origins.items() if ptr in current}
+                  new = {ptr: widget for ptr, widget in current.items() if ptr not in self._before}
+                  for ptr, widget in new.items():
+                      self._origins[ptr] = test.id()
+                      print("NEW_TOP_LEVEL", hex(ptr), type(widget).__name__, widget.objectName(),
+                            test.id(), flush=True)
+                  if new and os.environ["DIAG_CASE"] == "per-test":
+                      _qt_dispose(list(new.values()))
+                      print("AFTER_TEST_CLEANUP", test.id(), len(_qt_snapshot()), flush=True)
+                  super().stopTest(test)
+          """
+          if src.count(old) != 1:
+              raise RuntimeError("Unexpected startTest")
+          if case not in ("inventory", "per-test", "before-theme"):
+              raise RuntimeError("Unknown diagnostic case")
+          new_src = src.replace(anchor, helper + anchor).replace(old, new)
+          compile(new_src, str(p), "exec")
+          p.write_text(new_src, encoding="utf-8")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff
-      - name: Replay exact failing 339-test Windows shard
-        if: matrix.case != 'preview-default' && matrix.case != 'preview-themed'
+      - name: Replay exact 339-test shard with unchanged assertions
         shell: pwsh
-        env:
-          MORV_DATA_DIR: ${{ runner.temp }}/morv_data-2
         run: |
-          git rev-parse HEAD
           python tools/ci_shards.py run --platform windows-latest --count 4 --index 2 --report shard-report.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $report = Get-Content shard-report.json -Raw | ConvertFrom-Json
           if (!$report.success -or $report.selected_ids.Count -ne 339 -or $report.started_ids.Count -ne 339) {
               throw 'Unexpected shard or incomplete execution'
           }
-      - name: Compare filter reflow under default and central theme
-        if: matrix.case == 'preview-default' || matrix.case == 'preview-themed'
-        shell: pwsh
-        env:
-          MORV_DATA_DIR: ${{ runner.temp }}/morv-preview
-        run: |
-          python -m unittest -v tests.test_ui_preview_layout.PreviewLayoutTest.test_filters_reflow_without_losing_buttons
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload diagnostic execution manifest
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: w1-state-${{ matrix.case }}
+          name: w1-lifetime-${{ matrix.case }}
           path: shard-report.json
           if-no-files-found: ignore
           retention-days: 7
+  preview-regression:
+    if: github.event.pull_request.number == 198
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: '1'
+      PYTHONUTF8: '1'
+      MORV_DATA_DIR: ${{ runner.temp }}/morv-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run isolated preview layout class with explicit theme
+        shell: pwsh
+        run: |
+          python -m unittest -v tests.test_ui_preview_layout
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
