@@ -1,12 +1,16 @@
 """Report catalog: each report builds one uniform read-only Table from posted ledger data."""
 import csv
+import os
 import sqlite3
+import uuid
 from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from pathlib import Path
 
 from morv.core.money import fmt
 from morv.infra import customer_receipts, income_statement, ledger, suspended_balances
+from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -351,18 +355,41 @@ SOURCE_TEXT = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_i
                "stock_issue": "صرف مخزون"}
 
 
+def _journal_groups(con, start: str, end: str):
+    """Yield ((id, day, source, source_id, memo), lines) per posted entry from one ordered cursor."""
+    # Materialised and ordered first, so the lines of each entry stream out without sorting the whole join.
+    cur = con.execute("WITH e AS MATERIALIZED (SELECT id, entry_date, source_type, source_id, memo FROM journal_entries "
+                      "WHERE status = 'posted' AND entry_date BETWEEN ? AND ? ORDER BY entry_date, id) "
+                      "SELECT e.id, e.entry_date, e.source_type, e.source_id, coalesce(e.memo, ''), "
+                      "l.account_code, a.name, l.debit, l.credit FROM e "
+                      "LEFT JOIN journal_lines l ON l.entry_id = e.id LEFT JOIN accounts a ON a.code = l.account_code "
+                      "ORDER BY e.entry_date, e.id, l.line_no", (start, end))
+    try:
+        head, lines = None, []
+        for entry_id, day, source, source_id, memo, code, name, debit, credit in cur:
+            if head is None or entry_id != head[0]:
+                if head is not None:
+                    yield head, lines
+                head, lines = (entry_id, day, source, source_id, memo), []
+            if code is not None:
+                lines.append((code, name, debit, credit))
+        if head is not None:
+            yield head, lines
+    finally:
+        cur.close()
+
+
+def _journal_count(con, start: str, end: str) -> int:
+    return con.execute("SELECT count(*) FROM journal_entries WHERE status = 'posted' AND entry_date BETWEEN ? AND ?",
+                       (start, end)).fetchone()[0]
+
+
 def journal(con, start: str, end: str, full: bool = False) -> Table:
     """Posted entries with all their lines, oldest first; the screen stops at a line limit, exports do not."""
     start, end = _range(start, end)
     rows, shown, truncated = [], 0, False
     debit_total = credit_total = 0
-    entries = con.execute("SELECT id, entry_date, source_type, source_id, coalesce(memo, '') FROM journal_entries "
-                          "WHERE status = 'posted' AND entry_date BETWEEN ? AND ? ORDER BY entry_date, id",
-                          (start, end)).fetchall()
-    for entry_id, day, source, source_id, memo in entries:
-        lines = con.execute("SELECT l.account_code, a.name, l.debit, l.credit FROM journal_lines l "
-                            "JOIN accounts a ON a.code = l.account_code WHERE l.entry_id = ? ORDER BY l.line_no",
-                            (entry_id,)).fetchall()
+    for (_id, day, source, source_id, memo), lines in _journal_groups(con, start, end):
         if not full and shown + len(lines) > JOURNAL_LIMIT:
             truncated = True
             break
@@ -373,9 +400,32 @@ def journal(con, start: str, end: str, full: bool = False) -> Table:
         shown += len(lines)
     rows.append(("grand", ("", "", "الإجمالي", "", debit_total, credit_total)))
     note = f" · عُرضت أول {shown} سطرًا فقط؛ ضيّق الفترة أو صدّر التقرير للكل" if truncated else ""
-    return Table("journal", TITLES["journal"], f"من {start} إلى {end} · {len(entries)} قيدًا{note}",
+    return Table("journal", TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا{note}",
                  ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"),
                  (DATE, CODE, TEXT, TEXT, MONEY, MONEY), tuple(rows), 2)
+
+
+def journal_csv(con, start: str, end: str, path: str) -> None:
+    """Stream the whole journal to CSV in one read snapshot; same bytes as to_csv of journal(full=True)."""
+    start, end = _range(start, end)
+    kinds = (DATE, CODE, TEXT, TEXT, MONEY, MONEY)
+    part = f"{path}.{uuid.uuid4().hex}.part"     # unique per export; a failure never touches an older file or another export
+    try:
+        with read_snapshot(con), open(part, "x", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            _csv_head(w, TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا",
+                      ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"))
+            debit_total = credit_total = 0
+            for (_id, day, source, source_id, memo), lines in _journal_groups(con, start, end):
+                w.writerow(_csv_row((day, f"{SOURCE_TEXT.get(source, source)} #{source_id}", memo, "", None, None), kinds))
+                for code, name, debit, credit in lines:
+                    w.writerow(_csv_row(("", "", "", f"{code} {name}", debit, credit), kinds))
+                    debit_total, credit_total = debit_total + debit, credit_total + credit
+            w.writerow(_csv_row(("", "", "الإجمالي", "", debit_total, credit_total), kinds))
+        os.replace(part, path)
+    except BaseException:
+        Path(part).unlink(missing_ok=True)
+        raise
 
 
 def daily_sales(con, start: str, end: str) -> Table:
@@ -913,13 +963,20 @@ def _safe(text: str) -> str:
     return "'" + text if text.startswith(_FORMULA_LEAD) else text
 
 
+def _csv_row(cells, kinds) -> list[str]:
+    return [_cell(v, k).replace(",", "") if k == MONEY else _safe(_cell(v, k)) for v, k in zip(cells, kinds, strict=True)]
+
+
+def _csv_head(w, title: str, subtitle: str, headers) -> None:
+    w.writerow([_safe(title)])
+    w.writerow([_safe(subtitle)])
+    w.writerow([_safe(h) for h in headers])
+
+
 def to_csv(table: Table, path: str) -> None:
     """UTF-8 with BOM so Excel opens Arabic correctly; money as plain pounds with two decimals."""
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow([_safe(table.title)])
-        w.writerow([_safe(table.subtitle)])
-        w.writerow([_safe(h) for h in table.headers])
+        _csv_head(w, table.title, table.subtitle, table.headers)
         for _kind, cells in table.rows:
-            w.writerow([_cell(v, k).replace(",", "") if k == MONEY else _safe(_cell(v, k))
-                        for v, k in zip(cells, table.kinds, strict=True)])
+            w.writerow(_csv_row(cells, table.kinds))
