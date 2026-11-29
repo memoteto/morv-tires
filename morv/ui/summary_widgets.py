@@ -86,6 +86,12 @@ def section(title: str, icon_name: str | None = None) -> QWidget:
     return section
 
 
+def is_atomic_value(value: str) -> bool:
+    """Keep numbers and short machine-readable references together."""
+    clean_value = str(value).strip("\u2066\u2069\u200f")
+    return bool(re.fullmatch(r"[-+]?[A-Za-z0-9٠-٩][A-Za-z0-9٠-٩ .,:/+%()_×=\-]*", clean_value))
+
+
 def metrics(metrics: list[tuple[str, str]]) -> QWidget:
     wrapper = QWidget()
     grid = QGridLayout(wrapper)
@@ -106,7 +112,7 @@ def metrics(metrics: list[tuple[str, str]]) -> QWidget:
         amount.setObjectName("summaryMetricValue")
         amount.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
         clean_value = str(value).strip("\u2066\u2069\u200f")
-        atomic = bool(re.fullmatch(r"[-+]?[A-Za-z0-9٠-٩][A-Za-z0-9٠-٩ .,:/+%()_×=\-]*", clean_value))
+        atomic = is_atomic_value(value)
         amount.setWordWrap(not atomic)
         if atomic:
             amount.setToolTip(clean_value)
