@@ -55,6 +55,7 @@ SETTINGS_GROUPS = (
     ("الإدارة المالية", "treasury", (
         ("partners", "الشركاء", "customers", "treasury.manage"),
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
+        ("tax", "الضريبة", "reports", "settings.edit"),
     )),
     ("الأمان والبيانات", "shield", (
         ("users", "المستخدمون والصلاحيات", "user", "users.manage"),
@@ -126,6 +127,10 @@ class SettingsPage(PageFrame):
             from morv.ui.opening_dialogs import OpeningTab
             self.opening_tab = OpeningTab(self.session)
             return self.opening_tab
+        if key == "tax":
+            from morv.ui.tax_settings import TaxTab
+            self.tax_tab = TaxTab(self.session)
+            return self.tax_tab
         if key == "users":
             self.users_tab = UsersTab(self.session)
             return self.users_tab
