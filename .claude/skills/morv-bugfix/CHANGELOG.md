@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-11-30: PR #231 / [CI #894](https://github.com/memoteto/morv-tires/actions/runs/46420981912): the cursor test created top-level buttons. A plain Qt 6.12 baseline reproduced ArrowCursor with WA_SetCursor=True after unsetCursor(), whereas a child control cleared the flag. A parented fixture preserves the original false-flag assertion; actual QtTest mouse moves cover both button classes/themes and inherited/custom cursors. Ruff and 27 targeted tests passed locally; production feedback and checkbox rendering code are unchanged. Final cross-platform CI is recorded in the PR.
+
 - 2026-11-30: PR #225 / [CI #870](https://github.com/memoteto/morv-tires/actions/runs/46391736343) reproduced a 1523 vs 1522 widget-count failure: an unchanged alert snapshot recreated the dashboard Notice after theme-setting writes. Commit 32e5b60 separates finished/changed signals; existing lifecycle and idle assertions were preserved, a no-change signal regression was added, and [CI #871](https://github.com/memoteto/morv-tires/actions/runs/46393994046) passed 1620 discovered tests on each OS. This verifies the diagnosed path, not every Qt lifetime failure.
 
 - 2026-11-21: first version, built from the owner interview and the project history.

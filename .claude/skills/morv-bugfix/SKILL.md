@@ -15,6 +15,7 @@ description: Use when a Morv Tires test, CI job or screen behaves wrongly and ne
 
 ## Rules
 - Never disable a test, loosen an expectation, or add a workaround that hides the error.
+- Match Qt test widget ownership to production: unsetCursor() on a standalone window can retain WA_SetCursor while restoring ArrowCursor. Check parented controls with real mouse moves, inherited/custom cursors and the unchanged cursor-ownership assertion before changing production cleanup.
 - For shared asynchronous UI feeds, distinguish load completion from changed content. Rebuilding unchanged widgets can churn deferred-delete children during theme changes; retain strict lifecycle/widget-count regressions and verify idle work as well as visible results.
 - If the test expectation was wrong, say so and show why (for example a pound value where piasters were expected).
 - A merged migration is never edited; fix forward with a new one.
