@@ -2,18 +2,18 @@
 import uuid
 from datetime import date
 
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QLabel, QLineEdit, QPushButton,
-                               QTableView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QLabel, QLineEdit,
+                               QVBoxLayout, QWidget)
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import ledger, opening_balances
 from morv.infra.opening_balances import OpeningError, OpeningLine
-from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns
-from morv.ui.listpage import TupleModel
+from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields
+from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.modal import Modal
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import (DateEdit, Notice, action_row, card, danger_button, field, ltr_edit, muted,
+from morv.ui.widgets import (DateEdit, Notice, action_row, card, danger_button, field, icon_button, ltr_edit, muted,
                              primary_button, section_card)
 
 TYPES = [("account", "نقدية أو بنك أو أصل أو التزام"), ("customer", "رصيد عميل"), ("supplier", "رصيد مورد"),
@@ -22,14 +22,14 @@ TYPES = [("account", "نقدية أو بنك أو أصل أو التزام"), ("
 SIDE_TEXT = {"asset": "أصل", "liability": "التزام", "equity": "حقوق ملكية"}
 
 
-class OpeningBalancesDialog(Modal):
+class OpeningBalancesDialog(DocumentDraftDialog):
     def __init__(self, session, parent=None):
-        super().__init__("الأرصدة الافتتاحية", parent, width=700)
+        super().__init__("الأرصدة الافتتاحية", parent)
         self.session, self.saved, self.previewed = session, None, False
         self._key = uuid.uuid4().hex
         self.lines: list[OpeningLine] = []
         self._draft_rows = []
-        self.body.addWidget(muted("الأصول − الالتزامات = حقوق الملكية"))
+        self.form.addWidget(muted("الأصول − الالتزامات = حقوق الملكية"))
         self.kind = QComboBox()
         for key, label in TYPES:
             self.kind.addItem(label, key)
@@ -42,52 +42,28 @@ class OpeningBalancesDialog(Modal):
         self.date.setText(date.today().isoformat())
         self.note = QLineEdit()
         self.note.setPlaceholderText("ملاحظة (اختياري)")
-        self.body.addWidget(AdaptiveFields([
-            field("تاريخ بدء التشغيل *", self.date), field("ملاحظة", self.note),
-        ]))
-        self.target_field = field("الحساب أو الطرف", self.target)
-        self.body.addWidget(AdaptiveFields([field("النوع *", self.kind), self.target_field]))
-        self.amount_field = field("المبلغ", self.amount)
-        self.body.addWidget(self.amount_field)
-        self.stock_fields = AdaptiveFields([
-            field("الكمية", self.qty), field("تكلفة الوحدة", self.unit_cost), field("DOT", self.dot),
-        ])
-        self.body.addWidget(self.stock_fields)
-        self.line_model = TupleModel([
+        self.draft_fields([("تاريخ بدء التشغيل *", self.date), ("ملاحظة", self.note)])
+        self.line_fields = self.draft_fields([
+            ("النوع *", self.kind), ("الحساب أو الطرف", self.target), ("المبلغ", self.amount)])
+        self.target_field = self.target.parentWidget()
+        self.amount_field = self.amount.parentWidget()
+        self.stock_fields = self.draft_fields([
+            ("الكمية", self.qty), ("تكلفة الوحدة", self.unit_cost), ("DOT", self.dot)])
+        self.finish_line_entry()
+        self.add_draft_table([
             ("النوع", lambda r: r[0]), ("الحساب أو الطرف", lambda r: r[1]),
             ("التفاصيل", lambda r: r[2]), ("المبلغ", lambda r: r[3]),
         ])
-        self.line_table = QTableView()
-        self.line_table.setObjectName("summaryTable")
-        self.line_table.setModel(self.line_model)
-        self.line_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.line_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.line_table.setAlternatingRowColors(True)
-        self.line_table.setShowGrid(False)
-        self.line_table.verticalHeader().hide()
-        self.line_table.setFixedHeight(5 * LAYOUT["summary_table_row_height"])
-        self.columns = AdaptiveTableColumns(self.line_table, {0: 3, 1: 4, 2: 4, 3: 3}, {})
-        self.body.addWidget(self.line_table)
-        self.summary = muted("لم تُضف أسطر بعد.")
-        self.body.addWidget(self.summary)
-        self.total_labels = [QLabel("—") for _ in range(4)]
-        self.totals = AdaptiveFields([
-            field(title, label) for title, label in zip(
-                ("الأصول", "الالتزامات", "حقوق الملكية", "الفرق"), self.total_labels, strict=True)
-        ])
-        self.body.addWidget(self.totals)
-        self.totals.hide()
+        self.add_totals(["الأصول", "الالتزامات", "حقوق الملكية", "الفرق"])
         self.kind.currentIndexChanged.connect(self._fill_targets)
-        add = QPushButton("إضافة السطر")
-        add.clicked.connect(self.add_line)
-        undo = QPushButton("حذف آخر سطر")
-        undo.clicked.connect(self.remove_last)
-        review = QPushButton("معاينة القيود")
-        review.clicked.connect(self.review)
-        for w in (add, undo, review):
-            self.add_footer_widget(w)
+        self.undo_button = icon_button("حذف آخر سطر", "fa6-trash-can")
+        self.undo_button.clicked.connect(self.remove_last)
+        self.line_actions.addWidget(self.undo_button)
+        self.line_actions.addStretch(1)
         self.post_btn = self.add_footer("اعتماد الأرصدة", self.save)
         self.post_btn.setEnabled(False)
+        self.date.textChanged.connect(self._invalidate)
+        self.note.textChanged.connect(self._invalidate)
         self._fill_targets()
 
     def _fill_targets(self) -> None:
@@ -112,9 +88,16 @@ class OpeningBalancesDialog(Modal):
         if key is None and kind != "retained":
             self.notice.show_message("اختر الحساب أو الطرف")
             return
+        for editor in (self.amount, self.qty, self.unit_cost):
+            editor.parentWidget().set_error("")
         try:
             if kind == "inventory":
-                line = OpeningLine("inventory", item_id=key, qty=int(self.qty.text().strip()),
+                try:
+                    qty = int(self.qty.text().strip())
+                except ValueError:
+                    self.field_error(self.qty, "الكمية عدد صحيح")
+                    return
+                line = OpeningLine("inventory", item_id=key, qty=qty,
                                    unit_cost=parse_money(self.unit_cost.text()), dot=self.dot.text().strip() or None)
             else:
                 amount = parse_money(self.amount.text())
@@ -122,8 +105,8 @@ class OpeningBalancesDialog(Modal):
                                    partner_id=key if kind.startswith("partner") else None,
                                    customer_id=key if kind == "customer" else None,
                                    supplier_id=key if kind == "supplier" else None)
-        except (MoneyError, ValueError) as e:
-            self.notice.show_message(str(e) or "الكمية عدد صحيح")
+        except MoneyError as e:
+            self.field_error(self.unit_cost if kind == "inventory" else self.amount, str(e))
             return
         self.lines.append(line)
         amount = line.qty * line.unit_cost if kind == "inventory" else line.amount
@@ -181,7 +164,7 @@ class OpeningBalancesDialog(Modal):
 
 class ReverseOpeningDialog(Modal):
     def __init__(self, session, opening_id: int, parent=None):
-        super().__init__("عكس الأرصدة الافتتاحية", parent, width=520)
+        super().__init__("عكس الأرصدة الافتتاحية", parent, size="small")
         self.session, self.opening_id, self.saved = session, opening_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند عكسي، ولا يُقبل إلا قبل بدء أي مستند آخر."))

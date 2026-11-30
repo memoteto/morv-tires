@@ -18,6 +18,8 @@ class _ContentFitFilter(QObject):
 
 
 class Modal(QDialog):
+    release_on_close = False
+
     def __init__(self, title: str, parent=None, width: int | None = None, *,
                  size: str = "medium", table_mode: bool = False, height: int | None = None,
                  keep_on_screen: bool = True):
@@ -109,6 +111,13 @@ class Modal(QDialog):
         self._apply_screen_limits(screen)
         QShortcut(QKeySequence("Esc"), self, activated=self.reject)
 
+    def exec(self):
+        try:
+            return super().exec()
+        finally:
+            if self.release_on_close:
+                self.deleteLater()
+
     def _apply_screen_limits(self, screen) -> None:
         if screen is None:
             return
@@ -165,6 +174,12 @@ class Modal(QDialog):
         self.footer_layout.insertWidget(0, btn)
         self.footer_layout.insertWidget(1, cancel)
         self.footer.show()
+        return btn
+
+    def add_close_footer(self, on_close=None, *, text: str = "إغلاق") -> QPushButton:
+        btn = primary_button(text)
+        btn.clicked.connect(self.accept if on_close is None else on_close)
+        self.add_footer_widget(btn)
         return btn
 
     def notify(self, title: str, details: str = "", level: str = "success"):
@@ -293,15 +308,20 @@ class Message(Modal):
         n = Notice()
         n.show_message(text, "error" if error else "success")
         self.body.addWidget(n)
-        ok = primary_button("حسنًا")
-        ok.clicked.connect(self.accept)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_close_footer(text="حسنًا")
 
 
 def ask(parent, title: str, text: str, danger: bool = False) -> bool:
-    return Confirm(title, text, parent, danger).exec() == QDialog.DialogCode.Accepted
+    dialog = Confirm(title, text, parent, danger)
+    try:
+        return dialog.exec() == QDialog.DialogCode.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 def info(parent, title: str, text: str, error: bool = False) -> None:
-    Message(title, text, parent, error).exec()
+    dialog = Message(title, text, parent, error)
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()

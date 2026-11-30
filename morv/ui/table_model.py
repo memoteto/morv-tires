@@ -35,7 +35,7 @@ class TupleModel(QAbstractTableModel):
         return len(self.columns)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole:
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return self.columns[index.column()][1](self.rows[index.row()])
         if role == Qt.ItemDataRole.TextAlignmentRole and self.column_alignments is not None:
             return self.column_alignments[index.column()]

@@ -164,14 +164,21 @@ class StockTabsTest(unittest.TestCase):
         original = stock_pages.info
         stock_pages.info = lambda _p, title, text, error=False: shown.append((title, text, error))
         self.addCleanup(setattr, stock_pages, "info", original)
+        from unittest.mock import patch
+        toasts = []
+        notifier = patch.object(stock_pages, "notify", side_effect=lambda _p, text: toasts.append(text))
+        notifier.start()
+        self.addCleanup(notifier.stop)
         page = self.stock_page()
         self.assertIsNone(page.add_btn, "matching is a check, so it must not sit in the create slot")
         page.match_btn.click()
-        self.assertEqual(shown[-1][0], "المطابقة")
-        self.assertFalse(shown[-1][2])
-        self.assertIn("متطابق", shown[-1][1])
+        self.assertEqual(shown, [])
+        self.assertEqual(len(toasts), 1)
+        self.assertIn("متطابق", toasts[0])
         self.con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand - 1 WHERE item_id = ?", (self.battery,))
         page.match_btn.click()
+        self.assertEqual(len(toasts), 1)
+        self.assertEqual(shown[-1][0], "المطابقة")
         self.assertTrue(shown[-1][2])
         self.assertIn("فروق", shown[-1][1])
 

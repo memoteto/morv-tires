@@ -2,27 +2,28 @@
 import uuid
 from datetime import date
 
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
-from morv.infra import ledger, stock_adjustments
+from morv.infra import ledger, stock_adjustments, users
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
-from morv.ui.adaptive_layout import AdaptiveFields
+from morv.ui.document_table import DocumentDraftDialog, HistoryDialog, HistoryRecord
+from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, field, ltr_edit, muted
+from morv.ui.widgets import DateEdit, field, ltr_edit, muted
 
 SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purchase": "آخر تكلفة شراء", "manual": "تكلفة يدوية",
                "fifo": "تكلفة FIFO"}
 
 
-class StockAdjustmentDialog(Modal):
+class StockAdjustmentDialog(DocumentDraftDialog):
     def __init__(self, session, item_id: int | None = None, parent=None):
         super().__init__("تسوية جرد", parent)
         self.session, self.saved, self.previewed = session, None, False
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         self.lines: list[AdjustLine] = []
         self.names: dict[int, str] = {}
-        self.body.addWidget(muted("العجز والتلف يُصرفان بتكلفة FIFO على «فروق الجرد»، والزيادة تُدخل دفعة جديدة "
+        self.form.addWidget(muted("العجز والتلف يُصرفان بتكلفة FIFO على «فروق الجرد»، والزيادة تُدخل دفعة جديدة "
                                   "وتُقيَّد على «زيادة الجرد». راجع القيد قبل الاعتماد."))
         self.item = QComboBox()
         self.item.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -44,52 +45,67 @@ class StockAdjustmentDialog(Modal):
         self.reason.setPlaceholderText("سبب التسوية (إلزامي)")
         self.date = DateEdit()
         self.date.setText(date.today().isoformat())
-        self.body.addWidget(field("الصنف *", self.item))
-        self.body.addWidget(AdaptiveFields([
-            field("النوع *", self.direction), field("الكمية *", self.qty),
-        ]))
-        self.body.addWidget(AdaptiveFields([
-            field("DOT (زيادة)", self.dot), field("التكلفة اليدوية (زيادة)", self.cost),
-        ]))
-        self.body.addWidget(field("السبب *", self.reason))
-        self.body.addWidget(field("التاريخ *", self.date))
-        self.summary = muted("لم تُضف أسطر بعد.")
-        self.body.addWidget(self.summary)
-        add = QPushButton("إضافة السطر")
-        add.clicked.connect(self.add_line)
-        review = QPushButton("معاينة القيد")
-        review.clicked.connect(self.review)
-        self.add_footer_widget(add)
-        self.add_footer_widget(review)
+        self.draft_fields([("التاريخ *", self.date), ("السبب *", self.reason)])
+        self.draft_fields([("الصنف *", self.item), ("النوع *", self.direction), ("الكمية *", self.qty)])
+        self.gain_fields = self.draft_fields([("DOT (زيادة)", self.dot),
+                                              ("التكلفة اليدوية (زيادة)", self.cost)])
+        self.direction.currentIndexChanged.connect(self._direction_changed)
+        self._direction_changed()
+        self.finish_line_entry()
+        self.add_draft_table([
+            ("الصنف", lambda r: r[0]), ("النوع / DOT", lambda r: r[1]),
+            ("الكمية", lambda r: r[2]), ("القيمة / مصدر التكلفة", lambda r: r[3]),
+        ])
+        self.add_totals(["إجمالي الزيادة", "إجمالي العجز"])
+        self.journal_model = TupleModel([
+            ("الحساب", lambda r: r[0]), ("مدين", lambda r: r[1]), ("دائن", lambda r: r[2]),
+        ])
+        self.journal_table = self.read_only_table(self.journal_model, self.summary_layout, {0: 3, 1: 2, 2: 2})
         self.post_btn = self.add_footer("اعتماد التسوية", self.save)
         self.post_btn.setEnabled(False)
+        self.date.textChanged.connect(self._invalidate)
+        self.reason.textChanged.connect(self._invalidate)
         if not self.item.count():
             self.notice.show_message("لا توجد أصناف مخزّنة.")
+
+    def _direction_changed(self):
+        self.gain_fields.setVisible(self.direction.currentData() == "gain")
 
     def _invalidate(self) -> None:
         self.previewed = False
         self.post_btn.setEnabled(False)
+        self.totals.hide()
+        self.journal_model.reset_rows([])
+        self.line_model.reset_rows([
+            (self.names[line.item_id], ("زيادة" if line.direction == "gain" else "عجز") +
+             (f" · {line.dot}" if line.dot else ""), line.qty,
+             f"تكلفة الوحدة اليدوية: {fmt(line.manual_unit_cost)}" if line.manual_unit_cost is not None
+             else "يُحدَّد بالمعاينة")
+            for line in self.lines])
+        self.summary.setText(f"أسطر التسوية: {len(self.lines)}")
 
     def add_line(self) -> None:
         iid = self.item.currentData()
         if iid is None:
             return
+        self.qty.parentWidget().set_error("")
+        self.cost.parentWidget().set_error("")
         try:
             qty = int(self.qty.text().strip())
         except ValueError:
-            self.notice.show_message("الكمية عدد صحيح")
+            self.field_error(self.qty, "الكمية عدد صحيح")
             return
+        kind = self.direction.currentData()
         manual = None
-        if self.cost.text().strip():
+        if kind == "gain" and self.cost.text().strip():
             try:
                 manual = parse_money(self.cost.text())
             except MoneyError as e:
-                self.notice.show_message(str(e))
+                self.field_error(self.cost, str(e))
                 return
         if any(x.item_id == iid for x in self.lines):
             self.notice.show_message("الصنف مضاف سابقًا؛ سطر واحد لكل صنف في التسوية الواحدة")
             return
-        kind = self.direction.currentData()
         self.lines.append(AdjustLine(iid, kind, qty, dot=self.dot.text().strip() or None if kind == "gain" else None,
                                      manual_unit_cost=manual if kind == "gain" else None))
         self.summary.setText(f"أسطر التسوية: {len(self.lines)}")
@@ -100,6 +116,7 @@ class StockAdjustmentDialog(Modal):
             self.add_line()
         if not self.lines:
             return
+        self._invalidate()
         try:
             priced = stock_adjustments.preview(self.session.con, self.session.user, self.lines)
         except (StockAdjustError, ledger.LedgerError) as e:
@@ -107,13 +124,22 @@ class StockAdjustmentDialog(Modal):
             return
         gain = sum(p.value for p in priced if p.line.direction == "gain")
         loss = sum(p.value for p in priced if p.line.direction == "loss")
-        rows = [f"{'زيادة' if p.line.direction == 'gain' else 'عجز'} · {self.names[p.line.item_id]} × {p.line.qty}"
-                f" = {fmt(p.value)} ({SOURCE_TEXT[p.cost_source]})" for p in priced]
+        self.line_model.reset_rows([
+            (self.names[p.line.item_id], ("زيادة" if p.line.direction == "gain" else "عجز") +
+             (f" · {p.line.dot}" if p.line.dot else ""), p.line.qty,
+             f"{fmt(p.value)} · {SOURCE_TEXT[p.cost_source]}") for p in priced])
+        self.columns.schedule()
+        for label, value in zip(self.total_labels, (gain, loss), strict=True):
+            label.setText(fmt(value))
+        self.totals.show()
+        journal = []
         if loss:
-            rows.append(f"قيد العجز: مدين 5270 فروق الجرد {fmt(loss)} / دائن 1410 المخزون {fmt(loss)}")
+            journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
         if gain:
-            rows.append(f"قيد الزيادة: مدين 1410 المخزون {fmt(gain)} / دائن 4220 زيادة الجرد {fmt(gain)}")
-        self.summary.setText("\n".join(rows))
+            journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
+        self.journal_model.reset_rows(journal)
+        self.journal_table.columns.schedule()
+        self.summary.setText(f"جاهز للاعتماد · أسطر التسوية: {len(self.lines)}")
         self.previewed = True
         self.post_btn.setEnabled(True)
 
@@ -153,45 +179,29 @@ class ReverseAdjustmentDialog(Modal):
         self.accept()
 
 
-class AdjustmentsHistoryDialog(Modal):
+class AdjustmentsHistoryDialog(HistoryDialog):
     """Adjustments newest first; the selected one can be reversed."""
 
     def __init__(self, session, parent=None):
-        super().__init__("سجل تسويات الجرد", parent, size="large")
+        super().__init__("سجل تسويات الجرد", parent, headings=("الرقم", "التاريخ", "النوع", "الزيادة", "العجز", "الحالة"),
+                         money_columns=(3, 4), reverse_text="عكس التسوية المحددة")
         self.session, self.changed = session, False
-        self.docs = QComboBox()
-        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.docs.setMinimumContentsLength(12)
-        self.body.addWidget(field("مستند التسوية", self.docs))
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        self.reverse_btn = danger_button("عكس التسوية المحددة")
-        self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.body.addWidget(self.reverse_btn)
-        self.docs.currentIndexChanged.connect(self._selected)
-        self.add_footer("إغلاق", self.accept)
         self._fill()
 
     def _fill(self) -> None:
-        rows = stock_adjustments.history(self.session.con)
-        self.docs.blockSignals(True)
-        self.docs.clear()
+        self.reload_records(self._records, self.session.con, empty_text="لا توجد تسويات.")
+
+    def _records(self, con):
+        rows = stock_adjustments.history(con)
+        allowed = users.has_permission(con, self.session.user, "stock.adjust")
+        records = []
         for aid, number, kind, day, gain, loss, reason, reversed_ in rows:
             label = "تسوية" if kind == "adjustment" else "عكس تسوية"
-            reversible = kind == "adjustment" and not reversed_ and self.session.can("stock.adjust")
-            self.docs.addItem(f"{label} {number} · {day} · زيادة {fmt(gain)} · عجز {fmt(loss)} · {reason}"
-                              + ("" if reversible else " — لا يُعكس"), (aid, reversible))
-        self.docs.blockSignals(False)
-        self.note.setText(f"عدد المستندات: {self.docs.count()}" if self.docs.count() else "لا توجد تسويات.")
-        self._selected()
-
-    def _selected(self) -> None:
-        data = self.docs.currentData()
-        self.reverse_btn.setEnabled(bool(data and data[1]))
+            reversible = kind == "adjustment" and not reversed_ and allowed
+            state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
+            records.append(HistoryRecord(aid, (number, day, label, gain, loss, state), reversible, reason))
+        return records
 
     def reverse_selected(self) -> None:
-        dlg = ReverseAdjustmentDialog(self.session, self.docs.currentData()[0], self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.changed = True
-            self._fill()
-            self.notify("تم عكس تسوية الجرد بنجاح")
+        self.reverse_with(lambda key: ReverseAdjustmentDialog(self.session, key, self),
+                          "تم عكس تسوية الجرد بنجاح")

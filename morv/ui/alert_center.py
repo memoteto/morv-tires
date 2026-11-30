@@ -6,7 +6,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import business_alerts
 from morv.ui.modal import Modal
-from morv.ui.widgets import Notice, muted, primary_button
+from morv.ui.widgets import Notice, muted
 from morv.ui.alert_feed import feed_for
 from morv.ui import icons, tokens
 
@@ -85,10 +85,8 @@ class AlertCenter(Modal):
         self.body.addWidget(self.rows)
         self.refresh_button = QPushButton("تحديث")
         self.refresh_button.clicked.connect(self.reload)
+        self.add_close_footer(self.reject)
         self.add_footer_widget(self.refresh_button)
-        close = primary_button("إغلاق")
-        close.clicked.connect(self.reject)
-        self.add_footer_widget(close)
         self.feed.finished.connect(self._render)
         self.reload()
 

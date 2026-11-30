@@ -63,6 +63,31 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertIs(dlg.focusWidget(), editor)
                 dlg.close()
 
+    def test_shared_form_success_uses_a_toast_and_clears_the_previous_notice(self):
+        from morv.ui import theme
+        from morv.ui.adaptive_layout import FormBody
+        from morv.ui.notifications import Toast
+
+        class SampleForm(FormBody):
+            def save(self):
+                pass
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            form = own_widget(self, SampleForm())
+            form.resize(600, 400)
+            form.show()
+            self.app.processEvents()
+            form.notice.show_message("تحقق من البيانات")
+            self.assertTrue(form.notice.isVisible())
+            toast = form.notify_success("تم الحفظ")
+            self.assertIsInstance(toast, Toast)
+            self.assertTrue(toast.isVisible())
+            self.assertTrue(form.notice.isHidden())
+            self.assertEqual(toast.property("toastLevel"), "success")
+            form.close()
+
     def test_first_notification_on_hidden_host_is_safe_and_not_queued(self):
         from PySide6.QtWidgets import QWidget
 

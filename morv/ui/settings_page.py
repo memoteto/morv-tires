@@ -438,7 +438,7 @@ class UsersTab(QWidget):
 
 class NewUserDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مستخدم جديد", parent, width=460)
+        super().__init__("مستخدم جديد", parent, size="small")
         self.session = session
         self.created = None
         lay = self.body
@@ -471,7 +471,7 @@ class NewUserDialog(Modal):
 
 class TempPasswordDialog(Modal):
     def __init__(self, session, target, parent=None):
-        super().__init__(f"كلمة مرور مؤقتة — {target.display_name}", parent, width=420)
+        super().__init__(f"كلمة مرور مؤقتة — {target.display_name}", parent, size="small")
         self.session, self.target = session, target
         f = form()
         self.password = PasswordEdit()
@@ -608,7 +608,7 @@ class BackupTab(QWidget):
         footer.addWidget(self.restore_btn)
         lay.addLayout(footer)
 
-        self.usb_dialog = Modal("مجلد الفلاشة", self, width=560)
+        self.usb_dialog = Modal("مجلد الفلاشة", self, size="medium")
         self.usb_dir = ltr_edit("مثال: E:\\MorvBackup")
         self.usb_dir.setText(settings.get(session.con, "backup.usb_dir", ""))
         self.pick_btn = QPushButton("اختيار")
@@ -619,7 +619,7 @@ class BackupTab(QWidget):
             muted("فلاشتان بالتناوب: واحدة في المحل وأخرى في البيت، وبدّل بينهما أسبوعيًا."))
         self.save_usb_btn = self.usb_dialog.add_footer("حفظ", self.save_usb, "إغلاق")
 
-        self.security_dialog = Modal("الأمان والاسترداد", self, width=460)
+        self.security_dialog = Modal("الأمان والاسترداد", self, size="small")
         self.pw_btn = QPushButton("تغيير كلمة مرور النسخ")
         self.rk_btn = QPushButton("مفتاح استرداد جديد")
         self.relink_btn = QPushButton("إعادة ربط هذا الجهاز")
@@ -630,9 +630,7 @@ class BackupTab(QWidget):
             self.security_dialog.body.addWidget(button)
         self.security_dialog.body.addWidget(
             muted("النسخ القديمة تبقى تُفتح بكلمة المرور التي أُخذت بها أو بمفتاح الاسترداد وقتها."))
-        close = QPushButton("إغلاق")
-        close.clicked.connect(self.security_dialog.reject)
-        self.security_dialog.add_footer_widget(close)
+        self.security_dialog.add_close_footer(self.security_dialog.reject)
         self.refresh()
 
     def open_usb_settings(self) -> None:
@@ -817,7 +815,7 @@ class BackupTab(QWidget):
 
 class SecretDialog(Modal):
     def __init__(self, title: str, label: str, new_password: bool = False, parent=None):
-        super().__init__(title, parent, width=460)
+        super().__init__(title, parent, size="small")
         self.secret = ""
         self.new_secret = ""
         self.with_new = new_password
@@ -847,7 +845,7 @@ class SecretDialog(Modal):
 
 class ShowKeyDialog(Modal):
     def __init__(self, key: str, parent=None):
-        super().__init__("مفتاح الاسترداد الجديد", parent, width=580)
+        super().__init__("مفتاح الاسترداد الجديد", parent, size="medium")
         self.key = key
         self.close_btn.hide()          # closes only once the typed confirmation matches
         lay = self.body
@@ -861,8 +859,7 @@ class ShowKeyDialog(Modal):
         lay.addWidget(self.confirm)
         ok = primary_button("كتبته وتأكدت منه")
         ok.clicked.connect(self.go)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_footer_widget(ok)
 
     def reject(self) -> None:
         self.notice.show_message("أعد كتابة المفتاح للتأكيد قبل الإغلاق")
@@ -879,7 +876,7 @@ class ShowKeyDialog(Modal):
 
 class RestoreConfirmDialog(Modal):
     def __init__(self, session, b, parent=None):
-        super().__init__(f"استعادة نسخة {b.at.strftime('%Y-%m-%d %H:%M')}", parent, width=540)
+        super().__init__(f"استعادة نسخة {b.at.strftime('%Y-%m-%d %H:%M')}", parent, size="medium")
         self.session = session
         self.secret = None
         lay = self.body

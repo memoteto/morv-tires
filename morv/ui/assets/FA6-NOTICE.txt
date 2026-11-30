@@ -1,6 +1,8 @@
-Font Awesome Free 6.7.2 — notification icons (regular and solid SVGs)
+Font Awesome Free 6.7.2 — notification and document icons (regular and solid SVGs)
 Copyright 2024 Fonticons, Inc.
 Source: https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/regular/bell.svg
+Document icons: svgs/solid/plus.svg, eye.svg, trash-can.svg, magnifying-glass.svg
+from the same upstream 6.7.2 release.
 License for these SVGs: Creative Commons Attribution 4.0 International
 https://creativecommons.org/licenses/by/4.0/
 https://fontawesome.com/license/free

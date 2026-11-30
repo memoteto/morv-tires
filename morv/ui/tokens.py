@@ -51,6 +51,8 @@ LAYOUT = dict(
     document_margin_x=16, document_margin_y=8, document_table_min=64,
     document_spacing=4, document_card_padding_x=10, document_card_padding_y=6,
     document_summary_spacing=2, document_metric_gap=8,
+    document_summary_min_width=300, document_entry_columns=4,
+    document_detail_rows=3, document_detail_padding=20,
     invoice_line_margin=4, invoice_line_row_padding=2, invoice_line_column_gap=6,
     invoice_line_header_gap=12, invoice_line_row_gap=4, invoice_line_delete_width=30,
     invoice_line_edit_inset=26, invoice_line_name_icon_space=22,

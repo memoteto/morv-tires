@@ -3,6 +3,8 @@ import os
 import shutil
 import tempfile
 import unittest
+
+from PySide6.QtCore import QItemSelectionModel
 from pathlib import Path
 
 from tests.qt_app import get_app, require_qt
@@ -49,7 +51,11 @@ class PurchaseReturnDialogsUiTest(unittest.TestCase):
         self.assertEqual(dlg.saved.total, 200000)
         docs = SupplierReturnsDialog(self.session, self.sup, "مورد وهمي")
         self.addCleanup(dispose, docs, self.app)
-        self.assertEqual(docs.docs.count(), 1)
+        self.assertEqual(docs.model.rowCount(), 1)
+        self.assertFalse(docs.reverse_btn.isEnabled())
+        docs.view.selectionModel().select(
+                            docs.proxy.index(0, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
         self.assertTrue(docs.reverse_btn.isEnabled())
 
     def test_adjusted_cost_preview_and_explicit_supplier_settlement(self):

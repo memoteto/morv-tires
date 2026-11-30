@@ -1,6 +1,8 @@
 """W6.4 regressions for central DOT and inventory dialog fields."""
 import unittest
 
+from PySide6.QtCore import QItemSelectionModel
+
 from tests import test_ui_stock_adjustments
 from tests.qt_app import assert_no_widget_leaks, own_widget, require_qt
 
@@ -29,7 +31,11 @@ class StockCentralDialogsTest(unittest.TestCase):
             self.assertTrue(label.isVisible())
             self.assertLess(label.geometry().bottom(), editor.geometry().top())
         self.assertTrue(dlg.footer.isVisible())
-        self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+        if dlg.scroll is not None:
+            self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+        else:
+            table = dlg.view if hasattr(dlg, "view") else dlg.line_table
+            self.assertEqual(table.horizontalScrollBar().maximum(), 0)
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
@@ -79,14 +85,19 @@ class StockCentralDialogsTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(100)
                 self.assertFalse(dlg.post_btn.isEnabled())
-                self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.dot,
-                                        dlg.cost, dlg.reason, dlg.date])
-                self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
+                self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.reason, dlg.date])
+                self.assertFalse(dlg.dot.isVisible())
+                self.assertFalse(dlg.cost.isVisible())
+                dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+                QTest.qWait(100)
+                self.check_fields(dlg, [dlg.dot, dlg.cost])
+                dlg.direction.setCurrentIndex(dlg.direction.findData("loss"))
+                self.assertEqual(dlg._preferred_width, LAYOUT["document_dialog_width"])
                 dlg.qty.setText("2")
                 dlg.reason.setText("جرد دوري")
                 dlg.review()
                 self.assertTrue(dlg.post_btn.isEnabled())
-                self.assertIn("5270", dlg.summary.text())
+                self.assertIn("5270", " ".join(row[0] for row in dlg.journal_model.rows))
                 self.assertIsNone(dlg.saved)
                 dlg.close()
 
@@ -112,8 +123,87 @@ class StockCentralDialogsTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(100)
                 self.assertFalse(dlg.reverse_btn.isEnabled())
-                self.check_fields(dlg, [dlg.docs])
+                self.assertTrue(dlg.search_field.isHidden())
+                self.assertTrue(dlg.reverse_btn.isHidden())
+                self.assertTrue(dlg.footer.isVisible())
                 dlg.close()
+
+    def test_history_uses_the_shared_read_only_footer(self):
+        from unittest.mock import patch
+
+        from PySide6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        from morv.infra import customer_deposits, customer_receipts, purchase_returns, stock_adjustments
+        from morv.ui import theme
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+        from morv.ui.document_table import HistoryDialog
+        from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+        from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
+        from morv.ui.tokens import LAYOUT
+
+        cases = (
+            (AdjustmentsHistoryDialog, (), stock_adjustments,
+             [(1, "AD-1", "adjustment", "2026-11-01", 0, 100, "جرد", False),
+              (2, "AD-2", "adjustment", "2026-11-02", 0, 100, "جرد", True)]),
+            (SupplierReturnsDialog, (), purchase_returns,
+             [(1, "PR-1", "return", "2026-11-01", "مورد", 100, "مرتجع", False),
+              (2, "PR-2", "return", "2026-11-02", "مورد", 100, "مرتجع", True)]),
+            (CustomerDocumentsDialog, (1, "عميل"), customer_receipts,
+             [(1, "RC-1", "receipt", "2026-11-02", "cash", 100, "", False),
+              (2, "RC-2", "receipt", "2026-11-01", "cash", 100, "", True)]),
+        )
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for cls, args, source, records in cases:
+                with (
+                    self.subTest(dark=dark, dialog=cls.__name__),
+                    patch.object(source, "history", return_value=[]) as history,
+                    patch.object(customer_deposits, "history", return_value=[]),
+                ):
+                    dlg = own_widget(self, cls(self.session, *args))
+                    dlg.show()
+                    QTest.qWait(80)
+                    self.assertIsInstance(dlg, HistoryDialog)
+                    self.assertEqual(dlg._preferred_width, LAYOUT["document_dialog_width"])
+                    self.assertEqual(dlg.model.rowCount(), 0)
+                    self.assertFalse(dlg.reverse_btn.isEnabled())
+                    self.assertTrue(dlg.search_field.isHidden())
+                    self.assertTrue(dlg.reverse_btn.isHidden())
+                    self.assertTrue(dlg.note.isVisible())
+                    self.assertEqual(dlg.reverse_btn.parentWidget(), dlg.footer)
+                    buttons = dlg.footer.findChildren(QPushButton)
+                    self.assertEqual(set(buttons), {dlg.close_button, dlg.reverse_btn})
+                    self.assertEqual([b.text() for b in buttons if b.isVisible()], ["إغلاق"])
+                    self.assertFalse(any(s.key() == QKeySequence("Ctrl+S")
+                                         for s in dlg.findChildren(QShortcut)))
+                    dlg.reverse_selected()
+                    history.return_value = records
+                    dlg._fill()
+                    QTest.qWait(100)
+                    self.assertEqual(dlg.model.rowCount(), 2)
+                    self.assertTrue(dlg.search_field.isVisible())
+                    self.assertTrue(dlg.reverse_btn.isVisible())
+                    self.check_fields(dlg, [dlg.search])
+                    self.assertGreater(dlg.close_button.x(), dlg.reverse_btn.x())
+                    for index, enabled in ((0, True), (1, False)):
+                        dlg.view.selectionModel().select(
+                            dlg.proxy.index(index, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
+                        self.assertEqual(dlg.reverse_btn.isEnabled(), enabled)
+                        self.assertEqual(dlg.selected_record().key,
+                                         dlg.model.rows[index].key)
+                    dlg.reverse_selected()
+                    history.return_value = []
+                    dlg._fill()
+                    QTest.qWait(100)
+                    self.assertTrue(dlg.search_field.isHidden())
+                    self.assertTrue(dlg.reverse_btn.isHidden())
+                    self.assertFalse(dlg.reverse_btn.isEnabled())
+                    self.assertEqual([b.text() for b in buttons if b.isVisible()], ["إغلاق"])
+                    dlg.close_button.click()
+                    self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
 
     def test_lot_prices_keep_existing_central_fields(self):
         from PySide6.QtTest import QTest
@@ -146,7 +236,7 @@ class StockCentralDialogsTest(unittest.TestCase):
         dlg.item.setItemText(0, "اسم صنف تجريبي طويل مع المقاس والكود والرصيد " * 4)
         dlg.show()
         QTest.qWait(100)
-        viewport = dlg.scroll.viewport()
+        viewport = dlg.form_scroll.viewport()
         for control in (dlg.item, dlg.qty, dlg.cost, dlg.reason, dlg.date):
             pos = control.mapTo(viewport, QPoint())
             self.assertGreaterEqual(pos.x(), 0)

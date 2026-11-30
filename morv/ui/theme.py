@@ -191,7 +191,8 @@ QPushButton#primary:enabled:pressed, QPushButton#primaryLarge:enabled:pressed,
 QPushButton#qaMain:enabled:pressed {{ background:{t['primary_pressed']}; }}
 QToolButton:enabled:hover {{ background:{t['surface2']}; }}
 QToolButton:enabled:pressed {{ background:{t['primary_soft']}; }}
-QPushButton:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
+QPushButton:disabled, QPushButton#danger:disabled, QPushButton#dangerLink:disabled,
+QPushButton#success:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
 QFrame#centralToast {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:10px; }}
 QFrame#centralToast[toastLevel="success"] {{ border-color:{t['success']}; }}
 QLabel#toastTitle {{ font-weight:700; color:{t['text']}; }}

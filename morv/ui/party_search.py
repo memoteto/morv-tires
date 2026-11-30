@@ -323,7 +323,7 @@ class PartyInfoStrip(QFrame):
 class QuickPartyDialog(Modal):
     """Shared quick-create layout; subclasses supply only entity persistence."""
     def __init__(self, session, label, name_hint, mobile_hint, error_type, *, optional=False, parent=None):
-        super().__init__(f"{label.removeprefix('ال')} جديد", parent, width=560)
+        super().__init__(f"{label.removeprefix('ال')} جديد", parent, size="medium")
         self.session = session
         self.created = None
         self.error_type = error_type

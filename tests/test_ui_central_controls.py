@@ -110,3 +110,33 @@ class CentralControlsTest(unittest.TestCase):
             self.assertTrue(label.alignment() & Qt.AlignmentFlag.AlignAbsolute)
             self.assertLess(box.sizeHint().height(), old.sizeHint().height())
             self.assertEqual(box.layout().itemAt(0).layout().count(), 2)
+
+    def test_hidden_table_columns_do_not_reserve_visible_width(self):
+        from morv.ui.document_table import DocumentTableDialog
+        from morv.ui.table_model import TupleModel
+        from morv.ui.widgets import dispose
+        dlg = DocumentTableDialog("اختبار أعمدة مخفية")
+        self.addCleanup(dispose, dlg, self.app)
+        model = TupleModel([("الأول", lambda r: r[0]), ("الثاني", lambda r: r[1]),
+                            ("المخفي", lambda r: r[2])])
+        model.reset_rows([("بيان", "قيمة", "مورد لا يظهر في هذا التقرير")])
+        table = dlg.read_only_table(model, dlg.body, {0: 1, 1: 1, 2: 1})
+        table.setColumnHidden(2, True)
+        dlg.show()
+        for _ in range(8):
+            self.app.processEvents()
+        self.assertEqual(table.columnWidth(0) + table.columnWidth(1), table.viewport().width())
+        self.assertEqual(table.horizontalScrollBar().maximum(), 0)
+
+    def test_startup_database_error_uses_central_theme_before_the_message(self):
+        from unittest.mock import patch
+        from morv.app import main
+        with (patch("PySide6.QtWidgets.QApplication", return_value=self.app),
+              patch("morv.ui.widgets.info") as message,
+              patch("morv.ui.theme.load_bundled_fonts") as fonts,
+              patch("morv.ui.theme.apply") as apply):
+            self.assertEqual(main._cannot_open(["morv"], ValueError("خطأ تجريبي")), 1)
+            fonts.assert_called_once_with()
+            apply.assert_called_once_with(self.app)
+            self.assertTrue(message.call_args.kwargs["error"])
+            self.assertIn("لم يتغيّر شيء", message.call_args.args[2])

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHeaderVi
 
 from morv.core.text import RLM
 from morv.ui import icons, tokens
+from morv.ui.adaptive_layout import AdaptiveTableColumns
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -312,3 +313,20 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
     else:
         layout.addWidget(table)
     return table
+
+
+def read_only_table(model, layout, weights):
+    """Own the shared table styling for bounded document drafts, histories and summaries."""
+    view = QTableView()
+    view.setObjectName("summaryTable")
+    view.setModel(model)
+    view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    view.setAlternatingRowColors(True)
+    view.setShowGrid(False)
+    view.verticalHeader().hide()
+    view.setMinimumHeight(LAYOUT["document_table_min"])
+    layout.addWidget(view, 1)
+    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=False)
+    return view

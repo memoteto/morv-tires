@@ -8,7 +8,7 @@ from morv.core.text import ltr
 from morv.ui import icons, tokens
 from morv.ui.listpage import TupleModel
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, muted, primary_button, style_calendar
+from morv.ui.widgets import field, muted, style_calendar
 
 
 class _InputIndicator(QObject):
@@ -34,7 +34,7 @@ class _InputIndicator(QObject):
 
 class CustomerStatementDialog(Modal):
     def __init__(self, customer_name, load, parent=None):
-        super().__init__("كشف حساب العميل", parent, width=1080, table_mode=True, height=680)
+        super().__init__("كشف حساب العميل", parent, size="table")
         self.title_label.setContentsMargins(0, 0, 18, 0)
         self._load = load
         self.statement = None
@@ -164,9 +164,7 @@ class CustomerStatementDialog(Modal):
         self.empty_panel.setGeometry(self.view.viewport().rect())
         self.body.addWidget(self.view, 1)
 
-        close = primary_button("إغلاق")
-        close.clicked.connect(self.accept)
-        self.add_footer_widget(close)
+        self.add_close_footer()
 
         self.period_filter.currentIndexChanged.connect(self._period_changed)
         self.movement_filter.currentIndexChanged.connect(self._filter_rows)

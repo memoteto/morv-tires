@@ -213,7 +213,7 @@ class PartnersTab(QWidget):
 
 class NewPartnerDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("شريك جديد", parent, width=420)
+        super().__init__("شريك جديد", parent, size="small")
         self.session = session
         self.created = None
         self.name = QLineEdit()

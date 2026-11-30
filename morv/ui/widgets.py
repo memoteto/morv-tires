@@ -2,7 +2,7 @@
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QPlainTextEdit, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
 
 from morv.core.text import ltr
 from morv.ui import icons, tokens
@@ -260,6 +260,9 @@ class Field(QWidget):
         super().__init__()
         self.control = control
         self._error = None
+        edited = getattr(control, "textEdited", None)
+        if edited is not None:
+            edited.connect(lambda _text: self.set_error(""))
 
     def set_error(self, message: str = "") -> None:
         """Show or clear a validation message below the input without changing its value."""
@@ -622,3 +625,12 @@ def confirm_discard_invoice(parent, *, dirty: bool, busy: bool) -> bool:
 def info(parent, title: str, text: str, error: bool = False) -> None:
     from morv.ui.modal import info as _info
     _info(parent, title, text, error)
+
+
+def document_detail() -> QPlainTextEdit:
+    """Keep long read-only explanations accessible without growing the document window."""
+    edit = QPlainTextEdit()
+    edit.setReadOnly(True)
+    edit.setMaximumHeight(tokens.LAYOUT["document_detail_rows"] * edit.fontMetrics().lineSpacing() +
+                          tokens.LAYOUT["document_detail_padding"])
+    return edit

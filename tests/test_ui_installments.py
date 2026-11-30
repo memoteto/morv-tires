@@ -63,7 +63,7 @@ class InstallmentsUiTest(unittest.TestCase):
         from morv.ui.interest_dialogs import ReverseInterestDialog
         empty = ReverseInterestDialog(self.session)
         self.addCleanup(empty.deleteLater)
-        self.assertEqual(empty.choice.count(), 0)
+        self.assertEqual(empty.model.rowCount(), 0)
         item = self.con.execute("SELECT id FROM items").fetchone()[0]
         old = sales.post_sale(self.con, self.admin, request_key="ui-ic-sale-2", customer_id=self.cust,
                               lines=[SaleLineIn(item, 1, 1200000)], payments=[Payment("installment", 1200000)],
@@ -75,7 +75,12 @@ class InstallmentsUiTest(unittest.TestCase):
                                              entry_date="2025-09-15")
         dlg = ReverseInterestDialog(self.session)
         self.addCleanup(dlg.deleteLater)
-        self.assertEqual(dlg.choice.count(), 1)
+        self.assertEqual(dlg.model.rowCount(), 1)
+        self.assertFalse(dlg.reverse_btn.isEnabled())
+        from PySide6.QtCore import QItemSelectionModel
+        dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        self.assertTrue(dlg.reverse_btn.isEnabled())
         dlg.reason.setText("تاريخ خاطئ")
         dlg.save()
         self.assertIsNotNone(dlg.saved)
@@ -91,6 +96,35 @@ class InstallmentsUiTest(unittest.TestCase):
     def test_list_counts_invoices_waiting_for_a_contract(self):
         p = self.page()
         self.assertIn("فاتورة بلا عقد", p.list_page.total())
+
+    def test_no_waiting_invoice_uses_a_nonblocking_central_notification(self):
+        from unittest.mock import patch
+
+        from morv.ui import theme
+        from morv.ui.installments_page import InstallmentsPage
+        from morv.ui.notifications import Toast
+        from tests.qt_app import own_widget
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        page = own_widget(self, InstallmentsPage(self.session))
+        page.resize(1100, 600)
+        page.show()
+        self.app.processEvents()
+        with patch("morv.ui.installments_page.installment_view.invoices_without_contract",
+                   return_value=[]):
+            page.list_page.open_dialog(None)
+        toast = page.findChild(Toast, "centralToast")
+        self.assertIsNotNone(toast)
+        self.assertTrue(toast.isVisible())
+        self.assertEqual(toast.property("toastLevel"), "info")
+        self.assertIn("عقد تقسيط", toast.title.text())
+        self.assertIn("نقطة البيع", toast.details.text())
+        self.assertTrue(page.list_page.notice.isHidden())
+        self.assertIs(page.currentWidget(), page.list_page)
+        self.assertIsNone(page.form_page)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0], 0)
+        page.close()
 
     def test_form_opens_with_a_live_schedule(self):
         p, f = self.opened_form()
