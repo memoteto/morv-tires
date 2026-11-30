@@ -7,8 +7,9 @@ from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QPushButton
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra import ledger, stock_adjustments
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted
+from morv.ui.widgets import DateEdit, danger_button, field, ltr_edit, muted
 
 SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purchase": "آخر تكلفة شراء", "manual": "تكلفة يدوية",
                "fifo": "تكلفة FIFO"}
@@ -16,15 +17,16 @@ SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purch
 
 class StockAdjustmentDialog(Modal):
     def __init__(self, session, item_id: int | None = None, parent=None):
-        super().__init__("تسوية جرد", parent, width=640)
+        super().__init__("تسوية جرد", parent)
         self.session, self.saved, self.previewed = session, None, False
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         self.lines: list[AdjustLine] = []
         self.names: dict[int, str] = {}
         self.body.addWidget(muted("العجز والتلف يُصرفان بتكلفة FIFO على «فروق الجرد»، والزيادة تُدخل دفعة جديدة "
                                   "وتُقيَّد على «زيادة الجرد». راجع القيد قبل الاعتماد."))
-        f = form()
         self.item = QComboBox()
+        self.item.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.item.setMinimumContentsLength(12)
         for iid, code, name, on_hand in stock_adjustments.stocked_items(session.con):
             self.names[iid] = name
             self.item.addItem(f"{name} · {code} · الرصيد {on_hand}", iid)
@@ -42,14 +44,15 @@ class StockAdjustmentDialog(Modal):
         self.reason.setPlaceholderText("سبب التسوية (إلزامي)")
         self.date = DateEdit()
         self.date.setText(date.today().isoformat())
-        f.addRow("الصنف *", self.item)
-        f.addRow("النوع *", self.direction)
-        f.addRow("الكمية *", self.qty)
-        f.addRow("DOT (زيادة)", self.dot)
-        f.addRow("التكلفة اليدوية (زيادة)", self.cost)
-        f.addRow("السبب *", self.reason)
-        f.addRow("التاريخ *", self.date)
-        self.body.addLayout(f)
+        self.body.addWidget(field("الصنف *", self.item))
+        self.body.addWidget(AdaptiveFields([
+            field("النوع *", self.direction), field("الكمية *", self.qty),
+        ]))
+        self.body.addWidget(AdaptiveFields([
+            field("DOT (زيادة)", self.dot), field("التكلفة اليدوية (زيادة)", self.cost),
+        ]))
+        self.body.addWidget(field("السبب *", self.reason))
+        self.body.addWidget(field("التاريخ *", self.date))
         self.summary = muted("لم تُضف أسطر بعد.")
         self.body.addWidget(self.summary)
         add = QPushButton("إضافة السطر")
@@ -130,15 +133,13 @@ class StockAdjustmentDialog(Modal):
 
 class ReverseAdjustmentDialog(Modal):
     def __init__(self, session, adjustment_id: int, parent=None):
-        super().__init__("عكس تسوية جرد", parent, width=520)
+        super().__init__("عكس تسوية جرد", parent, size="small")
         self.session, self.adjustment_id, self.saved = session, adjustment_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند عكسي بتاريخ اليوم؛ عكس الزيادة لا يُقبل إن بيعت وحداتها."))
-        f = form()
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("سبب العكس (إلزامي)")
-        f.addRow("سبب العكس *", self.reason)
-        self.body.addLayout(f)
+        self.body.addWidget(field("سبب العكس *", self.reason))
         self.add_footer("عكس التسوية", self.save)
 
     def save(self) -> None:
@@ -156,10 +157,12 @@ class AdjustmentsHistoryDialog(Modal):
     """Adjustments newest first; the selected one can be reversed."""
 
     def __init__(self, session, parent=None):
-        super().__init__("سجل تسويات الجرد", parent, width=700)
+        super().__init__("سجل تسويات الجرد", parent, size="large")
         self.session, self.changed = session, False
         self.docs = QComboBox()
-        self.body.addWidget(self.docs)
+        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.docs.setMinimumContentsLength(12)
+        self.body.addWidget(field("مستند التسوية", self.docs))
         self.note = muted("")
         self.body.addWidget(self.note)
         self.reverse_btn = danger_button("عكس التسوية المحددة")
