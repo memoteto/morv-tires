@@ -1,5 +1,6 @@
 """Short, non-blocking notifications attached to an existing application window."""
 from PySide6.QtCore import QElapsedTimer, QEvent, Qt, QTimer
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QToolButton, QVBoxLayout
 
 from morv.ui import icons, tokens
@@ -12,7 +13,6 @@ class Toast(QFrame):
         super().__init__(host)
         self.setObjectName("centralToast")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.hide()
         self._message = None
         self._elapsed = QElapsedTimer()
         self._timer = QTimer(self)
@@ -56,6 +56,7 @@ class Toast(QFrame):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(tokens.LAYOUT["toast_progress_height"])
         layout.addWidget(self.progress)
+        self.hide()
         host.installEventFilter(self)
 
     def present(self, title: str, details: str = "", level: str = "success") -> None:
@@ -73,7 +74,14 @@ class Toast(QFrame):
         self.details.setVisible(bool(details))
         size = tokens.LAYOUT["toast_icon"]
         name = "check" if level == "success" else "chat"
-        self.icon_label.setPixmap(icons.icon(name, tokens.ICON_PRIMARY, size).pixmap(size, size))
+        dark = self.palette().color(QPalette.ColorRole.Base) == QColor(tokens.DARK["surface"])
+        colors = tokens.DARK if dark else tokens.LIGHT
+        tint = colors["success"] if level == "success" else colors["primary"]
+        self.icon_label.setPixmap(icons.icon(name, tint, size).pixmap(size, size))
+        for widget in (self, self.progress):
+            widget.setProperty("toastLevel", level)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
         self._duration = tokens.LAYOUT["toast_duration_ms"]
         self.progress.setRange(0, self._duration)
         self.progress.setValue(self._duration)

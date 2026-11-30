@@ -9,21 +9,24 @@ from morv.infra import customer_deposits, customer_receipts, ledger
 from morv.infra.customer_deposits import DepositError
 from morv.ui.modal import Modal
 from morv.ui.receipt_dialogs import METHOD_LABELS, ReverseReceiptDialog
-from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted
+from morv.core.text import ltr
+from morv.ui import summary_widgets
+from morv.ui.adaptive_layout import AdaptiveFields
+from morv.ui.widgets import DateEdit, danger_button, field, ltr_edit, muted, primary_button
 
 KIND_LABELS = {"deposit": "إيداع عربون", "refund": "رد عربون", "apply": "تسوية العربون على الدين"}
 
 
 class DepositDialog(Modal):
     def __init__(self, session, customer_id: int, customer_name: str, parent=None):
-        super().__init__("عربون العميل", parent, width=540)
+        super().__init__("عربون العميل", parent)
         self.session, self.customer_id, self.saved = session, customer_id, None
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         con = session.con
         held = customer_receipts.deposit_balance(con, customer_id)
         debt = customer_receipts.customer_balance(con, customer_id)
-        self.body.addWidget(muted(f"العميل: {customer_name} · العربون المتاح: {fmt(held)} · الدين الآجل: {fmt(debt)}"))
-        f = form()
+        self.body.addWidget(summary_widgets.details([("العميل", customer_name)]))
+        self.body.addWidget(summary_widgets.metrics([("العربون المتاح", ltr(fmt(held))), ("الدين الآجل", ltr(fmt(debt)))]))
         self.kind = QComboBox()
         for key, label in KIND_LABELS.items():
             self.kind.addItem(label, key)
@@ -35,13 +38,13 @@ class DepositDialog(Modal):
         self.amount = ltr_edit("0.00")
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("ملاحظات (اختياري)")
-        self.method_label = muted("طريقة الدفع *")
-        f.addRow("العملية *", self.kind)
-        f.addRow(self.method_label, self.method)
-        f.addRow("التاريخ *", self.date)
-        f.addRow("المبلغ *", self.amount)
-        f.addRow("ملاحظات", self.notes)
-        self.body.addLayout(f)
+        self.body.addWidget(field("العملية *", self.kind))
+        self.method_field = field("طريقة الدفع *", self.method)
+        self.body.addWidget(AdaptiveFields([self.method_field, field("التاريخ *", self.date)]))
+        self.amount_field = field("المبلغ *", self.amount)
+        self.body.addWidget(self.amount_field)
+        self.body.addWidget(field("ملاحظات", self.notes))
+        self.amount.textChanged.connect(lambda _text: self.amount_field.set_error())
         self.kind.currentIndexChanged.connect(self._kind_changed)
         self.add_footer("تسجيل", self.save)
         self.amount.setFocus()
@@ -49,13 +52,13 @@ class DepositDialog(Modal):
     def _kind_changed(self) -> None:
         money = self.kind.currentData() != "apply"
         self.method.setVisible(money)
-        self.method_label.setVisible(money)
+        self.method_field.setVisible(money)
 
     def save(self) -> None:
         try:
             amount = parse_money(self.amount.text())
         except MoneyError as e:
-            self.notice.show_message(f"المبلغ: {e}")
+            self.amount_field.set_error(str(e))
             return
         try:
             self.saved = customer_deposits.post_document(
@@ -70,16 +73,14 @@ class DepositDialog(Modal):
 
 class ReverseDepositDialog(Modal):
     def __init__(self, session, document_id: int, parent=None):
-        super().__init__("عكس مستند عربون", parent, width=520)
+        super().__init__("عكس مستند عربون", parent, size="small")
         self.session, self.document_id, self.saved = session, document_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند عكسي بتاريخ اليوم ويبقى المستند الأصلي كما هو في السجل."))
-        f = form()
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("سبب العكس (إلزامي)")
-        f.addRow("سبب العكس *", self.reason)
-        self.body.addLayout(f)
-        self.add_footer("عكس المستند", self.save)
+        self.body.addWidget(field("سبب العكس *", self.reason))
+        self.add_footer("عكس المستند", self.save, danger=True)
         self.reason.setFocus()
 
     def save(self) -> None:
@@ -97,17 +98,20 @@ class CustomerDocumentsDialog(Modal):
     """Receipts and deposit documents of one customer, newest first; the selected one can be reversed."""
 
     def __init__(self, session, customer_id: int, customer_name: str, parent=None):
-        super().__init__(f"مستندات العميل {customer_name}", parent, width=640)
+        super().__init__(f"مستندات العميل {customer_name}", parent)
         self.session, self.customer_id, self.changed = session, customer_id, False
         self.docs = QComboBox()
-        self.body.addWidget(self.docs)
+        self.docs_field = field("المستند", self.docs)
+        self.body.addWidget(self.docs_field)
         self.note = muted("")
         self.body.addWidget(self.note)
         self.reverse_btn = danger_button("عكس المستند المحدد")
         self.reverse_btn.clicked.connect(self.reverse_selected)
         self.body.addWidget(self.reverse_btn)
         self.docs.currentIndexChanged.connect(self._selected)
-        self.add_footer("إغلاق", self.accept)
+        close = primary_button("إغلاق")
+        close.clicked.connect(self.accept)
+        self.add_footer_widget(close)
         self._fill()
 
     def _fill(self) -> None:
@@ -131,12 +135,18 @@ class CustomerDocumentsDialog(Modal):
 
     def _selected(self) -> None:
         data = self.docs.currentData()
+        self.docs_field.setVisible(bool(self.docs.count()))
+        self.reverse_btn.setVisible(bool(self.docs.count()))
         self.reverse_btn.setEnabled(bool(data and data[2]))
 
     def reverse_selected(self) -> None:
-        source, doc_id, _ = self.docs.currentData()
+        data = self.docs.currentData()
+        if not data or not data[2]:
+            return
+        source, doc_id, _ = data
         dlg = (ReverseReceiptDialog(self.session, doc_id, self) if source == "receipt"
                else ReverseDepositDialog(self.session, doc_id, self))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.changed = True
             self._fill()
+            self.notify("تم عكس المستند بنجاح")

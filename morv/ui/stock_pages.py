@@ -6,6 +6,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import inventory, lot_prices, stock_view
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.lot_price_dialog import LotPriceDialog
 from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog, StockAdjustmentDialog
 from morv.ui.widgets import info
@@ -95,6 +96,7 @@ class LotsPage(ListPage):
     def open_prices(self, lot_id: int) -> None:
         if LotPriceDialog(self.session, lot_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=lot_id)
+            notify(self, "تم حفظ أسعار الدفعة بنجاح")
 
 
 class StockPage(ListPage):
@@ -176,6 +178,7 @@ class StockPage(ListPage):
     def open_adjustment(self, item_id: int) -> None:
         if StockAdjustmentDialog(self.session, item_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=item_id)
+            notify(self, "تم تسجيل تسوية الجرد بنجاح")
 
     def open_history(self) -> None:
         AdjustmentsHistoryDialog(self.session, self).exec()

@@ -11,6 +11,7 @@ from morv.infra.items import Item
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, muted, muted_icon, primary_button,
@@ -144,6 +145,7 @@ class ItemsPage(ListPage):
         if ask(self, verb, f"{verb} الصنف «{it.name}»؟" + (" لن يظهر في البيع." if it.active else ""), danger=it.active):
             items.set_active(self.session.con, self.session.user, it.id, not it.active)
             self.reload(keep_id=it.id)
+            notify(self, f"تم {verb} الصنف", it.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -151,6 +153,7 @@ class ItemsPage(ListPage):
         dlg = ItemDialog(self.session, items.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات الصنف بنجاح")
 
 
 class ItemDialog(Modal):

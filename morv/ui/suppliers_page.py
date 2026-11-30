@@ -9,6 +9,7 @@ from morv.infra import purchase_view, suppliers
 from morv.infra.suppliers import Supplier
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
@@ -91,6 +92,7 @@ class SuppliersPage(ListPage):
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=s.id)
+            notify(self, "تم تسجيل مرتجع المشتريات بنجاح", s.name)
 
     def open_returns(self, s: Supplier) -> None:
         SupplierReturnsDialog(self.session, s.id, s.name, self).exec()
@@ -101,6 +103,7 @@ class SuppliersPage(ListPage):
         if ask(self, verb, f"{verb} المورد «{s.name}»؟", danger=s.active):
             suppliers.set_active(self.session.con, self.session.user, s.id, not s.active)
             self.reload(keep_id=s.id)
+            notify(self, f"تم {verb} المورد", s.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -108,6 +111,7 @@ class SuppliersPage(ListPage):
         dlg = SupplierDialog(self.session, suppliers.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات المورد بنجاح")
 
 
 class SupplierDialog(SectionedFormModal):

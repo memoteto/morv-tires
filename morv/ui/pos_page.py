@@ -21,6 +21,7 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
+from morv.ui.notifications import notify
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 TIER_ATTR = {"retail": "price_retail", "wholesale": "price_wholesale", "super": "price_super"}
@@ -1060,9 +1061,10 @@ class PosPage(QWidget):
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
             self._reset_after_post()
-            self.notice.show_message(f"تم ترحيل الفاتورة رقم {self.posted.number}", "success")
             if and_print:
                 self._print_posted(sale_id)
+            else:
+                notify(self, "تم البيع بنجاح", f"رقم الفاتورة: {self.posted.number}")
             if on_instalments:
                 self.contract_needed.emit(sale_id)
         finally:
@@ -1080,7 +1082,7 @@ class PosPage(QWidget):
         except (printing.PrintError, LookupError) as e:
             self.notice.show_message(f"رُحِّلت الفاتورة ولم تُطبع: {e}")
             return
-        self.notice.show_message(f"رُحِّلت الفاتورة وأُرسلت إلى {where}", "success")
+        notify(self, "تم البيع والطباعة بنجاح", f"رقم الفاتورة: {saved.number} · {where}")
 
     def _reset_after_post(self) -> None:
         self._request_key = uuid.uuid4().hex

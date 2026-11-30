@@ -194,3 +194,4 @@ class AdjustmentsHistoryDialog(Modal):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.changed = True
             self._fill()
+            self.notify("تم عكس تسوية الجرد بنجاح")
