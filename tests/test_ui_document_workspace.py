@@ -51,13 +51,26 @@ class DocumentWorkspaceTest(unittest.TestCase):
                 screen.availableGeometry.return_value = QRect(0, 0, width, height)
                 for cls in (OpeningBalancesDialog, StockAdjustmentDialog):
                     dlg = own_widget(self, cls(self.session))
+                    fit_trace = []
+                    dlg._form_fit.timeout.connect(lambda d=dlg, trace=fit_trace: trace.append((
+                        d.form_scroll.parentWidget().height(), d.form_scroll.widget().sizeHint().height(),
+                        d.form_scroll.minimumHeight(), d.workspace.minimumSizeHint().height(),
+                        d.workspace.columns)))
                     dlg.show()
                     dlg._apply_screen_limits(screen)
                     for _ in range(16):
                         self.app.processEvents()
                     self.assertLessEqual(dlg.width(), width - 40)
                     self.assertLessEqual(dlg.height(), height - 60)
-                    self.assertEqual(dlg.form_scroll.verticalScrollBar().maximum(), 0)
+                    measurements = dict(dialog=cls.__name__, dark=dark, screen=(width, height),
+                        form=(dlg.form_scroll.height(), dlg.form_scroll.minimumHeight(),
+                              dlg.form_scroll.widget().height(), dlg.form_scroll.widget().minimumHeight(),
+                              dlg.form_scroll.widget().sizeHint().height()),
+                        body=dlg.form_scroll.parentWidget().size().toTuple(),
+                        panels=(dlg.workspace.columns, dlg.workspace.height(),
+                                dlg.workspace.minimumSizeHint().height()),
+                        timer=dlg._form_fit.isActive(), fit_trace=fit_trace[-8:])
+                    self.assertEqual(dlg.form_scroll.verticalScrollBar().maximum(), 0, measurements)
                     self.assertEqual(dlg.line_table.horizontalScrollBar().maximum(), 0)
                     self.assertGreaterEqual(dlg.line_table.height(), 64)
                     self.assertEqual(len(dlg.footer.findChildren(QPushButton)), 2)

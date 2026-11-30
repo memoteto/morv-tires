@@ -7,10 +7,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBo
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.ui.workers import run_async
-from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
-from morv.ui.summary_widgets import amount_row, is_atomic_value
+from morv.ui.summary_widgets import amount_row, is_atomic_value, read_only_table
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import action_row, card, field, icon_button, muted
 
@@ -138,19 +138,7 @@ class DocumentTableDialog(Modal):
 
     @staticmethod
     def read_only_table(model, layout, weights):
-        view = QTableView()
-        view.setObjectName("summaryTable")
-        view.setModel(model)
-        view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        view.setAlternatingRowColors(True)
-        view.setShowGrid(False)
-        view.verticalHeader().hide()
-        view.setMinimumHeight(LAYOUT["document_table_min"])
-        layout.addWidget(view, 1)
-        view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=False)
-        return view
+        return read_only_table(model, layout, weights)
 
     @staticmethod
     def amount_row(layout, caption, *, strong=False):
