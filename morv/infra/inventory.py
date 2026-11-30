@@ -282,8 +282,8 @@ def reconcile(con: sqlite3.Connection) -> list:
                    "HAVING c.writedown_remaining <> coalesce(sum(l.delta), 0) - " + released):
             bad.append(f"طبقة {r[0]}: الهبوط {r[1]} ≠ المستندات المرحَّلة بعد التحرير {r[2]}")
         if has_release:
-            for r in q("SELECT s.id FROM stock_issues s "
-                       "WHERE (SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations WHERE issue_id = s.id) "
+            for r in q("SELECT s.id FROM stock_issues s WHERE s.source_type <> 'purchase_return' AND "
+                       "(SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations WHERE issue_id = s.id) "
                        "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = s.journal_entry_id "
                        "AND account_code = '1490')"):
                 bad.append(f"صرف {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيده")
@@ -306,9 +306,16 @@ def reconcile(con: sqlite3.Connection) -> list:
             for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'reversal' AND "
                        "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
                        "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
-                       "<> (SELECT coalesce(sum(credit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
+                       "<> (SELECT coalesce(sum(credit - debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"عكس تسوية {r[0]}: استعادة الهبوط لا تطابق دائن 1490 في قيده")
+                bad.append(f"عكس تسوية {r[0]}: حركة الهبوط لا تطابق حركة 1490 في قيده")
+            for r in q("SELECT p.id FROM purchase_returns p WHERE "
+                       "(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
+                       "purchase_return_lines l ON l.id = x.purchase_return_line_id OR l.issue_id = x.issue_id "
+                       "WHERE l.return_id = p.id) "
+                       "<> (SELECT coalesce(sum(debit - credit), 0) FROM journal_lines WHERE entry_id = p.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"مرتجع مورد {r[0]}: الهبوط المسترد لا يطابق حركة 1490 في قيده")
         allowance = -ledger.account_balance(con, "1490")
         if allowance != q("SELECT coalesce(sum(writedown_remaining), 0) FROM cost_layers").fetchone()[0]:
             bad.append(f"حساب مخصص هبوط المخزون 1490 = {allowance} ≠ مجموع هبوط الطبقات")
