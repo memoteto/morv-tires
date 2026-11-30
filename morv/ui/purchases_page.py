@@ -24,6 +24,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, Notice, primary_button, section_card)
@@ -157,6 +158,7 @@ class PurchasesListPage(ListPage):
         dlg = PurchaseReturnDialog(self.session, inv.supplier_id, inv.supplier_name, self, invoice_id=inv.id)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=inv.id)
+            notify(self, "تم تسجيل مرتجع المشتريات بنجاح")
 
     def open_dialog(self, row_id):
         if row_id is not None:
@@ -961,6 +963,7 @@ class PurchaseForm(QWidget):
             self._fail(f"تعذّر الترحيل ولم يُحفظ شيء ({type(e).__name__}). أعد المحاولة أو راجع السجل.")
         else:
             self.stack.back_to_list(keep_id=self.posted.id)
+            notify(self.stack, "تم تسجيل فاتورة المشتريات بنجاح")
         finally:
             self._busy = False
             self.post_btn.setEnabled(True)

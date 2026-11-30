@@ -15,6 +15,7 @@ from morv.infra import installment_tax, installment_view, installments, tax_sett
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage, TupleModel
+from morv.ui.notifications import notify
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
                               primary_button, ro_field)
 
@@ -126,7 +127,8 @@ class ContractsPage(ListPage):
             return
         dlg = ReverseInterestDialog(self.session, self)
         if dlg.exec() and dlg.saved:
-            self.notice.show_message("عُكس الاعتراف؛ الشهر جاهز للاعتراف من جديد", "success")
+            self.notice.show_message("")
+            notify(self, "تم عكس الاعتراف", "الشهر جاهز للاعتراف من جديد")
 
     def recognise_interest(self) -> None:
         if not self.session.can("installments.manage", self.session.con):
@@ -134,7 +136,8 @@ class ContractsPage(ListPage):
             return
         dlg = InterestRecognitionDialog(self.session, self)
         if dlg.exec() and dlg.saved:
-            self.notice.show_message(f"رُحِّلت فوائد {dlg.saved.posted} شهر", "success")
+            self.notice.show_message("")
+            notify(self, "تم الاعتراف بالفوائد", f"رُحِّلت فوائد {dlg.saved.posted} شهر")
 
     def _pick_kpi(self, key: str) -> None:
         self.set_filter("all" if self.filter_key == key else key)
@@ -546,6 +549,7 @@ class ContractForm(QWidget):
             self.notice.show_message(f"تعذّر الاعتماد ولم يُحفظ شيء ({type(e).__name__}).")
         else:
             self.stack.back_to_list(keep_id=self.posted.id)
+            notify(self.stack, "تم اعتماد عقد التقسيط بنجاح")
         finally:
             self._busy = False
             self.post_btn.setEnabled(True)
@@ -770,8 +774,9 @@ class CollectPage(QWidget):
             self.notice.show_message(f"تعذّر التحصيل ولم يُحفظ شيء ({type(e).__name__}).")
         else:
             self._request_key = uuid.uuid4().hex   # a fresh key for the next collection on this screen
-            self.notice.show_message("تم التحصيل", "success")
+            self.notice.show_message("")
             self.reload()
+            notify(self, "تم التحصيل بنجاح")
         finally:
             self._busy = False
             self._recompute()
