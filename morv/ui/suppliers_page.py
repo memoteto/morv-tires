@@ -12,7 +12,8 @@ from morv.ui.listpage import ListPage
 from morv.ui.modal import Modal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
-from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
+from morv.ui.tokens import LAYOUT
+from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button, section_card
 
 
 class SuppliersPage(ListPage):
@@ -74,7 +75,6 @@ class SuppliersPage(ListPage):
             count, total = purchase_view.supplier_totals(self.session.con, s.id)
             self.summary_metrics([("فواتير الشراء", ltr(str(count))),
                                   ("إجمالي الفواتير", f"{ltr(fmt(total))} جنيه")])
-        self.summary_note("رصيد المورد وسداده يأتيان مع مرحلة الخزينة.")
         if self.can_edit():
             edit = primary_button("تعديل", "edit")
             edit.clicked.connect(lambda: self.open_dialog(s.id))
@@ -113,7 +113,7 @@ class SuppliersPage(ListPage):
 
 class SupplierDialog(Modal):
     def __init__(self, session, s: Supplier | None, parent=None):
-        super().__init__("تعديل مورد" if s else "مورد جديد", parent)
+        super().__init__("تعديل مورد" if s else "مورد جديد", parent, size="medium")
         self.session, self.s, self.saved = session, s, None
         self.name = QLineEdit(s.name if s else "")
         self.name.setPlaceholderText("مثال: الشركة المتحدة لتجارة الإطارات")
@@ -124,18 +124,18 @@ class SupplierDialog(Modal):
         self.notes = QPlainTextEdit(s.notes if s else "")
         self.notes.setPlaceholderText("أي معلومة تفيد عند التعامل مع المورد")
         self.notes.setFixedHeight(64)
-        self.body.addWidget(AdaptiveFields([
-            field("اسم المورد *", self.name), field("رقم الموبايل *", self.mobile),
-        ]))
-        self.body.addWidget(field("العنوان", self.address))
-        self.body.addWidget(field("ملاحظات", self.notes))
-        self.body.addWidget(muted("الرصيد السابق مع المورد يُدخل مع مرحلة الخزينة."))
+        basic, basic_layout, _ = section_card("البيانات الأساسية", "truck", compact=True)
+        for title, editor in (("اسم المورد *", self.name), ("رقم الموبايل *", self.mobile),
+                              ("العنوان", self.address), ("ملاحظات", self.notes)):
+            basic_layout.addWidget(field(title, editor))
+        basic_layout.addStretch(1)
 
-        self.more = QCheckBox("بيانات إضافية (اختيارية)")
-        self.body.addWidget(self.more)
+        self.extra_card, extra_layout, _ = section_card("البيانات الإضافية", "phone", compact=True)
+        self.more = QCheckBox("إظهار البيانات الإضافية")
         self.more_box = QWidget()
         mf = QVBoxLayout(self.more_box)
         mf.setContentsMargins(0, 0, 0, 0)
+        mf.setSpacing(LAYOUT["compact_card_spacing"])
         self.contact = QLineEdit(s.contact_person if s else "")
         self.contact.setPlaceholderText("مثال: أ/ مصطفى")
         self.phone2 = ltr_edit("02xxxxxxxx")
@@ -164,24 +164,34 @@ class SupplierDialog(Modal):
             field("اسم المسؤول / المندوب", self.contact), field("هاتف إضافي", self.phone2),
             field("مدة السداد (أيام)", self.days),
             field("حد الائتمان الممنوح لنا", self.limit),
-            field("يورّد لنا", self.supplies), field("طريقة السداد المفضلة", self.pay),
+            field("نوع التوريد", self.supplies), field("طريقة السداد المفضلة", self.pay),
             field("السجل التجاري", self.creg), field("رقم التسجيل الضريبي", self.tax),
         ]))
-        hint = muted("تحسب مدة السداد تاريخ استحقاق فواتير الشراء الآجلة تلقائيًا")
+        hint = muted("تُستخدم مدة السداد في تقرير أعمار ديون الموردين.")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.vat_fields = SupplierVatFields(mf, s)
+        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True)
         mf.addWidget(field("بيانات التحويل", self.bank))
         self.more_box.setVisible(False)
-        self.body.addWidget(self.more_box)
-        self.more.toggled.connect(self.more_box.setVisible)
-        self.more.toggled.connect(self.request_content_fit)
+        extra_layout.addWidget(self.more_box)
+        extra_layout.addStretch(1)
+        panel_minimum = (2 * LAYOUT["form_field_min"] + LAYOUT["pane_gap"]
+                         + 2 * LAYOUT["compact_card_padding_x"])
+        self.body.addWidget(AdaptiveFields([basic, self.extra_card], minimum_width=panel_minimum))
+        basic_layout.insertWidget(basic_layout.count() - 1, self.more)
+        self.extra_card.hide()
+        self.more.toggled.connect(self._toggle_details)
         self.vat_fields.status.currentIndexChanged.connect(self.request_content_fit)
         if s and any((s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
-                      s.vat_status != "unknown")):
+                      s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")):
             self.more.setChecked(True)
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
+
+    def _toggle_details(self, expanded: bool) -> None:
+        self.more_box.setVisible(expanded)
+        self.extra_card.setVisible(expanded)
+        self.set_form_size("large" if expanded else "medium")
 
     def save(self) -> None:
         try:
