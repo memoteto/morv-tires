@@ -17,6 +17,7 @@ def capture(out, size):
 
     from morv.ui import theme
     from morv.ui.alert_center import AlertCenter
+    from morv.ui.interest_dialogs import InterestRecognitionDialog
     from morv.ui.shell import MainWindow
     from morv.ui.widgets import dispose
     from tools.demo_notifications import create_demo
@@ -72,6 +73,19 @@ def capture(out, size):
                             or not result['footer_visible']
                             or not all(r['icon_right'] and r['arrow_left'] for r in rows)):
                         raise RuntimeError(f'notification geometry/count mismatch: {result}')
+                    # Use the same real demo contracts, not mock review rows.
+                    interest = InterestRecognitionDialog(session, win)
+                    try:
+                        interest.show()
+                        _settle(app)
+                        from morv.infra.interest_review import READY
+
+                        if not any(i.status == READY for i in interest.items):
+                            raise RuntimeError("interest demo has no recognisable months")
+                        if not interest.grab().save(str(out / f'interest_ready_{tag}.png')):
+                            raise RuntimeError("cannot capture populated interest dialog")
+                    finally:
+                        dispose(interest, app)
                 finally:
                     if dlg is not None:
                         dispose(dlg, app)

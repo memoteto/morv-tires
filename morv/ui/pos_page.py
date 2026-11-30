@@ -1087,9 +1087,7 @@ class PosPage(QWidget):
     def _reset_after_post(self) -> None:
         self._request_key = uuid.uuid4().hex
         for row in list(self._rows):
-            self._rows_container.removeWidget(row["widget"])
-            row["widget"].deleteLater()
-        self._rows.clear()
+            self._drop_row(row)
         self.tax_inclusive.blockSignals(True)
         self.tax_inclusive.setChecked(True)
         self.tax_inclusive.blockSignals(False)

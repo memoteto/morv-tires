@@ -86,6 +86,50 @@ class DepositDialogsUiTest(unittest.TestCase):
         self.assertIs(dlg.items, items)
         self.assertFalse(dlg.footer.isHidden())
 
+    def test_deposit_uses_two_responsive_rows_and_retains_values(self):
+        from unittest.mock import Mock, patch
+
+        from PySide6.QtCore import QRect
+
+        from morv.ui import theme
+        from morv.ui.adaptive_layout import AdaptiveFields
+        from morv.ui.deposit_dialogs import DepositDialog
+        from morv.ui.widgets import dispose
+
+        screen = Mock()
+        screen.availableGeometry.return_value = QRect(0, 0, 1093, 614)
+        self.addCleanup(theme.apply, self.app)
+        with patch.object(DepositDialog, "screen", return_value=screen):
+            for dark in (False, True):
+                with self.subTest(dark=dark):
+                    theme.apply(self.app, dark=dark)
+                    dlg = DepositDialog(self.session, self.cust, "عميل وهمي")
+                    self.addCleanup(dispose, dlg, self.app)
+                    dlg.amount.setText("25.00")
+                    dlg.notes.setText("اختبار")
+                    dlg.show()
+                    for _ in range(8):
+                        self.app.processEvents()
+                    grid = dlg.findChild(AdaptiveFields)
+                    self.assertEqual(grid.columns, 2)
+                    self.assertEqual(grid.fields[0].y(), grid.fields[1].y())
+                    self.assertEqual(grid.fields[2].y(), grid.fields[3].y())
+                    self.assertGreater(grid.fields[0].x(), grid.fields[1].x())
+                    self.assertGreater(grid.fields[2].x(), grid.fields[3].x())
+                    self.assertLess(grid.fields[0].y(), grid.fields[2].y())
+                    self.assertTrue(dlg.footer.isVisible())
+                    dlg.kind.setCurrentIndex(dlg.kind.findData("apply"))
+                    for _ in range(8):
+                        self.app.processEvents()
+                    self.assertTrue(dlg.method_field.isHidden())
+                    dlg.kind.setCurrentIndex(dlg.kind.findData("deposit"))
+                    for _ in range(8):
+                        self.app.processEvents()
+                    self.assertFalse(dlg.method_field.isHidden())
+                    self.assertEqual(dlg.amount.text(), "25.00")
+                    self.assertEqual(dlg.notes.text(), "اختبار")
+                    dlg.close()
+
     def test_kind_switch_hides_the_payment_method_for_an_application(self):
         from morv.ui.deposit_dialogs import DepositDialog
         from morv.ui.widgets import dispose
