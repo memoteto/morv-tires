@@ -398,3 +398,4 @@ class SupplierReturnsDialog(Modal):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.changed = True
             self._fill()
+            self.notify("تم عكس مرتجع المورد بنجاح")
