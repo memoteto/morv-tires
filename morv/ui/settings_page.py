@@ -630,9 +630,7 @@ class BackupTab(QWidget):
             self.security_dialog.body.addWidget(button)
         self.security_dialog.body.addWidget(
             muted("النسخ القديمة تبقى تُفتح بكلمة المرور التي أُخذت بها أو بمفتاح الاسترداد وقتها."))
-        close = QPushButton("إغلاق")
-        close.clicked.connect(self.security_dialog.reject)
-        self.security_dialog.add_footer_widget(close)
+        self.security_dialog.add_close_footer(self.security_dialog.reject)
         self.refresh()
 
     def open_usb_settings(self) -> None:
@@ -861,8 +859,7 @@ class ShowKeyDialog(Modal):
         lay.addWidget(self.confirm)
         ok = primary_button("كتبته وتأكدت منه")
         ok.clicked.connect(self.go)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_footer_widget(ok)
 
     def reject(self) -> None:
         self.notice.show_message("أعد كتابة المفتاح للتأكيد قبل الإغلاق")

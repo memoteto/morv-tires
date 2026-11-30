@@ -7,12 +7,12 @@ from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra import customer_deposits, customer_receipts, ledger
 from morv.infra.customer_deposits import DepositError
-from morv.ui.modal import Modal
+from morv.ui.modal import HistoryDialog, Modal
 from morv.ui.receipt_dialogs import METHOD_LABELS, ReverseReceiptDialog
 from morv.core.text import ltr
 from morv.ui import summary_widgets
 from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.widgets import DateEdit, danger_button, field, ltr_edit, muted, primary_button
+from morv.ui.widgets import DateEdit, field, ltr_edit, muted
 
 KIND_LABELS = {"deposit": "إيداع عربون", "refund": "رد عربون", "apply": "تسوية العربون على الدين"}
 
@@ -95,24 +95,13 @@ class ReverseDepositDialog(Modal):
         self.accept()
 
 
-class CustomerDocumentsDialog(Modal):
+class CustomerDocumentsDialog(HistoryDialog):
     """Receipts and deposit documents of one customer, newest first; the selected one can be reversed."""
 
     def __init__(self, session, customer_id: int, customer_name: str, parent=None):
-        super().__init__(f"مستندات العميل {customer_name}", parent)
+        super().__init__(f"مستندات العميل {customer_name}", parent, document_label="المستند",
+                         reverse_text="عكس المستند المحدد")
         self.session, self.customer_id, self.changed = session, customer_id, False
-        self.docs = QComboBox()
-        self.docs_field = field("المستند", self.docs)
-        self.body.addWidget(self.docs_field)
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        self.reverse_btn = danger_button("عكس المستند المحدد")
-        self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.body.addWidget(self.reverse_btn)
-        self.docs.currentIndexChanged.connect(self._selected)
-        close = primary_button("إغلاق")
-        close.clicked.connect(self.accept)
-        self.add_footer_widget(close)
         self._fill()
 
     def _fill(self) -> None:
@@ -138,7 +127,7 @@ class CustomerDocumentsDialog(Modal):
         data = self.docs.currentData()
         self.docs_field.setVisible(bool(self.docs.count()))
         self.reverse_btn.setVisible(bool(self.docs.count()))
-        self.reverse_btn.setEnabled(bool(data and data[2]))
+        self.set_reversible(bool(data and data[2]))
 
     def reverse_selected(self) -> None:
         data = self.docs.currentData()

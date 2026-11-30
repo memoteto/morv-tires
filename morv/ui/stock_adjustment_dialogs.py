@@ -8,8 +8,8 @@ from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra import ledger, stock_adjustments
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, field, ltr_edit, muted
+from morv.ui.modal import HistoryDialog, Modal
+from morv.ui.widgets import DateEdit, field, ltr_edit, muted
 
 SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purchase": "آخر تكلفة شراء", "manual": "تكلفة يدوية",
                "fifo": "تكلفة FIFO"}
@@ -153,23 +153,13 @@ class ReverseAdjustmentDialog(Modal):
         self.accept()
 
 
-class AdjustmentsHistoryDialog(Modal):
+class AdjustmentsHistoryDialog(HistoryDialog):
     """Adjustments newest first; the selected one can be reversed."""
 
     def __init__(self, session, parent=None):
-        super().__init__("سجل تسويات الجرد", parent, size="large")
+        super().__init__("سجل تسويات الجرد", parent, document_label="مستند التسوية",
+                         reverse_text="عكس التسوية المحددة")
         self.session, self.changed = session, False
-        self.docs = QComboBox()
-        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.docs.setMinimumContentsLength(12)
-        self.body.addWidget(field("مستند التسوية", self.docs))
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        self.reverse_btn = danger_button("عكس التسوية المحددة")
-        self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.body.addWidget(self.reverse_btn)
-        self.docs.currentIndexChanged.connect(self._selected)
-        self.add_footer("إغلاق", self.accept)
         self._fill()
 
     def _fill(self) -> None:
@@ -187,7 +177,7 @@ class AdjustmentsHistoryDialog(Modal):
 
     def _selected(self) -> None:
         data = self.docs.currentData()
-        self.reverse_btn.setEnabled(bool(data and data[1]))
+        self.set_reversible(bool(data and data[1]))
 
     def reverse_selected(self) -> None:
         dlg = ReverseAdjustmentDialog(self.session, self.docs.currentData()[0], self)

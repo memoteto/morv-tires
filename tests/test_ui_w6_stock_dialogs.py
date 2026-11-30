@@ -115,6 +115,37 @@ class StockCentralDialogsTest(unittest.TestCase):
                 self.check_fields(dlg, [dlg.docs])
                 dlg.close()
 
+    def test_history_uses_the_shared_read_only_footer(self):
+        from PySide6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        from morv.ui import theme
+        from morv.ui.modal import HistoryDialog
+        from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+        from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
+        from morv.ui.tokens import LAYOUT
+
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for cls in (AdjustmentsHistoryDialog, SupplierReturnsDialog):
+                with self.subTest(dark=dark, dialog=cls.__name__):
+                    dlg = own_widget(self, cls(self.session))
+                    dlg.show()
+                    QTest.qWait(80)
+                    self.assertIsInstance(dlg, HistoryDialog)
+                    self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
+                    self.assertEqual(dlg.docs.count(), 0)
+                    self.assertFalse(dlg.reverse_btn.isEnabled())
+                    self.assertEqual(dlg.reverse_btn.parentWidget(), dlg.footer)
+                    self.assertEqual(set(dlg.footer.findChildren(QPushButton)),
+                                     {dlg.close_button, dlg.reverse_btn})
+                    self.assertGreater(dlg.close_button.x(), dlg.reverse_btn.x())
+                    self.assertFalse(any(s.key() == QKeySequence("Ctrl+S")
+                                         for s in dlg.findChildren(QShortcut)))
+                    dlg.close_button.click()
+                    self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+
     def test_lot_prices_keep_existing_central_fields(self):
         from PySide6.QtTest import QTest
 

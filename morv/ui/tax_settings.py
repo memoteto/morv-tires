@@ -99,4 +99,4 @@ class TaxTab(FormBody):
         self.vat_rate.setText(fmt_percent(saved.rate_bp))
         self.reason.clear()
         self._show_last()
-        self.notice.show_message("تم الحفظ", "success")
+        self.notify_success("تم الحفظ")

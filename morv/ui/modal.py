@@ -1,13 +1,13 @@
 """The one modal window of the app, without an OS title bar."""
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, activate_button, danger_button, primary_button, section_card
+from morv.ui.widgets import Notice, activate_button, danger_button, field, muted, primary_button, section_card
 
 
 class _ContentFitFilter(QObject):
@@ -167,6 +167,12 @@ class Modal(QDialog):
         self.footer.show()
         return btn
 
+    def add_close_footer(self, on_close=None, *, text: str = "إغلاق") -> QPushButton:
+        btn = primary_button(text)
+        btn.clicked.connect(self.accept if on_close is None else on_close)
+        self.add_footer_widget(btn)
+        return btn
+
     def notify(self, title: str, details: str = "", level: str = "success"):
         """Show a short non-blocking notification without changing the fixed notice."""
         return notify(self, title, details, level)
@@ -246,6 +252,28 @@ class Modal(QDialog):
         self._clamp_position()
 
 
+class HistoryDialog(Modal):
+    def __init__(self, title, parent=None, *, document_label: str, reverse_text: str):
+        super().__init__(title, parent)
+        self.docs = QComboBox()
+        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.docs.setMinimumContentsLength(12)
+        self.docs_field = field(document_label, self.docs)
+        self.body.addWidget(self.docs_field)
+        self.note = muted("")
+        self.body.addWidget(self.note)
+        self.reverse_btn = danger_button(reverse_text)
+        self.reverse_btn.setEnabled(False)
+        self.reverse_btn.clicked.connect(self.reverse_selected)
+        self.docs.currentIndexChanged.connect(self._selected)
+        self.close_button = self.add_close_footer()
+        self.add_footer_widget(self.reverse_btn)
+
+    def set_reversible(self, allowed: bool) -> None:
+        self.docs.setToolTip(self.docs.currentText())
+        self.reverse_btn.setEnabled(allowed)
+
+
 class SectionedFormModal(Modal):
     def __init__(self, title, parent=None, *, basic_icon, details_title="البيانات الإضافية",
                  details_icon="phone"):
@@ -293,10 +321,7 @@ class Message(Modal):
         n = Notice()
         n.show_message(text, "error" if error else "success")
         self.body.addWidget(n)
-        ok = primary_button("حسنًا")
-        ok.clicked.connect(self.accept)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_close_footer(text="حسنًا")
 
 
 def ask(parent, title: str, text: str, danger: bool = False) -> bool:

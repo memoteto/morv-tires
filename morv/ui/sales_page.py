@@ -120,7 +120,7 @@ class SalesPage(ListPage):
         except printing.PrintError as e:
             info(self, "الطباعة", str(e), error=True)
             return
-        info(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
+        notify(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
 
     def preview_sale(self, inv) -> None:
         from morv.ui import printing

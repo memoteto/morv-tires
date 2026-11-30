@@ -11,8 +11,8 @@ from morv.infra import ledger, purchase_returns, purchase_view
 from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
-from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, field, form, ltr_edit, muted
+from morv.ui.modal import HistoryDialog, Modal
+from morv.ui.widgets import DateEdit, field, form, ltr_edit, muted
 
 
 class PurchaseReturnModel(QAbstractTableModel):
@@ -354,22 +354,14 @@ class ReversePurchaseReturnDialog(Modal):
         self.accept()
 
 
-class SupplierReturnsDialog(Modal):
+class SupplierReturnsDialog(HistoryDialog):
     """Purchase returns newest first, of one supplier or of all of them; the selected one can be reversed."""
 
     def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None):
         title = f"مرتجعات المورد {supplier_name}" if supplier_id else "مرتجعات الشراء"
-        super().__init__(title, parent, width=640)
+        super().__init__(title, parent, document_label="مستند المرتجع",
+                         reverse_text="عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
-        self.docs = QComboBox()
-        self.body.addWidget(self.docs)
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        self.reverse_btn = danger_button("عكس المرتجع المحدد")
-        self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.body.addWidget(self.reverse_btn)
-        self.docs.currentIndexChanged.connect(self._selected)
-        self.add_footer("إغلاق", self.accept)
         self._fill()
 
     def _fill(self) -> None:
@@ -391,7 +383,7 @@ class SupplierReturnsDialog(Modal):
 
     def _selected(self) -> None:
         data = self.docs.currentData()
-        self.reverse_btn.setEnabled(bool(data and data[1]))
+        self.set_reversible(bool(data and data[1]))
 
     def reverse_selected(self) -> None:
         dlg = ReversePurchaseReturnDialog(self.session, self.docs.currentData()[0], self)

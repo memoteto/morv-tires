@@ -227,8 +227,8 @@ class ContractsPage(ListPage):
             return
         waiting = installment_view.invoices_without_contract(self.session.con)
         if not waiting:
-            self.notice.show_message("لا توجد فاتورة مرحّلة بوسيلة التقسيط بانتظار عقد. ارحّل الفاتورة أولًا من "
-                                     "نقطة البيع.", "warn")
+            notify(self, "لا توجد فاتورة بانتظار عقد تقسيط",
+                   "رحّل فاتورة بوسيلة التقسيط أولًا من نقطة البيع.", level="info")
             return
         self.stack.open_form(waiting[0])
 

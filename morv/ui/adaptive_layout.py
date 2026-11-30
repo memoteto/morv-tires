@@ -474,6 +474,12 @@ class FormBody(QWidget):
         actions.addLayout(action_row(self.save_btn))
         root.addWidget(self.footer)
 
+    def notify_success(self, title: str, details: str = ""):
+        from morv.ui.notifications import notify
+
+        self.notice.show_message("")
+        return notify(self, title, details)
+
 
 class HeaderPlacement:
     def __init__(self, header, root):
