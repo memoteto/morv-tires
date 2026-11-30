@@ -1,0 +1,8 @@
+Font Awesome Free 6.7.2 — regular bell icon
+Copyright 2024 Fonticons, Inc.
+Source: https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/regular/bell.svg
+License for this SVG: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://fontawesome.com/license/free
+The SVG is retained with its upstream attribution. Morv Tires applies theme colour at runtime.
+This notice does not claim Font Awesome provenance for other Morv Tires icons.

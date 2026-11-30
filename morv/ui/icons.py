@@ -68,14 +68,17 @@ def svg_file(name: str, color: str) -> str:
     path = folder / f"{name}_{color.lstrip('#')}.svg"
     if not path.exists():
         path.write_text(f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{color}' "
-                        f"stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'>{PATHS[name]}</svg>",
+                        f"stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'>{PATHS.get(name, "")}</svg>",
                         encoding="utf-8")
     return path.as_posix()
 
 
 def icon(name: str, color: str, size: int = 20) -> QIcon:
     svg = (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{color}' "
-           f"stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{PATHS[name]}</svg>")
+           f"stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{PATHS.get(name, "")}</svg>")
+    if name == "bell":
+        svg = (Path(__file__).parent / "assets" / "fa6-bell.svg").read_text(encoding="utf-8")
+        svg = svg.replace("<path ", f"<path fill='{color}' ")
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pix = QPixmap(size * 2, size * 2)
     pix.fill(Qt.GlobalColor.transparent)

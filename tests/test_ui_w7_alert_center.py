@@ -51,3 +51,19 @@ class AlertCenterTest(unittest.TestCase):
             self.assertIn("تعذر", dlg.notice.text())
             self.assertTrue(dlg.refresh_button.isEnabled())
             dlg.close()
+
+    def test_bell_badge_does_not_change_button_geometry(self):
+        from morv.ui.alert_center import NotificationBell
+        bell = own_widget(self, NotificationBell())
+        bell.show()
+        self.app.processEvents()
+        original = bell.sizeHint()
+        for count in (0, 1, 13, 0):
+            bell.set_count(count)
+            self.assertEqual(bell.badge.isVisible(), bool(count))
+            self.assertEqual(bell.badge.text(), str(count))
+            self.assertEqual(bell.sizeHint(), original)
+            self.assertEqual(bell.badge.x() + bell.badge.width(), bell.width())
+        bell.set_count(0, True)
+        self.assertEqual(bell.badge.text(), "!")
+        self.assertTrue(bell.badge.isVisible())

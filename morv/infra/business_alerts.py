@@ -88,3 +88,22 @@ def can_open(con, by, nav_key: str) -> bool:
     if nav_key == "treasury":
         return users.has_permission(con, by, "treasury.view")
     return nav_key in ("installments", "inventory", "settings")
+
+
+_PERMISSIONS = {
+    "late": "installments.manage", "due_today": "installments.manage",
+    "old_dot": "stock.pick_lot", "safe_count": "treasury.view",
+    "backup": "settings.edit", "cash_close": "treasury.close",
+    "period_lock": "period.lock", "interest": "installments.manage",
+    "low_stock": "items.manage", "supplier_due": "reports.view", "credit_due": "reports.view",
+}
+
+
+def allowed(con, by, kind):
+    return kind in _PERMISSIONS and users.has_permission(con, by, _PERMISSIONS[kind])
+
+
+def active(con, by, today=None):
+    return tuple(sorted((a for a in get(con, today, by=by)
+                         if a.tone != "ok" and allowed(con, by, a.kind)),
+                        key=lambda a: (0 if a.tone == "bad" else 1, a.kind)))

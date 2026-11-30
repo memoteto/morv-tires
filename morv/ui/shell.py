@@ -9,7 +9,8 @@ from morv import APP_NAME, VERSION
 from morv.core import security
 from morv.infra import backup, business_alerts, settings
 from morv.ui import icons, theme
-from morv.ui.alert_center import AlertCenter
+from morv.ui.alert_center import AlertCenter, NotificationBell
+from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
 from morv.ui.dashboard_page import DashboardPage
 from morv.ui.installments_page import InstallmentsPage
@@ -106,6 +107,9 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        self.alert_feed = feed_for(self.session, self)
+        self.alert_feed.changed.connect(self._alert_count_changed)
+        self.alert_feed.refresh()
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -163,7 +167,7 @@ class MainWindow(QMainWindow):
         u = self.session.user
         self.user_label = QLabel(f"{u.display_name} · {security.ROLES[u.role]}")
         self.user_label.setObjectName("muted")
-        self.alert_button = QToolButton()
+        self.alert_button = NotificationBell()
         self.alert_button.setObjectName("topButton")
         self.alert_button.setIconSize(QSize(18, 18))
         self.alert_button.setToolTip("مركز الإشعارات")
@@ -213,6 +217,9 @@ class MainWindow(QMainWindow):
         self.health_pill.setToolTip(text)
         self.health_pill.style().unpolish(self.health_pill)
         self.health_pill.style().polish(self.health_pill)
+
+    def _alert_count_changed(self):
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
 
     def open_alert_center(self) -> None:
         dlg = AlertCenter(self.session, self)
@@ -376,5 +383,5 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.theme_button.setIcon(icons.icon("sun" if self.dark else "moon", c["text"], 18))
         self.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.alert_button.setIcon(icons.icon("alert", c["text"], 18))
+        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
         self.logout_button.setIcon(icons.icon("logout", c["text"], 18))
