@@ -134,3 +134,20 @@ class StockCentralDialogsTest(unittest.TestCase):
                 self.assertEqual(dlg._preferred_width, LAYOUT["modal_small_width"])
                 self.assertEqual([edit.text() for edit in dlg.edits], ["", "", ""])
                 dlg.close()
+
+    def test_long_stock_names_stay_inside_the_form(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        theme.apply(self.app)
+        dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+        dlg.item.setItemText(0, "اسم صنف تجريبي طويل مع المقاس والكود والرصيد " * 4)
+        dlg.show()
+        QTest.qWait(100)
+        viewport = dlg.scroll.viewport()
+        for control in (dlg.item, dlg.qty, dlg.cost, dlg.reason, dlg.date):
+            pos = control.mapTo(viewport, QPoint())
+            self.assertGreaterEqual(pos.x(), 0)
+            self.assertLessEqual(pos.x() + control.width(), viewport.width())

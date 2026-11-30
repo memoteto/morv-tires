@@ -25,6 +25,8 @@ class StockAdjustmentDialog(Modal):
         self.body.addWidget(muted("العجز والتلف يُصرفان بتكلفة FIFO على «فروق الجرد»، والزيادة تُدخل دفعة جديدة "
                                   "وتُقيَّد على «زيادة الجرد». راجع القيد قبل الاعتماد."))
         self.item = QComboBox()
+        self.item.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.item.setMinimumContentsLength(12)
         for iid, code, name, on_hand in stock_adjustments.stocked_items(session.con):
             self.names[iid] = name
             self.item.addItem(f"{name} · {code} · الرصيد {on_hand}", iid)
@@ -158,6 +160,8 @@ class AdjustmentsHistoryDialog(Modal):
         super().__init__("سجل تسويات الجرد", parent, size="large")
         self.session, self.changed = session, False
         self.docs = QComboBox()
+        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.docs.setMinimumContentsLength(12)
         self.body.addWidget(field("مستند التسوية", self.docs))
         self.note = muted("")
         self.body.addWidget(self.note)
