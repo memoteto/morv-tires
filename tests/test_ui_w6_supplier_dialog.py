@@ -35,3 +35,19 @@ class SupplierCentralDialogTest(unittest.TestCase):
                 self.assertTrue(dlg.footer.isVisible())
                 self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
                 dlg.close()
+
+    def test_edit_preserves_all_supplier_data(self):
+        from morv.infra import suppliers
+        from morv.ui.suppliers_page import SupplierDialog
+
+        record = suppliers.create(self.con, self.session.user, suppliers.Supplier(
+            None, "مورد تجريبي", "01012345678", phone2="01123456789",
+            contact_person="مندوب تجريبي", address="عنوان تجريبي", notes="ملاحظات تجريبية",
+            payment_days=30, credit_limit=123456, commercial_reg="REG123",
+            tax_id="123456789", bank_info="حساب تجريبي", vat_status="registered",
+            vat_prices_inclusive=True))
+        dlg = own_widget(self, SupplierDialog(self.session, record))
+        self.assertTrue(dlg.more.isChecked())
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+        self.assertEqual(suppliers.get(self.con, record.id), record)

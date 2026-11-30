@@ -623,9 +623,10 @@ class PurchasesUiTest(unittest.TestCase):
                                  f"SUPPLIER_REOPEN_HEIGHT expanded={expanded} reopened={reopened}")
             self.assertTrue(reopened["footer_visible"])
 
-    def test_supplier_vat_rows_match_existing_form(self):
+    def test_supplier_vat_fields_match_central_form(self):
         from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QFormLayout
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.widgets import Field
         from morv.infra import suppliers
         from morv.ui import theme
         from morv.ui.suppliers_page import SupplierDialog
@@ -642,27 +643,26 @@ class PurchasesUiTest(unittest.TestCase):
         dlg.show()
         self.app.processEvents()
         layout = dlg.more_box.layout()
-        self.assertIsInstance(layout, QFormLayout)
         vat = dlg.vat_fields
-        old_label = layout.labelForField(dlg.tax)
-        status_label = layout.labelForField(vat.status)
-        price_label = layout.labelForField(vat.prices)
+        old_label = dlg.tax.parentWidget().findChild(QLabel, "fieldLabel")
+        status_label = vat.status.parentWidget().findChild(QLabel, "fieldLabel")
+        price_label = vat.prices.parentWidget().findChild(QLabel, "fieldLabel")
         self.assertEqual(status_label.text(), "القيمة المضافة")
         self.assertEqual(price_label.text(), "أساس السعر")
-        self.assertTrue(vat.prices.isHidden())
-        self.assertTrue(price_label.isHidden())
+        self.assertTrue(vat.prices.parentWidget().isHidden())
+        self.assertTrue(not price_label.isVisibleTo(dlg))
         vat.status.setCurrentIndex(vat.status.findData("registered"))
         self.app.processEvents()
         layout.activate()
-        self.assertFalse(vat.prices.isHidden())
-        self.assertFalse(price_label.isHidden())
+        self.assertFalse(vat.prices.parentWidget().isHidden())
+        self.assertFalse(not price_label.isVisibleTo(dlg))
         self.assertEqual(dlg.layoutDirection(), Qt.LayoutDirection.RightToLeft)
         for label, editor in ((status_label, vat.status), (price_label, vat.prices)):
             self.assertEqual(label.objectName(), old_label.objectName())
             self.assertEqual(label.font(), old_label.font())
-            self.assertEqual(editor.geometry().x(), dlg.tax.geometry().x())
-            self.assertEqual(editor.width(), dlg.tax.width())
-            self.assertGreater(label.geometry().left(), editor.geometry().right())
+            self.assertIsInstance(editor.parentWidget(), Field)
+            self.assertLess(label.geometry().bottom(), editor.geometry().top())
+            self.assertLessEqual(editor.width(), editor.parentWidget().width())
             self.assertEqual(label.palette().color(label.foregroundRole()),
                              old_label.palette().color(old_label.foregroundRole()))
             image = label.grab().toImage()
@@ -671,8 +671,8 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(vat.prices.itemText(0), "غير شامل الضريبة")
         self.assertEqual(vat.prices.itemText(1), "شامل الضريبة")
         vat.status.setCurrentIndex(vat.status.findData("unregistered"))
-        self.assertTrue(vat.prices.isHidden())
-        self.assertTrue(price_label.isHidden())
+        self.assertTrue(vat.prices.parentWidget().isHidden())
+        self.assertTrue(not price_label.isVisibleTo(dlg))
 
     def test_full_and_quick_supplier_vat_defaults_are_saved(self):
         from morv.infra import suppliers
