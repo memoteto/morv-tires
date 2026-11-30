@@ -160,7 +160,10 @@ class _DraftFormScroll(QScrollArea):
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.LayoutRequest:
-            self.updateGeometry()
+            # Only a changed form invalidates our size hint. Invalidating the parent
+            # while handling its own request would post the same request forever.
+            if watched is self.widget():
+                self.updateGeometry()
             owner = self.window()
             if hasattr(owner, "_form_fit"):
                 owner._form_fit.start()
@@ -319,6 +322,7 @@ class HistoryDialog(DocumentTableDialog):
         self.detail = document_detail()
         self.body.addWidget(self.detail)
         self.reverse_btn = danger_button(reverse_text)
+        self.reverse_btn.setToolTip("تُراجع صلاحيات العكس وقواعد المستند عند التأكيد")
         self.reverse_btn.setEnabled(False)
         self.reverse_btn.clicked.connect(self.reverse_selected)
         self.close_button = self.add_close_footer()

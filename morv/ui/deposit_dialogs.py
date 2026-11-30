@@ -120,7 +120,7 @@ class CustomerDocumentsDialog(HistoryDialog):
                 reversible = allowed and not reversed_ and kind not in ("reversal", "reversal_receipt")
                 if source == "receipt":
                     reversible = allowed and kind == "receipt" and not reversed_
-                state = "معكوس" if reversed_ else "قابل للعكس" if reversible else "لا يُعكس"
+                state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
                 records.append(HistoryRecord((source, doc_id),
                     (number, day, label, amount, METHOD_LABELS[method] if method else "—", state),
                     reversible, notes or ""))

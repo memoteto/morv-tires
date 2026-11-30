@@ -20,6 +20,7 @@ def _dialogs(session, item_id):
     from morv.ui.customers_page import CustomerDialog, VehicleDialog
     from morv.ui.inventory_page import ItemDialog
     from morv.ui.opening_dialogs import OpeningBalancesDialog
+    from morv.ui.modal import Message
     from morv.ui.period_dialogs import PeriodLockDialog
     from morv.ui.profit_dialogs import DistributionDialog
     from morv.ui.reconciliation_dialogs import ReconciliationDialog
@@ -59,7 +60,10 @@ def _dialogs(session, item_id):
     # The reversal form itself does not load or post a document until Save.
     # Use a real history id if present; otherwise capture the unsubmitted form.
     adjustment_id = history[0][0] if history else 0
-    return [("alert_center", lambda: AlertCenter(session)),
+    return [("startup_error", lambda: Message("تعذّر فتح بيانات المحل",
+                "بيانات تجريبية للتحقق من الرسالة. قد تكون البيانات من إصدار أحدث من البرنامج. "
+                "ثبّت أحدث إصدار أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.", error=True)),
+            ("alert_center", lambda: AlertCenter(session)),
             ("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
             ("stock_history", lambda: AdjustmentsHistoryDialog(session)),
@@ -188,12 +192,28 @@ def _measure(root) -> dict:
 
 
 def _settle(app) -> None:
-    """Lists load on worker threads; wait for them so screenshots show rows, not empty tables."""
-    from morv.ui.workers import wait_all
-    for _ in range(3):
+    """Wait for actual read completion and zero-delay layout delivery before measuring widgets."""
+    import time
+
+    from PySide6.QtCore import QEvent, QTimer
+    from PySide6.QtTest import QTest
+    from morv.ui import workers
+
+    deadline = time.monotonic() + 3
+    while True:
+        workers.wait_all()
+        app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         app.processEvents()
-        wait_all()
-        app.processEvents()
+        app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        pending = [timer for root in app.topLevelWidgets() for timer in root.findChildren(QTimer)
+                   if timer.isActive() and timer.isSingleShot() and timer.interval() == 0]
+        if not pending and not workers._LIVE:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("layout/read work did not settle before capture")
+        # On Windows processEvents() alone can return before a zero timer is delivered.
+        # Poll a completion condition, not a guessed paint duration or a desired geometry.
+        QTest.qWait(1)
 
 
 def _flush_deleted(app) -> None:
@@ -1166,6 +1186,65 @@ def benchmark_documents(out: Path):
                         ready_ms=round(ready_ms, 2), search_ms=round(search_ms, 2) if search_ms is not None else None,
                         event_gap_max_ms=round(gap[0], 2), rss_kib=rss, widgets_after_close=len(left),
                         active_timers_at_idle=timers, idle_cpu_ms=round(idle_cpu, 2)))
+            from types import SimpleNamespace
+            from morv.infra import opening_balances
+            from morv.infra.opening_balances import OpeningLine
+            from morv.infra.stock_adjustments import AdjustLine
+            from morv.ui.opening_dialogs import OpeningBalancesDialog
+            from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+            drafts = []
+            for count in (0, 1, 10, 100, 1000):
+                items = [(i, f"IT-{i}", "اسم صنف عربي طويل لاختبار العرض", 100)
+                         for i in range(max(1, count))]
+                loss_lines = [AdjustLine(i, "loss", 1) for i in range(count)]
+                priced = [SimpleNamespace(line=line, value=10000, cost_source="fifo") for line in loss_lines]
+                opening_lines = [OpeningLine("customer", 10000, customer_id=i + 1) for i in range(count)]
+                quote = SimpleNamespace(planned=[SimpleNamespace(side="asset", line=line) for line in opening_lines],
+                                        assets=count * 10000, liabilities=0, equity=0, difference=count * 10000)
+                for kind, cls in (("stock", StockAdjustmentDialog), ("opening", OpeningBalancesDialog)):
+                    baseline = {getCppPointer(w)[0] for w in app.allWidgets() if isValid(w)}
+                    with (patch.object(stock_adjustments, "stocked_items", return_value=items),
+                          patch.object(stock_adjustments, "preview", return_value=priced),
+                          patch.object(opening_balances, "preview", return_value=quote)):
+                        start = time.perf_counter()
+                        dlg = cls(session)
+                        dlg.show()
+                        _settle(app)
+                        opened = (time.perf_counter() - start) * 1000
+                        dlg.lines = loss_lines if kind == "stock" else opening_lines
+                        if kind == "opening":
+                            dlg._draft_rows = [("عميل", f"اسم عميل تجريبي طويل {i}", "—", "100.00")
+                                               for i in range(count)]
+                        start = time.perf_counter()
+                        if count:
+                            dlg.review()
+                        _settle(app)
+                        rendered = (time.perf_counter() - start) * 1000
+                        ticks = []
+                        if hasattr(dlg, "_form_fit"):
+                            dlg._form_fit.timeout.connect(lambda ticks=ticks: ticks.append(1))
+                        timers = sum(timer.isActive() for timer in dlg.findChildren(QTimer))
+                        loop = QEventLoop()
+                        idle_cpu = time.process_time()
+                        QTimer.singleShot(100, loop.quit)
+                        loop.exec()
+                        idle_cpu = (time.process_time() - idle_cpu) * 1000
+                        info = dict(kind=kind, rows=count, open_ms=round(opened, 2),
+                                    review_render_ms=round(rendered, 2), height=dlg.height(),
+                                    approval=dlg.post_btn.isEnabled(), idle_fit_ticks=len(ticks),
+                                    idle_cpu_ms=round(idle_cpu, 2), active_timers_at_idle=timers,
+                                    rss_kib=memory_kib())
+                        if ticks:
+                            raise RuntimeError("draft keeps refitting while idle")
+                        dispose(dlg, app)
+                        gc.collect()
+                    left = [type(w).__name__ for w in app.allWidgets()
+                            if isValid(w) and getCppPointer(w)[0] not in baseline]
+                    if left:
+                        raise RuntimeError(f"draft widgets survived disposal: {left}")
+                    info["widgets_after_close"] = len(left)
+                    drafts.append(info)
         finally:
             con.close()
             if previous is None:
@@ -1175,7 +1254,9 @@ def benchmark_documents(out: Path):
     out.mkdir(parents=True, exist_ok=True)
     (out / "document-benchmark.json").write_text(json.dumps({
         "fixture": "prebuilt history results; DB query/seeding time excluded; production async reads",
-        "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+        "results": results,
+        "draft_fixture": "prepared UI preview quotes; pricing and DB query time excluded; no posting",
+        "draft_results": drafts}, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
 

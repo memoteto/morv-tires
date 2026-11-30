@@ -58,8 +58,10 @@ class DocumentWorkspaceTest(unittest.TestCase):
                         d.workspace.columns)))
                     dlg.show()
                     dlg._apply_screen_limits(screen)
-                    for _ in range(16):
-                        self.app.processEvents()
+                    from tools.ui_audit import _settle
+                    _settle(self.app)
+                    self.assertTrue(fit_trace, "the actual form-fit timer must have run")
+                    self.assertFalse(dlg._form_fit.isActive())
                     self.assertLessEqual(dlg.width(), width - 40)
                     self.assertLessEqual(dlg.height(), height - 60)
                     measurements = dict(dialog=cls.__name__, dark=dark, screen=(width, height),
@@ -238,3 +240,46 @@ class DocumentWorkspaceTest(unittest.TestCase):
         self.assertEqual(dlg.lines, [])
         self.assertTrue(dlg.cost.parentWidget()._error.text())
         self.assertFalse(dlg.post_btn.isEnabled())
+
+    def test_verification_waits_for_delivered_layout_work_not_a_fixed_event_count(self):
+        from PySide6.QtCore import QTimer
+        from tools.ui_audit import _settle
+        dlg = self.dialog(self.tire)
+        dlg.show()
+        delivered = []
+        timer = QTimer(dlg, singleShot=True, interval=0)
+        periodic = QTimer(dlg, interval=1000)
+        periodic.start()
+
+        def next_layout():
+            delivered.append(len(delivered))
+            if len(delivered) < 32:
+                timer.start()
+
+        timer.timeout.connect(next_layout)
+        timer.start()
+        _settle(self.app)
+        self.assertEqual(len(delivered), 32)
+        self.assertFalse(timer.isActive())
+        self.assertTrue(periodic.isActive())
+        periodic.stop()
+        fit_ticks = []
+        dlg._form_fit.timeout.connect(lambda: fit_ticks.append(1))
+        from PySide6.QtCore import QEventLoop
+        observation = QEventLoop()
+        QTimer.singleShot(100, observation.quit)
+        observation.exec()
+        self.assertEqual(fit_ticks, [], "an idle draft must not feed its own layout requests")
+
+    def test_unpriced_manual_gain_labels_unit_cost_separately_from_line_value(self):
+        dlg = self.dialog(self.fresh)
+        dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+        dlg.qty.setText("2")
+        dlg.cost.setText("500.00")
+        dlg.add_line()
+        self.assertIn("تكلفة الوحدة", dlg.line_model.index(0, 3).data())
+        self.assertIn("500.00", dlg.line_model.index(0, 3).data())
+        self.assertFalse(dlg.post_btn.isEnabled())
+        dlg.review()
+        self.assertIn("1,000.00", dlg.line_model.index(0, 3).data())
+        self.assertTrue(dlg.post_btn.isEnabled())

@@ -376,7 +376,7 @@ class SupplierReturnsDialog(HistoryDialog):
         for rid, number, kind, day, name, total, reason, reversed_ in rows:
             label = "مرتجع" if kind == "return" else "عكس مرتجع"
             reversible = kind == "return" and not reversed_ and allowed
-            state = "معكوس" if reversed_ else "قابل للعكس" if reversible else "لا يُعكس"
+            state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
             records.append(HistoryRecord(rid, (number, day, label, name, total, state), reversible, reason))
         return records
 

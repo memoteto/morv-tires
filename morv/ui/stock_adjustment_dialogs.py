@@ -79,7 +79,8 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self.line_model.reset_rows([
             (self.names[line.item_id], ("زيادة" if line.direction == "gain" else "عجز") +
              (f" · {line.dot}" if line.dot else ""), line.qty,
-             fmt(line.manual_unit_cost) if line.manual_unit_cost is not None else "يُحدَّد بالمعاينة")
+             f"تكلفة الوحدة اليدوية: {fmt(line.manual_unit_cost)}" if line.manual_unit_cost is not None
+             else "يُحدَّد بالمعاينة")
             for line in self.lines])
         self.summary.setText(f"أسطر التسوية: {len(self.lines)}")
 
@@ -197,7 +198,7 @@ class AdjustmentsHistoryDialog(HistoryDialog):
         for aid, number, kind, day, gain, loss, reason, reversed_ in rows:
             label = "تسوية" if kind == "adjustment" else "عكس تسوية"
             reversible = kind == "adjustment" and not reversed_ and allowed
-            state = "معكوس" if reversed_ else "قابل للعكس" if reversible else "لا يُعكس"
+            state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
             records.append(HistoryRecord(aid, (number, day, label, gain, loss, state), reversible, reason))
         return records
 
