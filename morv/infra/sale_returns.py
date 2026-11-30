@@ -8,7 +8,8 @@ from datetime import date
 from morv.core import costing, inventory_nrv
 from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import customer_receipts, customer_statement, installments, inventory, inventory_writedowns, ledger
+from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
+                        inventory_writedowns, ledger)
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -365,12 +366,18 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         stock_side: dict[str, int] = {}
         cogs_side: dict[str, int] = {}
         allowance = pnl = 0
-        for ln, _item, kind, _qty, _value, cost, _layers, _lots, _tax in shaped:
+        for ln, _item, kind, _qty, _value, cost, layer_take, _lots, _tax in shaped:
             if not cost:
                 continue
             acc = rules.stock_account(ln.condition)
             released = sum(rs.released for rs in restores[id(ln)])
             restored = sum(rs.restore.restored for rs in restores[id(ln)])
+            if ln.condition != "sound":
+                # The sale already released r from 1490 (the loss stays in 5150), so the defect account takes only c - r
+                carried = cost - sum(p[3] for p in layer_take)
+                stock_side[acc] = stock_side.get(acc, 0) + carried
+                cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + carried
+                continue
             stock_side[acc] = stock_side.get(acc, 0) + cost
             cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + cost - released
             allowance += restored
@@ -413,7 +420,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 con.execute(
                     "INSERT INTO installment_return_allocations (return_id,row_id,amount) VALUES (?,?,?)",
                     (return_id, row_id, amount))
-        for no, (ln, item_id, _kind, qty, value, cost, _layer_take, lot_take, tax) in enumerate(shaped, start=1):
+        for no, (ln, item_id, _kind, qty, value, cost, layer_take, lot_take, tax) in enumerate(shaped, start=1):
             line_columns = "return_id, line_no, sale_line_id, qty, condition, value, cost"
             line_values = (return_id, no, ln.sale_line_id, qty, ln.condition, value, cost)
             if vat_schema:
@@ -422,12 +429,15 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             parts = restores[id(ln)]
             if inventory.has_column(con, "sale_return_lines", "writedown_released"):
                 line_columns += ", writedown_released"
-                line_values += (sum(p.released for p in parts),)
+                line_values += (sum(p.released for p in parts) + (
+                    sum(p[3] for p in layer_take) if ln.condition != "sound" else 0),)
             cur = con.execute(
                 f"INSERT INTO sale_return_lines ({line_columns}) VALUES ({','.join('?' for _ in line_values)})",
                 line_values)
             if ln.condition != "sound":
-                continue                                  # defective returns neither to sellable stock nor to its layer
+                if layer_take:                           # defective returns neither to sellable stock nor to its layer
+                    inventory_defective.record_in_tx(con, cur.lastrowid, item_id, day, layer_take, lot_take)
+                continue
             for lot_id, q, _ in lot_take:
                 con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (q, lot_id))
                 con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, return_line_id, user_id) "

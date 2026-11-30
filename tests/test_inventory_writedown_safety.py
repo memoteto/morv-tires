@@ -290,7 +290,7 @@ class UpgradeTo48Test(NrvBase):
                                  lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي", refund_method="cash",
                                  return_date="2026-11-11")
         before = con.execute("SELECT id, return_id, sale_line_id, qty, value, cost FROM sale_return_lines").fetchall()
-        migrate(con, migs)
+        migrate(con, migs[:48])
         self.assertEqual(current_version(con), 48)
         self.assertEqual(con.execute("SELECT id, return_id, sale_line_id, qty, value, cost FROM sale_return_lines")
                          .fetchall(), before)
