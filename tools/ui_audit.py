@@ -194,12 +194,20 @@ def _measure(root) -> dict:
             "available": list(available.getRect()), "outside_screen": not available.contains(frame)}
 
 
+def _wait_for_events() -> None:
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    # qWait holds the GIL while dispatching deferred QThread deletion; readers need it to exit.
+    loop = QEventLoop()
+    QTimer.singleShot(1, loop.quit)
+    loop.exec()
+
+
 def _settle(app) -> None:
     """Wait for actual read completion and zero-delay layout delivery before measuring widgets."""
     import time
 
     from PySide6.QtCore import QEvent, QTimer
-    from PySide6.QtTest import QTest
     from morv.ui import workers
 
     deadline = time.monotonic() + 3
@@ -216,7 +224,7 @@ def _settle(app) -> None:
             raise RuntimeError("layout/read work did not settle before capture")
         # On Windows processEvents() alone can return before a zero timer is delivered.
         # Poll a completion condition, not a guessed paint duration or a desired geometry.
-        QTest.qWait(1)
+        _wait_for_events()
 
 
 def _flush_deleted(app) -> None:
