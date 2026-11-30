@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import date
 
 from morv.core.sales_rules import Payment
-from morv.infra import dashboard_view, installments, purchasing, sales, users
+from morv.infra import business_alerts, dashboard_view, installments, purchasing, sales, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleLineIn
@@ -45,6 +45,23 @@ class DashboardViewTest(unittest.TestCase):
         payments = list(payments) if payments is not None else [Payment("cash", 500000, 500000)]
         return sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, 500000)], payments=payments, sale_date=sale_date)
+
+    def test_business_alert_source_matches_dashboard(self):
+        from unittest.mock import patch
+
+        day = "2026-11-16"
+        self.assertEqual(dashboard_view.get(self.con, today=day).alerts,
+                         business_alerts.get(self.con, day))
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        with patch.object(business_alerts, "_safe_alert") as safe:
+            safe.return_value = business_alerts.Alert("warn", "safe_count", 8, 1234, "", "treasury")
+            self.assertIn("safe_count", [a.kind for a in business_alerts.get(self.con, day, by=self.admin)])
+            safe.reset_mock()
+            self.assertNotIn("safe_count", [a.kind for a in business_alerts.get(self.con, day, by=cashier)])
+            safe.assert_not_called()
+        self.assertFalse(business_alerts.can_open(self.con, cashier, "treasury"))
+        self.assertTrue(business_alerts.can_open(self.con, self.admin, "treasury"))
+        self.assertTrue(business_alerts.can_open(self.con, cashier, "inventory"))
 
     def test_sales_kpi_counts_only_the_selected_period(self):
         self._sale("2026-11-16")      # today

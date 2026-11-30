@@ -7,8 +7,9 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, settings
+from morv.infra import backup, business_alerts, settings
 from morv.ui import icons, theme
+from morv.ui.alert_center import AlertCenter
 from morv.ui.customers_page import CustomersPage
 from morv.ui.dashboard_page import DashboardPage
 from morv.ui.installments_page import InstallmentsPage
@@ -162,6 +163,12 @@ class MainWindow(QMainWindow):
         u = self.session.user
         self.user_label = QLabel(f"{u.display_name} · {security.ROLES[u.role]}")
         self.user_label.setObjectName("muted")
+        self.alert_button = QToolButton()
+        self.alert_button.setObjectName("topButton")
+        self.alert_button.setIconSize(QSize(18, 18))
+        self.alert_button.setToolTip("مركز الإشعارات")
+        self.alert_button.setAccessibleName("مركز الإشعارات")
+        self.alert_button.clicked.connect(self.open_alert_center)
         self.theme_button = QToolButton()
         self.theme_button.setObjectName("topButton")
         self.theme_button.setIconSize(QSize(18, 18))
@@ -186,6 +193,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._detail_host, 1)
         self._detail_host.hide()
         lay.addWidget(self.health_pill)
+        lay.addWidget(self.alert_button)
         lay.addWidget(self.user_label)
         lay.addWidget(self.theme_button)
         lay.addWidget(self.logout_button)
@@ -205,6 +213,20 @@ class MainWindow(QMainWindow):
         self.health_pill.setToolTip(text)
         self.health_pill.style().unpolish(self.health_pill)
         self.health_pill.style().polish(self.health_pill)
+
+    def open_alert_center(self) -> None:
+        dlg = AlertCenter(self.session, self)
+        try:
+            dlg.exec()
+            key = dlg.selected_key
+        finally:
+            dlg.deleteLater()
+        if not key or not business_alerts.can_open(self.con, self.session.user, key):
+            return
+        if key == "settings":
+            self.open_backup()
+        else:
+            self.go_key(key)
 
     def open_contract(self, sale_id: int) -> None:
         self.go_key("installments")
@@ -272,7 +294,8 @@ class MainWindow(QMainWindow):
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
         available = layout.contentsRect().size()
-        widgets = (self.title, self.health_pill, self.user_label, self.theme_button, self.logout_button)
+        widgets = (self.title, self.health_pill, self.alert_button, self.user_label,
+                   self.theme_button, self.logout_button)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -353,4 +376,5 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.theme_button.setIcon(icons.icon("sun" if self.dark else "moon", c["text"], 18))
         self.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
+        self.alert_button.setIcon(icons.icon("alert", c["text"], 18))
         self.logout_button.setIcon(icons.icon("logout", c["text"], 18))

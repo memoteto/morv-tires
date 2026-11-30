@@ -1,25 +1,15 @@
 """Read-only aggregates for the home dashboard: period KPIs, alerts, and recent activity."""
 import sqlite3
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import backup, cash_closing, installment_view, ledger, safe_count
+from morv.infra import business_alerts, cash_closing, installment_view, ledger
+from morv.infra.business_alerts import Alert as Alert
+from morv.infra.business_alerts import _old_dot_alert as _old_dot_alert
 
 CASH_ACCOUNTS = ("1110", "1130", "1210", "1220", "1230")
-OLD_DOT_YEARS = 3
 PERIODS = (("today", "اليوم"), ("week", "هذا الأسبوع"), ("month", "هذا الشهر"))
-
-
-@dataclass(frozen=True)
-class Alert:
-    tone: str
-    kind: str              # "late", "due_today", "old_dot", "safe_count", or "backup"; the UI builds the wording and formats amounts
-    count: int
-    amount: int
-    detail: str             # a customer name, an item name, or the backup message verbatim; "" if none
-    nav_key: str | None
 
 
 @dataclass(frozen=True)
@@ -66,55 +56,7 @@ def _collections_in(con: sqlite3.Connection, start: str, end: str) -> tuple:
     return tuple((methods[code], amount) for code, amount in rows)
 
 
-def _due_alerts(con: sqlite3.Connection, today_s: str) -> list[Alert]:
-    alerts = []
-    late = installment_view.list_view(con, filter_key="late", today=today_s)
-    if late.kpis.late_count:
-        oldest = max((date.fromisoformat(today_s) - date.fromisoformat(r.next_due)).days for r in late.rows)
-        alerts.append(Alert("bad", "late", late.kpis.late_count, late.kpis.late_amount,
-                            f"أقدمها متأخر {oldest} يومًا", "installments"))
-    due_today = installment_view.list_view(con, filter_key="today", today=today_s)
-    if due_today.kpis.today_count:
-        customers = con.execute(
-            "SELECT DISTINCT c.id, cu.name FROM installment_rows r "
-            "JOIN installment_contracts c ON c.id = r.contract_id "
-            "JOIN customers cu ON cu.id = c.customer_id WHERE r.due_date = ? "
-            "AND r.amount + r.tax > coalesce((SELECT sum(p.amount) FROM installment_payment_lines p "
-            "WHERE p.row_id = r.id), 0)", (today_s,)).fetchall()
-        detail = customers[0][1] if len(customers) == 1 else ""
-        alerts.append(Alert("warn", "due_today", due_today.kpis.today_count, due_today.kpis.today_amount,
-                            detail, "installments"))
-    return alerts
-
-
-def _safe_alert(con: sqlite3.Connection, today_s: str) -> Alert | None:
-    """Warns when the safe holds money and was never counted, or not counted for a week."""
-    balance = ledger.account_balance(con, safe_count.SAFE)
-    days = safe_count.days_since_count(con, today_s)
-    if balance == 0 or (days is not None and days <= safe_count.ALERT_AFTER_DAYS):
-        return None
-    return Alert("warn", "safe_count", -1 if days is None else days, balance, "", "treasury")
-
-
-def _old_dot_alert(con: sqlite3.Connection, today: date) -> Alert | None:
-    year = today.year - OLD_DOT_YEARS
-    anniversary = date(year, today.month, min(today.day, monthrange(year, today.month)[1]))
-    # DOT identifies a week, so wait until the whole manufacturing week has aged.
-    sunday = anniversary - timedelta(days=anniversary.isoweekday() % 7)
-    iso_year, week, _ = sunday.isocalendar()
-    cutoff = (iso_year % 100) * 100 + week
-    rows = con.execute(
-        "SELECT l.qty_on_hand, i.name FROM stock_lots l JOIN items i ON i.id = l.item_id "
-        "WHERE i.kind = 'tire' AND l.qty_on_hand > 0 AND l.mfg_key IS NOT NULL "
-        "AND l.mfg_key <= ? ORDER BY l.mfg_key, l.id", (cutoff,)).fetchall()
-    count = sum(qty for qty, _ in rows)
-    oldest_name = rows[0][1] if rows else ""
-    if not count:
-        return None
-    return Alert("warn", "old_dot", count, 0, oldest_name or "", "inventory")
-
-
-def get(con: sqlite3.Connection, period: str = "today", today: str | None = None) -> DashboardView:
+def get(con: sqlite3.Connection, period: str = "today", today: str | None = None, *, by=None) -> DashboardView:
     today_d = date.fromisoformat(today) if today else date.today()
     today_s = today_d.isoformat()
     start = _period_start(period, today_d)
@@ -133,15 +75,7 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
         total = con.execute("SELECT coalesce(sum(total), 0) FROM sales WHERE sale_date = ?", (d,)).fetchone()[0]
         chart_days.append((d, total))
 
-    alerts = _due_alerts(con, today_s)
-    old_dot = _old_dot_alert(con, today_d)
-    if old_dot:
-        alerts.append(old_dot)
-    level, msg = backup.health(con)
-    safe_alert = _safe_alert(con, today_s)
-    if safe_alert:
-        alerts.append(safe_alert)
-    alerts.append(Alert({"ok": "ok", "warn": "warn", "danger": "bad"}[level], "backup", 0, 0, msg, "settings"))
+    alerts = business_alerts.get(con, today_s, by=by)
 
     recent = con.execute(
         "SELECT s.number, coalesce(c.name, 'عميل نقدي'), "

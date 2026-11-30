@@ -16,6 +16,7 @@ CHROME_PX = 40
 
 
 def _dialogs(session, item_id):
+    from morv.ui.alert_center import AlertCenter
     from morv.ui.customers_page import CustomerDialog, VehicleDialog
     from morv.ui.inventory_page import ItemDialog
     from morv.ui.opening_dialogs import OpeningBalancesDialog
@@ -46,7 +47,8 @@ def _dialogs(session, item_id):
     # The reversal form itself does not load or post a document until Save.
     # Use a real history id if present; otherwise capture the unsubmitted form.
     adjustment_id = history[0][0] if history else 0
-    return [("opening_balances", lambda: OpeningBalancesDialog(session)),
+    return [("alert_center", lambda: AlertCenter(session)),
+            ("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
             ("stock_history", lambda: AdjustmentsHistoryDialog(session)),
             ("stock_reverse", lambda: ReverseAdjustmentDialog(session, adjustment_id)),
