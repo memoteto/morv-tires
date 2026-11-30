@@ -4,7 +4,8 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from morv.infra import backup, installment_view, ledger, safe_count, users
+from morv.infra import (backup, cash_closing, installment_view, interest_review, ledger,
+                        period_lock, reports, safe_count, stock_view, users)
 
 OLD_DOT_YEARS = 3
 
@@ -67,19 +68,23 @@ def _old_dot_alert(con: sqlite3.Connection, today: date) -> Alert | None:
     return Alert("warn", "old_dot", count, 0, oldest_name or "", "inventory")
 
 
-def get(con: sqlite3.Connection, today: str | None = None, *, by=None) -> tuple[Alert, ...]:
+def get(con: sqlite3.Connection, today: str | None = None, *, by=None, cache=None) -> tuple[Alert, ...]:
     """Use existing alert rules; by=None is the internal unrestricted reporting API."""
     today_d = date.fromisoformat(today) if today else date.today()
     today_s = today_d.isoformat()
-    alerts = _due_alerts(con, today_s)
-    old_dot = _old_dot_alert(con, today_d)
+    permissions = users.permissions(con, by) if by is not None else set(_PERMISSIONS.values())
+    permitted = lambda kind: _PERMISSIONS[kind] in permissions
+    alerts = _due_alerts(con, today_s) if permitted('late') else []
+    old_dot = _old_dot_alert(con, today_d) if permitted('old_dot') else None
     if old_dot:
         alerts.append(old_dot)
-    level, msg = backup.health(con)
-    safe_alert = _safe_alert(con, today_s) if by is None or users.has_permission(con, by, "treasury.view") else None
+    safe_alert = _safe_alert(con, today_s) if permitted('safe_count') else None
     if safe_alert:
         alerts.append(safe_alert)
-    alerts.append(Alert({"ok": "ok", "warn": "warn", "danger": "bad"}[level], "backup", 0, 0, msg, "settings"))
+    if permitted('backup'):
+        level, msg = backup.health(con)
+        alerts.append(Alert({"ok": "ok", "warn": "warn", "danger": "bad"}[level], "backup", 0, 0, msg, "settings"))
+    alerts.extend(_management_alerts(con, today_d, permitted, cache))
 
     return tuple(alerts)
 
@@ -87,6 +92,8 @@ def get(con: sqlite3.Connection, today: str | None = None, *, by=None) -> tuple[
 def can_open(con, by, nav_key: str) -> bool:
     if nav_key == "treasury":
         return users.has_permission(con, by, "treasury.view")
+    if nav_key == "reports":
+        return users.has_permission(con, by, "reports.view")
     return nav_key in ("installments", "inventory", "settings")
 
 
@@ -103,7 +110,83 @@ def allowed(con, by, kind):
     return kind in _PERMISSIONS and users.has_permission(con, by, _PERMISSIONS[kind])
 
 
-def active(con, by, today=None):
-    return tuple(sorted((a for a in get(con, today, by=by)
-                         if a.tone != "ok" and allowed(con, by, a.kind)),
-                        key=lambda a: (0 if a.tone == "bad" else 1, a.kind)))
+def active(con, by, today=None, *, cache=None):
+    kwargs = {'cache': cache} if cache is not None else {}
+    permissions = users.permissions(con, by)
+    return tuple(sorted((a for a in get(con, today, by=by, **kwargs)
+                         if a.tone != "ok" and _PERMISSIONS.get(a.kind) in permissions),
+                        key=lambda a: (0 if a.tone == "bad" else 2 if a.kind == 'due_today' else 1, a.kind)))
+
+
+def _cached(con, cache, key, day, tables, extra, load):
+    """Reuse expensive reviews until their immutable document streams or editable terms change.
+
+    Financial documents are append-only, including reversals. MAX(id) is indexed;
+    party terms are editable and deliberately compared in full. No database writes.
+    """
+    if cache is None:
+        return load()
+    keys = {'installment_return_adjustments': 'return_id'}
+    signature = (day, *(con.execute(f'SELECT max({keys.get(table, "id")}) FROM {table}').fetchone()[0]
+                        for table in tables), extra)
+    old = cache.get(key)
+    if old is None or old[0] != signature:
+        cache[key] = (signature, load())
+    return cache[key][1]
+
+
+def _management_alerts(con, today, permitted, cache):
+    alerts = []
+    day = today.isoformat()
+    through = interest_review.default_through(today)
+    if permitted('cash_close'):
+        state = cash_closing.coverage(con, (today - timedelta(days=1)).isoformat())
+        if state.missing_days or state.late_lines:
+            alerts.append(Alert('warn', 'cash_close', len(state.missing_days), 0,
+                                f'{len(state.missing_days)} أيام سابقة بلا إقفال · '
+                                f'{state.late_lines} حركات تحتاج مراجعة التغطية', 'treasury'))
+    if permitted('period_lock'):
+        last = period_lock.latest_lock(con)
+        after = last[2] if last else '0001-01-01'
+        activity = con.execute("SELECT 1 FROM journal_entries WHERE status='posted' "
+                               "AND entry_date > ? AND entry_date <= ? LIMIT 1", (after, through)).fetchone()
+        if activity:
+            alerts.append(Alert('warn', 'period_lock', 1, 0,
+                                f'نشاط في فترة منتهية لم تُقفل حتى {through}', 'treasury'))
+    if permitted('interest'):
+        items = _cached(con, cache, 'interest', through,
+                        ('installment_contracts', 'installment_rows', 'interest_recognitions',
+                         'sale_returns', 'installment_return_adjustments'), (),
+                        lambda: interest_review.review(con, through))
+        if items:
+            attention = sum(i.status != interest_review.READY for i in items)
+            alerts.append(Alert('bad' if attention else 'warn', 'interest', len(items),
+                                sum(i.amount or 0 for i in items),
+                                f'{len(items)} أشهر تحتاج إجراء حتى {through} · {attention} حالات للمراجعة',
+                                'installments'))
+    if permitted('low_stock'):
+        rows = stock_view.summary(con, filter_key='low', limit=-1)
+        if rows:
+            alerts.append(Alert('warn', 'low_stock', len(rows), 0,
+                                f'{len(rows)} أصناف تحت حد الطلب', 'inventory'))
+    if permitted('supplier_due'):
+        terms = tuple(con.execute('SELECT id, name, payment_days FROM suppliers ORDER BY id'))
+        table = _cached(con, cache, 'supplier_due', day,
+                        ('purchase_invoices', 'purchase_returns', 'treasury_movements', 'opening_balances'),
+                        terms, lambda: reports.supplier_aging(con, day, due_only=True))
+        _debt_alert(alerts, table, 'supplier_due', 'موردين لهم مستحقات حان سدادها')
+    if permitted('credit_due'):
+        terms = (tuple(con.execute('SELECT id, name, credit_days FROM customers ORDER BY id')),
+                 con.execute("SELECT max(id) FROM sale_payments WHERE method='credit'").fetchone()[0])
+        table = _cached(con, cache, 'credit_due', day,
+                        ('sale_returns', 'customer_receipts', 'customer_deposits', 'opening_balances'),
+                        terms, lambda: reports.credit_aging(con, day, due_only=True))
+        _debt_alert(alerts, table, 'credit_due', 'عملاء لهم مديونيات حان تحصيلها')
+    return alerts
+
+
+def _debt_alert(alerts, table, kind, description):
+    rows = [cells for row_kind, cells in table.rows if row_kind == 'line' and cells[-1] > 0]
+    if rows:
+        alerts.append(Alert('warn', kind, len(rows), sum(c[-1] for c in rows),
+                            f'{len(rows)} {description}', 'reports'))
