@@ -39,18 +39,19 @@ class DefectivePage(ListPage):
 
     def __init__(self, session):
         self._cards: dict[str, object] = {}
+        self._cards_box: QWidget | None = None
         super().__init__(session)
 
     def can_edit(self) -> bool:
         return False
 
     def extra_header(self) -> QWidget:
-        box = QWidget()
+        box = self._cards_box = QWidget()
         grid = QGridLayout(box)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(10)
         for i, (key, title) in enumerate(CARDS):
-            tile, value, _sub = kpi_tile(title, initial="0", sub=False)
+            tile, value, _sub = kpi_tile(title, initial="—", sub=False)
             self._cards[key] = value
             grid.addWidget(tile, 0, i)
         return box
@@ -68,45 +69,55 @@ class DefectivePage(ListPage):
             label.setText(ltr(fmt(totals[key])) if key == "value" else ltr(str(totals[key])))
 
     def total(self) -> str:
-        totals = defective_view.totals(self.session.con)
-        return f"إجمالي المعيب: {totals['qty']} · القيمة الدفترية: {fmt(totals['value'])} جنيه"
+        return ""
+
+    def show_preview_id(self, row_id: int) -> None:
+        super().show_preview_id(row_id)
+        self._cards_box.hide()                  # the record needs the height more than the page totals do
+
+    def hide_preview(self) -> None:
+        super().hide_preview()
+        self._cards_box.show()
 
     def build_preview(self, row_id: int) -> None:
         info = defective_view.origin(self.session.con, row_id)
         status = defective_view.STATUS_TEXT[info["status"]]
         self.heading(info["item"], f"{ltr(info['code'])} · {status}")
-        self.summary_metrics([("الكمية المتبقية", ltr(str(info["qty_left"]))),
-                              ("القيمة الدفترية", ltr(fmt(info["carried"])))])
         self.summary_section("بيانات القطعة", "tire")
         self.summary_details([
             ("DOT الأصلي", ltr(info["dot"]) if info["dot"] else "—"), ("الحالة", status),
+            ("الكمية المتبقية", ltr(str(info["qty_left"]))), ("القيمة الدفترية", ltr(fmt(info["carried"]))),
             ("التكلفة التاريخية للكمية الداخلة", ltr(fmt(info["hist_in"]))),
             ("الكمية الداخلة", ltr(str(info["qty_in"]))), ("تاريخ الدخول", ltr(info["received"])),
             ("المستند الأصلي", ltr(info["reference"])), ("المورد", info["supplier"] or "—")])
-        classify, dispose = self.session.can("inventory.defective.classify"), self.session.can("inventory.defective.dispose")
-        if classify:
-            self.record_feature_action("inventory.defective.classify",
-                                       "إعادة تصنيف" if info["status"] != "pending" else "تصنيف",
-                                       lambda: self.open_classify(row_id), "check")
-        if dispose:
-            if info["impairable"] > 0:
-                self.record_feature_action("inventory.defective.impair", "تخفيض القيمة",
-                                           lambda: self.open_value(row_id, "impair"), "edit")
-            if info["recoverable"] > 0:
-                self.record_feature_action("inventory.defective.recover", "استرداد هبوط",
-                                           lambda: self.open_value(row_id, "recover"), "edit")
-            if info["status"] == "cosmetic":
-                self.record_feature_action("inventory.defective.repair", "إصلاح وإعادة للسليم",
-                                           lambda: self.run_dialog(RepairDialog(self.session, row_id, self), row_id,
-                                                                   "تمت إعادة القطع إلى المخزون السليم"), "edit")
-            if info["status"] != "pending":
-                self.record_feature_action("inventory.defective.sell", "بيع",
-                                           lambda: self.run_dialog(SellDialog(self.session, row_id, self), row_id,
-                                                                   "تم ترحيل فاتورة البيع"), "edit")
-            if info["supplier_id"]:
-                self.record_feature_action("inventory.defective.supplier_return", "إرجاع للمورد",
-                                           lambda: self.run_dialog(SupplierReturnDialog(self.session, row_id, self),
-                                                                   row_id, "تم ترحيل مرتجع المورد"), "edit")
+        self.record_feature_actions(self.allowed_actions(row_id, info))
+
+    def allowed_actions(self, row_id: int, info: dict) -> list:
+        """Actions the status, remaining limits and permissions allow for this segment."""
+        specs = []
+        if self.session.can("inventory.defective.classify"):
+            specs.append(("inventory.defective.classify", "إعادة تصنيف" if info["status"] != "pending" else "تصنيف",
+                          lambda: self.open_classify(row_id), "check"))
+        if not self.session.can("inventory.defective.dispose"):
+            return specs
+        if info["impairable"] > 0:
+            specs.append(("inventory.defective.impair", "تخفيض القيمة", lambda: self.open_value(row_id, "impair"), "edit"))
+        if info["recoverable"] > 0:
+            specs.append(("inventory.defective.recover", "استرداد هبوط", lambda: self.open_value(row_id, "recover"),
+                          "edit"))
+        if info["status"] == "cosmetic":
+            specs.append(("inventory.defective.repair", "إصلاح وإعادة للسليم",
+                          lambda: self.run_dialog(RepairDialog(self.session, row_id, self), row_id,
+                                                  "تمت إعادة القطع إلى المخزون السليم"), "edit"))
+        if info["status"] != "pending":
+            specs.append(("inventory.defective.sell", "بيع",
+                          lambda: self.run_dialog(SellDialog(self.session, row_id, self), row_id,
+                                                  "تم ترحيل فاتورة البيع"), "edit"))
+        if info["supplier_id"]:
+            specs.append(("inventory.defective.supplier_return", "إرجاع للمورد",
+                          lambda: self.run_dialog(SupplierReturnDialog(self.session, row_id, self), row_id,
+                                                  "تم ترحيل مرتجع المورد"), "edit"))
+        return specs
 
     def open_classify(self, row_id: int) -> None:
         self.run_dialog(ClassifyDialog(self.session, row_id, self), row_id, "تم تسجيل التصنيف")

@@ -104,6 +104,7 @@ class DefectivePageTest(Stage1Base):
         page = self.page()
         page.show_preview(page.model.rows[0])
         texts = {b.text() for b in page.findChildren(QPushButton)}
+        self.assertTrue(page._cards_box.isHidden())
         self.assertNotIn("بيع", texts)
         self.assertNotIn("إصلاح وإعادة للسليم", texts)
         self.classify()
