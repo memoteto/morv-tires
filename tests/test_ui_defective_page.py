@@ -63,6 +63,8 @@ class DefectivePageTest(Stage1Base):
         self.assertEqual(page.model.rowCount(), 0)
         self.classify()
         page.reload()
+        self.assertEqual(page.model.rowCount(), 1)
+        page.set_filter("pending")
         self.assertEqual(page.model.rowCount(), 0)
         page.set_filter("all")
         self.assertEqual(page.model.rowCount(), 1)
@@ -101,13 +103,13 @@ class DefectivePageTest(Stage1Base):
         from PySide6.QtWidgets import QPushButton
         page = self.page()
         page.show_preview(page.model.rows[0])
-        texts = {b.text() for b in page.preview_body.findChildren(QPushButton)}
+        texts = {b.text() for b in page.findChildren(QPushButton)}
         self.assertNotIn("بيع", texts)
         self.assertNotIn("إصلاح وإعادة للسليم", texts)
         self.classify()
         page.reload()
         page.show_preview(page.model.rows[0])
-        texts = {b.text() for b in page.preview_body.findChildren(QPushButton)}
+        texts = {b.text() for b in page.findChildren(QPushButton)}
         self.assertIn("بيع", texts)
         self.assertIn("إصلاح وإعادة للسليم", texts)
 

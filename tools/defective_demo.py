@@ -1,4 +1,4 @@
-"""Fake defective-stock data (pending, cosmetic, safety, impaired, repaired, reversed) for demo and audit."""
+"""Fake defective stock (pending, cosmetic, safety, impaired, repaired, reversed) for demo and audit."""
 from datetime import date, timedelta
 
 from morv.core.sales_rules import Payment
