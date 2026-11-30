@@ -34,6 +34,8 @@ class StockCentralDialogsTest(unittest.TestCase):
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
 
+        from PySide6.QtCore import Qt
+
         from morv.infra import users
         from morv.ui import theme
         from morv.ui.dot_pick_dialog import DotPickDialog
@@ -50,10 +52,13 @@ class StockCentralDialogsTest(unittest.TestCase):
                 self.assertTrue(dlg.reason_row.isVisible())
                 self.assertEqual(dlg.reason.text(), "طلب العميل")
                 self.check_fields(dlg, [dlg.reason])
-                dlg.view.selectRow(0)
+                self.assertEqual([i.row() for i in dlg.view.selectionModel().selectedRows()], [1])
+                QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton,
+                                 pos=dlg.view.visualRect(dlg.model.index(0, 0)).center())
                 QTest.qWait(100)
                 self.assertFalse(dlg.reason_row.isVisible())
-                dlg.view.selectRow(1)
+                QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton,
+                                 pos=dlg.view.visualRect(dlg.model.index(1, 0)).center())
                 QTest.qWait(100)
                 self.assertTrue(dlg.reason_row.isVisible())
                 self.assertEqual(dlg.reason.text(), "طلب العميل")

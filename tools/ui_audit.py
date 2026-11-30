@@ -39,11 +39,9 @@ def _dialogs(session, item_id):
         dlg.more.setChecked(True)
         return dlg
 
-    from morv.infra import inventory, stock_adjustments
+    from morv.infra import stock_adjustments
 
-    lot_item = session.con.execute(
-        "SELECT id FROM items WHERE code='AUDIT-SEARCH-0'").fetchone()[0]
-    lot_id = inventory.available_lots(session.con, lot_item)[0][0]
+    lot_id = _dialog_lot(session, item_id)
     history = stock_adjustments.history(session.con)
     # The reversal form itself does not load or post a document until Save.
     # Use a real history id if present; otherwise capture the unsubmitted form.
@@ -63,6 +61,31 @@ def _dialogs(session, item_id):
             ("reconciliation", lambda: ReconciliationDialog(session)),
             ("profit_distribution", lambda: DistributionDialog(session)),
             ("period_lock", lambda: PeriodLockDialog(session))]
+
+
+def _dialog_lot(session, item_id):
+    from morv.infra import purchasing
+
+    row = session.con.execute("SELECT id FROM stock_lots ORDER BY id LIMIT 1").fetchone()
+    if row:
+        return row[0]
+    # Standalone dialog/clipping audits have no purchase seed. Supply a valid
+    # batch through the same public posting API, only in their synthetic database.
+    supplier = session.con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()
+    if supplier is None:
+        from morv.infra import suppliers
+        supplier_id = suppliers.create(session.con, session.user,
+                                       suppliers.Supplier(None, "مورد تدقيق تجريبي", "01099998888")).id
+    else:
+        supplier_id = supplier[0]
+    kind = session.con.execute("SELECT kind FROM items WHERE id=?", (item_id,)).fetchone()[0]
+    purchasing.post_invoice(session.con, session.user, request_key="audit-dialog-batch",
+                            supplier_id=supplier_id, supplier_invoice_no="AUDIT-DIALOG-BATCH",
+                            invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 2, 10000,
+                                                          "2324" if kind == "tire" else None)])
+    return session.con.execute("SELECT id FROM stock_lots WHERE item_id=? ORDER BY id LIMIT 1",
+                               (item_id,)).fetchone()[0]
 
 
 # Tabs holding a table or form of their own, which a shot of the page's first tab never shows
@@ -271,7 +294,10 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
             _capture_checked(dlg, app, out, f"dialog_pos_dot_menu_{tag}", report, dialog=True, screen_h=height)
             for row_index, lot in enumerate(lots):
                 if lot[0] != auto and free.get(lot[0], 0) > 0 and dlg.allowed:
-                    dlg.view.selectRow(row_index)
+                    from PySide6.QtCore import QItemSelectionModel
+                    dlg.view.selectionModel().setCurrentIndex(
+                        dlg.model.index(row_index, 0),
+                        QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
                     dlg.reason.setText("طلب العميل")
                     _capture_checked(dlg, app, out, f"dialog_pos_dot_override_{tag}",
                                      report, dialog=True, screen_h=height)

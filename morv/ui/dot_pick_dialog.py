@@ -1,5 +1,5 @@
 """Compact menu for choosing the DOT batch one sale row hands over, without touching FIFO cost."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtGui import QFont, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QPushButton, QTableView
 
@@ -60,7 +60,9 @@ class DotPickDialog(Modal):
         self.view.setMinimumHeight(min(60 + 32 * max(len(lots), 1), 260))
         for row in range(self.model.rowCount()):
             if self.model.item(row, _DOT).data(Qt.ItemDataRole.UserRole) == selected:
-                self.view.selectRow(row)
+                self.view.selectionModel().setCurrentIndex(
+                    self.model.index(row, _DOT),
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
         self.view.selectionModel().selectionChanged.connect(self._on_selected)
         self.view.activated.connect(lambda _index: self.save())
         self.body.addWidget(self.view)
