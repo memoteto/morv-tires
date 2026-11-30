@@ -1,0 +1,5 @@
+source_ref=feat/p07-s1-nrv-core
+source_sha=c5431c153da204f0d14ae285b6074bd9f2f68c4e
+checkout_sha=26a09ccae067dbde4eef564d2a0211e2bb45a047
+run_id=46361304164
+run_attempt=1
