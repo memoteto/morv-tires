@@ -23,7 +23,10 @@ def _dialogs(session, item_id):
     from morv.ui.profit_dialogs import DistributionDialog
     from morv.ui.reconciliation_dialogs import ReconciliationDialog
     from morv.ui.settings_page import NewUserDialog
-    from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+    from morv.ui.lot_price_dialog import LotPriceDialog
+    from morv.ui.stock_adjustment_dialogs import (
+        AdjustmentsHistoryDialog, ReverseAdjustmentDialog, StockAdjustmentDialog,
+    )
     from morv.ui.suppliers_page import SupplierDialog
     from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, SafeCountDialog
     def vat_movement(kind):
@@ -36,8 +39,20 @@ def _dialogs(session, item_id):
         dlg.more.setChecked(True)
         return dlg
 
+    from morv.infra import inventory, stock_adjustments
+
+    lot_item = session.con.execute(
+        "SELECT id FROM items WHERE code='AUDIT-SEARCH-0'").fetchone()[0]
+    lot_id = inventory.available_lots(session.con, lot_item)[0][0]
+    history = stock_adjustments.history(session.con)
+    # The reversal form itself does not load or post a document until Save.
+    # Use a real history id if present; otherwise capture the unsubmitted form.
+    adjustment_id = history[0][0] if history else 0
     return [("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
+            ("stock_history", lambda: AdjustmentsHistoryDialog(session)),
+            ("stock_reverse", lambda: ReverseAdjustmentDialog(session, adjustment_id)),
+            ("lot_price", lambda: LotPriceDialog(session, lot_id)),
             ("item", lambda: ItemDialog(session, None)), ("customer", lambda: CustomerDialog(session, None)),
             ("customer_expanded", expanded_customer), ("customer_vehicle", VehicleDialog),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
@@ -254,6 +269,13 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
         dlg.show()
         try:
             _capture_checked(dlg, app, out, f"dialog_pos_dot_menu_{tag}", report, dialog=True, screen_h=height)
+            for row_index, lot in enumerate(lots):
+                if lot[0] != auto and free.get(lot[0], 0) > 0 and dlg.allowed:
+                    dlg.view.selectRow(row_index)
+                    dlg.reason.setText("طلب العميل")
+                    _capture_checked(dlg, app, out, f"dialog_pos_dot_override_{tag}",
+                                     report, dialog=True, screen_h=height)
+                    break
         finally:
             dlg.close()
     finally:

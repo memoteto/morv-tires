@@ -1,7 +1,7 @@
 """Compact menu for choosing the DOT batch one sale row hands over, without touching FIFO cost."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableView, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QPushButton, QTableView
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -9,7 +9,7 @@ from morv.infra import inventory
 from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.tokens import ICON_PRIMARY
-from morv.ui.widgets import field_label, ltr_edit, muted
+from morv.ui.widgets import field, ltr_edit, muted
 
 PERMISSION = "stock.pick_lot"
 _DOT, _AVAILABLE, _PRICE = range(3)
@@ -20,7 +20,7 @@ class DotPickDialog(Modal):
 
     def __init__(self, session, lots: list, avail: dict, current: int | None, auto: int | None,
                  price_of, reason: str | None = None, parent=None):
-        super().__init__("اختيار دفعة DOT", parent, width=460)
+        super().__init__("اختيار دفعة DOT", parent, size="small")
         self.auto, self.avail = auto, avail
         self.result_lot: int | None = None
         self.result_reason: str | None = None
@@ -65,13 +65,9 @@ class DotPickDialog(Modal):
         self.view.activated.connect(lambda _index: self.save())
         self.body.addWidget(self.view)
 
-        self.reason_row = QWidget()
-        rl = QHBoxLayout(self.reason_row)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(field_label("سبب مخالفة الأقدم *"))
         self.reason = ltr_edit("مثال: طلب العميل DOT محدد")
         self.reason.setText(reason or "")
-        rl.addWidget(self.reason, 1)
+        self.reason_row = field("سبب مخالفة الأقدم *", self.reason)
         self.body.addWidget(self.reason_row)
         if not self.allowed:
             self.body.addWidget(muted("لا تملك صلاحية اختيار دفعة غير الأقدم؛ العرض للاطلاع فقط."))

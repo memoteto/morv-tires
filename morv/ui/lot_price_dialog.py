@@ -9,7 +9,7 @@ _TIERS = (("قطاعي", "price_retail"), ("جملة", "price_wholesale"), ("ج�
 
 class LotPriceDialog(Modal):
     def __init__(self, session, lot_id: int, parent=None):
-        super().__init__("أسعار بيع الدفعة", parent, width=460)
+        super().__init__("أسعار بيع الدفعة", parent, size="small")
         self.session, self.lot_id = session, lot_id
         item = lot_prices.base_prices(session.con, lot_id)
         own = lot_prices.get(session.con, lot_id)
