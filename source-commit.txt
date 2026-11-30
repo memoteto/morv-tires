@@ -1,0 +1,5 @@
+source_ref=docs/p07-s2-design
+source_sha=2a983fbf5eda676310afbb956b0d3a29cd24da0e
+checkout_sha=b783cb990e0adbb907e5431ff76a7fa884c0fd0a
+run_id=46381255057
+run_attempt=1
