@@ -1,0 +1,5 @@
+source_ref=ui/w6-supplier-responsive-split
+source_sha=812d537198145c8d1a991fbe62e5a0f1106fb787
+checkout_sha=44af04879ac8da1165fec66c41deb4355c1ce398
+run_id=46369223271
+run_attempt=1
