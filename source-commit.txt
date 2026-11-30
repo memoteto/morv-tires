@@ -1,0 +1,5 @@
+source_ref=feat/p07-defective-stage4
+source_sha=66d0c66a6824581cd36566fd405ecd366f7286eb
+checkout_sha=b8d982b0fc356135640f0322a6cb1d962a490094
+run_id=46457616268
+run_attempt=1
