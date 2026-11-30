@@ -71,7 +71,11 @@ def qss(t: dict) -> str:
     # QSS takes arrow images only as files, so the theme colour is drawn into one per mode
     t = {"arrow": icons.svg_file("chevron_down", t["muted"]),
          "arrow_off": icons.svg_file("chevron_down", t["border_strong"]),
-         "calendar": icons.svg_file("calendar", t["muted"]), **t}
+         "calendar": icons.svg_file("calendar", t["muted"]),
+         "checkmark": icons.svg_file("check", t["on_primary"]),
+         "checkmark_off": icons.svg_file("check", t["muted"]),
+         "partial": icons.svg_file("checkbox_partial", t["on_primary"]),
+         "partial_off": icons.svg_file("checkbox_partial", t["muted"]), **t}
     return f"""
 QWidget#side {{ background:{t['side']}; }}
 QLabel#brand {{ color:#FFFFFF; font-size:{t['fs']+3}px; font-weight:700; }}
@@ -170,6 +174,23 @@ QLabel#summaryRecordTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#summaryRecordValue {{ font-size:{t['fs']+1}px; font-weight:600; }}
 QPushButton#danger {{ color:{t['danger']}; border-color:{t['danger']}; }}
 QPushButton#success {{ color:{t['success']}; border-color:{t['success']}; }}
+/* Shared feedback: keep border widths and geometry unchanged. */
+QPushButton:enabled:hover {{ background:{t['surface2']}; border-color:{t['primary']}; }}
+QPushButton:enabled:pressed {{ background:{t['primary_soft']}; border-color:{t['primary']}; }}
+QPushButton:enabled:focus {{ border-color:{t['primary']}; }}
+QPushButton#primary:enabled:hover, QPushButton#primaryLarge:enabled:hover,
+QPushButton#qaMain:enabled:hover {{ background:{t['primary_hover']}; }}
+QPushButton#danger:enabled:hover, QPushButton#dangerLink:enabled:hover {{
+    background:{t['danger_soft']}; border-color:{t['danger']}; }}
+QPushButton#success:enabled:hover {{ background:{t['success_soft']}; border-color:{t['success']}; }}
+QPushButton#segment:checked, QPushButton#choice:checked,
+QPushButton#itemResult:checked {{ background:{t['primary_soft']}; }}
+QPushButton#primary:enabled:focus, QPushButton#primaryLarge:enabled:focus,
+QPushButton#qaMain:enabled:focus {{ background:{t['primary_hover']}; }}
+QPushButton#primary:enabled:pressed, QPushButton#primaryLarge:enabled:pressed,
+QPushButton#qaMain:enabled:pressed {{ background:{t['primary_pressed']}; }}
+QToolButton:enabled:hover {{ background:{t['surface2']}; }}
+QToolButton:enabled:pressed {{ background:{t['primary_soft']}; }}
 QPushButton:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
 QFrame#centralToast {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:10px; }}
 QFrame#centralToast[toastLevel="success"] {{ border-color:{t['success']}; }}
@@ -215,7 +236,19 @@ QComboBox#statementFilter {{ padding-left:30px; padding-right:10px; }}
 QComboBox#statementFilter::drop-down {{ subcontrol-origin:border; subcontrol-position:top left;
                                        width:26px; border:0; background:transparent; }}
 QComboBox#statementFilter::down-arrow {{ image:none; width:10px; height:10px; }}
-QCheckBox::indicator {{ width:18px; height:18px; }}
+QCheckBox::indicator {{ width:16px; height:16px; border:1px solid {t['muted']};
+                       border-radius:4px; background:{t['surface']}; }}
+QCheckBox::indicator:unchecked:enabled:hover, QCheckBox::indicator:unchecked:enabled:focus {{
+    border-color:{t['primary']}; background:{t['surface2']}; }}
+QCheckBox::indicator:checked {{ background:{t['primary']}; border-color:{t['primary']};
+                               image:url({t.get('checkmark', '')}); }}
+QCheckBox::indicator:indeterminate {{ background:{t['primary']}; border-color:{t['primary']};
+                                     image:url({t.get('partial', '')}); }}
+QCheckBox::indicator:checked:enabled:hover, QCheckBox::indicator:indeterminate:enabled:hover {{
+    background:{t['primary_hover']}; border-color:{t['primary_hover']}; }}
+QCheckBox::indicator:disabled {{ background:{t['surface2']}; border-color:{t['border']}; }}
+QCheckBox::indicator:checked:disabled {{ image:url({t.get('checkmark_off', '')}); }}
+QCheckBox::indicator:indeterminate:disabled {{ image:url({t.get('partial_off', '')}); }}
 QListWidget#userList {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:10px; }}
 QListWidget#userList::item {{ padding:10px; border-radius:8px; }}
 QListWidget#userList::item:selected {{ background:{t['primary_soft']}; color:{t['text']}; }}
@@ -322,4 +355,6 @@ def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: i
     app.setFont(pick_font(font_size, font_family))
     app.setPalette(palette(t))
     app.setStyleSheet(qss(t))
+    from morv.ui.control_feedback import install
+    install(app, t)
     return t

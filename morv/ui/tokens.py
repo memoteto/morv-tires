@@ -10,6 +10,7 @@ ICON_ON_PRIMARY = "#FFFFFF"
 LIGHT = dict(
     bg="#F3F5F9", surface="#FFFFFF", surface2="#F6F8FB", border="#E1E6EE", border_strong="#8792A3",
     text="#0F172A", muted="#566173", primary="#1F5FD6", primary_soft="#E8F0FE", on_primary="#FFFFFF",
+    primary_hover="#2868DB", primary_pressed="#194FB8",
     total_text="#1F5FD6",
     danger="#B42323", danger_soft="#FDECEC", success="#0B7A48", success_soft="#E3F5EC",
     warn="#9A6700", warn_soft="#FFF3D6",
@@ -19,6 +20,7 @@ LIGHT = dict(
 DARK = dict(
     bg="#0A1120", surface="#111A2C", surface2="#16223A", border="#24314B", border_strong="#5A6A87",
     text="#E7EDF6", muted="#9AA7BC", primary="#2F6BE0", primary_soft="#162A50", on_primary="#FFFFFF",
+    primary_hover="#3470E2", primary_pressed="#285BC2",
     total_text="#91B8FF",
     danger="#FF8A8A", danger_soft="#3A1717", success="#4CD394", success_soft="#0F2E22",
     warn="#F0B94A", warn_soft="#33270D",
