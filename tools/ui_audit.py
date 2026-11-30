@@ -659,6 +659,50 @@ def _capture_w4(win, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_w66(win, session, app, out, tag, report, screen_h):
+    """Capture the actual financial dialogs and a real successful sale in the synthetic audit DB."""
+    from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
+    from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
+    from morv.ui.notifications import Toast
+    from morv.ui.receipt_dialogs import ReceiptDialog
+
+    cid, name = session.con.execute("SELECT id, name FROM customers ORDER BY id LIMIT 1").fetchone()
+    for slug, make in (
+            ("receipt", lambda: ReceiptDialog(session, cid, name, win)),
+            ("deposit", lambda: DepositDialog(session, cid, name, win)),
+            ("customer_documents", lambda: CustomerDocumentsDialog(session, cid, name, win)),
+            ("interest_recognition", lambda: InterestRecognitionDialog(session, win)),
+            ("interest_reverse", lambda: ReverseInterestDialog(session, win))):
+        dlg = make()
+        try:
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_w66_{slug}_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+    win.go_key("pos")
+    _settle(app)
+    page = win.pages["pos"]
+    page._reset_after_post()
+    sid, service = session.con.execute(
+        "SELECT id, name FROM items WHERE code='AUDIT-SEARCH-4'").fetchone()
+    page._add_row(sid, "service", service)
+    page.pay1_received.setText("100000.00")
+    before = session.con.execute("SELECT count(*) FROM sales").fetchone()[0]
+    page.post()
+    after = session.con.execute("SELECT count(*) FROM sales").fetchone()[0]
+    toast = win.findChild(Toast, "centralToast")
+    if after != before + 1 or toast is None or not toast.isVisible() or not page.notice.isHidden():
+        raise RuntimeError(f"audit: actual POS success did not show a floating notification: {page.notice.text()}")
+    try:
+        _capture_checked(win, app, out, f"w67_pos_success_{tag}", report)
+    finally:
+        toast.dismiss()
+
+
 def run(out: Path, size: tuple) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -771,6 +815,7 @@ def run(out: Path, size: tuple) -> dict:
             _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
             _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
+            _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:

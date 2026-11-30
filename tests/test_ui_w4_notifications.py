@@ -43,6 +43,8 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertTrue(dlg.rect().contains(toast.geometry()))
                 self.assertEqual(toast.layoutDirection(), Qt.LayoutDirection.RightToLeft)
                 self.assertEqual(toast.styleSheet(), "")
+                self.assertEqual(toast.property("toastLevel"), "success")
+                self.assertEqual(toast.progress.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.maximum(), 4000)
                 self.assertLess(toast.progress.value(), 4000)
                 before = toast.progress.value()
@@ -50,6 +52,8 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertLessEqual(toast.progress.value(), before)
                 self.assertEqual(len(dlg.findChildren(Toast)), 1)
                 self.assertIs(dlg.notify("معلومة", "تم تحديث القائمة", "info"), toast)
+                self.assertEqual(toast.property("toastLevel"), "info")
+                self.assertEqual(toast.progress.property("toastLevel"), "info")
                 self.assertEqual(toast.title.text(), "معلومة")
                 self.assertEqual(toast.details.text(), "تم تحديث القائمة")
                 self.assertTrue(dlg.footer.isVisible())
@@ -58,6 +62,23 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertFalse(toast._timer.isActive())
                 self.assertIs(dlg.focusWidget(), editor)
                 dlg.close()
+
+    def test_first_notification_on_hidden_host_is_safe_and_not_queued(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.notifications import notify
+
+        host = own_widget(self, QWidget())
+        self.assertFalse(host.isVisible())
+        toast = notify(host, "تم الحفظ")
+        self.assertTrue(toast.isHidden())
+        self.assertFalse(toast._timer.isActive())
+        host.show()
+        self.app.processEvents()
+        self.assertFalse(toast.isVisible())
+        self.assertIs(notify(host, "تم التحديث"), toast)
+        self.assertTrue(toast.isVisible())
+        host.close()
 
     def test_expiry_and_host_hide_stop_the_timer(self):
         from PySide6.QtTest import QTest

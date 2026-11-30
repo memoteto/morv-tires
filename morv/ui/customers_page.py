@@ -10,6 +10,7 @@ from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
@@ -103,10 +104,12 @@ class CustomersPage(ListPage):
         dlg = ReceiptDialog(self.session, c.id, c.name, self)
         if dlg.exec() == QDialog.Accepted:
             self.reload(keep_id=c.id)
+            notify(self, "تم تسجيل سند القبض بنجاح", c.name)
 
     def open_deposit(self, c: Customer) -> None:
         if DepositDialog(self.session, c.id, c.name, self).exec() == QDialog.Accepted:
             self.reload(keep_id=c.id)
+            notify(self, "تم تسجيل عملية العربون بنجاح", c.name)
 
     def open_documents(self, c: Customer) -> None:
         dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self)
@@ -119,6 +122,7 @@ class CustomersPage(ListPage):
         if ask(self, verb, f"{verb} العميل «{c.name}»؟" + (" لن يظهر في البيع." if c.active else ""), danger=c.active):
             customers.set_active(self.session.con, self.session.user, c.id, not c.active)
             self.reload(keep_id=c.id)
+            notify(self, f"تم {verb} العميل", c.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -126,6 +130,7 @@ class CustomersPage(ListPage):
         dlg = CustomerDialog(self.session, customers.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات العميل بنجاح")
 
 
 class CustomerDialog(SectionedFormModal):

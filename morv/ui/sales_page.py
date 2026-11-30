@@ -5,6 +5,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import sale_view
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
 
 PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
@@ -136,6 +137,7 @@ class SalesPage(ListPage):
                                sale_view.refund_methods(con, sale_id), self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=sale_id)
+            notify(self, "تم تسجيل مرتجع البيع بنجاح")
 
     def open_dialog(self, row_id):
         if row_id is not None:
