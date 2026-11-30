@@ -69,7 +69,10 @@ def palette(t: dict) -> QPalette:
 def qss(t: dict) -> str:
     from morv.ui import icons
     # QSS takes arrow images only as files, so the theme colour is drawn into one per mode
-    t = {"arrow": icons.svg_file("chevron_down", t["muted"]),
+    primary = QColor(t["primary"])
+    t = {"primary_hover": primary.lighter(112).name(),
+         "primary_pressed": primary.darker(118).name(),
+         "arrow": icons.svg_file("chevron_down", t["muted"]),
          "arrow_off": icons.svg_file("chevron_down", t["border_strong"]),
          "calendar": icons.svg_file("calendar", t["muted"]),
          "checkmark": icons.svg_file("check", t["on_primary"]),
@@ -172,6 +175,21 @@ QLabel#summaryRecordTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#summaryRecordValue {{ font-size:{t['fs']+1}px; font-weight:600; }}
 QPushButton#danger {{ color:{t['danger']}; border-color:{t['danger']}; }}
 QPushButton#success {{ color:{t['success']}; border-color:{t['success']}; }}
+/* Shared feedback: keep border widths and geometry unchanged. */
+QPushButton:enabled:hover {{ background:{t['surface2']}; border-color:{t['primary']}; }}
+QPushButton:enabled:pressed {{ background:{t['primary_soft']}; border-color:{t['primary']}; }}
+QPushButton:enabled:focus {{ border-color:{t['primary']}; }}
+QPushButton#primary:enabled:hover, QPushButton#primaryLarge:enabled:hover,
+QPushButton#qaMain:enabled:hover {{ background:{t['primary_hover']}; }}
+QPushButton#primary:enabled:pressed, QPushButton#primaryLarge:enabled:pressed,
+QPushButton#qaMain:enabled:pressed {{ background:{t['primary_pressed']}; }}
+QPushButton#danger:enabled:hover, QPushButton#dangerLink:enabled:hover {{
+    background:{t['danger_soft']}; border-color:{t['danger']}; }}
+QPushButton#success:enabled:hover {{ background:{t['success_soft']}; border-color:{t['success']}; }}
+QPushButton#segment:checked, QPushButton#choice:checked,
+QPushButton#itemResult:checked {{ background:{t['primary_soft']}; }}
+QToolButton:enabled:hover {{ background:{t['surface2']}; }}
+QToolButton:enabled:pressed {{ background:{t['primary_soft']}; }}
 QPushButton:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
 QFrame#centralToast {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:10px; }}
 QFrame#centralToast[toastLevel="success"] {{ border-color:{t['success']}; }}
