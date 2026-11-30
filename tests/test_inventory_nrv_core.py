@@ -2,6 +2,8 @@
 import random
 import unittest
 
+from datetime import date
+
 from morv.core import costing, inventory_nrv as nrv
 
 
@@ -161,10 +163,14 @@ class RestoreOnReturnTest(unittest.TestCase):
         self.assertEqual((r.restored, r.pnl_credit, r.needs_revaluation), (250, 0, True))
         self.check(r, 1200, 250)
 
-    def test_stale_valuation_still_books_the_extra_loss_prudently(self):
+    def test_stale_valuation_never_books_a_loss_either_decision_s3(self):
         r = nrv.restore_on_return(1200, 1, 250, nrv.Valuation(800, False))
-        self.assertEqual((r.restored, r.pnl_credit, r.needs_revaluation), (400, -150, True))
+        self.assertEqual((r.restored, r.pnl_credit, r.needs_revaluation), (250, 0, True))
         self.check(r, 1200, 250)
+
+    def test_stale_valuation_without_a_release_restores_nothing_and_still_asks(self):
+        r = nrv.restore_on_return(1200, 1, 0, nrv.Valuation(100, False))
+        self.assertEqual((r.restored, r.pnl_credit, r.needs_revaluation), (0, 0, True))
 
     def test_restored_never_exceeds_the_historical_cost(self):
         self.assertEqual(nrv.restore_on_return(1200, 1, 0, nrv.Valuation(0, True)).restored, 1200)
@@ -174,7 +180,7 @@ class RestoreOnReturnTest(unittest.TestCase):
         with self.assertRaises(nrv.NrvError):
             nrv.restore_on_return(100, 1, 101, nrv.Valuation(10, True))
 
-    def test_entry_always_balances_and_a_gain_needs_a_current_valuation(self):
+    def test_entry_always_balances_and_only_a_current_valuation_changes_the_result(self):
         rng = random.Random(11)
         for _ in range(1000):
             qty = rng.randint(1, 5)
@@ -186,7 +192,7 @@ class RestoreOnReturnTest(unittest.TestCase):
             self.check(r, c, released)
             self.assertTrue(0 <= r.restored <= c)
             if state is None or not state.current:
-                self.assertTrue(r.pnl_credit <= 0, (c, released, state, r))
+                self.assertEqual((r.restored, r.pnl_credit), (released, 0), (c, released, state, r))
 
 
 class ZeroQuantityTest(unittest.TestCase):
@@ -269,6 +275,62 @@ class ReturnFragmentationTest(unittest.TestCase):
         self.assertEqual(period_one_two_units[2], period_one_two_units_b[2])
         self.assertEqual(period_one_two_units[5], (cost, writedown))
         self.assertEqual(period_one_two_units_b[5], (cost, writedown))
+
+
+class ValidityTest(unittest.TestCase):
+    def test_default_is_thirty_days_from_the_valuation_date(self):
+        self.assertEqual(nrv.REVIEW_DAYS_DEFAULT, 30)
+        start = date(2026, 11, 1)
+        self.assertTrue(nrv.is_current(start, start))
+        self.assertTrue(nrv.is_current(start, date(2026, 12, 1)))        # day 30
+        self.assertFalse(nrv.is_current(start, date(2026, 12, 2)))       # day 31
+
+    def test_limit_is_adjustable(self):
+        start = date(2026, 11, 1)
+        self.assertTrue(nrv.is_current(start, date(2026, 12, 15), review_days=60))
+        self.assertFalse(nrv.is_current(start, date(2026, 11, 9), review_days=7))
+        self.assertTrue(nrv.is_current(start, start, review_days=0))
+
+    def test_a_return_before_the_valuation_date_is_refused(self):
+        with self.assertRaises(nrv.NrvError):
+            nrv.is_current(date(2026, 11, 10), date(2026, 11, 9))
+
+
+class RestoredWritedownFragmentationTest(unittest.TestCase):
+    """The writedown restored by a return must not depend on how the returns are split."""
+
+    def run_split(self, cost, released, qty, takes, valuation):
+        done = before = 0
+        restored = pnl = 0
+        trail = []
+        for take in takes:
+            c = costing.take_units([("a", qty, cost)], done, take)[0][2]
+            r = nrv.writedown_part(released, cost, before, c)
+            out = nrv.restore_on_return(c, take, r, valuation)
+            restored, pnl = restored + out.restored, pnl + out.pnl_credit
+            done, before = done + take, before + c
+            trail.append((done, restored, pnl))
+        return restored, pnl, {u: (a, b) for u, a, b in trail}
+
+    def test_missing_and_stale_valuations_restore_exactly_the_release_for_every_split(self):
+        for cost, released, qty in ((10003, 10002, 5), (1334, 67, 2), (9999, 4321, 7), (7, 6, 4)):
+            for state in (None, nrv.Valuation(5, False), nrv.Valuation(10**6, False)):
+                trails = [self.run_split(cost, released, qty, p, state) for p in compositions(qty)]
+                for restored, pnl, _ in trails:
+                    self.assertEqual((restored, pnl), (released, 0))
+                for units in range(1, qty + 1):
+                    seen = {t[2][units] for t in trails if units in t[2]}
+                    self.assertEqual(len(seen), 1, (cost, released, qty, units, state, seen))
+
+    def test_current_valuation_totals_do_not_depend_on_the_split(self):
+        rng = random.Random(17)
+        for _ in range(300):
+            qty = rng.randint(2, 7)
+            cost = rng.randint(qty, 30000)
+            released = rng.randint(0, cost)
+            state = nrv.Valuation(rng.randint(0, 6000), True)
+            totals = {self.run_split(cost, released, qty, p, state)[:2] for p in compositions(qty)}
+            self.assertEqual(len(totals), 1, (cost, released, qty, state, totals))
 
 
 if __name__ == "__main__":

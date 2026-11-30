@@ -1,5 +1,8 @@
 """Pure NRV writedown rules in piasters: targets, proportional release, return restore. No database."""
 from dataclasses import dataclass
+from datetime import date
+
+REVIEW_DAYS_DEFAULT = 30     # a valuation stays current this many days from its date; the limit is configurable
 
 
 class NrvError(ValueError):
@@ -65,16 +68,24 @@ def writedown_part(writedown_total: int, cost_total: int, cost_before: int, cost
     return upto(cost_before + cost_part) - upto(cost_before)
 
 
+def is_current(valuation_date: date, on_date: date, review_days: int = REVIEW_DAYS_DEFAULT) -> bool:
+    """A valuation is current through review_days after its own date, never before it."""
+    _nonneg(review_days)
+    if on_date < valuation_date:
+        raise NrvError("تاريخ الإرجاع يسبق تاريخ التقييم")
+    return (on_date - valuation_date).days <= review_days
+
+
 def restore_on_return(cost_returned: int, qty: int, released: int, valuation: Valuation | None) -> Restore:
-    """Re-establish the writedown at a return; a missing or stale valuation never produces a gain."""
+    """Re-establish the writedown at a return; only a current valuation can change the released amount."""
     _nonneg(cost_returned, qty, released)
     if qty == 0:
         raise NrvError("كمية المرتجع يجب أن تكون موجبة")
     if released > cost_returned:
         raise NrvError("الهبوط المحرَّر أكبر من تكلفة المرتجع")
-    if valuation is None:
-        return Restore(released, 0, released > 0)
+    if valuation is None or not valuation.current:
+        # missing or stale: restore the earlier writedown only, no new gain or loss, and ask for a revaluation
+        return Restore(released, 0, valuation is not None or released > 0)
     _nonneg(valuation.nrv_unit)
-    target = min(cost_returned, max(0, cost_returned - qty * valuation.nrv_unit))
-    restored = target if valuation.current else max(target, released)
-    return Restore(restored, released - restored, not valuation.current)
+    restored = min(cost_returned, max(0, cost_returned - qty * valuation.nrv_unit))
+    return Restore(restored, released - restored, False)
