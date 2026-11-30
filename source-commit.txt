@@ -1,0 +1,5 @@
+source_ref=docs/p07-s3-design
+source_sha=b376c38fe29b446a25e6c72798ea6393413c603b
+checkout_sha=46c63f3a897a53b151591316af7d1a6735762a01
+run_id=46385392212
+run_attempt=1
