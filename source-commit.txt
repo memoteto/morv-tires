@@ -1,0 +1,5 @@
+source_ref=ui/w6-supplier-central
+source_sha=f0bb3d4112bbdd028013afa5ca75261858b560b0
+checkout_sha=d270ffed40b740bc8e394fb83d707a704d57083a
+run_id=46342786691
+run_attempt=1
