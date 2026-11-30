@@ -1,0 +1,5 @@
+source_ref=feat/p07-defective-stage2a
+source_sha=702f9a1498c235f1f22e3f3cabd1598f46879114
+checkout_sha=15077b958fddce50e8675b04a1a0cde9573a8864
+run_id=46438667443
+run_attempt=1
