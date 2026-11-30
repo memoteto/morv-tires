@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-11-30: PR #225 / [CI #870](https://github.com/memoteto/morv-tires/actions/runs/46391736343) reproduced a 1523 vs 1522 widget-count failure: an unchanged alert snapshot recreated the dashboard Notice after theme-setting writes. Commit 32e5b60 separates finished/changed signals; existing lifecycle and idle assertions were preserved, a no-change signal regression was added, and [CI #871](https://github.com/memoteto/morv-tires/actions/runs/46393994046) passed 1620 discovered tests on each OS. This verifies the diagnosed path, not every Qt lifetime failure.
+
 - 2026-11-21: first version, built from the owner interview and the project history.
 - 2026-11-30: PR #219, CI #850 failed the wide two-column assertion on both OSes at effective width 760; the pair needs 812 before outer chrome. Commit 7ef53b3 specifies wide screen geometry, adds a narrow-screen regression and places the toggle inside the basic card to remove surplus scrolling. [CI #853](https://github.com/memoteto/morv-tires/actions/runs/46367082182) passed all 12 jobs. Source-matched folded/expanded audit images verified; physical screen behavior remains subject to owner verification.
 - 2026-11-30: PR #222 / [CI #859](https://github.com/memoteto/morv-tires/actions/runs/46375206608), main 9a7a714. Actual owner screenshots of #219 showed different customer and supplier layouts despite shared Modal and fields. SectionedFormModal now owns both layouts; neutral and consumer tests passed and owner accepted the CI images. Physical-device verification of #222 remains unperformed.

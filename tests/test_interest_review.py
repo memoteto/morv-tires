@@ -48,9 +48,35 @@ class InterestReviewTest(unittest.TestCase):
         self.assertTrue(all(i.amount > 0 for i in items))
         self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
 
+    def test_snapshot_schedule_reuse_matches_uncached_evaluation_with_prior_recognition(self):
+        from unittest.mock import patch
+
+        from morv.core import eir
+
+        self.recognise('2025-07', '2025-07-31')
+        cache, simulated = {}, {}
+        for period in ('2025-07', '2025-08', '2025-09', '2025-10'):
+            end = R.month_end(period)
+            expected = interest_recognition.evaluate(self.con, self.contract.id, period, end, simulated)
+            with patch.object(eir, 'calculate', wraps=eir.calculate) as calculate:
+                actual = interest_recognition.evaluate(self.con, self.contract.id, period, end, simulated,
+                                                       _schedule_cache=cache)
+                self.assertEqual(calculate.call_count, 1 if period == '2025-07' else 0)
+            self.assertEqual(actual, expected)
+            if actual[0] == 'ready':
+                simulated[period] = actual[1]
+
     def test_a_late_installment_does_not_block_contractual_interest(self):
         items = R.review(self.con, "2025-08-31")          # the 13 August installment is unpaid at month end
         self.assertEqual([(i.period, i.status) for i in items], [("2025-07", R.READY), ("2025-08", R.READY)])
+
+    def test_read_only_schedule_cache_is_bounded_and_evicts_old_entries(self):
+        cache = {('old', i): None for i in range(256)}
+        result = interest_recognition.evaluate(self.con, self.contract.id, '2025-07',
+                                               R.month_end('2025-07'), _schedule_cache=cache)
+        self.assertEqual(result[0], 'ready')
+        self.assertEqual(len(cache), 256)
+        self.assertNotIn(('old', 0), cache)
 
     def add_return(self):
         sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales").fetchone()
@@ -108,10 +134,6 @@ class InterestReviewTest(unittest.TestCase):
         self.assertEqual(R.review(self.con, "2025-06-30"), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_post_ready_posts_at_month_end_even_when_installments_are_late(self):
         result = R.post_ready(self.con, self.admin, R.review(self.con, "2025-08-31"))
         self.assertEqual((result.posted, result.failed), (2, ()))
@@ -129,7 +151,20 @@ if __name__ == "__main__":
 
     def test_post_ready_reports_a_refusal_without_raising(self):
         items = R.review(self.con, "2025-07-31")
-        self.recognise("2025-07", "2025-07-31")           # already posted, so the replay by the screen must fail
+        self.add_return()  # A return really blocks recognition; an existing recognition is idempotent.
         result = R.post_ready(self.con, self.admin, items)
         self.assertEqual(result.posted, 0)
         self.assertEqual(len(result.failed), 1)
+
+    def test_stale_review_replay_creates_no_second_recognition_or_journal(self):
+        items = R.review(self.con, '2025-07-31')
+        first = self.recognise('2025-07', '2025-07-31')
+        before = self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0]
+        result = R.post_ready(self.con, self.admin, items)
+        self.assertEqual(result.failed, ())
+        self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
+        self.assertEqual(self.con.execute('SELECT id FROM interest_recognitions').fetchall(), [(first.id,)])
+
+
+if __name__ == "__main__":
+    unittest.main()

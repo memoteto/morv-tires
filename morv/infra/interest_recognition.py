@@ -71,7 +71,7 @@ def recognise_month(con: sqlite3.Connection, by, *, contract_id: int,
 
 
 def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: date,
-             simulated: dict[str, int] | None = None) -> tuple:
+             simulated: dict[str, int] | None = None, *, _schedule_cache=None) -> tuple:
     """Read-only check of one closed month: ('posted', id, amount), ('zero',) or ('ready', amount, ...).
 
     `simulated` maps earlier periods to amounts assumed posted, so a preview can chain months of one contract.
@@ -96,7 +96,18 @@ def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: 
     if len(rows) != count or sum(row[1] for row in rows) != financed + markup:
         raise RecognitionError("جدول الأقساط لا يطابق أصل العقد وفوائده")
     try:
-        schedule = eir.calculate(financed, start, rows)
+        key = (financed, start, tuple(rows))
+        if _schedule_cache is None:
+            schedule = eir.calculate(financed, start, rows)
+        else:
+            # Read-only callers own this bounded cache. Every EIR input is in
+            # the key; current ledger validation below is never cached. Posting
+            # always uses the uncached default.
+            if key not in _schedule_cache:
+                _schedule_cache[key] = eir.calculate(financed, start, rows)
+                if len(_schedule_cache) > 256:
+                    del _schedule_cache[next(iter(_schedule_cache))]
+            schedule = _schedule_cache[key]
     except eir.EirError as exc:
         raise RecognitionError(str(exc)) from exc
     if schedule.markup != markup:

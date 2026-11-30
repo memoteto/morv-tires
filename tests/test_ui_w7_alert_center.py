@@ -51,3 +51,119 @@ class AlertCenterTest(unittest.TestCase):
             self.assertIn("تعذر", dlg.notice.text())
             self.assertTrue(dlg.refresh_button.isEnabled())
             dlg.close()
+
+    def test_bell_badge_does_not_change_button_geometry(self):
+        from morv.ui.alert_center import NotificationBell
+        bell = own_widget(self, NotificationBell())
+        bell.show()
+        self.app.processEvents()
+        original = bell.sizeHint()
+        for count in (0, 1, 13, 0):
+            bell.set_count(count)
+            self.assertEqual(bell.badge.isVisible(), bool(count))
+            self.assertEqual(bell.badge.text(), str(count))
+            self.assertEqual(bell.sizeHint(), original)
+            self.assertEqual(bell.badge.x() + bell.badge.width(), bell.width())
+        bell.set_count(0, True)
+        self.assertEqual(bell.badge.text(), "!")
+        self.assertTrue(bell.badge.isVisible())
+
+    def test_feed_coalesces_inflight_changes_and_delivers_one_shared_snapshot(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.infra.business_alerts import Alert
+        from morv.ui.alert_feed import AlertFeed
+
+        owner = own_widget(self, QWidget())
+        feed = AlertFeed(self.session, owner)
+        feed.timer.stop()
+        callbacks = []
+        with patch('morv.ui.alert_feed.run_async', side_effect=lambda fn, done, *_: callbacks.append(done)):
+            feed.refresh()
+            for _ in range(10):
+                feed.refresh()
+            self.assertEqual(len(callbacks), 1)
+            alerts = (Alert('warn', 'low_stock', 1, 0, 'صنف', 'inventory'),)
+            callbacks[0](alerts, '')
+            self.assertIs(feed.alerts, alerts)
+            self.app.processEvents()
+            self.assertEqual(len(callbacks), 2)
+            callbacks[1](None, 'فشل التحميل')
+            self.assertEqual(feed.alerts, ())
+            self.assertTrue(feed.error)
+            self.assertFalse(feed.busy)
+
+    def test_real_destinations_select_requested_filters_without_posting(self):
+        from morv.infra.business_alerts import Alert
+        from morv.ui import workers
+        from morv.ui.shell import MainWindow
+
+        with patch.object(workers, 'SYNC', True):
+            win = own_widget(self, MainWindow(self.session, self.app))
+            win.alert_feed.timer.stop()
+            win.health_timer.stop()
+            win.show()
+            self.app.processEvents()
+            before = self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0]
+            for kind, key, selected in (('late', 'installments', 'late'),
+                                        ('due_today', 'installments', 'today')):
+                win.open_business_alert(Alert('warn', kind, 1, 0, '', key))
+                page = win.pages[key]
+                self.assertIs(page.currentWidget(), page.list_page)
+                self.assertEqual(page.list_page.filter_key, selected)
+            win.open_business_alert(Alert('warn', 'low_stock', 1, 0, '', 'inventory'))
+            self.assertEqual(win.pages['inventory'].tabs.currentIndex(), 2)
+            self.assertEqual(win.pages['inventory'].stock_tab.filter_key, 'low')
+            win.open_business_alert(Alert('warn', 'old_dot', 1, 0, '', 'inventory'))
+            self.assertEqual(win.pages['inventory'].tabs.currentIndex(), 1)
+            for kind, report in (('supplier_due', 'supplier_aging'), ('credit_due', 'credit_aging')):
+                win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
+                self.assertEqual(win.pages['reports'].report_combo.currentData(), report)
+                self.assertEqual(win.pages['reports'].filter_key, 'month')
+                win.pages['reports'].search.setText('بحث قديم لا يطابق الإشعار')
+                win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
+                self.assertEqual(win.pages['reports'].search.text(), '')
+                self.assertFalse(win.pages['reports']._debounce.isActive())
+            self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
+            self.assertIs(win.alert_feed, win.pages['home'].alert_feed)
+
+    def test_unchanged_snapshot_finishes_without_recreating_dashboard_widgets(self):
+        from unittest.mock import Mock
+
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui import workers
+        from morv.ui.alert_feed import AlertFeed
+
+        owner = own_widget(self, QWidget())
+        feed = AlertFeed(self.session, owner)
+        feed.timer.stop()
+        changed, finished = Mock(), Mock()
+        feed.changed.connect(changed)
+        feed.finished.connect(finished)
+        with patch.object(workers, 'SYNC', True):
+            feed.refresh()
+            feed.refresh()
+        self.assertEqual(changed.call_count, 1)
+        self.assertEqual(finished.call_count, 2)
+
+    def test_permissions_revoked_during_loading_are_filtered_before_display(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.infra import users
+        from morv.infra.business_alerts import Alert
+        from morv.ui.alert_feed import AlertFeed
+
+        admin = self.session.user
+        clerk = users.create_user(self.con, admin, 'clerk', 'موظف', 'Clerk12345', 'cashier')
+        users.set_permission(self.con, admin, clerk.id, 'reports.view', True)
+        self.session.user = clerk
+        owner = own_widget(self, QWidget())
+        feed = AlertFeed(self.session, owner)
+        feed.timer.stop()
+        callbacks = []
+        with patch('morv.ui.alert_feed.run_async', side_effect=lambda fn, done, *_: callbacks.append(done)):
+            feed.refresh()
+            users.set_permission(self.con, admin, clerk.id, 'reports.view', False)
+            callbacks[0]((Alert('warn', 'credit_due', 1, 500000, 'مديونية خاصة', 'reports'),), '')
+        self.assertEqual(feed.alerts, ())
