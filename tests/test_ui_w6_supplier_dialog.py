@@ -56,8 +56,8 @@ class SupplierCentralDialogTest(unittest.TestCase):
                 QTest.qWait(150)
                 self.assertEqual(dlg._preferred_width, LAYOUT["modal_large_width"])
 
-                def center(editor):
-                    return editor.mapTo(dlg, editor.rect().center())
+                def center(editor, dialog=dlg):
+                    return editor.mapTo(dialog, editor.rect().center())
 
                 self.assertGreater(center(dlg.name).x(), center(dlg.contact).x())
                 self.assertLess(abs(center(dlg.name).y() - center(dlg.contact).y()), 80)
