@@ -9,11 +9,11 @@ from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items, settings, users
 from morv.infra.items import Item
 from morv.ui import tokens
-from morv.ui.adaptive_layout import AdaptiveTableColumns
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.listpage import ListPage
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
-from morv.ui.widgets import (Notice, ask, danger_button, field, form, ltr_edit, muted, muted_icon, primary_button,
+from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, muted, muted_icon, primary_button,
                              search_completer, searchable_edit)
 
 
@@ -197,7 +197,16 @@ class ItemDialog(Modal):
             b.setChecked(k == kind)
         old = self.fields_box
         self.fields_box = QWidget()
-        f = form()
+        f = QVBoxLayout(self.fields_box)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setSpacing(tokens.LAYOUT["pane_gap"])
+        pending = []
+
+        def flush_fields():
+            if pending:
+                f.addWidget(AdaptiveFields(pending))
+                pending.clear()
+
         self.widgets = {}
         it = self.it
         self._category_manual = it is not None
@@ -255,14 +264,18 @@ class ItemDialog(Modal):
             if fld.key.startswith("price_") and not price_ok:
                 w.setEnabled(False)
             self.widgets[fld.key] = w
-            f.addRow(label, w)
+            pending.append(field(label, w))
             if fld.key == "code":
-                f.addRow("", muted("الاسم والكود يُقترحان تلقائيًا من الماركة والمقاس؛ اتركهما فارغين لقبول المقترح أو اكتب ما تريد"))
+                flush_fields()
+                hint = muted("الاسم والكود يُقترحان تلقائيًا من الماركة والمقاس؛ اتركهما فارغين لقبول المقترح أو اكتب ما تريد")
+                hint.setWordWrap(True)
+                f.addWidget(hint)
             if self._vat_enabled and fld.key == last_price:
+                flush_fields()
                 self._add_tax_fields(f)
+        flush_fields()
         if self._vat_enabled and last_price is None:
             self._add_tax_fields(f)
-        self.fields_box.setLayout(f)
         self.body.replaceWidget(old, self.fields_box)
         old.hide()
         old.deleteLater()
@@ -288,12 +301,14 @@ class ItemDialog(Modal):
         self.tax_treatment.setEnabled(self._vat_editable)
         self.tax_rate.setEnabled(self._vat_editable)
         self.tax_rate.setToolTip("اترك النسبة فارغة لاستخدام النسبة العامة. للمدير فقط.")
-        layout.addRow("المعاملة الضريبية", self.tax_treatment)
-        layout.addRow("نسبة خاصة (%)", self.tax_rate)
+        rate_field = field("نسبة خاصة (%)", self.tax_rate)
+        layout.addWidget(AdaptiveFields([field("المعاملة الضريبية", self.tax_treatment), rate_field]))
         combo, rate = self.tax_treatment, self.tax_rate
 
         def refresh(*_args):
-            layout.setRowVisible(rate, combo.currentData() == "standard")
+            visible = combo.currentData() == "standard"
+            rate.setVisible(visible)
+            rate_field.setVisible(visible)
             self.request_content_fit()
 
         combo.currentIndexChanged.connect(refresh)
@@ -506,7 +521,7 @@ class ItemFieldsTab(QWidget):
 
 class CustomFieldDialog(Modal):
     def __init__(self, parent=None):
-        super().__init__("حقل مخصص", parent, width=440)
+        super().__init__("حقل مخصص", parent, size="small")
         self.label = self.ftype = ""
         self.options = []
         self.name = QLineEdit()
@@ -525,8 +540,7 @@ class CustomFieldDialog(Modal):
 
     def _type_changed(self):
         self.options_field.setVisible(self.type.currentData() == "sel")
-        if self.isVisible():
-            self._fit_height()
+        self.request_content_fit()
 
     def go(self) -> None:
         label = self.name.text().strip()

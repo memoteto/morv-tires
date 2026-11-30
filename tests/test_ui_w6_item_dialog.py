@@ -40,3 +40,25 @@ class ItemCentralDialogTest(unittest.TestCase):
                     self.assertGreater(buttons["حفظ"].x(), buttons["إلغاء"].x())
                     self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
                     dlg.close()
+
+    def test_custom_field_uses_central_size_and_fields(self):
+        from PySide6.QtTest import QTest
+
+        from morv.ui.inventory_page import CustomFieldDialog
+        from morv.ui.tokens import LAYOUT
+        from morv.ui.widgets import Field
+
+        dlg = own_widget(self, CustomFieldDialog())
+        dlg.show()
+        self.assertEqual(dlg._preferred_width, LAYOUT["modal_small_width"])
+        for editor in (dlg.name, dlg.type, dlg.opts):
+            self.assertIsInstance(editor.parentWidget(), Field)
+        self.assertTrue(dlg.options_field.isHidden())
+        dlg.type.setCurrentIndex(dlg.type.findData("sel"))
+        QTest.qWait(100)
+        self.assertTrue(dlg.options_field.isVisible())
+        dlg.name.setText("Test choices")
+        dlg.opts.setText("one | two")
+        dlg.go()
+        self.assertEqual((dlg.label, dlg.ftype, dlg.options),
+                         ("Test choices", "sel", ["one", "two"]))
