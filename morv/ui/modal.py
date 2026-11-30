@@ -270,8 +270,11 @@ class HistoryDialog(Modal):
         self.add_footer_widget(self.reverse_btn)
 
     def set_reversible(self, allowed: bool) -> None:
+        has_documents = self.docs.count() > 0
+        self.docs_field.setVisible(has_documents)
+        self.reverse_btn.setEnabled(has_documents and allowed)
+        self.reverse_btn.setVisible(has_documents)
         self.docs.setToolTip(self.docs.currentText())
-        self.reverse_btn.setEnabled(allowed)
 
 
 class SectionedFormModal(Modal):

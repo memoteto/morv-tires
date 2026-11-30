@@ -112,37 +112,82 @@ class StockCentralDialogsTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(100)
                 self.assertFalse(dlg.reverse_btn.isEnabled())
-                self.check_fields(dlg, [dlg.docs])
+                self.assertTrue(dlg.docs_field.isHidden())
+                self.assertTrue(dlg.reverse_btn.isHidden())
+                self.assertTrue(dlg.footer.isVisible())
                 dlg.close()
 
     def test_history_uses_the_shared_read_only_footer(self):
+        from unittest.mock import patch
+
         from PySide6.QtGui import QKeySequence, QShortcut
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QDialog, QPushButton
 
+        from morv.infra import customer_deposits, customer_receipts, purchase_returns, stock_adjustments
         from morv.ui import theme
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
         from morv.ui.modal import HistoryDialog
         from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
         from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
         from morv.ui.tokens import LAYOUT
 
+        cases = (
+            (AdjustmentsHistoryDialog, (), stock_adjustments,
+             [(1, "AD-1", "adjustment", "2026-11-01", 0, 100, "جرد", False),
+              (2, "AD-2", "adjustment", "2026-11-02", 0, 100, "جرد", True)]),
+            (SupplierReturnsDialog, (), purchase_returns,
+             [(1, "PR-1", "return", "2026-11-01", "مورد", 100, "مرتجع", False),
+              (2, "PR-2", "return", "2026-11-02", "مورد", 100, "مرتجع", True)]),
+            (CustomerDocumentsDialog, (1, "عميل"), customer_receipts,
+             [(1, "RC-1", "receipt", "2026-11-02", "cash", 100, "", False),
+              (2, "RC-2", "receipt", "2026-11-01", "cash", 100, "", True)]),
+        )
         for dark in (False, True):
             theme.apply(self.app, dark=dark)
-            for cls in (AdjustmentsHistoryDialog, SupplierReturnsDialog):
-                with self.subTest(dark=dark, dialog=cls.__name__):
-                    dlg = own_widget(self, cls(self.session))
+            for cls, args, source, records in cases:
+                with (
+                    self.subTest(dark=dark, dialog=cls.__name__),
+                    patch.object(source, "history", return_value=[]) as history,
+                    patch.object(customer_deposits, "history", return_value=[]),
+                ):
+                    dlg = own_widget(self, cls(self.session, *args))
                     dlg.show()
                     QTest.qWait(80)
                     self.assertIsInstance(dlg, HistoryDialog)
                     self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
                     self.assertEqual(dlg.docs.count(), 0)
                     self.assertFalse(dlg.reverse_btn.isEnabled())
+                    self.assertTrue(dlg.docs_field.isHidden())
+                    self.assertTrue(dlg.reverse_btn.isHidden())
+                    self.assertTrue(dlg.note.isVisible())
                     self.assertEqual(dlg.reverse_btn.parentWidget(), dlg.footer)
-                    self.assertEqual(set(dlg.footer.findChildren(QPushButton)),
-                                     {dlg.close_button, dlg.reverse_btn})
-                    self.assertGreater(dlg.close_button.x(), dlg.reverse_btn.x())
+                    buttons = dlg.footer.findChildren(QPushButton)
+                    self.assertEqual(set(buttons), {dlg.close_button, dlg.reverse_btn})
+                    self.assertEqual([b.text() for b in buttons if b.isVisible()], ["إغلاق"])
                     self.assertFalse(any(s.key() == QKeySequence("Ctrl+S")
                                          for s in dlg.findChildren(QShortcut)))
+                    dlg.reverse_selected()
+                    history.return_value = records
+                    dlg._fill()
+                    QTest.qWait(100)
+                    self.assertEqual(dlg.docs.count(), 2)
+                    self.assertTrue(dlg.docs_field.isVisible())
+                    self.assertTrue(dlg.reverse_btn.isVisible())
+                    self.check_fields(dlg, [dlg.docs])
+                    self.assertGreater(dlg.close_button.x(), dlg.reverse_btn.x())
+                    for index, enabled in ((0, True), (1, False)):
+                        dlg.docs.setCurrentIndex(index)
+                        self.assertEqual(dlg.reverse_btn.isEnabled(), enabled)
+                        self.assertEqual(dlg.docs.toolTip(), dlg.docs.currentText())
+                    dlg.reverse_selected()
+                    history.return_value = []
+                    dlg._fill()
+                    QTest.qWait(100)
+                    self.assertTrue(dlg.docs_field.isHidden())
+                    self.assertTrue(dlg.reverse_btn.isHidden())
+                    self.assertFalse(dlg.reverse_btn.isEnabled())
+                    self.assertEqual([b.text() for b in buttons if b.isVisible()], ["إغلاق"])
                     dlg.close_button.click()
                     self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
 

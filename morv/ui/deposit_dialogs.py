@@ -125,8 +125,6 @@ class CustomerDocumentsDialog(HistoryDialog):
 
     def _selected(self) -> None:
         data = self.docs.currentData()
-        self.docs_field.setVisible(bool(self.docs.count()))
-        self.reverse_btn.setVisible(bool(self.docs.count()))
         self.set_reversible(bool(data and data[2]))
 
     def reverse_selected(self) -> None:

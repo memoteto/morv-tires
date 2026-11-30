@@ -180,7 +180,10 @@ class AdjustmentsHistoryDialog(HistoryDialog):
         self.set_reversible(bool(data and data[1]))
 
     def reverse_selected(self) -> None:
-        dlg = ReverseAdjustmentDialog(self.session, self.docs.currentData()[0], self)
+        data = self.docs.currentData()
+        if not data or not data[1]:
+            return
+        dlg = ReverseAdjustmentDialog(self.session, data[0], self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.changed = True
             self._fill()
