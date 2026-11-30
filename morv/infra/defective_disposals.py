@@ -213,8 +213,8 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
             return old
         head = con.execute("SELECT kind, disposal_date, reference, reverses_id, ledger_amount, number "
                            "FROM defective_disposals WHERE id=?", (disposal_id,)).fetchone()
-        if not head or head[3] is not None or head[0] not in ("classify", "impair", "recover", "scrap_loss"):
-            raise DefectiveError("يُعكس مستند تصنيف أو هبوط أو استرداد أو شطب أصلي فقط (ومرتجع المورد بعكسه)")
+        if not head or head[3] is not None or head[0] not in ("classify", "impair", "recover", "scrap_loss", "repair"):
+            raise DefectiveError("يُعكس مستند تصنيف أو هبوط أو استرداد أو شطب أو إصلاح أصلي فقط (ومرتجع المورد بعكسه)")
         if con.execute("SELECT 1 FROM defective_disposals WHERE reverses_id=?", (disposal_id,)).fetchone():
             raise DefectiveError("المستند معكوس سابقًا")
         if day < head[1]:
@@ -230,17 +230,29 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
             if ln[5] and con.execute("SELECT status FROM defective_stock WHERE id=?", (ln[1],)).fetchone()[0] != ln[6]:
                 raise DefectiveError(f"القطعة {ln[1]}: تغيّرت حالتها بعد المستند")
         amount = head[4]
-        if head[0] == "scrap_loss":
+        if head[0] == "repair":
+            original = con.execute("SELECT entry_id FROM defective_disposals WHERE id=?", (disposal_id,)).fetchone()[0]
+            mirrored = [(a, c, d) for a, d, c in con.execute(
+                "SELECT account_code, debit, credit FROM journal_lines WHERE entry_id=? ORDER BY line_no",
+                (original,))]
+        elif head[0] == "scrap_loss":
             mirrored = [("1430", amount, 0), (SCRAP_ACCOUNT, 0, amount)] if amount else []
         else:
             mirrored = [(a, c, d) for a, d, c in _value_entry(head[0], amount)] if amount else []
         new_id, number = _insert_header(con, by, head[0], key, h, day, reason, head[2], amount, disposal_id,
                                         f"عكس {head[5]}", mirrored)
+        if head[0] == "repair":
+            reversal_entry = con.execute("SELECT entry_id FROM defective_disposals WHERE id=?", (new_id,)).fetchone()[0]
+            try:
+                stock_adjustments.unlink_gains(con, by, key=f"{key}:repair", digest=h, day=day, reason=reason,
+                                               entry_id=original, reversal_entry_id=reversal_entry)
+            except stock_adjustments.StockAdjustError as e:
+                raise DefectiveError(str(e)) from e
         for ln in lines:
             con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, amount, "
                         "status_from, status_to, carried, hist) VALUES (?,?,?,?,?,?,?,?,?)",
                         (new_id, ln[1], ln[2], ln[3], ln[4], ln[6], ln[5], ln[7], ln[8]))
-            if head[0] == "scrap_loss":
+            if head[0] in ("scrap_loss", "repair"):
                 con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining + ?, carried_remaining = "
                             "carried_remaining + ? WHERE id=?", (ln[3], ln[7], ln[1]))
                 continue
