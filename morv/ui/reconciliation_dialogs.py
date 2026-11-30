@@ -15,7 +15,7 @@ from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted
 
 class ReconciliationDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مطابقة البنك والمحافظ", parent, width=560)
+        super().__init__("مطابقة البنك والمحافظ", parent, size="medium")
         self.session, self.saved, self._last = session, None, None
         self._key = uuid.uuid4().hex
         self._names = treasury_view.account_names(session.con, br.ACCOUNTS)
@@ -127,7 +127,7 @@ class ReconciliationDialog(Modal):
 
 class CancelReconciliationDialog(Modal):
     def __init__(self, session, reconciliation_id: int, parent=None):
-        super().__init__("إلغاء محضر مطابقة", parent, width=480)
+        super().__init__("إلغاء محضر مطابقة", parent, size="small")
         self.session, self.reconciliation_id, self.saved = session, reconciliation_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويبقى المحضر الأصلي في السجل، ثم يمكن المطابقة من جديد."))

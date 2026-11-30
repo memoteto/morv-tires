@@ -245,7 +245,7 @@ class MovementDialog(Modal):
 
 class ReverseDialog(Modal):
     def __init__(self, session, movement_id: int, parent=None):
-        super().__init__("عكس حركة خزينة", parent, width=520)
+        super().__init__("عكس حركة خزينة", parent, size="small")
         self.session, self.movement_id, self.saved = session, movement_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("تُسجَّل حركة عكسية بتاريخ اليوم وتبقى الحركة الأصلية كما هي في السجل."))
@@ -269,7 +269,7 @@ class ReverseDialog(Modal):
 
 class CloseDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("إقفال الصندوق اليومي", parent, width=520)
+        super().__init__("إقفال الصندوق اليومي", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         con = session.con
@@ -385,7 +385,7 @@ class CloseDialog(Modal):
 
 class CancelClosingDialog(Modal):
     def __init__(self, session, closing_id: int, parent=None):
-        super().__init__("إلغاء إقفال", parent, width=480)
+        super().__init__("إلغاء إقفال", parent, size="small")
         self.session, self.closing_id, self.saved = session, closing_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويُعكس قيد الفرق إن وُجد، ثم يمكن إقفال التاريخ من جديد."))
@@ -407,7 +407,7 @@ class CancelClosingDialog(Modal):
 
 class SafeCountDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("جرد الخزنة", parent, width=520)
+        super().__init__("جرد الخزنة", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         con = session.con
@@ -472,7 +472,7 @@ class SafeCountDialog(Modal):
 
 class CancelSafeCountDialog(Modal):
     def __init__(self, session, count_id: int, parent=None):
-        super().__init__("إلغاء جرد الخزنة", parent, width=480)
+        super().__init__("إلغاء جرد الخزنة", parent, size="small")
         self.session, self.count_id, self.saved = session, count_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويُعكس قيد الفرق إن وُجد، ثم يمكن جرد التاريخ من جديد."))

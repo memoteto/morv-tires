@@ -232,7 +232,7 @@ jobs:
         run: bash tools/publish_ci_images.sh ui_audit_out ui-audit-images ui-audit
 
   notification-demo-linux:
-    if: github.head_ref == 'ui/w7-live-alert-center'
+    if: github.head_ref == 'ui/w7-live-alert-center' || github.head_ref == 'ui/w8-centrality-audit-1'
     runs-on: ubuntu-22.04
     env:
       QT_QPA_PLATFORM: offscreen
@@ -247,6 +247,8 @@ jobs:
       - run: python tools/build_notification_demo.py
       - name: تشغيل نسخة العرض المعزولة دون تسجيل دخول
         run: timeout 60s dist/MorvTiresDemo/MorvTiresDemo --selfcheck
+      - name: فحص النوافذ المركزية وقاعدتي العرض المعزولتين
+        run: timeout 60s dist/MorvTiresDemo/MorvTiresDemo --documents --selfcheck
       - run: tar -czf MorvTiresDemo-linux-x86_64.tar.gz -C dist MorvTiresDemo
       - uses: actions/upload-artifact@v4
         with:

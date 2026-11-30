@@ -1,4 +1,7 @@
 """Package the isolated Linux demo without changing the production entry point."""
+import hashlib
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,6 +24,11 @@ def main():
     for module in EXCLUDES:
         args += ['--exclude-module', module]
     PyInstaller.__main__.run(args)
+    source_files = ("morv/ui/document_table.py", "morv/ui/opening_dialogs.py", "morv/ui/stock_adjustment_dialogs.py")
+    info = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+            "sources": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in source_files},
+            "demo_only": True, "documents_argument": "--documents"}
+    (ROOT / "dist/MorvTiresDemo/BUILD-INFO.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     return 0
 
 

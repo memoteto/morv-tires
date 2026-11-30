@@ -34,7 +34,7 @@ class _InputIndicator(QObject):
 
 class CustomerStatementDialog(Modal):
     def __init__(self, customer_name, load, parent=None):
-        super().__init__("كشف حساب العميل", parent, width=1080, table_mode=True, height=680)
+        super().__init__("كشف حساب العميل", parent, size="table")
         self.title_label.setContentsMargins(0, 0, 18, 0)
         self._load = load
         self.statement = None

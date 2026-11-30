@@ -189,4 +189,4 @@ class StockPage(ListPage):
         if problems:
             info(self, "المطابقة", f"وُجدت {len(problems)} فروق:\n" + "\n".join(problems[:15]), error=True)
         else:
-            info(self, "المطابقة", "متطابق: الدفعات والحركات وطبقات التكلفة والقيود بلا أي فرق.")
+            notify(self, "متطابق: الدفعات والحركات وطبقات التكلفة والقيود بلا أي فرق.")

@@ -57,7 +57,7 @@ class PurchaseVatDialog(Modal):
     """Exceptions and explicit input deduction confirmation, outside the main summary."""
 
     def __init__(self, mode, freight_taxable, rows, default_rate, parent=None):
-        super().__init__("تفاصيل الضريبة", parent, width=560)
+        super().__init__("تفاصيل الضريبة", parent, size="medium")
         self.result_values = None
         self.mode = _combo(VAT_MODES, mode)
         self.body.addWidget(field("أسعار فاتورة المورد", self.mode))

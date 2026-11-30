@@ -8,12 +8,12 @@ from morv.core.text import ltr
 from morv.infra import ledger, period_lock
 from morv.infra.period_lock import LockError
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, form, muted
+from morv.ui.widgets import DateEdit, danger_button, document_detail, form, muted
 
 
 class PeriodLockDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("قفل الفترة المالية", parent, width=520)
+        super().__init__("قفل الفترة المالية", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         self._latest = latest = period_lock.latest_lock(session.con)
@@ -28,7 +28,7 @@ class PeriodLockDialog(Modal):
         f.addRow("قفل حتى تاريخ *", self.through)
         f.addRow("ملاحظة", self.memo)
         self.body.addLayout(f)
-        self.blockers = muted("")
+        self.blockers = document_detail()
         self.body.addWidget(self.blockers)
         self.through.editingFinished.connect(self._check)
         self.unlock_btn = danger_button("فتح آخر قفل")
@@ -42,13 +42,13 @@ class PeriodLockDialog(Modal):
         try:
             day = ledger.valid_date(self.through.text().strip())
         except ledger.LedgerError:
-            self.blockers.setText("")
+            self.blockers.setPlainText("")
             return
         found = period_lock.blockers(self.session.con, day)
         notes = period_lock.warnings(self.session.con, day)
         if notes:
             found += ["تنبيه لا يمنع القفل: جرد الخزنة أو مطابقة البنك والمحافظ ناقصة:"] + [f"   • {n}" for n in notes]
-        self.blockers.setText("\n".join(found))
+        self.blockers.setPlainText("\n".join(found))
 
     def save(self) -> None:
         try:
@@ -68,7 +68,7 @@ class PeriodLockDialog(Modal):
 
 class UnlockDialog(Modal):
     def __init__(self, session, lock_id: int, parent=None):
-        super().__init__("فتح الفترة المالية", parent, width=480)
+        super().__init__("فتح الفترة المالية", parent, size="small")
         self.session, self.lock_id, self.saved = session, lock_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند فتح بسببه، ويُفتح آخر قفل فقط؛ وما قبله يبقى مقفلًا."))

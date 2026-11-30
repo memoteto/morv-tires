@@ -94,7 +94,7 @@ class LoginDialog(QDialog):
 
 class ChangePasswordDialog(Modal):
     def __init__(self, con, user, current: str | None = None, forced: bool = False, parent=None):
-        super().__init__("تغيير كلمة المرور", parent, width=440)
+        super().__init__("تغيير كلمة المرور", parent, size="small")
         self.con, self.user, self.current = con, user, current
         lay = self.body
         lay.addWidget(muted("يجب تغيير كلمة المرور المؤقتة قبل المتابعة." if forced else
