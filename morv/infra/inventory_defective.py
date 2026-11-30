@@ -40,6 +40,10 @@ def reconcile(con: sqlite3.Connection) -> list:
                 bad.append(f"سطر مرتجع معيب {r[0]}: لم يُرحَّل إلى سجل المعيب")
         elif (r[4], r[5], r[6]) != (r[1], r[2], r[2] - r[3]):
             bad.append(f"سطر مرتجع معيب {r[0]}: القطع لا تطابق الكمية والتكلفة والقيمة الدفترية")
+    if inventory.has_column(con, "defective_disposal_lines", "sale_line_id"):
+        for r in q("SELECT l.sale_line_id, sum(l.qty), sl.qty FROM defective_disposal_lines l JOIN sale_lines sl "
+                   "ON sl.id = l.sale_line_id GROUP BY l.sale_line_id HAVING sum(l.qty) <> sl.qty"):
+            bad.append(f"سطر بيع معيب {r[0]}: كمية التصرف {r[1]} لا تساوي كمية السطر {r[2]}")
     for r in q("SELECT id FROM defective_stock WHERE qty_remaining = 0 AND carried_remaining <> 0"):
         bad.append(f"قطعة معيب {r[0]}: كمية صفر بقيمة دفترية")
     if inventory.has_table(con, "defective_disposals"):
