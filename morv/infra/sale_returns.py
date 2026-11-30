@@ -229,6 +229,22 @@ def _issue_parts(con, sale_id: int, line_id: int) -> tuple:
     return layers, lots
 
 
+def _defective_sale_parts(con, line_id: int):
+    """Layer and lot parts of a sale line sold from defective stock, or None for a normal line."""
+    if not inventory.has_column(con, "defective_disposal_lines", "sale_line_id"):
+        return None
+    rows = con.execute(
+        "SELECT s.layer_id, s.lot_id, l.qty, l.hist, l.carried FROM defective_disposal_lines l "
+        "JOIN defective_stock s ON s.id = l.segment_id WHERE l.sale_line_id=? ORDER BY l.id", (line_id,)).fetchall()
+    if not rows:
+        return None
+    lots = [r[1] for r in rows]
+    if any(x is None for x in lots) and any(x is not None for x in lots):
+        raise ReturnError("سطر بيع معيب يخلط دفعات بتاريخ إنتاج وأخرى بلا؛ غير مدعوم في المرتجع")
+    return ([(r[0], r[2], r[3], r[3] - r[4]) for r in rows],
+            [(r[1], r[2], 0) for r in rows] if lots[0] is not None else [])
+
+
 def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, lines: list, reason: str,
                 refund_method: str | None = None, return_date: str | None = None,
                 notes: str | None = None,
@@ -309,10 +325,13 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 raise ReturnError("تغيّرت معاينة المرتجع؛ أعد فتح النافذة وراجع الكميات والضريبة")
             layer_take, lot_take = [], []
             if kind in COGS_ACCOUNTS:
-                layers, lots = _issue_parts(con, sale_id, ln.sale_line_id)
+                sold_defective = _defective_sale_parts(con, ln.sale_line_id)
+                if sold_defective and ln.condition == "sound":
+                    raise ReturnError(f"السطر {i}: بيع هذا السطر من المعيب؛ لا يعود إلى المخزون السليم")
+                layers, lots = sold_defective or _issue_parts(con, sale_id, ln.sale_line_id)
                 try:
                     layer_take = inventory_nrv.return_parts(layers, already, qty)
-                    lot_take = costing.take_units(lots, already, qty)
+                    lot_take = costing.take_units(lots, already, qty) if lots else []
                 except costing.InsufficientStock as e:
                     raise ReturnError(f"السطر {i}: {e}") from e
             cost = sum(c for _, _, c, _ in layer_take)

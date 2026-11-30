@@ -14,6 +14,7 @@ LOSS = inventory_writedowns.LOSS
 SCRAP_ACCOUNT = "5290"
 SCRAP_KEY = "inventory.defective.scrap_enabled"
 TARGETS = ("cosmetic", "safety")
+SAFETY_NOTE = "غير صالح للطريق"
 
 
 class DefectiveError(ValueError):
@@ -93,7 +94,7 @@ def _last_date(con, segment_id: int) -> str:
 
 def _insert_header(con, by, kind: str, key: str, h: str, day: str, reason: str, reference: str, amount: int,
                    reverses_id: int | None, memo: str, lines: list, entry_id: int | None = None,
-                   purchase_return_id: int | None = None) -> tuple:
+                   purchase_return_id: int | None = None, sale_id: int | None = None) -> tuple:
     new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM defective_disposals").fetchone()[0]
     number = f"DD-{day[:4]}-{new_id:06d}"
     if amount and entry_id is None:
@@ -101,11 +102,14 @@ def _insert_header(con, by, kind: str, key: str, h: str, day: str, reason: str, 
             entry_id = ledger.post_entry(con, by, day, "defective_disposal", new_id, f"{memo} {number}", lines)
         except ledger.LedgerError as e:
             raise DefectiveError(str(e)) from e
-    con.execute("INSERT INTO defective_disposals (id, number, kind, disposal_date, reference, reason, request_key, "
-                "payload_hash, reverses_id, ledger_amount, entry_id, user_id, purchase_return_id) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (new_id, number, kind, day, reference, reason, key, h, reverses_id, amount, entry_id, by.id,
-                 purchase_return_id))
+    columns = ("id, number, kind, disposal_date, reference, reason, request_key, payload_hash, reverses_id, "
+               "ledger_amount, entry_id, user_id, purchase_return_id")
+    values = (new_id, number, kind, day, reference, reason, key, h, reverses_id, amount, entry_id, by.id,
+              purchase_return_id)
+    if sale_id is not None:
+        columns += ", sale_id"
+        values += (sale_id,)
+    con.execute(f"INSERT INTO defective_disposals ({columns}) VALUES ({','.join('?' for _ in values)})", values)
     return new_id, number
 
 
@@ -323,3 +327,27 @@ def has_later(con, segment_id: int, line_id: int) -> bool:
         "SELECT 1 FROM defective_disposal_lines l JOIN defective_disposals d ON d.id = l.disposal_id "
         "WHERE l.segment_id=? AND l.id > ? AND d.reverses_id IS NULL AND NOT EXISTS "
         "(SELECT 1 FROM defective_disposals x WHERE x.reverses_id = d.id)", (segment_id, line_id)).fetchone())
+
+
+def sell_in_tx(con, by, *, key: str, h: str, day: str, sale_id: int, number: str, rows: list, cogs: dict) -> int:
+    """Records the defective units of a sale and posts their cost (Dr cost of sales / Cr 1430) once."""
+    total = sum(r[3] for r in rows)
+    entry = ([(acc, v, 0) for acc, v in sorted(cogs.items()) if v] + [("1430", 0, total)]) if total else []
+    new_id, _ = _insert_header(con, by, "sell", key, h, day, f"بيع معيب {number}", number, total, None,
+                               f"تكلفة بيع معيب {number}", entry, sale_id=sale_id)
+    for segment_id, first, qty, carried, hist, sale_line_id in rows:
+        con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, carried, hist, "
+                    "sale_line_id) VALUES (?,?,?,?,?,?,?)", (new_id, segment_id, first, qty, carried, hist,
+                                                              sale_line_id))
+        con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining - ?, carried_remaining = "
+                    "carried_remaining - ? WHERE id=?", (qty, carried, segment_id))
+    return new_id
+
+
+def sellable(con, segment_id: int, declared: bool, notes: str | None) -> None:
+    """Refuses segments not cleared for sale: pending ones, and safety ones without a scrap declaration."""
+    status = _segment(con, segment_id)[5]
+    if status == "pending":
+        raise DefectiveError(f"القطعة {segment_id}: بانتظار الفحص؛ صنِّفها قبل البيع")
+    if status == "safety" and not (declared and SAFETY_NOTE in (notes or "")):
+        raise DefectiveError(f"القطعة {segment_id}: فئة السلامة تُباع خردة فقط بإقرار وملاحظة «{SAFETY_NOTE}»")
