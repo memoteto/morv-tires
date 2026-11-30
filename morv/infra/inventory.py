@@ -340,4 +340,5 @@ def reconcile(con: sqlite3.Connection) -> list:
         bad.append(f"قيد {e}: عالق مفتوحًا لم يُرحَّل")
     for e in ledger.incomplete_entries(con):
         bad.append(f"قيد {e}: عدد السطور لا يطابق المعلن")
-    return bad
+    from morv.infra import inventory_defective          # imported late: that module depends on this one
+    return bad + inventory_defective.reconcile(con)
