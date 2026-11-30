@@ -1,0 +1,5 @@
+source_ref=feat/p07-defective-ui
+source_sha=941c861395bc447be341a9949785bc239912c4c7
+checkout_sha=8fbdc73da6377e44371105117a497d51814463db
+run_id=46503431485
+run_attempt=1
