@@ -16,7 +16,7 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class VatCrossPathReconciliationTest(_Fixture, unittest.TestCase):
-    version = 40
+    version = 51
 
     def scalar(self, sql, args=()):
         return self.con.execute(sql, args).fetchone()[0]

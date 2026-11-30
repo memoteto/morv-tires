@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import costing, inventory_nrv
-from morv.infra import inventory, inventory_writedowns, ledger
+from morv.infra import defective_disposals, inventory, inventory_writedowns, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -26,6 +26,7 @@ class ReturnLine:
     purchase_line_id: int
     qty: int
     tax_amount: int | None = None  # actual credit-note VAT, when explicitly confirmed
+    segment_id: int | None = None  # a defective-stock segment of this purchase line, instead of sellable stock
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,29 @@ def returnable_details(con: sqlite3.Connection, supplier_id: int,
     return [ReturnableLot(*r) for r in rows if r[4] > 0]
 
 
+def _defective_value(con, no: int, ln: ReturnLine, row, day: str) -> int:
+    seg = con.execute("SELECT layer_id FROM defective_stock WHERE id=?", (ln.segment_id,)).fetchone()
+    if not seg or seg[0] != row[6]:
+        raise PurchaseReturnError(f"السطر {no}: قطعة المعيب لا تتبع سطر الشراء")
+    try:
+        value = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)[0]
+    except defective_disposals.DefectiveError as e:
+        raise PurchaseReturnError(f"السطر {no}: {e}") from e
+    if value <= 0:
+        raise PurchaseReturnError(f"السطر {no}: قيمة المعيب الدفترية صفر؛ لا يرجع بمستند مورد قبل قرار المحاسب")
+    return value
+
+
+def returnable_defective(con: sqlite3.Connection, supplier_id: int) -> list[tuple]:
+    """Defective segments of the supplier's lots, with quantity left and carried value."""
+    return con.execute(
+        "SELECT s.id, pl.id, i.name, coalesce(l.dot, ''), s.qty_remaining, s.carried_remaining, s.status "
+        "FROM defective_stock s JOIN cost_layers c ON c.id = s.layer_id JOIN purchase_lines pl ON pl.id = "
+        "c.purchase_line_id JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN items i ON i.id = pl.item_id "
+        "LEFT JOIN stock_lots l ON l.id = s.lot_id WHERE p.supplier_id = ? AND s.qty_remaining > 0 ORDER BY s.id",
+        (supplier_id,)).fetchall()
+
+
 def _shape_return_lines(con, supplier_id: int, lines: list[ReturnLine], day: str) -> list:
     if not lines:
         raise PurchaseReturnError("المرتجع بلا أسطر")
@@ -141,6 +165,9 @@ def _shape_return_lines(con, supplier_id: int, lines: list[ReturnLine], day: str
             raise PurchaseReturnError(f"السطر {no}: سطر شراء غير موجود لهذا المورد أو صنف غير مخزّن")
         if day < row[3]:
             raise PurchaseReturnError(f"السطر {no}: تاريخ المرتجع قبل تاريخ استلام الدفعة")
+        if ln.segment_id:
+            shaped.append((no, ln, row, _defective_value(con, no, ln, row, day)))
+            continue
         if ln.qty > min(row[5], row[7]):
             raise PurchaseReturnError(f"السطر {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
         if row[10] - row[11] != row[8]:
@@ -239,9 +266,14 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
         day = ledger.valid_date(return_date or date.today().isoformat(), "تاريخ المرتجع")
     except ledger.LedgerError as e:
         raise PurchaseReturnError(str(e)) from e
+    if any(x.segment_id for x in lines):
+        try:
+            defective_disposals.authorize(con, by)
+        except defective_disposals.DefectiveError as e:
+            raise PurchaseReturnError(str(e)) from e
     with transaction(con):
         digest = _digest("return", supplier_id, day, reason, settlement_amount, settlement_reason,
-                         [[x.purchase_line_id, x.qty] for x in lines])
+                         [[x.purchase_line_id, x.qty, *([x.segment_id] if x.segment_id else [])] for x in lines])
         # Keep all historical payload hashes; only new explicit VAT inputs extend the signature.
         if credit_note_ref or any(x.tax_amount is not None for x in lines):
             digest = _digest("return-vat", digest, credit_note_ref, [x.tax_amount for x in lines])
@@ -283,9 +315,12 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
         # A zero settlement means the supplier credited nothing; a (debit, credit) = (0, 0) line
         # would violate journal_lines' "exactly one side positive" check, so it is omitted rather
         # than posted. The diff branch below still balances the entry on its own in that case.
-        je_lines = [(INVENTORY_ACCOUNT, 0, total)]
-        refunds = [inventory_nrv.writedown_part(row[12], row[8], 0, value) if row[12] else 0
-                   for _no, _ln, row, value in shaped]
+        defect_total = sum(value for _no, ln, _row, value in shaped if ln.segment_id)
+        je_lines = [(INVENTORY_ACCOUNT, 0, total - defect_total)] if total - defect_total else []
+        if defect_total:                                 # defective units leave 1430 at their carried value
+            je_lines.append(("1430", 0, defect_total))
+        refunds = [inventory_nrv.writedown_part(row[12], row[8], 0, value) if row[12] and not ln.segment_id else 0
+                   for _no, ln, row, value in shaped]
         if sum(refunds):                                 # the layer's writedown leaves with its units, back to 5150
             je_lines += [(inventory.ALLOWANCE_ACCOUNT, sum(refunds), 0), (inventory_writedowns.LOSS, 0, sum(refunds))]
         if quote.deductible_tax_total:
@@ -308,7 +343,17 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
                     "VALUES (?,?,?,?,?,'return',?,?,?,?,?,?,?,?,?,?)",
                     (return_id, number, key, digest, supplier_id, day, total, settle, reason, entry_id, by.id,
                      quote.tax_total, quote.deductible_tax_total, credit_note_ref, settlement_reason))
+        moved = []
         for (no, ln, row, value), vat, refund in zip(shaped, quote.lines, refunds, strict=True):
+            if ln.segment_id:
+                carried, hist, first = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)
+                line_pk = con.execute(
+                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, tax_allocated, "
+                    "tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (return_id, no, ln.purchase_line_id, ln.qty, value, vat.allocated, vat.tax_amount,
+                     vat.deductible_amount, "manual" if vat.manual else "auto", ln.segment_id)).lastrowid
+                moved.append((ln.segment_id, first, ln.qty, carried, hist, line_pk))
+                continue
             issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
             con.execute("INSERT INTO stock_issues (id, item_id, qty, cost_total, source_type, source_id, source_line_id, "
                         "journal_entry_id, user_id) VALUES (?,?,?,?,'purchase_return',?,?,?,?)",
@@ -321,6 +366,10 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, user_id) "
                         "VALUES (?,?,'issue',?,?,?)", (row[0], row[4], -ln.qty, issue_id, by.id))
             inventory.consume_layer(con, row[6], ln.qty, value, refund, "issue_id", issue_id)
+        if moved:
+            defective_disposals.record_move(con, by, kind="supplier_return", key=key, h=digest, day=day, reason=reason,
+                                            reference=number, entry_id=entry_id, purchase_return_id=return_id,
+                                            reverses_id=None, rows=moved, restore=False)
         audit(con, by, "purchase.return", "purchase_return", return_id, f"{number} · {total} · {reason}")
     return PostedReturn(return_id, number, total, False)
 
@@ -360,8 +409,13 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
         number = f"PRT-{today[:4]}-{new_id:06d}"
         total, settle, tax_total, deductible_total = src[2], src[4], src[5], src[6]
         originals = con.execute(
-            "SELECT purchase_line_id, qty, value, tax_allocated, tax_amount, deductible_tax_amount, tax_mode "
+            "SELECT purchase_line_id, qty, value, tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id, id "
             "FROM purchase_return_lines WHERE return_id=? ORDER BY line_no", (return_id,)).fetchall()
+        if any(x[7] for x in originals):
+            try:
+                defective_disposals.authorize(con, by)
+            except defective_disposals.DefectiveError as e:
+                raise PurchaseReturnError(str(e)) from e
         posted_tax = con.execute(
             "SELECT coalesce(sum(credit-debit),0) FROM journal_lines WHERE entry_id=? AND account_code=?",
             (src[9], INPUT_VAT_ACCOUNT)).fetchone()[0]
@@ -369,7 +423,10 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                 posted_tax) != (total, tax_total, deductible_total, deductible_total):
             raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق السطور والقيد؛ راجع الدفتر")
         diff = settle - total - deductible_total
-        je_lines = [(INVENTORY_ACCOUNT, total, 0)]      # see post_return: a zero settlement omits the supplier line
+        defect_total = sum(x[2] for x in originals if x[7])
+        je_lines = [(INVENTORY_ACCOUNT, total - defect_total, 0)] if total - defect_total else []
+        if defect_total:
+            je_lines.append(("1430", defect_total, 0))      # see post_return: a zero settlement omits the supplier line
         refunded = [_refunded(con, return_id, no) for no in range(1, len(originals) + 1)]
         if sum(refunded):
             je_lines += [(inventory_writedowns.LOSS, sum(refunded), 0), (inventory.ALLOWANCE_ACCOUNT, 0, sum(refunded))]
@@ -392,9 +449,22 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                     "VALUES (?,?,?,?,?,'reversal',?,?,?,?,?,?,?,?,?,?,?)",
                     (new_id, number, key, digest, src[1], today, total, settle, reason, return_id, entry_id, by.id,
                      tax_total, deductible_total, src[7], src[8]))
-        for no, (line_id, qty, value, allocated, tax, deductible, mode) in enumerate(originals, start=1):
+        restored = []
+        for no, (line_id, qty, value, allocated, tax, deductible, mode, segment_id, original_pk) in enumerate(
+                originals, start=1):
             row = _stock_row(con, line_id, src[1])
             refund = refunded[no - 1]
+            if segment_id:
+                taken = con.execute("SELECT id, unit_from, carried, hist FROM defective_disposal_lines "
+                                    "WHERE purchase_return_line_id=?", (original_pk,)).fetchone()
+                if defective_disposals.has_later(con, segment_id, taken[0]):
+                    raise PurchaseReturnError(f"قطعة المعيب {segment_id}: جرى عليها تصرف بعد المرتجع؛ اعكسه أولًا")
+                line_pk = con.execute(
+                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
+                    "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (new_id, no, line_id, qty, value, allocated, tax, deductible, mode, segment_id)).lastrowid
+                restored.append((segment_id, taken[1], qty, taken[2], taken[3], line_pk))
+                continue
             line_pk = con.execute(
                 "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
                 "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -403,6 +473,13 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, purchase_return_line_id, user_id) "
                         "VALUES (?,?,'restock',?,?,?)", (row[0], row[4], qty, line_pk, by.id))
             inventory.consume_layer(con, row[6], -qty, -value, -refund, "purchase_return_line_id", line_pk)
+        if restored:
+            original = con.execute("SELECT id FROM defective_disposals WHERE purchase_return_id=? AND reverses_id IS NULL",
+                                   (return_id,)).fetchone()[0]
+            defective_disposals.record_move(con, by, kind="supplier_return", key=key, h=digest, day=today,
+                                            reason=reason, reference=number, entry_id=entry_id,
+                                            purchase_return_id=new_id, reverses_id=original, rows=restored,
+                                            restore=True)
         audit(con, by, "purchase.return.reverse", "purchase_return", new_id, f"{number} عكس {src[0]}")
     return PostedReturn(new_id, number, src[2], False)
 
