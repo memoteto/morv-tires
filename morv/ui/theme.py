@@ -355,4 +355,6 @@ def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: i
     app.setFont(pick_font(font_size, font_family))
     app.setPalette(palette(t))
     app.setStyleSheet(qss(t))
+    from morv.ui.control_feedback import install
+    install(app, t)
     return t
