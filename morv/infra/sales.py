@@ -297,7 +297,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                                           reason=ln.pick_reason, issue_date=day)
                 except inventory.StockError as e:
                     raise SaleError(f"السطر {no}: {e}") from e
-                if amounts.revenue < issued.cost_total:
+                if amounts.revenue < issued.cost_total - issued.released:
                     if not has_permission(con, by, "sales.below_cost"):
                         raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
                     notes_audit.append(f"بأقل من التكلفة: السطر {no}")
