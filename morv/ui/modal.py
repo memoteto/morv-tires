@@ -1,13 +1,13 @@
 """The one modal window of the app, without an OS title bar."""
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, activate_button, danger_button, field, muted, primary_button, section_card
+from morv.ui.widgets import Notice, activate_button, danger_button, primary_button, section_card
 
 
 class _ContentFitFilter(QObject):
@@ -18,6 +18,8 @@ class _ContentFitFilter(QObject):
 
 
 class Modal(QDialog):
+    release_on_close = False
+
     def __init__(self, title: str, parent=None, width: int | None = None, *,
                  size: str = "medium", table_mode: bool = False, height: int | None = None,
                  keep_on_screen: bool = True):
@@ -108,6 +110,13 @@ class Modal(QDialog):
 
         self._apply_screen_limits(screen)
         QShortcut(QKeySequence("Esc"), self, activated=self.reject)
+
+    def exec(self):
+        try:
+            return super().exec()
+        finally:
+            if self.release_on_close:
+                self.deleteLater()
 
     def _apply_screen_limits(self, screen) -> None:
         if screen is None:
@@ -252,31 +261,6 @@ class Modal(QDialog):
         self._clamp_position()
 
 
-class HistoryDialog(Modal):
-    def __init__(self, title, parent=None, *, document_label: str, reverse_text: str):
-        super().__init__(title, parent)
-        self.docs = QComboBox()
-        self.docs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.docs.setMinimumContentsLength(12)
-        self.docs_field = field(document_label, self.docs)
-        self.body.addWidget(self.docs_field)
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        self.reverse_btn = danger_button(reverse_text)
-        self.reverse_btn.setEnabled(False)
-        self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.docs.currentIndexChanged.connect(self._selected)
-        self.close_button = self.add_close_footer()
-        self.add_footer_widget(self.reverse_btn)
-
-    def set_reversible(self, allowed: bool) -> None:
-        has_documents = self.docs.count() > 0
-        self.docs_field.setVisible(has_documents)
-        self.reverse_btn.setEnabled(has_documents and allowed)
-        self.reverse_btn.setVisible(has_documents)
-        self.docs.setToolTip(self.docs.currentText())
-
-
 class SectionedFormModal(Modal):
     def __init__(self, title, parent=None, *, basic_icon, details_title="البيانات الإضافية",
                  details_icon="phone"):
@@ -328,8 +312,16 @@ class Message(Modal):
 
 
 def ask(parent, title: str, text: str, danger: bool = False) -> bool:
-    return Confirm(title, text, parent, danger).exec() == QDialog.DialogCode.Accepted
+    dialog = Confirm(title, text, parent, danger)
+    try:
+        return dialog.exec() == QDialog.DialogCode.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 def info(parent, title: str, text: str, error: bool = False) -> None:
-    Message(title, text, parent, error).exec()
+    dialog = Message(title, text, parent, error)
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()

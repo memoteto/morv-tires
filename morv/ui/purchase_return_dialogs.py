@@ -3,15 +3,15 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import QAbstractTableModel, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLineEdit, QSpinBox
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QSpinBox
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import ledger, purchase_returns, purchase_view
+from morv.infra import ledger, purchase_returns, purchase_view, users
 from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
 from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.document_table import DocumentEditor, DocumentTableDialog
-from morv.ui.modal import HistoryDialog, Modal
+from morv.ui.document_table import DocumentEditor, DocumentTableDialog, HistoryDialog, HistoryRecord
+from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, field, form, ltr_edit, muted
 
 
@@ -332,7 +332,7 @@ class PurchaseReturnDialog(DocumentTableDialog):
 
 class ReversePurchaseReturnDialog(Modal):
     def __init__(self, session, return_id: int, parent=None):
-        super().__init__("عكس مرتجع مورد", parent, width=520)
+        super().__init__("عكس مرتجع مورد", parent, size="small")
         self.session, self.return_id, self.saved = session, return_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يعود الصنف إلى المخزون ويُسجَّل مستند عكسي بتاريخ اليوم."))
@@ -359,38 +359,27 @@ class SupplierReturnsDialog(HistoryDialog):
 
     def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None):
         title = f"مرتجعات المورد {supplier_name}" if supplier_id else "مرتجعات الشراء"
-        super().__init__(title, parent, document_label="مستند المرتجع",
-                         reverse_text="عكس المرتجع المحدد")
+        super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
+                         money_columns=(4,), reverse_text="عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
+        self.view.setColumnHidden(3, supplier_id is not None)
         self._fill()
 
     def _fill(self) -> None:
-        rows = purchase_returns.history(self.session.con, self.supplier_id)
-        self.docs.blockSignals(True)
-        self.docs.clear()
+        empty = "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد."
+        self.reload_records(self._records, self.session.con, empty_text=empty)
+
+    def _records(self, con):
+        rows = purchase_returns.history(con, self.supplier_id)
+        allowed = users.has_permission(con, self.session.user, "purchases.post")
+        records = []
         for rid, number, kind, day, name, total, reason, reversed_ in rows:
             label = "مرتجع" if kind == "return" else "عكس مرتجع"
-            reversible = kind == "return" and not reversed_
-            # listing every supplier, the supplier's name is what tells two documents apart
-            who = "" if self.supplier_id else f" · {name}"
-            self.docs.addItem(
-                f"{label} {number}{who} · {day} · {fmt(total)} · {reason}" + ("" if reversible else " — لا يُعكس"),
-                (rid, reversible))
-        self.docs.blockSignals(False)
-        empty = "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد."
-        self.note.setText(f"عدد المستندات: {self.docs.count()}" if self.docs.count() else empty)
-        self._selected()
-
-    def _selected(self) -> None:
-        data = self.docs.currentData()
-        self.set_reversible(bool(data and data[1]))
+            reversible = kind == "return" and not reversed_ and allowed
+            state = "معكوس" if reversed_ else "قابل للعكس" if reversible else "لا يُعكس"
+            records.append(HistoryRecord(rid, (number, day, label, name, total, state), reversible, reason))
+        return records
 
     def reverse_selected(self) -> None:
-        data = self.docs.currentData()
-        if not data or not data[1]:
-            return
-        dlg = ReversePurchaseReturnDialog(self.session, data[0], self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.changed = True
-            self._fill()
-            self.notify("تم عكس مرتجع المورد بنجاح")
+        self.reverse_with(lambda key: ReversePurchaseReturnDialog(self.session, key, self),
+                          "تم عكس مرتجع المورد بنجاح")

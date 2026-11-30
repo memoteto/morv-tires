@@ -1,6 +1,8 @@
 """W6.4 regressions for central DOT and inventory dialog fields."""
 import unittest
 
+from PySide6.QtCore import QItemSelectionModel
+
 from tests import test_ui_stock_adjustments
 from tests.qt_app import assert_no_widget_leaks, own_widget, require_qt
 
@@ -29,7 +31,11 @@ class StockCentralDialogsTest(unittest.TestCase):
             self.assertTrue(label.isVisible())
             self.assertLess(label.geometry().bottom(), editor.geometry().top())
         self.assertTrue(dlg.footer.isVisible())
-        self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+        if dlg.scroll is not None:
+            self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+        else:
+            table = dlg.view if hasattr(dlg, "view") else dlg.line_table
+            self.assertEqual(table.horizontalScrollBar().maximum(), 0)
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
@@ -79,14 +85,19 @@ class StockCentralDialogsTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(100)
                 self.assertFalse(dlg.post_btn.isEnabled())
-                self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.dot,
-                                        dlg.cost, dlg.reason, dlg.date])
-                self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
+                self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.reason, dlg.date])
+                self.assertFalse(dlg.dot.isVisible())
+                self.assertFalse(dlg.cost.isVisible())
+                dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+                QTest.qWait(100)
+                self.check_fields(dlg, [dlg.dot, dlg.cost])
+                dlg.direction.setCurrentIndex(dlg.direction.findData("loss"))
+                self.assertEqual(dlg._preferred_width, LAYOUT["document_dialog_width"])
                 dlg.qty.setText("2")
                 dlg.reason.setText("جرد دوري")
                 dlg.review()
                 self.assertTrue(dlg.post_btn.isEnabled())
-                self.assertIn("5270", dlg.summary.text())
+                self.assertIn("5270", " ".join(row[0] for row in dlg.journal_model.rows))
                 self.assertIsNone(dlg.saved)
                 dlg.close()
 
@@ -112,7 +123,7 @@ class StockCentralDialogsTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(100)
                 self.assertFalse(dlg.reverse_btn.isEnabled())
-                self.assertTrue(dlg.docs_field.isHidden())
+                self.assertTrue(dlg.search_field.isHidden())
                 self.assertTrue(dlg.reverse_btn.isHidden())
                 self.assertTrue(dlg.footer.isVisible())
                 dlg.close()
@@ -127,7 +138,7 @@ class StockCentralDialogsTest(unittest.TestCase):
         from morv.infra import customer_deposits, customer_receipts, purchase_returns, stock_adjustments
         from morv.ui import theme
         from morv.ui.deposit_dialogs import CustomerDocumentsDialog
-        from morv.ui.modal import HistoryDialog
+        from morv.ui.document_table import HistoryDialog
         from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
         from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
         from morv.ui.tokens import LAYOUT
@@ -155,10 +166,10 @@ class StockCentralDialogsTest(unittest.TestCase):
                     dlg.show()
                     QTest.qWait(80)
                     self.assertIsInstance(dlg, HistoryDialog)
-                    self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
-                    self.assertEqual(dlg.docs.count(), 0)
+                    self.assertEqual(dlg._preferred_width, LAYOUT["document_dialog_width"])
+                    self.assertEqual(dlg.model.rowCount(), 0)
                     self.assertFalse(dlg.reverse_btn.isEnabled())
-                    self.assertTrue(dlg.docs_field.isHidden())
+                    self.assertTrue(dlg.search_field.isHidden())
                     self.assertTrue(dlg.reverse_btn.isHidden())
                     self.assertTrue(dlg.note.isVisible())
                     self.assertEqual(dlg.reverse_btn.parentWidget(), dlg.footer)
@@ -171,20 +182,23 @@ class StockCentralDialogsTest(unittest.TestCase):
                     history.return_value = records
                     dlg._fill()
                     QTest.qWait(100)
-                    self.assertEqual(dlg.docs.count(), 2)
-                    self.assertTrue(dlg.docs_field.isVisible())
+                    self.assertEqual(dlg.model.rowCount(), 2)
+                    self.assertTrue(dlg.search_field.isVisible())
                     self.assertTrue(dlg.reverse_btn.isVisible())
-                    self.check_fields(dlg, [dlg.docs])
+                    self.check_fields(dlg, [dlg.search])
                     self.assertGreater(dlg.close_button.x(), dlg.reverse_btn.x())
                     for index, enabled in ((0, True), (1, False)):
-                        dlg.docs.setCurrentIndex(index)
+                        dlg.view.selectionModel().select(
+                            dlg.proxy.index(index, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
                         self.assertEqual(dlg.reverse_btn.isEnabled(), enabled)
-                        self.assertEqual(dlg.docs.toolTip(), dlg.docs.currentText())
+                        self.assertEqual(dlg.selected_record().key,
+                                         dlg.model.rows[index].key)
                     dlg.reverse_selected()
                     history.return_value = []
                     dlg._fill()
                     QTest.qWait(100)
-                    self.assertTrue(dlg.docs_field.isHidden())
+                    self.assertTrue(dlg.search_field.isHidden())
                     self.assertTrue(dlg.reverse_btn.isHidden())
                     self.assertFalse(dlg.reverse_btn.isEnabled())
                     self.assertEqual([b.text() for b in buttons if b.isVisible()], ["إغلاق"])
@@ -222,7 +236,7 @@ class StockCentralDialogsTest(unittest.TestCase):
         dlg.item.setItemText(0, "اسم صنف تجريبي طويل مع المقاس والكود والرصيد " * 4)
         dlg.show()
         QTest.qWait(100)
-        viewport = dlg.scroll.viewport()
+        viewport = dlg.form_scroll.viewport()
         for control in (dlg.item, dlg.qty, dlg.cost, dlg.reason, dlg.date):
             pos = control.mapTo(viewport, QPoint())
             self.assertGreaterEqual(pos.x(), 0)

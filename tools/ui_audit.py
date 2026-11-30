@@ -23,7 +23,19 @@ def _dialogs(session, item_id):
     from morv.ui.period_dialogs import PeriodLockDialog
     from morv.ui.profit_dialogs import DistributionDialog
     from morv.ui.reconciliation_dialogs import ReconciliationDialog
-    from morv.ui.settings_page import NewUserDialog
+    from morv.ui.settings_page import NewUserDialog, TempPasswordDialog, SecretDialog, ShowKeyDialog, RestoreConfirmDialog
+    from morv.ui.partners_tab import NewPartnerDialog
+    from morv.ui.login import ChangePasswordDialog
+    from morv.ui.profit_dialogs import ShareSetDialog, ReverseDistributionDialog
+    from morv.ui.period_dialogs import UnlockDialog
+    from morv.ui.reconciliation_dialogs import CancelReconciliationDialog
+    from morv.ui.treasury_dialogs import ReverseDialog, CancelClosingDialog, CancelSafeCountDialog
+    from morv.ui.purchase_return_dialogs import ReversePurchaseReturnDialog
+    from morv.ui.opening_dialogs import ReverseOpeningDialog
+    from morv.ui.interest_dialogs import ReverseInterestDialog
+    from morv.ui.party_search import QuickPartyDialog
+    from datetime import datetime
+    from types import SimpleNamespace
     from morv.ui.lot_price_dialog import LotPriceDialog
     from morv.ui.stock_adjustment_dialogs import (
         AdjustmentsHistoryDialog, ReverseAdjustmentDialog, StockAdjustmentDialog,
@@ -62,7 +74,25 @@ def _dialogs(session, item_id):
             ("safe_count", lambda: SafeCountDialog(session)),
             ("reconciliation", lambda: ReconciliationDialog(session)),
             ("profit_distribution", lambda: DistributionDialog(session)),
-            ("period_lock", lambda: PeriodLockDialog(session))]
+            ("period_lock", lambda: PeriodLockDialog(session)),
+            ("partner_new", lambda: NewPartnerDialog(session)),
+            ("partner_shares", lambda: ShareSetDialog(session)),
+            ("profit_reverse", lambda: ReverseDistributionDialog(session, 0)),
+            ("period_unlock", lambda: UnlockDialog(session, 0)),
+            ("treasury_reverse", lambda: ReverseDialog(session, 0)),
+            ("close_cancel", lambda: CancelClosingDialog(session, 0)),
+            ("count_cancel", lambda: CancelSafeCountDialog(session, 0)),
+            ("reconciliation_cancel", lambda: CancelReconciliationDialog(session, 0)),
+            ("supplier_return_reverse", lambda: ReversePurchaseReturnDialog(session, 0)),
+            ("opening_reverse", lambda: ReverseOpeningDialog(session, 0)),
+            ("interest_reverse", lambda: ReverseInterestDialog(session)),
+            ("quick_party", lambda: QuickPartyDialog(session, "المورد", "اسم تجريبي", "01000000000", ValueError, optional=True)),
+            ("password_change", lambda: ChangePasswordDialog(session.con, session.user)),
+            ("password_temporary", lambda: TempPasswordDialog(session, session.user)),
+            ("backup_secret", lambda: SecretDialog("تأكيد كلمة المرور", "كلمة المرور", True)),
+            ("backup_key", lambda: ShowKeyDialog("DEMO-ONLY-NOT-A-REAL-RECOVERY-KEY")),
+            ("backup_restore", lambda: RestoreConfirmDialog(session, SimpleNamespace(at=datetime(2026, 11, 1)))),
+            ]
 
 
 def _dialog_lot(session, item_id):
@@ -659,6 +689,80 @@ def _capture_w4(win, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_document_workspaces(win, session, app, out, tag, report, screen_h):
+    """Exercise actual draft entry, conditional fields, previews and bounded growing rows."""
+    from morv.infra import stock_adjustments
+    from morv.ui.opening_dialogs import OpeningBalancesDialog
+    from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+    from morv.ui.widgets import dispose
+
+    stocked = stock_adjustments.stocked_items(session.con)
+    stocked_id = next(iid for iid, _code, _name, qty in stocked if qty > 0)
+    for state in ("loss", "gain", "review"):
+        dlg = StockAdjustmentDialog(session, stocked_id, win)
+        try:
+            if state == "gain":
+                dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+                dlg.cost.setText("500.00")
+            if state == "review":
+                dlg.add_line()
+                other = next(iid for iid, _code, _name, _qty in stocked if iid != stocked_id)
+                dlg.item.setCurrentIndex(dlg.item.findData(other))
+                dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+                dlg.cost.setText("500.00")
+                dlg.dot.setText("2324")
+                dlg.add_line()
+                dlg.review()
+                if not dlg.previewed:
+                    raise RuntimeError("audit: stock preview failed: " + dlg.notice.text())
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_draft_stock_{state}_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+    for state in ("entry", "inventory", "review", "many"):
+        dlg = OpeningBalancesDialog(session, win)
+        try:
+            if state == "inventory":
+                dlg.kind.setCurrentIndex(dlg.kind.findData("inventory"))
+            if state in ("review", "many"):
+                count = 30 if state == "many" else 1
+                for index in range(count):
+                    dlg.kind.setCurrentIndex(dlg.kind.findData("customer" if count > 1 else "account"))
+                    if count > 1:
+                        dlg.target.setCurrentIndex(index)
+                    dlg.amount.setText("100")
+                    dlg.add_line()
+                dlg.kind.setCurrentIndex(dlg.kind.findData("retained"))
+                dlg.amount.setText(str(100 * count))
+                dlg.add_line()
+                dlg.review()
+                if not dlg.previewed:
+                    raise RuntimeError("audit: opening preview failed: " + dlg.notice.text())
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_draft_opening_{state}_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+
+    from unittest.mock import patch
+    from PySide6.QtCore import QItemSelectionModel
+    from morv.infra import interest_reversal
+    from morv.ui.interest_dialogs import ReverseInterestDialog
+    with patch.object(interest_reversal, "reversible", return_value=[(7, "IC-DEMO-7", "2026-10", 12345, "2026-11-01")]):
+        dlg = ReverseInterestDialog(session, win)
+        try:
+            dlg.show()
+            _settle(app)
+            dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
+                QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+            dlg.reason.setText("سبب عكس تجريبي — لم يُنفّذ أي ترحيل")
+            _capture_checked(dlg, app, out, f"dlg_history_interest_populated_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+
+
 def _capture_history_states(win, session, app, out, tag, report, screen_h):
     """Render the three real history dialogs with read-only synthetic histories."""
     from unittest.mock import patch
@@ -693,15 +797,20 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                 dlg = make()
                 try:
                     dlg.show()
-                    if state == "disabled":
-                        dlg.docs.setCurrentIndex(1)
+                    _settle(app)
+                    if state != "empty":
+                        from PySide6.QtCore import QItemSelectionModel
+                        index = 1 if state == "disabled" else 0
+                        dlg.view.selectionModel().select(dlg.proxy.index(index, 0),
+                            QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
                     shot = f"dlg_history_{slug}_{state}_{tag}"
                     _capture_checked(dlg, app, out, shot, report, dialog=True, screen_h=screen_h)
                     visible = [b for b in dlg.footer.findChildren(QPushButton) if b.isVisible()]
                     expected = [dlg.close_button] if state == "empty" else [
                         dlg.close_button, dlg.reverse_btn]
                     if (visible != expected
-                            or dlg.docs_field.isVisible() != bool(rows)
+                            or dlg.search_field.isVisible() != bool(rows)
                             or dlg.reverse_btn.isEnabled() != (state == "populated")):
                         raise RuntimeError(f"audit: incorrect history controls: {shot}")
                     measured = (dlg.width(), dlg.height(), dlg.footer.height(), dlg.close_button.geometry())
@@ -756,7 +865,7 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
         toast.dismiss()
 
 
-def run(out: Path, size: tuple) -> dict:
+def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
     from morv.infra import suppliers, users
@@ -783,7 +892,11 @@ def run(out: Path, size: tuple) -> dict:
     session = Session(con, admin)
     geo = app.primaryScreen().availableGeometry()
     print(f"audit: app ready on {app.platformName()} screen {geo.width()}x{geo.height()}", flush=True)
-    report: dict = {"platform": app.platformName(), "screen": [geo.width(), geo.height()], "pages": {}, "dialogs": {}}
+    import hashlib
+    source_hash = hashlib.sha256()
+    for path in sorted((Path(__file__).resolve().parent.parent / "morv").rglob("*.py")):
+        source_hash.update(path.read_bytes())
+    report: dict = {"source_sha256": source_hash.hexdigest(), "platform": app.platformName(), "screen": [geo.width(), geo.height()], "pages": {}, "dialogs": {}}
     out.mkdir(parents=True, exist_ok=True)
     for dark in (False, True):
         mode = "dark" if dark else "light"
@@ -802,7 +915,7 @@ def run(out: Path, size: tuple) -> dict:
                 report["pages"][f"sidebar_open_{w}x{h}_{mode}"] = _measure(win)
                 win.toggle_sidebar()
                 _settle(app)
-            for key, _title, _icon, _phase in NAV:
+            for key, _title, _icon, _phase in (() if documents_only else NAV):
                 win.go_key(key)
                 _settle(app)
                 print(f"audit: page {key} {mode}", flush=True)
@@ -862,14 +975,16 @@ def run(out: Path, size: tuple) -> dict:
                     report["pages"][tab_shot] = _measure(win)
                     tabs.setCurrentIndex(0)
                     _settle(app)
-            _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
-            _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            if not documents_only:
+                _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:
@@ -938,9 +1053,137 @@ def _screen_config(w: int, h: int) -> str:
     return name
 
 
+def benchmark_documents(out: Path):
+    """Measure rendering separately from fixture construction and database query cost."""
+    import gc
+    import time
+    from unittest.mock import patch
+
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
+    from shiboken6 import getCppPointer, isValid
+
+    from morv.infra import customer_deposits, customer_receipts, purchase_returns, stock_adjustments, users
+    from morv.infra.db.bootstrap import open_main_db
+    from morv.ui import theme, workers
+    from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+    from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+    from morv.ui.session import Session
+    from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
+    from morv.ui.widgets import dispose
+
+    def memory_kib():
+        if sys.platform == "linux":
+            return int(next(line.split()[1] for line in Path("/proc/self/status").read_text().splitlines()
+                            if line.startswith("VmRSS:")))
+        return None
+
+    app = QApplication.instance() or QApplication([])
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    results = []
+    with tempfile.TemporaryDirectory(prefix="morv-ui-benchmark-") as folder:
+        previous = os.environ.get("MORV_DATA_DIR")
+        os.environ["MORV_DATA_DIR"] = folder
+        con = open_main_db(Path(folder) / "benchmark.db")
+        try:
+            user = users.create_user(con, None, "benchmark", "مدير تجريبي", "Admin12345", "manager")
+            session = Session(con, user)
+            workers.SYNC = False
+            for count in (0, 1, 10, 100, 1000, 10000):
+                # Prepared immutable read results: timings do not include seeding or financial posting.
+                reason = "سبب عربي طويل لاختبار استعراض التفاصيل دون توسيع النافذة " * 8
+                cases = (
+                    ("stock", lambda: AdjustmentsHistoryDialog(session), stock_adjustments,
+                     [(i, f"AD-{i}", "adjustment", "2026-11-01", 10000, 20000, reason, i % 2 == 1)
+                      for i in range(count)]),
+                    ("supplier", lambda: SupplierReturnsDialog(session), purchase_returns,
+                     [(i, f"PR-{i}", "return", "2026-11-01", "مورد تجريبي طويل الاسم", 10000, reason, i % 2 == 1)
+                      for i in range(count)]),
+                    ("customer", lambda: CustomerDocumentsDialog(session, 1, "عميل تجريبي"), customer_receipts,
+                     [(i, f"RC-{i}", "receipt", "2026-11-01", "cash", 10000, reason, i % 2 == 1)
+                      for i in range(count)]),
+                )
+                for kind, make, source, records in cases:
+                    baseline = {getCppPointer(w)[0] for w in app.allWidgets() if isValid(w)}
+                    start = time.perf_counter()
+                    with patch.object(source, "history", return_value=records), patch.object(customer_deposits, "history", return_value=[]):
+                        dlg = make()
+                        dlg.show()
+                        app.processEvents()
+                        visible_ms = (time.perf_counter() - start) * 1000
+                        gap = [0.0]
+                        if getattr(dlg, "_loading", False):
+                            wait = QEventLoop()
+                            pulse = QTimer(interval=5)
+                            previous_tick = [time.perf_counter()]
+
+                            def check_ready(gap=gap, previous_tick=previous_tick, dlg=dlg,
+                                            start=start, wait=wait):
+                                now = time.perf_counter()
+                                gap[0] = max(gap[0], (now - previous_tick[0]) * 1000)
+                                previous_tick[0] = now
+                                if not getattr(dlg, "_loading", False) or now > start + 10:
+                                    wait.quit()
+
+                            pulse.timeout.connect(check_ready)
+                            pulse.start()
+                            wait.exec()
+                            pulse.stop()
+                            if getattr(dlg, "_loading", False):
+                                raise RuntimeError("history benchmark read did not finish")
+                        _settle(app)
+                        ready_ms = (time.perf_counter() - start) * 1000
+                        search_ms = None
+                        if hasattr(dlg, "search"):
+                            tick = time.perf_counter()
+                            dlg.search.setText(str(count - 1))
+                            dlg.apply_search()
+                            _settle(app)
+                            search_ms = (time.perf_counter() - tick) * 1000
+                            dlg.search.clear()
+                            dlg.apply_search()
+                        theme.apply(app, dark=True)
+                        _settle(app)
+                        theme.apply(app, dark=False)
+                        _settle(app)
+                        timers = sum(timer.isActive() for timer in dlg.findChildren(QTimer))
+                        loop = QEventLoop()
+                        idle_cpu = time.process_time()
+                        QTimer.singleShot(100, loop.quit)
+                        loop.exec()
+                        idle_cpu = (time.process_time() - idle_cpu) * 1000
+                        rss = memory_kib()
+                        dispose(dlg, app)
+                        workers.wait_all()
+                        app.processEvents()
+                        gc.collect()
+                    left = [type(w).__name__ for w in app.allWidgets()
+                            if isValid(w) and getCppPointer(w)[0] not in baseline]
+                    if left:
+                        raise RuntimeError(f"history widgets survived disposal: {left}")
+                    results.append(dict(kind=kind, records=count, visible_ms=round(visible_ms, 2),
+                        ready_ms=round(ready_ms, 2), search_ms=round(search_ms, 2) if search_ms is not None else None,
+                        event_gap_max_ms=round(gap[0], 2), rss_kib=rss, widgets_after_close=len(left),
+                        active_timers_at_idle=timers, idle_cpu_ms=round(idle_cpu, 2)))
+        finally:
+            con.close()
+            if previous is None:
+                os.environ.pop("MORV_DATA_DIR", None)
+            else:
+                os.environ["MORV_DATA_DIR"] = previous
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "document-benchmark.json").write_text(json.dumps({
+        "fixture": "prebuilt history results; DB query/seeding time excluded; production async reads",
+        "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     out = Path(args[0] if args else "ui_audit_out")
+    if "--benchmark-documents" in sys.argv:
+        return benchmark_documents(out)
     native = "--native" in sys.argv
     one = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--size=")), None)
     if one:
@@ -948,7 +1191,7 @@ def main() -> int:
         faulthandler.enable()
     if one:      # child process: one screen size per process, since the screen is fixed at start-up
         w, h = (int(v) for v in one.split("x"))
-        part = run(out, (w, h))
+        part = run(out, (w, h), documents_only="--documents-only" in sys.argv)
         print(f"audit: {one} captured {len(part['pages'])} pages, {len(part['dialogs'])} dialogs", flush=True)
         (out / f"report_{one}.json").write_text(json.dumps(part, ensure_ascii=False, indent=1), encoding="utf-8")
         print("audit: report written", flush=True)
@@ -960,7 +1203,8 @@ def main() -> int:
         if not native:
             env["QT_QPA_PLATFORM"] = f"offscreen:configfile={_screen_config(w, h)}"
         tag = f"{w}x{h}"
-        subprocess.run([sys.executable, __file__, str(out), f"--size={tag}"] + (["--native"] if native else []),
+        subprocess.run([sys.executable, __file__, str(out), f"--size={tag}"] + (["--native"] if native else []) +
+                       (["--documents-only"] if "--documents-only" in sys.argv else []),
                        env=env, check=True)
         part = json.loads((out / f"report_{tag}.json").read_text(encoding="utf-8"))
         report["screens"][tag] = part["screen"]

@@ -3,6 +3,8 @@ import os
 import shutil
 import tempfile
 import unittest
+
+from PySide6.QtCore import QItemSelectionModel
 from pathlib import Path
 
 from tests.qt_app import get_app, require_qt
@@ -53,7 +55,7 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         self.assertIsNone(dlg.saved)
         dlg.review()
         self.assertTrue(dlg.post_btn.isEnabled())
-        self.assertIn("5270", dlg.summary.text())
+        self.assertIn("5270", " ".join(row[0] for row in dlg.journal_model.rows))
         dlg.save()
         self.assertEqual(dlg.saved.loss_total, 100000)
 
@@ -70,7 +72,7 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         dlg2.reason.setText("زيادة وُجدت")
         dlg2.review()
         self.assertTrue(dlg2.post_btn.isEnabled())
-        self.assertIn("4220", dlg2.summary.text())
+        self.assertIn("4220", " ".join(row[0] for row in dlg2.journal_model.rows))
         dlg2.save()
         self.assertEqual(dlg2.saved.gain_total, 50000)
 
@@ -83,7 +85,11 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
                                               reason="جرد", lines=[AdjustLine(self.tire, "loss", 1)])
         hist = AdjustmentsHistoryDialog(self.session)
         self.addCleanup(dispose, hist, self.app)
-        self.assertEqual(hist.docs.count(), 1)
+        self.assertEqual(hist.model.rowCount(), 1)
+        self.assertFalse(hist.reverse_btn.isEnabled())
+        hist.view.selectionModel().select(
+                            hist.proxy.index(0, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
         self.assertTrue(hist.reverse_btn.isEnabled())
         rev = ReverseAdjustmentDialog(self.session, r.id)
         self.addCleanup(dispose, rev, self.app)
@@ -91,5 +97,5 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         rev.save()
         self.assertIsNotNone(rev.saved)
         hist._fill()
-        self.assertEqual(hist.docs.count(), 2)
+        self.assertEqual(hist.model.rowCount(), 2)
         self.assertFalse(hist.reverse_btn.isEnabled())

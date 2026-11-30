@@ -34,17 +34,24 @@ def _selfcheck(argv, con, paths) -> int:
     return 0 if ok else 1
 
 
-def _cannot_open(argv, error) -> int:
-    """Data this build cannot read must say so: a windowed build has no console to print to."""
+def _startup_error(argv, title, message) -> int:
+    """Style startup failures before shop settings or the normal Qt bootstrap are available."""
     from PySide6.QtWidgets import QApplication
+    from morv.ui import theme, widgets
 
-    from morv.ui import widgets
     app = QApplication(argv)
-    widgets.info(None, "تعذّر فتح بيانات المحل",
-                 f"{error}\n\nقد تكون البيانات من إصدار أحدث من البرنامج. ثبّت أحدث إصدار، "
-                 "أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.", error=True)
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    widgets.info(None, title, message, error=True)
     del app
     return 1
+
+
+def _cannot_open(argv, error) -> int:
+    """Data this build cannot read must say so: a windowed build has no console to print to."""
+    return _startup_error(argv, "تعذّر فتح بيانات المحل",
+                          f"{error}\n\nقد تكون البيانات من إصدار أحدث من البرنامج. ثبّت أحدث إصدار، "
+                          "أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.")
 
 
 def _relaunch() -> None:
@@ -78,13 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     log.info("بدء التشغيل %s", argv[1:])
     from morv.infra import instance_lock
     if not instance_lock.acquire(paths.data_dir(), wait=4.0):      # a relaunch may overlap a closing copy
-        from PySide6.QtWidgets import QApplication
-        from morv.ui.widgets import info
-        app = QApplication(argv)
-        info(None, "البرنامج يعمل بالفعل",
-             "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، فتشغيل نسختين قد يُتلف البيانات.", error=True)
-        del app
-        return 1
+        return _startup_error(argv, "البرنامج يعمل بالفعل",
+                              "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
+                              "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
     try:
         con = open_main_db()

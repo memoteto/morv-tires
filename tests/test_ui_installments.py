@@ -63,7 +63,7 @@ class InstallmentsUiTest(unittest.TestCase):
         from morv.ui.interest_dialogs import ReverseInterestDialog
         empty = ReverseInterestDialog(self.session)
         self.addCleanup(empty.deleteLater)
-        self.assertEqual(empty.choice.count(), 0)
+        self.assertEqual(empty.model.rowCount(), 0)
         item = self.con.execute("SELECT id FROM items").fetchone()[0]
         old = sales.post_sale(self.con, self.admin, request_key="ui-ic-sale-2", customer_id=self.cust,
                               lines=[SaleLineIn(item, 1, 1200000)], payments=[Payment("installment", 1200000)],
@@ -75,7 +75,12 @@ class InstallmentsUiTest(unittest.TestCase):
                                              entry_date="2025-09-15")
         dlg = ReverseInterestDialog(self.session)
         self.addCleanup(dlg.deleteLater)
-        self.assertEqual(dlg.choice.count(), 1)
+        self.assertEqual(dlg.model.rowCount(), 1)
+        self.assertFalse(dlg.reverse_btn.isEnabled())
+        from PySide6.QtCore import QItemSelectionModel
+        dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        self.assertTrue(dlg.reverse_btn.isEnabled())
         dlg.reason.setText("تاريخ خاطئ")
         dlg.save()
         self.assertIsNotNone(dlg.saved)

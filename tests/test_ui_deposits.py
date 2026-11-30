@@ -3,6 +3,8 @@ import os
 import shutil
 import tempfile
 import unittest
+
+from PySide6.QtCore import QItemSelectionModel
 from pathlib import Path
 
 from tests.qt_app import get_app, require_qt
@@ -39,7 +41,11 @@ class DepositDialogsUiTest(unittest.TestCase):
         self.assertEqual(customer_receipts.deposit_balance(self.con, self.cust), 50000)
         docs = CustomerDocumentsDialog(self.session, self.cust, "عميل وهمي")
         self.addCleanup(dispose, docs, self.app)
-        self.assertEqual(docs.docs.count(), 1)
+        self.assertEqual(docs.model.rowCount(), 1)
+        self.assertFalse(docs.reverse_btn.isEnabled())
+        docs.view.selectionModel().select(
+                            docs.proxy.index(0, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                            QItemSelectionModel.SelectionFlag.Rows)
         self.assertTrue(docs.reverse_btn.isEnabled())
         self.assertFalse(docs.reverse_btn.isHidden())
         self.assertIs(docs.reverse_btn.parentWidget(), docs.footer)
@@ -62,7 +68,7 @@ class DepositDialogsUiTest(unittest.TestCase):
             self.addCleanup(dispose, dlg, self.app)
             self.assertFalse(dlg.footer.isHidden())
             buttons = dlg.footer.findChildren(QPushButton)
-            if isinstance(dlg, CustomerDocumentsDialog):
+            if isinstance(dlg, (CustomerDocumentsDialog, ReverseInterestDialog)):
                 # The shared history footer owns the reversal even when there are no records.
                 self.assertEqual(set(buttons), {dlg.close_button, dlg.reverse_btn})
                 self.assertTrue(dlg.reverse_btn.isHidden())
@@ -72,7 +78,7 @@ class DepositDialogsUiTest(unittest.TestCase):
                 self.assertEqual([btn.text() for btn in buttons], ["إغلاق"])
         docs = CustomerDocumentsDialog(self.session, self.cust, "عميل وهمي")
         self.addCleanup(dispose, docs, self.app)
-        self.assertTrue(docs.docs_field.isHidden())
+        self.assertTrue(docs.search_field.isHidden())
         self.assertTrue(docs.reverse_btn.isHidden())
         docs.reverse_selected()
 

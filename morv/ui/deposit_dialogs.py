@@ -2,12 +2,13 @@
 import uuid
 from datetime import date
 
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit
+from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
-from morv.infra import customer_deposits, customer_receipts, ledger
+from morv.infra import customer_deposits, customer_receipts, ledger, users
 from morv.infra.customer_deposits import DepositError
-from morv.ui.modal import HistoryDialog, Modal
+from morv.ui.modal import Modal
+from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.receipt_dialogs import METHOD_LABELS, ReverseReceiptDialog
 from morv.core.text import ltr
 from morv.ui import summary_widgets
@@ -99,42 +100,34 @@ class CustomerDocumentsDialog(HistoryDialog):
     """Receipts and deposit documents of one customer, newest first; the selected one can be reversed."""
 
     def __init__(self, session, customer_id: int, customer_name: str, parent=None):
-        super().__init__(f"مستندات العميل {customer_name}", parent, document_label="المستند",
-                         reverse_text="عكس المستند المحدد")
+        super().__init__(f"مستندات العميل {customer_name}", parent, headings=("الرقم", "التاريخ", "النوع", "المبلغ", "وسيلة الدفع", "الحالة"),
+                         money_columns=(3,), reverse_text="عكس المستند المحدد")
         self.session, self.customer_id, self.changed = session, customer_id, False
         self._fill()
 
     def _fill(self) -> None:
-        con = self.session.con
-        items = []
-        for rid, number, kind, day, method, amount, _notes, reversed_ in customer_receipts.history(con, self.customer_id):
-            label = "سند قبض" if kind == "receipt" else "عكس سند قبض"
-            items.append((day, rid, "receipt", f"{label} {number} · {day} · {fmt(amount)}"
-                          + (f" · {METHOD_LABELS[method]}" if method else ""), kind == "receipt" and not reversed_))
-        for did, number, kind, day, method, amount, _notes, reversed_ in customer_deposits.history(con, self.customer_id):
-            label = customer_deposits.LABELS[kind]
-            items.append((day, did, "deposit", f"{label} {number} · {day} · {fmt(amount)}"
-                          + (f" · {METHOD_LABELS[method]}" if method else ""), kind != "reversal" and not reversed_))
-        self.docs.blockSignals(True)
-        self.docs.clear()
-        for _day, doc_id, source, label, reversible in sorted(items, key=lambda x: (x[0], x[1]), reverse=True):
-            self.docs.addItem(label + ("" if reversible else " — لا يُعكس"), (source, doc_id, reversible))
-        self.docs.blockSignals(False)
-        self.note.setText(f"عدد المستندات: {self.docs.count()}" if self.docs.count() else "لا توجد مستندات لهذا العميل.")
-        self._selected()
+        self.reload_records(self._records, self.session.con, empty_text="لا توجد مستندات لهذا العميل.")
 
-    def _selected(self) -> None:
-        data = self.docs.currentData()
-        self.set_reversible(bool(data and data[2]))
+    def _records(self, con):
+        records = []
+        allowed = users.has_permission(con, self.session.user, customer_receipts.PERMISSION)
+        for source, rows in (
+                ("receipt", customer_receipts.history(con, self.customer_id)),
+                ("deposit", customer_deposits.history(con, self.customer_id))):
+            for doc_id, number, kind, day, method, amount, notes, reversed_ in rows:
+                label = (("سند قبض" if kind == "receipt" else "عكس سند قبض") if source == "receipt"
+                         else customer_deposits.LABELS[kind])
+                reversible = allowed and not reversed_ and kind not in ("reversal", "reversal_receipt")
+                if source == "receipt":
+                    reversible = allowed and kind == "receipt" and not reversed_
+                state = "معكوس" if reversed_ else "قابل للعكس" if reversible else "لا يُعكس"
+                records.append(HistoryRecord((source, doc_id),
+                    (number, day, label, amount, METHOD_LABELS[method] if method else "—", state),
+                    reversible, notes or ""))
+        records.sort(key=lambda record: (record.cells[1], record.key[1]), reverse=True)
+        return records
 
     def reverse_selected(self) -> None:
-        data = self.docs.currentData()
-        if not data or not data[2]:
-            return
-        source, doc_id, _ = data
-        dlg = (ReverseReceiptDialog(self.session, doc_id, self) if source == "receipt"
-               else ReverseDepositDialog(self.session, doc_id, self))
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.changed = True
-            self._fill()
-            self.notify("تم عكس المستند بنجاح")
+        self.reverse_with(lambda key: (ReverseReceiptDialog(self.session, key[1], self) if key[0] == "receipt"
+                                      else ReverseDepositDialog(self.session, key[1], self)),
+                          "تم عكس المستند بنجاح")
