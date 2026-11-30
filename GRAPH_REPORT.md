@@ -1,15 +1,15 @@
-# Graph Report - morv  (2026-11-29)
+# Graph Report - morv  (2026-11-30)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
 
 ## Summary
-- 3064 nodes · 6479 edges · 177 communities (96 shown, 81 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 285 edges (avg confidence: 0.94)
+- 3064 nodes · 6481 edges · 177 communities (97 shown, 80 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 286 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `92a6eb8d`
+- Built from commit: `46fafd6a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -32,8 +32,8 @@
 - Community 15
 - Community 16
 - Community 17
+- Community 18
 - Community 19
-- Community 20
 - Community 21
 - Community 22
 - Community 23
@@ -70,10 +70,10 @@
 - Community 54
 - Community 55
 - Community 56
-- Community 57
 - Community 58
 - Community 59
 - Community 60
+- Community 61
 - Community 62
 - Community 63
 - Community 64
@@ -83,6 +83,7 @@
 - Community 68
 - Community 69
 - Community 70
+- Community 71
 - Community 72
 - Community 73
 - Community 74
@@ -188,7 +189,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (177 total, 81 thin omitted)
+## Communities (177 total, 80 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.07
@@ -254,25 +255,29 @@ Nodes (42): cost_allocations, cost_allocations_issue, cost_allocations_layer, co
 Cohesion: 0.10
 Nodes (24): _check_key(), choices(), _clearing_zero(), current(), _digest(), _entry(), _header(), opening_of() (+16 more)
 
-### Community 19 - "Community 19"
+### Community 17 - "Community 17"
 Cohesion: 0.07
 Nodes (8): InterestRecognitionDialog, ask(), Confirm, _ContentFitFilter, info(), Message, Modal, ReverseOpeningDialog
 
-### Community 20 - "Community 20"
+### Community 18 - "Community 18"
 Cohesion: 0.11
 Nodes (22): AdjustLine, _digest(), _entry_lines(), _gain_cost(), history(), _new_header(), post_adjustment(), PostedAdjustment (+14 more)
 
-### Community 21 - "Community 21"
+### Community 19 - "Community 19"
 Cohesion: 0.10
 Nodes (4): _cell_text(), ReportsPage, done(), _Rows
 
-### Community 22 - "Community 22"
+### Community 21 - "Community 21"
 Cohesion: 0.13
 Nodes (16): _digest(), distribute(), _key(), latest_distribution(), Posted, preview(), Preview, ProfitError (+8 more)
 
-### Community 23 - "Community 23"
+### Community 22 - "Community 22"
 Cohesion: 0.14
 Nodes (16): applied_deposits(), cash_refunded(), collected_unrefunded(), customer_balance(), deposit_balance(), _digest(), history(), _key() (+8 more)
+
+### Community 23 - "Community 23"
+Cohesion: 0.10
+Nodes (3): opener_button(), party_field(), phone_query()
 
 ### Community 26 - "Community 26"
 Cohesion: 0.15
@@ -283,30 +288,34 @@ Cohesion: 0.15
 Nodes (22): BackupInfo, change_backup_password(), _checked_device_dek(), device_dek(), device_key_state(), health(), _keyring(), list_backups() (+14 more)
 
 ### Community 29 - "Community 29"
+Cohesion: 0.09
+Nodes (3): QuickPartyDialog, QuickCustomerDialog, _NewSupplierDialog
+
+### Community 30 - "Community 30"
 Cohesion: 0.11
 Nodes (5): FormBody, HeaderPlacement, InvoiceWorkspace, PageFrame, scroll_content()
 
-### Community 30 - "Community 30"
+### Community 31 - "Community 31"
 Cohesion: 0.13
 Nodes (3): PartyInfoStrip, PartyPopup, PartySearch
 
-### Community 31 - "Community 31"
+### Community 32 - "Community 32"
 Cohesion: 0.13
 Nodes (22): installment_contracts, installment_contracts_customer, installment_contracts_no_delete, installment_contracts_no_update, installment_rows, installment_rows_due, installment_rows_no_delete, installment_rows_no_update (+14 more)
 
-### Community 32 - "Community 32"
+### Community 33 - "Community 33"
 Cohesion: 0.15
 Nodes (15): account_statement(), build(), credit_aging(), daily_sales(), installment_aging(), item_card(), partner_statement(), _range() (+7 more)
 
-### Community 34 - "Community 34"
+### Community 35 - "Community 35"
 Cohesion: 0.19
 Nodes (13): cancel(), _digest(), drifted(), gaps(), history(), _key(), latest(), program_balance() (+5 more)
 
-### Community 35 - "Community 35"
+### Community 36 - "Community 36"
 Cohesion: 0.14
 Nodes (24): cost_allocations, cost_allocations_issue, cost_allocations_layer, cost_allocations_no_delete, cost_allocations_no_update, cost_allocations_return, sale_return_lines, sale_return_lines_no_delete (+16 more)
 
-### Community 36 - "Community 36"
+### Community 37 - "Community 37"
 Cohesion: 0.15
 Nodes (23): cost_allocations, cost_allocations_issue, cost_allocations_layer, cost_allocations_no_delete, cost_allocations_no_update, cost_allocations_purchase_return, cost_allocations_return, purchase_return_lines (+15 more)
 
@@ -334,105 +343,101 @@ Nodes (3): _extra_spec(), _ItemPopup, ItemSearch
 Cohesion: 0.12
 Nodes (9): parse_percent(), reserve_for(), ShareError, split(), _int(), purchase_line_split(), resolve_rate(), split_inclusive() (+1 more)
 
-### Community 44 - "Community 44"
+### Community 45 - "Community 45"
 Cohesion: 0.14
 Nodes (13): collection_view(), CollectionView, CollectRow, ContractView, count(), get_contract(), invoice_for_contract(), invoices_without_contract() (+5 more)
 
-### Community 45 - "Community 45"
+### Community 46 - "Community 46"
 Cohesion: 0.17
 Nodes (10): _apply_pragmas(), db_path(), _is_empty(), NestedTransaction, open_db(), open_reader(), read_app_id(), read_snapshot() (+2 more)
 
-### Community 46 - "Community 46"
+### Community 47 - "Community 47"
 Cohesion: 0.20
 Nodes (12): _check_backing(), DepositError, _digest(), history(), _key(), _lines(), _post(), post_document() (+4 more)
 
-### Community 47 - "Community 47"
+### Community 49 - "Community 49"
 Cohesion: 0.10
 Nodes (3): DocumentEditor, PurchaseReturnEditor, ReturnEditor
 
-### Community 49 - "Community 49"
+### Community 51 - "Community 51"
 Cohesion: 0.11
 Nodes (3): ReverseDialog, _RowsWithBalances, TreasuryPage
 
-### Community 50 - "Community 50"
+### Community 52 - "Community 52"
 Cohesion: 0.17
 Nodes (10): _cell(), _csv_head(), _csv_row(), journal(), _journal_count(), journal_csv(), _journal_groups(), _publish() (+2 more)
 
-### Community 51 - "Community 51"
+### Community 53 - "Community 53"
 Cohesion: 0.16
 Nodes (11): available_lots(), book_value(), check_picks(), _check_picks(), issue(), issue_in_tx(), IssueResult, _lots() (+3 more)
 
-### Community 52 - "Community 52"
+### Community 54 - "Community 54"
 Cohesion: 0.13
 Nodes (3): DepositDialog, ReceiptDialog, DateEdit
 
-### Community 54 - "Community 54"
+### Community 56 - "Community 56"
 Cohesion: 0.16
 Nodes (12): _cannot_open(), main(), do_logout(), do_restore(), _scheduled(), _scheduled_done(), show_login(), _mark() (+4 more)
 
-### Community 55 - "Community 55"
+### Community 58 - "Community 58"
 Cohesion: 0.18
 Nodes (11): collect_payment(), ContractError, Guarantor, _hash(), _payment_hash(), post_contract(), PostedContract, PostedPayment (+3 more)
 
-### Community 56 - "Community 56"
+### Community 59 - "Community 59"
 Cohesion: 0.20
 Nodes (11): blockers(), _digest(), _interest_blockers(), latest_lock(), lock_period(), Locked, LockError, _require() (+3 more)
 
-### Community 57 - "Community 57"
+### Community 60 - "Community 60"
 Cohesion: 0.18
 Nodes (9): add_table(), details(), is_atomic_value(), metrics(), note(), records(), section(), _summary_cell_text() (+1 more)
 
-### Community 58 - "Community 58"
+### Community 61 - "Community 61"
 Cohesion: 0.17
 Nodes (3): OpeningTab, SettingsPage, TaxTab
 
-### Community 59 - "Community 59"
+### Community 62 - "Community 62"
 Cohesion: 0.16
 Nodes (9): allocate(), fmt(), MoneyError, parse_money(), percent_of(), to_latin(), norm_ar(), scanner_fix() (+1 more)
 
-### Community 60 - "Community 60"
+### Community 63 - "Community 63"
 Cohesion: 0.16
 Nodes (17): customer_vehicles, customer_vehicles_customer, customer_vehicles_plate, customers, customers_name_norm, item_attrs, item_attrs_key_value, item_fields (+9 more)
 
-### Community 62 - "Community 62"
+### Community 64 - "Community 64"
 Cohesion: 0.15
 Nodes (5): AdaptiveCards, AppearanceTab, AuditTab, ShortcutsTab, _table()
 
-### Community 63 - "Community 63"
+### Community 65 - "Community 65"
 Cohesion: 0.15
 Nodes (4): _Receiver, run_async(), wait_all(), _Worker
 
-### Community 64 - "Community 64"
+### Community 66 - "Community 66"
 Cohesion: 0.16
 Nodes (8): compute(), customer_figures(), financing_base(), _half_up(), InterestTax, InterestTaxError, split_monthly(), quote()
 
-### Community 65 - "Community 65"
+### Community 67 - "Community 67"
 Cohesion: 0.17
 Nodes (10): count(), customer_stats(), get_sale(), _like(), list_sales(), refund_methods(), returnable_lines(), ReturnableLine (+2 more)
 
-### Community 67 - "Community 67"
+### Community 69 - "Community 69"
 Cohesion: 0.24
 Nodes (8): _closed_month_end(), evaluate(), _has_generation(), PostedRecognition, recognise_in_tx(), recognise_month(), RecognitionError, _schedule_hash()
 
-### Community 68 - "Community 68"
+### Community 70 - "Community 70"
 Cohesion: 0.23
 Nodes (9): _check(), installment_tax_active(), last_change(), load(), needs_confirmation(), save(), _stored(), TaxSettings (+1 more)
 
-### Community 69 - "Community 69"
+### Community 71 - "Community 71"
 Cohesion: 0.16
 Nodes (4): PostedReversal, ReversalError, reverse(), reversible()
 
-### Community 70 - "Community 70"
+### Community 72 - "Community 72"
 Cohesion: 0.23
 Nodes (14): sale_lines, sale_lines_no_delete, sale_lines_no_update, sale_payments, sale_payments_no_delete, sale_payments_no_update, sales, sales_no_delete (+6 more)
 
-### Community 72 - "Community 72"
+### Community 73 - "Community 73"
 Cohesion: 0.16
 Nodes (8): ask(), chip(), confirm_discard_invoice(), form(), kbd(), kpi_tile(), muted(), section_card()
-
-### Community 75 - "Community 75"
-Cohesion: 0.12
-Nodes (5): party_field(), phone_query(), QuickPartyDialog, QuickCustomerDialog, _NewSupplierDialog
 
 ### Community 76 - "Community 76"
 Cohesion: 0.17
@@ -575,22 +580,22 @@ Cohesion: 0.70
 Nodes (4): bank_reconciliations, bank_reconciliations_no_delete, bank_reconciliations_no_update, bank_reconciliations_one_per_date
 
 ## Knowledge Gaps
-- **81 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **80 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `PosPage` connect `Community 2` to `Community 71`, `Community 40`, `Community 42`, `Community 108`, `Community 77`, `Community 140`, `Community 48`, `Community 59`, `Community 28`, `Community 29`, `Community 30`, `Community 95`?**
-  _High betweenness centrality (0.083) - this node is a cross-community bridge._
+- **Why does `PosPage` connect `Community 2` to `Community 40`, `Community 42`, `Community 108`, `Community 77`, `Community 140`, `Community 50`, `Community 95`, `Community 30`, `Community 28`, `Community 29`, `Community 62`, `Community 31`?**
+  _High betweenness centrality (0.086) - this node is a cross-community bridge._
 - **Are the 14 inferred relationships involving `PosPage` (e.g. with `MoneyError` and `SaleError`) actually correct?**
   _`PosPage` has 14 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.0655631288542681 - nodes in this community are weakly interconnected._
-- **Why does `MainWindow` connect `Community 28` to `Community 33`, `Community 2`, `Community 4`, `Community 5`, `Community 101`, `Community 12`, `Community 49`, `Community 146`, `Community 148`, `Community 21`, `Community 86`, `Community 54`, `Community 89`, `Community 58`?**
-  _High betweenness centrality (0.052) - this node is a cross-community bridge._
+- **Why does `Modal` connect `Community 17` to `Community 0`, `Community 4`, `Community 5`, `Community 134`, `Community 8`, `Community 9`, `Community 10`, `Community 16`, `Community 145`, `Community 18`, `Community 149`, `Community 150`, `Community 21`, `Community 29`, `Community 41`, `Community 51`, `Community 54`, `Community 55`, `Community 62`, `Community 75`, `Community 76`, `Community 95`, `Community 96`, `Community 104`, `Community 106`, `Community 113`, `Community 114`, `Community 115`, `Community 117`, `Community 127`?**
+  _High betweenness centrality (0.057) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `Modal` (e.g. with `Notice` and `BackupTab`) actually correct?**
   _`Modal` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.052943354313217325 - nodes in this community are weakly interconnected._
-- **Why does `Notice` connect `Community 95` to `Community 33`, `Community 2`, `Community 66`, `Community 5`, `Community 134`, `Community 72`, `Community 41`, `Community 74`, `Community 12`, `Community 19`, `Community 53`, `Community 25`, `Community 58`, `Community 29`, `Community 126`?**
-  _High betweenness centrality (0.049) - this node is a cross-community bridge._
+- **Why does `MainWindow` connect `Community 28` to `Community 34`, `Community 2`, `Community 4`, `Community 5`, `Community 101`, `Community 12`, `Community 146`, `Community 19`, `Community 148`, `Community 51`, `Community 86`, `Community 56`, `Community 89`, `Community 61`?**
+  _High betweenness centrality (0.051) - this node is a cross-community bridge._
