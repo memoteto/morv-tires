@@ -100,10 +100,13 @@ def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: 
         if _schedule_cache is None:
             schedule = eir.calculate(financed, start, rows)
         else:
-            # A read-only review owns this cache for one snapshot only. The key
-            # includes every EIR input; posting always uses the uncached default.
+            # Read-only callers own this bounded cache. Every EIR input is in
+            # the key; current ledger validation below is never cached. Posting
+            # always uses the uncached default.
             if key not in _schedule_cache:
                 _schedule_cache[key] = eir.calculate(financed, start, rows)
+                if len(_schedule_cache) > 256:
+                    del _schedule_cache[next(iter(_schedule_cache))]
             schedule = _schedule_cache[key]
     except eir.EirError as exc:
         raise RecognitionError(str(exc)) from exc

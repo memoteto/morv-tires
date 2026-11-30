@@ -56,10 +56,10 @@ def _scheduled(con: sqlite3.Connection, contract_id: int, period: str) -> int | 
         return None
 
 
-def review(con: sqlite3.Connection, through: str) -> list[Item]:
+def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> list[Item]:
     """Interest of months ending on or before `through` that is not yet in the ledger, or sits after it."""
     items: list[Item] = []
-    schedules = {}
+    schedules = {} if schedule_cache is None else schedule_cache
     contracts = con.execute("SELECT id, number, contract_date FROM installment_contracts ORDER BY id").fetchall()
     for cid, number, start in contracts:
         last_due = con.execute("SELECT max(due_date) FROM installment_rows WHERE contract_id=?",

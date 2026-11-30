@@ -140,7 +140,16 @@ class LiveAlertsTest(_Base):
             self.assertEqual(it.status, interest_review.READY)
             interest_recognition.recognise_month(self.con, self.admin, contract_id=it.contract_id,
                                                  period=it.period, entry_date=interest_review.month_end(it.period).isoformat())
-        self.assertNotIn('interest', self.alerts(cache=cache))
+        with patch.object(eir, 'calculate', wraps=eir.calculate) as calculate:
+            self.assertNotIn('interest', self.alerts(cache=cache))
+            self.assertEqual(calculate.call_count, 0)
+        another = self.sell('2026-07-10', 1200100, 'installment')
+        installments.post_contract(self.con, self.admin, request_key=self.key('contract'), sale_id=another.id,
+                                   down=200000, rate_bp=1500, months=10, first_due='2026-08-13',
+                                   national_id='29001011201234', down_method='cash', contract_date='2026-07-13')
+        with patch.object(eir, 'calculate', wraps=eir.calculate) as calculate:
+            self.assertIn('interest', self.alerts(cache=cache))
+            self.assertEqual(calculate.call_count, 1)
 
     def test_repeat_load_is_read_only_has_unique_kinds_and_never_marks_read(self):
         self.sell('2026-10-01', 100000)
