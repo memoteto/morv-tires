@@ -2,6 +2,10 @@
 
 Use the repository's actual source at the current commit as the authority. Also follow the existing engineering and business rules in `CLAUDE.md`. Graphify is a read-only navigation aid, not a substitute for source inspection or tests.
 
+## Continuous learning
+
+Before each task and at task close, follow [morv-learning](.claude/skills/morv-learning/SKILL.md). Reuse and maintain existing skills using verified evidence; preserve the scope and approval rules in CLAUDE.md.
+
 ## Graphify
 
 - **Graphify**: branch `graphify-maps`, root `metadata.json`, `GRAPH_REPORT.md`, `graph.json` and `graph.html`. Use the metadata first. The code-only map covers `morv/` and updates after relevant changes reach main. It contains static relationships; unresolved or missing edges are not proof that a dependency does not exist.
