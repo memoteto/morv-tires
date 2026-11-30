@@ -89,3 +89,16 @@ def restore_on_return(cost_returned: int, qty: int, released: int, valuation: Va
     _nonneg(valuation.nrv_unit)
     restored = min(cost_returned, max(0, cost_returned - qty * valuation.nrv_unit))
     return Restore(restored, released - restored, False)
+
+
+def return_parts(parts, done: int, qty: int) -> list:
+    """Cost and writedown of returned units, taken in order from allocations (key, qty, cost, released)."""
+    out, start = [], 0
+    for key, q, cost, released in parts:
+        lo, hi = max(done, start), min(done + qty, start + q)
+        if hi > lo:
+            before = cost * (lo - start) // q
+            part = cost * (hi - start) // q - before
+            out.append((key, hi - lo, part, writedown_part(released, cost, before, part)))
+        start += q
+    return out

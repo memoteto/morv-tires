@@ -5,7 +5,9 @@ import threading
 from unittest import mock
 
 from morv.infra import backup, inventory, inventory_writedowns as nw, ledger, period_lock, purchasing
+from morv.infra import sale_returns
 from morv.infra.db.connection import open_db
+from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.db.migrator import current_version, load_migrations, migrate
 from morv.infra.inventory_writedowns import LineIn, WritedownError
 from tests.nrv_helpers import NrvBase
@@ -98,6 +100,20 @@ class SafetyTest(NrvBase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM journal_entries WHERE source_type="
                                           "'inventory_writedown'").fetchone()[0], 1)
         self.assertEqual(self.layer(self.layers[0])[2], 100000)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_two_returns_of_the_same_sold_unit_restore_the_writedown_once(self):
+        d = self.prep("nw-key-1010")
+        nw.approve(self.con, self.admin, writedown_id=d.id)
+        sale, line = self.sell(1, "race-sale-0001", "2026-11-10")
+        out = self.race(lambda c: sale_returns.post_return(c, self.admin, request_key="race-ret-0001", sale_id=sale.id,
+                                                           lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
+                                                           refund_method="cash", return_date="2026-11-12"),
+                        lambda c: sale_returns.post_return(c, self.admin, request_key="race-ret-0002", sale_id=sale.id,
+                                                           lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
+                                                           refund_method="cash", return_date="2026-11-12"))
+        self.assertEqual(sorted(o[0] for o in out), ["err", "ok"])
+        self.assertEqual(self.layer(self.layers[0]), (4, 480000, 100000))
         self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_approve_versus_reject_and_versus_lock_have_one_winner(self):
@@ -237,7 +253,7 @@ class UpgradeTo47Test(NrvBase):
                         lines=[sales.SaleLineIn(item, 1, 200000)], payments=[Payment("cash", 200000, received=200000)],
                         sale_date="2026-11-10")
         before = con.execute("SELECT id, issue_id, layer_id, qty, cost FROM cost_allocations ORDER BY id").fetchall()
-        migrate(con, migs)
+        migrate(con, migs[:47])
         self.assertEqual(current_version(con), 47)
         self.assertEqual(con.execute("SELECT id, issue_id, layer_id, qty, cost FROM cost_allocations ORDER BY id").fetchall(),
                          before)
@@ -246,4 +262,41 @@ class UpgradeTo47Test(NrvBase):
         sales.post_sale(con, admin, request_key="v46-sale-0002", customer_id=None,
                         lines=[sales.SaleLineIn(item, 1, 200000)], payments=[Payment("cash", 200000, received=200000)],
                         sale_date="2026-11-11")
+        self.assertEqual(inventory.reconcile(con), [])
+
+
+class UpgradeTo48Test(NrvBase):
+    """47 to 48 on a database holding a sale and a return made before restores existed."""
+
+    def test_old_return_lines_keep_zero_release_and_new_returns_work(self):
+        from morv.core.sales_rules import Payment
+        from morv.infra import purchasing, sales, users
+        migs = load_migrations()
+        self.assertEqual(migs[47].name, "return_writedown_restore")
+        con = open_db(self.dir / "v47.db", create=True)
+        self.addCleanup(con.close)
+        migrate(con, migs[:47])
+        admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
+        con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        item = con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                           "VALUES ('tire','TR-9','TR-9','tr-9',200000,180000,160000) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(con, admin, request_key="v47-buy-0001", supplier_id=1, supplier_invoice_no="S-1",
+                                invoice_date="2026-11-01", lines=[purchasing.PurchaseLine(item, 4, 100000, "2024")])
+        sale = sales.post_sale(con, admin, request_key="v47-sale-0001", customer_id=None,
+                               lines=[sales.SaleLineIn(item, 2, 200000)],
+                               payments=[Payment("cash", 400000, received=400000)], sale_date="2026-11-10")
+        line = con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        sale_returns.post_return(con, admin, request_key="v47-ret-0001", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي", refund_method="cash",
+                                 return_date="2026-11-11")
+        before = con.execute("SELECT id, return_id, sale_line_id, qty, value, cost FROM sale_return_lines").fetchall()
+        migrate(con, migs)
+        self.assertEqual(current_version(con), 48)
+        self.assertEqual(con.execute("SELECT id, return_id, sale_line_id, qty, value, cost FROM sale_return_lines")
+                         .fetchall(), before)
+        self.assertEqual(con.execute("SELECT DISTINCT writedown_released FROM sale_return_lines").fetchall(), [(0,)])
+        self.assertEqual(inventory.reconcile(con), [])
+        sale_returns.post_return(con, admin, request_key="v47-ret-0002", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي", refund_method="cash",
+                                 return_date="2026-11-12")
         self.assertEqual(inventory.reconcile(con), [])
