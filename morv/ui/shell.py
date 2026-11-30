@@ -1,5 +1,5 @@
 """Main window shell: collapsible sidebar, top bar and the page area."""
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QStackedWidget, QToolButton,
@@ -9,7 +9,8 @@ from morv import APP_NAME, VERSION
 from morv.core import security
 from morv.infra import backup, business_alerts, settings
 from morv.ui import icons, theme
-from morv.ui.alert_center import AlertCenter
+from morv.ui.alert_center import AlertCenter, NotificationBell
+from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
 from morv.ui.dashboard_page import DashboardPage
 from morv.ui.installments_page import InstallmentsPage
@@ -106,6 +107,9 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        self.alert_feed = feed_for(self.session, self)
+        self.alert_feed.changed.connect(self._alert_count_changed)
+        self.alert_feed.refresh()
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -163,7 +167,7 @@ class MainWindow(QMainWindow):
         u = self.session.user
         self.user_label = QLabel(f"{u.display_name} · {security.ROLES[u.role]}")
         self.user_label.setObjectName("muted")
-        self.alert_button = QToolButton()
+        self.alert_button = NotificationBell()
         self.alert_button.setObjectName("topButton")
         self.alert_button.setIconSize(QSize(18, 18))
         self.alert_button.setToolTip("مركز الإشعارات")
@@ -214,19 +218,57 @@ class MainWindow(QMainWindow):
         self.health_pill.style().unpolish(self.health_pill)
         self.health_pill.style().polish(self.health_pill)
 
+    def _alert_count_changed(self):
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
+
     def open_alert_center(self) -> None:
         dlg = AlertCenter(self.session, self)
         try:
             dlg.exec()
             key = dlg.selected_key
+            alert = dlg.selected_alert
         finally:
             dlg.deleteLater()
-        if not key or not business_alerts.can_open(self.con, self.session.user, key):
+        if not key or not business_alerts.can_open(self.con, self.session.user, key,
+                                                  kind=alert.kind if alert else None):
             return
-        if key == "settings":
+        if alert is not None:
+            self.open_business_alert(alert)
+        elif key == "settings":
             self.open_backup()
         else:
             self.go_key(key)
+
+    def open_business_alert(self, alert):
+        """Navigate to an existing view or open a review dialog; never post an operation."""
+        if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
+                or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
+            return
+        if alert.kind == 'backup':
+            self.open_backup()
+            return
+        self.go_key(alert.nav_key)
+        page = self.pages[alert.nav_key]
+        if alert.kind in ('late', 'due_today'):
+            page.setCurrentWidget(page.list_page)
+            page.list_page.open_filter('late' if alert.kind == 'late' else 'today')
+        elif alert.kind == 'interest':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.recognise_interest()
+        elif alert.kind in ('safe_count', 'cash_close', 'period_lock'):
+            getattr(page, {'safe_count': 'count_safe', 'cash_close': 'close_day',
+                           'period_lock': 'lock_period'}[alert.kind])()
+        elif alert.kind in ('old_dot', 'low_stock'):
+            page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
+            if alert.kind == 'low_stock':
+                page.stock_tab.open_filter('low')
+            else:
+                page.lots_tab.open_filter('stock')
+        elif alert.kind in ('supplier_due', 'credit_due'):
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(
+                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
+            page.open_filter('month')
 
     def open_contract(self, sale_id: int) -> None:
         self.go_key("installments")
@@ -376,5 +418,5 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.theme_button.setIcon(icons.icon("sun" if self.dark else "moon", c["text"], 18))
         self.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.alert_button.setIcon(icons.icon("alert", c["text"], 18))
+        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
         self.logout_button.setIcon(icons.icon("logout", c["text"], 18))

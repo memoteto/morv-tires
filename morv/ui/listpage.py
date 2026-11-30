@@ -1,7 +1,7 @@
 """Shared list-and-preview skeleton for the master-data screens."""
 import re
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTableView,
@@ -286,6 +286,13 @@ class ListPage(QWidget):
             self.filter_combo.setCurrentIndex(max(0, self.filter_combo.findData(key)))
             self.filter_combo.blockSignals(False)
         self.reload()
+
+    def open_filter(self, key) -> None:
+        """Open a direct destination without retaining an unrelated search or its pending reload."""
+        self._debounce.stop()
+        with QSignalBlocker(self.search):
+            self.search.clear()
+        self.set_filter(key)
 
     def reload(self, keep_id: int | None = None) -> None:
         self.offset = 0

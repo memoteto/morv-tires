@@ -279,7 +279,7 @@ def installment_aging(con, end: str) -> Table:
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
 
 
-def credit_aging(con, end: str) -> Table:
+def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
     """Open credit invoices per customer by days past due; receipts settle the oldest first."""
     _s, end = _range("0001-01-01", end)
     today = date.fromisoformat(end)
@@ -324,7 +324,7 @@ def credit_aging(con, end: str) -> Table:
     for name, entries in sorted(invoices.values()):
         buckets = [0] * len(BUCKETS)
         for _sid, due, remaining in entries:
-            if remaining > 0:
+            if remaining > 0 and (not due_only or due <= end):
                 late = (today - date.fromisoformat(due)).days
                 buckets[next(i for i, (limit, _t) in enumerate(BUCKETS) if limit is None or late <= limit)] += remaining
         if sum(buckets):
@@ -335,7 +335,8 @@ def credit_aging(con, end: str) -> Table:
         "SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e "
         "ON e.id = l.entry_id WHERE e.status = 'posted' AND l.account_code = '1310' AND e.entry_date <= ?",
         (end,)).fetchone()[0]
-    tie = "يطابق الدفتر" if ledger_1310 == totals[-1] else f"تحذير: الدفتر 1310 = {fmt(ledger_1310)}"
+    tie = ("المستحق حتى اليوم فقط" if due_only else
+           "يطابق الدفتر" if ledger_1310 == totals[-1] else f"تحذير: الدفتر 1310 = {fmt(ledger_1310)}")
     return Table("credit_aging", TITLES["credit_aging"], f"حتى {end} · حسب تاريخ استحقاق الفاتورة · {tie}",
                  ("العميل", *(t for _l, t in BUCKETS), "الإجمالي"), (TEXT, *([MONEY] * (len(BUCKETS) + 1))),
                  tuple(rows), 0)
@@ -720,7 +721,7 @@ def returns(con, start: str, end: str) -> Table:
                  (TEXT, CODE, CODE, CODE, MONEY), tuple(rows), 0)
 
 
-def supplier_aging(con, end: str) -> Table:
+def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
     """Open supplier balances by days past due; returns and payments settle the oldest invoice first."""
     _s, end = _range("0001-01-01", end)
     today = date.fromisoformat(end)
@@ -756,10 +757,10 @@ def supplier_aging(con, end: str) -> Table:
         for due, amount in invoices.get(sid, (None, []))[1]:
             take = min(max(left, 0), amount)
             left -= take
-            if amount - take > 0:
+            if amount - take > 0 and (not due_only or due <= end):
                 late = (today - date.fromisoformat(due)).days
                 buckets[next(i for i, (limit, _t) in enumerate(BUCKETS) if limit is None or late <= limit)] += amount - take
-        credit = -max(left, 0)           # paid or returned beyond the invoices: the supplier owes the shop
+        credit = 0 if due_only else -max(left, 0)  # supplier credit is not an amount payable
         if sum(buckets) or credit:
             rows.append(("line", (names[sid], *buckets, credit, sum(buckets) + credit)))
     totals = [sum(r[1][1 + i] for r in rows) for i in range(len(BUCKETS) + 2)]
@@ -769,7 +770,8 @@ def supplier_aging(con, end: str) -> Table:
         "ON e.id = l.entry_id WHERE e.status = 'posted' AND l.account_code = '2110' AND e.entry_date <= ?",
         (end,)).fetchone()[0]
     return Table("supplier_aging", TITLES["supplier_aging"],
-                 f"حتى {end} · حسب تاريخ استحقاق الفاتورة · {_tie(ledger_2110, totals[-1], '2110')}",
+                 f"حتى {end} · حسب تاريخ استحقاق الفاتورة · "
+                 f"{'المستحق حتى اليوم فقط' if due_only else _tie(ledger_2110, totals[-1], '2110')}",
                  ("المورد", *(t for _l, t in BUCKETS), "رصيد لنا", "الإجمالي"),
                  (TEXT, *([MONEY] * (len(BUCKETS) + 2))), tuple(rows), 0)
 

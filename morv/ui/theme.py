@@ -89,6 +89,12 @@ QLabel#loginLogo {{ background:{t['primary']}; color:{t['on_primary']}; border-r
 QFrame#card {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:12px; }}
 QLabel#printPreview {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:12px;
                        padding:10px; }}
+QLabel#alertBadge {{ background:#dc2626; color:white; border-radius:9px; font-size:11px; font-weight:700; }}
+QPushButton#alertRow {{ background:{t['surface']}; border:0; border-bottom:1px solid {t['border']}; border-radius:0; padding:8px 4px; text-align:right; }}
+QPushButton#alertRow:hover {{ background:{t['surface2']}; }}
+QPushButton#alertRow QLabel#alertTitle {{ font-weight:700; color:{t['text']}; }}
+QPushButton#alertRow QLabel#noticeError, QPushButton#alertRow QLabel#noticeWarn,
+QPushButton#alertRow QLabel#noticeSuccess {{ background:transparent; border:0; padding:0; }}
 QToolButton#topButton {{ background:transparent; border:1px solid {t['border']}; border-radius:8px; padding:6px 10px; }}
 QToolButton#topButton:hover {{ background:{t['surface2']}; }}
 QLineEdit {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;

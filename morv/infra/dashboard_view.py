@@ -56,7 +56,8 @@ def _collections_in(con: sqlite3.Connection, start: str, end: str) -> tuple:
     return tuple((methods[code], amount) for code, amount in rows)
 
 
-def get(con: sqlite3.Connection, period: str = "today", today: str | None = None, *, by=None) -> DashboardView:
+def get(con: sqlite3.Connection, period: str = "today", today: str | None = None, *, by=None,
+        include_alerts: bool = True) -> DashboardView:
     today_d = date.fromisoformat(today) if today else date.today()
     today_s = today_d.isoformat()
     start = _period_start(period, today_d)
@@ -75,7 +76,7 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
         total = con.execute("SELECT coalesce(sum(total), 0) FROM sales WHERE sale_date = ?", (d,)).fetchone()[0]
         chart_days.append((d, total))
 
-    alerts = business_alerts.get(con, today_s, by=by)
+    alerts = business_alerts.get(con, today_s, by=by) if include_alerts else ()
 
     recent = con.execute(
         "SELECT s.number, coalesce(c.name, 'عميل نقدي'), "

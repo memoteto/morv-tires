@@ -1,13 +1,14 @@
 """Shared alert presentation and on-demand business notification center."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import business_alerts
 from morv.ui.modal import Modal
 from morv.ui.widgets import Notice, muted, primary_button
-from morv.ui.workers import run_async
+from morv.ui.alert_feed import feed_for
+from morv.ui import icons, tokens
 
 ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
 
@@ -25,6 +26,8 @@ def alert_text(a) -> str:
     if a.kind == "safe_count":
         when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
         return f"{when} · رصيدها {ltr(fmt(a.amount))}"
+    if a.kind in ('interest', 'supplier_due', 'credit_due'):
+        return f'{a.detail} · {ltr(fmt(a.amount))}'
     return a.detail
 
 def alert_notice(alert):
@@ -34,15 +37,51 @@ def alert_notice(alert):
     return notice
 
 
+class NotificationBell(QToolButton):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("topButton")
+        self.setIconSize(QSize(18, 18))
+        self.badge = QLabel(self)
+        self.badge.setObjectName("alertBadge")
+        self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge.setFixedSize(22, 18)
+        self.badge.hide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.badge.move(self.width() - self.badge.width(), 0)
+
+    def set_count(self, count, error=False):
+        self.badge.setText("!" if error else str(count))
+        self.badge.setVisible(error or count > 0)
+        self.setAccessibleName("تعذر تحميل الإشعارات" if error else f"مركز الإشعارات · {count}")
+
+
+_TITLES = {"late": "أقساط متأخرة", "due_today": "أقساط اليوم", "old_dot": "إطارات قديمة",
+           "safe_count": "جرد الخزنة", "backup": "النسخ الاحتياطي", "cash_close": "الإقفال اليومي",
+           "period_lock": "قفل الفترة المالية", "interest": "مراجعة فوائد التقسيط",
+           "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء"}
+_ICONS = {"late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
+          "backup": "shield-halved", "cash_close": "cash-register", "period_lock": "lock", "interest": "percent",
+          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users"}
+
+
 class AlertCenter(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مركز الإشعارات", parent)
+        super().__init__("مركز الإشعارات", parent, size="small")
+        self.setWindowFlag(Qt.WindowType.Popup, True)
         self.session = session
         self.selected_key = None
-        self._generation = 0
+        self.selected_alert = None
+        self.feed = feed_for(session, parent or self)
         self.rows = QWidget()
         self.rows_layout = QVBoxLayout(self.rows)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(0)
+        self.counter = muted("جارٍ تحميل الإشعارات…")
+        self.body.addWidget(self.counter)
         self.body.addWidget(self.rows)
         self.refresh_button = QPushButton("تحديث")
         self.refresh_button.clicked.connect(self.reload)
@@ -50,52 +89,73 @@ class AlertCenter(Modal):
         close = primary_button("إغلاق")
         close.clicked.connect(self.reject)
         self.add_footer_widget(close)
+        self.feed.finished.connect(self._render)
         self.reload()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        anchor = getattr(self.parentWidget(), "alert_button", None)
+        if anchor is not None:
+            point = anchor.mapToGlobal(anchor.rect().bottomRight())
+            self.move(point.x() - self.width(), point.y() + 6)
+            self._clamp_position()
 
     def _clear_rows(self):
         while self.rows_layout.count():
-            item = self.rows_layout.takeAt(0)
-            widget = item.widget()
+            widget = self.rows_layout.takeAt(0).widget()
             widget.hide()
             widget.deleteLater()
 
     def reload(self):
-        self._generation += 1
-        generation = self._generation
+        self.feed.refresh()
+        if self.feed.busy:
+            self.refresh_button.setEnabled(False)
+
+    def _render(self):
         self._clear_rows()
-        self.notice.show_message("")
-        self.rows_layout.addWidget(muted("جارٍ تحميل التنبيهات…"))
-        self.refresh_button.setEnabled(False)
-        user = self.session.user
+        self.refresh_button.setEnabled(True)
+        self.notice.show_message("تعذر تحميل التنبيهات. أعد المحاولة." if self.feed.error else "")
+        alerts = self.feed.alerts
+        self.counter.setText("تعذر تحميل الإشعارات" if self.feed.error else f"{len(alerts)} تنبيهات قائمة")
+        if not alerts and not self.feed.error:
+            self.rows_layout.addWidget(muted("لا توجد إشعارات تحتاج إلى إجراء"))
+        for alert in alerts:
+            row = QWidget()
+            outer = QVBoxLayout(row)
+            outer.setContentsMargins(0, 0, 0, 0)
+            action = QPushButton()
+            action.setObjectName("alertRow")
+            action.setAccessibleName(_TITLES.get(alert.kind, alert.kind) + " · " + alert_text(alert))
+            layout = QHBoxLayout(action)
+            icon = QLabel()
+            icon.setPixmap(icons.icon('fa6-' + _ICONS[alert.kind], tokens.ICON_PRIMARY, 22).pixmap(22, 22))
+            layout.addWidget(icon)
+            text = QVBoxLayout()
+            title = QLabel(_TITLES.get(alert.kind, alert.kind))
+            title.setObjectName("alertTitle")
+            text.addWidget(title)
+            text.addWidget(alert_notice(alert))
+            layout.addLayout(text, 1)
+            arrow = QLabel()
+            arrow.setPixmap(icons.icon('fa6-chevron-left', tokens.ICON_MUTED, 12).pixmap(12, 12))
+            layout.addWidget(arrow)
+            for child in action.findChildren(QWidget):
+                child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            action.clicked.connect(lambda _checked=False, a=alert: self._open_alert(a))
+            outer.addWidget(action)
+            self.rows_layout.addWidget(row)
+        self.request_content_fit()
 
-        def done(alerts, err):
-            if generation != self._generation:
-                return
-            self._clear_rows()
-            self.refresh_button.setEnabled(True)
-            if err:
-                self.notice.show_message("تعذر تحميل التنبيهات. أعد المحاولة.")
-            else:
-                active = sorted((a for a in alerts if a.tone != "ok"
-                                 and business_alerts.can_open(self.session.con, self.session.user, a.nav_key)),
-                                key=lambda a: 0 if a.tone == "bad" else 1)
-                if not active:
-                    self.rows_layout.addWidget(muted("لا توجد تنبيهات تحتاج إلى إجراء."))
-                for alert in active:
-                    row = QWidget()
-                    layout = QVBoxLayout(row)
-                    layout.setContentsMargins(0, 0, 0, 0)
-                    layout.addWidget(alert_notice(alert))
-                    action = QPushButton("عرض التفاصيل")
-                    action.clicked.connect(lambda _checked=False, key=alert.nav_key: self._open(key))
-                    layout.addWidget(action)
-                    self.rows_layout.addWidget(row)
-            self.request_content_fit()
-
-        run_async(lambda con: business_alerts.get(con, by=user), done, self, self.session.con)
+    def _open_alert(self, alert):
+        if business_alerts.allowed(self.session.con, self.session.user, alert.kind):
+            self.selected_alert = alert
+            self._open(alert.nav_key)
+        else:
+            self.reload()
 
     def _open(self, key):
-        if business_alerts.can_open(self.session.con, self.session.user, key):
+        kind = self.selected_alert.kind if self.selected_alert else None
+        if business_alerts.can_open(self.session.con, self.session.user, key, kind=kind):
             self.selected_key = key
             self.accept()
         else:

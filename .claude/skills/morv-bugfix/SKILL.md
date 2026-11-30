@@ -15,6 +15,7 @@ description: Use when a Morv Tires test, CI job or screen behaves wrongly and ne
 
 ## Rules
 - Never disable a test, loosen an expectation, or add a workaround that hides the error.
+- For shared asynchronous UI feeds, distinguish load completion from changed content. Rebuilding unchanged widgets can churn deferred-delete children during theme changes; retain strict lifecycle/widget-count regressions and verify idle work as well as visible results.
 - If the test expectation was wrong, say so and show why (for example a pound value where piasters were expected).
 - A merged migration is never edited; fix forward with a new one.
 - Central primitives are not a shared layout contract: extract repeatable section/fold/resize behavior into one template and test an independent consumer as well as the actual dialogs.
