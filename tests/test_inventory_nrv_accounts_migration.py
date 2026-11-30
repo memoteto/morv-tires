@@ -48,10 +48,13 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         sale_returns.post_return(self.con, self.admin, request_key="ret-key-0001", sale_id=sale.id,
                                  lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
                                  refund_method="cash", return_date="2026-11-12")
-        self.assertEqual(inventory.reconcile(self.con), [])
+        # reconcile targets the latest schema, so the clean baseline is asserted after the upgrade instead
 
     def snapshot(self):
-        data = {t: self.con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in TABLES}
+        # cost_layers is read without the column added by 0046, which has its own upgrade test
+        cols = {"cost_layers": "id, item_id, purchase_line_id, adjustment_line_id, opening_line_id, received_date, "
+                               "qty_received, cost_total, qty_remaining, cost_remaining"}
+        data = {t: self.con.execute(f"SELECT {cols.get(t, '*')} FROM {t} ORDER BY 1").fetchall() for t in TABLES}
         balances = self.con.execute(
             "SELECT l.account_code, sum(l.debit), sum(l.credit) FROM journal_lines l GROUP BY l.account_code "
             "ORDER BY 1").fetchall()

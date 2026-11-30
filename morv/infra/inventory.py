@@ -222,6 +222,28 @@ def reconcile(con: sqlite3.Connection) -> list:
                "GROUP BY issue_id) m ON m.issue_id = s.id "
                "WHERE s.qty <> coalesce(a.q, 0) OR s.cost_total <> coalesce(a.c, 0) OR s.qty <> coalesce(m.q, 0)"):
         bad.append(f"صرف {r[0]}: الرأس لا يطابق الحركات والتخصيصات")
+    # Databases not yet upgraded to 0046 cannot hold a valuation, so these checks start with that migration
+    if q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_writedowns'").fetchone():
+        for r in q("SELECT c.id, c.writedown_remaining, coalesce(sum(l.delta), 0) FROM cost_layers c "
+                   "LEFT JOIN (SELECT x.layer_id, x.delta FROM inventory_writedown_lines x JOIN inventory_writedowns w "
+                   "ON w.id = x.writedown_id WHERE w.status = 'posted') l ON l.layer_id = c.id GROUP BY c.id "
+                   "HAVING c.writedown_remaining <> coalesce(sum(l.delta), 0)"):
+            bad.append(f"طبقة {r[0]}: الهبوط {r[1]} ≠ مجموع المستندات المرحَّلة {r[2]}")
+        allowance = -ledger.account_balance(con, "1490")
+        if allowance != q("SELECT coalesce(sum(writedown_remaining), 0) FROM cost_layers").fetchone()[0]:
+            bad.append(f"حساب مخصص هبوط المخزون 1490 = {allowance} ≠ مجموع هبوط الطبقات")
+        for r in q("SELECT w.id, w.status, w.entry_id, "
+                   "coalesce(sum(CASE WHEN l.delta > 0 THEN l.delta END), 0), "
+                   "coalesce(-sum(CASE WHEN l.delta < 0 THEN l.delta END), 0) FROM inventory_writedowns w "
+                   "LEFT JOIN inventory_writedown_lines l ON l.writedown_id = w.id GROUP BY w.id"):
+            up, down = r[3], r[4]
+            entry = q("SELECT coalesce(sum(CASE WHEN account_code = '5150' THEN debit END), 0), "
+                      "coalesce(sum(CASE WHEN account_code = '5150' THEN credit END), 0) FROM journal_lines "
+                      "WHERE entry_id = ?", (r[2],)).fetchone() if r[2] else (0, 0)
+            if r[1] == "posted" and (bool(up or down) != (r[2] is not None) or entry != (up, down)):
+                bad.append(f"مستند تقييم {r[0]}: القيد لا يطابق أسطره")
+            if r[1] != "posted" and r[2] is not None:
+                bad.append(f"مستند تقييم {r[0]}: غير مرحَّل وله قيد")
     ledger_value = ledger.account_balance(con, INVENTORY_ACCOUNT)
     if ledger_value != book_value(con):
         bad.append(f"حساب المخزون {INVENTORY_ACCOUNT} = {ledger_value} ≠ قيمة الطبقات {book_value(con)}")
