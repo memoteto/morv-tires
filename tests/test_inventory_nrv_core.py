@@ -41,7 +41,7 @@ def consume(cost, writedown, qty, takes):
     c_rem, w_rem, q_rem, parts = cost, writedown, qty, []
     for take in takes:
         c = costing.slice_cost(c_rem, q_rem, take)
-        w = nrv.writedown_part(w_rem, c_rem, c)
+        w = nrv.writedown_part(w_rem, c_rem, 0, c)
         parts.append((c, w))
         c_rem, w_rem, q_rem = c_rem - c, w_rem - w, q_rem - take
     return parts, (c_rem, w_rem)
@@ -49,19 +49,19 @@ def consume(cost, writedown, qty, takes):
 
 def give_back(cost, writedown, qty, takes):
     """Returns of one allocation: the existing cumulative take_units for cost, coupled writedown."""
-    c_rem, w_rem, done, parts = cost, writedown, 0, []
+    c_rem, w_rem, done, before, parts = cost, writedown, 0, 0, []
     for take in takes:
         c = costing.take_units([("a", qty, cost)], done, take)[0][2]
-        w = nrv.writedown_part(w_rem, c_rem, c)
+        w = nrv.writedown_part(writedown, cost, before, c)
         parts.append((c, w))
-        c_rem, w_rem, done = c_rem - c, w_rem - w, done + take
+        c_rem, w_rem, done, before = c_rem - c, w_rem - w, done + take, before + c
     return parts, (c_rem, w_rem)
 
 
 class WritedownPartTest(unittest.TestCase):
     def test_example_b_selling_one_of_four_releases_250(self):
         c = costing.slice_cost(4800, 4, 1)
-        self.assertEqual((c, nrv.writedown_part(1000, 4800, c)), (1200, 250))
+        self.assertEqual((c, nrv.writedown_part(1000, 4800, 0, c)), (1200, 250))
 
     def test_example_d_rounding_goes_to_the_last_unit(self):
         parts, rest = consume(1001, 101, 3, [2, 1])
@@ -79,13 +79,13 @@ class WritedownPartTest(unittest.TestCase):
         self.assertLessEqual(parts[1][1], parts[1][0])
 
     def test_full_consumption_takes_everything_and_zero_writedown_stays_zero(self):
-        self.assertEqual(nrv.writedown_part(101, 1001, 1001), 101)
-        self.assertEqual(nrv.writedown_part(0, 1001, 400), 0)
-        self.assertEqual(nrv.writedown_part(0, 0, 0), 0)
+        self.assertEqual(nrv.writedown_part(101, 1001, 0, 1001), 101)
+        self.assertEqual(nrv.writedown_part(0, 1001, 0, 400), 0)
+        self.assertEqual(nrv.writedown_part(0, 0, 0, 0), 0)
 
     def test_full_writedown_follows_the_cost_exactly(self):
         for c in (0, 1, 7, 4999):
-            self.assertEqual(nrv.writedown_part(5000, 5000, c), c)
+            self.assertEqual(nrv.writedown_part(5000, 5000, 0, c), c)
 
     def test_mixed_cost_layers_release_per_layer_not_by_item_average(self):
         # example e: (2 x 1000) has no writedown, (2 x 1300) has 400; selling 3 units takes 2 + 1
@@ -98,7 +98,7 @@ class WritedownPartTest(unittest.TestCase):
         self.assertEqual((sum(w for _, w in parts), rest), (67, (0, 0)))
 
     def test_rejects_inconsistent_input(self):
-        for bad in ((101, 100, 50), (10, 100, 101), (-1, 100, 50), (10.0, 100, 50)):
+        for bad in ((101, 100, 0, 50), (10, 100, 60, 41), (-1, 100, 0, 50), (10.0, 100, 0, 50)):
             with self.assertRaises(nrv.NrvError):
                 nrv.writedown_part(*bad)
 
@@ -187,6 +187,88 @@ class RestoreOnReturnTest(unittest.TestCase):
             self.assertTrue(0 <= r.restored <= c)
             if state is None or not state.current:
                 self.assertTrue(r.pnl_credit <= 0, (c, released, state, r))
+
+
+class ZeroQuantityTest(unittest.TestCase):
+    """The layer tables forbid a zero quantity with positive cost (and the reverse); the core refuses it too."""
+
+    def test_positive_cost_with_zero_quantity_is_refused_not_fully_written_down(self):
+        with self.assertRaises(nrv.NrvError):
+            nrv.target_writedown(500, 0, 100)
+        with self.assertRaises(nrv.NrvError):
+            nrv.writedown_delta(500, 0, 0, 100)
+
+    def test_positive_quantity_with_zero_cost_is_refused(self):
+        with self.assertRaises(nrv.NrvError):
+            nrv.target_writedown(0, 3, 100)
+
+    def test_an_empty_layer_has_nothing_to_write_down(self):
+        self.assertEqual(nrv.target_writedown(0, 0, 100), 0)
+        self.assertEqual(nrv.writedown_delta(0, 0, 0, 0), 0)
+        self.assertEqual(nrv.writedown_part(0, 0, 0, 0), 0)
+
+    def test_a_return_of_zero_units_is_refused(self):
+        with self.assertRaises(nrv.NrvError):
+            nrv.restore_on_return(0, 0, 0, None)
+        with self.assertRaises(nrv.NrvError):
+            nrv.restore_on_return(500, 0, 100, nrv.Valuation(10, True))
+
+    def test_consuming_the_whole_layer_leaves_zero_cost_and_zero_writedown(self):
+        parts, rest = consume(1001, 101, 3, [3])
+        self.assertEqual((parts, rest), ([(1001, 101)], (0, 0)))
+        self.assertEqual(nrv.target_writedown(*rest[:1], 0, 50), 0)
+
+
+def compositions(qty):
+    for mask in range(1 << (qty - 1)):
+        run, parts = 1, []
+        for bit in range(qty - 1):
+            if mask >> bit & 1:
+                parts.append(run)
+                run = 1
+            else:
+                run += 1
+        parts.append(run)
+        yield parts
+
+
+class ReturnFragmentationTest(unittest.TestCase):
+    """Splitting the same returns differently (for example across periods) must not move the money."""
+
+    def prefixes(self, cost, writedown, qty, takes):
+        parts, _ = give_back(cost, writedown, qty, takes)
+        out, c_sum, w_sum, units = {}, 0, 0, 0
+        for take, (c, w) in zip(takes, parts, strict=True):
+            units, c_sum, w_sum = units + take, c_sum + c, w_sum + w
+            out[units] = (c_sum, w_sum)
+        return out
+
+    def test_every_split_gives_the_same_writedown_at_every_common_point(self):
+        for cost, writedown, qty in ((10003, 10002, 5), (1334, 67, 2), (1001, 101, 3), (9999, 4321, 7), (7, 6, 4)):
+            runs = [self.prefixes(cost, writedown, qty, p) for p in compositions(qty)]
+            for units in range(1, qty + 1):
+                seen = {run[units] for run in runs if units in run}
+                self.assertEqual(len(seen), 1, (cost, writedown, qty, units, seen))
+
+    def test_each_period_total_stays_within_half_a_piaster_of_the_exact_share(self):
+        rng = random.Random(5)
+        for _ in range(400):
+            qty = rng.randint(2, 8)
+            cost = rng.choice([rng.randint(qty, 30000), 10003])
+            writedown = rng.choice([cost, cost - 1, rng.randint(0, cost)])
+            for takes in compositions(qty):
+                for c_sum, w_sum in self.prefixes(cost, writedown, qty, takes).values():
+                    self.assertLessEqual(w_sum, c_sum)
+                    exact_twice = 2 * writedown * c_sum
+                    self.assertLessEqual(abs(2 * w_sum * cost - exact_twice), cost, (cost, writedown, qty, takes))
+
+    def test_three_periods_with_different_splits_end_with_the_same_total(self):
+        cost, writedown, qty = 10003, 10002, 5
+        period_one_two_units = self.prefixes(cost, writedown, qty, [1, 1, 3])
+        period_one_two_units_b = self.prefixes(cost, writedown, qty, [2, 1, 2])
+        self.assertEqual(period_one_two_units[2], period_one_two_units_b[2])
+        self.assertEqual(period_one_two_units[5], (cost, writedown))
+        self.assertEqual(period_one_two_units_b[5], (cost, writedown))
 
 
 if __name__ == "__main__":
