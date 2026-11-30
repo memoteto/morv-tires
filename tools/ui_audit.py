@@ -659,6 +659,59 @@ def _capture_w4(win, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_history_states(win, session, app, out, tag, report, screen_h):
+    """Render the three real history dialogs with read-only synthetic histories."""
+    from unittest.mock import patch
+
+    from PySide6.QtWidgets import QPushButton
+
+    from morv.infra import customer_deposits, customer_receipts, purchase_returns, stock_adjustments
+    from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+    from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+    from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
+    from morv.ui.widgets import dispose
+
+    cid, name = session.con.execute("SELECT id, name FROM customers ORDER BY id LIMIT 1").fetchone()
+    cases = (
+        ("stock", lambda: AdjustmentsHistoryDialog(session, win), stock_adjustments,
+         [(1, "AD-1", "adjustment", "2026-11-01", 0, 100000, "جرد", False),
+          (2, "AD-2", "adjustment", "2026-11-02", 0, 100000, "جرد", True)]),
+        ("supplier", lambda: SupplierReturnsDialog(session, parent=win), purchase_returns,
+         [(1, "PR-1", "return", "2026-11-01", "مورد", 100000, "مرتجع", False),
+          (2, "PR-2", "return", "2026-11-02", "مورد", 100000, "مرتجع", True)]),
+        ("customer", lambda: CustomerDocumentsDialog(session, cid, name, win), customer_receipts,
+         [(1, "RC-1", "receipt", "2026-11-02", "cash", 100000, "", False),
+          (2, "RC-2", "receipt", "2026-11-01", "cash", 100000, "", True)]),
+    )
+    geometry = {}
+    for slug, make, source, records in cases:
+        for state, rows in (("empty", []), ("populated", records), ("disabled", records)):
+            with (
+                patch.object(source, "history", return_value=rows),
+                patch.object(customer_deposits, "history", return_value=[]),
+            ):
+                dlg = make()
+                try:
+                    dlg.show()
+                    if state == "disabled":
+                        dlg.docs.setCurrentIndex(1)
+                    shot = f"dlg_history_{slug}_{state}_{tag}"
+                    _capture_checked(dlg, app, out, shot, report, dialog=True, screen_h=screen_h)
+                    visible = [b for b in dlg.footer.findChildren(QPushButton) if b.isVisible()]
+                    expected = [dlg.close_button] if state == "empty" else [
+                        dlg.close_button, dlg.reverse_btn]
+                    if (visible != expected
+                            or dlg.docs_field.isVisible() != bool(rows)
+                            or dlg.reverse_btn.isEnabled() != (state == "populated")):
+                        raise RuntimeError(f"audit: incorrect history controls: {shot}")
+                    measured = (dlg.width(), dlg.height(), dlg.footer.height(), dlg.close_button.geometry())
+                    if state in geometry and measured != geometry[state]:
+                        raise RuntimeError(f"audit: inconsistent shared history geometry: {shot}")
+                    geometry[state] = measured
+                finally:
+                    dispose(dlg, app)
+
+
 def _capture_w66(win, session, app, out, tag, report, screen_h):
     """Capture the actual financial dialogs and a real successful sale in the synthetic audit DB."""
     from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
@@ -816,6 +869,7 @@ def run(out: Path, size: tuple) -> dict:
             _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
             _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:
