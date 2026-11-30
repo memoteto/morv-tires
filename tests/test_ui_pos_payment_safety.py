@@ -60,6 +60,26 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         self.assertEqual(self.con.execute(
             "SELECT coalesce(sum(debit-credit),0) FROM journal_lines").fetchone()[0], 0)
 
+    def test_post_success_uses_floating_notification(self):
+        from morv.ui.notifications import Toast
+        from morv.ui.tokens import LAYOUT
+
+        p = self.page()
+        p.show()
+        self.app.processEvents()
+        p.pay1_received.setText("100.00")
+        p.post()
+        self.assertEqual(self.payment_rows(p), [("cash", 10000, 10000)])
+        toast = p.findChild(Toast)
+        self.assertIsNotNone(toast)
+        self.assertTrue(toast.isVisible())
+        self.assertIn(p.posted.number, toast.details.text())
+        self.assertTrue(p.notice.isHidden())
+        self.assertEqual(toast.x(), LAYOUT["toast_margin"])
+        toast.close_button.click()
+        self.assertTrue(toast.isHidden())
+        p.close()
+
     def test_cancel_declined_preserves_draft(self):
         p = self.page()
         p.pay1_received.setText("100.00")
