@@ -40,7 +40,11 @@ class ItemVatDialogTest(unittest.TestCase):
         return dlg
 
     def test_enabled_controls_follow_treatment_and_save_explicit_change(self):
+        from PySide6.QtWidgets import QLabel
+
         from morv.infra import items, settings
+        from morv.ui.widgets import Field
+
         settings.put(self.con, "tax.enabled", "1")
         dlg = self.dialog()
         self.assertTrue(dlg.tax_treatment.isEnabled())
@@ -49,11 +53,16 @@ class ItemVatDialogTest(unittest.TestCase):
         dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("exempt"))
         self.app.processEvents()
         self.assertTrue(dlg.tax_rate.isHidden())
-        layout = dlg.fields_box.layout()
-        self.assertTrue(layout.labelForField(dlg.tax_rate).isHidden())
+        wrapper = dlg.tax_rate.parentWidget()
+        self.assertIsInstance(wrapper, Field)
+        label = wrapper.findChild(QLabel, "fieldLabel")
+        self.assertIsNotNone(label)
+        self.assertTrue(wrapper.isHidden())
+        self.assertFalse(label.isVisible())
         dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("standard"))
         self.app.processEvents()
         self.assertTrue(dlg.tax_rate.isVisible())
+        self.assertTrue(label.isVisible())
         self.assertEqual(dlg.tax_rate.text(), "5.00")
         dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("zero"))
         dlg.save()
