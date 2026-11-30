@@ -1,6 +1,6 @@
 """Suppliers screen: list, preview and add or edit dialog."""
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
 )
 
 from morv.core.money import MoneyError, fmt, parse_money
@@ -9,11 +9,10 @@ from morv.infra import purchase_view, suppliers
 from morv.infra.suppliers import Supplier
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.listpage import ListPage
-from morv.ui.modal import Modal
+from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
-from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button, section_card
+from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
 
 class SuppliersPage(ListPage):
@@ -111,9 +110,9 @@ class SuppliersPage(ListPage):
             self.reload(keep_id=dlg.saved.id)
 
 
-class SupplierDialog(Modal):
+class SupplierDialog(SectionedFormModal):
     def __init__(self, session, s: Supplier | None, parent=None):
-        super().__init__("تعديل مورد" if s else "مورد جديد", parent, size="medium")
+        super().__init__("تعديل مورد" if s else "مورد جديد", parent, basic_icon="truck")
         self.session, self.s, self.saved = session, s, None
         self.name = QLineEdit(s.name if s else "")
         self.name.setPlaceholderText("مثال: الشركة المتحدة لتجارة الإطارات")
@@ -124,18 +123,11 @@ class SupplierDialog(Modal):
         self.notes = QPlainTextEdit(s.notes if s else "")
         self.notes.setPlaceholderText("أي معلومة تفيد عند التعامل مع المورد")
         self.notes.setFixedHeight(64)
-        basic, basic_layout, _ = section_card("البيانات الأساسية", "truck", compact=True)
         for title, editor in (("اسم المورد *", self.name), ("رقم الموبايل *", self.mobile),
                               ("العنوان", self.address), ("ملاحظات", self.notes)):
-            basic_layout.addWidget(field(title, editor))
-        basic_layout.addStretch(1)
+            self.basic_fields.addWidget(field(title, editor))
 
-        self.extra_card, extra_layout, _ = section_card("البيانات الإضافية", "phone", compact=True)
-        self.more = QCheckBox("إظهار البيانات الإضافية")
-        self.more_box = QWidget()
-        mf = QVBoxLayout(self.more_box)
-        mf.setContentsMargins(0, 0, 0, 0)
-        mf.setSpacing(LAYOUT["compact_card_spacing"])
+        mf = self.detail_fields
         self.contact = QLineEdit(s.contact_person if s else "")
         self.contact.setPlaceholderText("مثال: أ/ مصطفى")
         self.phone2 = ltr_edit("02xxxxxxxx")
@@ -172,26 +164,12 @@ class SupplierDialog(Modal):
         mf.addWidget(hint)
         self.vat_fields = SupplierVatFields(mf, s, side_by_side=True)
         mf.addWidget(field("بيانات التحويل", self.bank))
-        self.more_box.setVisible(False)
-        extra_layout.addWidget(self.more_box)
-        extra_layout.addStretch(1)
-        panel_minimum = (2 * LAYOUT["form_field_min"] + LAYOUT["pane_gap"]
-                         + 2 * LAYOUT["compact_card_padding_x"])
-        self.body.addWidget(AdaptiveFields([basic, self.extra_card], minimum_width=panel_minimum))
-        basic_layout.insertWidget(basic_layout.count() - 1, self.more)
-        self.extra_card.hide()
-        self.more.toggled.connect(self._toggle_details)
+        self.finish_sections(expanded=s and any((
+            s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
+            s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")))
         self.vat_fields.status.currentIndexChanged.connect(self.request_content_fit)
-        if s and any((s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
-                      s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")):
-            self.more.setChecked(True)
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
-
-    def _toggle_details(self, expanded: bool) -> None:
-        self.more_box.setVisible(expanded)
-        self.extra_card.setVisible(expanded)
-        self.set_form_size("large" if expanded else "medium")
 
     def save(self) -> None:
         try:
