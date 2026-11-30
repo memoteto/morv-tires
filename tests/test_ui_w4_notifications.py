@@ -63,6 +63,23 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertIs(dlg.focusWidget(), editor)
                 dlg.close()
 
+    def test_first_notification_on_hidden_host_is_safe_and_not_queued(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.notifications import notify
+
+        host = own_widget(self, QWidget())
+        self.assertFalse(host.isVisible())
+        toast = notify(host, "تم الحفظ")
+        self.assertTrue(toast.isHidden())
+        self.assertFalse(toast._timer.isActive())
+        host.show()
+        self.app.processEvents()
+        self.assertFalse(toast.isVisible())
+        self.assertIs(notify(host, "تم التحديث"), toast)
+        self.assertTrue(toast.isVisible())
+        host.close()
+
     def test_expiry_and_host_hide_stop_the_timer(self):
         from PySide6.QtTest import QTest
 

@@ -13,7 +13,6 @@ class Toast(QFrame):
         super().__init__(host)
         self.setObjectName("centralToast")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.hide()
         self._message = None
         self._elapsed = QElapsedTimer()
         self._timer = QTimer(self)
@@ -57,6 +56,7 @@ class Toast(QFrame):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(tokens.LAYOUT["toast_progress_height"])
         layout.addWidget(self.progress)
+        self.hide()
         host.installEventFilter(self)
 
     def present(self, title: str, details: str = "", level: str = "success") -> None:
