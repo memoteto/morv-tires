@@ -42,6 +42,31 @@ class DepositDialogsUiTest(unittest.TestCase):
         self.assertEqual(docs.docs.count(), 1)
         self.assertTrue(docs.reverse_btn.isEnabled())
 
+    def test_financial_dialogs_use_central_fields_and_empty_footer(self):
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
+        from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
+        from morv.ui.receipt_dialogs import ReceiptDialog
+        from morv.ui.widgets import Field, dispose
+
+        for cls in (ReceiptDialog, DepositDialog):
+            dlg = cls(self.session, self.cust, "عميل وهمي")
+            self.addCleanup(dispose, dlg, self.app)
+            self.assertIsInstance(dlg.amount.parentWidget(), Field)
+            self.assertIsInstance(dlg.date.parentWidget(), Field)
+        for dlg in (CustomerDocumentsDialog(self.session, self.cust, "عميل وهمي"),
+                    InterestRecognitionDialog(self.session), ReverseInterestDialog(self.session)):
+            self.addCleanup(dispose, dlg, self.app)
+            self.assertFalse(dlg.footer.isHidden())
+            buttons = dlg.footer.findChildren(QPushButton)
+            self.assertEqual([btn.text() for btn in buttons], ["إغلاق"])
+        docs = CustomerDocumentsDialog(self.session, self.cust, "عميل وهمي")
+        self.addCleanup(dispose, docs, self.app)
+        self.assertTrue(docs.docs_field.isHidden())
+        self.assertTrue(docs.reverse_btn.isHidden())
+        docs.reverse_selected()
+
     def test_kind_switch_hides_the_payment_method_for_an_application(self):
         from morv.ui.deposit_dialogs import DepositDialog
         from morv.ui.widgets import dispose

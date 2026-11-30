@@ -8,19 +8,22 @@ from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra import customer_receipts, ledger
 from morv.infra.customer_receipts import ReceiptError
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, form, ltr_edit, muted
+from morv.ui import summary_widgets
+from morv.ui.adaptive_layout import AdaptiveFields
+from morv.ui.widgets import DateEdit, field, ltr_edit, muted
+from morv.core.text import ltr
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة إلكترونية"}
 
 
 class ReceiptDialog(Modal):
     def __init__(self, session, customer_id: int, customer_name: str, parent=None):
-        super().__init__("سند قبض", parent, width=520)
+        super().__init__("سند قبض", parent)
         self.session, self.customer_id, self.saved = session, customer_id, None
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         owed = customer_receipts.customer_balance(session.con, customer_id)
-        self.body.addWidget(muted(f"العميل: {customer_name} · الدين الآجل المتبقي: {fmt(owed)}"))
-        f = form()
+        self.body.addWidget(summary_widgets.details([("العميل", customer_name)]))
+        self.body.addWidget(summary_widgets.metrics([("الدين الآجل المتبقي", ltr(fmt(owed)))]))
         self.method = QComboBox()
         for key in customer_receipts.METHODS:
             self.method.addItem(METHOD_LABELS[key], key)
@@ -31,11 +34,11 @@ class ReceiptDialog(Modal):
             self.amount.setText(fmt(owed).replace(",", ""))
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("ملاحظات (اختياري)")
-        f.addRow("طريقة القبض *", self.method)
-        f.addRow("التاريخ *", self.date)
-        f.addRow("المبلغ *", self.amount)
-        f.addRow("ملاحظات", self.notes)
-        self.body.addLayout(f)
+        self.body.addWidget(AdaptiveFields([field("طريقة القبض *", self.method), field("التاريخ *", self.date)]))
+        self.amount_field = field("المبلغ *", self.amount)
+        self.body.addWidget(self.amount_field)
+        self.body.addWidget(field("ملاحظات", self.notes))
+        self.amount.textChanged.connect(lambda _text: self.amount_field.set_error())
         self.add_footer("تسجيل السند", self.save)
         self.amount.setFocus()
 
@@ -43,7 +46,7 @@ class ReceiptDialog(Modal):
         try:
             amount = parse_money(self.amount.text())
         except MoneyError as e:
-            self.notice.show_message(f"المبلغ: {e}")
+            self.amount_field.set_error(str(e))
             return
         try:
             self.saved = customer_receipts.post_receipt(
@@ -58,16 +61,14 @@ class ReceiptDialog(Modal):
 
 class ReverseReceiptDialog(Modal):
     def __init__(self, session, receipt_id: int, parent=None):
-        super().__init__("عكس سند قبض", parent, width=520)
+        super().__init__("عكس سند قبض", parent, size="small")
         self.session, self.receipt_id, self.saved = session, receipt_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل سند عكسي بتاريخ اليوم ويبقى السند الأصلي كما هو في السجل."))
-        f = form()
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("سبب العكس (إلزامي)")
-        f.addRow("سبب العكس *", self.reason)
-        self.body.addLayout(f)
-        self.add_footer("عكس السند", self.save)
+        self.body.addWidget(field("سبب العكس *", self.reason))
+        self.add_footer("عكس السند", self.save, danger=True)
         self.reason.setFocus()
 
     def save(self) -> None:
