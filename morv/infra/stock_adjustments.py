@@ -41,6 +41,7 @@ class Priced:
     alloc: tuple                        # loss only: (layer_id, qty, cost)
     lots: dict                          # loss only: lot_id -> qty
     dot: str | None
+    released: tuple = ()                # loss only: writedown released per allocation
 
 
 @dataclass(frozen=True)
@@ -111,12 +112,12 @@ def _price(con, i: int, ln: AdjustLine) -> Priced:
     try:
         suggested = inventory.suggest_lots(con, ln.item_id, ln.qty)
         lots = inventory._check_picks(con, ln.item_id, ln.qty, ln.picks) if ln.picks else suggested
-        layers = con.execute("SELECT id, qty_remaining, cost_remaining FROM cost_layers "
-                             "WHERE item_id=? AND qty_remaining > 0 ORDER BY id", (ln.item_id,)).fetchall()
-        alloc = costing.plan_fifo(layers, ln.qty)
+        layers = inventory.open_layers(con, ln.item_id)
+        alloc = costing.plan_fifo([row[:3] for row in layers], ln.qty)
     except (inventory.StockError, costing.InsufficientStock) as e:
         raise StockAdjustError(f"السطر {i}: {e}") from e
-    return Priced(ln, sum(c for _, _, c in alloc), "fifo", None, None, tuple(alloc), lots, None)
+    return Priced(ln, sum(c for _, _, c in alloc), "fifo", None, None, tuple(alloc), lots, None,
+                  tuple(inventory.plan_release(layers, alloc)))
 
 
 def preview(con: sqlite3.Connection, by, lines: list) -> list:
@@ -131,10 +132,10 @@ def _digest(kind, day, reason, lines) -> str:
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _entry_lines(gain: int, loss: int) -> list:
+def _entry_lines(gain: int, loss: int, released: int = 0) -> list:
     out = []
     if loss:
-        out += [(SHORTAGE_ACCOUNT, loss, 0), (INVENTORY_ACCOUNT, 0, loss)]
+        out += inventory.consumption_lines(SHORTAGE_ACCOUNT, loss, released)
     if gain:
         out += [(INVENTORY_ACCOUNT, gain, 0), (SURPLUS_ACCOUNT, 0, gain)]
     return out
@@ -150,12 +151,12 @@ def _reversal_lines(restored: int, removed: int) -> list:
     return out
 
 
-def _new_header(con, by, key, digest, kind, day, reason, reverses_id, memo, gain, loss):
+def _new_header(con, by, key, digest, kind, day, reason, reverses_id, memo, gain, loss, released=0):
     adj_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_adjustments").fetchone()[0]
     number = f"SA-{adj_id:06d}"
     try:
         entry_id = ledger.post_entry(con, by, day, "stock_adjustment", adj_id, f"{memo} {number}: {reason}",
-                                     _reversal_lines(gain, loss) if kind == "reversal" else _entry_lines(gain, loss))
+                                     _reversal_lines(gain, loss) if kind == "reversal" else _entry_lines(gain, loss, released))
     except ledger.LedgerError as e:
         raise StockAdjustError(str(e)) from e
     con.execute("INSERT INTO stock_adjustments (id, number, request_key, payload_hash, kind, adjust_date, reason, "
@@ -190,11 +191,8 @@ def _write_loss(con, by, adj_id: int, no: int, p: Priced) -> None:
         con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand - ? WHERE id=?", (q, lot_id))
         con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, adjustment_line_id, user_id) "
                     "VALUES (?,?,'adjust_out',?,?,?)", (ln.item_id, lot_id, -q, line_id, by.id))
-    for layer_id, q, c in p.alloc:
-        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ?, cost_remaining = cost_remaining - ? "
-                    "WHERE id=?", (q, c, layer_id))
-        con.execute("INSERT INTO cost_allocations (adjustment_line_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                    (line_id, layer_id, q, c))
+    for (layer_id, q, c), w in zip(p.alloc, p.released, strict=True):
+        inventory.consume_layer(con, layer_id, q, c, w, "adjustment_line_id", line_id)
 
 
 def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_date: str | None, reason: str,
@@ -223,7 +221,9 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
         priced = [_price(con, i, ln) for i, ln in enumerate(shaped, start=1)]
         gain = sum(p.value for p in priced if p.line.direction == "gain")
         loss = sum(p.value for p in priced if p.line.direction == "loss")
-        adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss)
+        released = sum(sum(p.released) for p in priced if p.line.direction == "loss")
+        adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss,
+                                     released)
         for no, p in enumerate(priced, start=1):
             if p.line.direction == "gain":
                 _write_gain(con, by, adj_id, number, no, p, day)

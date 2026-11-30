@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from morv.core.money import fmt
-from morv.infra import customer_receipts, income_statement, ledger, suspended_balances
+from morv.infra import customer_receipts, income_statement, inventory, ledger, suspended_balances
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
@@ -216,8 +216,10 @@ def sales_profit(con, start: str, end: str) -> Table:
             "GROUP BY i.id", (start, end)):
         row = slot(item_id, code, name)
         row[2], row[3] = qty, net
+    released = (" - coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.issue_id = si.id), 0)"
+                if inventory.has_release(con) else "")
     for item_id, cost in con.execute(
-            "SELECT si.item_id, sum(si.cost_total) FROM stock_issues si JOIN sales s ON s.id = si.source_id "
+            f"SELECT si.item_id, sum(si.cost_total{released}) FROM stock_issues si JOIN sales s ON s.id = si.source_id "
             "WHERE si.source_type = 'sale' AND s.sale_date BETWEEN ? AND ? GROUP BY si.item_id", (start, end)):
         if item_id in items:
             items[item_id][5] = cost

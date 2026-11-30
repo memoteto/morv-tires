@@ -203,7 +203,7 @@ class UpgradeTest(NrvBase):
         tables = ("journal_entries", "journal_lines", "stock_lots", "stock_issues", "cost_allocations", "audit_log")
         before = {t: con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}
         layers_before = con.execute("SELECT id, item_id, qty_remaining, cost_remaining FROM cost_layers").fetchall()
-        migrate(con, self.migs)
+        migrate(con, self.migs[:46])
         self.assertEqual(current_version(con), 46)
         self.assertEqual({t: con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}, before)
         self.assertEqual(con.execute("SELECT id, item_id, qty_remaining, cost_remaining FROM cost_layers").fetchall(),
@@ -211,6 +211,39 @@ class UpgradeTest(NrvBase):
         self.assertEqual(con.execute("SELECT DISTINCT writedown_remaining FROM cost_layers").fetchall(), [(0,)])
         self.assertEqual(inventory.reconcile(con), [])
         sales.post_sale(con, admin, request_key="old-sale-0002", customer_id=None,
+                        lines=[sales.SaleLineIn(item, 1, 200000)], payments=[Payment("cash", 200000, received=200000)],
+                        sale_date="2026-11-11")
+        self.assertEqual(inventory.reconcile(con), [])
+
+
+class UpgradeTo47Test(NrvBase):
+    """46 to 47 on a database with a written-down layer and a sale made before the release rule existed."""
+
+    def test_old_allocations_keep_zero_release_and_reconcile_stays_clean(self):
+        from morv.core.sales_rules import Payment
+        from morv.infra import purchasing, sales, users
+        migs = load_migrations()
+        self.assertEqual(migs[46].name, "allocation_writedown_release")
+        con = open_db(self.dir / "v46.db", create=True)
+        self.addCleanup(con.close)
+        migrate(con, migs[:46])
+        admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
+        con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        item = con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                           "VALUES ('tire','TR-9','TR-9','tr-9',200000,180000,160000) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(con, admin, request_key="v46-buy-0001", supplier_id=1, supplier_invoice_no="S-1",
+                                invoice_date="2026-11-01", lines=[purchasing.PurchaseLine(item, 4, 100000, "2024")])
+        sales.post_sale(con, admin, request_key="v46-sale-0001", customer_id=None,
+                        lines=[sales.SaleLineIn(item, 1, 200000)], payments=[Payment("cash", 200000, received=200000)],
+                        sale_date="2026-11-10")
+        before = con.execute("SELECT id, issue_id, layer_id, qty, cost FROM cost_allocations ORDER BY id").fetchall()
+        migrate(con, migs)
+        self.assertEqual(current_version(con), 47)
+        self.assertEqual(con.execute("SELECT id, issue_id, layer_id, qty, cost FROM cost_allocations ORDER BY id").fetchall(),
+                         before)
+        self.assertEqual(con.execute("SELECT DISTINCT writedown_released FROM cost_allocations").fetchall(), [(0,)])
+        self.assertEqual(inventory.reconcile(con), [])
+        sales.post_sale(con, admin, request_key="v46-sale-0002", customer_id=None,
                         lines=[sales.SaleLineIn(item, 1, 200000)], payments=[Payment("cash", 200000, received=200000)],
                         sale_date="2026-11-11")
         self.assertEqual(inventory.reconcile(con), [])
