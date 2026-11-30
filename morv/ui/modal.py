@@ -1,12 +1,13 @@
 """The one modal window of the app, without an OS title bar."""
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
+                               QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, activate_button, danger_button, primary_button
+from morv.ui.widgets import Notice, activate_button, danger_button, primary_button, section_card
 
 
 class _ContentFitFilter(QObject):
@@ -243,6 +244,38 @@ class Modal(QDialog):
         pos = geo.center() - self.rect().center()
         self.move(pos)
         self._clamp_position()
+
+
+class SectionedFormModal(Modal):
+    def __init__(self, title, parent=None, *, basic_icon, details_title="البيانات الإضافية",
+                 details_icon="phone"):
+        super().__init__(title, parent, size="medium")
+        self.basic_card, self.basic_fields, _ = section_card("البيانات الأساسية", basic_icon, compact=True)
+        self.extra_card, extra_layout, _ = section_card(details_title, details_icon, compact=True)
+        self.more = QCheckBox(f"إظهار {details_title}")
+        self.more_box = QWidget()
+        self.detail_fields = QVBoxLayout(self.more_box)
+        self.detail_fields.setContentsMargins(0, 0, 0, 0)
+        self.detail_fields.setSpacing(tokens.LAYOUT["compact_card_spacing"])
+        self.more_box.hide()
+        extra_layout.addWidget(self.more_box)
+        extra_layout.addStretch(1)
+
+    def finish_sections(self, *, expanded=False):
+        self.basic_fields.addWidget(self.more)
+        self.basic_fields.addStretch(1)
+        layout = tokens.LAYOUT
+        panel_minimum = 2 * layout["form_field_min"] + layout["pane_gap"] + 2 * layout["compact_card_padding_x"]
+        self.sections = AdaptiveFields([self.basic_card, self.extra_card], minimum_width=panel_minimum)
+        self.body.addWidget(self.sections)
+        self.extra_card.hide()
+        self.more.toggled.connect(self._toggle_details)
+        self.more.setChecked(bool(expanded))
+
+    def _toggle_details(self, expanded: bool) -> None:
+        self.more_box.setVisible(expanded)
+        self.extra_card.setVisible(expanded)
+        self.set_form_size("large" if expanded else "medium")
 
 
 class Confirm(Modal):

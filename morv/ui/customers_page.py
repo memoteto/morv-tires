@@ -1,6 +1,6 @@
 """Customers screen: searchable list, row preview, add and edit dialog."""
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
-                               QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QSpinBox)
 
 from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
@@ -10,7 +10,7 @@ from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
-from morv.ui.modal import Modal
+from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
@@ -128,14 +128,15 @@ class CustomersPage(ListPage):
             self.reload(keep_id=dlg.saved.id)
 
 
-class CustomerDialog(Modal):
+class CustomerDialog(SectionedFormModal):
     def __init__(self, session, c: Customer | None, parent=None):
-        super().__init__("تعديل عميل" if c else "عميل جديد", parent)
+        super().__init__("تعديل عميل" if c else "عميل جديد", parent, basic_icon="user",
+                         details_title="بيانات التقسيط والآجل")
         self.session = session
         self.c = c
         self.saved = None
         self.vehicles: list[Vehicle] = list(c.vehicles) if c else []
-        lay = self.body
+        lay = self.basic_fields
         self.name = QLineEdit(c.name if c else "")
         self.name.setPlaceholderText("الاسم ثلاثي على الأقل")
         self.mobile = ltr_edit("01xxxxxxxxx")
@@ -175,11 +176,7 @@ class CustomerDialog(Modal):
         lay.addWidget(self.vlist)
         self._refresh_vehicles()
 
-        self.more = QCheckBox("بيانات التقسيط والآجل")
-        lay.addWidget(self.more)
-        self.more_box = QWidget()
-        mf = QVBoxLayout(self.more_box)
-        mf.setContentsMargins(0, 0, 0, 0)
+        mf = self.detail_fields
         self.national_id = ltr_edit("14 رقمًا")
         self.national_id.setText(c.national_id if c else "")
         self.work = QLineEdit(c.work_place if c else "")
@@ -206,12 +203,8 @@ class CustomerDialog(Modal):
         ]))
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
         mf.addWidget(self.wa)
-        self.more_box.setVisible(False)
-        lay.addWidget(self.more_box)
-        self.more.toggled.connect(self.more_box.setVisible)
-        self.more.toggled.connect(self.request_content_fit)
-        if c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit, c.tax_id, c.whatsapp_ok)):
-            self.more.setChecked(True)
+        self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
+                                                 c.tax_id, c.whatsapp_ok)))
 
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
