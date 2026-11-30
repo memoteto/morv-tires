@@ -11,6 +11,8 @@ from morv.infra.db.connection import transaction
 from morv.infra.users import audit
 
 LOSS = inventory_writedowns.LOSS
+SCRAP_ACCOUNT = "5290"
+SCRAP_KEY = "inventory.defective.scrap_enabled"
 TARGETS = ("cosmetic", "safety")
 
 
@@ -22,6 +24,12 @@ class DefectiveError(ValueError):
 class SegmentIn:
     segment_id: int
     amount: int = 0
+
+
+@dataclass(frozen=True)
+class ScrapIn:
+    segment_id: int
+    qty: int
 
 
 @dataclass(frozen=True)
@@ -84,18 +92,20 @@ def _last_date(con, segment_id: int) -> str:
 
 
 def _insert_header(con, by, kind: str, key: str, h: str, day: str, reason: str, reference: str, amount: int,
-                   reverses_id: int | None, memo: str, lines: list) -> tuple:
+                   reverses_id: int | None, memo: str, lines: list, entry_id: int | None = None,
+                   purchase_return_id: int | None = None) -> tuple:
     new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM defective_disposals").fetchone()[0]
     number = f"DD-{day[:4]}-{new_id:06d}"
-    entry_id = None
-    if amount:
+    if amount and entry_id is None:
         try:
             entry_id = ledger.post_entry(con, by, day, "defective_disposal", new_id, f"{memo} {number}", lines)
         except ledger.LedgerError as e:
             raise DefectiveError(str(e)) from e
     con.execute("INSERT INTO defective_disposals (id, number, kind, disposal_date, reference, reason, request_key, "
-                "payload_hash, reverses_id, ledger_amount, entry_id, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                (new_id, number, kind, day, reference, reason, key, h, reverses_id, amount, entry_id, by.id))
+                "payload_hash, reverses_id, ledger_amount, entry_id, user_id, purchase_return_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (new_id, number, kind, day, reference, reason, key, h, reverses_id, amount, entry_id, by.id,
+                 purchase_return_id))
     return new_id, number
 
 
@@ -192,13 +202,13 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
             return old
         head = con.execute("SELECT kind, disposal_date, reference, reverses_id, ledger_amount, number "
                            "FROM defective_disposals WHERE id=?", (disposal_id,)).fetchone()
-        if not head or head[3] is not None or head[0] not in ("classify", "impair", "recover"):
-            raise DefectiveError("يُعكس مستند تصنيف أو هبوط أو استرداد أصلي فقط")
+        if not head or head[3] is not None or head[0] not in ("classify", "impair", "recover", "scrap_loss"):
+            raise DefectiveError("يُعكس مستند تصنيف أو هبوط أو استرداد أو شطب أصلي فقط (ومرتجع المورد بعكسه)")
         if con.execute("SELECT 1 FROM defective_disposals WHERE reverses_id=?", (disposal_id,)).fetchone():
             raise DefectiveError("المستند معكوس سابقًا")
         if day < head[1]:
             raise DefectiveError("تاريخ العكس قبل تاريخ المستند")
-        lines = con.execute("SELECT id, segment_id, unit_from, qty, amount, status_from, status_to "
+        lines = con.execute("SELECT id, segment_id, unit_from, qty, amount, status_from, status_to, carried, hist "
                             "FROM defective_disposal_lines WHERE disposal_id=? ORDER BY id", (disposal_id,)).fetchall()
         for ln in lines:
             if con.execute("SELECT 1 FROM defective_disposal_lines l JOIN defective_disposals d ON d.id = l.disposal_id "
@@ -209,13 +219,20 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
             if ln[5] and con.execute("SELECT status FROM defective_stock WHERE id=?", (ln[1],)).fetchone()[0] != ln[6]:
                 raise DefectiveError(f"القطعة {ln[1]}: تغيّرت حالتها بعد المستند")
         amount = head[4]
-        mirrored = [(a, c, d) for a, d, c in _value_entry(head[0], amount)] if amount else []
+        if head[0] == "scrap_loss":
+            mirrored = [("1430", amount, 0), (SCRAP_ACCOUNT, 0, amount)] if amount else []
+        else:
+            mirrored = [(a, c, d) for a, d, c in _value_entry(head[0], amount)] if amount else []
         new_id, number = _insert_header(con, by, head[0], key, h, day, reason, head[2], amount, disposal_id,
                                         f"عكس {head[5]}", mirrored)
         for ln in lines:
             con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, amount, "
-                        "status_from, status_to) VALUES (?,?,?,?,?,?,?)",
-                        (new_id, ln[1], ln[2], ln[3], ln[4], ln[6], ln[5]))
+                        "status_from, status_to, carried, hist) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (new_id, ln[1], ln[2], ln[3], ln[4], ln[6], ln[5], ln[7], ln[8]))
+            if head[0] == "scrap_loss":
+                con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining + ?, carried_remaining = "
+                            "carried_remaining + ? WHERE id=?", (ln[3], ln[7], ln[1]))
+                continue
             seg = con.execute("SELECT base_in, qty_in, qty_remaining FROM defective_stock WHERE id=?",
                               (ln[1],)).fetchone()
             if ln[5]:
@@ -226,3 +243,83 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
                             (sum(now[seg[1] - seg[2]:]), ln[1]))
         audit(con, by, "inventory.defective.reverse", "defective_disposal", new_id, f"{number} يعكس {head[5]}")
     return Disposal(new_id, number, False)
+
+
+def authorize(con, by) -> None:
+    """Permission and commercial gate for documents that move defective units out (supplier return)."""
+    users.require(con, by, "inventory.defective.dispose", DefectiveError)
+    if settings.get(con, inventory_writedowns.ENABLED_KEY, "0") != "1":
+        raise DefectiveError("تصرفات المخزون المعيب غير مفعّلة تجاريًا بعد")
+
+
+def take_values(con, segment_id: int, qty: int, day: str) -> tuple[int, int, int]:
+    """Carried and historical value of the next `qty` units of a segment, and the unit index they start at."""
+    seg = _segment(con, segment_id)
+    if type(qty) is not int or not 0 < qty <= seg[2]:
+        raise DefectiveError(f"القطعة {segment_id}: الكمية المتاحة {seg[2]}")
+    if day < seg[6] or day < _last_date(con, segment_id):
+        raise DefectiveError(f"القطعة {segment_id}: التاريخ قبل دخولها أو قبل آخر تصرف عليها")
+    done = seg[1] - seg[2]
+    values = defective.replay(seg[3], seg[1], inventory_defective.events(con, segment_id))
+    hist_in = con.execute("SELECT hist_in FROM defective_stock WHERE id=?", (segment_id,)).fetchone()[0]
+    hist = defective.cumulative(hist_in, seg[1], done + qty) - defective.cumulative(hist_in, seg[1], done)
+    return sum(values[done:done + qty]), hist, done
+
+
+def record_move(con, by, *, kind: str, key: str, h: str, day: str, reason: str, reference: str, entry_id: int | None,
+                purchase_return_id: int | None, reverses_id: int | None, rows: list, restore: bool) -> int:
+    """Writes header and lines for units leaving or returning; rows are (segment, from, qty, ...)."""
+    amount = 0
+    if entry_id:
+        amount = con.execute("SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id=?",
+                             (entry_id,)).fetchone()[0]
+    new_id, _ = _insert_header(con, by, kind, key, h, day, reason, reference, amount, reverses_id, "", [],
+                               entry_id, purchase_return_id)
+    sign = 1 if restore else -1
+    for segment_id, first, qty, carried, hist, line_id in rows:
+        con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, carried, hist, "
+                    "purchase_return_line_id) VALUES (?,?,?,?,?,?,?)",
+                    (new_id, segment_id, first, qty, carried, hist, line_id))
+        con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining + ?, carried_remaining = "
+                    "carried_remaining + ? WHERE id=?", (sign * qty, sign * carried, segment_id))
+    return new_id
+
+
+def scrap_loss(con: sqlite3.Connection, by, *, request_key: str, lines: list[ScrapIn], disposal_date: str,
+               reason: str, reference: str) -> Disposal:
+    """Writes off classified units at carried value (Dr 5290 / Cr 1430); gated by a setting."""
+    key, reason, reference, day = _common(con, by, "inventory.defective.dispose", request_key, reason, reference,
+                                          disposal_date)
+    if settings.get(con, SCRAP_KEY, "0") != "1":
+        raise DefectiveError("شطب المعيب مغلق حتى يعتمد المحاسب أثره الضريبي")
+    if not lines or len({x.segment_id for x in lines}) != len(lines):
+        raise DefectiveError("اختر قطعًا غير مكررة")
+    h = _digest("scrap_loss", day, reason, reference, [[x.segment_id, x.qty] for x in lines])
+    with transaction(con):
+        if (old := _replayed(con, key, h)):
+            return old
+        rows = []
+        for x in lines:
+            if _segment(con, x.segment_id)[5] == "pending":
+                raise DefectiveError(f"القطعة {x.segment_id}: بانتظار الفحص؛ صنِّفها قبل الشطب")
+            carried, hist, first = take_values(con, x.segment_id, x.qty, day)
+            rows.append((x.segment_id, first, x.qty, carried, hist, None))
+        total = sum(r[3] for r in rows)
+        entry = [(SCRAP_ACCOUNT, total, 0), ("1430", 0, total)] if total else []
+        new_id, number = _insert_header(con, by, "scrap_loss", key, h, day, reason, reference, total, None,
+                                        "شطب معيب", entry)
+        for segment_id, first, qty, carried, hist, _ in rows:
+            con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, carried, hist) "
+                        "VALUES (?,?,?,?,?,?)", (new_id, segment_id, first, qty, carried, hist))
+            con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining - ?, carried_remaining = "
+                        "carried_remaining - ? WHERE id=?", (qty, carried, segment_id))
+        audit(con, by, "inventory.defective.scrap_loss", "defective_disposal", new_id, f"{number} · {total}")
+    return Disposal(new_id, number, False)
+
+
+def has_later(con, segment_id: int, line_id: int) -> bool:
+    """True when an active operation on the segment came after the given disposal line."""
+    return bool(con.execute(
+        "SELECT 1 FROM defective_disposal_lines l JOIN defective_disposals d ON d.id = l.disposal_id "
+        "WHERE l.segment_id=? AND l.id > ? AND d.reverses_id IS NULL AND NOT EXISTS "
+        "(SELECT 1 FROM defective_disposals x WHERE x.reverses_id = d.id)", (segment_id, line_id)).fetchone())
