@@ -1,0 +1,5 @@
+source_ref=docs/p07-defective-design
+source_sha=97bacd39af7a5bf014c5c6435a39919c3b523f54
+checkout_sha=ff8ec06b6adbe716c2fef35e764040a66ab77587
+run_id=46425432216
+run_attempt=1
