@@ -26,6 +26,8 @@ def alert_text(a) -> str:
     if a.kind == "safe_count":
         when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
         return f"{when} · رصيدها {ltr(fmt(a.amount))}"
+    if a.kind in ('interest', 'supplier_due', 'credit_due'):
+        return f'{a.detail} · {ltr(fmt(a.amount))}'
     return a.detail
 
 def alert_notice(alert):
@@ -62,9 +64,9 @@ _TITLES = {"late": "أقساط متأخرة", "due_today": "أقساط اليو�
            "safe_count": "جرد الخزنة", "backup": "النسخ الاحتياطي", "cash_close": "الإقفال اليومي",
            "period_lock": "قفل الفترة المالية", "interest": "مراجعة فوائد التقسيط",
            "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء"}
-_ICONS = {"late": "clock", "due_today": "calendar", "old_dot": "tire", "safe_count": "cash",
-          "backup": "shield", "cash_close": "lock", "period_lock": "lock", "interest": "installments",
-          "low_stock": "inventory", "supplier_due": "truck", "credit_due": "customers"}
+_ICONS = {"late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
+          "backup": "shield-halved", "cash_close": "cash-register", "period_lock": "lock", "interest": "percent",
+          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users"}
 
 
 class AlertCenter(Modal):
@@ -127,7 +129,7 @@ class AlertCenter(Modal):
             action.setAccessibleName(_TITLES.get(alert.kind, alert.kind) + " · " + alert_text(alert))
             layout = QHBoxLayout(action)
             icon = QLabel()
-            icon.setPixmap(icons.icon(_ICONS.get(alert.kind, "alert"), tokens.ICON_PRIMARY, 22).pixmap(22, 22))
+            icon.setPixmap(icons.icon('fa6-' + _ICONS[alert.kind], tokens.ICON_PRIMARY, 22).pixmap(22, 22))
             layout.addWidget(icon)
             text = QVBoxLayout()
             title = QLabel(_TITLES.get(alert.kind, alert.kind))
@@ -135,7 +137,9 @@ class AlertCenter(Modal):
             text.addWidget(title)
             text.addWidget(alert_notice(alert))
             layout.addLayout(text, 1)
-            layout.addWidget(QLabel("‹"))
+            arrow = QLabel()
+            arrow.setPixmap(icons.icon('fa6-chevron-left', tokens.ICON_MUTED, 12).pixmap(12, 12))
+            layout.addWidget(arrow)
             for child in action.findChildren(QWidget):
                 child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             action.clicked.connect(lambda _checked=False, a=alert: self._open_alert(a))

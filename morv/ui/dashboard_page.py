@@ -10,6 +10,7 @@ from morv.core.text import ltr
 from morv.infra import dashboard_view
 from morv.ui import icons, tokens
 from morv.ui.alert_center import alert_notice
+from morv.ui.alert_feed import feed_for
 from morv.ui.pos_page import PAYMENT_LABELS
 from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
@@ -70,6 +71,8 @@ class DashboardPage(QWidget):
         row2.addWidget(self._breakdown_card(), 1)
         root.addLayout(row2)
         root.addStretch(1)
+        self.alert_feed = feed_for(session, self)
+        self.alert_feed.changed.connect(self._on_alerts)
         # Data loaded in showEvent only; no eager reload here to avoid blocking startup.
 
     def _header(self) -> QFrame:
@@ -197,7 +200,9 @@ class DashboardPage(QWidget):
                 self._on_data(view)
 
         user = self.session.user
-        run_async(lambda con: dashboard_view.get(con, period=period, by=user),
+        if not self.alert_feed.loaded and not self.alert_feed.busy:
+            self.alert_feed.refresh()
+        run_async(lambda con: dashboard_view.get(con, period=period, by=user, include_alerts=False),
                   on_done, self, self.session.con)
 
     def _on_data(self, v) -> None:
@@ -215,7 +220,6 @@ class DashboardPage(QWidget):
         for code, amount in v.account_balances:
             self.balance_values[code].setText(ltr(fmt(amount)))
         self._fill_chart(v.chart_days)
-        self._fill_alerts(v.alerts)
         self._fill_recent(v.recent)
         self._fill_breakdown(v.pay_today, v.top_month)
 
@@ -252,10 +256,17 @@ class DashboardPage(QWidget):
     def _fill_alerts(self, alerts: tuple) -> None:
         self._clear(self.alerts_col)
         if not alerts:
-            self.alerts_col.addWidget(muted("لا توجد تنبيهات الآن."))
+            self.alerts_col.addWidget(muted("لا توجد إشعارات تحتاج إلى إجراء"))
             return
         for a in alerts:
             self.alerts_col.addWidget(alert_notice(a))
+
+    def _on_alerts(self):
+        if self.alert_feed.error:
+            self._clear(self.alerts_col)
+            self.alerts_col.addWidget(muted("تعذر تحميل الإشعارات. أعد المحاولة من مركز الإشعارات."))
+        else:
+            self._fill_alerts(self.alert_feed.alerts)
 
     def _fill_recent(self, recent: tuple) -> None:
         self._clear(self.recent_col)

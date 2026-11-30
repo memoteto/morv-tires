@@ -19,6 +19,7 @@ class AlertFeed(QObject):
         self._again = False
         self._revision = session.con.total_changes
         self._ticks = 0
+        self._cache = {}
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self._poll)
         self.timer.start()
@@ -46,7 +47,7 @@ class AlertFeed(QObject):
 
         def fetch(con):
             with read_snapshot(con):
-                return business_alerts.active(con, user)
+                return business_alerts.active(con, user, cache=self._cache)
 
         def done(alerts, err):
             self.busy = False

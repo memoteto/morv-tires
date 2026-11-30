@@ -226,14 +226,46 @@ class MainWindow(QMainWindow):
         try:
             dlg.exec()
             key = dlg.selected_key
+            alert = dlg.selected_alert
         finally:
             dlg.deleteLater()
         if not key or not business_alerts.can_open(self.con, self.session.user, key):
             return
-        if key == "settings":
+        if alert is not None:
+            self.open_business_alert(alert)
+        elif key == "settings":
             self.open_backup()
         else:
             self.go_key(key)
+
+    def open_business_alert(self, alert):
+        """Navigate to an existing view or open a review dialog; never post an operation."""
+        if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
+                or not business_alerts.can_open(self.con, self.session.user, alert.nav_key)):
+            return
+        if alert.kind == 'backup':
+            self.open_backup()
+            return
+        self.go_key(alert.nav_key)
+        page = self.pages[alert.nav_key]
+        if alert.kind in ('late', 'due_today'):
+            page.setCurrentWidget(page.list_page)
+            page.list_page.set_filter('late' if alert.kind == 'late' else 'today')
+        elif alert.kind == 'interest':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.recognise_interest()
+        elif alert.kind in ('safe_count', 'cash_close', 'period_lock'):
+            getattr(page, {'safe_count': 'count_safe', 'cash_close': 'close_day',
+                           'period_lock': 'lock_period'}[alert.kind])()
+        elif alert.kind in ('old_dot', 'low_stock'):
+            page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
+            if alert.kind == 'low_stock':
+                page.stock_tab.set_filter('low')
+        elif alert.kind in ('supplier_due', 'credit_due'):
+            page.set_filter('month')
+            page.report_combo.setCurrentIndex(page.report_combo.findData(
+                'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
+            page.reload()
 
     def open_contract(self, sale_id: int) -> None:
         self.go_key("installments")

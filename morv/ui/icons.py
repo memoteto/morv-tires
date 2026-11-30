@@ -76,8 +76,9 @@ def svg_file(name: str, color: str) -> str:
 def icon(name: str, color: str, size: int = 20) -> QIcon:
     svg = (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{color}' "
            f"stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{PATHS.get(name, "")}</svg>")
-    if name == "bell":
-        svg = (Path(__file__).parent / "assets" / "fa6-bell.svg").read_text(encoding="utf-8")
+    if name == "bell" or name.startswith('fa6-'):
+        asset = 'fa6-bell' if name == 'bell' else name
+        svg = (Path(__file__).parent / "assets" / f"{asset}.svg").read_text(encoding="utf-8")
         svg = svg.replace("<path ", f"<path fill='{color}' ")
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pix = QPixmap(size * 2, size * 2)
