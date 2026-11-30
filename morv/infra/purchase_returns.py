@@ -5,8 +5,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing
-from morv.infra import ledger
+from morv.core import costing, inventory_nrv
+from morv.infra import inventory, inventory_writedowns, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -95,10 +95,11 @@ def _key(request_key: str) -> str:
 def _stock_row(con, purchase_line_id: int, supplier_id: int):
     """Joined purchase line, lot and cost layer: item, kind, cost, date, lot, layer, quantities, and the
     layer's own cost_total and recorded net allocations (an integrity check independent of unit cost)."""
+    written = "c.writedown_remaining" if inventory.has_column(con, "cost_layers", "writedown_remaining") else "0"
     return con.execute(
         "SELECT pl.item_id, i.kind, pl.unit_cost, p.received_date, l.id, l.qty_on_hand, c.id, c.qty_remaining, "
         "c.cost_remaining, l.ref_no, c.cost_total, "
-        "(SELECT coalesce(sum(cost), 0) FROM cost_allocations WHERE layer_id = c.id) "
+        f"(SELECT coalesce(sum(cost), 0) FROM cost_allocations WHERE layer_id = c.id), {written} "
         "FROM purchase_lines pl JOIN purchase_invoices p ON p.id = pl.invoice_id "
         "JOIN items i ON i.id = pl.item_id JOIN stock_lots l ON l.purchase_line_id = pl.id "
         "JOIN cost_layers c ON c.purchase_line_id = pl.id WHERE pl.id = ? AND p.supplier_id = ?",
@@ -283,6 +284,10 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
         # would violate journal_lines' "exactly one side positive" check, so it is omitted rather
         # than posted. The diff branch below still balances the entry on its own in that case.
         je_lines = [(INVENTORY_ACCOUNT, 0, total)]
+        refunds = [inventory_nrv.writedown_part(row[12], row[8], 0, value) if row[12] else 0
+                   for _no, _ln, row, value in shaped]
+        if sum(refunds):                                 # the layer's writedown leaves with its units, back to 5150
+            je_lines += [(inventory.ALLOWANCE_ACCOUNT, sum(refunds), 0), (inventory_writedowns.LOSS, 0, sum(refunds))]
         if quote.deductible_tax_total:
             je_lines.append((INPUT_VAT_ACCOUNT, 0, quote.deductible_tax_total))
         if settle > 0:
@@ -303,7 +308,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
                     "VALUES (?,?,?,?,?,'return',?,?,?,?,?,?,?,?,?,?)",
                     (return_id, number, key, digest, supplier_id, day, total, settle, reason, entry_id, by.id,
                      quote.tax_total, quote.deductible_tax_total, credit_note_ref, settlement_reason))
-        for (no, ln, row, value), vat in zip(shaped, quote.lines, strict=True):
+        for (no, ln, row, value), vat, refund in zip(shaped, quote.lines, refunds, strict=True):
             issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
             con.execute("INSERT INTO stock_issues (id, item_id, qty, cost_total, source_type, source_id, source_line_id, "
                         "journal_entry_id, user_id) VALUES (?,?,?,?,'purchase_return',?,?,?,?)",
@@ -315,12 +320,17 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand - ? WHERE id=?", (ln.qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, user_id) "
                         "VALUES (?,?,'issue',?,?,?)", (row[0], row[4], -ln.qty, issue_id, by.id))
-            con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ?, cost_remaining = cost_remaining - ? "
-                        "WHERE id=?", (ln.qty, value, row[6]))
-            con.execute("INSERT INTO cost_allocations (issue_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                        (issue_id, row[6], ln.qty, value))
+            inventory.consume_layer(con, row[6], ln.qty, value, refund, "issue_id", issue_id)
         audit(con, by, "purchase.return", "purchase_return", return_id, f"{number} · {total} · {reason}")
     return PostedReturn(return_id, number, total, False)
+
+
+def _refunded(con, return_id: int, line_no: int) -> int:
+    """Writedown the original return line took back to 5150, read from its recorded allocations."""
+    if not inventory.has_release(con):
+        return 0
+    return con.execute("SELECT coalesce(sum(a.writedown_released), 0) FROM cost_allocations a JOIN purchase_return_lines l "
+                       "ON l.issue_id = a.issue_id WHERE l.return_id=? AND l.line_no=?", (return_id, line_no)).fetchone()[0]
 
 
 def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: int, reason: str) -> PostedReturn:
@@ -360,6 +370,9 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
             raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق السطور والقيد؛ راجع الدفتر")
         diff = settle - total - deductible_total
         je_lines = [(INVENTORY_ACCOUNT, total, 0)]      # see post_return: a zero settlement omits the supplier line
+        refunded = [_refunded(con, return_id, no) for no in range(1, len(originals) + 1)]
+        if sum(refunded):
+            je_lines += [(inventory_writedowns.LOSS, sum(refunded), 0), (inventory.ALLOWANCE_ACCOUNT, 0, sum(refunded))]
         if deductible_total:
             je_lines.append((INPUT_VAT_ACCOUNT, deductible_total, 0))
         if settle > 0:
@@ -381,6 +394,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                      tax_total, deductible_total, src[7], src[8]))
         for no, (line_id, qty, value, allocated, tax, deductible, mode) in enumerate(originals, start=1):
             row = _stock_row(con, line_id, src[1])
+            refund = refunded[no - 1]
             line_pk = con.execute(
                 "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
                 "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -388,10 +402,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, purchase_return_line_id, user_id) "
                         "VALUES (?,?,'restock',?,?,?)", (row[0], row[4], qty, line_pk, by.id))
-            con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining + ?, cost_remaining = cost_remaining + ? "
-                        "WHERE id=?", (qty, value, row[6]))
-            con.execute("INSERT INTO cost_allocations (purchase_return_line_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                        (line_pk, row[6], -qty, -value))
+            inventory.consume_layer(con, row[6], -qty, -value, -refund, "purchase_return_line_id", line_pk)
         audit(con, by, "purchase.return.reverse", "purchase_return", new_id, f"{number} عكس {src[0]}")
     return PostedReturn(new_id, number, src[2], False)
 
