@@ -372,6 +372,19 @@ def sellable(con, segment_id: int, declared: bool, notes: str | None) -> None:
         raise DefectiveError(f"القطعة {segment_id}: فئة السلامة تُباع خردة فقط بإقرار وملاحظة «{SAFETY_NOTE}»")
 
 
+def repair_quote(con, x: RepairIn, day: str) -> tuple[int, int, int, int]:
+    """(carried, historical, first unit, value kept) for a repair line; refuses what repair() refuses."""
+    if _segment(con, x.segment_id)[5] != "cosmetic":
+        raise DefectiveError(f"القطعة {x.segment_id}: الإصلاح لفئة التجميلي فقط")
+    carried, hist, first = take_values(con, x.segment_id, x.qty, day)
+    if type(x.nrv) is not int or x.nrv <= 0:
+        raise DefectiveError("صافي القيمة القابلة للتحقق بعد الإصلاح عدد صحيح موجب بالقرش")
+    value = min(carried, x.nrv)
+    if value <= 0:
+        raise DefectiveError(f"القطعة {x.segment_id}: لا قيمة دفترية للإصلاح")
+    return carried, hist, first, value
+
+
 def repair(con: sqlite3.Connection, by, *, request_key: str, lines: list[RepairIn], disposal_date: str,
            reason: str, reference: str) -> Disposal:
     """Moves cosmetic units back to sellable stock at min(carried, NRV); repair cost stays an expense."""
@@ -387,13 +400,7 @@ def repair(con: sqlite3.Connection, by, *, request_key: str, lines: list[RepairI
             return old
         rows, priced, kept, cut = [], [], 0, 0
         for x in lines:
-            status = _segment(con, x.segment_id)[5]
-            if status != "cosmetic":
-                raise DefectiveError(f"القطعة {x.segment_id}: الإصلاح لفئة التجميلي فقط")
-            carried, hist, first = take_values(con, x.segment_id, x.qty, day)
-            value = min(carried, x.nrv)
-            if value <= 0:
-                raise DefectiveError(f"القطعة {x.segment_id}: لا قيمة دفترية للإصلاح")
+            carried, hist, first, value = repair_quote(con, x, day)
             item_id, lot_id = con.execute("SELECT item_id, lot_id FROM defective_stock WHERE id=?",
                                           (x.segment_id,)).fetchone()
             dot = con.execute("SELECT dot FROM stock_lots WHERE id=?", (lot_id,)).fetchone()[0] if lot_id else None

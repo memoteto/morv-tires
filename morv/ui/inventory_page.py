@@ -10,6 +10,7 @@ from morv.infra import inventory, items, settings, users
 from morv.infra.items import Item
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
+from morv.ui.defective_page import DefectivePage, can_view as can_view_defective
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal
@@ -24,6 +25,7 @@ class InventoryPage(QWidget):
         self._session = session
         self.lots_tab: "LotsPage | None" = None
         self.stock_tab: "StockPage | None" = None
+        self.defective_tab: "DefectivePage | None" = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 16, 24, 16)
         self.tabs = QTabWidget()
@@ -32,6 +34,8 @@ class InventoryPage(QWidget):
         # Lots and stock tabs are built on first selection to avoid blocking startup.
         self.tabs.addTab(QWidget(), muted_icon("calendar"), "الدفعات (DOT)")
         self.tabs.addTab(QWidget(), muted_icon("check"), "الجرد والتسويات")
+        if can_view_defective(session):
+            self.tabs.addTab(QWidget(), muted_icon("alert"), "المخزون المعيب")
         self.tabs.currentChanged.connect(self._refresh_tab)
         lay.addWidget(self.tabs)
 
@@ -55,6 +59,14 @@ class InventoryPage(QWidget):
             self.tabs.removeTab(2)
             self.tabs.insertTab(2, self.stock_tab, muted_icon("check"), "الجرد والتسويات")
             self.tabs.setCurrentIndex(2)
+            self.tabs.currentChanged.connect(self._refresh_tab)
+            return
+        if index == 3 and self.defective_tab is None:
+            self.tabs.currentChanged.disconnect(self._refresh_tab)
+            self.defective_tab = DefectivePage(self._session)
+            self.tabs.removeTab(3)
+            self.tabs.insertTab(3, self.defective_tab, muted_icon("alert"), "المخزون المعيب")
+            self.tabs.setCurrentIndex(3)
             self.tabs.currentChanged.connect(self._refresh_tab)
             return
         page = self.tabs.currentWidget()

@@ -58,6 +58,13 @@ FEATURE_SLOT = {
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
+    "inventory.defective.history": "page_actions",
+    "inventory.defective.classify": "record_actions",
+    "inventory.defective.impair": "record_actions",
+    "inventory.defective.recover": "record_actions",
+    "inventory.defective.repair": "record_actions",
+    "inventory.defective.sell": "record_actions",
+    "inventory.defective.supplier_return": "record_actions",
 }
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
@@ -67,6 +74,7 @@ LIST_HOSTS = {
     ("inventory_page", "ItemsPage"): "inventory",
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
+    ("defective_page", "DefectivePage"): "inventory",
     ("customers_page", "CustomersPage"): "customers",
     ("suppliers_page", "SuppliersPage"): "suppliers",
     ("installments_page", "ContractsPage"): "installments",
@@ -81,6 +89,8 @@ FEATURE_HOST = {
     "inventory.valuation.create_for_item": ("stock_pages", "StockPage"),
     "inventory.valuation.history": ("stock_pages", "StockPage"),
     "inventory.lot_price.set": ("stock_pages", "LotsPage"),
+    **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
+       for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
 
 
