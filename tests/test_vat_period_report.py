@@ -14,7 +14,7 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class VatPeriodReportTest(_Fixture, unittest.TestCase):
-    version = 43
+    version = 51
 
     def values(self, start, end, *, warning=False):
         table = reports.build(self.con, "vat", start, end)

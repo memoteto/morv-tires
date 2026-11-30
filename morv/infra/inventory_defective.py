@@ -51,6 +51,13 @@ def reconcile(con: sqlite3.Connection) -> list:
                 continue
             if now != r[4]:
                 bad.append(f"قطعة معيب {r[0]}: القيمة الدفترية {r[4]} ≠ المعاد حسابها من الأحداث {now}")
+        for r in q("SELECT s.id, s.qty_in, s.qty_remaining, coalesce(sum(l.qty), 0) FROM defective_stock s "
+                   "LEFT JOIN (SELECT x.segment_id, x.qty FROM defective_disposal_lines x JOIN defective_disposals h "
+                   "ON h.id = x.disposal_id WHERE h.kind IN ('sell', 'supplier_return', 'repair', 'scrap_loss') "
+                   "AND h.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM defective_disposals v "
+                   "WHERE v.reverses_id = h.id)) l ON l.segment_id = s.id GROUP BY s.id "
+                   "HAVING s.qty_in - coalesce(sum(l.qty), 0) <> s.qty_remaining"):
+            bad.append(f"قطعة معيب {r[0]}: الكمية المتبقية {r[2]} ≠ الداخل {r[1]} ناقص الخارج {r[3]}")
         for r in q("SELECT d.id FROM defective_disposals d WHERE (SELECT coalesce(sum(debit), 0) FROM journal_lines "
                    "WHERE entry_id = d.entry_id) <> d.ledger_amount OR (d.kind IN ('impair', 'recover') AND "
                    "(SELECT coalesce(sum(amount), 0) FROM defective_disposal_lines WHERE disposal_id = d.id) "
