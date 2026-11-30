@@ -71,7 +71,9 @@ def qss(t: dict) -> str:
     # QSS takes arrow images only as files, so the theme colour is drawn into one per mode
     t = {"arrow": icons.svg_file("chevron_down", t["muted"]),
          "arrow_off": icons.svg_file("chevron_down", t["border_strong"]),
-         "calendar": icons.svg_file("calendar", t["muted"]), **t}
+         "calendar": icons.svg_file("calendar", t["muted"]),
+         "checkmark": icons.svg_file("check", t["on_primary"]),
+         "checkmark_off": icons.svg_file("check", t["muted"]), **t}
     return f"""
 QWidget#side {{ background:{t['side']}; }}
 QLabel#brand {{ color:#FFFFFF; font-size:{t['fs']+3}px; font-weight:700; }}
@@ -215,7 +217,16 @@ QComboBox#statementFilter {{ padding-left:30px; padding-right:10px; }}
 QComboBox#statementFilter::drop-down {{ subcontrol-origin:border; subcontrol-position:top left;
                                        width:26px; border:0; background:transparent; }}
 QComboBox#statementFilter::down-arrow {{ image:none; width:10px; height:10px; }}
-QCheckBox::indicator {{ width:18px; height:18px; }}
+QCheckBox::indicator {{ width:18px; height:18px; border:1px solid {t['muted']};
+                       border-radius:4px; background:{t['surface']}; }}
+QCheckBox::indicator:unchecked:enabled:hover, QCheckBox::indicator:unchecked:enabled:focus {{
+    border-color:{t['primary']}; background:{t['surface2']}; }}
+QCheckBox::indicator:checked {{ background:{t['primary']}; border-color:{t['primary']};
+                               image:url({t['checkmark']}); }}
+QCheckBox::indicator:indeterminate {{ background:{t['primary_soft']}; border-color:{t['primary']};
+                                     image:none; }}
+QCheckBox::indicator:disabled {{ background:{t['surface2']}; border-color:{t['border']}; }}
+QCheckBox::indicator:checked:disabled {{ image:url({t['checkmark_off']}); }}
 QListWidget#userList {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:10px; }}
 QListWidget#userList::item {{ padding:10px; border-radius:8px; }}
 QListWidget#userList::item:selected {{ background:{t['primary_soft']}; color:{t['text']}; }}
