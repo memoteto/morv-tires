@@ -223,8 +223,11 @@ def sales_profit(con, start: str, end: str) -> Table:
             "WHERE si.source_type = 'sale' AND s.sale_date BETWEEN ? AND ? GROUP BY si.item_id", (start, end)):
         if item_id in items:
             items[item_id][5] = cost
+    returned_release = " - rl.writedown_released" if inventory.has_column(con, "sale_return_lines",
+                                                                          "writedown_released") else ""
     for item_id, code, name, qty, value, cost in con.execute(
-            "SELECT i.id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount), sum(rl.cost) FROM sale_return_lines rl "
+            f"SELECT i.id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount), sum(rl.cost{returned_release}) "
+            "FROM sale_return_lines rl "
             "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
             "JOIN items i ON i.id = sl.item_id WHERE r.return_date BETWEEN ? AND ? GROUP BY i.id", (start, end)):
         row = slot(item_id, code, name)

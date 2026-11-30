@@ -67,10 +67,17 @@ def plan_release(layers, alloc) -> list:
             for layer_id, _, c in alloc]
 
 
+def has_column(con: sqlite3.Connection, table: str, column: str) -> bool:
+    """False on older schemas, which tests still use to seed pre-upgrade data."""
+    return bool(con.execute("SELECT 1 FROM pragma_table_info(?) WHERE name=?", (table, column)).fetchone())
+
+
+def has_table(con: sqlite3.Connection, name: str) -> bool:
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
 def has_release(con: sqlite3.Connection) -> bool:
-    """False on schemas older than 0047, which tests still use to seed pre-upgrade data."""
-    return bool(con.execute("SELECT 1 FROM pragma_table_info('cost_allocations') "
-                            "WHERE name='writedown_released'").fetchone())
+    return has_column(con, "cost_allocations", "writedown_released")
 
 
 def open_layers(con: sqlite3.Connection, item_id: int) -> list:
@@ -286,6 +293,22 @@ def reconcile(con: sqlite3.Connection) -> list:
                        "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
                        "AND account_code = '1490')"):
                 bad.append(f"تسوية {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيدها")
+        if has_column(con, "sale_return_lines", "writedown_released"):
+            for r in q("SELECT r.id FROM sale_returns r WHERE "
+                       "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN sale_return_lines l "
+                       "ON l.id = x.return_line_id WHERE l.return_id = r.id) "
+                       "<> (SELECT coalesce(sum(credit), 0) FROM journal_lines WHERE entry_id = r.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"مرتجع {r[0]}: استعادة الهبوط لا تطابق دائن 1490 في قيده")
+            for r in q("SELECT l.id FROM sale_return_lines l WHERE l.writedown_released > 0 AND NOT EXISTS "
+                       "(SELECT 1 FROM cost_allocations x WHERE x.return_line_id = l.id) AND l.condition = 'sound'"):
+                bad.append(f"سطر مرتجع {r[0]}: هبوط محرَّر بلا تخصيص")
+            for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'reversal' AND "
+                       "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
+                       "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
+                       "<> (SELECT coalesce(sum(credit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"عكس تسوية {r[0]}: استعادة الهبوط لا تطابق دائن 1490 في قيده")
         allowance = -ledger.account_balance(con, "1490")
         if allowance != q("SELECT coalesce(sum(writedown_remaining), 0) FROM cost_layers").fetchone()[0]:
             bad.append(f"حساب مخصص هبوط المخزون 1490 = {allowance} ≠ مجموع هبوط الطبقات")

@@ -230,6 +230,7 @@ def approve(con: sqlite3.Connection, by, *, writedown_id: int) -> Writedown:
             _check_history(con, layer_id, received, day)
         entry_id = _apply(con, by, writedown_id, number, day, lines, "تقييم مخزون")
         _finalize(con, by, writedown_id, "posted", None, entry_id)
+        _close_requests(con, writedown_id, day)
         audit(con, by, "inventory.writedown.approve", "inventory_writedown", writedown_id, number)
     return Writedown(writedown_id, number, "posted", False)
 
@@ -309,10 +310,51 @@ def void(con: sqlite3.Connection, by, *, request_key: str, writedown_id: int, vo
     return Writedown(new_id, new_number, "posted", False)
 
 
+def review_days(con) -> int:
+    value = settings.get(con, "inventory.nrv_review_days", "")
+    return int(value) if value.isdigit() else inventory_nrv.REVIEW_DAYS_DEFAULT
+
+
+def latest_valuation(con, layer_id: int, day: str):
+    """Newest posted, unvoided valuation of the layer dated on or before day; None when absent."""
+    row = con.execute(
+        "SELECT l.nrv_unit, w.valuation_date FROM inventory_writedown_lines l JOIN inventory_writedowns w "
+        "ON w.id = l.writedown_id WHERE l.layer_id = ? AND w.status = 'posted' AND w.kind = 'valuation' "
+        "AND w.valuation_date <= ? AND NOT EXISTS (SELECT 1 FROM inventory_writedowns v WHERE v.reverses_id = w.id "
+        "AND v.status = 'posted') ORDER BY w.valuation_date DESC, w.id DESC LIMIT 1", (layer_id, day)).fetchone()
+    if not row:
+        return None
+    current = inventory_nrv.is_current(date.fromisoformat(row[1]), date.fromisoformat(day), review_days(con))
+    return inventory_nrv.Valuation(row[0], current)
+
+
+def _close_requests(con, writedown_id: int, day: str) -> None:
+    """A posted valuation on the same layer, dated on or after the return, answers its revaluation request."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='inventory_revaluation_requests'").fetchone():
+        return
+    con.execute("UPDATE inventory_revaluation_requests SET status='closed', closed_by_writedown_id=?, "
+                "closed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE status='open' AND return_date <= ? AND layer_id IN "
+                "(SELECT layer_id FROM inventory_writedown_lines WHERE writedown_id=?)", (writedown_id, day, writedown_id))
+
+
 def pending_blockers(con: sqlite3.Connection, through: str) -> list[str]:
-    """One line per prepared document dated inside the period; a lock must wait for a documented decision."""
+    """Prepared documents and open requests with a restored writedown block a lock through the date."""
     rows = con.execute("SELECT w.number, w.valuation_date, u.username FROM inventory_writedowns w "
                        "JOIN users u ON u.id = w.prepared_by WHERE w.status = 'prepared' AND w.valuation_date <= ? "
                        "ORDER BY w.id", (through,)).fetchall()
-    return [f"مستند تقييم مخزون معدّ {n} بتاريخ {d} (أعدّه {u}): اعتمده أو ارفضه أو ألغه بسبب موثق"
-            for n, d, u in rows]
+    out = [f"مستند تقييم مخزون معدّ {n} بتاريخ {d} (أعدّه {u}): اعتمده أو ارفضه أو ألغه بسبب موثق"
+           for n, d, u in rows]
+    return out + [f"طلب إعادة تقييم مفتوح للطبقة {layer} (مرتجع بتاريخ {d}، هبوط مستعاد {r}): اعتمد تقييمًا جديدًا"
+                  for layer, d, r in _open_requests(con, through, positive=True)]
+
+
+def _open_requests(con, through: str, *, positive: bool) -> list:
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='inventory_revaluation_requests'").fetchone():
+        return []
+    return con.execute("SELECT layer_id, return_date, released FROM inventory_revaluation_requests WHERE status='open' "
+                       "AND return_date <= ? AND (released > 0) = ? ORDER BY id", (through, int(positive))).fetchall()
+
+
+def revaluation_warnings(con: sqlite3.Connection, through: str) -> list[str]:
+    return [f"طلب إعادة تقييم مفتوح للطبقة {layer} (مرتجع بتاريخ {d}) دون هبوط مستعاد"
+            for layer, d, _ in _open_requests(con, through, positive=False)]

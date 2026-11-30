@@ -141,22 +141,27 @@ def _entry_lines(gain: int, loss: int, released: int = 0) -> list:
     return out
 
 
-def _reversal_lines(restored: int, removed: int) -> list:
-    """Mirror entry: a reversed loss credits 5270, a reversed gain debits 4220."""
+def _reversal_lines(restored: int, removed: int, allowance: int = 0) -> list:
+    """Mirror entry: a reversed loss credits 5270 net of the released writedown; a gain debits 4220."""
     out = []
     if restored:
-        out += [(INVENTORY_ACCOUNT, restored, 0), (SHORTAGE_ACCOUNT, 0, restored)]
+        out.append((INVENTORY_ACCOUNT, restored, 0))
+        if restored - allowance:
+            out.append((SHORTAGE_ACCOUNT, 0, restored - allowance))
+        if allowance:
+            out.append((inventory.ALLOWANCE_ACCOUNT, 0, allowance))
     if removed:
         out += [(SURPLUS_ACCOUNT, removed, 0), (INVENTORY_ACCOUNT, 0, removed)]
     return out
 
 
 def _new_header(con, by, key, digest, kind, day, reason, reverses_id, memo, gain, loss, released=0):
+    """released is the writedown released by a loss, or restored again by the reversal of one."""
     adj_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_adjustments").fetchone()[0]
     number = f"SA-{adj_id:06d}"
     try:
         entry_id = ledger.post_entry(con, by, day, "stock_adjustment", adj_id, f"{memo} {number}: {reason}",
-                                     _reversal_lines(gain, loss) if kind == "reversal" else _entry_lines(gain, loss, released))
+                                     _reversal_lines(gain, loss, released) if kind == "reversal" else _entry_lines(gain, loss, released))
     except ledger.LedgerError as e:
         raise StockAdjustError(str(e)) from e
     con.execute("INSERT INTO stock_adjustments (id, number, request_key, payload_hash, kind, adjust_date, reason, "
@@ -268,8 +273,9 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
         gain = sum(o[4] for o in originals if o[2] == "loss")      # restoring a loss is a gain, and the reverse
         loss = sum(o[4] for o in originals if o[2] == "gain")
         today = date.today().isoformat()
+        restored_writedown = _released_total(con, [o[0] for o in originals if o[2] == "loss"])
         new_id, number = _new_header(con, by, key, digest, "reversal", today, reason, adjustment_id,
-                                     f"عكس تسوية جرد {src[0]}", gain, loss)
+                                     f"عكس تسوية جرد {src[0]}", gain, loss, restored_writedown)
         for no, (line_id, item_id, direction, qty, value) in enumerate(originals, start=1):
             if direction == "loss":
                 _restore_loss(con, by, new_id, no, line_id, item_id, qty, value)
@@ -277,6 +283,14 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
                 _remove_gain(con, by, new_id, no, line_id, item_id, qty, value)
         audit(con, by, "stock.adjust.reverse", "stock_adjustment", new_id, f"{number} عكس {src[0]}")
     return PostedAdjustment(new_id, number, gain, loss, False)
+
+
+def _released_total(con, line_ids: list) -> int:
+    if not line_ids or not inventory.has_release(con):
+        return 0
+    marks = ",".join("?" * len(line_ids))
+    return con.execute(f"SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations "
+                       f"WHERE adjustment_line_id IN ({marks})", line_ids).fetchone()[0]
 
 
 def _restore_loss(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int) -> None:
@@ -288,12 +302,10 @@ def _restore_loss(con, by, new_id: int, no: int, orig_line: int, item_id: int, q
         con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (q, lot_id))
         con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, adjustment_line_id, user_id) "
                     "VALUES (?,?,'adjust_in',?,?,?)", (item_id, lot_id, q, line_id, by.id))
-    for layer_id, q, c in con.execute("SELECT layer_id, qty, cost FROM cost_allocations WHERE adjustment_line_id=?",
-                                      (orig_line,)).fetchall():
-        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining + ?, cost_remaining = cost_remaining + ? "
-                    "WHERE id=?", (q, c, layer_id))
-        con.execute("INSERT INTO cost_allocations (adjustment_line_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                    (line_id, layer_id, -q, -c))
+    released = "writedown_released" if inventory.has_release(con) else "0"
+    for layer_id, q, c, w in con.execute(f"SELECT layer_id, qty, cost, {released} FROM cost_allocations "
+                                         "WHERE adjustment_line_id=?", (orig_line,)).fetchall():
+        inventory.consume_layer(con, layer_id, -q, -c, -w, "adjustment_line_id", line_id)
 
 
 def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int) -> None:

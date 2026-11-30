@@ -51,11 +51,12 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         # reconcile targets the latest schema, so the clean baseline is asserted after the upgrade instead
 
     def snapshot(self):
-        # columns added by 0046 and 0047 are left out; they have their own upgrade tests
+        # columns added by 0046 to 0048 are left out; they have their own upgrade tests
         cols = {"cost_layers": "id, item_id, purchase_line_id, adjustment_line_id, opening_line_id, received_date, "
                                "qty_received, cost_total, qty_remaining, cost_remaining"}
-        cols["cost_allocations"] = ", ".join(r[1] for r in self.con.execute("PRAGMA table_info(cost_allocations)")
-                                             if r[1] != "writedown_released")
+        for table in ("cost_allocations", "sale_return_lines"):
+            cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
+                                    if r[1] != "writedown_released")
         data = {t: self.con.execute(f"SELECT {cols.get(t, '*')} FROM {t} ORDER BY 1").fetchall() for t in TABLES}
         balances = self.con.execute(
             "SELECT l.account_code, sum(l.debit), sum(l.credit) FROM journal_lines l GROUP BY l.account_code "
