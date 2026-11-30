@@ -42,6 +42,13 @@ class SupplierCentralDialogTest(unittest.TestCase):
         from morv.ui.suppliers_page import SupplierDialog
         from morv.ui.tokens import LAYOUT
 
+        from unittest.mock import Mock, patch
+        from PySide6.QtCore import QRect
+
+        screen = Mock()
+        screen.availableGeometry.return_value = QRect(0, 0, 1366, 768)
+        self.enterContext(patch.object(SupplierDialog, "screen", return_value=screen))
+
         for dark in (False, True):
             with self.subTest(dark=dark):
                 theme.apply(self.app, dark=dark)
@@ -127,3 +134,33 @@ class SupplierCentralDialogTest(unittest.TestCase):
         dlg.save()
         self.assertIsNotNone(dlg.saved)
         self.assertEqual(suppliers.get(self.con, record.id), record)
+
+    def test_small_screen_stacks_expanded_panels(self):
+        from unittest.mock import Mock, patch
+        from PySide6.QtCore import QRect
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from morv.ui.suppliers_page import SupplierDialog
+
+        screen = Mock()
+        screen.availableGeometry.return_value = QRect(0, 0, 720, 614)
+        with patch.object(SupplierDialog, "screen", return_value=screen):
+            for dark in (False, True):
+                with self.subTest(dark=dark):
+                    theme.apply(self.app, dark=dark)
+                    dlg = own_widget(self, SupplierDialog(self.session, None))
+                    dlg.show()
+                    dlg.contact.setText("مندوب تجريبي")
+                    dlg.more.setChecked(True)
+                    QTest.qWait(150)
+                    self.assertEqual(dlg.width(), 680)
+                    name = dlg.name.mapTo(dlg, dlg.name.rect().center())
+                    contact = dlg.contact.mapTo(dlg, dlg.contact.rect().center())
+                    self.assertGreater(contact.y(), name.y())
+                    self.assertTrue(screen.availableGeometry().contains(dlg.frameGeometry()))
+                    self.assertTrue(dlg.footer.isVisibleTo(dlg))
+                    dlg.more.setChecked(False)
+                    dlg.more.setChecked(True)
+                    QTest.qWait(150)
+                    self.assertEqual(dlg.contact.text(), "مندوب تجريبي")
+                    dlg.close()

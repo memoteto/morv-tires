@@ -178,7 +178,7 @@ class SupplierDialog(Modal):
         panel_minimum = (2 * LAYOUT["form_field_min"] + LAYOUT["pane_gap"]
                          + 2 * LAYOUT["compact_card_padding_x"])
         self.body.addWidget(AdaptiveFields([basic, self.extra_card], minimum_width=panel_minimum))
-        self.body.addWidget(self.more)
+        basic_layout.insertWidget(basic_layout.count() - 1, self.more)
         self.extra_card.hide()
         self.more.toggled.connect(self._toggle_details)
         self.vat_fields.status.currentIndexChanged.connect(self.request_content_fit)
