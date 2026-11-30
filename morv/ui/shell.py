@@ -1,5 +1,5 @@
 """Main window shell: collapsible sidebar, top bar and the page area."""
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QStackedWidget, QToolButton,
@@ -229,7 +229,8 @@ class MainWindow(QMainWindow):
             alert = dlg.selected_alert
         finally:
             dlg.deleteLater()
-        if not key or not business_alerts.can_open(self.con, self.session.user, key):
+        if not key or not business_alerts.can_open(self.con, self.session.user, key,
+                                                  kind=alert.kind if alert else None):
             return
         if alert is not None:
             self.open_business_alert(alert)
@@ -241,7 +242,7 @@ class MainWindow(QMainWindow):
     def open_business_alert(self, alert):
         """Navigate to an existing view or open a review dialog; never post an operation."""
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
-                or not business_alerts.can_open(self.con, self.session.user, alert.nav_key)):
+                or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
         if alert.kind == 'backup':
             self.open_backup()
@@ -250,7 +251,7 @@ class MainWindow(QMainWindow):
         page = self.pages[alert.nav_key]
         if alert.kind in ('late', 'due_today'):
             page.setCurrentWidget(page.list_page)
-            page.list_page.set_filter('late' if alert.kind == 'late' else 'today')
+            page.list_page.open_filter('late' if alert.kind == 'late' else 'today')
         elif alert.kind == 'interest':
             page.setCurrentWidget(page.list_page)
             page.list_page.recognise_interest()
@@ -260,12 +261,14 @@ class MainWindow(QMainWindow):
         elif alert.kind in ('old_dot', 'low_stock'):
             page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
             if alert.kind == 'low_stock':
-                page.stock_tab.set_filter('low')
+                page.stock_tab.open_filter('low')
+            else:
+                page.lots_tab.open_filter('stock')
         elif alert.kind in ('supplier_due', 'credit_due'):
-            page.set_filter('month')
-            page.report_combo.setCurrentIndex(page.report_combo.findData(
-                'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
-            page.reload()
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(
+                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
+            page.open_filter('month')
 
     def open_contract(self, sale_id: int) -> None:
         self.go_key("installments")

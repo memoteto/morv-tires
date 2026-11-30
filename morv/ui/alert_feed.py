@@ -8,6 +8,7 @@ from morv.ui.workers import run_async
 
 class AlertFeed(QObject):
     changed = Signal()
+    finished = Signal()
 
     def __init__(self, session, owner):
         super().__init__(owner)
@@ -50,12 +51,16 @@ class AlertFeed(QObject):
                 return business_alerts.active(con, user, cache=self._cache)
 
         def done(alerts, err):
+            result = () if err else alerts
+            changed = not self.loaded or self.error != err or self.alerts != result
             self.busy = False
             self.error = err
             self.loaded = True
             # A failed load is unknown, never a false empty-success snapshot.
-            self.alerts = () if err else alerts
-            self.changed.emit()
+            self.alerts = result
+            if changed:
+                self.changed.emit()
+            self.finished.emit()
             if self._again:
                 self._again = False
                 QTimer.singleShot(0, self.refresh)

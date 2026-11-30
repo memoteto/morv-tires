@@ -48,6 +48,24 @@ class InterestReviewTest(unittest.TestCase):
         self.assertTrue(all(i.amount > 0 for i in items))
         self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
 
+    def test_snapshot_schedule_reuse_matches_uncached_evaluation_with_prior_recognition(self):
+        from unittest.mock import patch
+
+        from morv.core import eir
+
+        self.recognise('2025-07', '2025-07-31')
+        cache, simulated = {}, {}
+        for period in ('2025-07', '2025-08', '2025-09', '2025-10'):
+            end = R.month_end(period)
+            expected = interest_recognition.evaluate(self.con, self.contract.id, period, end, simulated)
+            with patch.object(eir, 'calculate', wraps=eir.calculate) as calculate:
+                actual = interest_recognition.evaluate(self.con, self.contract.id, period, end, simulated,
+                                                       _schedule_cache=cache)
+                self.assertEqual(calculate.call_count, 1 if period == '2025-07' else 0)
+            self.assertEqual(actual, expected)
+            if actual[0] == 'ready':
+                simulated[period] = actual[1]
+
     def test_a_late_installment_does_not_block_contractual_interest(self):
         items = R.review(self.con, "2025-08-31")          # the 13 August installment is unpaid at month end
         self.assertEqual([(i.period, i.status) for i in items], [("2025-07", R.READY), ("2025-08", R.READY)])

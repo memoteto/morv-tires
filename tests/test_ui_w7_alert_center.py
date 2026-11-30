@@ -120,5 +120,29 @@ class AlertCenterTest(unittest.TestCase):
                 win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
                 self.assertEqual(win.pages['reports'].report_combo.currentData(), report)
                 self.assertEqual(win.pages['reports'].filter_key, 'month')
+                win.pages['reports'].search.setText('بحث قديم لا يطابق الإشعار')
+                win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
+                self.assertEqual(win.pages['reports'].search.text(), '')
+                self.assertFalse(win.pages['reports']._debounce.isActive())
             self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
             self.assertIs(win.alert_feed, win.pages['home'].alert_feed)
+
+    def test_unchanged_snapshot_finishes_without_recreating_dashboard_widgets(self):
+        from unittest.mock import Mock
+
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui import workers
+        from morv.ui.alert_feed import AlertFeed
+
+        owner = own_widget(self, QWidget())
+        feed = AlertFeed(self.session, owner)
+        feed.timer.stop()
+        changed, finished = Mock(), Mock()
+        feed.changed.connect(changed)
+        feed.finished.connect(finished)
+        with patch.object(workers, 'SYNC', True):
+            feed.refresh()
+            feed.refresh()
+        self.assertEqual(changed.call_count, 1)
+        self.assertEqual(finished.call_count, 2)

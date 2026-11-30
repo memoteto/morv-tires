@@ -71,7 +71,7 @@ def recognise_month(con: sqlite3.Connection, by, *, contract_id: int,
 
 
 def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: date,
-             simulated: dict[str, int] | None = None) -> tuple:
+             simulated: dict[str, int] | None = None, *, _schedule_cache=None) -> tuple:
     """Read-only check of one closed month: ('posted', id, amount), ('zero',) or ('ready', amount, ...).
 
     `simulated` maps earlier periods to amounts assumed posted, so a preview can chain months of one contract.
@@ -96,7 +96,15 @@ def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: 
     if len(rows) != count or sum(row[1] for row in rows) != financed + markup:
         raise RecognitionError("جدول الأقساط لا يطابق أصل العقد وفوائده")
     try:
-        schedule = eir.calculate(financed, start, rows)
+        key = (financed, start, tuple(rows))
+        if _schedule_cache is None:
+            schedule = eir.calculate(financed, start, rows)
+        else:
+            # A read-only review owns this cache for one snapshot only. The key
+            # includes every EIR input; posting always uses the uncached default.
+            if key not in _schedule_cache:
+                _schedule_cache[key] = eir.calculate(financed, start, rows)
+            schedule = _schedule_cache[key]
     except eir.EirError as exc:
         raise RecognitionError(str(exc)) from exc
     if schedule.markup != markup:

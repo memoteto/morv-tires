@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 from morv.core.sales_rules import Payment
 from morv.infra import (business_alerts, cash_closing, customer_receipts, installments,
-                        interest_recognition, interest_review, ledger, purchasing, reports, sales, treasury, users)
+                        interest_recognition, interest_review, ledger, period_lock, purchasing,
+                        reports, sales, treasury, users)
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleLineIn
 from tests.test_reports_batch2 import _Base
@@ -77,6 +78,14 @@ class LiveAlertsTest(_Base):
         self.sell('2026-10-15', 10000, 'cash')
         self.assertIn('period_lock', self.alerts())
 
+    def test_period_alert_resolves_after_explicit_lock_without_prompting_for_empty_months(self):
+        self.sell('2026-10-15', 10000)
+        self.assertIn('period_lock', self.alerts())
+        period_lock.lock_period(self.con, self.admin, request_key=self.key('lock'), through_date='2026-10-31')
+        self.assertNotIn('period_lock', self.alerts())
+        self.assertNotIn('period_lock', {a.kind for a in business_alerts.active(
+            self.con, self.admin, '2026-12-20')})
+
     def test_low_stock_reads_all_rows_and_resolves_at_threshold(self):
         self.con.execute('UPDATE items SET min_qty=1 WHERE id=?', (self.tire,))
         self.assertEqual(self.alerts()['low_stock'].count, 1)
@@ -87,6 +96,14 @@ class LiveAlertsTest(_Base):
         cashier = users.create_user(self.con, self.admin, 'cashier', 'كاشير', 'Cashier123', 'cashier')
         with patch.object(interest_review, 'review', side_effect=AssertionError('private review')):
             self.assertEqual(business_alerts.active(self.con, cashier, self.day), ())
+
+    def test_period_permission_opens_its_action_without_granting_treasury_view(self):
+        clerk = users.create_user(self.con, self.admin, 'clerk', 'موظف', 'Clerk12345', 'cashier')
+        users.set_permission(self.con, self.admin, clerk.id, 'period.lock', True)
+        self.assertTrue(business_alerts.can_open(self.con, clerk, 'treasury', kind='period_lock'))
+        self.assertFalse(business_alerts.can_open(self.con, clerk, 'treasury'))
+        users.set_permission(self.con, self.admin, clerk.id, 'period.lock', False)
+        self.assertFalse(business_alerts.can_open(self.con, clerk, 'treasury', kind='period_lock'))
 
     def test_cache_reuses_interest_and_aging_across_cash_sale_but_invalidates_receipt_and_terms(self):
         cache = {}
@@ -112,7 +129,10 @@ class LiveAlertsTest(_Base):
             rate_bp=1500, months=10, first_due='2026-08-13', national_id='29001011201234',
             down_method='cash', contract_date='2026-07-13')
         cache = {}
-        items = interest_review.review(self.con, '2026-10-31')
+        from morv.core import eir
+        with patch.object(eir, 'calculate', wraps=eir.calculate) as calculate:
+            items = interest_review.review(self.con, '2026-10-31')
+            self.assertEqual(calculate.call_count, 1)
         self.assertGreater(len(items), 0)
         self.assertEqual(self.alerts(cache=cache)['interest'].count, len(items))
         for it in items:

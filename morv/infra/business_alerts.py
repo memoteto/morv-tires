@@ -89,8 +89,10 @@ def get(con: sqlite3.Connection, today: str | None = None, *, by=None, cache=Non
     return tuple(alerts)
 
 
-def can_open(con, by, nav_key: str) -> bool:
+def can_open(con, by, nav_key: str, *, kind=None) -> bool:
     if nav_key == "treasury":
+        if kind in ('cash_close', 'period_lock'):
+            return allowed(con, by, kind)
         return users.has_permission(con, by, "treasury.view")
     if nav_key == "reports":
         return users.has_permission(con, by, "reports.view")

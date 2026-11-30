@@ -46,7 +46,6 @@ class NotificationBell(QToolButton):
         self.badge.setObjectName("alertBadge")
         self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.badge.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.badge.setFixedSize(22, 18)
         self.badge.hide()
 
@@ -81,7 +80,7 @@ class AlertCenter(Modal):
         self.rows_layout = QVBoxLayout(self.rows)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(0)
-        self.counter = muted("")
+        self.counter = muted("جارٍ تحميل الإشعارات…")
         self.body.addWidget(self.counter)
         self.body.addWidget(self.rows)
         self.refresh_button = QPushButton("تحديث")
@@ -90,7 +89,7 @@ class AlertCenter(Modal):
         close = primary_button("إغلاق")
         close.clicked.connect(self.reject)
         self.add_footer_widget(close)
-        self.feed.changed.connect(self._render)
+        self.feed.finished.connect(self._render)
         self.reload()
 
     def showEvent(self, event):
@@ -155,7 +154,8 @@ class AlertCenter(Modal):
             self.reload()
 
     def _open(self, key):
-        if business_alerts.can_open(self.session.con, self.session.user, key):
+        kind = self.selected_alert.kind if self.selected_alert else None
+        if business_alerts.can_open(self.session.con, self.session.user, key, kind=kind):
             self.selected_key = key
             self.accept()
         else:
