@@ -18,6 +18,14 @@ def record_in_tx(con: sqlite3.Connection, return_line_id: int, item_id: int, day
                      seg.base, day))
 
 
+def events(con: sqlite3.Connection, segment_id: int) -> list:
+    """Active impair/recover events of a segment as (kind, amount, from_unit); reversed pairs are skipped."""
+    return [tuple(r) for r in con.execute(
+        "SELECT d.kind, l.amount, l.unit_from FROM defective_disposal_lines l JOIN defective_disposals d "
+        "ON d.id = l.disposal_id WHERE l.segment_id = ? AND d.kind IN ('impair', 'recover') AND d.reverses_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM defective_disposals x WHERE x.reverses_id = d.id) ORDER BY l.id", (segment_id,))]
+
+
 def reconcile(con: sqlite3.Connection) -> list:
     if not inventory.has_table(con, "defective_stock"):
         return []
@@ -34,6 +42,20 @@ def reconcile(con: sqlite3.Connection) -> list:
             bad.append(f"سطر مرتجع معيب {r[0]}: القطع لا تطابق الكمية والتكلفة والقيمة الدفترية")
     for r in q("SELECT id FROM defective_stock WHERE qty_remaining = 0 AND carried_remaining <> 0"):
         bad.append(f"قطعة معيب {r[0]}: كمية صفر بقيمة دفترية")
+    if inventory.has_table(con, "defective_disposals"):
+        for r in q("SELECT id, base_in, qty_in, qty_remaining, carried_remaining FROM defective_stock"):
+            try:
+                now = sum(defective.replay(r[1], r[2], events(con, r[0]))[r[2] - r[3]:])
+            except ValueError:
+                bad.append(f"قطعة معيب {r[0]}: أحداث الهبوط والاسترداد غير صالحة")
+                continue
+            if now != r[4]:
+                bad.append(f"قطعة معيب {r[0]}: القيمة الدفترية {r[4]} ≠ المعاد حسابها من الأحداث {now}")
+        for r in q("SELECT d.id FROM defective_disposals d WHERE (SELECT coalesce(sum(debit), 0) FROM journal_lines "
+                   "WHERE entry_id = d.entry_id) <> d.ledger_amount OR (d.kind IN ('impair', 'recover') AND "
+                   "(SELECT coalesce(sum(amount), 0) FROM defective_disposal_lines WHERE disposal_id = d.id) "
+                   "<> d.ledger_amount)"):
+            bad.append(f"تصرف معيب {r[0]}: مبلغ القيد لا يطابق المستند")
     book = ledger.account_balance(con, ACCOUNT)
     carried = q("SELECT coalesce(sum(carried_remaining), 0) FROM defective_stock").fetchone()[0]
     if book != carried:

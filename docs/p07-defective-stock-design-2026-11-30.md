@@ -1,6 +1,6 @@
 # P07 4ب-المعيب — وثيقة التصميم الفرعية للمخزون المعيب (1430) — النسخة المصححة 3
 
-**الحالة:** معتمدة من المالك (30 نوفمبر 2026، main cb20654). المرحلة 1 قيد التنفيذ في فرع `feat/p07-defective-stage1` (ترقية 0049 وأداة الترحيل بلا تشغيل على بيانات قديمة). القرارات المحاسبية والضريبية غير المحسومة تُعالج عند الوصول إليها. **الأساس:** main 2902850. المرجع: القسمان 6.2 و7 في `docs/p07-nrv-design-2026-11-29.md`. المفتاح التجاري مغلق.
+**الحالة:** معتمدة من المالك (30 نوفمبر 2026، main cb20654). المرحلة 1 مدمجة (PR #232، ترقية 0049 وأداة الترحيل بلا تشغيل على بيانات قديمة). المرحلة 2 مقسومة: 2أ (ترقية 0050، classify وimpair وrecover والعكس، وصلاحيات التصرف؛ مغلقة بالمفتاح التجاري) ثم 2ب (إرجاع المورد والشطب بعد اعتماد المحاسب). القرارات المحاسبية والضريبية غير المحسومة تُعالج عند الوصول إليها. **الأساس:** main 2902850. المرجع: القسمان 6.2 و7 في `docs/p07-nrv-design-2026-11-29.md`. المفتاح التجاري مغلق.
 **ما تغيّر عن النسخة الأولى (ملاحظات المالك 30 نوفمبر):** رُفض بيع المعيب كخدمة (ح2)؛ أُضيفت دفعات DOT المتعددة، القيمة الصفرية، استرداد الهبوط، فئة العيب (تجميلي/سلامة)، الذرية، مراجع التصرف، مراجعة الحسابات، وإثبات الترحيل بالفحص الفعلي بدل افتراض r=0.
 
 الرموز: 🔬 مثبت من الكود. 💡 مقترح هندسي. ✍️ قرار المحاسب. 👤 قرار المالك.
@@ -64,7 +64,7 @@
 ثلاثة جداول (الثالث لازم لربط العملية الواحدة بعدة قطع) بلا حسابات جديدة:
 - `defective_stock` (قطعة): `return_line_id`/`origin_line_id` (أحدهما)، `segment_no` (UNIQUE مع المصدر)، `item_id`, `layer_id`, `lot_id` (NULL لدفعة بلا DOT)، `status` (pending|cosmetic|safety، الافتراضي pending)، `cause`, `qty_in`, `qty_remaining`, `hist_in`, `base_in`, `carried_remaining`, `received_date`. CHECK: 0≤qty_remaining≤qty_in، carried≥0، qty_remaining=0⇒carried=0.
 - `defective_disposals` (رأس): `kind` ∈ {classify, sell, supplier_return, repair, scrap_loss, impair, recover}، `disposal_date`, `reference`, `reason`, `request_key` UNIQUE, `payload_hash`, `reverses_id` UNIQUE, `sale_id`, `purchase_return_id`, `expense_id` (للإصلاح)، `ledger_amount` (مدين قيد التصرف نفسه، لا المتحصلات)، `entry_id` (NULL ⇔ ledger_amount=0)، `user_id`, `created_at`.
-- `defective_disposal_lines`: `disposal_id`, `segment_id`, `unit_from`, `qty`, `carried`, `hist`, `amount` (قيمة الحدث الموقَّعة لـimpair/recover، وإلا حصة المتحصلات للعرض فقط)، `sale_line_id`/`purchase_return_line_id`، وCHECK على الحدود (`unit_from+qty≤qty_in`). لا حذف ولا تعديل لأي منها (مشغّلات).
+- `defective_disposal_lines`: `disposal_id`, `segment_id`, `unit_from`, `qty`, `carried`, `hist`, `amount` (مبلغ الهبوط أو الاسترداد موجبًا والاتجاه من نوع المستند، وإلا حصة المتحصلات للعرض فقط)، `sale_line_id`/`purchase_return_line_id`، وCHECK على الحدود (`unit_from+qty≤qty_in`). لا حذف ولا تعديل لأي منها (مشغّلات).
 - الصلاحيات: `inventory.defective.dispose` (impair, recover, repair, supplier_return, scrap_loss، وشرط إضافي لـ`defective_picks` في البيع)، `inventory.defective.classify`، `inventory.defective.reverse`؛ القراءة `reports.view`.
 - المحركات المعاد استخدامها: `post_sale`، `purchase_returns.post_return`، `treasury` (مصروف الورشة)، `ledger.post_entry`، `transaction`، `period_lock`، `costing` (F الثابتة تضاف هناك دالة نقية واحدة).
 
