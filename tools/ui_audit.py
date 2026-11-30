@@ -23,7 +23,10 @@ def _dialogs(session, item_id):
     from morv.ui.profit_dialogs import DistributionDialog
     from morv.ui.reconciliation_dialogs import ReconciliationDialog
     from morv.ui.settings_page import NewUserDialog
-    from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+    from morv.ui.lot_price_dialog import LotPriceDialog
+    from morv.ui.stock_adjustment_dialogs import (
+        AdjustmentsHistoryDialog, ReverseAdjustmentDialog, StockAdjustmentDialog,
+    )
     from morv.ui.suppliers_page import SupplierDialog
     from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, SafeCountDialog
     def vat_movement(kind):
@@ -36,8 +39,18 @@ def _dialogs(session, item_id):
         dlg.more.setChecked(True)
         return dlg
 
+    from morv.infra import stock_adjustments
+
+    lot_id = _dialog_lot(session, item_id)
+    history = stock_adjustments.history(session.con)
+    # The reversal form itself does not load or post a document until Save.
+    # Use a real history id if present; otherwise capture the unsubmitted form.
+    adjustment_id = history[0][0] if history else 0
     return [("opening_balances", lambda: OpeningBalancesDialog(session)),
             ("stock_adjustment", lambda: StockAdjustmentDialog(session, item_id)),
+            ("stock_history", lambda: AdjustmentsHistoryDialog(session)),
+            ("stock_reverse", lambda: ReverseAdjustmentDialog(session, adjustment_id)),
+            ("lot_price", lambda: LotPriceDialog(session, lot_id)),
             ("item", lambda: ItemDialog(session, None)), ("customer", lambda: CustomerDialog(session, None)),
             ("customer_expanded", expanded_customer), ("customer_vehicle", VehicleDialog),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
@@ -48,6 +61,31 @@ def _dialogs(session, item_id):
             ("reconciliation", lambda: ReconciliationDialog(session)),
             ("profit_distribution", lambda: DistributionDialog(session)),
             ("period_lock", lambda: PeriodLockDialog(session))]
+
+
+def _dialog_lot(session, item_id):
+    from morv.infra import purchasing
+
+    row = session.con.execute("SELECT id FROM stock_lots ORDER BY id LIMIT 1").fetchone()
+    if row:
+        return row[0]
+    # Standalone dialog/clipping audits have no purchase seed. Supply a valid
+    # batch through the same public posting API, only in their synthetic database.
+    supplier = session.con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()
+    if supplier is None:
+        from morv.infra import suppliers
+        supplier_id = suppliers.create(session.con, session.user,
+                                       suppliers.Supplier(None, "مورد تدقيق تجريبي", "01099998888")).id
+    else:
+        supplier_id = supplier[0]
+    kind = session.con.execute("SELECT kind FROM items WHERE id=?", (item_id,)).fetchone()[0]
+    purchasing.post_invoice(session.con, session.user, request_key="audit-dialog-batch",
+                            supplier_id=supplier_id, supplier_invoice_no="AUDIT-DIALOG-BATCH",
+                            invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 2, 10000,
+                                                          "2324" if kind == "tire" else None)])
+    return session.con.execute("SELECT id FROM stock_lots WHERE item_id=? ORDER BY id LIMIT 1",
+                               (item_id,)).fetchone()[0]
 
 
 # Tabs holding a table or form of their own, which a shot of the page's first tab never shows
@@ -254,6 +292,16 @@ def _capture_pos_lots(win, page, session, app, out, tag, report, height):
         dlg.show()
         try:
             _capture_checked(dlg, app, out, f"dialog_pos_dot_menu_{tag}", report, dialog=True, screen_h=height)
+            for row_index, lot in enumerate(lots):
+                if lot[0] != auto and free.get(lot[0], 0) > 0 and dlg.allowed:
+                    from PySide6.QtCore import QItemSelectionModel
+                    dlg.view.selectionModel().setCurrentIndex(
+                        dlg.model.index(row_index, 0),
+                        QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+                    dlg.reason.setText("طلب العميل")
+                    _capture_checked(dlg, app, out, f"dialog_pos_dot_override_{tag}",
+                                     report, dialog=True, screen_h=height)
+                    break
         finally:
             dlg.close()
     finally:
