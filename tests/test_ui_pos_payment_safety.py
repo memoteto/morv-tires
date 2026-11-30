@@ -68,7 +68,14 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.show()
         self.app.processEvents()
         p.pay1_received.setText("100.00")
+        old_row = p._rows[0]["widget"]
+        self.assertTrue(old_row.isVisible())
         p.post()
+        # Before any deferred-delete event, the old invoice must stop painting.
+        self.assertTrue(old_row.isHidden())
+        self.assertFalse(p._rows)
+        self.assertTrue(p.empty_label.isVisible())
+        self.assertEqual(p.total_minor(), 0)
         self.assertEqual(self.payment_rows(p), [("cash", 10000, 10000)])
         toast = p.findChild(Toast)
         self.assertIsNotNone(toast)

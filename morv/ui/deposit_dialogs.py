@@ -38,11 +38,12 @@ class DepositDialog(Modal):
         self.amount = ltr_edit("0.00")
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("ملاحظات (اختياري)")
-        self.body.addWidget(field("العملية *", self.kind))
         self.method_field = field("طريقة الدفع *", self.method)
-        self.body.addWidget(AdaptiveFields([self.method_field, field("التاريخ *", self.date)]))
         self.amount_field = field("المبلغ *", self.amount)
-        self.body.addWidget(self.amount_field)
+        self.body.addWidget(AdaptiveFields([
+            field("العملية *", self.kind), self.method_field,
+            field("التاريخ *", self.date), self.amount_field,
+        ]))
         self.body.addWidget(field("ملاحظات", self.notes))
         self.amount.textChanged.connect(lambda _text: self.amount_field.set_error())
         self.kind.currentIndexChanged.connect(self._kind_changed)
