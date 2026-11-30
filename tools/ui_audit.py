@@ -729,6 +729,7 @@ def _capture_document_workspaces(win, session, app, out, tag, report, screen_h):
     from morv.ui.widgets import dispose
 
     stocked = stock_adjustments.stocked_items(session.con)
+    stocked = [r for r in stocked if not r[1].startswith("DEF-")]
     stocked_id = next(iid for iid, _code, _name, qty in stocked if qty > 0)
     for state in ("loss", "gain", "review"):
         dlg = StockAdjustmentDialog(session, stocked_id, win)
