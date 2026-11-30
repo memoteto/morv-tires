@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import defective
-from morv.infra import inventory_defective, inventory_writedowns, ledger, settings, users
+from morv.infra import inventory_defective, inventory_writedowns, ledger, settings, stock_adjustments, users
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit
 
@@ -31,6 +31,13 @@ class SegmentIn:
 class ScrapIn:
     segment_id: int
     qty: int
+
+
+@dataclass(frozen=True)
+class RepairIn:
+    segment_id: int
+    qty: int
+    nrv: int                      # documented net realisable value of the whole quantity after repair
 
 
 @dataclass(frozen=True)
@@ -351,3 +358,49 @@ def sellable(con, segment_id: int, declared: bool, notes: str | None) -> None:
         raise DefectiveError(f"القطعة {segment_id}: بانتظار الفحص؛ صنِّفها قبل البيع")
     if status == "safety" and not (declared and SAFETY_NOTE in (notes or "")):
         raise DefectiveError(f"القطعة {segment_id}: فئة السلامة تُباع خردة فقط بإقرار وملاحظة «{SAFETY_NOTE}»")
+
+
+def repair(con: sqlite3.Connection, by, *, request_key: str, lines: list[RepairIn], disposal_date: str,
+           reason: str, reference: str) -> Disposal:
+    """Moves cosmetic units back to sellable stock at min(carried, NRV); repair cost stays an expense."""
+    key, reason, reference, day = _common(con, by, "inventory.defective.dispose", request_key, reason, reference,
+                                          disposal_date)
+    if not lines or len({x.segment_id for x in lines}) != len(lines):
+        raise DefectiveError("اختر قطعًا غير مكررة")
+    if any(type(x.nrv) is not int or x.nrv <= 0 for x in lines):
+        raise DefectiveError("صافي القيمة القابلة للتحقق بعد الإصلاح عدد صحيح موجب بالقرش")
+    h = _digest("repair", day, reason, reference, [[x.segment_id, x.qty, x.nrv] for x in lines])
+    with transaction(con):
+        if (old := _replayed(con, key, h)):
+            return old
+        rows, priced, kept, cut = [], [], 0, 0
+        for x in lines:
+            status = _segment(con, x.segment_id)[5]
+            if status != "cosmetic":
+                raise DefectiveError(f"القطعة {x.segment_id}: الإصلاح لفئة التجميلي فقط")
+            carried, hist, first = take_values(con, x.segment_id, x.qty, day)
+            value = min(carried, x.nrv)
+            if value <= 0:
+                raise DefectiveError(f"القطعة {x.segment_id}: لا قيمة دفترية للإصلاح")
+            item_id, lot_id = con.execute("SELECT item_id, lot_id FROM defective_stock WHERE id=?",
+                                          (x.segment_id,)).fetchone()
+            dot = con.execute("SELECT dot FROM stock_lots WHERE id=?", (lot_id,)).fetchone()[0] if lot_id else None
+            priced.append(stock_adjustments.Priced(stock_adjustments.AdjustLine(item_id, "gain", x.qty), value,
+                                                   "manual", lot_id, max(1, value // x.qty), (), {}, dot))
+            rows.append((x.segment_id, first, x.qty, carried, hist))
+            kept += value
+            cut += carried - value
+        total = kept + cut
+        entry = [("1410", kept, 0)] + ([(inventory_writedowns.LOSS, cut, 0)] if cut else []) + [("1430", 0, total)]
+        new_id, number = _insert_header(con, by, "repair", key, h, day, reason, reference, total, None,
+                                        "إصلاح معيب", entry)
+        entry_id = con.execute("SELECT entry_id FROM defective_disposals WHERE id=?", (new_id,)).fetchone()[0]
+        stock_adjustments.link_gains(con, by, key=f"{key}:repair", digest=h, day=day, reason=reason,
+                                     entry_id=entry_id, priced=priced)
+        for segment_id, first, qty, carried, hist in rows:
+            con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, carried, hist) "
+                        "VALUES (?,?,?,?,?,?)", (new_id, segment_id, first, qty, carried, hist))
+            con.execute("UPDATE defective_stock SET qty_remaining = qty_remaining - ?, carried_remaining = "
+                        "carried_remaining - ? WHERE id=?", (qty, carried, segment_id))
+        audit(con, by, "inventory.defective.repair", "defective_disposal", new_id, f"{number} · {total}")
+    return Disposal(new_id, number, False)

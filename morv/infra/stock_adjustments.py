@@ -189,6 +189,18 @@ def _write_gain(con, by, adj_id: int, number: str, no: int, p: Priced, day: str)
                 (ln.item_id, line_id, day, ln.qty, p.value, ln.qty, p.value))
 
 
+def link_gains(con, by, *, key: str, digest: str, day: str, reason: str, entry_id: int, priced: list) -> str:
+    """Opens a lot and a layer per priced gain under a header that points at an entry posted elsewhere."""
+    adj_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_adjustments").fetchone()[0]
+    number = f"SA-{adj_id:06d}"
+    con.execute("INSERT INTO stock_adjustments (id, number, request_key, payload_hash, kind, adjust_date, reason, "
+                "journal_entry_id, user_id) VALUES (?,?,?,?,'adjustment',?,?,?,?)",
+                (adj_id, number, key, digest, day, reason, entry_id, by.id))
+    for no, p in enumerate(priced, start=1):
+        _write_gain(con, by, adj_id, number, no, p, day)
+    return number
+
+
 def _write_loss(con, by, adj_id: int, no: int, p: Priced) -> None:
     ln = p.line
     line_id = con.execute("INSERT INTO stock_adjustment_lines (adjustment_id, line_no, item_id, direction, qty, "
@@ -268,6 +280,10 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
         src = con.execute("SELECT number, kind FROM stock_adjustments WHERE id=?", (adjustment_id,)).fetchone()
         if not src or src[1] != "adjustment":
             raise StockAdjustError("تسوية الجرد غير موجودة")
+        if inventory.has_table(con, "defective_disposals") and con.execute(
+                "SELECT 1 FROM defective_disposals d JOIN stock_adjustments a ON a.journal_entry_id = d.entry_id "
+                "WHERE a.id=? AND d.kind='repair'", (adjustment_id,)).fetchone():
+            raise StockAdjustError("هذه تسوية إصلاح معيب؛ لا تُعكس من تسويات الجرد")
         if con.execute("SELECT 1 FROM stock_adjustments WHERE reverses_id=?", (adjustment_id,)).fetchone():
             raise StockAdjustError("تسوية الجرد معكوسة سابقًا")
         originals = con.execute("SELECT id, item_id, direction, qty, value FROM stock_adjustment_lines "
