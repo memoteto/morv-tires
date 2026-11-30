@@ -114,10 +114,15 @@ def allowed(con, by, kind):
 
 def active(con, by, today=None, *, cache=None):
     kwargs = {'cache': cache} if cache is not None else {}
-    permissions = users.permissions(con, by)
-    return tuple(sorted((a for a in get(con, today, by=by, **kwargs)
-                         if a.tone != "ok" and _PERMISSIONS.get(a.kind) in permissions),
+    return tuple(sorted(visible(con, by, get(con, today, by=by, **kwargs)),
                         key=lambda a: (0 if a.tone == "bad" else 2 if a.kind == 'due_today' else 1, a.kind)))
+
+
+def visible(con, by, alerts):
+    """Recheck current permissions before publishing a potentially older worker snapshot."""
+    permissions = users.permissions(con, by)
+    filtered = tuple(a for a in alerts if a.tone != 'ok' and _PERMISSIONS.get(a.kind) in permissions)
+    return alerts if filtered == alerts else filtered
 
 
 def _cached(con, cache, key, day, tables, extra, load):

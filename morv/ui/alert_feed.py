@@ -51,7 +51,7 @@ class AlertFeed(QObject):
                 return business_alerts.active(con, user, cache=self._cache)
 
         def done(alerts, err):
-            result = () if err else alerts
+            result = () if err else business_alerts.visible(self.session.con, self.session.user, alerts)
             changed = not self.loaded or self.error != err or self.alerts != result
             self.busy = False
             self.error = err

@@ -146,3 +146,24 @@ class AlertCenterTest(unittest.TestCase):
             feed.refresh()
         self.assertEqual(changed.call_count, 1)
         self.assertEqual(finished.call_count, 2)
+
+    def test_permissions_revoked_during_loading_are_filtered_before_display(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.infra import users
+        from morv.infra.business_alerts import Alert
+        from morv.ui.alert_feed import AlertFeed
+
+        admin = self.session.user
+        clerk = users.create_user(self.con, admin, 'clerk', 'موظف', 'Clerk12345', 'cashier')
+        users.set_permission(self.con, admin, clerk.id, 'reports.view', True)
+        self.session.user = clerk
+        owner = own_widget(self, QWidget())
+        feed = AlertFeed(self.session, owner)
+        feed.timer.stop()
+        callbacks = []
+        with patch('morv.ui.alert_feed.run_async', side_effect=lambda fn, done, *_: callbacks.append(done)):
+            feed.refresh()
+            users.set_permission(self.con, admin, clerk.id, 'reports.view', False)
+            callbacks[0]((Alert('warn', 'credit_due', 1, 500000, 'مديونية خاصة', 'reports'),), '')
+        self.assertEqual(feed.alerts, ())
