@@ -283,3 +283,25 @@ class DocumentWorkspaceTest(unittest.TestCase):
         dlg.review()
         self.assertIn("1,000.00", dlg.line_model.index(0, 3).data())
         self.assertTrue(dlg.post_btn.isEnabled())
+
+    def test_history_stays_on_screen_when_a_background_result_expands_it(self):
+        from morv.ui.document_table import HistoryDialog, HistoryRecord
+        from tools.ui_audit import _settle
+
+        class ExampleHistory(HistoryDialog):
+            def reverse_selected(self):
+                pass
+
+        dlg = own_widget(self, ExampleHistory("سجل", headings=("الرقم",), reverse_text="عكس"))
+        dlg.show()
+        _settle(self.app)
+        center = dlg.frameGeometry().center()
+        dlg.set_records([HistoryRecord(1, ("DOC-1",), True)])
+        _settle(self.app)
+        self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()),
+                        (dlg.screen().availableGeometry(), dlg.frameGeometry()))
+        self.assertEqual(dlg.frameGeometry().center(), center)
+        dlg.set_records([])
+        _settle(self.app)
+        self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+        self.assertEqual(dlg.frameGeometry().center(), center)

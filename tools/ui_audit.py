@@ -187,8 +187,11 @@ def _table_report(root) -> list:
 
 
 def _measure(root) -> dict:
+    available = root.screen().availableGeometry()
+    frame = root.frameGeometry()
     return {"clipped_buttons": _clipped_buttons(root), "tables": _table_report(root),
-            "window": [root.width(), root.height()]}
+            "window": [root.width(), root.height()], "frame": list(frame.getRect()),
+            "available": list(available.getRect()), "outside_screen": not available.contains(frame)}
 
 
 def _settle(app) -> None:
@@ -833,6 +836,8 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                             or dlg.search_field.isVisible() != bool(rows)
                             or dlg.reverse_btn.isEnabled() != (state == "populated")):
                         raise RuntimeError(f"audit: incorrect history controls: {shot}")
+                    if not dlg.screen().availableGeometry().contains(dlg.frameGeometry()):
+                        raise RuntimeError(f"audit: history expanded outside its screen: {shot}")
                     measured = (dlg.width(), dlg.height(), dlg.footer.height(), dlg.close_button.geometry())
                     if state in geometry and measured != geometry[state]:
                         raise RuntimeError(f"audit: inconsistent shared history geometry: {shot}")
@@ -1042,6 +1047,8 @@ def summary(report: dict) -> str:
             if "error" in r:
                 lines.append(f"ERROR {name}: {r['error']}")
                 continue
+            if kind == "dialogs" and r.get("outside_screen"):
+                lines.append(f"OUTSIDE-SCREEN {name}: frame {r['frame']} outside {r['available']}")
             for b in r["clipped_buttons"]:
                 where = "inside a scroll area (reachable by scrolling)" if b["in_scroll"] else "NOT in a scroll area (unreachable)"
                 lines.append(f"CLIPPED {name}: window {r['window']}: button '{b['text']}' at ({b['x']},{b['y']}) "

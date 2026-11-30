@@ -340,6 +340,7 @@ class HistoryDialog(DocumentTableDialog):
         self.set_records([])
 
     def _apply_screen_limits(self, screen):
+        center = self.frameGeometry().center() if self.isVisible() else None
         super()._apply_screen_limits(screen)
         if self._compact and screen is not None:
             self.setFixedWidth(min(LAYOUT["modal_medium_width"], screen.availableGeometry().width() -
@@ -347,6 +348,9 @@ class HistoryDialog(DocumentTableDialog):
             self.setMinimumHeight(0)
             self.setMaximumHeight(max(1, screen.availableGeometry().height() - LAYOUT["modal_screen_margin_y"]))
             self.adjustSize()
+        if center is not None:
+            self.move(center - self.rect().center())
+            self._clamp_position()
 
     def reload_records(self, fetch, con, *, empty_text="لا توجد مستندات."):
         if self._loading:
