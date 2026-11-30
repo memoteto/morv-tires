@@ -17,6 +17,7 @@ description: Use when a Morv Tires test, CI job or screen behaves wrongly and ne
 - Never disable a test, loosen an expectation, or add a workaround that hides the error.
 - If the test expectation was wrong, say so and show why (for example a pound value where piasters were expected).
 - A merged migration is never edited; fix forward with a new one.
+- Central primitives are not a shared layout contract: extract repeatable section/fold/resize behavior into one template and test an independent consumer as well as the actual dialogs.
 - Responsive geometry tests: set deterministic available screen geometry for both wide and narrow cases. Derive expected columns from effective content width, card minima, gaps and screen margins, not requested modal width; assert actual RTL positions, clipping/scrolling, visible footer and retained values after folding. Confirm real screenshots in both themes; do not add waits to mask layout errors.
 - Common causes seen here: docstring first line over 100 characters; ledger posting outside a transaction; future test dates (`ledger.valid_date` refuses them); non-postable account in a test entry; a Qt page object garbage collected in a UI test.
 

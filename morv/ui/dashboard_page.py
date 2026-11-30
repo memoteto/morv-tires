@@ -9,12 +9,12 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import dashboard_view
 from morv.ui import icons, tokens
+from morv.ui.alert_center import alert_notice
 from morv.ui.pos_page import PAYMENT_LABELS
-from morv.ui.widgets import (card, ICON_PRIMARY, kpi_tile, muted, Notice)
+from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
 
 PERIODS = dashboard_view.PERIODS
-ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
 BALANCE_LABELS = (("1110", "الصندوق"), ("1130", "الخزنة"), ("1210", "بنك التحويلات"),
                   ("1220", "البطاقات"), ("1230", "المحافظ الإلكترونية"))
 # Collect.dc.html/Purchase.dc.html/Statement.dc.html have no standalone search-first entry point yet,
@@ -196,7 +196,9 @@ class DashboardPage(QWidget):
             if gen == self._fetch_gen:
                 self._on_data(view)
 
-        run_async(lambda con: dashboard_view.get(con, period=period), on_done, self, self.session.con)
+        user = self.session.user
+        run_async(lambda con: dashboard_view.get(con, period=period, by=user),
+                  on_done, self, self.session.con)
 
     def _on_data(self, v) -> None:
         if v is None:
@@ -253,25 +255,7 @@ class DashboardPage(QWidget):
             self.alerts_col.addWidget(muted("لا توجد تنبيهات الآن."))
             return
         for a in alerts:
-            lbl = Notice()
-            lbl.show_message(self._alert_text(a), ALERT_LEVEL[a.tone])
-            self.alerts_col.addWidget(lbl)
-
-    @staticmethod
-    def _alert_text(a) -> str:
-        if a.kind == "late":
-            return f"{a.count} عقود متأخرة · {ltr(fmt(a.amount))} — {a.detail}"
-        if a.kind == "due_today":
-            head = "قسط مستحق اليوم" if a.count == 1 else f"{a.count} أقساط مستحقة اليوم"
-            tail = f" · {a.detail}" if a.detail else ""
-            return f"{head} · {ltr(fmt(a.amount))}{tail}"
-        if a.kind == "old_dot":
-            head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
-            return f"{head} — {a.detail}" if a.detail else head
-        if a.kind == "safe_count":
-            when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
-            return f"{when} · رصيدها {ltr(fmt(a.amount))}"
-        return a.detail
+            self.alerts_col.addWidget(alert_notice(a))
 
     def _fill_recent(self, recent: tuple) -> None:
         self._clear(self.recent_col)
