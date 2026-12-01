@@ -856,6 +856,88 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                     dispose(dlg, app)
 
 
+def _tip_window(app):
+    for widget in app.topLevelWidgets():
+        if widget.metaObject().className() == "QTipLabel" and widget.isVisible():
+            return widget
+    return None
+
+
+def _capture_shell(win, app, out, tag, report):
+    """Dashboard with the session area: sidebar states, chart hover, backup LED states, bell center."""
+    from unittest.mock import patch
+
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QToolTip
+
+    from morv.infra.backup_status import BackupStatus
+    from morv.ui.alert_center import AlertCenter
+
+    def save(name):
+        win.grab().save(str(out / f"{name}_{tag}.png"))
+        report["pages"][f"{name}_{tag}"] = _measure(win)
+
+    win.go_key("home")
+    _settle(app)
+    save("shell_dashboard")
+    win.toggle_sidebar()
+    _settle(app)
+    save("shell_dashboard_sidebar_collapsed" if win.collapsed else "shell_dashboard_sidebar_open")
+    win.toggle_sidebar()
+    _settle(app)
+    chart = win.stack.currentWidget().chart
+    if chart.points:
+        index = max(range(len(chart.points)), key=lambda i: chart.points[i].value)
+        pos = QPointF(chart.x_at(index), chart.height() / 2)
+        event = QMouseEvent(QEvent.Type.MouseMove, pos, chart.mapToGlobal(pos), Qt.MouseButton.NoButton,
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+        app.sendEvent(chart, event)
+        _settle(app)
+        save("shell_chart_hover")
+        tip = _tip_window(app)
+        if tip is not None:
+            tip.grab().save(str(out / f"shell_chart_tooltip_{tag}.png"))
+        app.sendEvent(chart, QEvent(QEvent.Type.Leave))
+        QToolTip.hideText()
+    states = {"ok": BackupStatus("ok", ("حالة النسخ الاحتياطي: سليم", "آخر نسخة: 2026-11-30 22:10", "النسخ الخارجي: سليم")),
+              "warn": BackupStatus("warn", ("حالة النسخ الاحتياطي: يحتاج إلى مراجعة", "السبب: لا توجد نسخة خارجية حديثة",
+                                            "الإجراء المطلوب: افتح الإعدادات ثم النسخ الاحتياطي")),
+              "danger": BackupStatus("danger", ("حالة النسخ الاحتياطي: يوجد خلل", "السبب: آخر نسخة فشلت",
+                                                "الإجراء المطلوب: افتح الإعدادات ثم النسخ الاحتياطي")),
+              "unknown": BackupStatus(None, ("تعذر التحقق من حالة النسخ الاحتياطي",))}
+    for name, status in states.items():
+        with patch("morv.ui.shell.backup_status.snapshot", return_value=status):
+            win.refresh_health()
+        _settle(app)
+        save(f"shell_led_{name}")
+    with patch("morv.ui.shell.backup_status.snapshot", return_value=states["warn"]):
+        win.refresh_health()
+    _settle(app)
+    led = win.backup_led
+    QToolTip.showText(led.mapToGlobal(led.rect().center()), led.toolTip(), led)
+    _settle(app)
+    tip = _tip_window(app)
+    if tip is not None:
+        win.grab().save(str(out / f"shell_led_tooltip_{tag}.png"))
+        tip.grab().save(str(out / f"shell_led_tooltip_label_{tag}.png"))
+    QToolTip.hideText()
+    win.refresh_health()
+    center = AlertCenter(win.session, win)
+    center.show()
+    _settle(app)
+    from PySide6.QtGui import QPainter
+    base = win.grab()
+    painter = QPainter(base)
+    painter.drawPixmap(win.mapFromGlobal(center.frameGeometry().topLeft()), center.grab())
+    painter.end()
+    base.save(str(out / f"shell_notification_center_{tag}.png"))
+    center.grab().save(str(out / f"shell_notification_center_window_{tag}.png"))
+    center.close()
+    center.deleteLater()
+    _settle(app)
+
+
 def _capture_defective(win, session, app, out, tag, report, screen_h):
     """Defective stock tab states and every action dialog, on the seeded fake segments."""
     from unittest.mock import patch
@@ -1084,6 +1166,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            _capture_shell(win, app, out, f"{w}x{h}_{mode}", report)
             _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             from tools.whatsapp_samples import capture_consent_dialogs
             capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
