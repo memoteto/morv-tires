@@ -103,6 +103,53 @@ class Base(unittest.TestCase):
             "SELECT net_total FROM purchase_lines WHERE invoice_id=? ORDER BY line_no", (inv_id,))]
 
 
+class InTransactionPostingTest(Base):
+    def request(self, **kw):
+        self.n += 1
+        args = dict(request_key=f"key-{self.n:06d}", supplier_id=self.sup, supplier_invoice_no=f"S-{self.n}",
+                    invoice_date="2026-11-01", lines=[PurchaseLine(self.tire, 3, 10000, "2324")])
+        args.update(kw)
+        return purchasing.PurchaseRequest(**args)
+
+    def test_refused_without_an_open_transaction_and_writes_nothing(self):
+        before = self.counts()
+        with self.assertRaises(PurchaseError):
+            purchasing.post_invoice_in_transaction(self.con, self.admin, self.request())
+        self.assertEqual(self.counts(), before)
+
+    def test_same_result_as_the_normal_path(self):
+        normal = self.buy(self.tire, 3, 10000)
+        with transaction(self.con):
+            inside = purchasing.post_invoice_in_transaction(self.con, self.admin, self.request())
+        self.assertEqual((inside.total, inside.replayed), (normal.total, False))
+        rows = [self.con.execute(
+            "SELECT p.qty,p.unit_cost,p.net_total,p.tax_amount,c.cost_total FROM purchase_lines p "
+            "JOIN cost_layers c ON c.purchase_line_id=p.id WHERE p.invoice_id=?", (i,)).fetchall()
+            for i in (normal.id, inside.id)]
+        self.assertEqual(rows[0], rows[1])
+        self.assertReconciled()
+
+    def test_failure_after_posting_rolls_back_invoice_stock_and_entry(self):
+        before = self.counts()
+        with self.assertRaises(RuntimeError), transaction(self.con):
+            purchasing.post_invoice_in_transaction(self.con, self.admin, self.request())
+            raise RuntimeError("linked write failed")
+        self.assertEqual(self.counts(), before)
+
+    def test_checks_run_inside_too_permission_replay_and_changed_payload(self):
+        with transaction(self.con), self.assertRaises(PurchaseError):
+            purchasing.post_invoice_in_transaction(self.con, None, self.request())
+        request = self.request()
+        with transaction(self.con):
+            first = purchasing.post_invoice_in_transaction(self.con, self.admin, request)
+        with transaction(self.con):
+            again = purchasing.post_invoice_in_transaction(self.con, self.admin, request)
+        self.assertEqual((again.id, again.replayed), (first.id, True))
+        changed = self.request(request_key=request.request_key, supplier_invoice_no="S-other")
+        with transaction(self.con), self.assertRaises(PurchaseError):
+            purchasing.post_invoice_in_transaction(self.con, self.admin, changed)
+
+
 class MandatoryCaseTest(Base):
     def test_fifo_cost_differs_from_chosen_lot(self):
         self.buy(self.tire, 2, 100000, "2024")          # A
