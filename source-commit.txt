@@ -1,0 +1,5 @@
+source_ref=feat/rfq-purchase
+source_sha=06259099b267b048ac037ea61aa31632e312c937
+checkout_sha=7391e12ab393b4b4ede68098e82f2cdb00218e2f
+run_id=46653656638
+run_attempt=1
