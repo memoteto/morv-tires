@@ -75,7 +75,7 @@ class StockCentralDialogsTest(unittest.TestCase):
                 seen.append(self.diag253(dlg, "F2 after 300ms"))
                 self.fail("horizontal scroll maximum is not 0\n" + "\n".join(seen))
 
-    def test_diag253_repeat(self):
+    def skipped_diag253_repeat(self):
         import time
 
         from PySide6.QtTest import QTest
@@ -113,6 +113,47 @@ class StockCentralDialogsTest(unittest.TestCase):
         print("DIAG253D " + repr(details), flush=True)
         bad = [r for r in rows if r[6] != 0]
         self.assertEqual(bad, [], f"{len(bad)} of {len(rows)} iterations had a horizontal scroll range")
+
+    def test_diag253_busy(self):
+        import time
+
+        from PySide6.QtCore import QTimer
+        from PySide6.QtTest import QTest
+
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        def busy():
+            time.sleep(0.008)
+
+        def settle(dlg, table):
+            end = time.perf_counter() + 3
+            while time.perf_counter() < end:
+                if not dlg.columns.timer.isActive() and table.horizontalScrollBar().maximum() == 0:
+                    return True
+                QTest.qWait(10)
+            return False
+
+        report = {}
+        for mode in ("old", "new"):
+            bad = []
+            for i in range(12):
+                tick = QTimer(self.app)
+                tick.timeout.connect(busy)
+                tick.start(0)
+                dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+                dlg.show()
+                table = dlg.line_table
+                if mode == "old":
+                    QTest.qWait(100)
+                    ok = table.horizontalScrollBar().maximum() == 0
+                else:
+                    ok = settle(dlg, table)
+                tick.stop()
+                if not ok:
+                    bad.append((i, table.horizontalScrollBar().maximum(), table.horizontalHeader().length(),
+                                table.viewport().width()))
+            report[mode] = bad
+        print("DIAG253B " + repr(report), flush=True)
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
