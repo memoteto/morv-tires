@@ -1,0 +1,5 @@
+source_ref=feat/wa3-quick-party-consent
+source_sha=cd8312c3ee083140b2986d430b782fdf1e2f0453
+checkout_sha=ddfc4c6b673f394a000db91317da3cd0ee5d9813
+run_id=46649102464
+run_attempt=1
