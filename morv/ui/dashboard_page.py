@@ -217,6 +217,7 @@ class DashboardPage(QWidget):
             return
         for number, cust, methods, total, sale_date in recent:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(ltr(number)))
             row.addWidget(QLabel(cust), 1)
             row.addWidget(muted(PAYMENT_LABELS.get(methods, methods or "")))
@@ -231,6 +232,7 @@ class DashboardPage(QWidget):
         pay_top = max((amt for _, amt in pay_today), default=0) or 1
         for method, amount in pay_today:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(PAYMENT_LABELS.get(method, method)), 1)
             bar = QFrame()
             bar.setObjectName("barFill")
@@ -247,6 +249,7 @@ class DashboardPage(QWidget):
         self._clear(self.top_col)
         for name, qty in top_month:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(name), 1)
             row.addWidget(muted(ltr(str(qty))))
             w = QWidget()
