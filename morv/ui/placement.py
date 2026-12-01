@@ -42,6 +42,7 @@ SLOTS = (
 # Placement decisions for the current costing phases; no feature is implemented by this data.
 FEATURE_SLOT = {
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history")},
+    "purchase.rfq.prices": "page_actions",
     "purchase.acquisition_cost.create": "record_actions",
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.return.create": "record_actions",

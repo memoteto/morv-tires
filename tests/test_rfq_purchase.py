@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from morv.core.rfq import Discount, QuantityPrice, QuoteLine, QuoteTerms, RequestLine, RfqError
-from morv.infra import reports, rfq, rfq_awards, rfq_purchase, users
+from morv.infra import reports, rfq, rfq_awards, rfq_prices, rfq_purchase, users
 from morv.infra.db.connection import open_db
 from morv.infra.db.migrator import migrate
 from morv.infra.purchasing import PurchaseError
@@ -218,6 +218,46 @@ class ConvertTest(unittest.TestCase):
                          [0, 3])
         self.convert(award, quote, [(second, 3)])
         self.assertEqual(rfq_purchase.receivable(self.con, self.admin, award), [])
+
+    def test_price_history_lists_quotes_and_actual_purchases_without_mixing_them(self):
+        quote = self.quote()
+        award = self.approve(quote)
+        first, second = self.award_lines(award)
+        self.convert(award, quote, [(first, 4)])
+        everything = rfq_prices.history(self.con, self.admin)
+        self.assertEqual(sorted(p.kind for p in everything), ["invoice", "invoice", "quote", "quote"])
+        invoices = sorted((p for p in everything if p.kind == "invoice"), key=lambda p: -p.unit_price)
+        # four units cross the graduated tier boundary, so the invoice holds two price segments
+        self.assertEqual([(p.qty, p.unit_price, p.status, p.dot) for p in invoices],
+                         [(3, 10007, "من اعتماد عروض", "2324"), (1, 9000, "من اعتماد عروض", "2324")])
+        offered = next(p for p in everything if p.kind == "quote" and p.item == "Tire 0")
+        self.assertEqual((offered.unit_price, offered.status, offered.basis, offered.dot),
+                         (10007, "ساري", "بلا ضريبة", "2324"))
+        only = rfq_prices.history(self.con, self.admin, source="invoice", item_id=self.items[0])
+        self.assertEqual([p.kind for p in only], ["invoice", "invoice"])
+        self.assertEqual(rfq_prices.history(self.con, self.admin, item_id=self.items[1], source="invoice"), [])
+        self.assertEqual({p.item for p in rfq_prices.history(self.con, self.admin, item_text="tire 1")}, {"Tire 1"})
+        self.assertEqual({p.item for p in rfq_prices.history(self.con, self.admin, item_text="TR-0")}, {"Tire 0"})
+        self.assertEqual(rfq_prices.history(self.con, self.admin, item_text="%"), [])
+        self.assertEqual(rfq_prices.history(self.con, self.admin, start="2999-01-01"), [])
+        pages = [rfq_prices.history(self.con, self.admin, limit=1, offset=i) for i in range(4)]
+        self.assertEqual([len(p) for p in pages], [1, 1, 1, 1])
+        self.assertEqual(len({(p[0].kind, p[0].item, p[0].unit_price, p[0].qty) for p in pages}), 4)
+        self.assertEqual(rfq_prices.history(self.con, self.admin, limit=1, offset=4), [])
+        del second
+
+    def test_price_history_hides_actual_cost_without_cost_permission_and_requires_view(self):
+        quote = self.quote()
+        award = self.approve(quote)
+        first, _ = self.award_lines(award)
+        self.convert(award, quote, [(first, 4)])
+        self.assertEqual({p.kind for p in rfq_prices.history(self.con, self.cashier)}, {"quote"})
+        with self.assertRaises(RfqError):
+            rfq_prices.history(self.con, self.cashier, limit=1000)
+        with self.assertRaises(RfqError):
+            rfq_prices.history(self.con, None)
+        self.assertEqual({p.status for p in rfq_prices.history(self.con, self.admin, today="2999-01-01")
+                          if p.kind == "quote"}, {"منتهٍ"})
 
 
 if __name__ == "__main__":

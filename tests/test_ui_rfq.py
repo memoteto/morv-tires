@@ -377,3 +377,20 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertFalse(receive_button().isEnabled())
         self._approved()
         self.assertTrue(receive_button().isEnabled())
+
+    def test_price_history_dialog_filters_pages_and_is_a_registered_page_action(self):
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.rfq_price_dialog import PriceHistoryDialog
+        dlg = own_widget(self, PriceHistoryDialog(self.session))
+        self.assertEqual(len(dlg.model.rows), 4)
+        self.assertFalse(dlg.next.isEnabled())
+        dlg.source.setCurrentIndex(dlg.source.findData('invoice'))
+        self.assertEqual(dlg.model.rows, [])
+        self.assertTrue(dlg.note.text())
+        dlg.source.setCurrentIndex(dlg.source.findData('quote'))
+        dlg.item.setText('Tire 0')
+        dlg.load(0)
+        self.assertTrue(dlg.model.rows and all(p.item == 'Tire 0' for p in dlg.model.rows))
+        page = own_widget(self, RfqPage(self.session))
+        self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))

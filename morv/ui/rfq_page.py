@@ -10,6 +10,7 @@ from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
+from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
 from morv.ui.widgets import field, muted, space_button_icon
 
@@ -26,6 +27,12 @@ class RfqPage(ListPage):
         super().__init__(session)
         if self.add_btn is not None:
             space_button_icon(self.add_btn)
+
+    def extra_actions(self):
+        if not self.session.can('purchases.rfq.view'):
+            return []
+        return [self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
+                                           lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')]
 
     def can_edit(self):
         return self.session.can('purchases.rfq.manage')
