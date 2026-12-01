@@ -18,6 +18,24 @@ class StockCentralDialogsTest(unittest.TestCase):
         assert_no_widget_leaks(self)
         self.addCleanup(theme.apply, self.app)
 
+    def settle(self, dlg):
+        from PySide6.QtTest import QTest
+
+        QTest.qWait(100)
+
+    def test_adjustment_table_settles_with_many_live_dialogs(self):
+        from morv.ui import theme
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        theme.apply(self.app)
+        for number in range(30):
+            dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+            dlg.show()
+            self.settle(dlg)
+            table = dlg.line_table
+            self.assertEqual(table.horizontalHeader().length(), table.viewport().width(), number)
+            self.assertEqual(table.horizontalScrollBar().maximum(), 0, number)
+
     def check_fields(self, dlg, editors):
         from PySide6.QtWidgets import QLabel
 
