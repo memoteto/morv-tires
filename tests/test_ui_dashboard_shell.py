@@ -196,7 +196,7 @@ class ShellSessionTest(unittest.TestCase):
         p = win.session_panel
         self.assertTrue(p.logout_button.x() > p.theme_button.x() > win.backup_led.x())
         self.assertEqual({p.logout_button.y(), p.theme_button.y(), win.backup_led.y()}.__len__(), 1)
-        self.assertTrue(p.avatar.x() > p.name_label.x())
+        self.assertTrue(p.avatar.x() > p.texts.x())
         self.assertIn(p.role_label.text(), p.identity)
         win.toggle_sidebar()
         self.app.processEvents()
@@ -205,6 +205,60 @@ class ShellSessionTest(unittest.TestCase):
         win.toggle_sidebar()
         self.app.processEvents()
         self.assertTrue(p.logout_button.x() > p.theme_button.x())
+
+    def short_window(self, collapsed, height):
+        win = self.window(collapsed, (1093, height))
+        win.setMinimumSize(640, 400)
+        win.resize(1093, height)
+        self.app.processEvents()
+        wait_until(lambda: False, 50)
+        return win
+
+    def test_compact_session_layout_follows_the_measured_room_and_keeps_every_entry_reachable(self):
+        for collapsed in (False, True):
+            for height in range(560, 761, 20):
+                with self.subTest(collapsed=collapsed, height=height):
+                    win = self.short_window(collapsed, height)
+                    p = win.session_panel
+                    chrome = win.side.height() - win.nav.height() - p.height()
+                    rows = win.nav.sizeHintForRow(0) * win.nav.count()
+                    full = p.measure()[(collapsed, False)]
+                    self.assertEqual(p.compact, win.side.height() < chrome + rows + full)
+                    if height >= 640:
+                        self.assertEqual(win.nav.verticalScrollBar().maximum(), 0, "an entry needs scrolling")
+                    self.assertTrue(win.backup_led.isVisible())
+                    self.assertTrue(win.side.rect().contains(win.backup_led.mapTo(win.side, win.backup_led.rect().topLeft())))
+
+    def test_compact_expanded_panel_is_one_row_and_collapsed_gathers_actions_in_a_user_menu(self):
+        win = self.short_window(False, 640)
+        p = win.session_panel
+        self.assertTrue(p.compact)
+        self.assertFalse(p.texts.isVisible())
+        self.assertEqual({w.y() for w in (p.avatar, p.logout_button, p.theme_button, win.backup_led)}.__len__(), 1)
+        self.assertTrue(p.avatar.x() > p.logout_button.x() > p.theme_button.x() > win.backup_led.x())
+        self.assertEqual(win.nav.verticalScrollBar().maximum(), 0)
+
+        self.session.on_logout = Mock()
+        win = self.short_window(True, 640)
+        p = win.session_panel
+        self.assertTrue(p.compact)
+        for hidden in (p.avatar, p.logout_button, p.theme_button):
+            self.assertFalse(hidden.isVisible())
+        self.assertTrue(p.user_menu_button.isVisible() and win.backup_led.isVisible())
+        self.assertTrue(p.user_menu_button.y() < win.backup_led.y())
+        self.assertEqual(win.nav.verticalScrollBar().maximum(), 0)
+        self.assertIn("مدير تجريبي", p.user_menu_button.toolTip())
+        labels = [a.text() for a in p.user_menu.actions() if a.text()]
+        self.assertEqual(labels[1:], ["تبديل المظهر", "تسجيل الخروج"])
+        self.assertFalse(p.user_menu.actions()[0].isEnabled())
+        before = win.dark
+        p.theme_action.trigger()
+        self.assertNotEqual(win.dark, before)
+        p.logout_action.trigger()
+        self.session.on_logout.assert_called_once()
+        win = self.short_window(True, 760)
+        self.assertFalse(win.session_panel.compact)
+        self.assertTrue(win.session_panel.logout_button.isVisible())
 
     def test_logout_and_theme_buttons_keep_their_behaviour_and_shortcuts(self):
         from PySide6.QtGui import QShortcut
@@ -274,6 +328,7 @@ class ShellSessionTest(unittest.TestCase):
             opened.assert_not_called()
 
     def test_bell_count_updates_and_the_center_opens_below_the_new_bell_inside_the_screen(self):
+        from PySide6.QtCore import QPoint, QRect
         from PySide6.QtGui import QGuiApplication
         from morv.infra.business_alerts import Alert
         from morv.ui.alert_center import AlertCenter
@@ -291,6 +346,11 @@ class ShellSessionTest(unittest.TestCase):
         frame = dlg.frameGeometry()
         screen = QGuiApplication.primaryScreen().availableGeometry()
         self.assertGreaterEqual(frame.top(), bell.y())
+        bell_rect = QRect(win.alert_button.mapToGlobal(QPoint(0, 0)), win.alert_button.size())
+        self.assertFalse(frame.intersects(bell_rect), "the centre must not cover the bell")
+        gap = dlg.rows.y() - dlg.counter.geometry().bottom()
+        self.assertLessEqual(gap, dlg.body.spacing() + 4, "no vertical gap between the counter and the rows")
+        self.assertLessEqual(dlg.counter.y(), 24)
         self.assertTrue(screen.contains(frame.topLeft()) and screen.contains(frame.bottomRight()))
         self.assertLessEqual(abs(frame.left() - bell.x()), max(0, screen.left() - bell.x()) + max(0, frame.right() - screen.right()) + 1)
         dlg.close()

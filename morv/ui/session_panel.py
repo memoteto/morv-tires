@@ -1,7 +1,7 @@
 """Sidebar session area: user identity, logout, theme switch and the backup status LED."""
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QRadialGradient
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from morv.ui import icons
 
@@ -65,19 +65,20 @@ def _button(name: str, parent) -> QToolButton:
 
 
 class SessionPanel(QWidget):
+    """Four layouts: expanded/collapsed sidebar, each full or compact when the sidebar is too short."""
+
     def __init__(self, display_name: str, role: str, parent=None):
         super().__init__(parent)
         self.setObjectName("sessionPanel")
         self.identity = f"{display_name} · {role}"
-        root = QVBoxLayout(self)
-        root.setContentsMargins(12, 8, 12, 4)
-        root.setSpacing(6)
-        line = QFrame()
-        line.setObjectName("sideSeparator")
-        line.setFixedHeight(1)
-        root.addWidget(line)
-        self.user_row = QHBoxLayout()
-        self.user_row.setSpacing(10)
+        self.collapsed = False
+        self.compact = False
+        self.root = QVBoxLayout(self)
+        self.root.setSpacing(6)
+        self.separator = QFrame()
+        self.separator.setObjectName("sideSeparator")
+        self.separator.setFixedHeight(1)
+        self.root.addWidget(self.separator)
         self.avatar = QLabel()
         self.avatar.setObjectName("sessionAvatar")
         self.avatar.setFixedSize(BUTTON_SIZE, BUTTON_SIZE)
@@ -86,7 +87,7 @@ class SessionPanel(QWidget):
         self.avatar.setAccessibleName(self.identity)
         self.texts = QWidget()
         col = QVBoxLayout(self.texts)
-        col.setContentsMargins(0, 0, 0, 0)
+        col.setContentsMargins(6, 0, 6, 0)
         col.setSpacing(0)
         self.name_label = QLabel(display_name)
         self.name_label.setObjectName("sessionName")
@@ -94,31 +95,77 @@ class SessionPanel(QWidget):
         self.role_label.setObjectName("sessionRole")
         col.addWidget(self.name_label)
         col.addWidget(self.role_label)
-        self.user_row.addWidget(self.avatar)
-        self.user_row.addWidget(self.texts, 1)
-        root.addLayout(self.user_row)
-        self.actions = QGridLayout()
-        self.actions.setContentsMargins(0, 0, 0, 0)
-        self.actions.setSpacing(4)
         self.logout_button = _button("sessionButton", self)
         self.theme_button = _button("sessionButton", self)
         self.backup_led = StatusLed(self)
+        self.user_menu_button = _button("sessionButton", self)
+        self.user_menu_button.setToolTip(self.identity)
+        self.user_menu_button.setAccessibleName(self.identity)
+        self.user_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.user_menu = QMenu(self.user_menu_button)
+        self.user_menu.addAction(self.identity).setEnabled(False)
+        self.user_menu.addSeparator()
+        self.theme_action = self.user_menu.addAction("تبديل المظهر", self.theme_button.click)
+        self.logout_action = self.user_menu.addAction("تسجيل الخروج", self.logout_button.click)
+        self.user_menu_button.setMenu(self.user_menu)
         self.action_buttons = (self.logout_button, self.theme_button, self.backup_led)
-        root.addLayout(self.actions)
-        self.set_collapsed(False)
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(4)
+        self.root.addLayout(self.grid)
+        self.set_layout(False, False)
 
-    def set_collapsed(self, collapsed: bool) -> None:
-        """Expanded: one row, first button at the right (the grid mirrors under RTL); collapsed: one column."""
-        self.texts.setVisible(not collapsed)
+    def set_layout(self, collapsed: bool, compact: bool) -> None:
+        """Expanded rows start at the right edge (the grid mirrors under RTL); collapsed stacks in one column."""
+        self.collapsed, self.compact = collapsed, compact
+        for w in (self.avatar, self.texts, self.user_menu_button, *self.action_buttons):
+            self.grid.removeWidget(w)
         centre = Qt.AlignmentFlag.AlignHCenter if collapsed else Qt.AlignmentFlag.AlignLeading
-        for i, b in enumerate(self.action_buttons):
-            self.actions.removeWidget(b)
-            self.actions.addWidget(b, i if collapsed else 0, 0 if collapsed else i, centre)
-        self.actions.setColumnStretch(len(self.action_buttons), 0 if collapsed else 1)
-        self.user_row.setAlignment(self.avatar, centre)
+        shown = set(self.action_buttons)
+        if collapsed and compact:
+            shown = {self.user_menu_button, self.backup_led}
+            places = ((self.user_menu_button, 0, 0), (self.backup_led, 1, 0))
+        elif collapsed:
+            shown |= {self.avatar}
+            places = ((self.avatar, 0, 0), (self.logout_button, 1, 0), (self.theme_button, 2, 0),
+                      (self.backup_led, 3, 0))
+        elif compact:
+            shown |= {self.avatar}
+            places = ((self.avatar, 0, 0), (self.logout_button, 0, 1), (self.theme_button, 0, 2),
+                      (self.backup_led, 0, 3))
+        else:
+            shown |= {self.avatar, self.texts}
+            places = ((self.avatar, 0, 0), (self.logout_button, 1, 0), (self.theme_button, 1, 1),
+                      (self.backup_led, 1, 2))
+        for w, row, column in places:
+            self.grid.addWidget(w, row, column, centre)
+        if not collapsed and not compact:
+            self.grid.addWidget(self.texts, 0, 1, 1, 3)
+        for w in (self.avatar, self.texts, self.user_menu_button, *self.action_buttons):
+            w.setVisible(w in shown)
+        for column in range(5):
+            self.grid.setColumnStretch(column, 0)
+        if not collapsed:
+            self.grid.setColumnStretch(4 if compact else 3, 1)
+        self.separator.setVisible(not (collapsed and compact))
+        tight = 4 if collapsed and compact else 8
+        self.root.setContentsMargins(8 if collapsed else 12, tight, 8 if collapsed else 12, 4)
+
+    def measure(self) -> dict[tuple[bool, bool], int]:
+        """Height of each layout for the current fonts; the live layout is restored afterwards."""
+        keep = (self.collapsed, self.compact)
+        heights = {}
+        for collapsed in (False, True):
+            for compact in (False, True):
+                self.set_layout(collapsed, compact)
+                self.layout().activate()
+                heights[(collapsed, compact)] = self.layout().sizeHint().height()
+        self.set_layout(*keep)
+        return heights
 
     def set_icons(self, dark: bool, colors: dict) -> None:
         tint = colors["side_text"]
         self.avatar.setPixmap(icons.icon("user", tint, 22).pixmap(22, 22))
+        self.user_menu_button.setIcon(icons.icon("user", tint, ICON_SIZE))
         self.logout_button.setIcon(icons.icon("logout", tint, ICON_SIZE))
         self.theme_button.setIcon(icons.icon("sun" if dark else "moon", tint, ICON_SIZE))

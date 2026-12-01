@@ -158,6 +158,9 @@ class MainWindow(QMainWindow):
         self.session_panel.theme_button.clicked.connect(self.toggle_theme)
         self.session_panel.backup_led.clicked.connect(self.open_backup_from_led)
         lay.addWidget(self.session_panel)
+        self._session_timer = QTimer(self, singleShot=True)
+        self._session_timer.timeout.connect(self._fit_session)
+        self.side.installEventFilter(self)
         return self.side
 
     def _build_topbar(self) -> QWidget:
@@ -320,6 +323,9 @@ class MainWindow(QMainWindow):
             self.refresh_health()
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self, "side", None) and hasattr(self, "session_panel")
+                and event.type() in (QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange)):
+            self._session_timer.start(0)
         if (watched is getattr(self, "_topbar", None) and hasattr(self, "stack")
                 and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest,
                                      QEvent.Type.FontChange, QEvent.Type.StyleChange)):
@@ -400,9 +406,20 @@ class MainWindow(QMainWindow):
     def _apply_collapse(self) -> None:
         self.side.setFixedWidth(SIDE_NARROW if self.collapsed else SIDE_WIDE)
         self.brand.setVisible(not self.collapsed)
-        self.session_panel.set_collapsed(self.collapsed)
+        self._fit_session()
         for i, entry in enumerate(NAV):
             self.nav.item(i).setText("" if self.collapsed else entry[1])
+
+    def _fit_session(self) -> None:
+        """Use the compact session layout only when the measured sidebar room cannot hold the full one."""
+        panel, lay = self.session_panel, self.side.layout()
+        margins = lay.contentsMargins()
+        chrome = margins.top() + margins.bottom() + lay.itemAt(0).sizeHint().height() + 2 * lay.spacing()
+        rows = self.nav.sizeHintForRow(0) * self.nav.count()
+        full = panel.measure()[(self.collapsed, False)]
+        compact = self.side.height() < chrome + rows + full
+        if (self.collapsed, compact) != (panel.collapsed, panel.compact):
+            panel.set_layout(self.collapsed, compact)
 
     def _refresh_icons(self) -> None:
         c = self.colors
