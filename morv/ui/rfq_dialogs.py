@@ -4,10 +4,10 @@ from datetime import date, timedelta
 import uuid
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLineEdit, QPushButton
+from PySide6.QtWidgets import QFileDialog, QLineEdit, QPushButton
 
 from morv.core.rfq import RequestLine, RfqError
-from morv.infra import rfq, suppliers
+from morv.infra import rfq, rfq_excel, suppliers
 from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import MultiPartySearch
@@ -264,6 +264,10 @@ class QuoteDialog(DocumentDraftDialog):
         self.remove_button = icon_button("حذف المحدد", "fa6-trash-can")
         self.remove_button.clicked.connect(self.remove_line)
         self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.import_button = icon_button("استيراد من Excel", "fa6-boxes-stacked")
+        self.import_button.clicked.connect(self.import_excel)
+        self.import_button.setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
+        self.line_actions.addWidget(self.import_button,0, Qt.AlignmentFlag.AlignLeading)
         self.line_actions.addStretch(1)
         self.add_draft_table([('الصنف', lambda r:r[0]),('الكمية',lambda r:r[1]),
                               ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])])
@@ -287,6 +291,30 @@ class QuoteDialog(DocumentDraftDialog):
         self.refresh_lines()
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
+
+    def import_excel(self):
+        from morv.core.money import fmt
+        path, _ = QFileDialog.getOpenFileName(self, "استيراد عرض من قالب Excel", "", "Excel (*.xlsx)")
+        if not path:
+            return
+        try:
+            data = rfq_excel.read_quote(self.session.con, self.session.user, self.request['request_id'], path)
+        except RfqError as error:
+            self.notice.show_message(str(error))
+            return
+        head = data.header
+        if head['reference']:
+            self.reference.setText(head['reference'])
+        if head['price_mode']:
+            self.price_mode.setCurrentIndex(self.price_mode.findData(head['price_mode']))
+        for name, key in (('freight_amount', 'freight'), ('payment_days', 'payment_days'),
+                          ('lead_days', 'lead_days'), ('warranty', 'warranty')):
+            if head[key] not in (None, ''):
+                self.term_editors[name][0].setText(fmt(head[key]) if key == 'freight' else str(head[key]))
+        self.lines, self.editing = list(data.lines), None
+        self.refresh_lines()
+        self.notice.show_message(f"تم استيراد {len(data.lines)} أسطر و{data.skipped} غير مقدمة؛ "
+                                 "راجعها ثم احفظ — لم يُحفظ شيء بعد", "success")
 
     def schedule_price(self, *_args):
         if hasattr(self,'_price_timer'):
