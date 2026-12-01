@@ -1,0 +1,159 @@
+"""Edit WhatsApp configuration and preview synthetic messages through the shared settings form."""
+from PySide6.QtWidgets import QCheckBox, QComboBox, QPlainTextEdit, QSizePolicy
+
+from morv.core.whatsapp import WhatsAppError
+from morv.core.whatsapp_policy import (DEFAULT_TEMPLATES, WhatsAppConfig, parse_reminder_offsets,
+                                       preview_fields, preview_template)
+from morv.infra import whatsapp
+from morv.ui import tokens
+from morv.ui.adaptive_layout import AdaptiveCards, FormBody
+from morv.ui.widgets import action_row, ask, field, icon_button, ltr_edit, muted, section_card
+
+KINDS = {
+    "sale": "فاتورة بيع",
+    "customer_statement": "كشف حساب عميل",
+    "supplier_statement": "كشف حساب مورد",
+    "installment_reminder": "تذكير بقسط",
+}
+
+
+class WhatsAppSettings(FormBody):
+    def __init__(self, session):
+        super().__init__()
+        self.session = session
+        self._loaded = None
+        self._drafts = dict(DEFAULT_TEMPLATES)
+        self._kind = "sale"
+        self._loading = False
+        options, inner, _ = section_card("التفعيل ومواعيد التذكير", "settings", compact=True)
+        self.enabled = QCheckBox("تفعيل إعدادات واتساب")
+        inner.addWidget(self.enabled)
+        inner.addWidget(muted("هذه الإعدادات للتجهيز فقط؛ الإرسال الفعلي غير متاح بعد."))
+        self.types = {kind: QCheckBox(label) for kind, label in KINDS.items()}
+        for widget in self.types.values():
+            inner.addWidget(widget)
+        self.offsets = ltr_edit("-7, -3, 0, 3, 7")
+        self.offsets.setMaxLength(256)
+        inner.addWidget(field("أيام التذكير بالنسبة للاستحقاق", self.offsets))
+        inner.addWidget(muted("السالب قبل الاستحقاق، والصفر في يومه، والموجب بعده. "
+                              "رتّب الأيام من الأصغر إلى الأكبر دون تكرار."))
+        self.reload_btn = icon_button("إعادة تحميل المحفوظ", "settings")
+        self.reload_btn.clicked.connect(self.reload_saved)
+        inner.addLayout(action_row(self.reload_btn))
+        inner.addStretch(1)
+
+        editor, inner, _ = section_card("قوالب الرسائل", "chat", compact=True)
+        self.kind = QComboBox()
+        for kind, label in KINDS.items():
+            self.kind.addItem(label, kind)
+        self.variables = QComboBox()
+        self.variables.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.variables.setMinimumContentsLength(14)
+        self.template = QPlainTextEdit()
+        self.template.setTabChangesFocus(True)
+        self.preview = QPlainTextEdit()
+        self.preview.setReadOnly(True)
+        self.preview.setTabChangesFocus(True)
+        for control in (self.template, self.preview):
+            control.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
+            control.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.hint = muted("")
+        inner.addWidget(field("نوع الرسالة", self.kind))
+        inner.addWidget(field("إدراج متغير في النص", self.variables))
+        inner.addWidget(field("نص القالب", self.template), 1)
+        inner.addWidget(self.hint)
+        inner.addWidget(field("معاينة ببيانات وهمية فقط", self.preview), 1)
+        self.area = AdaptiveCards((options, editor), minimum_width=tokens.LAYOUT["settings_card_min"],
+                                  fill_height=True)
+        self.body.addWidget(self.area)
+        self.kind.currentIndexChanged.connect(self._select_kind)
+        self.template.textChanged.connect(self._changed)
+        self.variables.activated.connect(self._insert_variable)
+        self._load()
+
+    def _load(self):
+        try:
+            data = whatsapp.load(self.session.con)
+            self._loaded = data
+        except WhatsAppError as error:
+            data = WhatsAppConfig()
+            self._loaded = None
+            self.notice.show_message(str(error))
+        self._loading = True
+        self.enabled.setChecked(data.enabled)
+        for kind, control in self.types.items():
+            control.setChecked(kind in data.enabled_types)
+        self.offsets.setText(", ".join(str(day) for day in data.reminder_offsets))
+        self._drafts = dict(data.templates)
+        self._kind = self.kind.currentData()
+        self._show_template()
+        self._loading = False
+        editable = self._loaded is not None and self.session.can("settings.edit")
+        for control in (self.enabled, *self.types.values(), self.offsets, self.kind,
+                        self.variables, self.template, self.save_btn):
+            control.setEnabled(editable)
+        self.reload_btn.setEnabled(self.session.can("settings.edit"))
+        if self._loaded is not None:
+            self.notice.show_message("")
+
+    def reload_saved(self):
+        if not self.session.can("settings.edit"):
+            self.notice.show_message("لا تملك صلاحية تعديل الإعدادات")
+            return
+        if ask(self, "إعادة تحميل الإعدادات", "سيتم تجاهل تعديلات القوالب والإعدادات غير المحفوظة. هل تؤكد؟"):
+            self._load()
+
+    def _show_template(self):
+        self.variables.clear()
+        self.variables.addItem("اختر متغيرًا", None)
+        for name in preview_fields(self._kind):
+            self.variables.addItem(name, name)
+        self.hint.setText("المدفوع والمتبقي للفاتورة غير متاحين حاليًا." if self._kind == "sale"
+                          else "المعاينة لا تستخدم بيانات عملاء أو موردين حقيقيين.")
+        self.template.setPlainText(self._drafts[self._kind])
+        self._refresh_preview()
+
+    def _select_kind(self):
+        self._kind = self.kind.currentData()
+        self._show_template()
+
+    def _insert_variable(self, index):
+        name = self.variables.itemData(index)
+        if name:
+            self.template.insertPlainText("{" + name + "}")
+            self.template.setFocus()
+        self.variables.setCurrentIndex(0)
+
+    def _changed(self):
+        if not self._loading:
+            self._drafts[self._kind] = self.template.toPlainText()
+        self._refresh_preview()
+
+    def _refresh_preview(self):
+        try:
+            self.preview.setPlainText(preview_template(self._kind, self.template.toPlainText()))
+        except WhatsAppError as error:
+            self.preview.setPlainText(str(error))
+
+    def collect(self):
+        return WhatsAppConfig(enabled=self.enabled.isChecked(),
+                              enabled_types=tuple(kind for kind, widget in self.types.items() if widget.isChecked()),
+                              templates=dict(self._drafts),
+                              reminder_offsets=parse_reminder_offsets(self.offsets.text()))
+
+    def save(self):
+        if self._loaded is None:
+            self.notice.show_message("أعد تحميل إعدادات واتساب الصالحة قبل الحفظ")
+            return
+        try:
+            wanted = self.collect()
+            for kind, template in wanted.templates.items():
+                try:
+                    preview_template(kind, template)
+                except WhatsAppError as error:
+                    raise WhatsAppError(f"{KINDS[kind]}: {error}") from error
+            self._loaded = whatsapp.save(self.session.con, self.session.user, wanted, expected=self._loaded)
+        except WhatsAppError as error:
+            self.notice.show_message(str(error))
+            return
+        self.notify_success("تم حفظ إعدادات واتساب")

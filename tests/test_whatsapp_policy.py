@@ -4,8 +4,8 @@ from dataclasses import replace
 
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import (DEFAULT_TEMPLATES, WhatsAppConfig, configured_message,
-                                       confirmed_phone, require_reminder_consent, validate_config,
-                                       validate_template)
+                                       confirmed_phone, parse_reminder_offsets, preview_fields, preview_template,
+                                       require_reminder_consent, validate_config, validate_template)
 
 
 class WhatsAppPolicyTest(unittest.TestCase):
@@ -67,3 +67,21 @@ class WhatsAppPolicyTest(unittest.TestCase):
                       (True, None, True), (True, "false", True), (True, True, 1)):
             with self.subTest(flags=flags), self.assertRaises(WhatsAppError):
                 require_reminder_consent(*flags)
+
+    def test_offsets_accept_arabic_digits_without_silently_reordering_or_deduplicating(self):
+        self.assertEqual(parse_reminder_offsets("−٧، -٣، ٠، +٣، ٧"), (-7, -3, 0, 3, 7))
+        self.assertEqual(parse_reminder_offsets(""), ())
+        for invalid in ("0,0", "7,-3", "366", "0,", "1_0", "3.5", "1,,2", "x"):
+            with self.subTest(invalid=invalid), self.assertRaises(WhatsAppError):
+                parse_reminder_offsets(invalid)
+
+    def test_preview_uses_only_synthetic_fields_available_for_each_type(self):
+        for kind, template in DEFAULT_TEMPLATES.items():
+            self.assertTrue(preview_template(kind, template))
+            for name in preview_fields(kind):
+                self.assertTrue(preview_template(kind, "{" + name + "}"))
+        self.assertIn("S-2026-000001", preview_template("sale", "{رقم_الفاتورة}"))
+        self.assertNotIn("المدفوع", preview_fields("sale"))
+        for invalid in ("{المتبقي}", "{الرقم_القومي}", "{اسم_المورد}"):
+            with self.subTest(invalid=invalid), self.assertRaises(WhatsAppError):
+                preview_template("sale", invalid)

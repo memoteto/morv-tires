@@ -1,5 +1,8 @@
 """Central manual WhatsApp template, recipient and consent rules."""
+import re
 from dataclasses import dataclass, field
+
+from morv.core.money import to_latin
 
 from morv.core.whatsapp import WhatsAppError, normalize_phone, render_message
 
@@ -49,11 +52,47 @@ def validate_config(config: WhatsAppConfig) -> None:
         raise WhatsAppError("أنواع رسائل واتساب غير صالحة")
     for kind, template in config.templates.items():
         validate_template(kind, template)
-    offsets = config.reminder_offsets
+    _validate_offsets(config.reminder_offsets)
+
+
+def _validate_offsets(offsets) -> None:
     if (not isinstance(offsets, tuple) or len(offsets) > 31
             or any(type(day) is not int or not -365 <= day <= 365 for day in offsets)
             or tuple(sorted(set(offsets))) != offsets):
         raise WhatsAppError("مواعيد التذكير يجب أن تكون أيامًا صحيحة مرتبة وغير مكررة")
+
+
+def parse_reminder_offsets(raw: str) -> tuple[int, ...]:
+    raw = to_latin(raw).replace("،", ",").replace("−", "-").strip()
+    parts = raw.split(",") if raw else []
+    if len(parts) > 31 or any(not re.fullmatch(r"[+-]?[0-9]{1,3}", part.strip()) for part in parts):
+        raise WhatsAppError("اكتب أيام التذكير مفصولة بفاصلة، مثل -7, -3, 0, 3, 7")
+    offsets = tuple(int(part.strip()) for part in parts)
+    _validate_offsets(offsets)
+    return offsets
+
+
+def preview_fields(kind: str) -> tuple[str, ...]:
+    """Sale collection values are unavailable until a verified outstanding-balance rule exists."""
+    if kind not in _ALLOWED:
+        raise WhatsAppError("نوع القالب غير معروف")
+    fields = _ALLOWED[kind] - {"المدفوع", "المتبقي"} if kind == "sale" else _ALLOWED[kind]
+    return tuple(sorted(fields))
+
+
+def preview_template(kind: str, template: str) -> str:
+    validate_template(kind, template)
+    examples = {
+        "اسم_المحل": "محل تجريبي", "رقم_التواصل": "01000000000",
+        "اسم_العميل": "عميل تجريبي", "اسم_المورد": "مورد تجريبي",
+        "رقم_الفاتورة": "S-2026-000001", "التاريخ": "2026-11-30",
+        "الإجمالي": "1,250.00", "بداية_الفترة": "2026-11-01", "نهاية_الفترة": "2026-11-30",
+        "الرصيد": "500.00", "حالة_الرصيد": "مدين", "رقم_العقد": "IC-2026-000001",
+        "رقم_القسط": "2", "تاريخ_الاستحقاق": "2026-12-05",
+        "المبلغ_المستحق": "350.00", "المبلغ_المدفوع": "100.00",
+        "المبلغ_المتأخر": "250.00", "الرصيد_المتبقي": "750.00",
+    }
+    return render_message(template, {name: examples[name] for name in preview_fields(kind)})
 
 
 def require_enabled(config: WhatsAppConfig, kind: str) -> None:
