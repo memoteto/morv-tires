@@ -24,6 +24,7 @@ One job: take one approved step from idea to a tested, committable change. Do on
 - Comments explain why, never what, and contain no Arabic. User-facing messages are Arabic.
 - Never use real customer data or open `tire_shop_live.db`.
 - Say plainly what was not tested.
+- Close SQLite connections before their temporary directory exits, including assertion failures. Use `contextlib.closing` inside `TemporaryDirectory`, or register directory cleanup before connection cleanup; a SQLite transaction context alone does not close its connection.
 
 ## Good example 1
 A customer receipt: migration `0023_customer_receipts.sql` with triggers, `customer_receipts.py` with `post_receipt` and `reverse_receipt`, ledger entry debit payment account and credit 1310, 10 infra tests, decision item 32.

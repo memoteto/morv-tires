@@ -1,5 +1,6 @@
 """RFQ revision integrity, permission isolation, atomic replay and non-posting guarantees."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -323,9 +324,8 @@ class RfqTest(unittest.TestCase):
 
 class RfqUpgradeTest(unittest.TestCase):
     def test_upgrade_52_preserves_data_checksums_and_invokes_backup_before_53(self):
-        with tempfile.TemporaryDirectory() as folder:
-            con = open_db(Path(folder) / 'upgrade.db', create=True)
-            self.addCleanup(con.close)
+        with tempfile.TemporaryDirectory() as folder, closing(
+                open_db(Path(folder) / 'upgrade.db', create=True)) as con:
             migrations = load_migrations()
             migrate(con, migrations[:52])
             con.execute("INSERT INTO suppliers(name,name_norm,mobile) VALUES('existing','existing','01000000009')")

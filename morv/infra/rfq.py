@@ -18,7 +18,7 @@ class Saved:
 
 
 def _require(con, by, perm):
-    if by is None or not has_permission(con, by, f"purchases.rfq.{perm}"):
+    if by is None or not has_permission(con, by, perm):
         raise RfqError("لا تملك صلاحية طلبات عروض الأسعار المطلوبة")
 
 
@@ -98,7 +98,7 @@ def _append_request(con, by, request_id, number, key, digest, issued, expires, l
 
 def save_request(con, by, *, request_key, issued, expires, lines: tuple[RequestLine, ...],
                  supplier_ids: tuple[int, ...], notes="", request_id=None, expected_revision=None, reason=""):
-    _require(con, by, "manage")
+    _require(con, by, "purchases.rfq.manage")
     key = _key(request_key)
     notes = _request_data(issued, expires, lines, supplier_ids, notes)
     reason = text(reason, "سبب التعديل")
@@ -141,7 +141,7 @@ def _current(con, request_id):
 
 
 def get_request(con, by, request_id, *, revision_id=None):
-    _require(con, by, "view")
+    _require(con, by, "purchases.rfq.view")
     integer(request_id, "الطلب", 1)
     if revision_id is not None:
         integer(revision_id, "إصدار الطلب", 1)
@@ -161,7 +161,7 @@ def get_request(con, by, request_id, *, revision_id=None):
 
 
 def cancel_request(con, by, *, request_id, expected_revision, request_key, reason):
-    _require(con, by, "cancel")
+    _require(con, by, "purchases.rfq.cancel")
     integer(request_id, "الطلب", 1)
     integer(expected_revision, "الإصدار المتوقع", 1)
     key = _key(request_key)
@@ -190,7 +190,7 @@ def cancel_request(con, by, *, request_id, expected_revision, request_key, reaso
 
 def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference, issued, expires,
                terms: QuoteTerms, lines: tuple[QuoteLine, ...], expected_quote=None, reason=""):
-    _require(con, by, "quotes")
+    _require(con, by, "purchases.rfq.quotes")
     key = _key(request_key)
     integer(rfq_revision_id, "إصدار الطلب", 1)
     integer(supplier_id, "المورد", 1)
@@ -260,7 +260,7 @@ def _quote_saved(con, quote_id, replayed=False):
 
 
 def get_quote(con, by, quote_id):
-    _require(con, by, "view")
+    _require(con, by, "purchases.rfq.view")
     integer(quote_id, "إصدار العرض", 1)
     row = con.execute("SELECT rfq_revision_id,supplier_id,revision_no,previous_id,supplier_reference,issued_on,"
                       "expires_on,terms_json,reason,state FROM supplier_quote_revisions WHERE id=? AND sealed=1",
@@ -274,7 +274,7 @@ def get_quote(con, by, quote_id):
 
 
 def withdraw_quote(con, by, *, quote_id, request_key, reason):
-    _require(con, by, "quotes")
+    _require(con, by, "purchases.rfq.quotes")
     integer(quote_id, "إصدار العرض", 1)
     key = _key(request_key)
     reason = text(reason, "سبب سحب العرض", required=True)
