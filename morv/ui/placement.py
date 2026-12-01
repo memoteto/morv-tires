@@ -66,8 +66,6 @@ FEATURE_SLOT = {
     "inventory.defective.repair": "record_actions",
     "inventory.defective.sell": "record_actions",
     "inventory.defective.supplier_return": "record_actions",
-    "customer.whatsapp.consent": "record_actions",
-    "supplier.whatsapp.consent": "record_actions",
 }
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.

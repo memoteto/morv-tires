@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import purchase_view, suppliers
 from morv.infra.suppliers import Supplier
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -13,7 +14,7 @@ from morv.ui.notifications import notify
 from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
-from morv.ui.whatsapp_consent_dialog import open_consent_dialog
+from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
 
@@ -88,10 +89,6 @@ class SuppliersPage(ListPage):
             returns = QPushButton("مرتجعات المورد")
             returns.clicked.connect(lambda: self.open_returns(s))
             self.actions(send_back, returns)
-        if self.can_edit() and s.active:
-            self.record_feature_action("supplier.whatsapp.consent", "موافقات واتساب",
-                                       lambda: open_consent_dialog(self.session, "supplier", s.id, self),
-                                       "fa6-shield-halved")
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)
@@ -127,20 +124,23 @@ class SupplierDialog(SectionedFormModal):
         self.name.setPlaceholderText("مثال: الشركة المتحدة لتجارة الإطارات")
         self.mobile = ltr_edit("01xxxxxxxxx")
         self.mobile.setText(s.mobile if s else "")
+        self.phone2 = ltr_edit("02xxxxxxxx")
+        self.phone2.setText(s.phone2 if s else "")
         self.address = QLineEdit(s.address if s else "")
         self.address.setPlaceholderText("المدينة — المنطقة")
         self.notes = QPlainTextEdit(s.notes if s else "")
         self.notes.setPlaceholderText("أي معلومة تفيد عند التعامل مع المورد")
         self.notes.setFixedHeight(64)
-        for title, editor in (("اسم المورد *", self.name), ("رقم الموبايل *", self.mobile),
-                              ("العنوان", self.address), ("ملاحظات", self.notes)):
-            self.basic_fields.addWidget(field(title, editor))
+        self.basic_fields.addWidget(field("اسم المورد *", self.name))
+        self.basic_fields.addWidget(field("رقم الموبايل *", self.mobile))
+        self.wa = ConsentCheckBox(session, "supplier", s, self.mobile, self.phone2)
+        self.basic_fields.addWidget(self.wa)
+        self.basic_fields.addWidget(field("العنوان", self.address))
+        self.basic_fields.addWidget(field("ملاحظات", self.notes))
 
         mf = self.detail_fields
         self.contact = QLineEdit(s.contact_person if s else "")
         self.contact.setPlaceholderText("مثال: أ/ مصطفى")
-        self.phone2 = ltr_edit("02xxxxxxxx")
-        self.phone2.setText(s.phone2 if s else "")
         self.days = QSpinBox()
         self.days.setRange(0, 365)
         self.days.setValue(s.payment_days if s else 0)
@@ -191,8 +191,10 @@ class SupplierDialog(SectionedFormModal):
                      self.days.value(), limit, self.supplies.currentData(), self.pay.currentData(),
                      self.creg.text(), self.bank.text(), *self.vat_fields.values())
         try:
-            self.saved = (suppliers.update if self.s else suppliers.create)(self.session.con, self.session.user, s)
-        except suppliers.SupplierError as e:
+            options = self.wa.save_options()
+            self.saved = (suppliers.update if self.s else suppliers.create)(
+                self.session.con, self.session.user, s, **options)
+        except (suppliers.SupplierError, WhatsAppError) as e:
             self.notice.show_message(str(e))
             return
         self.accept()

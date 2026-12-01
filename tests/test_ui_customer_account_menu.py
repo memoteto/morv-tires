@@ -43,11 +43,11 @@ class CustomerAccountMenuTest(unittest.TestCase):
         self.assertIsNotNone(menu, "the account button opens no menu")
         self.assertEqual([a.text() for a in menu.actions()], ENTRIES)
 
-    def test_preview_keeps_account_actions_grouped_and_adds_one_consent_action(self):
+    def test_preview_keeps_account_actions_grouped_without_separate_consent_action(self):
         from PySide6.QtWidgets import QAbstractButton
         page = self._preview()
         shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب", "موافقات واتساب"]), f"found {shown}")
+        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب"]), f"found {shown}")
         self.assertEqual([a.text() for a in page.account_btn.menu().actions()], ENTRIES)
 
     def test_the_two_posting_entries_follow_the_receipts_permission(self):
