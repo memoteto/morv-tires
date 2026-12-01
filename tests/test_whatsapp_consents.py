@@ -245,6 +245,60 @@ class ConsentTest(unittest.TestCase):
         self.assertEqual(self.allowed(), "+201100000011")
 
 
+    def test_card_checkbox_batches_grants_and_withdrawal_without_expanding_legacy_consent(self):
+        first = self.grant()
+        c = customers.get(self.con, self.customer)
+        snap = consents.card_state(self.con, self.admin, "customer", c.id)
+        self.assertTrue(snap.partial)
+        self.assertFalse(snap.checked)
+        customers.update(self.con, self.admin, c, expected_consent=snap)
+        self.assertEqual(consents.card_state(self.con, self.admin, "customer", c.id), snap)
+        saved = customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
+        state = consents.card_state(self.con, self.admin, "customer", c.id)
+        self.assertTrue(state.checked)
+        self.assertEqual(len(state.grants), 6)
+        self.assertTrue(saved.whatsapp_ok)
+        self.assertEqual(self.status(), first)
+        with self.assertRaises(WhatsAppError):
+            customers.update(self.con, self.admin, saved, whatsapp_consent=False, expected_consent=snap)
+        saved = customers.update(self.con, self.admin, saved, whatsapp_consent=False, expected_consent=state)
+        self.assertFalse(saved.whatsapp_ok)
+        self.assertFalse(consents.card_state(self.con, self.admin, "customer", c.id).grants)
+        self.assertEqual(self.status().reason, "withdrawn")
+        self.assertIsNone(self.status(self.key(party_id=self.other)))
+
+    def test_card_create_update_and_audit_are_atomic(self):
+        before = tuple(self.con.iterdump())
+        def fail(*args, **kwargs):
+            users.audit(*args, **kwargs)
+            raise RuntimeError("forced audit failure")
+        with patch.object(consents, "audit", side_effect=fail):
+            with self.assertRaisesRegex(RuntimeError, "forced audit"):
+                suppliers.create(self.con, self.admin, suppliers.Supplier(
+                    None, "Test supplier", "01000000044"), whatsapp_consent=True)
+            c = customers.get(self.con, self.customer)
+            snap = consents.card_state(self.con, self.admin, "customer", c.id)
+            c.name = "Changed"
+            with self.assertRaisesRegex(RuntimeError, "forced audit"):
+                customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        created = suppliers.create(self.con, self.admin, suppliers.Supplier(
+            None, "Test supplier", "01000000044", "01100000044"), whatsapp_consent=True)
+        state = consents.card_state(self.con, self.admin, "supplier", created.id)
+        self.assertTrue(state.checked)
+        self.assertEqual(len(state.grants), 2)
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_card_snapshot_rejects_stale_even_after_grant_and_withdraw(self):
+        c = customers.get(self.con, self.customer)
+        snap = consents.card_state(self.con, self.admin, "customer", c.id)
+        first = self.grant()
+        self.revoke(first)
+        with self.assertRaises(WhatsAppError):
+            customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
+        self.assertFalse(self.status().active)
+
+
 class ConsentMigrationTest(unittest.TestCase):
     def test_upgrade_from_53_preserves_real_posted_history_and_takes_backup(self):
         tables = ("customers", "suppliers", "users", "accounts", "journal_entries", "journal_lines",

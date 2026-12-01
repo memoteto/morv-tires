@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from morv.core import validate
 from morv.core.text import norm_ar
+from morv.infra import whatsapp_consents
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
 
@@ -67,7 +68,7 @@ def _duplicate(con, mobile: str, excluding: int | None) -> str | None:
     return r[0] if r else None
 
 
-def create(con, by, s: Supplier) -> Supplier:
+def create(con, by, s: Supplier, *, whatsapp_consent=None) -> Supplier:
     require(con, by, "suppliers.manage", SupplierError)
     _clean(s)
     dup = _duplicate(con, s.mobile, None)
@@ -84,16 +85,21 @@ def create(con, by, s: Supplier) -> Supplier:
              s.vat_status, int(s.vat_prices_inclusive)))
         s.id = cur.lastrowid
         audit(con, by, "supplier.create", "supplier", s.id, f"{s.name} · {s.mobile}")
+        whatsapp_consents.apply_card(con, by, "supplier", s.id, whatsapp_consent)
     return get(con, s.id)
 
 
-def update(con, by, s: Supplier) -> Supplier:
+def update(con, by, s: Supplier, *, whatsapp_consent=None, expected_consent=None) -> Supplier:
     require(con, by, "suppliers.manage", SupplierError)
     _clean(s)
     dup = _duplicate(con, s.mobile, s.id)
     if dup:
         raise SupplierError(f"يوجد مورد مسجّل بنفس الرقم: {dup}")
     with transaction(con):
+        if whatsapp_consent is not None and expected_consent is None:
+            raise SupplierError("أعد فتح البطاقة قبل تغيير موافقة واتساب")
+        if expected_consent is not None:
+            whatsapp_consents.check_card(con, by, "supplier", s.id, expected_consent)
         con.execute(
             "UPDATE suppliers SET name=?, name_norm=?, mobile=?, phone2=?, contact_person=?, address=?, tax_id=?, notes=?, "
             "payment_days=?, credit_limit=?, supplies=?, pay_method=?, commercial_reg=?, bank_info=?, "
@@ -104,6 +110,7 @@ def update(con, by, s: Supplier) -> Supplier:
              s.credit_limit, s.supplies, s.pay_method, s.commercial_reg.strip() or None, s.bank_info.strip() or None,
              s.vat_status, int(s.vat_prices_inclusive), s.id))
         audit(con, by, "supplier.update", "supplier", s.id, s.name)
+        whatsapp_consents.apply_card(con, by, "supplier", s.id, whatsapp_consent)
     return get(con, s.id)
 
 

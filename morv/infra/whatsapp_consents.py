@@ -105,6 +105,19 @@ def status(con, by, kind, party_id, purpose, selected, *,
         return _latest(con, kind, party_id, purpose, phone)
 
 
+def _insert_grant(con, by, kind, party_id, purpose, phone):
+    identity = con.execute(
+        f"INSERT INTO whatsapp_consents({kind}_id,phone,purpose,granted_by) VALUES(?,?,?,?) RETURNING id",
+        (party_id, phone, purpose, by.id)).fetchone()[0]
+    audit(con, by, "whatsapp.consent.grant", kind, party_id, f"{purpose} · consent {identity}")
+
+
+def _withdraw_grant(con, by, kind, party_id, purpose, identity):
+    con.execute("UPDATE whatsapp_consents SET revoked_by=?, revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
+                "reason='withdrawn' WHERE id=?", (by.id, identity))
+    audit(con, by, "whatsapp.consent.revoke", kind, party_id, f"{purpose} · consent {identity}")
+
+
 def grant(con, by, kind, party_id, purpose, selected, *, confirmed: bool, expected: Consent | None,
           expected_recipient: RecipientOptions | None = None) -> Consent:
     with transaction(con):
@@ -118,10 +131,7 @@ def grant(con, by, kind, party_id, purpose, selected, *, confirmed: bool, expect
             raise WhatsAppError("تغيرت الموافقة؛ أعد تحميل الحالة وأكدها من جديد")
         if previous is not None and previous.active:
             return previous
-        result = con.execute(
-            f"INSERT INTO whatsapp_consents({kind}_id,phone,purpose,granted_by) VALUES(?,?,?,?) RETURNING id",
-            (party_id, phone, purpose, by.id)).fetchone()[0]
-        audit(con, by, "whatsapp.consent.grant", kind, party_id, f"{purpose} · consent {result}")
+        _insert_grant(con, by, kind, party_id, purpose, phone)
         return _latest(con, kind, party_id, purpose, phone)
 
 
@@ -134,9 +144,7 @@ def revoke(con, by, kind, party_id, purpose, selected, *, expected: Consent,
         previous = _latest(con, kind, party_id, purpose, phone)
         if previous is None or previous != expected or not previous.active:
             raise WhatsAppError("لا توجد موافقة سارية مطابقة؛ أعد تحميل الحالة")
-        con.execute("UPDATE whatsapp_consents SET revoked_by=?, revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
-                    "reason='withdrawn' WHERE id=?", (by.id, previous.id))
-        audit(con, by, "whatsapp.consent.revoke", kind, party_id, f"{purpose} · consent {previous.id}")
+        _withdraw_grant(con, by, kind, party_id, purpose, previous.id)
         return _latest(con, kind, party_id, purpose, phone)
 
 
@@ -149,3 +157,78 @@ def require_current(con, kind, party_id, purpose, selected) -> str:
     if current is None or not current.active:
         raise WhatsAppError("لا توجد موافقة واتساب سارية لهذا الرقم والغرض")
     return phone
+
+
+@dataclass(frozen=True)
+class CardConsent:
+    recipient: tuple
+    grants: tuple
+    targets: tuple
+    last_id: int
+
+    @property
+    def checked(self) -> bool:
+        return bool(self.targets) and set(self.targets) == {(phone, purpose) for _, phone, purpose in self.grants}
+
+    @property
+    def partial(self) -> bool:
+        return bool(self.grants) and not self.checked
+
+
+def _card_state(con, kind, party_id):
+    table, alternate, _, purposes = _recipient(kind, party_id)
+    legacy = "whatsapp_ok" if kind == "customer" else "0"
+    row = con.execute(f"SELECT name,mobile,{alternate},active,created_at,{legacy} "
+                      f"FROM {table} WHERE id=?", (party_id,)).fetchone()
+    if row is None:
+        raise WhatsAppError("المستلم غير موجود")
+    phones = []
+    if row[3] == 1:
+        for stored in (row[1], row[2]):
+            try:
+                phone = normalize_phone(stored or "")
+            except WhatsAppError:
+                continue
+            if phone not in phones:
+                phones.append(phone)
+    grants = tuple(con.execute(f"SELECT id,phone,purpose FROM whatsapp_consents WHERE {kind}_id=? "
+                               "AND revoked_at IS NULL ORDER BY id", (party_id,)).fetchall())
+    last_id = con.execute(f"SELECT coalesce(max(id),0) FROM whatsapp_consents WHERE {kind}_id=?",
+                          (party_id,)).fetchone()[0]
+    return CardConsent(tuple(row), grants, tuple((phone, purpose) for phone in phones for purpose in purposes), last_id)
+
+
+def card_state(con, by, kind, party_id) -> CardConsent:
+    with read_snapshot(con):
+        require(con, by, _recipient(kind, party_id)[2], WhatsAppError)
+        return _card_state(con, kind, party_id)
+
+
+def check_card(con, by, kind, party_id, expected):
+    """Check the original card snapshot before updating recipient fields in the same transaction."""
+    if not con.in_transaction:
+        raise WhatsAppError("احفظ الموافقة مع بيانات المستلم")
+    require(con, by, _recipient(kind, party_id)[2], WhatsAppError)
+    if expected is not None and _card_state(con, kind, party_id) != expected:
+        raise WhatsAppError("تغيرت بيانات المستلم أو موافقته؛ أعد فتح البطاقة")
+
+
+def apply_card(con, by, kind, party_id, allowed):
+    """Apply only an explicit checkbox change within the party's existing write transaction."""
+    if allowed is None:
+        return
+    if type(allowed) is not bool or not con.in_transaction:
+        raise WhatsAppError("اختيار موافقة واتساب غير صالح")
+    require(con, by, _recipient(kind, party_id)[2], WhatsAppError)
+    state = _card_state(con, kind, party_id)
+    if allowed and not state.targets:
+        raise WhatsAppError("لا يوجد رقم واتساب صالح لمستلم نشط")
+    if allowed:
+        existing = {(phone, purpose) for _, phone, purpose in state.grants}
+        for phone, purpose in state.targets:
+            if (phone, purpose) in existing:
+                continue
+            _insert_grant(con, by, kind, party_id, purpose, phone)
+    else:
+        for identity, _, purpose in state.grants:
+            _withdraw_grant(con, by, kind, party_id, purpose, identity)

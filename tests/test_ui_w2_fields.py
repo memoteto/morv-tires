@@ -12,7 +12,13 @@ class CentralFieldTitleTest(unittest.TestCase):
     def test_long_title_can_wrap_in_regular_and_permission_fields(self):
         from PySide6.QtWidgets import QLabel, QLineEdit
 
+        from morv.ui import theme
         from morv.ui.widgets import field
+        from tests.qt_app import get_app
+
+        app = get_app()
+        self.addCleanup(theme.apply, app)
+        theme.apply(app)
 
         title = "تحديد القيمة الإجمالية للرصيد الافتتاحي قبل تسجيل الحركة المالية الجديدة"
         for locked in (False, True):
@@ -24,7 +30,9 @@ class CentralFieldTitleTest(unittest.TestCase):
                           if label.text() == title]
                 self.assertEqual(len(titles), 1)
                 label = titles[0]
+                label.ensurePolished()
                 self.assertTrue(label.wordWrap())
+                self.assertGreater(label.fontMetrics().horizontalAdvance(title), 180)
                 self.assertGreater(label.heightForWidth(180), label.fontMetrics().height())
                 self.assertTrue(wrapper.isAncestorOf(editor))
                 self.assertEqual(editor.text(), "123.45")
