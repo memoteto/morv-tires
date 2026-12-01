@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt, wait_until
 
 
 @require_qt()
@@ -12,7 +12,7 @@ class CentralNotificationTest(unittest.TestCase):
         assert_no_widget_leaks(self)
 
     def test_new_modal_has_one_notification_without_stealing_focus(self):
-        from PySide6.QtCore import QEventLoop, QTimer, Qt
+        from PySide6.QtCore import Qt
         from PySide6.QtTest import QSignalSpy, QTest
         from PySide6.QtWidgets import QLineEdit
 
@@ -47,19 +47,8 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertEqual(toast.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.maximum(), 4000)
-                observed = toast.progress.value()
-                if observed >= 4000:
-                    initial = (f"elapsed={toast._elapsed.elapsed()}ms, active={toast._timer.isActive()}, "
-                               f"remaining={toast._timer.remainingTime()}ms, timeouts={ticks.count()}, "
-                               f"progress={observed}")
-                    # Preserve the original failure even if a real event loop delivers a later timeout.
-                    loop = QEventLoop()
-                    QTimer.singleShot(250, loop.quit)
-                    loop.exec()
-                    later = (f"elapsed={toast._elapsed.elapsed()}ms, active={toast._timer.isActive()}, "
-                             f"remaining={toast._timer.remainingTime()}ms, timeouts={ticks.count()}, "
-                             f"progress={toast.progress.value()}")
-                    self.assertLess(observed, 4000, f"after qWait: {initial}; after event loop: {later}")
+                # qWait(80) can return with the due timer undelivered; wait for the actual first tick.
+                self.assertTrue(wait_until(lambda spy=ticks: spy.count() >= 1), "the toast timer never delivered a timeout")
                 self.assertLess(toast.progress.value(), 4000)
                 before = toast.progress.value()
                 self.assertIs(notify(editor, "تم الحفظ", "تم اعتماد المستند بنجاح"), toast)
@@ -119,8 +108,15 @@ class CentralNotificationTest(unittest.TestCase):
         self.assertTrue(toast.isVisible())
         host.close()
 
+    def test_wait_until_delivers_timers_and_honours_its_limit(self):
+        from PySide6.QtCore import QTimer
+
+        fired = []
+        QTimer.singleShot(30, lambda: fired.append(1))
+        self.assertTrue(wait_until(lambda: bool(fired), timeout_ms=3000))
+        self.assertFalse(wait_until(lambda: False, timeout_ms=50))
+
     def test_expiry_and_host_hide_stop_the_timer(self):
-        from PySide6.QtTest import QTest
 
         from morv.ui import theme
         from morv.ui.modal import Modal
@@ -135,7 +131,7 @@ class CentralNotificationTest(unittest.TestCase):
             toast = dlg.notify("تم الحفظ")
             self.assertTrue(toast.isVisible())
             self.assertTrue(toast._timer.isActive())
-            QTest.qWait(400)
+            self.assertTrue(wait_until(lambda: not toast.isVisible()), "the toast never expired")
             self.assertFalse(toast.isVisible())
             self.assertFalse(toast._timer.isActive())
             self.assertEqual(toast.progress.value(), 0)
