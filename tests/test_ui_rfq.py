@@ -376,4 +376,8 @@ class RfqCompareUiTest(unittest.TestCase):
                         if not b.isHidden() and b.text().strip() == 'استلام وتحويل لفاتورة')   # old ones await deleteLater
         self.assertFalse(receive_button().isEnabled())
         self._approved()
-        self.assertTrue(receive_button().isEnabled())
+        from morv.infra import rfq_awards
+        state = (rfq_awards.get_awards(self.session.con, self.session.user, self.saved.request_id)[0]['effective'],
+                 self.session.can('purchases.post'),
+                 [(b.text().strip(), b.isEnabled(), b.isHidden()) for b in page.preview_footer.findChildren(QPushButton)])
+        self.assertTrue(receive_button().isEnabled(), state)
