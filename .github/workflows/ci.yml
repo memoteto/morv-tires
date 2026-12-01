@@ -80,9 +80,10 @@ jobs:
       # الورق يُرسم على ويندوز بخطوط ومحرك مختلفين؛ هذه النماذج هي الطريقة الوحيدة لرؤيته
       - name: نماذج المستندات المطبوعة على ويندوز
         if: runner.os == 'Windows' && matrix.shard == 0
-        run: |
-          python tools/print_samples.py print_win
-          python tools/rfq_samples.py print_win/rfq
+        run: python tools/print_samples.py print_win
+      - name: نماذج عروض الأسعار على ويندوز
+        if: runner.os == 'Windows' && matrix.shard == 0
+        run: python tools/rfq_samples.py print_win/rfq
       - name: رفع نماذج ويندوز إلى فرع مستقل لكل تشغيل ومحاولة
         if: runner.os == 'Windows' && matrix.shard == 0 && always()
         shell: bash
@@ -223,9 +224,9 @@ jobs:
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt
       - name: لقطات وقياسات الواجهة
-        run: |
-          python tools/ui_audit.py ui_audit_out
-          python tools/rfq_samples.py ui_audit_out/rfq
+        run: python tools/ui_audit.py ui_audit_out
+      - name: لقطات عروض الأسعار
+        run: python tools/rfq_samples.py ui_audit_out/rfq
       - name: قياس السجلات والمسودات والخمول دون زمن تجهيز البيانات
         run: python tools/ui_audit.py ui_audit_out --benchmark-documents
       - name: مركز الإشعارات بالثيمين والمقاسين المعتمدين
@@ -237,6 +238,7 @@ jobs:
         with:
           name: ui-audit
           path: ui_audit_out
+          if-no-files-found: error
       - name: رفع الصور إلى فرع مستقل لكل تشغيل ومحاولة
         if: always()
         shell: bash
