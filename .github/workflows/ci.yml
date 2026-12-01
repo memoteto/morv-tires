@@ -25,12 +25,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, shard: 0, count: 2}
-          - {os: ubuntu-latest, shard: 1, count: 2}
-          - {os: windows-latest, shard: 0, count: 4}
-          - {os: windows-latest, shard: 1, count: 4}
-          - {os: windows-latest, shard: 2, count: 4}
-          - {os: windows-latest, shard: 3, count: 4}
+          - {os: ubuntu-latest, shard: 0, count: 5}
+          - {os: ubuntu-latest, shard: 1, count: 5}
+          - {os: ubuntu-latest, shard: 2, count: 5}
+          - {os: ubuntu-latest, shard: 3, count: 5}
+          - {os: ubuntu-latest, shard: 4, count: 5}
+          - {os: windows-latest, shard: 0, count: 10}
+          - {os: windows-latest, shard: 1, count: 10}
+          - {os: windows-latest, shard: 2, count: 10}
+          - {os: windows-latest, shard: 3, count: 10}
+          - {os: windows-latest, shard: 4, count: 10}
+          - {os: windows-latest, shard: 5, count: 10}
+          - {os: windows-latest, shard: 6, count: 10}
+          - {os: windows-latest, shard: 7, count: 10}
+          - {os: windows-latest, shard: 8, count: 10}
+          - {os: windows-latest, shard: 9, count: 10}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write        # the Windows run pushes its printed samples to their own branch
@@ -89,8 +98,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, count: 2}
-          - {os: windows-latest, count: 4}
+          - {os: ubuntu-latest, count: 5}
+          - {os: windows-latest, count: 10}
     name: test (${{ matrix.os }})
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +118,7 @@ jobs:
         run: python tools/ci_shards.py verify --platform ${{ matrix.os }} --count ${{ matrix.count }} --reports shard-reports
 
   build-windows:
-    needs: test
+    needs: lint        # packaging is independent of the test shards; the PR still needs every check green
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
