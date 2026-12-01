@@ -13,7 +13,7 @@ from morv.core.whatsapp import WhatsAppError
 from morv.infra import sales, shop, users, whatsapp, whatsapp_consents
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
-from morv.infra.whatsapp_documents import prepare_sale_preview
+from morv.infra.whatsapp_documents import prepare_sale_preview, sale_recipient
 
 
 class SalePreviewTest(unittest.TestCase):
@@ -114,3 +114,18 @@ class SalePreviewTest(unittest.TestCase):
         whatsapp.save(self.con, self.admin, config, expected=self.default)
         with self.assertRaises(WhatsAppError):
             self.preview()
+
+
+    def test_recipient_options_are_sale_bound_and_only_current_grants(self):
+        before = tuple(self.con.iterdump())
+        recipient = sale_recipient(self.con, self.cashier, self.sale.id)
+        self.assertEqual(recipient.customer_id, self.customer)
+        self.assertEqual(recipient.phones, ("+201100000011",))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        for invalid in (self.other_sale.id, self.anonymous.id, True, 0):
+            with self.assertRaises(WhatsAppError):
+                sale_recipient(self.con, self.admin, invalid)
+        whatsapp_consents.revoke(self.con, self.admin, "customer", self.customer, "sale",
+                                 "01100000011", expected=self.consent)
+        with self.assertRaises(WhatsAppError):
+            sale_recipient(self.con, self.admin, self.sale.id)

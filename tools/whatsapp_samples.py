@@ -26,6 +26,7 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
     from tools.ui_audit import _settle
 
     _capture_quick(win, session, app, out, tag, report, screen_h, capture, _settle)
+    _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
@@ -83,3 +84,52 @@ def _capture_quick(win, session, app, out, tag, report, screen_h, capture, settl
         finally:
             dlg.close()
             dlg.deleteLater()
+
+
+def _capture_sale(win, session, app, out, tag, report, screen_h, capture, settle):
+    from dataclasses import replace
+    from datetime import date
+
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales, whatsapp
+    from morv.infra.sales import SaleLineIn
+    from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+    con, by = session.con, session.user
+    party = _party(session, "customer", "عميل تجريبي", "01099997771", "01199997771")
+    row = con.execute("SELECT id FROM sales WHERE request_key=?", ("audit-wa-sale",)).fetchone()
+    if row is None:
+        item = con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('service','AUDIT-WA','خدمة تجريبية','خدمة تجريبية',10000,10000,10000) RETURNING id"
+        ).fetchone()[0]
+        sale_id = sales.post_sale(con, by, request_key="audit-wa-sale", customer_id=party.id,
+                                  lines=[SaleLineIn(item, 2, 10000)],
+                                  payments=[Payment("cash", 20000, received=20000)],
+                                  sale_date=date.today().isoformat()).id
+    else:
+        sale_id = row[0]
+    original = whatsapp.load(con)
+    templates = dict(original.templates, sale="{اسم_العميل} — فاتورة {رقم_الفاتورة}\nالإجمالي: {الإجمالي} جنيه.")
+    enabled = replace(original, enabled=True, enabled_types=("sale",), templates=templates)
+    whatsapp.save(con, by, enabled, expected=original)
+    try:
+        dlg = SaleWhatsAppPreview(session, sale_id, win)
+        try:
+            dlg.show()
+            for state in ("choose", "message"):
+                if state == "message":
+                    dlg.phone.setCurrentIndex(1)
+                    if not dlg.invoice_button.isEnabled() or not dlg.message.toPlainText():
+                        raise RuntimeError("audit: missing authorized WhatsApp message")
+                settle(app)
+                capture(dlg, app, out, f"dlg_whatsapp_sale_{state}_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+                if (not dlg.footer.isVisible() or dlg.scroll.horizontalScrollBar().maximum()
+                        or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
+                    raise RuntimeError(f"audit: WhatsApp sale preview clipped at {tag}")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+    finally:
+        whatsapp.save(con, by, original, expected=enabled)

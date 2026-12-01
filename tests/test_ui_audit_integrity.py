@@ -18,6 +18,10 @@ class AuditEvidenceTest(unittest.TestCase):
                 validate_capture_report(out, report, (1366, 768))
             for mode in ("light", "dark"):
                 tag = f"1366x768_{mode}"
+                for state in ("choose", "message"):
+                    name = f"dlg_whatsapp_sale_{state}_{tag}"
+                    report["dialogs"][name] = {}
+                    (out / f"{name}.png").write_bytes(b"sample")
                 for kind in ("customer", "supplier"):
                     for form, states in (("quick", ("checked", "unchecked")),
                                          ("card", ("folded", "expanded"))):
