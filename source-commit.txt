@@ -1,0 +1,5 @@
+source_ref=feat/wa6-manual-sale-handoff
+source_sha=ccca2eb211a806e6488df4e274430b22020f2e59
+checkout_sha=0ebb2ec07ad82289ad748440f966057c1884a906
+run_id=46685263561
+run_attempt=1
