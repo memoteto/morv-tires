@@ -114,7 +114,7 @@ class StockCentralDialogsTest(unittest.TestCase):
         bad = [r for r in rows if r[6] != 0]
         self.assertEqual(bad, [], f"{len(bad)} of {len(rows)} iterations had a horizontal scroll range")
 
-    def test_diag253_busy(self):
+    def skipped_diag253_busy(self):
         import time
 
         from PySide6.QtCore import QTimer
@@ -154,6 +154,35 @@ class StockCentralDialogsTest(unittest.TestCase):
                                 table.viewport().width()))
             report[mode] = bad
         print("DIAG253B " + repr(report), flush=True)
+
+    def test_diag253_series(self):
+        import time
+
+        from PySide6.QtTest import QTest
+
+        from morv.ui import theme
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        out = []
+        for i in range(30):
+            theme.apply(self.app, dark=bool(i % 2))
+            dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+            table = dlg.line_table
+            start = time.perf_counter()
+            dlg.show()
+            t_timer = t_zero = None
+            at100 = None
+            while time.perf_counter() - start < 0.6:
+                QTest.qWait(1)
+                now = round((time.perf_counter() - start) * 1000)
+                if t_timer is None and not dlg.columns.timer.isActive():
+                    t_timer = now
+                if t_zero is None and table.horizontalScrollBar().maximum() == 0:
+                    t_zero = now
+                if at100 is None and now >= 100:
+                    at100 = table.horizontalScrollBar().maximum()
+            out.append((i, t_timer, t_zero, at100))
+        print("DIAG253S " + repr(out), flush=True)
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
