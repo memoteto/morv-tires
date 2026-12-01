@@ -109,34 +109,33 @@ class AlertCenter(Modal):
             self.move(point.x(), point.y() + BELL_GAP)
             self._clamp_position()
 
-    def _trim_blank_space(self) -> None:
-        """Shrink to the rows: the shared fit sizes the body from hints taller than the laid-out rows."""
-        count = self.rows_layout.count()
-        if not count:
+    def _fit_to_rows(self) -> None:
+        """Size to the laid-out rows; the shared fit trusts word-wrap hints that are taller than the rows."""
+        if not self.isVisible():
             return
+        self._limit_height()
         self.layout().activate()
         self.body.activate()
-        last = self.rows_layout.itemAt(count - 1).widget()
-        content = last.mapTo(self.scroll.widget(), last.rect().bottomLeft()).y() + 1 + self.body.contentsMargins().bottom()
-        chrome = max(0, self.height() - self.scroll.height())
-        if chrome + content < self.height():
-            self.scroll.setMinimumHeight(content)
-            self.scroll.parentWidget().layout().invalidate()
-            self.layout().invalidate()
-            self.layout().activate()
-            self.resize(self.width(), chrome + content)
+        content = max(self.counter.geometry().bottom(), self.rows.geometry().bottom())
+        content += 1 + self.body.contentsMargins().bottom()
+        chrome = self.header.height() + self.notice.parentWidget().sizeHint().height() + self.footer.sizeHint().height()
+        height = min(self.maximumHeight(), chrome + content)
+        self.scroll.setMinimumHeight(min(content, height - chrome))
+        self.scroll.parentWidget().layout().invalidate()
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.width(), height)
+        self._anchor()
+
+    def _fit_height(self) -> None:
+        self._fit_to_rows()
+
+    def _refit_visible_content(self) -> None:
+        self._fit_to_rows()
 
     def showEvent(self, event):
         self._limit_height()
         super().showEvent(event)
-        self._limit_height()
-        self._trim_blank_space()
-        self._anchor()
-
-    def _refit_visible_content(self) -> None:
-        self._limit_height()
-        super()._refit_visible_content()
-        self._trim_blank_space()
         self._anchor()
 
     def _clear_rows(self):
