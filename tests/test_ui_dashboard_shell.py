@@ -365,6 +365,13 @@ class ShellSessionTest(unittest.TestCase):
         gap = dlg.rows.y() - dlg.counter.geometry().bottom()
         self.assertLessEqual(gap, dlg.body.spacing() + 4, "no vertical gap between the counter and the rows")
         self.assertLessEqual(dlg.counter.y(), 24)
+        last = dlg.rows_layout.itemAt(dlg.rows_layout.count() - 1).widget()
+
+        def spare():
+            below = last.mapTo(dlg.scroll.widget(), last.rect().bottomLeft()).y() + 1
+            return dlg.scroll.viewport().height() - below
+
+        self.assertTrue(wait_until(lambda: spare() <= dlg.body.contentsMargins().bottom() + 4), spare())
         self.assertTrue(screen.contains(frame.topLeft()) and screen.contains(frame.bottomRight()))
         self.assertLessEqual(abs(frame.left() - bell.x()), max(0, screen.left() - bell.x()) + max(0, frame.right() - screen.right()) + 1)
         dlg.close()
