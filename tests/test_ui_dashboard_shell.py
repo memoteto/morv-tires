@@ -211,7 +211,9 @@ class ShellSessionTest(unittest.TestCase):
         win.setMinimumSize(640, 400)
         win.resize(1093, height)
         self.app.processEvents()
-        wait_until(lambda: False, 50)
+        panel = win.session_panel
+        wait_until(lambda: not win._session_timer.isActive()
+                   and panel.height() == panel.layout().sizeHint().height(), 2000)
         return win
 
     def test_compact_session_layout_follows_the_measured_room_and_keeps_every_entry_reachable(self):
