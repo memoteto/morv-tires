@@ -472,3 +472,32 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertFalse(cashier_dlg.copy_button.isEnabled())
         self.assertEqual(cashier_dlg.message.toPlainText(), "")
         self.assertTrue(users.has_permission(f.con, f.cashier, "purchases.rfq.view"))
+
+    def test_excel_template_is_exported_and_import_fills_the_dialog_without_saving(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from openpyxl import load_workbook
+        from morv.ui.rfq_dialogs import QuoteDialog
+        from morv.ui.rfq_page import RfqPage
+        f = self.fixture
+        page = own_widget(self, RfqPage(self.session))
+        before = f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0]
+        with tempfile.TemporaryDirectory() as folder:
+            target = str(Path(folder) / 'template.xlsx')
+            with mock.patch('morv.ui.rfq_page.QFileDialog.getSaveFileName', return_value=(target, 'Excel (*.xlsx)')):
+                page.export_template(self.saved.request_id, 'RFQ')
+            book = load_workbook(target)
+            sheet = book['عرض السعر']
+            sheet['B5'], sheet['E14'], sheet['F14'] = 'Q-XLS', 4, 3250.5
+            book.save(target)
+            dlg = own_widget(self, QuoteDialog(self.session, self.saved.request_id))
+            with mock.patch('morv.ui.rfq_dialogs.QFileDialog.getOpenFileName', return_value=(target, 'Excel (*.xlsx)')):
+                dlg.import_excel()
+            self.assertEqual(dlg.reference.text(), 'Q-XLS')
+            self.assertEqual([(ln.available_qty, ln.unit_price) for ln in dlg.lines], [(4, 325050)])
+            with mock.patch('morv.ui.rfq_dialogs.QFileDialog.getOpenFileName', return_value=(str(Path(folder) / 'x.txt'), '')):
+                Path(folder, 'x.txt').write_bytes(b'x')
+                dlg.import_excel()
+            self.assertEqual(len(dlg.lines), 1)    # a refused file keeps the reviewed lines
+        self.assertEqual(f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0], before)

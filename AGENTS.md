@@ -4,7 +4,7 @@ Use the repository's actual source at the current commit as the authority. Also 
 
 ## Continuous learning
 
-Before each task and at task close, follow [morv-learning](.claude/skills/morv-learning/SKILL.md). Reuse and maintain existing skills using verified evidence; preserve the scope and approval rules in CLAUDE.md.
+Before each task and at task close, follow [morv-learning](.claude/skills/morv-learning/SKILL.md). Read the relevant topic in the shared [engineering lessons register](.claude/skills/morv-learning/LESSONS.md); record new reusable lessons there once, with source evidence. Reuse and maintain existing skills using verified evidence; preserve the scope and approval rules in CLAUDE.md.
 
 ## Graphify
 
