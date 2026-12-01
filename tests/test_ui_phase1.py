@@ -432,12 +432,12 @@ class ShellHealthTest(_Base):
         w.health_timer.stop()
         from morv.ui.widgets import dispose
         self.addCleanup(dispose, w, self.app)
-        self.assertEqual(w.health_pill.objectName(), "pillDanger")
+        self.assertEqual(w.backup_led.level, "danger")
         backup.run_scheduled(self.con)
         w.refresh_health()
         # A local copy alone leaves the shop one disk failure away from losing everything
-        self.assertEqual(w.health_pill.objectName(), "pillWarn")
-        self.assertIn("خارج الجهاز", w.health_pill.toolTip())
+        self.assertEqual(w.backup_led.level, "warn")
+        self.assertIn("خارج الجهاز", w.backup_led.toolTip())
         w.open_backup()
         self.assertEqual(w.title.text(), "الإعدادات")
         page = w.pages["settings"]

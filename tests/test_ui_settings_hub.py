@@ -175,16 +175,16 @@ class SettingsHubTest(unittest.TestCase):
                             if hosted:
                                 header_rect = QRect(header.mapTo(topbar, QPoint()), header.size())
                                 base_rect = QRect(win.title.mapTo(topbar, QPoint()), win.title.size())
-                                health_rect = QRect(win.health_pill.mapTo(topbar, QPoint()), win.health_pill.size())
+                                bell_rect = QRect(win.alert_button.mapTo(topbar, QPoint()), win.alert_button.size())
                                 self.assertTrue(topbar.rect().contains(header_rect))
                                 self.assertLess(header_rect.right(), base_rect.left())
-                                self.assertGreater(header_rect.left(), health_rect.right())
+                                self.assertGreater(header_rect.left(), bell_rect.right())
                             else:
                                 header_rect = QRect(header.mapTo(page, QPoint()), header.size())
                                 self.assertTrue(page.rect().contains(header_rect))
                                 self.assertLess(header_rect.bottom(), page.stack.y())
-                            if w == 1093 and font >= 17 and not collapsed:
-                                self.assertFalse(hosted)
+                            room = win._detail_available_size()
+                            self.assertEqual(hosted, page.header_placement.header_fits(room.width(), room.height()))
                             if w == 1920:
                                 self.assertTrue(hosted)
                             self.assertGreaterEqual(title.height(), title.heightForWidth(title.width()))
@@ -266,6 +266,12 @@ class SettingsHubTest(unittest.TestCase):
         self.assertIsNone(page.current_key)
         self.assertTrue(win._detail_host.isHidden())
 
+    def fits_at(self, win, page, width):
+        win.resize(width, 574)
+        self.settle()
+        room = win._detail_available_size()
+        return page.header_placement.header_fits(room.width(), room.height())
+
     def test_header_reflows_on_resize_sidebar_and_font_without_losing_focus(self):
         from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtTest import QTest
@@ -276,7 +282,7 @@ class SettingsHubTest(unittest.TestCase):
         win.health_timer.stop()
         self.addCleanup(dispose, win, self.app)
         self.addCleanup(theme.apply, self.app)
-        win.setMinimumSize(1024, 534)
+        win.setMinimumSize(640, 534)
         win.resize(1920, 1040)
         win.show()
         if win.collapsed:
@@ -286,6 +292,9 @@ class SettingsHubTest(unittest.TestCase):
         page = win.pages["settings"]
         self.assertTrue(page.open_page("backup"))
         self.settle()
+        # The widest window where the header no longer fits beside the title and bell (the topbar is roomy now).
+        narrow = next((w for w in range(1093, 639, -8) if self.fits_at(win, page, w) is False), None)
+        self.assertIsNotNone(narrow, "no narrow width forces the header into the page")
         header, back = page.header, page.back
         for active in (False, True):
             self.app.setActiveWindow(win if active else None)
@@ -294,7 +303,7 @@ class SettingsHubTest(unittest.TestCase):
             back.setFocus()
             self.assertIs(win.focusWidget(), back, "Focus must be established before resizing")
             self.assertEqual(back.hasFocus(), active)
-            for width, height, hosted in ((1920, 1040, True), (1093, 574, False), (1920, 1040, True)):
+            for width, height, hosted in ((1920, 1040, True), (narrow, 574, False), (1920, 1040, True)):
                 with self.subTest(active=active, width=width, height=height):
                     win.resize(width, height)
                     self.settle()
@@ -306,7 +315,7 @@ class SettingsHubTest(unittest.TestCase):
                     self.assertEqual(back.hasFocus(), active)
                     self.assertEqual(page.current_key, "backup")
                     self.assertGreaterEqual(page.title.height(), page.title.heightForWidth(page.title.width()))
-        win.resize(1093, 574)
+        win.resize(narrow, 574)
         self.settle()
         self.assertTrue(page.isAncestorOf(header))
         win.toggle_sidebar()

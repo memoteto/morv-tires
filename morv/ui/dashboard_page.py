@@ -1,4 +1,4 @@
-"""Home dashboard: quick actions, period KPIs, a sales chart, alerts, recent invoices and top sellers."""
+"""Home dashboard: quick actions, period KPIs, 7-day sales line chart, recent invoices, top sellers."""
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
@@ -9,18 +9,16 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import dashboard_view
 from morv.ui import icons, tokens
-from morv.ui.alert_center import alert_notice
-from morv.ui.alert_feed import feed_for
+from morv.ui.line_chart import ChartPoint, LineChart
 from morv.ui.pos_page import PAYMENT_LABELS
 from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
 
 PERIODS = dashboard_view.PERIODS
-BALANCE_LABELS = (("1110", "الصندوق"), ("1130", "الخزنة"), ("1210", "بنك التحويلات"),
-                  ("1220", "البطاقات"), ("1230", "المحافظ الإلكترونية"))
 # Collect.dc.html/Purchase.dc.html/Statement.dc.html have no standalone search-first entry point yet,
 # so these route to the nearest existing screen instead of a deep link; see design_decisions.md #15.
 # The icon name is one of morv.ui.icons.PATHS, matching the sidebar icon for that same screen.
+CHART_HEIGHT = 120     # keeps the whole chart card inside the approved 140-160 px band
 QUICK_ACTIONS = (("pos", "pos", "فاتورة بيع جديدة", "نقطة البيع", True),
                  ("installments", "installments", "تحصيل قسط", "بالاسم أو الموبايل", False),
                  ("purchases", "purchases", "استلام بضاعة", "فاتورة شراء", False),
@@ -55,15 +53,7 @@ class DashboardPage(QWidget):
         root.addWidget(self._header())
         root.addLayout(self._quick_actions())
         root.addLayout(self._kpis())
-        root.addWidget(self._balances_card())
-
-        row1 = QHBoxLayout()
-        row1.setSpacing(14)
-        # AlignTop keeps the chart card at its own natural height instead of stretching
-        # to match the (often taller) alerts card beside it.
-        row1.addWidget(self._chart_card(), 2, Qt.AlignmentFlag.AlignTop)
-        row1.addWidget(self._alerts_card(), 1)
-        root.addLayout(row1)
+        root.addWidget(self._chart_card())
 
         row2 = QHBoxLayout()
         row2.setSpacing(14)
@@ -71,8 +61,6 @@ class DashboardPage(QWidget):
         row2.addWidget(self._breakdown_card(), 1)
         root.addLayout(row2)
         root.addStretch(1)
-        self.alert_feed = feed_for(session, self)
-        self.alert_feed.changed.connect(self._on_alerts)
         # Data loaded in showEvent only; no eager reload here to avoid blocking startup.
 
     def _header(self) -> QFrame:
@@ -139,37 +127,26 @@ class DashboardPage(QWidget):
             grid.addWidget(box, 0, i)
         return grid
 
-    def _balances_card(self) -> QFrame:
-        box, lay = card("أرصدة الصندوق والحسابات الإلكترونية الآن")
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        self.balance_values: dict[str, QLabel] = {}
-        for code, title in BALANCE_LABELS:
-            col = QVBoxLayout()
-            col.addWidget(muted(title))
-            value = QLabel("—")
-            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
-            col.addWidget(value)
-            self.balance_values[code] = value
-            row.addLayout(col, 1)
-        lay.addLayout(row)
-        return box
-
     def _chart_card(self) -> QFrame:
-        box, lay = card("مبيعات آخر 7 أيام")
-        # Fixed cap matching the approved design's plot height, so this card never stretches
-        # to match a taller sibling (the alerts card) regardless of layout-stretch quirks.
-        box.setMaximumHeight(230)
-        self.chart_row = QHBoxLayout()
-        self.chart_row.setSpacing(8)
-        lay.addLayout(self.chart_row, 1)
-        return box
-
-    def _alerts_card(self) -> QFrame:
-        box, lay = card("تحتاج إجراء")
-        self.alerts_col = QVBoxLayout()
-        self.alerts_col.setSpacing(8)
-        lay.addLayout(self.alerts_col)
+        box, lay = card(compact=True)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        side = QVBoxLayout()
+        side.setSpacing(2)
+        title = QLabel("مبيعات آخر 7 أيام")
+        title.setObjectName("cardTitle")
+        self.chart_total = QLabel("—")
+        self.chart_total.setObjectName("chartTotal")
+        self.chart_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+        side.addWidget(title)
+        side.addWidget(self.chart_total)
+        side.addWidget(muted("إجمالي الأيام السبعة"))
+        side.addStretch(1)
+        row.addLayout(side)
+        self.chart = LineChart()
+        self.chart.setFixedHeight(CHART_HEIGHT)
+        row.addWidget(self.chart, 1)
+        lay.addLayout(row)
         return box
 
     def _recent_card(self) -> QFrame:
@@ -200,8 +177,6 @@ class DashboardPage(QWidget):
                 self._on_data(view)
 
         user = self.session.user
-        if not self.alert_feed.loaded and not self.alert_feed.busy:
-            self.alert_feed.refresh()
         run_async(lambda con: dashboard_view.get(con, period=period, by=user, include_alerts=False),
                   on_done, self, self.session.con)
 
@@ -217,9 +192,7 @@ class DashboardPage(QWidget):
         self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
         self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
         self.kpi_values["cash"][1].setText(self._closing_text(v))
-        for code, amount in v.account_balances:
-            self.balance_values[code].setText(ltr(fmt(amount)))
-        self._fill_chart(v.chart_days)
+        self._fill_chart(v)
         self._fill_recent(v.recent)
         self._fill_breakdown(v.pay_today, v.top_month)
 
@@ -231,42 +204,11 @@ class DashboardPage(QWidget):
             text = f"آخر إقفال {ltr(v.last_closing[0])} · {ltr(v.last_closing[1][11:16])}"
         return text + (f" · {v.unclosed_days} يوم بلا إقفال" if v.unclosed_days else "")
 
-    def _fill_chart(self, days: tuple) -> None:
-        self._clear(self.chart_row)
-        top = max((t for _, t in days), default=0) or 1
-        for day, total in days:
-            col = QVBoxLayout()
-            col.setSpacing(4)
-            col.setAlignment(Qt.AlignmentFlag.AlignBottom)
-            val = muted(ltr(fmt(total)) if total else "")
-            val.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            bar = QFrame()
-            bar.setObjectName("barFill")
-            bar.setFixedWidth(28)
-            bar.setFixedHeight(max(4, int(total / top * 90)))
-            lbl = muted(day[5:])
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            col.addWidget(val)
-            col.addWidget(bar, 0, Qt.AlignmentFlag.AlignHCenter)
-            col.addWidget(lbl)
-            w = QWidget()
-            w.setLayout(col)
-            self.chart_row.addWidget(w, 1)
-
-    def _fill_alerts(self, alerts: tuple) -> None:
-        self._clear(self.alerts_col)
-        if not alerts:
-            self.alerts_col.addWidget(muted("لا توجد إشعارات تحتاج إلى إجراء"))
-            return
-        for a in alerts:
-            self.alerts_col.addWidget(alert_notice(a))
-
-    def _on_alerts(self):
-        if self.alert_feed.error:
-            self._clear(self.alerts_col)
-            self.alerts_col.addWidget(muted("تعذر تحميل الإشعارات. أعد المحاولة من مركز الإشعارات."))
-        else:
-            self._fill_alerts(self.alert_feed.alerts)
+    def _fill_chart(self, v) -> None:
+        self.chart_total.setText(ltr(fmt(v.chart_total)))
+        self.chart.set_points(
+            ChartPoint(day[5:], total, f"{ltr(day)}\nالمبيعات: {ltr(fmt(total))}\nعدد الفواتير: {ltr(str(n))}")
+            for (day, total), n in zip(v.chart_days, v.chart_counts, strict=True))
 
     def _fill_recent(self, recent: tuple) -> None:
         self._clear(self.recent_col)
@@ -275,6 +217,7 @@ class DashboardPage(QWidget):
             return
         for number, cust, methods, total, sale_date in recent:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(ltr(number)))
             row.addWidget(QLabel(cust), 1)
             row.addWidget(muted(PAYMENT_LABELS.get(methods, methods or "")))
@@ -289,6 +232,7 @@ class DashboardPage(QWidget):
         pay_top = max((amt for _, amt in pay_today), default=0) or 1
         for method, amount in pay_today:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(PAYMENT_LABELS.get(method, method)), 1)
             bar = QFrame()
             bar.setObjectName("barFill")
@@ -305,6 +249,7 @@ class DashboardPage(QWidget):
         self._clear(self.top_col)
         for name, qty in top_month:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(name), 1)
             row.addWidget(muted(ltr(str(qty))))
             w = QWidget()
