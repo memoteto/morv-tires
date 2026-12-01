@@ -24,7 +24,7 @@ class WhatsAppSettings(FormBody):
         options, inner, _ = section_card("التفعيل ومواعيد التذكير", "settings", compact=True)
         self.enabled = QCheckBox("تفعيل إعدادات واتساب")
         inner.addWidget(self.enabled)
-        inner.addWidget(muted("هذه الإعدادات للتجهيز فقط؛ الإرسال الفعلي غير متاح بعد."))
+        inner.addWidget(muted("فتح محادثة فاتورة البيع متاح يدويًا؛ لا يوجد إرسال تلقائي. بقية الأنواع للتجهيز فقط."))
         self.types = {kind: QCheckBox(label) for kind, label in KINDS.items()}
         for widget in self.types.values():
             inner.addWidget(widget)

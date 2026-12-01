@@ -123,6 +123,11 @@ def _capture_sale(win, session, app, out, tag, report, screen_h, capture, settle
                     if not dlg.invoice_button.isEnabled() or not dlg.message.toPlainText():
                         raise RuntimeError("audit: missing authorized WhatsApp message")
                 settle(app)
+                for action in (dlg.save_button, dlg.open_button):
+                    if (action.isEnabled() != (state == "message")
+                            or not action.isVisibleTo(dlg)
+                            or not dlg.footer.rect().contains(QRect(action.mapTo(dlg.footer, QPoint()), action.size()))):
+                        raise RuntimeError(f"audit: WhatsApp action clipped or enabled incorrectly at {tag}")
                 capture(dlg, app, out, f"dlg_whatsapp_sale_{state}_{tag}", report,
                         dialog=True, screen_h=screen_h)
                 if (not dlg.footer.isVisible() or dlg.scroll.horizontalScrollBar().maximum()

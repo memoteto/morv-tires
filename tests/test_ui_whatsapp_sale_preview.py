@@ -1,6 +1,10 @@
 """Verify the real sale preview chooses a consented number and revalidates before rendering."""
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from tests import test_whatsapp_documents
 from tests.qt_app import get_app, own_widget, require_qt
@@ -31,11 +35,15 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.assertIsNone(dlg.phone.currentData())
         self.assertEqual(dlg.phone.count(), 2)
         self.assertFalse(dlg.invoice_button.isEnabled())
+        self.assertFalse(dlg.save_button.isEnabled())
+        self.assertFalse(dlg.open_button.isEnabled())
         self.assertEqual(dlg.message.toPlainText(), "")
         dlg.phone.setCurrentIndex(1)
         self.assertEqual(dlg.phone.currentData(), "+201100000011")
         self.assertIn(f.sale.number, dlg.message.toPlainText())
         self.assertTrue(dlg.invoice_button.isEnabled())
+        self.assertTrue(dlg.save_button.isEnabled())
+        self.assertTrue(dlg.open_button.isEnabled())
         self.assertEqual(tuple(f.con.iterdump()), before)
         with patch("morv.ui.whatsapp_documents.printing.PrintPreview") as render:
             dlg.preview_invoice()
@@ -63,3 +71,170 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
             page.show_preview_id(sale.id)
             self.assertEqual(any(b.text() == "معاينة واتساب" and b.isVisibleTo(page.preview_footer)
                                  for b in page.preview_footer.findChildren(QPushButton)), expected)
+
+
+    def test_only_explicit_open_hands_off_the_reviewed_number_and_message(self):
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        before = tuple(f.con.iterdump())
+        with patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop:
+            desktop.openUrl.return_value = True
+            dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+            dlg.show()
+            dlg.open_whatsapp()
+            desktop.openUrl.assert_not_called()
+            dlg.phone.setCurrentIndex(1)
+            desktop.openUrl.assert_not_called()
+            dlg.open_button.click()
+            desktop.openUrl.assert_called_once()
+            url = urlsplit(bytes(desktop.openUrl.call_args.args[0].toEncoded()).decode("ascii"))
+            self.assertEqual((url.scheme, url.netloc, url.path), ("https", "wa.me", "/201100000011"))
+            self.assertEqual(parse_qs(url.query), {"text": [dlg.message.toPlainText()]})
+            self.assertFalse(url.fragment)
+            desktop.openUrl.return_value = False
+            dlg.open_button.click()
+            self.assertIn("تعذر فتح", dlg.notice.text())
+        self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_stale_template_requires_review_and_revocation_blocks_open_and_save(self):
+        from morv.infra import whatsapp, whatsapp_consents
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        changed = replace(f.enabled, templates=dict(f.enabled.templates, sale="فاتورة {رقم_الفاتورة}"))
+        whatsapp.save(f.con, f.admin, changed, expected=f.enabled)
+        with patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop:
+            desktop.openUrl.return_value = True
+            dlg.open_button.click()
+            desktop.openUrl.assert_not_called()
+            self.assertIn("تغيرت", dlg.notice.text())
+            self.assertEqual(dlg.message.toPlainText(), f"فاتورة {f.sale.number}")
+            dlg.open_button.click()
+            desktop.openUrl.assert_called_once()
+            whatsapp_consents.revoke(f.con, f.admin, "customer", f.customer, "sale",
+                                     "01100000011", expected=f.consent)
+            before = tuple(f.con.iterdump())
+            desktop.openUrl.reset_mock()
+            dlg.open_button.click()
+            desktop.openUrl.assert_not_called()
+            with patch("morv.ui.whatsapp_documents.QFileDialog") as picker:
+                dlg.save_invoice()
+                picker.getSaveFileName.assert_not_called()
+        self.assertFalse(dlg.open_button.isEnabled())
+        self.assertFalse(dlg.save_button.isEnabled())
+        self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_permission_revoked_after_preview_blocks_external_handoff(self):
+        from morv.infra import users
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        users.set_permission(f.con, f.admin, f.cashier.id, "sales.post", False)
+        with patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop, \
+                patch("morv.ui.whatsapp_documents.QFileDialog") as picker:
+            dlg.open_button.click()
+            dlg.save_invoice()
+            desktop.openUrl.assert_not_called()
+            picker.getSaveFileName.assert_not_called()
+        self.assertFalse(dlg.open_button.isEnabled())
+
+    def test_save_real_pdf_is_explicit_and_never_opens_whatsapp(self):
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        before = tuple(f.con.iterdump())
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "invoice.pdf"
+            with patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop, \
+                    patch("morv.ui.whatsapp_documents.QFileDialog") as picker:
+                picker.getSaveFileName.return_value = ("", "")
+                dlg.save_button.click()
+                self.assertEqual(list(Path(folder).iterdir()), [])
+                picker.getSaveFileName.return_value = (str(destination), "PDF (*.pdf)")
+                dlg.save_button.click()
+                pdf = destination.read_bytes()
+                self.assertTrue(pdf.startswith(b"%PDF-"))
+                self.assertTrue(pdf.rstrip().endswith(b"%%EOF"))
+                self.assertIn("تم حفظ", dlg.notice.text())
+                desktop.openUrl.assert_not_called()
+            self.assertEqual(list(Path(folder).iterdir()), [destination])
+        self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_revocation_during_file_picker_does_not_create_or_replace_pdf(self):
+        from morv.infra import whatsapp_consents
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "invoice.pdf"
+            destination.write_bytes(b"existing file")
+
+            def choose(*_args):
+                whatsapp_consents.revoke(f.con, f.admin, "customer", f.customer, "sale",
+                                         "01100000011", expected=f.consent)
+                return str(destination), "PDF (*.pdf)"
+
+            with patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                    patch("morv.ui.whatsapp_documents.print_doc.write_pdf") as writer:
+                picker.getSaveFileName.side_effect = choose
+                dlg.save_button.click()
+                writer.assert_not_called()
+            self.assertEqual(destination.read_bytes(), b"existing file")
+            self.assertFalse(dlg.save_button.isEnabled())
+
+    def test_failed_render_preserves_existing_destination(self):
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "invoice.pdf"
+            destination.write_bytes(b"existing file")
+            with patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                    patch("morv.ui.whatsapp_documents.print_doc.write_pdf", side_effect=OSError("disk full")):
+                picker.getSaveFileName.return_value = (str(destination), "PDF (*.pdf)")
+                dlg.save_button.click()
+            self.assertEqual(destination.read_bytes(), b"existing file")
+            self.assertIn("تعذر", dlg.notice.text())
+
+    def test_revocation_during_pdf_render_does_not_export_the_staged_attachment(self):
+        from morv.infra import whatsapp_consents
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        staged = []
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "invoice.pdf"
+
+            def render(_shop, _doc, path, _shape):
+                staged.append(Path(path))
+                staged[0].write_bytes(b"%PDF-1.4\nexample\n%%EOF\n")
+                whatsapp_consents.revoke(f.con, f.admin, "customer", f.customer, "sale",
+                                         "01100000011", expected=f.consent)
+
+            with patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                    patch("morv.ui.whatsapp_documents.print_doc.write_pdf", side_effect=render):
+                picker.getSaveFileName.return_value = (str(destination), "PDF (*.pdf)")
+                dlg.save_button.click()
+            self.assertFalse(destination.exists())
+            self.assertEqual(len(staged), 1)
+            self.assertFalse(staged[0].parent.exists())
+            self.assertFalse(dlg.open_button.isEnabled())
