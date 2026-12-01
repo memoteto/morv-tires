@@ -1,0 +1,5 @@
+source_ref=feat/wa1-whatsapp-foundation
+source_sha=b59d9b2bc1c81cebd948eaa01a7be2e92decda2c
+checkout_sha=4bc7b4f71e142361b1fb5058091c133c4723c59b
+run_id=46580744621
+run_attempt=1
