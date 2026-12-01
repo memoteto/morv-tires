@@ -122,6 +122,13 @@ class RfqUiTest(unittest.TestCase):
         self.assertEqual(dlg.parties.selected_ids(),())
         self.assertIn('0',dlg.parties.count_label.text())
         dlg.parties.selection.setCurrentIndex(dlg.parties.model.index(0,0))
+        from PySide6.QtTest import QTest
+        from PySide6.QtGui import QShortcut
+        self.assertEqual(dlg.parties.selection.findChild(QShortcut).context(),Qt.ShortcutContext.WidgetShortcut)
+        dlg.qty.setFocus()
+        self.assertTrue(wait_until(dlg.qty.hasFocus))
+        QTest.keyClick(dlg.qty,Qt.Key.Key_Delete)
+        self.assertEqual(dlg.parties.model.rowCount(),1,'Delete in quantity must not remove a supplier')
         dlg.parties.remove_selected()
         self.assertEqual(dlg.parties.model.rowCount(),0)
 
