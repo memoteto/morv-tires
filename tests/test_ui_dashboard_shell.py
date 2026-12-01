@@ -371,7 +371,11 @@ class ShellSessionTest(unittest.TestCase):
             below = last.mapTo(dlg.scroll.widget(), last.rect().bottomLeft()).y() + 1
             return dlg.scroll.viewport().height() - below
 
-        self.assertTrue(wait_until(lambda: spare() <= dlg.body.contentsMargins().bottom() + 4), spare())
+        self.assertTrue(wait_until(lambda: spare() <= dlg.body.contentsMargins().bottom() + 4),
+                        f"spare={spare()} dlg={dlg.height()} scroll={dlg.scroll.height()} smin={dlg.scroll.minimumHeight()} "
+                        f"view={dlg.scroll.viewport().height()} rows={dlg.rows_layout.count()} max={dlg.maximumHeight()} "
+                        f"lastbottom={last.mapTo(dlg.scroll.widget(), last.rect().bottomLeft()).y()} "
+                        f"body={dlg.scroll.widget().height()} min={dlg.minimumSizeHint().height()}")
         self.assertTrue(screen.contains(frame.topLeft()) and screen.contains(frame.bottomRight()))
         self.assertLessEqual(abs(frame.left() - bell.x()), max(0, screen.left() - bell.x()) + max(0, frame.right() - screen.right()) + 1)
         dlg.close()
