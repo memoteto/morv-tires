@@ -1,0 +1,5 @@
+source_ref=fix/visual-audit-fail-closed
+source_sha=eb3451b979b04bbfa3035aab7f17b182cc3722d0
+checkout_sha=ee216ec37b46fa6ef1d0714b4e4e517b55678f71
+run_id=46651979288
+run_attempt=1
