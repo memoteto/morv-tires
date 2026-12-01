@@ -144,10 +144,12 @@ class WhatsAppSettingsTest(unittest.TestCase):
         self.assertEqual(saved.templates["supplier_statement"], DEFAULT_TEMPLATES["supplier_statement"])
 
     def test_reference_screen_keeps_both_editors_and_save_visible(self):
-        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtCore import QPoint, QRect, Qt, QTimer
         from morv.ui import theme
+        from morv.ui.adaptive_layout import AdaptiveFields
         from morv.ui.shell import MainWindow
         from tests.qt_app import wait_until
+        from tools.ui_audit import _settle
 
         self.addCleanup(theme.apply, self.app)
         win = own_widget(self, MainWindow(self.session, self.app))
@@ -162,13 +164,39 @@ class WhatsAppSettingsTest(unittest.TestCase):
         page = win.pages["settings"]
         self.assertTrue(page.open_page("whatsapp"))
         tab = page.destinations["whatsapp"]
+        area = tab.area
+        selectors = tab.findChild(AdaptiveFields)
+
+        def geometry_snapshot():
+            pending = [type(timer.parent()).__name__ for timer in win.findChildren(QTimer)
+                       if timer.isActive() and timer.isSingleShot() and timer.interval() == 0]
+            return {
+                "window": win.size().toTuple(),
+                "viewport": area.viewport().size().toTuple(),
+                "content": area.content.size().toTuple(),
+                "editor_rects": [QRect(control.mapTo(area.viewport(), QPoint()), control.size()).getRect()
+                                 for control in (tab.template, tab.preview)],
+                "scroll_max": area.verticalScrollBar().maximum(),
+                "card_columns": area.columns,
+                "selector_columns": selectors.columns,
+                "header_hosted": win._detail_host.isAncestorOf(page.header),
+                "pending_layout_timers": pending,
+            }
+
         for dark in (False, True):
             if win.dark != dark:
                 win.toggle_theme()
             self.app.processEvents()
-            area = tab.area
-            self.assertTrue(wait_until(lambda area=area: area.columns == 2 and not area._timer.isActive()))
+            self.assertTrue(wait_until(lambda: area.columns == 2 and not area._timer.isActive()))
+            before = geometry_snapshot()
+            # The card timer alone does not cover nested fields, shell headers or posted layout requests.
+            _settle(self.app)
+            after = geometry_snapshot()
+            print(f"WhatsApp reference geometry dark={dark}: before={before}; settled={after}", flush=True)
             with self.subTest(dark=dark):
+                self.assertEqual((win.width(), win.height()), (1366, 728))
+                self.assertEqual(area.columns, 2)
+                self.assertEqual(after["pending_layout_timers"], [])
                 self.assertEqual(area.verticalScrollBar().maximum(), 0)
                 self.assertFalse(area.horizontalScrollBar().isVisible())
                 for control in (tab.template, tab.preview):
