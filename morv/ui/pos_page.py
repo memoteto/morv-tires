@@ -42,11 +42,12 @@ class QuickCustomerDialog(QuickPartyDialog):
     def __init__(self, session, query, parent=None):
         digits = phone_query(query)
         super().__init__(session, "العميل", "" if digits.isdigit() else query,
-                         digits if digits.isdigit() else "", customers.CustomerError, parent=parent)
+                         digits if digits.isdigit() else "", customers.CustomerError,
+                         consent_kind="customer", parent=parent)
 
     def _create_party(self, name, mobile):
         return customers.create(self.session.con, self.session.user,
-                                customers.Customer(None, name, mobile))
+                                customers.Customer(None, name, mobile), **self.wa.save_options())
 
 
 class PosPage(QWidget):

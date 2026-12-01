@@ -6,8 +6,10 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
 
 from morv.core.money import to_latin
 from morv.core.text import ltr, norm_ar
+from morv.core.whatsapp import WhatsAppError
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.widgets import ICON_MUTED, field, kbd, ltr_edit, muted
 
 
@@ -322,7 +324,8 @@ class PartyInfoStrip(QFrame):
 
 class QuickPartyDialog(Modal):
     """Shared quick-create layout; subclasses supply only entity persistence."""
-    def __init__(self, session, label, name_hint, mobile_hint, error_type, *, optional=False, parent=None):
+    def __init__(self, session, label, name_hint, mobile_hint, error_type, *,
+                 consent_kind, optional=False, parent=None):
         super().__init__(f"{label.removeprefix('ال')} جديد", parent, size="medium")
         self.session = session
         self.created = None
@@ -334,6 +337,8 @@ class QuickPartyDialog(Modal):
         self.mobile_edit.setText(mobile_hint)
         self.body.addWidget(field(f"اسم {label} *", self.name_edit))
         self.body.addWidget(field("رقم الموبايل *", self.mobile_edit))
+        self.wa = ConsentCheckBox(session, consent_kind, None, self.mobile_edit)
+        self.body.addWidget(self.wa)
         if optional:
             self.addr_edit = QLineEdit()
             self.addr_edit.setPlaceholderText("العنوان")
@@ -347,7 +352,7 @@ class QuickPartyDialog(Modal):
     def save(self):
         try:
             self.created = self._create_party(self.name_edit.text().strip(), self.mobile_edit.text().strip())
-        except self.error_type as error:
+        except (self.error_type, WhatsAppError) as error:
             self.notice.show_message(str(error))
             return
         self.accept()

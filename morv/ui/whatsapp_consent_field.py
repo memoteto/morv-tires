@@ -6,7 +6,7 @@ from morv.infra import whatsapp_consents
 
 
 class ConsentCheckBox(QCheckBox):
-    def __init__(self, session, kind, party, primary, alternate):
+    def __init__(self, session, kind, party, primary, alternate=None):
         super().__init__("السماح بواتساب للأرقام المسجلة")
         self.snapshot = (whatsapp_consents.card_state(session.con, session.user, kind, party.id)
                          if party else None)
@@ -21,7 +21,8 @@ class ConsentCheckBox(QCheckBox):
         self.setEnabled(party is None or party.active)
         self.clicked.connect(self._choose)
         primary.textChanged.connect(self._phone_changed)
-        alternate.textChanged.connect(self._phone_changed)
+        if alternate is not None:
+            alternate.textChanged.connect(self._phone_changed)
 
     def nextCheckState(self):
         checked = self.checkState() != Qt.CheckState.Checked
