@@ -726,11 +726,12 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
     _s, end = _range("0001-01-01", end)
     today = date.fromisoformat(end)
     invoices: dict[int, list] = {}      # supplier -> [name, [[due, open]]]
-    for sid, name, days, day, total in con.execute(
-            "SELECT s.id, s.name, s.payment_days, p.invoice_date, p.total FROM purchase_invoices p "
+    for sid, name, days, day, total, fixed_due in con.execute(
+            "SELECT s.id, s.name, s.payment_days, p.invoice_date, p.total, p.due_date FROM purchase_invoices p "
             "JOIN suppliers s ON s.id = p.supplier_id JOIN journal_entries e ON e.id = p.journal_entry_id "
             "WHERE e.entry_date <= ? ORDER BY p.invoice_date, p.id", (end,)):
-        due = (date.fromisoformat(day) + timedelta(days=days)).isoformat()
+        # a converted quote fixes its own due date at posting; other invoices follow the supplier's current terms
+        due = fixed_due or (date.fromisoformat(day) + timedelta(days=days)).isoformat()
         invoices.setdefault(sid, [name, []])[1].append([due, total])
     for sid, name, days, day, amount in con.execute(
             "SELECT s.id, s.name, s.payment_days, o.opening_date, o.amount FROM active_opening_lines o "

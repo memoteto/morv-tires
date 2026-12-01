@@ -1,0 +1,123 @@
+"""Receive an approved RFQ basket as a purchase invoice, in full or in partial deliveries."""
+from dataclasses import dataclass
+import json
+
+from morv.core.rfq import RfqError, decode_line, decode_terms, integer, text
+from morv.infra import settings
+from morv.infra.db.connection import transaction
+from morv.infra.purchasing import PostedInvoice, PurchaseLine, PurchaseRequest, post_invoice_in_transaction
+from morv.infra.rfq import _hash, _key, _require
+from morv.infra.rfq_pricing import price_basket
+from morv.infra.users import audit
+
+
+@dataclass(frozen=True)
+class Converted:
+    invoice: PostedInvoice
+    pieces: int
+
+
+def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, invoice_date, received_date,
+            receipts, dots=None, notes=None):
+    """Post one delivery of an approved basket re-priced here; receipts are (award_line_id, qty)."""
+    _require(con, by, "purchases.rfq.view")
+    integer(award_id, "الاعتماد", 1)
+    integer(quote_id, "عرض المورد", 1)
+    key = _key(request_key)
+    invoice_no = text(supplier_invoice_no, "رقم فاتورة المورد", required=True, maximum=100)
+    receipts = tuple((integer(a, "سطر الاعتماد", 1), integer(b, "الكمية", 1)) for a, b in receipts)
+    if not receipts or len({a for a, _ in receipts}) != len(receipts):
+        raise RfqError("اختر كمية مستلمة واحدة على الأقل لكل سطر مرة واحدة")
+    dots = dict(dots or {})
+    digest = _hash("convert", award_id, quote_id, sorted(receipts), invoice_no, invoice_date, received_date,
+                   sorted(dots.items()), notes)
+    with transaction(con):
+        old = con.execute("SELECT id, number, total FROM purchase_invoices WHERE request_key=?", (key,)).fetchone()
+        if old:
+            hashes = {r[0] for r in con.execute(
+                "SELECT l.context_hash FROM purchase_rfq_links l JOIN purchase_lines p ON p.id=l.purchase_line_id "
+                "WHERE p.invoice_id=?", (old[0],))}
+            if hashes != {digest}:
+                raise RfqError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
+            return Converted(PostedInvoice(old[0], old[1], old[2], True), 0)
+        basket = _basket(con, award_id, quote_id)
+        terms = basket["terms"]
+        if basket["price"].freight > 0 and (terms.freight_basis == "manual" or terms.freight_scope != "per_order"):
+            raise RfqError("شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا")
+        if (settings.get(con, "tax.enabled", "0") == "1") != (terms.price_mode != "none"):
+            raise RfqError("أساس ضريبة العرض لا يطابق إعداد الضريبة الحالي")
+        pieces, discount, freight = _pieces(con, basket, receipts, dots)
+        request = PurchaseRequest(
+            key, basket["supplier_id"], invoice_no, invoice_date, [p[1] for p in pieces], received_date,
+            freight, terms.freight_basis, discount, terms.price_mode == "inclusive", terms.freight_taxable,
+            notes, terms.payment_days)
+        posted = post_invoice_in_transaction(con, by, request)
+        rows = con.execute("SELECT id FROM purchase_lines WHERE invoice_id=? ORDER BY line_no",
+                           (posted.id,)).fetchall()
+        if len(rows) != len(pieces):
+            raise RfqError("أسطر الفاتورة لا تطابق أسطر الاستلام")
+        for (line_id,), (award_line, _piece) in zip(rows, pieces, strict=True):
+            con.execute("INSERT INTO purchase_rfq_links(purchase_line_id, award_line_id, context_hash, user_id) "
+                        "VALUES(?,?,?,?)", (line_id, award_line, digest, by.id))
+        audit(con, by, "rfq.purchase", "rfq_award", award_id,
+              json.dumps(dict(invoice=posted.id, quote=quote_id, lines=len(receipts)), sort_keys=True))
+        return Converted(posted, len(pieces))
+
+
+def _basket(con, award_id, quote_id):
+    award = con.execute("SELECT id FROM rfq_awards WHERE id=? AND sealed=1", (award_id,)).fetchone()
+    if award is None:
+        raise RfqError("الاعتماد غير موجود")
+    quote = con.execute("SELECT supplier_id, terms_json FROM supplier_quote_revisions WHERE id=?",
+                        (quote_id,)).fetchone()
+    rows = con.execute(
+        "SELECT a.id, a.qty, a.cost, a.payable, a.invoice_share, a.freight_share, q.data_json "
+        "FROM rfq_award_lines a JOIN supplier_quote_lines q ON q.id=a.quote_line_id "
+        "WHERE a.award_id=? AND q.quote_revision_id=? ORDER BY a.id", (award_id, quote_id)).fetchall()
+    if quote is None or not rows:
+        raise RfqError("عرض المورد ليس ضمن هذا الاعتماد")
+    terms = decode_terms(quote[1])
+    price = price_basket(tuple(decode_line(r[6]) for r in rows), terms, tuple(r[1] for r in rows))
+    if tuple(tuple(r[2:6]) for r in rows) != price.line_values:
+        raise RfqError("تسعير الاعتماد المحفوظ لا يطابق إعادة الحساب؛ لا يمكن التحويل")
+    return dict(supplier_id=quote[0], terms=terms, price=price, lines=[(r[0], r[1]) for r in rows])
+
+
+def _share(total, units, lo, hi):
+    """Prefix split: consecutive ranges of one segment add up to the whole amount exactly."""
+    return total * hi // units - total * lo // units
+
+
+def _pieces(con, basket, receipts, dots):
+    """Split each received range over the basket's price segments; shares follow the received units."""
+    price = basket["price"]
+    taken = {a for a, _ in receipts}
+    known = {a for a, _ in basket["lines"]}
+    if not taken <= known or not set(dots) <= known:
+        raise RfqError("سطر الاستلام ليس من هذا العرض")
+    out, discount, freight = [], 0, 0
+    for index, (award_line, qty) in enumerate(basket["lines"]):
+        wanted = dict(receipts).get(award_line)
+        if wanted is None:
+            continue
+        done, cancelled = con.execute(
+            "SELECT coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p ON p.id=k.purchase_line_id "
+            "WHERE k.award_line_id=?),0), coalesce((SELECT sum(qty) FROM rfq_award_cancellations "
+            "WHERE award_line_id=?),0)", (award_line, award_line)).fetchone()
+        if wanted > qty - done - cancelled:
+            raise RfqError("كمية الاستلام أكبر من المتبقي في الاعتماد")
+        start, end, offset = done, done + wanted, 0
+        for j, owner in enumerate(price.owners):
+            if owner != index:
+                continue
+            seg, alloc = price.segments[j], price.allocations[j]
+            lo, hi = max(start - offset, 0), min(end - offset, seg.qty)
+            offset += seg.qty
+            if hi <= lo:
+                continue
+            out.append((award_line, PurchaseLine(
+                seg.item_id, hi - lo, seg.unit_cost, seg.dot or dots.get(award_line),
+                _share(seg.line_discount, seg.qty, lo, hi), None, seg.input_tax_rate, seg.input_tax_deductible)))
+            discount += _share(alloc.invoice_share, seg.qty, lo, hi)
+            freight += _share(alloc.freight_share, seg.qty, lo, hi)
+    return out, discount, freight

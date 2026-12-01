@@ -19,6 +19,9 @@ class BasketPrice:
     gross: int
     discounts: int
     before_tax: int
+    segments: tuple = ()
+    owners: tuple = ()
+    allocations: tuple = ()
 
 
 def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tuple[int, ...], *,
@@ -125,4 +128,5 @@ def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tu
                        sum(t.deductible_amount for t in taxes), invoice_discount, freight,
                        tuple(tuple(row) for row in rows), tuple(warnings), gross,
                        sum(ln.line_discount for ln in segments) + invoice_discount,
-                       payable - sum(t.tax_amount for t in taxes))
+                       payable - sum(t.tax_amount for t in taxes),
+                       tuple(segments), tuple(owners), tuple(allocations))

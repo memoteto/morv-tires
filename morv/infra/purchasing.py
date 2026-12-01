@@ -3,6 +3,7 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from morv.core import dot as dotmod
 from morv.core import money
@@ -124,11 +125,13 @@ def _check_items(con, lines: list) -> None:
 
 
 def _payload_hash(supplier_id, inv_no, inv_date, recv_date, lines, freight_amount, freight_basis,
-                  invoice_discount, prices_tax_inclusive, freight_taxable) -> str:
+                  invoice_discount, prices_tax_inclusive, freight_taxable, payment_days=None) -> str:
     body = [supplier_id, inv_no, inv_date, recv_date, freight_amount, freight_basis, invoice_discount,
             int(prices_tax_inclusive), int(freight_taxable),
             [[x.item_id, x.qty, x.unit_cost, x.dot, x.line_discount, x.freight_share,
               x.input_tax_rate, x.input_tax_deductible] for x in lines]]
+    if payment_days is not None:    # appended only when set so hashes of ordinary invoices stay unchanged
+        body.append(payment_days)
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -225,6 +228,7 @@ class PurchaseRequest:
     prices_tax_inclusive: bool = False
     freight_taxable: bool = False
     notes: str | None = None
+    payment_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -241,6 +245,7 @@ class _Checked:
     prices_tax_inclusive: bool
     freight_taxable: bool
     notes: str | None
+    payment_days: int | None = None
 
 
 def _validated(con: sqlite3.Connection, by, r: PurchaseRequest) -> _Checked:
@@ -265,13 +270,16 @@ def _validated(con: sqlite3.Connection, by, r: PurchaseRequest) -> _Checked:
         raise PurchaseError("خصم الفاتورة عدد صحيح بالقرش لا يقل عن صفر")
     if type(prices_tax_inclusive) is not bool or type(freight_taxable) is not bool:
         raise PurchaseError("خيارا الضريبة الشاملة وخضوع الشحن قيمتان منطقيتان")
+    if r.payment_days is not None and (type(r.payment_days) is not int or not 0 <= r.payment_days <= 3650):
+        raise PurchaseError("أيام السداد عدد صحيح بين 0 و3650")
     try:
         inv_date = ledger.valid_date(invoice_date, "تاريخ الفاتورة")
         recv_date = ledger.valid_date(received_date or invoice_date, "تاريخ الاستلام")
     except ledger.LedgerError as e:
         raise PurchaseError(str(e)) from e
     return _Checked(key, inv_no, inv_date, recv_date, supplier_id, lines, freight_amount, freight_basis,
-                    invoice_discount, prices_tax_inclusive, freight_taxable, (r.notes or "").strip() or None)
+                    invoice_discount, prices_tax_inclusive, freight_taxable, (r.notes or "").strip() or None,
+                    r.payment_days)
 
 
 def post_invoice(con: sqlite3.Connection, by, *, request_key: str, supplier_id: int, supplier_invoice_no: str,
@@ -299,7 +307,7 @@ def _post_checked(con: sqlite3.Connection, by, c: _Checked) -> PostedInvoice:
     prices_tax_inclusive, freight_taxable = c.prices_tax_inclusive, c.freight_taxable
     clean = _shape_lines(lines, freight_basis)
     h = _payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date, clean, freight_amount,
-                      freight_basis, invoice_discount, prices_tax_inclusive, freight_taxable)
+                      freight_basis, invoice_discount, prices_tax_inclusive, freight_taxable, c.payment_days)
     old = con.execute("SELECT id, number, total, payload_hash FROM purchase_invoices WHERE request_key=?",
                       (key,)).fetchone()
     if old:
@@ -341,14 +349,17 @@ def _post_checked(con: sqlite3.Connection, by, c: _Checked) -> PostedInvoice:
                                      entry_lines)
     except ledger.LedgerError as e:
         raise PurchaseError(str(e)) from e
-    con.execute(
-        "INSERT INTO purchase_invoices (id, number, request_key, payload_hash, supplier_id, supplier_invoice_no, "
-        "invoice_date, received_date, total, freight_amount, freight_basis, invoice_discount, "
-        "prices_tax_inclusive, freight_taxable, tax_total, journal_entry_id, notes, user_id) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (inv_id, number, key, h, supplier_id, inv_no, inv_date, recv_date, total, freight_amount,
-         freight_basis, invoice_discount, int(prices_tax_inclusive), int(freight_taxable), tax_total,
-         entry_id, c.notes, by.id))
+    columns = ["id", "number", "request_key", "payload_hash", "supplier_id", "supplier_invoice_no", "invoice_date",
+               "received_date", "total", "freight_amount", "freight_basis", "invoice_discount",
+               "prices_tax_inclusive", "freight_taxable", "tax_total", "journal_entry_id", "notes", "user_id"]
+    values = [inv_id, number, key, h, supplier_id, inv_no, inv_date, recv_date, total, freight_amount,
+              freight_basis, invoice_discount, int(prices_tax_inclusive), int(freight_taxable), tax_total,
+              entry_id, c.notes, by.id]
+    if c.payment_days is not None:    # extra columns only for term-bound invoices, so older schemas still post
+        columns += ["payment_days_snapshot", "due_date"]
+        values += [c.payment_days, (date.fromisoformat(recv_date) + timedelta(days=c.payment_days)).isoformat()]
+    con.execute(f"INSERT INTO purchase_invoices ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                values)
     for no, (ln, a, c) in enumerate(zip(clean, allocations, tax_calcs, strict=True), start=1):
         _receive_line(con, by, inv_id, number, no, ln, recv_date, a.invoice_share, a.freight_share, a.net_total, c)
     audit(con, by, "purchase.post", "purchase_invoice", inv_id, f"{number} · {total}")
