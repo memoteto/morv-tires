@@ -50,6 +50,7 @@ SETTINGS_GROUPS = (
     ("إدارة المحل", "home", (
         ("shop", "بيانات المحل", "home", "settings.edit"),
         ("printing", "المستندات والطباعة", "printer", "settings.edit"),
+        ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
@@ -115,6 +116,9 @@ class SettingsPage(PageFrame):
         if key == "printing":
             self.printing_tab = PrintingTab(self.session)
             return self.printing_tab
+        if key == "whatsapp":
+            from morv.ui.whatsapp_settings import WhatsAppSettings
+            return WhatsAppSettings(self.session)
         if key == "item_fields":
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)

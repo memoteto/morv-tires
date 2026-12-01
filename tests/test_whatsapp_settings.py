@@ -10,7 +10,7 @@ from unittest.mock import patch
 from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import WhatsAppConfig
-from morv.infra import installments, sales, settings, users, whatsapp
+from morv.infra import installments, sales, settings, users, whatsapp, whatsapp_consents
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
 
@@ -98,6 +98,8 @@ class WhatsAppSettingsTest(unittest.TestCase):
         contract_id = self.contract(True, customer_id)
         other = self.customer("22", True)
         other_contract = self.contract(False, other)
+        whatsapp_consents.grant(self.con, self.admin, "customer", other, "installment_reminder",
+                                "01100000022", confirmed=True, expected=None)
 
         def phone(by=self.admin, cid=customer_id, contract=contract_id, selected="01100000011"):
             return whatsapp.reminder_phone(self.con, by, contract, cid, selected)
@@ -105,6 +107,10 @@ class WhatsAppSettingsTest(unittest.TestCase):
         with self.assertRaises(WhatsAppError):
             phone()
         whatsapp.save(self.con, self.admin, self.config(), expected=self.default)
+        with self.assertRaises(WhatsAppError):
+            phone()
+        whatsapp_consents.grant(self.con, self.admin, "customer", customer_id, "installment_reminder",
+                                "01100000011", confirmed=True, expected=None)
         self.assertEqual(phone(), "+201100000011")
         for args in (dict(cid=other), dict(by=self.cashier), dict(selected="01100000022"),
                      dict(cid=other, contract=other_contract, selected="01100000022")):
@@ -116,6 +122,10 @@ class WhatsAppSettingsTest(unittest.TestCase):
         self.con.execute("UPDATE customers SET whatsapp_ok=1,mobile2='01100000033' WHERE id=?", (customer_id,))
         with self.assertRaises(WhatsAppError):
             phone()
+        with self.assertRaises(WhatsAppError):
+            phone(selected="01100000033")
+        whatsapp_consents.grant(self.con, self.admin, "customer", customer_id, "installment_reminder",
+                                "01100000033", confirmed=True, expected=None)
         self.assertEqual(phone(selected="01100000033"), "+201100000033")
         self.con.execute("UPDATE customers SET active=0 WHERE id=?", (customer_id,))
         with self.assertRaises(WhatsAppError):
