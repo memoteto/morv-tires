@@ -1,0 +1,5 @@
+source_ref=fix/issue-253-stock-dialog-settle
+source_sha=bbc408d57b7634e63c9c6e16e957303001679c79
+checkout_sha=4d1f9628184060c241cdaf8b9bcfbe72ff54f305
+run_id=46725867128
+run_attempt=1
