@@ -67,7 +67,10 @@ class ShellTest(unittest.TestCase):
         w.resize(1093, 614 - 40)
         w.show()
         self.app.processEvents()
-        self.assertEqual(w.nav.verticalScrollBar().maximum(), 0, "an entry would need scrolling")
+        probe = (f"win={w.height()} side={w.side.height()} nav={w.nav.height()} view={w.nav.viewport().height()} "
+                 f"content={w.nav.sizeHintForRow(0) * w.nav.count()} row={w.nav.sizeHintForRow(0)} "
+                 f"panel={w.session_panel.height()} min={w.minimumHeight()} sidemin={w.side.minimumSizeHint().height()}")
+        self.assertEqual(w.nav.verticalScrollBar().maximum(), 0, "an entry would need scrolling " + probe)
 
     def test_hidden_dashboard_does_not_reload_until_shown_again(self):
         from morv.ui import dashboard_page
