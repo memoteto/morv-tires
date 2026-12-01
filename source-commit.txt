@@ -1,0 +1,5 @@
+source_ref=docs/w2-arabic-font-test-lesson
+source_sha=c1d7cee325201031d34a2b81bde6b559e930f60e
+checkout_sha=b139294835d91176eaf274b00fb6a574044036b3
+run_id=46641043984
+run_attempt=1
