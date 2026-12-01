@@ -84,7 +84,7 @@ class ConsentTest(unittest.TestCase):
         self.assertEqual(options.phones, ("+201000000011", "+201100000011"))
         self.assertEqual(options.purposes, ("sale", "customer_statement", "installment_reminder"))
         supplier = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
-        self.assertEqual(supplier.purposes, ("supplier_statement",))
+        self.assertEqual(supplier.purposes, ("supplier_statement", "supplier_rfq"))
         with self.assertRaises(WhatsAppError):
             consents.recipient_options(self.con, self.cashier, "supplier", self.supplier)
         self.con.execute("UPDATE customers SET mobile2='00201000000011' WHERE id=?", (self.customer,))
@@ -286,7 +286,7 @@ class ConsentTest(unittest.TestCase):
             None, "Test supplier", "01000000044", "01100000044"), whatsapp_consent=True)
         state = consents.card_state(self.con, self.admin, "supplier", created.id)
         self.assertTrue(state.checked)
-        self.assertEqual(len(state.grants), 2)
+        self.assertEqual(len(state.grants), 4)  # two phones for each of the two supplier purposes
         self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_card_snapshot_rejects_stale_even_after_grant_and_withdraw(self):

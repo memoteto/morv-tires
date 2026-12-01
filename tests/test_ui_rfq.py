@@ -407,3 +407,36 @@ class RfqCompareUiTest(unittest.TestCase):
                 page.export_pdf(self.saved.request_id)
             data = Path(target).read_bytes()
         self.assertTrue(data.startswith(b'%PDF'))
+
+    def test_whatsapp_text_needs_consent_and_is_copy_only(self):
+        from dataclasses import replace
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QPushButton
+        from morv.core.whatsapp import WhatsAppError
+        from morv.infra import whatsapp, whatsapp_consents
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.whatsapp_documents import RfqWhatsAppPreview
+        f = self.fixture
+        base = whatsapp.load(f.con)
+        whatsapp.save(f.con, f.admin, replace(base, enabled=True, enabled_types=('supplier_rfq',)), expected=base)
+        page = own_widget(self, RfqPage(self.session))
+
+        def button():
+            page.show_preview_id(self.saved.request_id)
+            return next(b for b in page.preview_footer.findChildren(QPushButton)
+                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'نص واتساب للمورد')
+        self.assertFalse(button().isEnabled())
+        with self.assertRaises(WhatsAppError):
+            RfqWhatsAppPreview(self.session, self.saved.request_id)
+        number = f.con.execute('SELECT mobile FROM suppliers WHERE id=?', (f.suppliers[0],)).fetchone()[0]
+        whatsapp_consents.grant(f.con, f.admin, 'supplier', f.suppliers[0], 'supplier_rfq', number,
+                                confirmed=True, expected=None)
+        self.assertTrue(button().isEnabled())
+        dlg = own_widget(self, RfqWhatsAppPreview(self.session, self.saved.request_id))
+        self.assertFalse(dlg.copy_button.isEnabled())
+        dlg.supplier.setCurrentIndex(1)
+        dlg.phone.setCurrentIndex(1)
+        self.assertTrue(dlg.copy_button.isEnabled())
+        self.assertIn('Tire 0', dlg.message.toPlainText())
+        dlg.copy_button.click()
+        self.assertEqual(QGuiApplication.clipboard().text(), dlg.message.toPlainText())

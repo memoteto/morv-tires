@@ -5,7 +5,9 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import rfq, rfq_awards, rfq_documents, shop
+from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
 from morv.ui.notifications import notify
@@ -14,6 +16,7 @@ from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
 from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
+from morv.ui.whatsapp_documents import RfqWhatsAppPreview
 from morv.ui.widgets import field, muted, space_button_icon
 
 
@@ -92,6 +95,8 @@ class RfqPage(ListPage):
             ('purchase.rfq.history', 'سجل إصدارات العروض', lambda: self.open_history(row_id), 'fa6-clock', True),
             ('purchase.rfq.pdf', 'تصدير PDF للمورد', lambda: self.export_pdf(row_id), 'fa6-calendar',
              self.session.can('purchases.rfq.view')),
+            ('purchase.rfq.whatsapp', 'نص واتساب للمورد', lambda: self.open_whatsapp(row_id),
+             'chat', self.can_whatsapp(row_id, request)),
             ('purchase.rfq.withdraw', 'سحب العرض المحدد',
              lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
              self.session.can('purchases.rfq.quotes') and bool(quotes)),
@@ -106,6 +111,23 @@ class RfqPage(ListPage):
         dialog = CompareDialog(self.session, request_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=request_id)
+
+    def can_whatsapp(self, request_id, request):
+        if request['state'] != 'open' or not self.session.can('purchases.rfq.view'):
+            return False
+        try:
+            rfq_recipients(self.session.con, self.session.user, request_id)
+        except WhatsAppError:
+            return False
+        return True
+
+    def open_whatsapp(self, request_id):
+        try:
+            dialog = RfqWhatsAppPreview(self.session, request_id, self)
+        except WhatsAppError as error:
+            notify(self, "واتساب", str(error), "error")
+            return
+        dialog.exec()
 
     def export_pdf(self, request_id):
         try:
