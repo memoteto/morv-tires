@@ -84,6 +84,7 @@ class StockCentralDialogsTest(unittest.TestCase):
         from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
 
         rows = []
+        details = []
         for i in range(40):
             dark = bool(i % 2)
             began = time.perf_counter()
@@ -96,12 +97,20 @@ class StockCentralDialogsTest(unittest.TestCase):
             QTest.qWait(100)
             waited = time.perf_counter()
             table = dlg.line_table
+            if table.horizontalScrollBar().maximum() != 0 and len(details) < 3:
+                from PySide6.QtWidgets import QApplication
+
+                first = self.diag253(dlg, f"R{i}-0")
+                QTest.qWait(300)
+                second = self.diag253(dlg, f"R{i}-300ms")
+                details.append((first, second, len(QApplication.topLevelWidgets())))
             rows.append((i, dark, round((applied - began) * 1000), round((built - applied) * 1000),
                          round((shown - built) * 1000), round((waited - shown) * 1000),
                          table.horizontalScrollBar().maximum(), dlg.columns.timer.isActive(),
                          [table.columnWidth(c) for c in range(table.horizontalHeader().count())],
                          table.viewport().width()))
         print("DIAG253R " + repr(rows), flush=True)
+        print("DIAG253D " + repr(details), flush=True)
         bad = [r for r in rows if r[6] != 0]
         self.assertEqual(bad, [], f"{len(bad)} of {len(rows)} iterations had a horizontal scroll range")
 
