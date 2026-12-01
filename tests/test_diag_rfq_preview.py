@@ -29,7 +29,7 @@ class PreviewMeasure(unittest.TestCase):
             page.show()
             app.processEvents()
             page.show_preview_id(saved.request_id)
-            wait_until(lambda: page.preview.isVisible())
+            wait_until(lambda p=page: p.preview.isVisible())
             for _ in range(5):
                 app.processEvents()
             scroll = page.preview_scroll
