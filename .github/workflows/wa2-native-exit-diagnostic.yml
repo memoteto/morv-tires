@@ -1,0 +1,35 @@
+# Isolated diagnosis; never merge into the product branch.
+name: WA2 native Windows exit diagnostic
+on:
+  push:
+    branches: [diag/wa2-native-exit]
+permissions:
+  contents: read
+jobs:
+  native-exit:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Calibrate native debugger and replay exact failed shard
+        env:
+          MORV_DATA_DIR: ${{ runner.temp }}/wa2-native-exit
+        run: python tools/diag_wa2_native_exit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wa2-native-exit-evidence
+          path: wa2-exit-evidence/
+          if-no-files-found: error
+          retention-days: 14
