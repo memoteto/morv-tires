@@ -1,0 +1,5 @@
+source_ref=feat/wa7b-whatsapp-permission
+source_sha=0e02d03531b17f47e96e9ee483baf7e5fc208dd2
+checkout_sha=5c5073c65001e7e4f81a8ca8c5a487876cec1828
+run_id=46701902936
+run_attempt=1
