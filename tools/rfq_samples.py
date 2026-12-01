@@ -23,6 +23,7 @@ def capture(out):
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
+    from morv.ui.rfq_receive_dialog import ReceiveDialog
     from morv.ui.rfq_page import RfqPage
     from morv.ui.widgets import dispose
     from tools.ui_audit import _settle,_capture_checked
@@ -67,6 +68,14 @@ def capture(out):
                 first.approve()
                 dispose(first,app)
                 return CompareDialog(session,request.request_id)
+
+            def receive_view():
+                dispose(award_view(),app)
+                return ReceiveDialog(session,rfq_awards.get_awards(con,user,request.request_id)[-1]['id'])
+
+            def workbench_award():
+                dispose(award_view(),app)
+                return RfqPage(session)
             for dark in (False,True):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
@@ -79,14 +88,16 @@ def capture(out):
                                   ('tiers',lambda:TierDialog((),quantity=True,mode='all_units',parent=None)),
                                   ('compare',lambda:CompareDialog(session,request.request_id)),
                                   ('compare_award',award_view),
-                                  ('workbench',lambda:RfqPage(session))]:
+                                  ('receive',receive_view),
+                                  ('workbench',lambda:RfqPage(session)),
+                                  ('workbench_award',workbench_award)]:
                     root = make()
                     try:
-                        if name=='workbench':
+                        if name.startswith('workbench'):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
-                        if name=='workbench':
+                        if name.startswith('workbench'):
                             root.show_preview_id(request.request_id)
                         if name=='compare':
                             root.run_best()
@@ -114,8 +125,8 @@ def capture(out):
                                 if not viewport.rect().contains(QRect(position,editor.size())):
                                     raise RuntimeError(f'{name}: expanded editor is not fully visible')
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
-                            _capture_checked(root,app,out,tag,report,dialog=name!='workbench',screen_h=height)
-                            info = report['pages' if name=='workbench' else 'dialogs'][tag]
+                            _capture_checked(root,app,out,tag,report,dialog=not name.startswith('workbench'),screen_h=height)
+                            info = report['pages' if name.startswith('workbench') else 'dialogs'][tag]
                             if info['outside_screen']:
                                 raise RuntimeError(f'{tag}: {info}')
                             from PySide6.QtWidgets import QAbstractButton,QScrollArea
@@ -141,7 +152,7 @@ def capture(out):
                             if info['clipped_buttons']:
                                 _capture_checked(root,app,out,tag+'_scroll_end',report,
                                                  dialog=True,screen_h=height)
-                            if name!='workbench' and hasattr(root,'pinned_entry'):
+                            if not name.startswith('workbench') and hasattr(root,'pinned_entry'):
                                 from PySide6.QtWidgets import QLabel
                                 entry=QRect(root.pinned_entry.mapTo(root,QPoint()),root.pinned_entry.size())
                                 viewport=root.form_scroll.viewport()
@@ -152,15 +163,15 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if name!='workbench' and not name.startswith('compare'):
+                            if not name.startswith('workbench') and name not in ('receive',) and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
                     finally:
                         dispose(root,app)
-                        if name=='compare_award':
+                        if name in ('compare_award','receive','workbench_award'):
                             rfq_awards.cancel_award(con,user,award_id=rfq_awards.get_awards(
-                                con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{mode}',
+                                con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{name}-{mode}',
                                 reason='visual sample')
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 

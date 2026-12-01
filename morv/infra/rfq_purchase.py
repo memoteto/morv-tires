@@ -121,3 +121,23 @@ def _pieces(con, basket, receipts, dots):
             discount += _share(alloc.invoice_share, seg.qty, lo, hi)
             freight += _share(alloc.freight_share, seg.qty, lo, hi)
     return out, discount, freight
+
+
+def receivable(con, by, award_id):
+    """Per-supplier baskets of an approval with the quantity still open to receive on each line."""
+    _require(con, by, "purchases.rfq.view")
+    integer(award_id, "الاعتماد", 1)
+    baskets = {}
+    for row in con.execute(
+            "SELECT q.id, s.name, q.terms_json, a.id, i.name, ql.data_json, a.qty - "
+            "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) - "
+            "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p ON p.id=k.purchase_line_id "
+            "WHERE k.award_line_id=a.id),0) "
+            "FROM rfq_award_lines a JOIN rfq_awards w ON w.id=a.award_id AND w.sealed=1 "
+            "JOIN supplier_quote_lines ql ON ql.id=a.quote_line_id "
+            "JOIN supplier_quote_revisions q ON q.id=ql.quote_revision_id JOIN suppliers s ON s.id=q.supplier_id "
+            "JOIN items i ON i.id=ql.offered_item_id WHERE a.award_id=? ORDER BY q.id, a.id", (award_id,)):
+        basket = baskets.setdefault(row[0], dict(quote_id=row[0], supplier=row[1],
+                                                 payment_days=decode_terms(row[2]).payment_days, lines=[]))
+        basket["lines"].append(dict(id=row[3], item=row[4], dot=decode_line(row[5]).dot, remaining=row[6]))
+    return [b for b in baskets.values() if any(x["remaining"] > 0 for x in b["lines"])]
