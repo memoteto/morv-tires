@@ -217,7 +217,6 @@ class ShellSessionTest(unittest.TestCase):
         return win
 
     def test_compact_session_layout_follows_the_measured_room_and_keeps_every_entry_reachable(self):
-        from PySide6.QtWidgets import QWidget
         for collapsed in (False, True):
             for height in range(560, 761, 20):
                 with self.subTest(collapsed=collapsed, height=height):
@@ -225,17 +224,24 @@ class ShellSessionTest(unittest.TestCase):
                     p = win.session_panel
                     chrome = win.side.height() - win.nav.height() - p.height()
                     rows = win.nav.sizeHintForRow(0) * win.nav.count()
-                    full = p.measure()[(collapsed, False)]
+                    full = p.height_for(collapsed, False)
                     self.assertEqual(p.compact, win.side.height() < chrome + rows + full)
                     if height >= 640:
                         self.assertEqual(win.nav.verticalScrollBar().maximum(), 0,
-                                     f"an entry needs scrolling: side={win.side.height()} nav={win.nav.height()} "
-                                     f"rows={rows} panel={p.height()} chrome={chrome} state={(p.collapsed, p.compact)} "
-                                     f"margins={p.layout().contentsMargins().top()} sep={p.separator.isVisible()} "
-                                     f"kids={[(w.objectName(), w.isVisible(), w.geometry().getRect()) for w in p.findChildren(QWidget) if w.parent() is p]} "
-                                     f"measured={p.measure()}")
+                                     f"an entry needs scrolling: nav={win.nav.height()} rows={rows} panel={p.height()}")
                     self.assertTrue(win.backup_led.isVisible())
                     self.assertTrue(win.side.rect().contains(win.backup_led.mapTo(win.side, win.backup_led.rect().topLeft())))
+
+    def test_analytic_panel_heights_match_the_real_layouts(self):
+        from morv.ui.session_panel import SessionPanel
+        panel = own_widget(self, SessionPanel("مدير تجريبي", "مدير"))
+        panel.show()
+        for collapsed in (False, True):
+            for compact in (False, True):
+                with self.subTest(collapsed=collapsed, compact=compact):
+                    panel.set_layout(collapsed, compact)
+                    panel.layout().activate()
+                    self.assertEqual(panel.layout().sizeHint().height(), panel.height_for(collapsed, compact))
 
     def test_compact_expanded_panel_is_one_row_and_collapsed_gathers_actions_in_a_user_menu(self):
         win = self.short_window(False, 640)

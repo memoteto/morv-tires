@@ -416,7 +416,7 @@ class MainWindow(QMainWindow):
         margins = lay.contentsMargins()
         chrome = margins.top() + margins.bottom() + lay.itemAt(0).sizeHint().height() + 2 * lay.spacing()
         rows = self.nav.sizeHintForRow(0) * self.nav.count()
-        full = panel.measure()[(self.collapsed, False)]
+        full = panel.height_for(self.collapsed, False)
         compact = self.side.height() < chrome + rows + full
         if (self.collapsed, compact) != (panel.collapsed, panel.compact):
             panel.set_layout(self.collapsed, compact)

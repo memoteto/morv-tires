@@ -8,6 +8,8 @@ from morv.ui import icons
 BUTTON_SIZE = 34
 ICON_SIZE = 18
 LED_DIAMETER = 12
+TOP, TIGHT_TOP, BOTTOM = 8, 4, 4
+ROOT_SPACING, GRID_SPACING, SEPARATOR_HEIGHT = 6, 4, 1
 LED_STATES = {"ok": "success", "warn": "warn", "danger": "danger", None: "muted"}
 
 
@@ -74,10 +76,10 @@ class SessionPanel(QWidget):
         self.collapsed = False
         self.compact = False
         self.root = QVBoxLayout(self)
-        self.root.setSpacing(6)
+        self.root.setSpacing(ROOT_SPACING)
         self.separator = QFrame()
         self.separator.setObjectName("sideSeparator")
-        self.separator.setFixedHeight(1)
+        self.separator.setFixedHeight(SEPARATOR_HEIGHT)
         self.root.addWidget(self.separator)
         self.avatar = QLabel()
         self.avatar.setObjectName("sessionAvatar")
@@ -111,7 +113,7 @@ class SessionPanel(QWidget):
         self.action_buttons = (self.logout_button, self.theme_button, self.backup_led)
         self.grid = QGridLayout()
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(4)
+        self.grid.setSpacing(GRID_SPACING)
         self.root.addLayout(self.grid)
         self.set_layout(False, False)
 
@@ -148,20 +150,17 @@ class SessionPanel(QWidget):
         if not collapsed:
             self.grid.setColumnStretch(4 if compact else 3, 1)
         self.separator.setVisible(not (collapsed and compact))
-        tight = 4 if collapsed and compact else 8
-        self.root.setContentsMargins(8 if collapsed else 12, tight, 8 if collapsed else 12, 4)
+        top = TIGHT_TOP if collapsed and compact else TOP
+        self.root.setContentsMargins(8 if collapsed else 12, top, 8 if collapsed else 12, BOTTOM)
 
-    def measure(self) -> dict[tuple[bool, bool], int]:
-        """Height of each layout for the current fonts; the live layout is restored afterwards."""
-        keep = (self.collapsed, self.compact)
-        heights = {}
-        for collapsed in (False, True):
-            for compact in (False, True):
-                self.set_layout(collapsed, compact)
-                self.layout().activate()
-                heights[(collapsed, compact)] = self.layout().sizeHint().height()
-        self.set_layout(*keep)
-        return heights
+    def height_for(self, collapsed: bool, compact: bool) -> int:
+        """Layout height from the fixed button size and the current text height; no live layout is touched."""
+        pinned = collapsed and compact
+        rows = {(False, False): max(BUTTON_SIZE, self.texts.sizeHint().height()) + GRID_SPACING + BUTTON_SIZE,
+                (False, True): BUTTON_SIZE,
+                (True, False): 4 * BUTTON_SIZE + 3 * GRID_SPACING,
+                (True, True): 2 * BUTTON_SIZE + GRID_SPACING}[(collapsed, compact)]
+        return (TIGHT_TOP if pinned else TOP) + BOTTOM + rows + (0 if pinned else SEPARATOR_HEIGHT + ROOT_SPACING)
 
     def set_icons(self, dark: bool, colors: dict) -> None:
         tint = colors["side_text"]
