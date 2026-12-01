@@ -89,6 +89,15 @@ def main(argv: list[str] | None = None) -> int:
                               "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
                               "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
+    from morv.core.whatsapp import WhatsAppError
+    from morv.infra.whatsapp_attachments import cleanup_abandoned_pdfs
+
+    try:
+        removed = cleanup_abandoned_pdfs()
+        if removed:
+            log.info("Abandoned WhatsApp PDF staging folders removed: %s", removed)
+    except WhatsAppError:
+        log.warning("تعذر تنظيف بعض ملفات واتساب المؤقتة؛ لم تُمس ملفات المستخدم")
     try:
         con = open_main_db()
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError) as e:
