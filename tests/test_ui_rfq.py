@@ -336,3 +336,44 @@ class RfqCompareUiTest(unittest.TestCase):
         shown.cancel_award()
         self.assertFalse(rfq_awards.get_awards(self.session.con, self.session.user,
                                                self.saved.request_id)[0]['effective'])
+
+    def _approved(self):
+        from morv.infra import rfq_awards
+        from morv.ui.rfq_compare_dialog import CompareDialog
+        first = own_widget(self, CompareDialog(self.session, self.saved.request_id))
+        first.run_suggestion()
+        first.approve()
+        self.assertIsNotNone(first.saved, first.notice.text())
+        return rfq_awards.get_awards(self.session.con, self.session.user, self.saved.request_id)[0]['id']
+
+    def test_receive_dialog_posts_one_delivery_and_links_it(self):
+        from PySide6.QtCore import Qt
+        from morv.ui.rfq_receive_dialog import ReceiveDialog
+        award = self._approved()
+        dlg = own_widget(self, ReceiveDialog(self.session, award))
+        self.assertEqual(dlg.model.quantities, [10, 5])
+        self.assertFalse(dlg.model.flags(dlg.model.index(0, dlg.model.DOT)) & Qt.ItemFlag.ItemIsEditable)
+        dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 4)
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertTrue(dlg.notice.text())
+        dlg.invoice_no.setText('S-100')
+        dlg.save()
+        self.assertIsNotNone(dlg.saved, dlg.notice.text())
+        con = self.session.con
+        self.assertEqual(con.execute("SELECT count(*) FROM purchase_rfq_links").fetchone()[0], 2)
+        again = own_widget(self, ReceiveDialog(self.session, award))
+        self.assertEqual(again.model.quantities, [6, 5])
+
+    def test_receive_action_needs_an_effective_award_and_purchase_permission(self):
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.rfq_page import RfqPage
+        page = own_widget(self, RfqPage(self.session))
+
+        def receive_button():
+            page.show_preview_id(self.saved.request_id)
+            return next(b for b in page.preview_footer.findChildren(QPushButton)
+                        if b.text().strip() == 'استلام وتحويل لفاتورة')
+        self.assertFalse(receive_button().isEnabled())
+        self._approved()
+        self.assertTrue(receive_button().isEnabled())

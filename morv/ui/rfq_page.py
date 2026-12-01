@@ -10,6 +10,7 @@ from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
+from morv.ui.rfq_receive_dialog import ReceiveDialog
 from morv.ui.widgets import field, muted, space_button_icon
 
 
@@ -75,6 +76,8 @@ class RfqPage(ListPage):
              lambda: self.open_quote(row_id, self.quote_choice.currentData()), 'fa6-truck', open_quotes),
             ('purchase.rfq.compare', 'مقارنة واعتماد', lambda: self.open_compare(row_id),
              'fa6-magnifying-glass', self.session.can('purchases.rfq.view') and request['state']=='open'),
+            ('purchase.rfq.receive', 'استلام وتحويل لفاتورة', lambda: self.open_receive(award['id']),
+             'fa6-boxes-stacked', bool(award) and self.session.can('purchases.post')),
             ('purchase.rfq.history', 'سجل إصدارات العروض', lambda: self.open_history(row_id), 'fa6-clock', True),
             ('purchase.rfq.withdraw', 'سحب العرض المحدد',
              lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
@@ -90,6 +93,11 @@ class RfqPage(ListPage):
         dialog = CompareDialog(self.session, request_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=request_id)
+
+    def open_receive(self, award_id):
+        dialog = ReceiveDialog(self.session, award_id, self)
+        if dialog.exec() and dialog.saved:
+            self.reload(keep_id=self.current_id)
 
     def open_quote(self, request_id, quote_id):
         dialog = QuoteDialog(self.session, request_id, quote_id, self)
