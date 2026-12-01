@@ -1,0 +1,5 @@
+source_ref=feat/dashboard-shell-refine
+source_sha=cc27e955acd211cb94c0678fdf9f59d604b8bb55
+checkout_sha=d769f6d0ce58f908d7058b28b8c2d32c3cf9fbaa
+run_id=46622631991
+run_attempt=1
