@@ -11,7 +11,7 @@ from unittest.mock import patch
 from morv.core import security
 from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import backup, purchasing, sales, users, whatsapp, whatsapp_consents as consents
+from morv.infra import backup, purchasing, sales, shop, users, whatsapp, whatsapp_consents as consents
 from morv.infra.db.connection import open_db, read_snapshot
 from morv.infra.db.migrator import current_version, load_migrations, migrate
 from morv.infra.whatsapp_documents import prepare_sale_preview, sale_recipient
@@ -64,6 +64,7 @@ class WhatsAppRestoreTest(unittest.TestCase):
                     con, admin, request_key="wa-restore-sale", customer_id=customer,
                     sale_date=today, lines=[sales.SaleLineIn(service, 1, 10000)],
                     payments=[Payment("cash", 10000, received=10000)])
+                shop.save_identity(con, admin, shop.Shop(name="Test Shop", phone="01000000099"))
                 config = whatsapp.load(con)
                 whatsapp.save(con, admin, replace(config, enabled=True, enabled_types=("sale",)),
                               expected=config)
