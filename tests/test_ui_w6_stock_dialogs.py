@@ -18,6 +18,32 @@ class StockCentralDialogsTest(unittest.TestCase):
         assert_no_widget_leaks(self)
         self.addCleanup(theme.apply, self.app)
 
+    def settle(self, dlg):
+        import time
+
+        from PySide6.QtTest import QTest
+
+        table = dlg.view if hasattr(dlg, "view") else dlg.line_table
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            QTest.qWait(10)
+            if (not dlg.columns.timer.isActive() and table.horizontalScrollBar().maximum() == 0
+                    and table.horizontalHeader().length() == table.viewport().width()):
+                return
+
+    def test_adjustment_table_settles_with_many_live_dialogs(self):
+        from morv.ui import theme
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        theme.apply(self.app)
+        for number in range(30):
+            dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+            dlg.show()
+            self.settle(dlg)
+            table = dlg.line_table
+            self.assertEqual(table.horizontalHeader().length(), table.viewport().width(), number)
+            self.assertEqual(table.horizontalScrollBar().maximum(), 0, number)
+
     def check_fields(self, dlg, editors):
         from PySide6.QtWidgets import QLabel
 
@@ -72,8 +98,6 @@ class StockCentralDialogsTest(unittest.TestCase):
                 self.assertEqual((dlg.result_lot, dlg.result_reason), (2, "طلب العميل"))
 
     def test_adjustment_fields_and_review_gate(self):
-        from PySide6.QtTest import QTest
-
         from morv.ui import theme
         from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
         from morv.ui.tokens import LAYOUT
@@ -83,13 +107,13 @@ class StockCentralDialogsTest(unittest.TestCase):
                 theme.apply(self.app, dark=dark)
                 dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
                 dlg.show()
-                QTest.qWait(100)
+                self.settle(dlg)
                 self.assertFalse(dlg.post_btn.isEnabled())
                 self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.reason, dlg.date])
                 self.assertFalse(dlg.dot.isVisible())
                 self.assertFalse(dlg.cost.isVisible())
                 dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
-                QTest.qWait(100)
+                self.settle(dlg)
                 self.check_fields(dlg, [dlg.dot, dlg.cost])
                 dlg.direction.setCurrentIndex(dlg.direction.findData("loss"))
                 self.assertEqual(dlg._preferred_width, LAYOUT["document_dialog_width"])
