@@ -42,7 +42,7 @@ class SaleWhatsAppPreview(Modal):
         option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
         self.message.document().setDefaultTextOption(option)
         self.body.addWidget(field("معاينة نص الرسالة", self.message))
-        self.invoice_button = icon_button("معاينة فاتورة A4", "fa6-file-pdf")
+        self.invoice_button = icon_button("معاينة فاتورة A4", "fa6-eye")
         self.invoice_button.setEnabled(False)
         self.body.addWidget(self.invoice_button)
         self.body.addWidget(muted("معاينة محلية فقط؛ فتح واتساب وإرفاق الملف غير متاحين بعد."))

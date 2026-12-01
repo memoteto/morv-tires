@@ -1,4 +1,6 @@
 """The approved logo and icon ship at full quality and are wired into the app and the build."""
+import ast
+import re
 import struct
 import unittest
 from pathlib import Path
@@ -19,6 +21,16 @@ def ico_sizes(path: Path) -> set[int]:
 
 
 class BrandAssetsTest(unittest.TestCase):
+    def test_literal_fa6_references_have_bundled_svg_assets(self):
+        missing = []
+        for path in sorted((ROOT / "morv" / "ui").rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                        and re.fullmatch(r"fa6-[a-z0-9]+(?:-[a-z0-9]+)*", node.value)
+                        and not (ASSETS / f"{node.value}.svg").is_file()):
+                    missing.append(f"{path.relative_to(ROOT)}:{node.lineno}: {node.value}")
+        self.assertEqual(missing, [], "Missing bundled FA6 assets: " + ", ".join(missing))
+
     def test_sources_are_the_original_resolution_not_thumbnails(self):
         self.assertEqual(png_size(ASSETS / "app_icon.png"), (1024, 1024))
         self.assertEqual(png_size(ASSETS / "sidebar_logo.png"), (939, 487))
