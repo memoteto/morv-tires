@@ -207,6 +207,7 @@ class ShellSessionTest(unittest.TestCase):
         self.assertTrue(p.logout_button.x() > p.theme_button.x())
 
     def short_window(self, collapsed, height):
+        from PySide6.QtWidgets import QWidget
         win = self.window(collapsed, (1093, height))
         win.setMinimumSize(640, 400)
         win.resize(1093, height)
@@ -229,7 +230,10 @@ class ShellSessionTest(unittest.TestCase):
                     if height >= 640:
                         self.assertEqual(win.nav.verticalScrollBar().maximum(), 0,
                                      f"an entry needs scrolling: side={win.side.height()} nav={win.nav.height()} "
-                                     f"rows={rows} panel={p.height()} chrome={chrome} measured={p.measure()}")
+                                     f"rows={rows} panel={p.height()} chrome={chrome} state={(p.collapsed, p.compact)} "
+                                     f"margins={p.layout().contentsMargins().top()} sep={p.separator.isVisible()} "
+                                     f"kids={[(w.objectName(), w.isVisible(), w.geometry().getRect()) for w in p.findChildren(QWidget) if w.parent() is p]} "
+                                     f"measured={p.measure()}")
                     self.assertTrue(win.backup_led.isVisible())
                     self.assertTrue(win.side.rect().contains(win.backup_led.mapTo(win.side, win.backup_led.rect().topLeft())))
 
