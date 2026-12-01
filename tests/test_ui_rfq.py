@@ -363,7 +363,7 @@ class RfqCompareUiTest(unittest.TestCase):
         con = self.session.con
         self.assertEqual(con.execute("SELECT count(*) FROM purchase_rfq_links").fetchone()[0], 2)
         again = own_widget(self, ReceiveDialog(self.session, award))
-        self.assertEqual(again.model.quantities, [6, 5])
+        self.assertEqual(again.model.quantities, [6, 0])    # the second line defaulted to its full remainder
 
     def test_receive_action_needs_an_effective_award_and_purchase_permission(self):
         from PySide6.QtWidgets import QPushButton
@@ -373,7 +373,7 @@ class RfqCompareUiTest(unittest.TestCase):
         def receive_button():
             page.show_preview_id(self.saved.request_id)
             return next(b for b in page.preview_footer.findChildren(QPushButton)
-                        if b.text().strip() == 'استلام وتحويل لفاتورة')
+                        if not b.isHidden() and b.text().strip() == 'استلام وتحويل لفاتورة')   # old ones await deleteLater
         self.assertFalse(receive_button().isEnabled())
         self._approved()
         self.assertTrue(receive_button().isEnabled())
