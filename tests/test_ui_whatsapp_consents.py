@@ -14,6 +14,80 @@ class WhatsAppConsentCardTest(unittest.TestCase):
 
         return whatsapp_consents.card_state(self.con, self.session.user, kind, identity)
 
+    def quick(self, kind, mobile, session=None):
+        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.purchases_page import _NewSupplierDialog
+
+        session = session or self.session
+        dlg = (QuickCustomerDialog(session, mobile) if kind == "customer"
+               else _NewSupplierDialog("Quick supplier", mobile, session))
+        own_widget(self, dlg)
+        dlg.name_edit.setText("Quick party")
+        return dlg
+
+    def test_quick_creation_requires_explicit_number_bound_consent(self):
+        for kind, count in (("customer", 3), ("supplier", 1)):
+            with self.subTest(kind=kind):
+                dlg = self.quick(kind, "01000000011")
+                self.assertFalse(dlg.wa.isChecked())
+                dlg.save()
+                self.assertIsNotNone(dlg.created, dlg.notice.text())
+                self.assertFalse(self.state(kind, dlg.created.id).grants)
+
+                dlg = self.quick(kind, "01000000022")
+                dlg.wa.click()
+                self.assertTrue(dlg.wa.isChecked())
+                self.assertFalse(self.con.execute(
+                    "SELECT 1 FROM whatsapp_consents WHERE " + kind + "_id IS NOT NULL"
+                ).fetchone())
+                dlg.save()
+                self.assertIsNotNone(dlg.created, dlg.notice.text())
+                state = self.state(kind, dlg.created.id)
+                self.assertTrue(state.checked)
+                self.assertEqual(len(state.grants), count)
+                self.assertEqual({phone for _, phone, _ in state.grants}, {"+201000000022"})
+
+                dlg = self.quick(kind, "01000000033")
+                dlg.wa.click()
+                dlg.mobile_edit.setText("01000000044")
+                self.assertFalse(dlg.wa.isChecked())
+                dlg.save()
+                self.assertIsNotNone(dlg.created, dlg.notice.text())
+                self.assertFalse(self.state(kind, dlg.created.id).grants)
+
+    def test_quick_cancel_duplicate_invalid_destination_and_permission_do_not_write(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        for kind, permission in (("customer", "customers.manage"), ("supplier", "suppliers.manage")):
+            with self.subTest(kind=kind):
+                existing = self.quick(kind, "01000000011")
+                existing.save()
+                self.assertIsNotNone(existing.created, existing.notice.text())
+                before = tuple(self.con.iterdump())
+                dlg = self.quick(kind, "01000000022")
+                dlg.wa.click()
+                dlg.reject()
+                self.assertEqual(tuple(self.con.iterdump()), before)
+                for mobile in ("01000000011", "01300000022"):
+                    refused = self.quick(kind, mobile)
+                    refused.wa.click()
+                    refused.save()
+                    self.assertIsNone(refused.created)
+                    self.assertTrue(refused.notice.text())
+                    self.assertEqual(tuple(self.con.iterdump()), before)
+
+                clerk = users.create_user(self.con, self.session.user, f"quick_{kind}",
+                                          "Clerk", "Clerk12345", "cashier")
+                users.set_permission(self.con, self.session.user, clerk.id, permission, True)
+                denied = self.quick(kind, "01000000033", Session(self.con, clerk))
+                denied.wa.click()
+                users.set_permission(self.con, self.session.user, clerk.id, permission, False)
+                before = tuple(self.con.iterdump())
+                denied.save()
+                self.assertIsNone(denied.created)
+                self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_create_and_reopen_customer_or_supplier_with_one_checkbox(self):
         from morv.ui.customers_page import CustomerDialog
         from morv.ui.suppliers_page import SupplierDialog
