@@ -26,7 +26,7 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         return dlg
 
     def test_quick_creation_requires_explicit_number_bound_consent(self):
-        for kind, count in (("customer", 3), ("supplier", 1)):
+        for kind, count in (("customer", 3), ("supplier", 2)):
             with self.subTest(kind=kind):
                 dlg = self.quick(kind, "01000000011")
                 self.assertFalse(dlg.wa.isChecked())
@@ -94,7 +94,7 @@ class WhatsAppConsentCardTest(unittest.TestCase):
 
         for cls, kind, alternate, count in (
                 (CustomerDialog, "customer", "mobile2", 6),
-                (SupplierDialog, "supplier", "phone2", 2)):
+                (SupplierDialog, "supplier", "phone2", 4)):
             with self.subTest(kind=kind):
                 dlg = own_widget(self, cls(self.session, None))
                 dlg.show()

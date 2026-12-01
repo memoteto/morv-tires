@@ -413,10 +413,11 @@ class RfqCompareUiTest(unittest.TestCase):
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtWidgets import QPushButton
         from morv.core.whatsapp import WhatsAppError
-        from morv.infra import whatsapp, whatsapp_consents
+        from morv.infra import shop, whatsapp, whatsapp_consents
         from morv.ui.rfq_page import RfqPage
         from morv.ui.whatsapp_documents import RfqWhatsAppPreview
         f = self.fixture
+        shop.save_identity(f.con, f.admin, shop.Shop(name='Test Shop', phone='01000000099'))
         base = whatsapp.load(f.con)
         whatsapp.save(f.con, f.admin, replace(base, enabled=True, enabled_types=('supplier_rfq',)), expected=base)
         page = own_widget(self, RfqPage(self.session))
