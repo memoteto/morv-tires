@@ -198,7 +198,7 @@ class RfqWhatsAppPreview(Modal):
         for supplier_id, _name, phones in self.recipients.suppliers:
             if supplier_id == self.supplier.currentData():
                 for number in phones:
-                    self.phone.addItem(number, number)
+                    self.phone.addItem(ltr(number), number)
         self.phone.blockSignals(False)
         self.refresh_preview()
 
