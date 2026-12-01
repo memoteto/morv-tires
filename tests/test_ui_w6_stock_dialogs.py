@@ -18,6 +18,33 @@ class StockCentralDialogsTest(unittest.TestCase):
         assert_no_widget_leaks(self)
         self.addCleanup(theme.apply, self.app)
 
+    def diag253(self, dlg, tag):
+        import json
+        import sys
+
+        from PySide6.QtGui import QFontMetrics
+        from PySide6.QtWidgets import QApplication
+
+        table = dlg.view if hasattr(dlg, "view") else dlg.line_table
+        header, hbar, vbar = table.horizontalHeader(), table.horizontalScrollBar(), table.verticalScrollBar()
+        cols = range(header.count())
+        fitter = getattr(dlg, "columns", None)
+        info = dict(
+            tag=tag, test=self.id().rsplit(".", 1)[-1], viewport=table.viewport().width(), table=table.width(),
+            frame=table.frameWidth(), hmax=hbar.maximum(), hpage=hbar.pageStep(), vvisible=vbar.isVisible(),
+            vmax=vbar.maximum(), vwidth=vbar.width(), widths=[table.columnWidth(c) for c in cols],
+            hidden=[table.isColumnHidden(c) for c in cols], length=header.length(),
+            natural=[table.sizeHintForColumn(c) for c in cols], hints=[header.sectionSizeHint(c) for c in cols],
+            timer=None if fitter is None else fitter.timer.isActive(), font=table.font().family(),
+            point=table.font().pointSizeF(), info=table.fontInfo().family(), appfont=QApplication.font().family(),
+            sample=QFontMetrics(table.font()).horizontalAdvance("القيمة / مصدر التكلفة"),
+            dialog=dlg.width(), rows=table.model().rowCount(), dpr=table.devicePixelRatioF(),
+            style=QApplication.style().objectName(), platform=QApplication.platformName())
+        info["sum"] = sum(w for w, h in zip(info["widths"], info["hidden"], strict=True) if not h)
+        text = "DIAG253 " + json.dumps(info, ensure_ascii=False)
+        print(text, file=sys.stderr, flush=True)
+        return text
+
     def check_fields(self, dlg, editors):
         from PySide6.QtWidgets import QLabel
 
@@ -35,7 +62,15 @@ class StockCentralDialogsTest(unittest.TestCase):
             self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
         else:
             table = dlg.view if hasattr(dlg, "view") else dlg.line_table
-            self.assertEqual(table.horizontalScrollBar().maximum(), 0)
+            if table.horizontalScrollBar().maximum() != 0:
+                from PySide6.QtTest import QTest
+
+                seen = [self.diag253(dlg, "F0 at failure")]
+                dlg.columns.reflow()
+                seen.append(self.diag253(dlg, "F1 after forced reflow"))
+                QTest.qWait(300)
+                seen.append(self.diag253(dlg, "F2 after 300ms"))
+                self.fail("horizontal scroll maximum is not 0\n" + "\n".join(seen))
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
@@ -83,7 +118,9 @@ class StockCentralDialogsTest(unittest.TestCase):
                 theme.apply(self.app, dark=dark)
                 dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
                 dlg.show()
+                self.diag253(dlg, f"dark={dark} P0 after show")
                 QTest.qWait(100)
+                self.diag253(dlg, f"dark={dark} P1 after qWait100")
                 self.assertFalse(dlg.post_btn.isEnabled())
                 self.check_fields(dlg, [dlg.item, dlg.direction, dlg.qty, dlg.reason, dlg.date])
                 self.assertFalse(dlg.dot.isVisible())
