@@ -1,0 +1,5 @@
+source_ref=fix/wa7-abandoned-pdf-cleanup
+source_sha=aad109b4d94a1e7265081c918e84375c56242c64
+checkout_sha=0740f589225765f1d4ea5a98682b571ef1616f23
+run_id=46695099096
+run_attempt=1
