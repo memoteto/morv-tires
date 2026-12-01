@@ -394,3 +394,16 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertTrue(dlg.model.rows and all(p.item == 'Tire 0' for p in dlg.model.rows))
         page = own_widget(self, RfqPage(self.session))
         self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))
+
+    def test_request_pdf_is_written_through_the_central_exporter(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from morv.ui.rfq_page import RfqPage
+        page = own_widget(self, RfqPage(self.session))
+        with tempfile.TemporaryDirectory() as folder:
+            target = str(Path(folder) / 'request.pdf')
+            with mock.patch('morv.ui.rfq_page.QFileDialog.getSaveFileName', return_value=(target, 'PDF (*.pdf)')):
+                page.export_pdf(self.saved.request_id)
+            data = Path(target).read_bytes()
+        self.assertTrue(data.startswith(b'%PDF'))
