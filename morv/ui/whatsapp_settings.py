@@ -1,4 +1,5 @@
 """Edit WhatsApp configuration and preview synthetic messages through the shared settings form."""
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QPlainTextEdit, QSizePolicy
 
 from morv.core.whatsapp import WhatsAppError
@@ -6,7 +7,7 @@ from morv.core.whatsapp_policy import (DEFAULT_TEMPLATES, WhatsAppConfig, parse_
                                        preview_fields, preview_template)
 from morv.infra import whatsapp
 from morv.ui import tokens
-from morv.ui.adaptive_layout import AdaptiveCards, FormBody
+from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, FormBody
 from morv.ui.widgets import action_row, ask, field, icon_button, ltr_edit, muted, section_card
 
 KINDS = {
@@ -56,10 +57,18 @@ class WhatsAppSettings(FormBody):
         self.preview.setTabChangesFocus(True)
         for control in (self.template, self.preview):
             control.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
-            control.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            # Do not let the editor's default preferred height force the form to scroll.
+            control.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+            option = control.document().defaultTextOption()
+            option.setTextDirection(Qt.LayoutDirection.RightToLeft)
+            option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+            control.document().setDefaultTextOption(option)
         self.hint = muted("")
-        inner.addWidget(field("نوع الرسالة", self.kind))
-        inner.addWidget(field("إدراج متغير في النص", self.variables))
+        inner.addWidget(AdaptiveFields([field("نوع الرسالة", self.kind),
+                                        field("إدراج متغير في النص", self.variables)]))
+        self.reset_btn = icon_button("استعادة القالب الافتراضي", "clock")
+        self.reset_btn.clicked.connect(self.reset_template)
+        inner.addLayout(action_row(self.reset_btn))
         inner.addWidget(field("نص القالب", self.template), 1)
         inner.addWidget(self.hint)
         inner.addWidget(field("معاينة ببيانات وهمية فقط", self.preview), 1)
@@ -90,7 +99,7 @@ class WhatsAppSettings(FormBody):
         self._loading = False
         editable = self._loaded is not None and self.session.can("settings.edit")
         for control in (self.enabled, *self.types.values(), self.offsets, self.kind,
-                        self.variables, self.template, self.save_btn):
+                        self.variables, self.template, self.reset_btn, self.save_btn):
             control.setEnabled(editable)
         self.reload_btn.setEnabled(self.session.can("settings.edit"))
         if self._loaded is not None:
@@ -102,6 +111,14 @@ class WhatsAppSettings(FormBody):
             return
         if ask(self, "إعادة تحميل الإعدادات", "سيتم تجاهل تعديلات القوالب والإعدادات غير المحفوظة. هل تؤكد؟"):
             self._load()
+
+    def reset_template(self):
+        if self._loaded is None or not self.session.can("settings.edit"):
+            self.notice.show_message("لا تملك صلاحية تعديل الإعدادات أو الإعدادات غير صالحة")
+            return
+        if ask(self, "استعادة القالب", "استعادة القالب الافتراضي لنوع الرسالة المحدد فقط؟"):
+            self._drafts[self._kind] = DEFAULT_TEMPLATES[self._kind]
+            self._show_template()
 
     def _show_template(self):
         self.variables.clear()

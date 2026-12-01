@@ -118,3 +118,67 @@ class WhatsAppSettingsTest(unittest.TestCase):
         self.assertEqual(settings.get(self.con, "whatsapp.config.v1"), "{invalid")
         page.show_hub()
         self.assertTrue(page.open_page("shop"))
+
+    def test_reset_only_selected_draft_and_requires_explicit_save(self):
+        from morv.core.whatsapp_policy import DEFAULT_TEMPLATES
+        from morv.infra import whatsapp
+
+        _, tab = self.page()
+        original = whatsapp.load(self.con)
+        tab.template.setPlainText("فاتورة مخصصة {رقم_الفاتورة}")
+        tab.kind.setCurrentIndex(tab.kind.findData("supplier_statement"))
+        tab.template.setPlainText("كشف مخصص {اسم_المورد}")
+        with patch("morv.ui.whatsapp_settings.ask", return_value=False):
+            tab.reset_btn.click()
+        self.assertEqual(tab.template.toPlainText(), "كشف مخصص {اسم_المورد}")
+        with patch("morv.ui.whatsapp_settings.ask", return_value=True):
+            tab.reset_btn.click()
+        self.assertEqual(tab.template.toPlainText(), DEFAULT_TEMPLATES["supplier_statement"])
+        self.assertEqual(whatsapp.load(self.con), original)
+        tab.kind.setCurrentIndex(tab.kind.findData("sale"))
+        self.assertEqual(tab.template.toPlainText(), "فاتورة مخصصة {رقم_الفاتورة}")
+        with patch.object(tab, "notify_success"):
+            tab.save_btn.click()
+        saved = whatsapp.load(self.con)
+        self.assertEqual(saved.templates["sale"], "فاتورة مخصصة {رقم_الفاتورة}")
+        self.assertEqual(saved.templates["supplier_statement"], DEFAULT_TEMPLATES["supplier_statement"])
+
+    def test_reference_screen_keeps_both_editors_and_save_visible(self):
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from morv.ui import theme
+        from morv.ui.shell import MainWindow
+        from tests.qt_app import wait_until
+
+        self.addCleanup(theme.apply, self.app)
+        win = own_widget(self, MainWindow(self.session, self.app))
+        win.health_timer.stop()
+        win.setMinimumSize(1024, 640)
+        win.resize(1366, 728)
+        win.show()
+        win.go_key("settings")
+        win.set_font(theme.DEFAULT_FONT, theme.DEFAULT_SIZE)
+        if win.collapsed:
+            win.toggle_sidebar()
+        page = win.pages["settings"]
+        self.assertTrue(page.open_page("whatsapp"))
+        tab = page.destinations["whatsapp"]
+        for dark in (False, True):
+            if win.dark != dark:
+                win.toggle_theme()
+            self.app.processEvents()
+            area = tab.area
+            self.assertTrue(wait_until(lambda area=area: area.columns == 2 and not area._timer.isActive()))
+            with self.subTest(dark=dark):
+                self.assertEqual(area.verticalScrollBar().maximum(), 0)
+                self.assertFalse(area.horizontalScrollBar().isVisible())
+                for control in (tab.template, tab.preview):
+                    rect = QRect(control.mapTo(area.viewport(), QPoint()), control.size())
+                    self.assertTrue(area.viewport().rect().contains(rect), str(rect))
+                    self.assertGreaterEqual(control.height(), control.minimumHeight())
+                    option = control.document().defaultTextOption()
+                    self.assertEqual(option.textDirection(), Qt.LayoutDirection.RightToLeft)
+                    self.assertTrue(option.alignment() & Qt.AlignmentFlag.AlignRight)
+                self.assertTrue(tab.save_btn.isVisibleTo(tab))
+                save = QRect(tab.save_btn.mapTo(tab, QPoint()), tab.save_btn.size())
+                self.assertTrue(tab.rect().contains(save))
+                self.assertGreater(save.top(), area.geometry().bottom())
