@@ -448,3 +448,27 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertIn('Tire 0', dlg.message.toPlainText())
         dlg.copy_button.click()
         self.assertEqual(QGuiApplication.clipboard().text(), dlg.message.toPlainText())
+
+        from unittest.mock import patch
+        from morv.infra import users
+        from morv.ui.session import Session
+        users.set_permission(f.con, f.admin, f.cashier.id, "purchases.rfq.view", True)
+        cashier_session = Session(f.con, f.cashier)
+        cashier_page = own_widget(self, RfqPage(cashier_session))
+        self.assertTrue(users.has_permission(f.con, f.cashier, "purchases.rfq.view"))
+        self.assertFalse(cashier_page.can_whatsapp(self.saved.request_id, {"state": "open"}))
+        with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+            RfqWhatsAppPreview(cashier_session, self.saved.request_id)
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
+        self.assertTrue(cashier_page.can_whatsapp(self.saved.request_id, {"state": "open"}))
+        cashier_dlg = own_widget(self, RfqWhatsAppPreview(cashier_session, self.saved.request_id))
+        cashier_dlg.supplier.setCurrentIndex(1)
+        cashier_dlg.phone.setCurrentIndex(1)
+        self.assertTrue(cashier_dlg.copy_button.isEnabled())
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
+        with patch("morv.ui.whatsapp_documents.QGuiApplication") as gui:
+            cashier_dlg.copy_text()
+            gui.clipboard.assert_not_called()
+        self.assertFalse(cashier_dlg.copy_button.isEnabled())
+        self.assertEqual(cashier_dlg.message.toPlainText(), "")
+        self.assertTrue(users.has_permission(f.con, f.cashier, "purchases.rfq.view"))
