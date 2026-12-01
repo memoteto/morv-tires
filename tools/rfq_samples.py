@@ -24,6 +24,7 @@ def capture(out):
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
+    from morv.ui.rfq_price_dialog import PriceHistoryDialog
     from morv.ui.rfq_page import RfqPage
     from morv.ui.widgets import dispose
     from tools.ui_audit import _settle,_capture_checked
@@ -89,6 +90,7 @@ def capture(out):
                                   ('compare',lambda:CompareDialog(session,request.request_id)),
                                   ('compare_award',award_view),
                                   ('receive',receive_view),
+                                  ('prices',lambda:PriceHistoryDialog(session)),
                                   ('workbench',lambda:RfqPage(session)),
                                   ('workbench_award',workbench_award)]:
                     root = make()
@@ -163,7 +165,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith('workbench') and name not in ('receive',) and not name.startswith('compare'):
+                            if not name.startswith('workbench') and name not in ('receive','prices') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
