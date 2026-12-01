@@ -1,13 +1,14 @@
 """Purchase-owned RFQ workbench using the central list and record action paths."""
 import uuid
 
-from PySide6.QtWidgets import QComboBox, QLineEdit
+from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
 
+from morv.core.text import ltr
 from morv.infra import rfq
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
-from morv.ui.widgets import field, muted
+from morv.ui.widgets import field, muted, space_button_icon
 
 
 class RfqPage(ListPage):
@@ -17,6 +18,11 @@ class RfqPage(ListPage):
     filters = [('open', 'الطلبات المفتوحة'), ('cancelled', 'الملغاة'), ('all', 'كل الطلبات')]
     columns = [('الطلب', lambda r:r[1]), ('التاريخ', lambda r:r[4]), ('الصلاحية', lambda r:r[5]),
                ('الأسطر', lambda r:str(r[7])), ('الموردون', lambda r:str(r[8]))]
+
+    def __init__(self, session):
+        super().__init__(session)
+        if self.add_btn is not None:
+            space_button_icon(self.add_btn)
 
     def can_edit(self):
         return self.session.can('purchases.rfq.manage')
@@ -34,7 +40,19 @@ class RfqPage(ListPage):
 
     def build_preview(self, row_id):
         request = rfq.get_request(self.session.con, self.session.user, row_id)
-        self.preview_title.setText(f"طلب عرض أسعار — إصدار {request['revision_no']}")
+        status = 'مفتوح' if request['state']=='open' else 'ملغى'
+        self.preview_title.setText(f"{ltr(request['number'])} — إصدار {request['revision_no']} — {status}")
+        self.preview_layout.addWidget(muted(f"تاريخ الطلب: {ltr(request['issued'])} · الصلاحية: {ltr(request['expires'])}"))
+        responses = rfq.invited_responses(self.session.con,self.session.user,request['revision_id'])
+        received = sum(row[2] is not None for row in responses)
+        active = sum(row[2] is not None and row[3]=='offered' for row in responses)
+        self.preview_layout.addWidget(muted(f"الموردون المدعوون: {len(responses)} · العروض المستلمة: {received} · القائمة: {active}"))
+        for _sid,name,quote_id,state in responses:
+            label = muted(name + ' — ' + ('لم يقدم عرضًا بعد' if quote_id is None else
+                                         'سحب عرضه' if state=='withdrawn' else 'قدم عرضًا'))
+            if quote_id is None:
+                label.setObjectName('cardTitle')
+            self.preview_layout.addWidget(label)
         for ln in request['lines']:
             self.preview_layout.addWidget(muted(f"{ln['item_snapshot']['name']} · الكمية {ln['qty']}"))
         quotes = rfq.list_quotes(self.session.con, self.session.user, request['revision_id'])
@@ -56,6 +74,8 @@ class RfqPage(ListPage):
             enabled=self.session.can('purchases.rfq.cancel') and request['state']=='open')
         self.record_feature_action('purchase.rfq.history', 'سجل إصدارات العروض',
             lambda: self.open_history(row_id), 'fa6-clock')
+        for button in self.preview_footer.findChildren(QPushButton):
+            space_button_icon(button)
         for revision in rfq.request_history(self.session.con, self.session.user, row_id):
             self.preview_layout.addWidget(muted(f"إصدار {revision[1]} · {revision[4]} · {revision[5]}"))
 

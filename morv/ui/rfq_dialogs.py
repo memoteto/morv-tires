@@ -3,14 +3,15 @@ from dataclasses import replace
 from datetime import date, timedelta
 import uuid
 
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QLineEdit, QPushButton
 
 from morv.core.rfq import RequestLine, RfqError
 from morv.infra import rfq, suppliers
 from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import MultiPartySearch
-from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit
+from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon
 
 
 class RequestDialog(DocumentDraftDialog):
@@ -38,17 +39,17 @@ class RequestDialog(DocumentDraftDialog):
         self.qty.setText("1")
         self.minimum_year = ltr_edit("اختياري")
         self.line_notes = QLineEdit()
-        self.draft_fields([("الصنف", self.item), ("الكمية", self.qty)])
+        self.pin_entry([("الصنف", self.item), ("الكمية", self.qty)], column_weights=(4,1))
         optional = [("ملاحظات الطلب",self.notes),("أقدم سنة تصنيع مقبولة",self.minimum_year),
                     ("اشتراطات السطر",self.line_notes)]
         if self.original:
             optional.append(("سبب إصدار تعديل",self.reason))
-        self.optional_fields("تفاصيل واشتراطات إضافية",optional)
+        self.details_toggle,self.details_fields = self.optional_fields("تفاصيل واشتراطات إضافية",optional)
         # Keep the line action outside the form's conditional scrolling area.
-        self.line_actions.addWidget(self.add_button)
         self.remove_button = icon_button("حذف السطر المحدد", "fa6-trash-can")
         self.remove_button.clicked.connect(self.remove_line)
-        self.line_actions.addWidget(self.remove_button)
+        self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.line_actions.addStretch(1)
         self.add_draft_table([("الصنف", lambda r: r[0]), ("الكمية", lambda r: str(r[1])),
                               ("سنة التصنيع الدنيا", lambda r: r[2]), ("الاشتراطات", lambda r: r[3])])
         self.line_table.doubleClicked.connect(self.edit_line)
@@ -69,6 +70,8 @@ class RequestDialog(DocumentDraftDialog):
                                               line['minimum_year'], line['notes']))
                 self.names[line['item_id']] = line['item_snapshot']['name']
         self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
 
     def _add_row(self, item_id, _kind, name):
         self.selected_item = item_id
@@ -125,7 +128,7 @@ class RequestDialog(DocumentDraftDialog):
         self.line_model.reset_rows([(self.names[ln.item_id], ln.qty,
                                     str(ln.minimum_year) if ln.minimum_year else "—", ln.notes) for ln in self.lines])
         self.columns.schedule()
-        self.summary.setText(f"{len(self.lines)} أسطر · طلب تجاري لا ينشئ قيدًا أو حركة مخزون")
+        self.summary.setText(f"{len(self.lines)} أصناف · إجمالي الكمية: {sum(ln.qty for ln in self.lines)} · بلا أثر محاسبي أو مخزني")
 
     def review(self):
         self.refresh_lines()
@@ -241,8 +244,8 @@ class QuoteDialog(DocumentDraftDialog):
         self.qty = ltr_edit()
         self.price = ltr_edit("فارغ = سعر غير مقدم")
         self.dot = ltr_edit("WWYY اختياري في العرض")
-        self.draft_fields([("الصنف المطلوب", self.request_line), ("الكمية المتاحة", self.qty),
-                           ("سعر الوحدة", self.price), ("DOT", self.dot)])
+        self.pin_entry([("الصنف المطلوب", self.request_line), ("الكمية المتاحة", self.qty),
+                           ("سعر الوحدة", self.price), ("DOT", self.dot)], column_weights=(4,1,2,1))
         self.line_discount = ltr_edit()
         self.discount_kind = _combo([('amount','مبلغ'),('percent','نسبة %')])
         self.tax_rate = ltr_edit("النسبة %")
@@ -258,10 +261,10 @@ class QuoteDialog(DocumentDraftDialog):
             ('خصم الضريبة', self.deductible),('المطابقة', self.conformity),('نصيب الشحن اليدوي', self.freight_share),
             ('ملاحظات السطر', self.line_notes),('صنف بديل اختياري',self.offered_item),
             ('أسعار الكميات',self.line_tiers_button)])
-        self.line_actions.addWidget(self.add_button)
         self.remove_button = icon_button("حذف المحدد", "fa6-trash-can")
         self.remove_button.clicked.connect(self.remove_line)
-        self.line_actions.addWidget(self.remove_button)
+        self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.line_actions.addStretch(1)
         self.add_draft_table([('الصنف', lambda r:r[0]),('الكمية',lambda r:r[1]),
                               ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])])
         self.line_table.doubleClicked.connect(self.edit_line)
@@ -271,8 +274,23 @@ class QuoteDialog(DocumentDraftDialog):
             self.notice.show_message('لكل مورد مدعو عرض مسجل؛ اختر العرض الموجود من قائمة الإصدارات لتعديله')
         self.price.returnPressed.connect(self.add_line)
         self.request_line.currentIndexChanged.connect(self.suggest_qty)
+        self.line_actions.insertWidget(1,self.preview_button,0,Qt.AlignmentFlag.AlignLeading)
+        self.summary_labels = self.add_totals(['الإجمالي قبل الخصومات','الخصومات','الشحن',
+            'الإجمالي قبل الضريبة','ضريبة القيمة المضافة','الإجمالي شامل الضريبة'])
+        self._price_timer = QTimer(self, singleShot=True, interval=0)
+        self._price_timer.timeout.connect(self.review)
+        for editor, kind in self.term_editors.values():
+            signal = editor.currentIndexChanged if kind=='combo' else editor.textChanged
+            signal.connect(self.schedule_price)
+        self.price_mode.currentIndexChanged.connect(self.schedule_price)
         self.suggest_qty()
         self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
+
+    def schedule_price(self, *_args):
+        if hasattr(self,'_price_timer'):
+            self._price_timer.start()
 
     def _add_row(self, item_id, _kind, name):
         self.offered_item_id = item_id
@@ -283,6 +301,7 @@ class QuoteDialog(DocumentDraftDialog):
         dialog = TierDialog(self.terms.order_tiers, quantity=False, mode=self.terms.tier_basis, parent=self)
         if dialog.exec():
             self.terms = replace(self.terms, order_tiers=tuple(dialog.tiers), tier_basis=dialog.mode.currentData())
+            self.schedule_price()
 
     def edit_line_tiers(self):
         dialog = TierDialog(self.line_tiers, quantity=True, mode=self.line_tier_mode, parent=self)
@@ -396,17 +415,35 @@ class QuoteDialog(DocumentDraftDialog):
                                    for ln in self.lines])
         self.columns.schedule()
         self.summary.setText(f"{len(self.lines)} أسطر · عرض تجاري بلا قيد محاسبي")
+        self.schedule_price()
 
     def review(self):
         from morv.infra.rfq_pricing import price_basket
         from morv.core.money import fmt
         try:
+            if any(ln.unit_price is None for ln in self.lines):
+                raise RfqError("سعر غير مقدم؛ لا يعامل كصفر")
             result = price_basket(tuple(self.lines), self.read_terms(), tuple(ln.available_qty for ln in self.lines))
         except ValueError as error:
-            self.notice.show_message(str(error))
+            self.totals.hide()
+            self.summary.setText("الحساب غير مكتمل: " + str(error))
             return
-        self.summary.setText(f"التكلفة الاقتصادية: {fmt(result.economic)}\nالمستحق للمورد: {fmt(result.payable)}\n"
-                             f"الضريبة: {fmt(result.tax)}\n" + '\n'.join(result.warnings))
+        if self.read_terms().unmodeled_conditions.strip():
+            self.totals.hide()
+            self.summary.setText("الحساب غير مكتمل: توجد شروط تحتاج مراجعة منفصلة")
+            return
+        for label,value in zip(self.summary_labels,(result.gross,result.discounts,result.freight,
+                result.before_tax,result.tax,result.payable),strict=True):
+            label.setText(fmt(value))
+        self.totals.show()
+        supplied = {}
+        for line in self.lines:
+            supplied[line.request_line_id] = supplied.get(line.request_line_id,0)+line.available_qty
+        partial = any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
+        self.summary.setText(('عرض جزئي — إجمالي الأسطر المعروضة فقط\n' if partial else '') +
+                             f"التكلفة الاقتصادية: {fmt(result.economic)}\n"
+                             + ('الأسعار المدخلة شاملة الضريبة\n' if self.price_mode.currentData()=='inclusive' else '')
+                             + '\n'.join(result.warnings))
 
     def save(self):
         requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData())
@@ -450,7 +487,7 @@ class TierDialog(DocumentDraftDialog):
                            ('حد الكمية', self.minimum_qty),('سعر الوحدة' if quantity else 'قيمة الخصم', self.amount)])
         if not quantity:
             self.draft_fields([('حد قيمة السلة',self.minimum_value),('نوع الخصم',self.discount_kind)])
-        self.line_actions.addWidget(self.add_button)
+        self.line_actions.addWidget(self.add_button,0, Qt.AlignmentFlag.AlignLeading)
         remove = icon_button('حذف المحدد','fa6-trash-can')
         remove.clicked.connect(self.remove_line)
         self.line_actions.addWidget(remove)
@@ -460,6 +497,8 @@ class TierDialog(DocumentDraftDialog):
         self.preview_button.hide()
         self.add_footer('حفظ الشرائح', self.save)
         self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
 
     def add_line(self):
         from morv.core.money import parse_money

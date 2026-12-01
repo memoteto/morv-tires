@@ -146,7 +146,8 @@ def get_request(con, by, request_id, *, revision_id=None):
     if revision_id is not None:
         integer(revision_id, "إصدار الطلب", 1)
     revision_id = _current(con, request_id)[0] if revision_id is None else revision_id
-    row = con.execute("SELECT id,revision_no,request_date,expires_on,notes,reason,state FROM rfq_revisions "
+    row = con.execute("SELECT id,revision_no,request_date,expires_on,notes,reason,state,"
+                      "(SELECT number FROM rfq_requests WHERE id=rfq_revisions.request_id) FROM rfq_revisions "
                       "WHERE id=? AND request_id=? AND sealed=1", (revision_id, request_id)).fetchone()
     if row is None:
         raise RfqError("إصدار الطلب غير موجود")
@@ -154,7 +155,7 @@ def get_request(con, by, request_id, *, revision_id=None):
                   item_snapshot=json.loads(r[6])) for r in con.execute(
         "SELECT id,line_key,item_id,qty,minimum_year,notes,item_snapshot FROM rfq_lines "
         "WHERE revision_id=? ORDER BY line_no", (revision_id,))]
-    return dict(request_id=request_id, revision_id=row[0], revision_no=row[1], issued=row[2],
+    return dict(request_id=request_id, number=row[7], revision_id=row[0], revision_no=row[1], issued=row[2],
                 expires=row[3], notes=row[4], reason=row[5], state=row[6], lines=lines,
                 supplier_ids=[r[0] for r in con.execute(
                     "SELECT supplier_id FROM rfq_invites WHERE revision_id=? ORDER BY supplier_id", (revision_id,))])
@@ -359,3 +360,14 @@ def quote_history(con, by, request_id, *, limit=300, offset=0):
                 tuple(grouped)):
             grouped[quote_id].append((name,decode_line(data)))
     return [row[:8]+(decode_terms(row[8]),tuple(grouped[row[0]])) for row in rows]
+
+
+def invited_responses(con, by, revision_id):
+    _require(con, by, "purchases.rfq.view")
+    integer(revision_id, "إصدار الطلب", 1)
+    return con.execute(
+        "SELECT s.id,s.name,q.id,q.state FROM rfq_invites i JOIN suppliers s ON s.id=i.supplier_id "
+        "LEFT JOIN supplier_quote_revisions q ON q.rfq_revision_id=i.revision_id AND q.supplier_id=i.supplier_id "
+        "AND q.sealed=1 AND q.revision_no=(SELECT max(n.revision_no) FROM supplier_quote_revisions n "
+        "WHERE n.rfq_revision_id=i.revision_id AND n.supplier_id=i.supplier_id AND n.sealed=1) "
+        "WHERE i.revision_id=? ORDER BY s.name,s.id", (revision_id,)).fetchall()
