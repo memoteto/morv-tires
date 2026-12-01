@@ -134,11 +134,7 @@ def _open_first_preview(page, app) -> bool:
     rows = getattr(getattr(page, "model", None), "rows", None)
     if not rows or not hasattr(page, "show_preview"):
         return False
-    try:
-        page.show_preview(rows[0])
-    except Exception as e:                      # a preview that cannot open is worth seeing in the log
-        print(f"audit: preview failed: {type(e).__name__}: {e}", flush=True)
-        return False
+    page.show_preview(rows[0])
     _settle(app)
     return True
 
@@ -304,6 +300,11 @@ def _capture_item_search(form, app, out, name, expected, report):
         search.clear()
         search.close_results()
         _settle(app)
+
+
+def _save_png(image, path):
+    if not image.save(str(path)):
+        raise RuntimeError(f"audit: cannot save {path}")
 
 
 def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None):
@@ -605,12 +606,18 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
     old_enabled = settings.get(con, "tax.enabled", "0")
     old_rate = settings.get(con, "tax.rate", "1400")
     form = None
+    stack = page.invoice_stack
+    if page.form_page is not None or page.currentWidget() is not page.list_page:
+        raise RuntimeError("audit: purchase VAT requires the idle invoice list")
     try:
         settings.put(con, "tax.enabled", "1")
         settings.put(con, "tax.rate", "1400")
         form = PurchaseForm(session, page)
-        page.addWidget(form)
+        stack.addWidget(form)
         page.setCurrentWidget(form)
+        _settle(app)
+        if page.currentWidget() is not form or not form.isVisible():
+            raise RuntimeError("audit: purchase VAT draft is not the visible invoice form")
         items = con.execute(
             "SELECT id, kind, name FROM items WHERE code IN ('AUDIT-SEARCH-0','AUDIT-SEARCH-3') "
             "ORDER BY code").fetchall()
@@ -676,7 +683,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
         # no production discard confirmation is bypassed, and later shots are untaxed.
         if form is not None:
             page.setCurrentWidget(page.list_page)
-            page.removeWidget(form)
+            stack.removeWidget(form)
             form.deleteLater()
         settings.put(con, "tax.enabled", old_enabled)
         settings.put(con, "tax.rate", old_rate)
@@ -897,7 +904,7 @@ def _capture_shell(win, app, out, tag, report):
         save("shell_chart_hover")
         tip = _tip_window(app)
         if tip is not None:
-            tip.grab().save(str(out / f"shell_chart_tooltip_{tag}.png"))
+            _save_png(tip.grab(), out / f"shell_chart_tooltip_{tag}.png")
         app.sendEvent(chart, QEvent(QEvent.Type.Leave))
         QToolTip.hideText()
     states = {"ok": BackupStatus("ok", ("حالة النسخ الاحتياطي: سليم", "آخر نسخة: 2026-11-30 22:10", "النسخ الخارجي: سليم")),
@@ -919,8 +926,8 @@ def _capture_shell(win, app, out, tag, report):
     _settle(app)
     tip = _tip_window(app)
     if tip is not None:
-        win.grab().save(str(out / f"shell_led_tooltip_{tag}.png"))
-        tip.grab().save(str(out / f"shell_led_tooltip_label_{tag}.png"))
+        _save_png(win.grab(), out / f"shell_led_tooltip_{tag}.png")
+        _save_png(tip.grab(), out / f"shell_led_tooltip_label_{tag}.png")
     QToolTip.hideText()
     win.refresh_health()
     center = AlertCenter(win.session, win)
@@ -931,8 +938,8 @@ def _capture_shell(win, app, out, tag, report):
     painter = QPainter(base)
     painter.drawPixmap(win.mapFromGlobal(center.frameGeometry().topLeft()), center.grab())
     painter.end()
-    base.save(str(out / f"shell_notification_center_{tag}.png"))
-    center.grab().save(str(out / f"shell_notification_center_window_{tag}.png"))
+    _save_png(base, out / f"shell_notification_center_{tag}.png")
+    _save_png(center.grab(), out / f"shell_notification_center_window_{tag}.png")
     center.close()
     center.deleteLater()
     _settle(app)
@@ -1182,7 +1189,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         popup = dlg.findChild(DateEdit).calendarWidget().window()
                         popup.show()
                         _settle(app)
-                        popup.grab().save(str(out / f"popup_calendar_{w}x{h}_{mode}.png"))
+                        _save_png(popup.grab(), out / f"popup_calendar_{w}x{h}_{mode}.png")
                         popup.hide()
                     info = _measure(dlg)
                     info["size"] = [dlg.width(), dlg.height()]
@@ -1198,6 +1205,35 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     con.close()
     shutil.rmtree(os.environ["MORV_DATA_DIR"], ignore_errors=True)
     return report
+
+
+def validate_capture_report(out, report, size, *, documents_only=False):
+    """Fail for capture errors or missing evidence, not informational geometry findings."""
+    w, h = size
+    required = set()
+    for mode in ("light", "dark"):
+        tag = f"{w}x{h}_{mode}"
+        for kind in ("customer", "supplier"):
+            for state in ("checked", "unchecked"):
+                required.add(f"dlg_whatsapp_quick_{kind}_{state}_{tag}")
+            for state in ("folded", "expanded"):
+                required.add(f"dlg_whatsapp_card_{kind}_{state}_{tag}")
+        if not documents_only:
+            for mode_name in ("exclusive", "inclusive"):
+                for freight in ("no_freight", "freight"):
+                    required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")
+                    required.add(f"form_purchase_vat_{mode_name}_{freight}_summary_{tag}")
+    entries = {**report["pages"], **report["dialogs"]}
+    errors = [f"missing capture: {name}" for name in sorted(required - entries.keys())]
+    for name, info in entries.items():
+        if "error" in info:
+            errors.append(f"{name}: {info['error']}")
+        else:
+            path = out / f"{name}.png"
+            if not path.is_file() or path.stat().st_size == 0:
+                errors.append(f"missing or empty PNG: {name}")
+    if errors:
+        raise RuntimeError("audit: incomplete capture report\n" + "\n".join(errors))
 
 
 def summary(report: dict) -> str:
@@ -1443,6 +1479,7 @@ def main() -> int:
         print(f"audit: {one} captured {len(part['pages'])} pages, {len(part['dialogs'])} dialogs", flush=True)
         (out / f"report_{one}.json").write_text(json.dumps(part, ensure_ascii=False, indent=1), encoding="utf-8")
         print("audit: report written", flush=True)
+        validate_capture_report(out, part, (w, h), documents_only="--documents-only" in sys.argv)
         return 0
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {"pages": {}, "dialogs": {}, "screens": {}}

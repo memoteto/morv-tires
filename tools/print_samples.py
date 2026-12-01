@@ -85,7 +85,8 @@ def main(out_dir: str) -> int:
             print_doc.write_pdf(shop, doc, str(out / f"print_{name}_{key}.pdf"), key)
             # The PNG is only so a reviewer can look; the PDF is what the shop keeps
             image = print_doc.preview_image(shop, doc, shape)
-            image.save(str(out / f"print_{name}_{key}.png"))
+            if not image.save(str(out / f"print_{name}_{key}.png")):
+                raise RuntimeError(f"cannot save print sample {name}/{key}")
             print(f"samples: {name} {key} {image.width()}x{image.height()}", flush=True)
     del app
     return 0

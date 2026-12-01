@@ -40,14 +40,17 @@ def capture(out, size):
                     win.move(0, 0)
                     _settle(app)
                     tag = f'{size[0]}x{size[1]}_{"dark" if dark else "light"}'
-                    win.grab().save(str(out / f'bell_{tag}.png'))
+                    if not win.grab().save(str(out / f'bell_{tag}.png')):
+                        raise RuntimeError(f"cannot capture bell {tag}")
                     dlg = AlertCenter(session, win)
                     dlg.show()
                     _settle(app)
-                    dlg.grab().save(str(out / f'notifications_{tag}.png'))
+                    if not dlg.grab().save(str(out / f'notifications_{tag}.png')):
+                        raise RuntimeError(f"cannot capture notifications {tag}")
                     dlg.scroll.verticalScrollBar().setValue(dlg.scroll.verticalScrollBar().maximum())
                     _settle(app)
-                    dlg.grab().save(str(out / f'notifications_bottom_{tag}.png'))
+                    if not dlg.grab().save(str(out / f'notifications_bottom_{tag}.png')):
+                        raise RuntimeError(f"cannot capture notifications bottom {tag}")
                     actions = dlg.rows.findChildren(QPushButton, 'alertRow')
                     geo = app.primaryScreen().availableGeometry()
                     rows = []
