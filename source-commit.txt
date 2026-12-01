@@ -1,0 +1,5 @@
+source_ref=docs/central-engineering-rules-b1b880e
+source_sha=e58e3f75b84445abcfb65b233ecb2c48b17438a9
+checkout_sha=6e701c878ede74b553746d030e661b45308ce39b
+run_id=46717875940
+run_attempt=1
