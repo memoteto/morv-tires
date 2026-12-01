@@ -3,12 +3,12 @@ import uuid
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
-    QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from morv.core import dot as dotmod
@@ -27,18 +27,55 @@ from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
-class PurchasesPage(QStackedWidget):
+class PurchasesPage(QWidget):
+    currentChanged = Signal(int)
+
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.session = session
         self.list_page = PurchasesListPage(session, self)
-        self.refresh = self.list_page.refresh
         self.form_page = None
-        self.addWidget(self.list_page)
+        self.invoice_stack = QStackedWidget(self)
+        self.invoice_stack.currentChanged.connect(self.currentChanged.emit)
+        self.invoice_stack.addWidget(self.list_page)
+        self.tabs = QTabWidget(self)
+        self.tabs.currentChanged.connect(self.currentChanged.emit)
+        self.tabs.addTab(self.invoice_stack, muted_icon("purchases"), "فواتير الشراء")
+        self.rfq_page = None
+        if session.can("purchases.rfq.view"):
+            self.tabs.addTab(QWidget(), muted_icon("fa6-truck"), "عروض أسعار الموردين")
+            self.tabs.currentChanged.connect(self._tab_changed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.tabs)
+
+    def _tab_changed(self, index):
+        if index == 1 and self.rfq_page is None:
+            from morv.ui.rfq_page import RfqPage
+            placeholder = self.tabs.widget(1)
+            self.rfq_page = RfqPage(self.session)
+            self.tabs.blockSignals(True)
+            self.tabs.removeTab(1)
+            self.tabs.addTab(self.rfq_page, muted_icon("fa6-truck"), "عروض أسعار الموردين")
+            self.tabs.setCurrentIndex(1)
+            self.tabs.blockSignals(False)
+            placeholder.deleteLater()
+
+    def refresh(self):
+        page = self.rfq_page if self.tabs.currentIndex() == 1 else self.list_page
+        if page is not None:
+            page.refresh()
+
+    def currentWidget(self):
+        return self.invoice_stack.currentWidget() if self.tabs.currentIndex() == 0 else self.tabs.currentWidget()
+
+    def setCurrentWidget(self, widget):
+        self.tabs.setCurrentIndex(0)
+        self.invoice_stack.setCurrentWidget(widget)
 
     def open_form(self) -> None:
         if self.form_page is not None:
@@ -48,10 +85,10 @@ class PurchasesPage(QStackedWidget):
                 if not old._busy:
                     self.setCurrentWidget(old)
                 return
-            self.removeWidget(old)
+            self.invoice_stack.removeWidget(old)
             old.deleteLater()
         self.form_page = PurchaseForm(self.session, self)
-        self.addWidget(self.form_page)
+        self.invoice_stack.addWidget(self.form_page)
         self.setCurrentWidget(self.form_page)
 
     def back_to_list(self, keep_id: int | None = None) -> None:
@@ -66,7 +103,7 @@ class PurchasesPage(QStackedWidget):
                 return
         self.setCurrentWidget(self.list_page)
         if form is not None and not posted:
-            self.removeWidget(form)
+            self.invoice_stack.removeWidget(form)
             self.form_page = None
             form.deleteLater()
         self.list_page.reload(keep_id=keep_id)

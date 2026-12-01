@@ -1,0 +1,571 @@
+"""Central RFQ document entry with stable revisions and a fixed line action toolbar."""
+from dataclasses import replace
+from datetime import date, timedelta
+import uuid
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QLineEdit, QPushButton
+
+from morv.core.rfq import RequestLine, RfqError
+from morv.infra import rfq, suppliers
+from morv.ui.document_table import DocumentDraftDialog
+from morv.ui.item_search import ItemSearch
+from morv.ui.party_search import MultiPartySearch
+from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon
+
+
+class RequestDialog(DocumentDraftDialog):
+    def __init__(self, session, request_id=None, parent=None):
+        super().__init__("طلب عرض أسعار", parent)
+        self.session, self.saved = session, None
+        self.key = uuid.uuid4().hex
+        self.original = rfq.get_request(session.con, session.user, request_id) if request_id else None
+        self.lines = []
+        self.names = {}
+        self.selected_item = None
+        self.editing = None
+        self.issued = DateEdit()
+        self.expires = DateEdit(allow_future=True)
+        self.expires.setText((date.today() + timedelta(days=14)).isoformat())
+        self.notes = QLineEdit()
+        self.reason = QLineEdit(self)
+        self.reason.setVisible(bool(self.original))
+        self.parties = MultiPartySearch(self, label="المورد", lookup=lambda q, n: suppliers.search(
+            session.con, q, limit=n))
+        self.draft_fields([("التاريخ", self.issued), ("انتهاء الطلب", self.expires)])
+        self.summary_layout.insertWidget(1, field("الموردون المدعوون — بحث واختيار متعدد", self.parties))
+        self.item = ItemSearch(self, lambda: ("tire", "battery"))
+        self.qty = ltr_edit("الكمية")
+        self.qty.setText("1")
+        self.minimum_year = ltr_edit("اختياري")
+        self.line_notes = QLineEdit()
+        self.pin_entry([("الصنف", self.item), ("الكمية", self.qty)], column_weights=(4,1))
+        optional = [("ملاحظات الطلب",self.notes),("أقدم سنة تصنيع مقبولة",self.minimum_year),
+                    ("اشتراطات السطر",self.line_notes)]
+        if self.original:
+            optional.append(("سبب إصدار تعديل",self.reason))
+        self.details_toggle,self.details_fields = self.optional_fields("تفاصيل واشتراطات إضافية",optional)
+        # Keep the line action outside the form's conditional scrolling area.
+        self.remove_button = icon_button("حذف السطر المحدد", "fa6-trash-can")
+        self.remove_button.clicked.connect(self.remove_line)
+        self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.line_actions.addStretch(1)
+        self.add_draft_table([("الصنف", lambda r: r[0]), ("الكمية", lambda r: str(r[1])),
+                              ("سنة التصنيع الدنيا", lambda r: r[2]), ("الاشتراطات", lambda r: r[3])])
+        self.line_table.doubleClicked.connect(self.edit_line)
+        self.preview_button.setText("مراجعة الطلب")
+        self.save_button = self.add_footer("حفظ الطلب", self.save)
+        self.save_button.setEnabled(session.can("purchases.rfq.manage") and
+                                    (not self.original or self.original['state'] == 'open'))
+        self.qty.returnPressed.connect(self.add_line)
+        if self.original:
+            self.issued.setText(self.original['issued'])
+            self.expires.setText(self.original['expires'])
+            self.notes.setText(self.original['notes'])
+            for supplier_id in self.original['supplier_ids']:
+                supplier = suppliers.get(session.con, supplier_id)
+                self.parties.add_party((supplier.id, supplier.name, supplier.mobile))
+            for line in self.original['lines']:
+                self.lines.append(RequestLine(line['key'], line['item_id'], line['qty'],
+                                              line['minimum_year'], line['notes']))
+                self.names[line['item_id']] = line['item_snapshot']['name']
+        self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
+
+    def _add_row(self, item_id, _kind, name):
+        self.selected_item = item_id
+        self.names[item_id] = name
+        self.item.setPlaceholderText(name)
+        self.qty.setFocus()
+        self.qty.selectAll()
+
+    def add_line(self):
+        try:
+            if self.selected_item is None:
+                raise RfqError("اختر الصنف من نتائج البحث")
+            line = RequestLine(self.lines[self.editing].key if self.editing is not None else uuid.uuid4().hex,
+                               self.selected_item, int(self.qty.text()),
+                               int(self.minimum_year.text()) if self.minimum_year.text().strip() else None,
+                               self.line_notes.text())
+            line.validate()
+        except (RfqError, ValueError) as error:
+            self.notice.show_message(str(error))
+            return
+        if self.editing is None:
+            self.lines.append(line)
+        else:
+            self.lines[self.editing] = line
+        self.editing = None
+        self.selected_item = None
+        self.item.setPlaceholderText("ابحث عن الصنف التالي")
+        self.qty.setText("1")
+        self.line_notes.clear()
+        self.minimum_year.clear()
+        self.refresh_lines()
+        self.item.setFocus()
+
+    def edit_line(self, index):
+        self.editing = index.row()
+        line = self.lines[self.editing]
+        self.selected_item = line.item_id
+        self.item.setPlaceholderText(self.names[line.item_id])
+        self.qty.setText(str(line.qty))
+        self.minimum_year.setText(str(line.minimum_year) if line.minimum_year else "")
+        self.line_notes.setText(line.notes)
+        self.qty.setFocus()
+        self.qty.selectAll()
+
+    def remove_line(self):
+        index = self.line_table.currentIndex()
+        if index.isValid():
+            self.lines.pop(index.row())
+            self.editing = None
+            self.selected_item = None
+            self.refresh_lines()
+
+    def refresh_lines(self):
+        self.line_model.reset_rows([(self.names[ln.item_id], ln.qty,
+                                    str(ln.minimum_year) if ln.minimum_year else "—", ln.notes) for ln in self.lines])
+        self.columns.schedule()
+        self.summary.setText(f"{len(self.lines)} أصناف · إجمالي الكمية: {sum(ln.qty for ln in self.lines)} · بلا أثر محاسبي أو مخزني")
+
+    def review(self):
+        self.refresh_lines()
+        if not self.lines or not self.parties.selected_ids():
+            self.notice.show_message("أضف صنفًا وموردًا واحدًا على الأقل")
+
+    def save(self):
+        if self.editing is not None or self.selected_item is not None or self.line_notes.text().strip() or self.minimum_year.text().strip():
+            self.notice.show_message("أضف السطر الجاري أو أكمل تعديله قبل الحفظ")
+            return
+        try:
+            self.saved = rfq.save_request(self.session.con, self.session.user, request_key=self.key,
+                issued=self.issued.text(), expires=self.expires.text(), lines=tuple(self.lines),
+                supplier_ids=self.parties.selected_ids(), notes=self.notes.text(),
+                request_id=self.original['request_id'] if self.original else None,
+                expected_revision=self.original['revision_id'] if self.original else None, reason=self.reason.text())
+        except (RfqError, ValueError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
+
+
+def _combo(entries):
+    from PySide6.QtWidgets import QComboBox
+    editor = QComboBox()
+    for key, label in entries:
+        editor.addItem(label, key)
+    return editor
+
+
+class QuoteDialog(DocumentDraftDialog):
+    def __init__(self, session, request_id, quote_id=None, parent=None):
+        from morv.core.rfq import QuoteTerms
+        super().__init__("عرض أسعار المورد", parent)
+        self.session, self.saved = session, None
+        self.key = uuid.uuid4().hex
+        self.request = rfq.get_request(session.con, session.user, request_id)
+        self.original = rfq.get_quote(session.con, session.user, quote_id) if quote_id else None
+        self.terms = self.original['terms'] if self.original else QuoteTerms()
+        self.lines = list(self.original['lines']) if self.original else []
+        self.editing = None
+        quoted = {row[1] for row in rfq.list_quotes(session.con, session.user, self.request['revision_id'])}
+        candidates = self.request['supplier_ids'] if self.original else [
+            sid for sid in self.request['supplier_ids'] if sid not in quoted]
+        self.supplier = _combo([(sid, suppliers.get(session.con, sid).name) for sid in candidates])
+        if self.original:
+            self.supplier.setCurrentIndex(self.supplier.findData(self.original['supplier_id']))
+            self.supplier.setEnabled(False)
+        self.reference = QLineEdit(self.original['reference'] if self.original else "")
+        self.issued = DateEdit()
+        self.expires = DateEdit(allow_future=True)
+        self.issued.setText(self.original['issued'] if self.original else date.today().isoformat())
+        self.expires.setText(self.original['expires'] if self.original else self.request['expires'])
+        self.price_mode = _combo([('unknown', 'غير محدد'), ('none', 'دون ضريبة'),
+                                  ('exclusive', 'الأسعار غير شاملة'), ('inclusive', 'الأسعار شاملة')])
+        self.price_mode.setCurrentIndex(self.price_mode.findData(self.terms.price_mode))
+        self.draft_fields([("المورد", self.supplier), ("تاريخ العرض", self.issued),
+                           ("الصلاحية", self.expires),("أساس الضريبة", self.price_mode)])
+        self.reason = QLineEdit(self)
+        self.reason.setVisible(bool(self.original))
+        self.term_editors = {}
+        from morv.core.money import fmt
+        definitions = [('freight_amount', 'الشحن', 'money'), ('invoice_discount', 'خصم إجمالي', 'discount'),
+                       ('payment_method', 'طريقة الدفع', 'text'), ('payment_days', 'أيام الائتمان', 'int'),
+                       ('lead_days', 'أيام التوريد', 'optional_int'), ('warranty', 'الضمان', 'text'),
+                       ('notes', 'ملاحظات العرض', 'text'),
+                       ('unmodeled_conditions', 'شروط تحتاج مراجعة منفصلة', 'text'),
+                       ('minimum_order', 'الحد الأدنى للطلب', 'money'),
+                       ('free_freight_at', 'حد الشحن المجاني — فارغ دون شرط', 'optional_money')]
+        entries = [("رقم عرض المورد",self.reference)]
+        if self.original:
+            entries.append(("سبب تعديل العرض",self.reason))
+        for name, caption, kind in definitions:
+            value = getattr(self.terms, name)
+            if name == 'invoice_discount':
+                value = value.value
+            editor = ltr_edit() if kind != 'text' else QLineEdit()
+            editor.setText('' if value is None else fmt(value) if 'money' in kind or kind == 'discount' else str(value))
+            self.term_editors[name] = (editor, kind)
+            entries.append((caption, editor))
+        choices = {
+            'freight_basis': [('qty','بالكمية'),('value','بالقيمة'),('manual','حصص يدوية')],
+            'freight_scope': [('per_order','مرة للطلب'),('per_delivery','لكل تسليم')],
+            'freight_taxable': [(False,'الشحن غير خاضع'),(True,'الشحن خاضع')],
+            'discount_basis': [('after_line_price','السعر بعد خصم السطر'),('gross_price','السعر الإجمالي الخام')],
+            'payment_from': [('invoice_date','تاريخ الفاتورة'),('received_date','تاريخ الاستلام')],
+        }
+        bases = [('after_line_price','السعر قبل خصم السلة'),('after_line_ex_vat','الصافي قبل خصم السلة'),
+                 ('after_order_price','السعر بعد خصم السلة'),('after_order_ex_vat','الصافي بعد خصم السلة')]
+        choices['freight_threshold_basis'] = bases
+        choices['minimum_order_basis'] = bases
+        choices['invoice_discount_kind'] = [('amount','مبلغ خصم إجمالي'),('percent','نسبة خصم إجمالي %')]
+        captions = dict(freight_basis='توزيع الشحن', freight_scope='نطاق الشحن', freight_taxable='ضريبة الشحن',
+                        discount_basis='أساس الخصم',payment_from='بداية الأجل',
+                        freight_threshold_basis='أساس حد الشحن',minimum_order_basis='أساس الحد الأدنى',
+                        invoice_discount_kind='نوع الخصم الإجمالي')
+        for name, options in choices.items():
+            editor = _combo(options)
+            value = self.terms.invoice_discount.kind if name == 'invoice_discount_kind' else getattr(self.terms, name)
+            editor.setCurrentIndex(editor.findData(value))
+            self.term_editors[name] = (editor, 'combo')
+            entries.append((captions[name], editor))
+        self.order_tiers_button = icon_button("شرائح خصم السلة", "fa6-percent")
+        self.order_tiers_button.clicked.connect(self.edit_order_tiers)
+        entries.append(("الخصومات المشروطة", self.order_tiers_button))
+        self.advanced_toggle, self.advanced_fields = self.optional_fields("شروط العرض والخصومات والشحن", entries)
+        self.line_tiers = ()
+        self.line_tier_mode = 'all_units'
+        self.offered_item_id = None
+        self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
+        self.lot_key = QLineEdit()
+        self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
+        self.qty = ltr_edit()
+        self.price = ltr_edit("فارغ = سعر غير مقدم")
+        self.dot = ltr_edit("WWYY اختياري في العرض")
+        self.pin_entry([("الصنف المطلوب", self.request_line), ("الكمية المتاحة", self.qty),
+                           ("سعر الوحدة", self.price), ("DOT", self.dot)], column_weights=(4,1,2,1))
+        self.line_discount = ltr_edit()
+        self.discount_kind = _combo([('amount','مبلغ'),('percent','نسبة %')])
+        self.tax_rate = ltr_edit("النسبة %")
+        self.deductible = _combo([(None,'غير محدد'),(True,'قابلة للخصم'),(False,'غير قابلة للخصم')])
+        self.conformity = _combo([('unknown','لم تؤكد المطابقة'),('match','مطابق'),('different','مختلف')])
+        self.freight_share = ltr_edit("للشحن اليدوي فقط")
+        self.line_notes = QLineEdit()
+        self.offered_item = ItemSearch(self, lambda: ("tire", "battery"))
+        self.line_tiers_button = icon_button("شرائح أسعار الكمية", "fa6-percent")
+        self.line_tiers_button.clicked.connect(self.edit_line_tiers)
+        self.optional_fields("تفاصيل السطر والضريبة", [('هوية الدفعة', self.lot_key),
+            ('خصم السطر', self.line_discount),('نوع الخصم', self.discount_kind),('معدل الضريبة %', self.tax_rate),
+            ('خصم الضريبة', self.deductible),('المطابقة', self.conformity),('نصيب الشحن اليدوي', self.freight_share),
+            ('ملاحظات السطر', self.line_notes),('صنف بديل اختياري',self.offered_item),
+            ('أسعار الكميات',self.line_tiers_button)])
+        self.remove_button = icon_button("حذف المحدد", "fa6-trash-can")
+        self.remove_button.clicked.connect(self.remove_line)
+        self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.line_actions.addStretch(1)
+        self.add_draft_table([('الصنف', lambda r:r[0]),('الكمية',lambda r:r[1]),
+                              ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])])
+        self.line_table.doubleClicked.connect(self.edit_line)
+        self.preview_button.setText("حساب العرض")
+        self.add_footer("حفظ إصدار العرض", self.save).setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
+        if not candidates:
+            self.notice.show_message('لكل مورد مدعو عرض مسجل؛ اختر العرض الموجود من قائمة الإصدارات لتعديله')
+        self.price.returnPressed.connect(self.add_line)
+        self.request_line.currentIndexChanged.connect(self.suggest_qty)
+        self.line_actions.insertWidget(1,self.preview_button,0,Qt.AlignmentFlag.AlignLeading)
+        self.summary_labels = self.add_totals(['الإجمالي قبل الخصومات','الخصومات','الشحن',
+            'الإجمالي قبل الضريبة','ضريبة القيمة المضافة','الإجمالي شامل الضريبة'])
+        self._price_timer = QTimer(self, singleShot=True, interval=0)
+        self._price_timer.timeout.connect(self.review)
+        for editor, kind in self.term_editors.values():
+            signal = editor.currentIndexChanged if kind=='combo' else editor.textChanged
+            signal.connect(self.schedule_price)
+        self.price_mode.currentIndexChanged.connect(self.schedule_price)
+        self.suggest_qty()
+        self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
+
+    def schedule_price(self, *_args):
+        if hasattr(self,'_price_timer'):
+            self._price_timer.start()
+
+    def _add_row(self, item_id, _kind, name):
+        self.offered_item_id = item_id
+        self.offered_item.setPlaceholderText(name)
+        self.conformity.setCurrentIndex(self.conformity.findData('different'))
+
+    def edit_order_tiers(self):
+        dialog = TierDialog(self.terms.order_tiers, quantity=False, mode=self.terms.tier_basis, parent=self)
+        if dialog.exec():
+            self.terms = replace(self.terms, order_tiers=tuple(dialog.tiers), tier_basis=dialog.mode.currentData())
+            self.schedule_price()
+
+    def edit_line_tiers(self):
+        dialog = TierDialog(self.line_tiers, quantity=True, mode=self.line_tier_mode, parent=self)
+        if dialog.exec():
+            self.line_tiers = tuple(dialog.tiers)
+            self.line_tier_mode = dialog.mode.currentData()
+
+    def suggest_qty(self):
+        line = next((ln for ln in self.request['lines'] if ln['id'] == self.request_line.currentData()), None)
+        if line:
+            self.qty.setText(str(line['qty']))
+
+    def read_terms(self):
+        from morv.core.money import parse_money
+        from morv.core.rfq import Discount
+        values = {}
+        for name, (editor, kind) in self.term_editors.items():
+            if kind == 'combo':
+                values[name] = editor.currentData()
+            elif kind == 'text':
+                values[name] = editor.text()
+            elif kind.startswith('optional') and not editor.text().strip():
+                values[name] = None
+            elif kind in ('int','optional_int'):
+                values[name] = int(editor.text())
+            else:
+                values[name] = parse_money(editor.text() or '0')
+        values['invoice_discount'] = Discount(values.pop('invoice_discount_kind'), values['invoice_discount'])
+        return replace(self.terms, price_mode=self.price_mode.currentData(), **values)
+
+    def add_line(self):
+        from morv.core.money import parse_money
+        from morv.core.rfq import Discount, QuoteLine
+        try:
+            original = self.lines[self.editing] if self.editing is not None else QuoteLine(
+                self.request_line.currentData(), self.lot_key.text().strip() or uuid.uuid4().hex, 0)
+            line = replace(original, request_line_id=self.request_line.currentData(),
+                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=int(self.qty.text()),
+                unit_price=parse_money(self.price.text()) if self.price.text().strip() else None,
+                offered_item_id=self.offered_item_id, tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
+                dot=self.dot.text().strip() or None, discount=Discount(self.discount_kind.currentData(),
+                parse_money(self.line_discount.text() or '0')), tax_rate_bp=parse_money(self.tax_rate.text())
+                if self.tax_rate.text().strip() else None, deductible=self.deductible.currentData(),
+                conformity=self.conformity.currentData(), freight_share=parse_money(self.freight_share.text())
+                if self.freight_share.text().strip() else None, notes=self.line_notes.text())
+            line.validate()
+            if any((ln.request_line_id,ln.lot_key)==(line.request_line_id,line.lot_key)
+                   for i, ln in enumerate(self.lines) if i != self.editing):
+                raise RfqError("هوية دفعة مكررة؛ عدّل السطر الموجود")
+        except (RfqError, ValueError) as error:
+            self.notice.show_message(str(error))
+            return
+        if self.editing is None:
+            self.lines.append(line)
+        else:
+            self.lines[self.editing] = line
+        self.editing = None
+        self.line_tiers = ()
+        self.line_tier_mode = 'all_units'
+        self.offered_item_id = None
+        self.offered_item.setPlaceholderText("صنف بديل اختياري")
+        self.lot_key.clear()
+        self.price.clear()
+        self.dot.clear()
+        self.line_discount.clear()
+        self.tax_rate.clear()
+        self.freight_share.clear()
+        self.line_notes.clear()
+        self.discount_kind.setCurrentIndex(0)
+        self.deductible.setCurrentIndex(0)
+        self.conformity.setCurrentIndex(0)
+        if self.request_line.currentIndex() + 1 < self.request_line.count():
+            self.request_line.setCurrentIndex(self.request_line.currentIndex() + 1)
+        self.suggest_qty()
+        self.refresh_lines()
+        self.price.setFocus()
+
+    def edit_line(self, index):
+        from morv.core.money import fmt
+        self.editing = index.row()
+        ln = self.lines[self.editing]
+        self.line_tiers, self.line_tier_mode = ln.tiers, ln.tier_mode
+        self.offered_item_id = ln.offered_item_id
+        self.request_line.setCurrentIndex(self.request_line.findData(ln.request_line_id))
+        self.qty.setText(str(ln.available_qty))
+        self.lot_key.setText(ln.lot_key)
+        self.price.setText('' if ln.unit_price is None else fmt(ln.unit_price))
+        self.dot.setText(ln.dot or '')
+        self.line_discount.setText(fmt(ln.discount.value))
+        self.discount_kind.setCurrentIndex(self.discount_kind.findData(ln.discount.kind))
+        self.tax_rate.setText('' if ln.tax_rate_bp is None else fmt(ln.tax_rate_bp))
+        self.deductible.setCurrentIndex(self.deductible.findData(ln.deductible))
+        self.conformity.setCurrentIndex(self.conformity.findData(ln.conformity))
+        self.freight_share.setText('' if ln.freight_share is None else fmt(ln.freight_share))
+        self.line_notes.setText(ln.notes)
+        self.price.setFocus()
+        self.price.selectAll()
+
+    def remove_line(self):
+        index = self.line_table.currentIndex()
+        if index.isValid():
+            self.lines.pop(index.row())
+            self.editing = None
+            self.refresh_lines()
+
+    def refresh_lines(self):
+        from morv.core.money import fmt
+        names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']}
+        self.line_model.reset_rows([(names[ln.request_line_id],str(ln.available_qty),
+                                    fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم', ln.dot or 'غير محدد')
+                                   for ln in self.lines])
+        self.columns.schedule()
+        self.summary.setText(f"{len(self.lines)} أسطر · عرض تجاري بلا قيد محاسبي")
+        self.schedule_price()
+
+    def review(self):
+        from morv.infra.rfq_pricing import price_basket
+        from morv.core.money import fmt
+        try:
+            if any(ln.unit_price is None for ln in self.lines):
+                raise RfqError("سعر غير مقدم؛ لا يعامل كصفر")
+            result = price_basket(tuple(self.lines), self.read_terms(), tuple(ln.available_qty for ln in self.lines))
+        except ValueError as error:
+            self.totals.hide()
+            self.summary.setText("الحساب غير مكتمل: " + str(error))
+            return
+        if self.read_terms().unmodeled_conditions.strip():
+            self.totals.hide()
+            self.summary.setText("الحساب غير مكتمل: توجد شروط تحتاج مراجعة منفصلة")
+            return
+        for label,value in zip(self.summary_labels,(result.gross,result.discounts,result.freight,
+                result.before_tax,result.tax,result.payable),strict=True):
+            label.setText(fmt(value))
+        self.totals.show()
+        supplied = {}
+        for line in self.lines:
+            supplied[line.request_line_id] = supplied.get(line.request_line_id,0)+line.available_qty
+        partial = any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
+        self.summary.setText(('عرض جزئي — إجمالي الأسطر المعروضة فقط\n' if partial else '') +
+                             f"التكلفة الاقتصادية: {fmt(result.economic)}\n"
+                             + ('الأسعار المدخلة شاملة الضريبة\n' if self.price_mode.currentData()=='inclusive' else '')
+                             + '\n'.join(result.warnings))
+
+    def save(self):
+        requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData())
+        if (self.editing is not None or self.line_tiers or self.offered_item_id is not None or
+                self.conformity.currentData()!='unknown' or self.deductible.currentData() is not None or
+                self.qty.text().strip()!=str(requested) or any(editor.text().strip() for editor in (
+                self.price,self.dot,self.lot_key,self.line_discount,self.tax_rate,self.freight_share,self.line_notes))):
+            self.notice.show_message("أضف السطر الجاري أو تعديله أولًا")
+            return
+        try:
+            self.saved = rfq.save_quote(self.session.con, self.session.user, request_key=self.key,
+                rfq_revision_id=self.request['revision_id'], supplier_id=self.supplier.currentData(),
+                reference=self.reference.text(), issued=self.issued.text(), expires=self.expires.text(),
+                terms=self.read_terms(), lines=tuple(self.lines),
+                expected_quote=self.original['id'] if self.original else None, reason=self.reason.text())
+        except ValueError as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
+
+
+class TierDialog(DocumentDraftDialog):
+    def __init__(self, tiers, *, quantity, mode, parent):
+        super().__init__('شرائح أسعار الكمية' if quantity else 'شرائح خصم السلة', parent)
+        self.quantity = quantity
+        self.tiers = list(tiers)
+        self.editing = None
+        self.minimum_qty = ltr_edit()
+        self.minimum_value = ltr_edit()
+        self.minimum_value.setParent(self)
+        self.minimum_value.setVisible(not quantity)
+        self.amount = ltr_edit()
+        self.discount_kind = _combo([('amount','مبلغ'),('percent','نسبة %')])
+        self.discount_kind.setParent(self)
+        self.discount_kind.setVisible(not quantity)
+        self.mode = _combo([('all_units','سعر لكل الوحدات عند بلوغ الحد'),('graduated','سعر للوحدات داخل الشريحة')]
+                           if quantity else [('after_line_price','السعر بعد خصم السطر'),
+                                             ('after_line_ex_vat','الصافي دون الضريبة بعد خصم السطر')])
+        self.mode.setCurrentIndex(self.mode.findData(mode))
+        self.draft_fields([('أسلوب الشرائح' if quantity else 'أساس حد الخصم', self.mode),
+                           ('حد الكمية', self.minimum_qty),('سعر الوحدة' if quantity else 'قيمة الخصم', self.amount)])
+        if not quantity:
+            self.draft_fields([('حد قيمة السلة',self.minimum_value),('نوع الخصم',self.discount_kind)])
+        self.line_actions.addWidget(self.add_button,0, Qt.AlignmentFlag.AlignLeading)
+        remove = icon_button('حذف المحدد','fa6-trash-can')
+        remove.clicked.connect(self.remove_line)
+        self.line_actions.addWidget(remove)
+        self.add_draft_table([('حد الكمية',lambda r:r[0]),('حد القيمة',lambda r:r[1]),
+                              ('السعر / الخصم',lambda r:r[2])])
+        self.line_table.doubleClicked.connect(self.edit_line)
+        self.preview_button.hide()
+        self.add_footer('حفظ الشرائح', self.save)
+        self.refresh_lines()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
+
+    def add_line(self):
+        from morv.core.money import parse_money
+        from morv.core.rfq import QuantityPrice, OrderDiscount, Discount
+        try:
+            qty, value = int(self.minimum_qty.text()), parse_money(self.amount.text())
+            tier = QuantityPrice(qty,value) if self.quantity else OrderDiscount(
+                parse_money(self.minimum_value.text() or '0'),qty,Discount(self.discount_kind.currentData(),value))
+            proposed = list(self.tiers)
+            if self.editing is None:
+                proposed.append(tier)
+            else:
+                proposed[self.editing] = tier
+            self.validate_tiers(proposed)
+        except ValueError as error:
+            self.notice.show_message(str(error))
+            return
+        self.tiers = proposed
+        self.editing = None
+        self.minimum_qty.clear()
+        self.minimum_value.clear()
+        self.amount.clear()
+        self.refresh_lines()
+        self.minimum_qty.setFocus()
+
+    def review(self):
+        self.refresh_lines()
+
+    def validate_tiers(self, tiers):
+        from morv.core.rfq import QuoteTerms, QuoteLine
+        if self.quantity:
+            QuoteLine(1,'validation',0,tier_mode=self.mode.currentData(),tiers=tuple(tiers)).validate()
+        else:
+            QuoteTerms(order_tiers=tuple(tiers), tier_basis=self.mode.currentData()).validate()
+
+    def edit_line(self, index):
+        from morv.core.money import fmt
+        self.editing = index.row()
+        tier = self.tiers[self.editing]
+        self.minimum_qty.setText(str(tier.minimum if self.quantity else tier.minimum_qty))
+        self.amount.setText(fmt(tier.unit_price if self.quantity else tier.discount.value))
+        if not self.quantity:
+            self.minimum_value.setText(fmt(tier.minimum_value))
+            self.discount_kind.setCurrentIndex(self.discount_kind.findData(tier.discount.kind))
+
+    def remove_line(self):
+        index = self.line_table.currentIndex()
+        if index.isValid():
+            self.tiers.pop(index.row())
+            self.editing = None
+            self.refresh_lines()
+
+    def refresh_lines(self):
+        from morv.core.money import fmt
+        self.line_model.reset_rows([(str(t.minimum),'—',fmt(t.unit_price)) if self.quantity else
+            (str(t.minimum_qty),fmt(t.minimum_value),fmt(t.discount.value)+(' %' if t.discount.kind=='percent' else ''))
+            for t in self.tiers])
+        self.columns.schedule()
+        self.summary.setText('الشرائح مرتبة؛ خصم السلة المؤهل يستبدل الأساسي ولا يتراكم معه.')
+
+    def save(self):
+        if self.editing is not None or self.minimum_qty.text().strip() or self.amount.text().strip():
+            self.notice.show_message('أضف الشريحة الجارية أولًا')
+            return
+        try:
+            self.validate_tiers(self.tiers)
+        except ValueError as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
