@@ -40,6 +40,9 @@ class StockCentralDialogsTest(unittest.TestCase):
             sample=QFontMetrics(table.font()).horizontalAdvance("القيمة / مصدر التكلفة"),
             dialog=dlg.width(), rows=table.model().rowCount(), dpr=table.devicePixelRatioF(),
             style=QApplication.style().objectName(), platform=QApplication.platformName())
+        import time
+        info["t"] = round(time.perf_counter() - getattr(self, "_t0", time.perf_counter()), 3)
+        info["remaining"] = None if fitter is None else fitter.timer.remainingTime()
         info["sum"] = sum(w for w, h in zip(info["widths"], info["hidden"], strict=True) if not h)
         text = "DIAG253 " + json.dumps(info, ensure_ascii=False)
         print(text, file=sys.stderr, flush=True)
@@ -71,6 +74,36 @@ class StockCentralDialogsTest(unittest.TestCase):
                 QTest.qWait(300)
                 seen.append(self.diag253(dlg, "F2 after 300ms"))
                 self.fail("horizontal scroll maximum is not 0\n" + "\n".join(seen))
+
+    def test_diag253_repeat(self):
+        import time
+
+        from PySide6.QtTest import QTest
+
+        from morv.ui import theme
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+
+        rows = []
+        for i in range(40):
+            dark = bool(i % 2)
+            began = time.perf_counter()
+            theme.apply(self.app, dark=dark)
+            applied = time.perf_counter()
+            dlg = own_widget(self, StockAdjustmentDialog(self.session, self.tire))
+            built = time.perf_counter()
+            dlg.show()
+            shown = time.perf_counter()
+            QTest.qWait(100)
+            waited = time.perf_counter()
+            table = dlg.line_table
+            rows.append((i, dark, round((applied - began) * 1000), round((built - applied) * 1000),
+                         round((shown - built) * 1000), round((waited - shown) * 1000),
+                         table.horizontalScrollBar().maximum(), dlg.columns.timer.isActive(),
+                         [table.columnWidth(c) for c in range(table.horizontalHeader().count())],
+                         table.viewport().width()))
+        print("DIAG253R " + repr(rows), flush=True)
+        bad = [r for r in rows if r[6] != 0]
+        self.assertEqual(bad, [], f"{len(bad)} of {len(rows)} iterations had a horizontal scroll range")
 
     def test_dot_override_reason_uses_central_field(self):
         from PySide6.QtTest import QTest
@@ -107,7 +140,11 @@ class StockCentralDialogsTest(unittest.TestCase):
                 self.assertEqual((dlg.result_lot, dlg.result_reason), (2, "طلب العميل"))
 
     def test_adjustment_fields_and_review_gate(self):
+        import time
+
         from PySide6.QtTest import QTest
+
+        self._t0 = time.perf_counter()
 
         from morv.ui import theme
         from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
