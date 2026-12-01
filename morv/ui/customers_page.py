@@ -14,6 +14,7 @@ from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
+from morv.ui.whatsapp_consent_dialog import open_consent_dialog
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
@@ -74,8 +75,8 @@ class CustomersPage(ListPage):
                 for v in c.vehicles])
         else:
             self.summary_note("لا توجد مركبات مسجلة.")
-        self.summary_section("موافقة واتساب", "phone")
-        self.summary_details([("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق")])
+        self.summary_section("تذكيرات الأقساط", "phone")
+        self.summary_details([("السماح العام بالتذكير", "موافق" if c.whatsapp_ok else "لم يوافق")])
         self.summary_note("آخر زيارة ومواعيد الصيانة تظهر هنا في إصدار لاحق.")
         # Four account actions behind one button: stacked full-width they took more of the preview
         # than the customer's own data, and pushed the credit section out of sight
@@ -93,6 +94,10 @@ class CustomersPage(ListPage):
             self.actions(edit, toggle, self.account_btn)
         else:
             self.actions(self.account_btn)
+        if self.can_edit() and c.active:
+            self.record_feature_action("customer.whatsapp.consent", "موافقات واتساب",
+                                       lambda: open_consent_dialog(self.session, "customer", c.id, self),
+                                       "fa6-shield-halved")
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con

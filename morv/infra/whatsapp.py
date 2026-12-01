@@ -3,9 +3,9 @@ import json
 from dataclasses import asdict
 
 from morv.core.whatsapp import WhatsAppError
-from morv.core.whatsapp_policy import (WhatsAppConfig, confirmed_phone, require_enabled,
+from morv.core.whatsapp_policy import (WhatsAppConfig, require_enabled,
                                        require_reminder_consent, validate_config)
-from morv.infra import settings
+from morv.infra import settings, whatsapp_consents
 from morv.infra.db.connection import read_snapshot, transaction
 from morv.infra.users import audit, require
 
@@ -44,17 +44,17 @@ def save(con, by, config: WhatsAppConfig, *, expected: WhatsAppConfig) -> WhatsA
 
 
 def reminder_phone(con, by, contract_id: int, customer_id: int, selected: str) -> str:
-    """Check consent and current phone only; due amounts and document authorization are separate gates."""
+    """Check current recipient and both consent layers; due amounts are a separate gate."""
     with read_snapshot(con):
         require(con, by, "installments.manage", WhatsAppError)
         require_enabled(load(con), "installment_reminder")
         if type(contract_id) is not int or type(customer_id) is not int:
             raise WhatsAppError("هوية العقد أو العميل غير صالحة")
         row = con.execute(
-            "SELECT cu.active, cu.whatsapp_ok, c.whatsapp_ok, cu.mobile, cu.mobile2 "
+            "SELECT cu.active, cu.whatsapp_ok, c.whatsapp_ok "
             "FROM installment_contracts c JOIN customers cu ON cu.id=c.customer_id "
             "WHERE c.id=? AND cu.id=?", (contract_id, customer_id)).fetchone()
         if row is None:
             raise WhatsAppError("العقد لا يخص العميل المحدد")
         require_reminder_consent(row[0] == 1, row[1] == 1, row[2] == 1)
-        return confirmed_phone(row[3], row[4] or "", selected)
+        return whatsapp_consents.require_current(con, "customer", customer_id, "installment_reminder", selected)

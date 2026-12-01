@@ -327,14 +327,21 @@ class RfqUpgradeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, closing(
                 open_db(Path(folder) / 'upgrade.db', create=True)) as con:
             migrations = load_migrations()
+            self.assertEqual((migrations[52].version, migrations[52].name), (53, 'rfq_foundation'))
             migrate(con, migrations[:52])
             con.execute("INSERT INTO suppliers(name,name_norm,mobile) VALUES('existing','existing','01000000009')")
             rows = con.execute('SELECT * FROM suppliers').fetchall()
             old = applied(con)
             seen = []
-            self.assertEqual(migrate(con, migrations, before_apply=lambda: seen.append(applied(con))), [53])
+            self.assertEqual(migrate(con, migrations[:53], before_apply=lambda: seen.append(applied(con))), [53])
             self.assertEqual(seen, [old])
             self.assertEqual(con.execute('SELECT * FROM suppliers').fetchall(), rows)
             self.assertEqual({v: c for v, c in applied(con).items() if v <= 52}, old)
+            self.assertEqual(con.execute('PRAGMA foreign_key_check').fetchall(), [])
+            self.assertEqual(applied(con), {m.version: m.checksum for m in migrations[:53]})
+            self.assertEqual(migrate(con, migrations[:53]), [])
+            # Exercise the full upgrade separately so future migrations cannot change the 52-to-53 fixture.
+            self.assertEqual(migrate(con), [m.version for m in migrations[53:]])
+            self.assertEqual(applied(con), {m.version: m.checksum for m in migrations})
             self.assertEqual(con.execute('PRAGMA foreign_key_check').fetchall(), [])
             self.assertEqual(migrate(con), [])

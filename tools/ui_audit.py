@@ -1085,6 +1085,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
             _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            from tools.whatsapp_samples import capture_consent_dialogs
+            capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:
