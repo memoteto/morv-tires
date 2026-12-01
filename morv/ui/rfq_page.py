@@ -14,6 +14,7 @@ from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
+from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
 from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
 from morv.ui.whatsapp_documents import RfqWhatsAppPreview
@@ -93,10 +94,8 @@ class RfqPage(ListPage):
             ('purchase.rfq.receive', 'استلام وتحويل لفاتورة', lambda: self.open_receive(award['id']),
              'fa6-boxes-stacked', bool(award) and self.session.can('purchases.post')),
             ('purchase.rfq.history', 'سجل إصدارات العروض', lambda: self.open_history(row_id), 'fa6-clock', True),
-            ('purchase.rfq.pdf', 'تصدير PDF للمورد', lambda: self.export_pdf(row_id), 'fa6-calendar',
-             self.session.can('purchases.rfq.view')),
-            ('purchase.rfq.whatsapp', 'نص واتساب للمورد', lambda: self.open_whatsapp(row_id),
-             'chat', self.can_whatsapp(row_id, request)),
+            ('purchase.rfq.documents', 'مستندات المورد', lambda: self.open_documents(row_id, request),
+             'fa6-calendar', self.session.can('purchases.rfq.view')),
             ('purchase.rfq.withdraw', 'سحب العرض المحدد',
              lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
              self.session.can('purchases.rfq.quotes') and bool(quotes)),
@@ -111,6 +110,11 @@ class RfqPage(ListPage):
         dialog = CompareDialog(self.session, request_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=request_id)
+
+    def open_documents(self, request_id, request):
+        dialog = SupplierDocumentsDialog(self.can_whatsapp(request_id, request), self)
+        dialog.exec()
+        {'pdf': self.export_pdf, 'whatsapp': self.open_whatsapp}.get(dialog.choice, lambda _id: None)(request_id)
 
     def can_whatsapp(self, request_id, request):
         if request['state'] != 'open' or not self.session.can('purchases.rfq.view'):

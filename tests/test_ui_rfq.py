@@ -415,6 +415,7 @@ class RfqCompareUiTest(unittest.TestCase):
         from morv.core.whatsapp import WhatsAppError
         from morv.infra import shop, whatsapp, whatsapp_consents
         from morv.ui.rfq_page import RfqPage
+        from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
         from morv.ui.whatsapp_documents import RfqWhatsAppPreview
         f = self.fixture
         shop.save_identity(f.con, f.admin, shop.Shop(name='Test Shop', phone='01000000099'))
@@ -425,14 +426,20 @@ class RfqCompareUiTest(unittest.TestCase):
         def button():
             page.show_preview_id(self.saved.request_id)
             return next(b for b in page.preview_footer.findChildren(QPushButton)
-                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'نص واتساب للمورد')
-        self.assertFalse(button().isEnabled())
+                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'مستندات المورد')
+        self.assertTrue(button().isEnabled())    # PDF is always available with the view permission
+
+        def text_button(chooser):
+            return next(b for b in chooser.findChildren(QPushButton) if b.text().strip() == 'نص واتساب للمورد')
+        self.assertFalse(text_button(own_widget(self, SupplierDocumentsDialog(page.can_whatsapp(
+            self.saved.request_id, {'state': 'open'})))).isEnabled())
         with self.assertRaises(WhatsAppError):
             RfqWhatsAppPreview(self.session, self.saved.request_id)
         number = f.con.execute('SELECT mobile FROM suppliers WHERE id=?', (f.suppliers[0],)).fetchone()[0]
         whatsapp_consents.grant(f.con, f.admin, 'supplier', f.suppliers[0], 'supplier_rfq', number,
                                 confirmed=True, expected=None)
-        self.assertTrue(button().isEnabled())
+        chooser = own_widget(self, SupplierDocumentsDialog(page.can_whatsapp(self.saved.request_id, {'state': 'open'})))
+        self.assertTrue(text_button(chooser).isEnabled())
         dlg = own_widget(self, RfqWhatsAppPreview(self.session, self.saved.request_id))
         self.assertFalse(dlg.copy_button.isEnabled())
         dlg.supplier.setCurrentIndex(1)
