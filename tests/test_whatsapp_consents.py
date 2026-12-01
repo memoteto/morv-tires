@@ -13,7 +13,7 @@ from morv.core.whatsapp import WhatsAppError
 from morv.infra import backup, customers, sales, suppliers, users, whatsapp_consents as consents
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import open_db, read_snapshot, transaction
-from morv.infra.db.migrator import current_version, load_migrations, migrate
+from morv.infra.db.migrator import applied, current_version, load_migrations, migrate
 from morv.infra.sales import SaleLineIn
 
 
@@ -238,8 +238,8 @@ class ConsentMigrationTest(unittest.TestCase):
 
                 before = snapshot(con)
                 backups = []
-                migrate(con, migrations, before_apply=lambda: backups.append(
-                    backup.create_backup(con, "pre_migration", root / "backups", plain=True)))
+                self.assertEqual(migrate(con, migrations[:54], before_apply=lambda: backups.append(
+                    backup.create_backup(con, "pre_migration", root / "backups", plain=True))), [54])
                 self.assertEqual(len(backups), 1)
                 self.assertTrue(backups[0].ok)
                 with closing(sqlite3.connect(backups[0].path)) as old:
@@ -249,4 +249,9 @@ class ConsentMigrationTest(unittest.TestCase):
                 self.assertEqual(snapshot(con), before)
                 self.assertEqual(con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0], 0)
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
-                self.assertEqual(migrate(con, migrations), [])
+                self.assertEqual(applied(con), {m.version: m.checksum for m in migrations[:54]})
+                self.assertEqual(migrate(con, migrations[:54]), [])
+                self.assertEqual(migrate(con), [m.version for m in migrations[54:]])
+                self.assertEqual(applied(con), {m.version: m.checksum for m in migrations})
+                self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(migrate(con), [])
