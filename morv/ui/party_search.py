@@ -357,7 +357,8 @@ class MultiPartySearch(QWidget):
     """Reuse party lookup while keeping a stable, independently checkable selection."""
     def __init__(self, parent, *, label, lookup):
         super().__init__(parent)
-        from PySide6.QtGui import QStandardItemModel
+        from PySide6.QtGui import QStandardItemModel, QShortcut, QKeySequence
+        from PySide6.QtWidgets import QSizePolicy
         from PySide6.QtWidgets import QListView
         self.model = QStandardItemModel(self)
         self.search = PartySearch(self, label=label, lookup=lookup, pick=self.add_party,
@@ -367,8 +368,34 @@ class MultiPartySearch(QWidget):
         self.selection.setMaximumHeight(72)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Maximum)
         layout.addWidget(self.search)
         layout.addWidget(self.selection)
+        self.count_label = muted("")
+        row = QHBoxLayout()
+        row.addWidget(self.count_label,1)
+        from morv.ui.widgets import icon_button
+        self.remove_button = icon_button("إزالة المحدد","fa6-trash-can")
+        self.remove_button.clicked.connect(self.remove_selected)
+        row.addWidget(self.remove_button)
+        layout.addLayout(row)
+        self.selection.selectionModel().currentChanged.connect(self._update_count)
+        QShortcut(QKeySequence(Qt.Key.Key_Delete),self.selection,activated=self.remove_selected)
+        self.model.itemChanged.connect(self._update_count)
+        self.model.rowsInserted.connect(self._update_count)
+        self.model.rowsRemoved.connect(self._update_count)
+        self._update_count()
+
+    def _update_count(self, *_args):
+        self.count_label.setText(f"الموردون المختارون: {len(self.selected_ids())}")
+        self.count_label.setToolTip("أزل العلامة لاستبعاد المورد أو حدده واضغط إزالة / Delete")
+        self.remove_button.setEnabled(self.selection.currentIndex().isValid())
+
+    def remove_selected(self):
+        index = self.selection.currentIndex()
+        if index.isValid():
+            self.model.removeRow(index.row())
 
     def add_party(self, row):
         from PySide6.QtGui import QStandardItem

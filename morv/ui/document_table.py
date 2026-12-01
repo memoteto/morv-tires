@@ -215,17 +215,31 @@ class DocumentDraftDialog(DocumentTableDialog):
 
     def _fit_form(self):
         margins = self.body.contentsMargins()
+        pinned = getattr(self, "pinned_entry", None)
+        reserved = pinned.sizeHint().height() + self.body.spacing() if pinned is not None else 0
         available = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
-                     self.body.spacing() - self.workspace.minimumSizeHint().height())
+                     self.body.spacing() - self.workspace.minimumSizeHint().height() - reserved)
         needed = self.form_scroll.widget().sizeHint().height()
         height = max(0, min(needed, available))
         if height != self.form_scroll.minimumHeight():
             self.form_scroll.setMinimumHeight(height)
 
-    def draft_fields(self, entries):
-        box = AdaptiveFields([field(caption, editor) for caption, editor in entries], max_columns=LAYOUT["document_entry_columns"])
+    def draft_fields(self, entries, *, column_weights=()):
+        box = AdaptiveFields([field(caption, editor) for caption, editor in entries], max_columns=LAYOUT["document_entry_columns"], column_weights=column_weights)
         self.form.addWidget(box)
         return box
+
+    def pin_entry(self, entries, *, column_weights=()):
+        """Keep daily fields and the add action outside optional metadata scrolling, when requested."""
+        self.pinned_entry = QWidget()
+        row = QHBoxLayout(self.pinned_entry)
+        row.setContentsMargins(0,0,0,0)
+        fields = AdaptiveFields([field(caption,editor) for caption,editor in entries],
+                                max_columns=LAYOUT["document_entry_columns"],column_weights=column_weights)
+        row.addWidget(fields,1)
+        row.addWidget(self.add_button,0,Qt.AlignmentFlag.AlignBottom)
+        self.body.insertWidget(1,self.pinned_entry)
+        return fields
 
     def optional_fields(self, title, entries):
         toggle = icon_button(title, "fa6-chevron-left")
