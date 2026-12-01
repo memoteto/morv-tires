@@ -12,7 +12,13 @@ class CentralFieldTitleTest(unittest.TestCase):
     def test_long_title_can_wrap_in_regular_and_permission_fields(self):
         from PySide6.QtWidgets import QLabel, QLineEdit
 
+        from morv.ui import theme
         from morv.ui.widgets import field
+        from tests.qt_app import get_app
+
+        app = get_app()
+        self.addCleanup(theme.apply, app)
+        theme.apply(app)
 
         title = "تحديد القيمة الإجمالية للرصيد الافتتاحي قبل تسجيل الحركة المالية الجديدة"
         for locked in (False, True):
@@ -24,40 +30,10 @@ class CentralFieldTitleTest(unittest.TestCase):
                           if label.text() == title]
                 self.assertEqual(len(titles), 1)
                 label = titles[0]
+                label.ensurePolished()
                 self.assertTrue(label.wordWrap())
-                height = label.heightForWidth(180)
-                line_height = label.fontMetrics().height()
-                if height <= line_height:
-                    from PySide6.QtGui import QFontInfo
-                    from morv.ui import theme
-                    from tests.qt_app import get_app
-
-                    app = get_app()
-
-                    def metrics(control):
-                        info = QFontInfo(control.font())
-                        return (info.family(), info.pixelSize(), control.fontMetrics().height(),
-                                control.fontMetrics().horizontalAdvance(title),
-                                control.heightForWidth(180), control.wordWrap())
-
-                    plain = own_widget(self, QLabel(title))
-                    plain.setWordWrap(True)
-                    plain.setObjectName("fieldLabel")
-                    plain.ensurePolished()
-                    before = metrics(label)
-                    label.ensurePolished()
-                    polished = metrics(label)
-                    themed = own_widget(self, QLabel(title))
-                    themed.setObjectName("fieldLabel")
-                    themed.setWordWrap(True)
-                    themed.setFont(theme.pick_font())
-                    themed.setStyleSheet(theme.qss(dict(theme.colors(False), fs=theme.DEFAULT_SIZE)))
-                    themed.ensurePolished()
-                    print("W2_WRAP_DIAGNOSTIC", "locked", locked,
-                          "app_font", app.font().toString(), "app_qss", bool(app.styleSheet()),
-                          "field", before, "polished", polished, "plain", metrics(plain),
-                          "themed", metrics(themed), flush=True)
-                self.assertGreater(height, line_height)
+                self.assertGreater(label.fontMetrics().horizontalAdvance(title), 180)
+                self.assertGreater(label.heightForWidth(180), label.fontMetrics().height())
                 self.assertTrue(wrapper.isAncestorOf(editor))
                 self.assertEqual(editor.text(), "123.45")
                 permission_labels = [label for label in wrapper.findChildren(QLabel)
