@@ -227,6 +227,16 @@ class DocumentDraftDialog(DocumentTableDialog):
         self.form.addWidget(box)
         return box
 
+    def optional_fields(self, title, entries):
+        toggle = icon_button(title, "fa6-chevron-left")
+        toggle.setCheckable(True)
+        self.form.addWidget(toggle)
+        fields = self.draft_fields(entries)
+        fields.hide()
+        toggle.toggled.connect(fields.setVisible)
+        toggle.toggled.connect(lambda _checked: self._form_fit.start())
+        return toggle, fields
+
     def field_error(self, editor, message):
         editor.parentWidget().set_error(message)
         self.form_scroll.ensureWidgetVisible(editor)

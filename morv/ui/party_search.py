@@ -351,3 +351,43 @@ class QuickPartyDialog(Modal):
             self.notice.show_message(str(error))
             return
         self.accept()
+
+
+class MultiPartySearch(QWidget):
+    """Reuse party lookup while keeping a stable, independently checkable selection."""
+    def __init__(self, parent, *, label, lookup):
+        super().__init__(parent)
+        from PySide6.QtGui import QStandardItemModel
+        from PySide6.QtWidgets import QListView
+        self.model = QStandardItemModel(self)
+        self.search = PartySearch(self, label=label, lookup=lookup, pick=self.add_party,
+                                  new=lambda _query: None, can_new=lambda: False)
+        self.selection = QListView(self)
+        self.selection.setModel(self.model)
+        self.selection.setMaximumHeight(72)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.search)
+        layout.addWidget(self.selection)
+
+    def add_party(self, row):
+        from PySide6.QtGui import QStandardItem
+        party_id, name, mobile = row[:3]
+        for index in range(self.model.rowCount()):
+            item = self.model.item(index)
+            if item.data(Qt.ItemDataRole.UserRole) == party_id:
+                item.setCheckState(Qt.CheckState.Checked)
+                self.search.commit_text("")
+                return
+        item = QStandardItem(f"{name} · {ltr(mobile)}")
+        item.setEditable(False)
+        item.setCheckable(True)
+        item.setData(party_id, Qt.ItemDataRole.UserRole)
+        item.setCheckState(Qt.CheckState.Checked)
+        self.model.appendRow(item)
+        self.search.commit_text("")
+
+    def selected_ids(self):
+        return tuple(self.model.item(i).data(Qt.ItemDataRole.UserRole)
+                     for i in range(self.model.rowCount())
+                     if self.model.item(i).checkState() == Qt.CheckState.Checked)
