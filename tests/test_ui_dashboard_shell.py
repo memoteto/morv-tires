@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests import test_ui_w6_customer_dialogs
-from tests.qt_app import own_widget, require_qt
+from tests.qt_app import own_widget, require_qt, wait_until
 
 
 def points(values):
@@ -65,7 +65,7 @@ class LineChartTest(unittest.TestCase):
             self.assertTrue(chart.points[index].tip.startswith(f"2026-11-{10 + index}"))
         QApplication.sendEvent(chart, QEvent(QEvent.Type.Leave))
         self.assertEqual(chart.hover, -1)
-        self.assertEqual(QToolTip.text(), "")
+        self.assertTrue(wait_until(lambda: QToolTip.text() == ""), "the tooltip stayed visible after leaving")
 
     def test_both_themes_paint_with_the_central_accent(self):
         from morv.ui import theme

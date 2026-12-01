@@ -18,7 +18,7 @@ PERIODS = dashboard_view.PERIODS
 # Collect.dc.html/Purchase.dc.html/Statement.dc.html have no standalone search-first entry point yet,
 # so these route to the nearest existing screen instead of a deep link; see design_decisions.md #15.
 # The icon name is one of morv.ui.icons.PATHS, matching the sidebar icon for that same screen.
-CHART_HEIGHT = 112     # keeps the whole chart card inside the approved 140-160 px band
+CHART_HEIGHT = 120     # keeps the whole chart card inside the approved 140-160 px band
 QUICK_ACTIONS = (("pos", "pos", "فاتورة بيع جديدة", "نقطة البيع", True),
                  ("installments", "installments", "تحصيل قسط", "بالاسم أو الموبايل", False),
                  ("purchases", "purchases", "استلام بضاعة", "فاتورة شراء", False),

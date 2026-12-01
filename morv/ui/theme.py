@@ -87,7 +87,7 @@ QListWidget#nav::item:hover {{ background:{t['side_hover']}; }}
 QListWidget#nav::item:selected {{ background:{t['primary']}; color:{t['on_primary']}; }}
 QWidget#sessionPanel {{ background:transparent; }}
 QFrame#sideSeparator {{ background:{t['side_hover']}; border:0; }}
-QLabel#sessionAvatar {{ background:{t['side_hover']}; border-radius:18px; }}
+QLabel#sessionAvatar {{ background:{t['side_hover']}; border-radius:17px; }}
 QLabel#sessionName {{ color:#FFFFFF; font-weight:600; }}
 QLabel#sessionRole {{ color:{t['side_text']}; font-size:{t['fs']-1}px; }}
 QToolButton#sessionButton {{ background:transparent; border:0; border-radius:8px; }}

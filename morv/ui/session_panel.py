@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolBut
 
 from morv.ui import icons
 
-BUTTON_SIZE = 36
+BUTTON_SIZE = 34
 ICON_SIZE = 18
 LED_DIAMETER = 12
 LED_STATES = {"ok": "success", "warn": "warn", "danger": "danger", None: "muted"}
@@ -71,7 +71,7 @@ class SessionPanel(QWidget):
         self.identity = f"{display_name} · {role}"
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 8, 12, 4)
-        root.setSpacing(8)
+        root.setSpacing(6)
         line = QFrame()
         line.setObjectName("sideSeparator")
         line.setFixedHeight(1)
@@ -99,7 +99,7 @@ class SessionPanel(QWidget):
         root.addLayout(self.user_row)
         self.actions = QGridLayout()
         self.actions.setContentsMargins(0, 0, 0, 0)
-        self.actions.setSpacing(6)
+        self.actions.setSpacing(4)
         self.logout_button = _button("sessionButton", self)
         self.theme_button = _button("sessionButton", self)
         self.backup_led = StatusLed(self)
