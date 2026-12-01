@@ -1,0 +1,27 @@
+name: Commercial acceptance (isolated QA)
+on:
+  push:
+    branches: [qa/commercial-readiness-20261201]
+    paths:
+      - tests/test_commercial_year_audit.py
+      - .github/workflows/commercial-acceptance.yml
+permissions:
+  contents: read
+jobs:
+  linked-year:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v tests.test_commercial_year_audit
