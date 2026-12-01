@@ -207,7 +207,6 @@ class ShellSessionTest(unittest.TestCase):
         self.assertTrue(p.logout_button.x() > p.theme_button.x())
 
     def short_window(self, collapsed, height):
-        from PySide6.QtWidgets import QWidget
         win = self.window(collapsed, (1093, height))
         win.setMinimumSize(640, 400)
         win.resize(1093, height)
@@ -218,6 +217,7 @@ class ShellSessionTest(unittest.TestCase):
         return win
 
     def test_compact_session_layout_follows_the_measured_room_and_keeps_every_entry_reachable(self):
+        from PySide6.QtWidgets import QWidget
         for collapsed in (False, True):
             for height in range(560, 761, 20):
                 with self.subTest(collapsed=collapsed, height=height):
