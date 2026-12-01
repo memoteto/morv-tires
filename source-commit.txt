@@ -1,0 +1,5 @@
+source_ref=docs/shared-engineering-lessons
+source_sha=394db0474d9a221545888f626a0b385a5d0d3cca
+checkout_sha=f6b69bd69837eeb9052492810f93b5ed2df08f2b
+run_id=46708203927
+run_attempt=1
