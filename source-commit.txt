@@ -1,0 +1,5 @@
+source_ref=feat/wa2-simple-party-consent
+source_sha=375d0797aa78e31163667a7c5b053d29d4a91768
+checkout_sha=87407a41f744f7849e965b90d4ab168d3f760981
+run_id=46625151506
+run_attempt=1
