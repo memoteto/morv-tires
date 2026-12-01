@@ -10,11 +10,17 @@ class WhatsAppRulesTest(unittest.TestCase):
         for raw in ("01000000011", "٠١٠ ٠٠٠٠ ٠٠١١", "+20 10 0000 0011",
                     "00201000000011", "201000000011", "۰۱۰-۰۰۰۰-۰۰۱۱"):
             with self.subTest(raw=raw):
-                self.assertEqual(normalize_phone(raw), "201000000011")
+                self.assertEqual(normalize_phone(raw), "+201000000011")
 
     def test_explicit_international_destinations(self):
-        self.assertEqual(normalize_phone("+1 202 555 0100"), "12025550100")
-        self.assertEqual(normalize_phone("0044 7700 900123"), "447700900123")
+        self.assertEqual(normalize_phone("+1 202 555 0100"), "+12025550100")
+        self.assertEqual(normalize_phone("0044 7700 900123"), "+447700900123")
+
+    def test_normalized_international_phone_can_be_reused_in_preview(self):
+        raw = "+1 202 555 0100"
+        canonical = normalize_phone(raw)
+        self.assertEqual(normalize_phone(canonical), canonical)
+        self.assertEqual(chat_url(canonical, "Test"), chat_url(raw, "Test"))
 
     def test_invalid_or_ambiguous_destinations_are_refused(self):
         for raw in ("", "010", "01300000011", "+2001000000011", "+2010", "012000000111",

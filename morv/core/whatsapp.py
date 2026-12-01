@@ -17,7 +17,7 @@ def normalize_phone(phone: str) -> str:
     """Only Egyptian mobiles may omit the country code; other numbers need an explicit prefix."""
     number = re.sub(r"[ \t\u00a0-]", "", to_latin(phone or ""))
     if _EGYPT_MOBILE.fullmatch(number):
-        return "20" + number[1:]
+        return "+20" + number[1:]
     if number.startswith("+"):
         number = number[1:]
     elif number.startswith("00"):
@@ -32,7 +32,7 @@ def normalize_phone(phone: str) -> str:
             raise WhatsAppError("احذف صفر الاتصال المحلي بعد مفتاح مصر")
         if national.startswith("1") and not _EGYPT_MOBILE.fullmatch("0" + national):
             raise WhatsAppError("رقم الموبايل المصري غير صحيح")
-    return number
+    return "+" + number
 
 
 def render_message(template: str, values: dict[str, str]) -> str:
@@ -55,4 +55,4 @@ def chat_url(phone: str, message: str) -> str:
     number = normalize_phone(phone)
     if not message.strip() or "{" in message or "}" in message:
         raise WhatsAppError("الرسالة فارغة أو تحتوي على متغير غير مكتمل")
-    return f"https://wa.me/{number}?text={quote(message, safe='')}"
+    return f"https://wa.me/{number[1:]}?text={quote(message, safe='')}"
