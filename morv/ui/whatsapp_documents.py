@@ -7,12 +7,13 @@ from PySide6.QtCore import QIODevice, QSaveFile, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QFileDialog, QPlainTextEdit
 
+from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import prepare_sale_preview, sale_recipient
 from morv.ui import print_doc, printing, tokens
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, icon_button, muted
+from morv.ui.widgets import field, icon_button, muted, space_button_icon
 
 
 @contextmanager
@@ -52,7 +53,7 @@ class SaleWhatsAppPreview(Modal):
         self.phone = QComboBox()
         self.phone.addItem("اختر رقم المستلم", None)
         for number in self.recipient.phones:
-            self.phone.addItem(number, number)
+            self.phone.addItem(ltr(number), number)
         self.body.addWidget(muted(self.recipient.name))
         self.body.addWidget(field("رقم واتساب", self.phone))
         self.message = QPlainTextEdit()
@@ -73,6 +74,7 @@ class SaleWhatsAppPreview(Modal):
         for action in self._actions:
             action.setEnabled(False)
             action.setAutoDefault(False)
+            space_button_icon(action)
         self.add_footer_widget(self.save_button)
         self.add_footer_widget(self.open_button)
         self.add_close_footer()
@@ -117,7 +119,6 @@ class SaleWhatsAppPreview(Modal):
                                     printing.sale_document(data.sale, data.shop))
         dlg.print_btn.hide()
         dlg.exec()
-
 
     def open_whatsapp(self):
         data = self._reviewed_preview(self.prepared)

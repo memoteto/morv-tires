@@ -205,6 +205,20 @@ class ConvertTest(unittest.TestCase):
         with self.assertRaises(RfqError):
             self.convert(award, quote + 1000, [(self.award_lines(award)[0], 1)])
 
+    def test_receivable_lists_only_what_is_still_open(self):
+        quote = self.quote()
+        award = self.approve(quote)
+        first, second = self.award_lines(award)
+        basket = rfq_purchase.receivable(self.con, self.admin, award)[0]
+        self.assertEqual((basket["supplier"], basket["payment_days"]), ("Supplier", 30))
+        self.assertEqual([(x["id"], x["remaining"], x["dot"]) for x in basket["lines"]],
+                         [(first, 10, "2324"), (second, 5, "2324")])
+        self.convert(award, quote, [(first, 10), (second, 2)])
+        self.assertEqual([x["remaining"] for x in rfq_purchase.receivable(self.con, self.admin, award)[0]["lines"]],
+                         [0, 3])
+        self.convert(award, quote, [(second, 3)])
+        self.assertEqual(rfq_purchase.receivable(self.con, self.admin, award), [])
+
 
 if __name__ == "__main__":
     unittest.main()

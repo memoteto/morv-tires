@@ -25,6 +25,7 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.session = Session(self.fixture.con, self.fixture.cashier)
 
     def test_preview_requires_selection_and_checks_current_consent_before_invoice(self):
+        from morv.core.text import ltr
         from morv.infra import whatsapp_consents
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview
 
@@ -40,6 +41,9 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.assertEqual(dlg.message.toPlainText(), "")
         dlg.phone.setCurrentIndex(1)
         self.assertEqual(dlg.phone.currentData(), "+201100000011")
+        self.assertEqual(dlg.phone.currentText(), ltr("+201100000011"))
+        for action in (dlg.invoice_button, dlg.save_button, dlg.open_button):
+            self.assertTrue(action.property("spacedIcon"))
         self.assertIn(f.sale.number, dlg.message.toPlainText())
         self.assertTrue(dlg.invoice_button.isEnabled())
         self.assertTrue(dlg.save_button.isEnabled())
