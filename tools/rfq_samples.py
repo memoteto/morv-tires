@@ -84,6 +84,9 @@ def capture(out):
                         for state in states:
                             if state=='expanded':
                                 (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
+                                _settle(app)
+                                editor = root.minimum_year if name.startswith('request') else root.term_editors['freight_amount'][0]
+                                root.form_scroll.ensureWidgetVisible(editor,0,0)
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=name!='workbench',screen_h=height)
                             info = report['pages' if name=='workbench' else 'dialogs'][tag]
