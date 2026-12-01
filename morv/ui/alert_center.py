@@ -10,6 +10,8 @@ from morv.ui.widgets import Notice, muted
 from morv.ui.alert_feed import feed_for
 from morv.ui import icons, tokens
 
+BELL_GAP = 6
+MIN_HEIGHT = 240
 ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
 
 
@@ -83,6 +85,7 @@ class AlertCenter(Modal):
         self.counter = muted("جارٍ تحميل الإشعارات…")
         self.body.addWidget(self.counter)
         self.body.addWidget(self.rows)
+        self.body.addStretch(1)
         self.refresh_button = QPushButton("تحديث")
         self.refresh_button.clicked.connect(self.reload)
         self.add_close_footer(self.reject)
@@ -90,13 +93,50 @@ class AlertCenter(Modal):
         self.feed.finished.connect(self._render)
         self.reload()
 
-    def showEvent(self, event):
-        super().showEvent(event)
+    def _bell_anchor(self):
         anchor = getattr(self.parentWidget(), "alert_button", None)
-        if anchor is not None:
-            point = anchor.mapToGlobal(anchor.rect().bottomRight())
-            self.move(point.x() - self.width(), point.y() + 6)
+        return anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor is not None else None
+
+    def _limit_height(self) -> None:
+        """Never taller than the room under the bell, so the bell stays visible."""
+        point, screen = self._bell_anchor(), self.screen()
+        if point is not None and screen is not None:
+            self.setMaximumHeight(max(MIN_HEIGHT, screen.availableGeometry().bottom() - point.y() - BELL_GAP + 1))
+
+    def _anchor(self) -> None:
+        point = self._bell_anchor()
+        if point is not None:
+            self.move(point.x(), point.y() + BELL_GAP)
             self._clamp_position()
+
+    def _fit_to_rows(self) -> None:
+        """Size to the laid-out rows; the shared fit trusts word-wrap hints that are taller than the rows."""
+        if not self.isVisible():
+            return
+        self._limit_height()
+        self.layout().activate()
+        self.body.activate()
+        content = max(self.counter.geometry().bottom(), self.rows.geometry().bottom())
+        content += 1 + self.body.contentsMargins().bottom()
+        chrome = self.header.height() + self.notice.parentWidget().sizeHint().height() + self.footer.sizeHint().height()
+        height = min(self.maximumHeight(), chrome + content)
+        self.scroll.setMinimumHeight(min(content, height - chrome))
+        self.scroll.parentWidget().layout().invalidate()
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.width(), height)
+        self._anchor()
+
+    def _fit_height(self) -> None:
+        self._fit_to_rows()
+
+    def _refit_visible_content(self) -> None:
+        self._fit_to_rows()
+
+    def showEvent(self, event):
+        self._limit_height()
+        super().showEvent(event)
+        self._anchor()
 
     def _clear_rows(self):
         while self.rows_layout.count():
