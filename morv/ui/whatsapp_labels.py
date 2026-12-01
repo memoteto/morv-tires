@@ -3,6 +3,7 @@ KINDS = {
     "sale": "فاتورة بيع",
     "customer_statement": "كشف حساب عميل",
     "supplier_statement": "كشف حساب مورد",
+    "supplier_rfq": "طلب عرض سعر لمورد",
     "installment_reminder": "تذكير بقسط",
 }
 

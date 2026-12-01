@@ -63,6 +63,21 @@ def capture(out):
                     dot='2424' if i==0 else None,conformity='match',tax_rate_bp=1400,deductible=True)
                     for i,ln in enumerate(lines)))
 
+            from morv.infra import whatsapp,whatsapp_consents
+            from morv.ui.whatsapp_documents import RfqWhatsAppPreview
+            from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
+            from morv.infra import shop
+            shop.save_identity(con,user,shop.Shop(name='محل تجريبي',phone='01000000099'))
+            base = whatsapp.load(con)
+            whatsapp.save(con,user,replace(base,enabled=True,enabled_types=('supplier_rfq',)),expected=base)
+            whatsapp_consents.grant(con,user,'supplier',sids[0],'supplier_rfq','01000000000',confirmed=True,expected=None)
+
+            def whatsapp_view():
+                dialog = RfqWhatsAppPreview(session,request.request_id)
+                dialog.supplier.setCurrentIndex(1)
+                dialog.phone.setCurrentIndex(1)
+                return dialog
+
             def award_view():
                 first = CompareDialog(session,request.request_id)
                 first.run_best()
@@ -91,6 +106,8 @@ def capture(out):
                                   ('compare_award',award_view),
                                   ('receive',receive_view),
                                   ('prices',lambda:PriceHistoryDialog(session)),
+                                  ('whatsapp',whatsapp_view),
+                                  ('documents',lambda:SupplierDocumentsDialog(True)),
                                   ('workbench',lambda:RfqPage(session)),
                                   ('workbench_award',workbench_award)]:
                     root = make()
@@ -165,7 +182,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith('workbench') and name not in ('receive','prices') and not name.startswith('compare'):
+                            if not name.startswith('workbench') and name not in ('receive','prices','whatsapp','documents') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')

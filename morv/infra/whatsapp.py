@@ -3,7 +3,7 @@ import json
 from dataclasses import asdict
 
 from morv.core.whatsapp import WhatsAppError
-from morv.core.whatsapp_policy import (WhatsAppConfig, require_enabled,
+from morv.core.whatsapp_policy import (DEFAULT_TEMPLATES, WhatsAppConfig, require_enabled,
                                        require_reminder_consent, validate_config)
 from morv.infra import settings, whatsapp_consents
 from morv.infra.db.connection import read_snapshot, transaction
@@ -24,6 +24,9 @@ def load(con) -> WhatsAppConfig:
             if type(values[name]) is not list:
                 raise ValueError
             values[name] = tuple(values[name])
+        # Configs saved before a template kind existed keep working and get its default.
+        if type(values["templates"]) is dict:
+            values["templates"] = {**DEFAULT_TEMPLATES, **values["templates"]}
         config = WhatsAppConfig(**values)
         validate_config(config)
     except (TypeError, ValueError) as e:
