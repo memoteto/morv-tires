@@ -43,7 +43,7 @@ class SettingsHubTest(unittest.TestCase):
         self.assertTrue(page.back.isHidden())
         self.assertEqual(len(page.hub.cards), 4)
         self.assertEqual(set(page.destinations), set(page.links))
-        self.assertEqual(len(page.links), 11)
+        self.assertEqual(len(page.links), 12)
         self.assertTrue(all(not btn.icon().isNull() for btn in page.links.values()))
         page.links["shop"].click()
         self.assertEqual(page.current_key, "shop")
@@ -72,14 +72,16 @@ class SettingsHubTest(unittest.TestCase):
         users.set_permission(self.con, self.admin, cashier.id, "settings.edit", True)
         page = SettingsPage(Session(self.con, cashier))
         self.addCleanup(dispose, page, self.app)
-        self.assertEqual(set(page.destinations), {"shop", "printing", "item_fields", "backup", "appearance", "shortcuts"})
+        self.assertEqual(set(page.destinations), {"shop", "printing", "whatsapp", "item_fields", "backup", "appearance", "shortcuts"})
         self.assertFalse(page.open_page("users"))
         self.assertTrue(page.open_page("shop"))
         self.assertTrue(page.open_page("printing"))
+        self.assertTrue(page.open_page("whatsapp"))
         users.set_permission(self.con, self.admin, cashier.id, "settings.edit", False)
         page.show_hub()
         self.assertFalse(page.open_page("shop"))
         self.assertFalse(page.open_page("printing"))
+        self.assertFalse(page.open_page("whatsapp"))
 
     def test_adaptive_grid_reflows_without_losing_widgets(self):
         from itertools import combinations
