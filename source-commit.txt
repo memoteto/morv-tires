@@ -1,0 +1,5 @@
+source_ref=fix/w4-toast-timer-diagnostics
+source_sha=319752b9135eacd60cf0d80a807542d5bbfefa71
+checkout_sha=225065e607912e5040a557130c3050b797013ae9
+run_id=46572524624
+run_attempt=1
