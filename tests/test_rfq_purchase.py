@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from morv.core.rfq import Discount, QuantityPrice, QuoteLine, QuoteTerms, RequestLine, RfqError
-from morv.infra import reports, rfq, rfq_awards, rfq_prices, rfq_purchase, users
+from morv.infra import reports, rfq, rfq_awards, rfq_documents, rfq_prices, rfq_purchase, users
 from morv.infra.db.connection import open_db
 from morv.infra.db.migrator import migrate
 from morv.infra.purchasing import PurchaseError
@@ -258,6 +258,15 @@ class ConvertTest(unittest.TestCase):
             rfq_prices.history(self.con, None)
         self.assertEqual({p.status for p in rfq_prices.history(self.con, self.admin, today="2999-01-01")
                           if p.kind == "quote"}, {"منتهٍ"})
+
+    def test_request_table_lists_needs_without_naming_any_supplier(self):
+        table = rfq_documents.request_table(self.con, self.admin, self.request.request_id)
+        self.assertEqual([r[1][1:] for r in table.rows], [("Tire 0", "10", "2024", ""), ("Tire 1", "5", "", "")])
+        self.assertIn("RFQ-", table.title)
+        text = repr(table)
+        self.assertNotIn("Supplier", text)
+        with self.assertRaises(RfqError):
+            rfq_documents.request_table(self.con, None, self.request.request_id)
 
 
 if __name__ == "__main__":
