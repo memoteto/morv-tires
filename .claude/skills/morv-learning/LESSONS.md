@@ -2,7 +2,7 @@
 
 مرجع واحد دائم لـ ChatGPT وClaude وWork وأي وكيل يعمل على المستودع. آخر جرد: 2026-12-01، أساس الكود `aba259c8006853ccee3a73b3fd3fee32e6611849`.
 
-هذا السجل يجمع الدروس القابلة لإعادة الاستخدام، لا يكرر تقارير طلبات الدمج أو يحل محل القواعد المعتمدة في [CLAUDE.md](../../../CLAUDE.md) و[AGENTS.md](../../../AGENTS.md). اقرأ القسم المتعلق بالمهمة فقط، وراجع الكود الحالي والاختبار والدليل الأصلي قبل التطبيق. عبارة «مثبت» تعني أن المصدر المرتبط يسجل قياسًا أو اختبارًا مثبتًا؛ ليست إعادة تنفيذ جميع الاختبارات في هذا الجرد. «مقترح» ليس سياسة تشغيل معتمدة، و«غير محسوم» لا يساوي إصلاحًا. نجاح CI لا يعني قبول المالك أو الدمج.
+هذا السجل يجمع الدروس القابلة لإعادة الاستخدام، لا يكرر تقارير طلبات الدمج أو يحل محل القواعد المعتمدة في [AGENTS.md](../../../AGENTS.md). اقرأ القسم المتعلق بالمهمة فقط، وراجع الكود الحالي والاختبار والدليل الأصلي قبل التطبيق. عبارة «مثبت» تعني أن المصدر المرتبط يسجل قياسًا أو اختبارًا مثبتًا؛ ليست إعادة تنفيذ جميع الاختبارات في هذا الجرد. «مقترح» ليس سياسة تشغيل معتمدة، و«غير محسوم» لا يساوي إصلاحًا. نجاح CI لا يعني قبول المالك أو الدمج.
 
 ## الفهرس
 
@@ -23,7 +23,7 @@
 
 في #219 كان عرض Modal الفعلي 760 على شاشة 800؛ عمودان يحتاجان 812. على 1366×768 ظهر عيب منفصل: التمرير 32px لأن خانة الاختيار خارج البطاقتين. حدد availableGeometry والعرض الفعلي والحدود والفجوات؛ اختبر جانبي breakpoint والطي والقيم والتذييل. لا تفترض أن كل فرق إحداثيات خطأ RTL.
 
-**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [CI 46367082182](https://github.com/memoteto/morv-tires/actions/runs/46367082182)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [CI 46367082182](https://github.com/memoteto/morv-tires/actions/runs/46367082182)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-02 — مركزية العقد السلوكي لا مجرد الأدوات
 
@@ -31,13 +31,15 @@
 
 #219 اجتاز CI وظهر فراغ في بطاقة مطوية؛ صور المالك كشفت اختلاف نموذج العميل والمورد رغم الأدوات المشتركة. #222 استخرج SectionedFormModal. اختبر مستهلكًا محايدًا وكل المستهلكين وحالات الطي والتوسيع؛ افحص الحاوية المرئية والعرض المشغول لا وجود العناصر وحده. قبول صور CI لا يثبت كل الأجهزة.
 
-**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [#222](https://github.com/memoteto/morv-tires/pull/222)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [#222](https://github.com/memoteto/morv-tires/pull/222)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-03 — ملكية عناصر Qt في الاختبار
 
 **الحالة:** مثبت.
 
 #231: زر نافذة مستقلة احتفظ بـ WA_SetCursor بعد unsetCursor بينما الزر الابن لم يحتفظ به؛ لا تغيّر كود الإنتاج لإصلاح fixture لا يماثله. اختبر عنصرًا ابنًا وحركة ماوس فعلية والثيمين، واحتفظ بشرط إزالة العلم. أبق مراجع الصفحات حتى انتهاء الاختبار ونظّف العناصر قبل إغلاق القاعدة.
+
+عند اختبار المؤشر تحقق أيضًا من ArrowCursor وWA_SetCursor الموروث والمخصص بعد unsetCursor؛ الاختبار الأبوي هو المرجع لا زر نافذة مستقلة.
 
 **المصدر:** [#231](https://github.com/memoteto/morv-tires/pull/231)؛ [CI 46420981912](https://github.com/memoteto/morv-tires/actions/runs/46420981912)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
 
@@ -55,6 +57,8 @@
 
 #217/#233 سجلا فشلًا عابرًا في progress=4000؛ #239 أثبت على Windows أن qWait(80) انتهى والمؤقت 50ms متأخر وremaining=0 وtimeouts=0؛ QEventLoop سلّم خمسة timeouts خلال 250ms. استخدم wait_until بشرط حقيقي بعد إثبات المشكلة؛ لا تزِد sleep ولا تعطّل اختبار التقدم/الانتهاء. الدليل القديم وحده لم يثبت السبب؛ القياس اللاحق هو المرجع.
 
+احتفظ بتأكيدات التقدم والانتهاء وإزالة التكرار والتنظيف. لا تعمم دليل الفشل العابر الأقدم على كل أعطال Windows.
+
 **المصدر:** [#239](https://github.com/memoteto/morv-tires/pull/239)؛ [319752b](https://github.com/memoteto/morv-tires/commit/319752b9135eacd60cf0d80a807542d5bbfefa71)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
 
 ### QT-06 — خيط القراءة وGIL والحذف المؤجل
@@ -63,7 +67,7 @@
 
 #233: تجمد قارئ SELECT 1 حقيقي مع qWait؛ watchdog 20s، وأخّر qWait(300) خيط Python إلى 301ms، بينما حلقة Qt حقيقية أكملت 500 قارئ. استخدم polling بحلقة أحداث محدودة واختبار subprocess؛ لا تتهم آخر لقطة أو تغيّر workers.wait_all بلا stack/reproducer.
 
-**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-07 — منع حلقة LayoutRequest عند الخمول
 
@@ -71,7 +75,9 @@
 
 #233: مؤقت refit صفري لم يُسلّم بعد، ثم قياس 88,260 LayoutRequest و43,696 refit خلال 3s أثبت إعادة إبطال الأب من الابن. لا تعتبر عدد processEvents دليلاً على التسليم؛ أعد الإبطال عند تغير المحتوى فقط واختبر استقرار الخمول والتمرير دون إضعاف الصفر المطلوب.
 
-**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+تحقق من الطلبات المؤجلة وتوصيل المؤقت قبل تصوير الواجهة؛ احتفظ بتأكيد عدم refit أثناء الخمول.
+
+**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-08 — حدود النافذة بعد اكتمال البيانات
 
@@ -79,7 +85,7 @@
 
 #233: سجل فارغ (100,320,600,161) على شاشة 800×800 توسع إلى (100,320,760,700) خارجها. اختبر الانتقال الفارغ/الممتلئ بعد نتيجة غير متزامنة؛ حفظ المركز وإعادة clamping واحتواء الإطار والتذييل.
 
-**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-09 — رؤية الإجراء ليست عضويته في الحاوية
 
@@ -87,7 +93,9 @@
 
 #233: نقل زر العكس المخفي إلى التذييل المشترك غيّر العضوية؛ اختبر مخفيًا/معطلًا في الفارغ ومرئيًا في الممتلئ. رفض المالك الصورة رغم نجاح CI؛ كانت حالة الفراغ لا تزال محلية. اجعل العقد السلوكي مركزيًا واختبر كل المستهلكين. لا تستنتج من findChildren وحده إمكانية الاستخدام.
 
-**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [CI 46431994121](https://github.com/memoteto/morv-tires/actions/runs/46431994121)؛ [CI 46433563958](https://github.com/memoteto/morv-tires/actions/runs/46433563958)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+افحص كل المستهلكين والاختبارات قبل النشر: فارغ وممتلئ ومعطل وانتقالات، وملكية التذييل والهندسة والثيمين. إذا اختلفت لقطة الجهاز عن CI فتحقق من مسار المصدر وقت التشغيل، ولا تنسبها إلى نسخة قديمة بلا دليل.
+
+**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [CI 46431994121](https://github.com/memoteto/morv-tires/actions/runs/46431994121)؛ [CI 46433563958](https://github.com/memoteto/morv-tires/actions/runs/46433563958)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-10 — اختبار أزرار التذييل بعد وصول Show
 
@@ -111,7 +119,9 @@
 
 #233: اربط الصف المحدد بالـproxy ومعرّف العمل الثابت ومصدر المستند عند تداخل المعرّفات؛ اختبر الفرز والتصفية والتحديث وعدم عكس غير قابل للعكس أو ترحيل بالنقر المزدوج. قس تجهيز البيانات والرسم والبحث والخمول والعمر منفصلة، لا تخلطها في زمن فتح واحد.
 
-**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](../morv-bugfix/CHANGELOG.md).
+افصل تجهيز السجل عن الرسم واستخدم قارئات البيانات الموجودة وادمج طلبات التحديث المتزامنة عند ثبوت أن التجهيز يحجب الواجهة.
+
+**المصدر:** [#233](https://github.com/memoteto/morv-tires/pull/233)؛ [سجل المهارة](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md).
 
 ### QT-13 — قياس توزيع العرض والارتفاع قبل إضافة تمرير
 
@@ -126,6 +136,8 @@
 **الحالة:** مثبت.
 
 #247/#249: عرض 180px مع خط غير مهيأ أعطى text advance=72px وارتفاع 12px؛ الثيم الحقيقي 410px و63px (سطر 21px). طبّق theme، polish، وقس تجاوز النص للعرض قبل اختبار الالتفاف؛ لا تعتمد على QApplication مشترك أو ترتيب الاختبارات.
+
+سجّل effective font وtext advance وline height وheight-for-width عند فشل غير مفسر؛ التصحيح 1126e18 وCI 46639777441 (192 اختبارًا في شظية Windows التي فشلت سابقًا)، الدمج bb37e15. لم يتغير تخطيط الإنتاج.
 
 **المصدر:** [#247](https://github.com/memoteto/morv-tires/pull/247)؛ [#249](https://github.com/memoteto/morv-tires/pull/249)؛ [CI 46633174407](https://github.com/memoteto/morv-tires/actions/runs/46633174407)؛ [CI 46637053662](https://github.com/memoteto/morv-tires/actions/runs/46637053662)؛ [CI 46639777441](https://github.com/memoteto/morv-tires/actions/runs/46639777441).
 
@@ -215,6 +227,8 @@
 
 #243: اختبار 52→53 مرّر القائمة غير المحدودة بعد 0054 فأعاد [53,54] بدل [53]. ثبت الحد التاريخي دون توسيع التوقع؛ تحقق من البصمات والنسخة الاحتياطية وحفظ الصفوف وFKs وidempotence ثم كل الترقيات المتبقية. #221/#224/#226/#232 أكدت اعتماد بعض الاختبارات على مخططات وسيطة؛ افحص المستهلكين قبل إضافة عمود أو فحص.
 
+في تصحيح bc2ae80 بقيت تأكيدات الترقية التاريخية الدقيقة وأضيف تحقق الترقية الكاملة؛ CI 46605923552 سجل 1856 اختبارًا لكل نظام. افحص هوية الترقية ووقت النسخ الاحتياطي أيضًا، ولا تغيّر migrator الإنتاج لإرضاء fixture.
+
 **المصدر:** [#243 — تعليق](https://github.com/memoteto/morv-tires/pull/243#issuecomment-7305180100)؛ [#243 — تعليق](https://github.com/memoteto/morv-tires/pull/243#issuecomment-7305331899)؛ [#221 — تعليق](https://github.com/memoteto/morv-tires/pull/221#issuecomment-7272108798)؛ [#224 — تعليق](https://github.com/memoteto/morv-tires/pull/224#issuecomment-7274603902)؛ [#232 — تعليق](https://github.com/memoteto/morv-tires/pull/232#issuecomment-7280629837)؛ [CI 46605923552](https://github.com/memoteto/morv-tires/actions/runs/46605923552).
 
 ### DB-02 — لقطات الأعمدة التاريخية
@@ -231,7 +245,9 @@
 
 #242: addCleanup(con.close) داخل TemporaryDirectory جعل Windows يحاول حذف المجلد قبل إغلاق الاتصال (WinError 32). استخدم closing داخل نطاق المجلد أو سجل تنظيف المجلد أولًا ثم الاتصال؛ transaction context لا يغلق الاتصال.
 
-**المصدر:** [#242](https://github.com/memoteto/morv-tires/pull/242)؛ [CI 46582108938](https://github.com/memoteto/morv-tires/actions/runs/46582108938)؛ [سجل morv-feature](../morv-feature/CHANGELOG.md).
+أغلق الاتصال حتى عند فشل assertion؛ لا تعتبر سياق transaction إغلاقًا للاتصال.
+
+**المصدر:** [#242](https://github.com/memoteto/morv-tires/pull/242)؛ [CI 46582108938](https://github.com/memoteto/morv-tires/actions/runs/46582108938)؛ [سجل morv-feature](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-feature/CHANGELOG.md).
 
 ### DB-04 — الفحوص المشتركة والمخطط الوسيط
 
@@ -303,7 +319,9 @@
 
 مراجعة سابقة وجدت قبول مرتجع بيع آجل جرى تحصيله بما يجعل الرصيد سالبًا؛ افحص كل مسار جديد لتغيير الرصيد عبر المبيعات والتحصيل والمرتجع والعكس والحدود، واربط الرصيد بالتقرير والقيد. صلاحية الترحيل لا تعني صلاحية العكس؛ اختبرهما مستقلتين.
 
-**المصدر:** [سجل morv-review](../morv-review/CHANGELOG.md)؛ [سجل morv-feature](../morv-feature/CHANGELOG.md).
+في 2026-11-21 أضيف اختبار صلاحية العكس منفصلًا إلى إجراء تطوير الوظيفة لأن صلاحية العكس لم تكن مختبرة.
+
+**المصدر:** [سجل morv-review](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-review/CHANGELOG.md)؛ [سجل morv-feature](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-feature/CHANGELOG.md).
 
 ### ACC-05 — مبلغ التسوية ليس القيمة الدفترية
 
@@ -325,12 +343,12 @@
 
 - معرف ثابت لكل درس؛ حدّث نفس المدخل إن تكرر السبب أو ظهر قياس يصحح الاستنتاج، ولا تنشئ مدخلًا مكررًا.
 - اكتب الملاحظة المقاسة والسبب المثبت والقاعدة الوقائية وحالة التحقق ورابط PR/التعليق/الالتزام/CI، ولا تنس حدودها. التفاصيل الخام في المصدر.
-- القاعدة التنفيذية المختصرة تبقى في المهارة المختصة عند الحاجة؛ سجل CHANGELOG القديم محفوظ، والتحديثات القادمة تشير إلى معرف الدرس بدل إعادة سرد الأدلة. لا تنقل قواعد مالية أو تغيّر صلاحيات أو اختبارات بمجرد تدوين درس.
+- القواعد العامة في AGENTS.md والإجراءات المتخصصة في المهارات. سجلات CHANGELOG القديمة مؤرشفة في الالتزام المثبت أدناه؛ لا تُنشأ مجددًا. راجع إجراء الصيانة في morv-learning؛ تحديث الدرس لا يغير قاعدة عمل معتمدة.
 - إذا كانت هناك مهمة متوازية تملك ملف السجل، اكتب الدليل في PR المهمة بعلامة `MORV-LESSON` وحالته، ثم يُستدرك في السجل عند توفر نطاق كتابة معتمد. لا تُسمّ التحقيق غير المكتمل درسًا مثبتًا.
 - الالتزام بفرع معزول وموافقة المالك على الدمج وCI والمراجعة البصرية حسب النطاق؛ لا يتضمن هذا السجل تفويضًا تلقائيًا.
 
 ## نطاق الجرد الأول وحدوده
 
 - فُحصت قائمة 231 طلب دمج (كل الصفحات المتاحة وقت الجرد حتى #265)، و330 تعليقًا عامًا على البلاغات وطلبات الدمج، و152 تعليق مراجعة inline عبر جميع صفحاتها المتاحة، بحثًا عن الدروس والتعلم والأسباب الموثقة. أُعيد فتح المصادر المرشحة، بما فيها تعليقات كلود #221/#224/#226/#232/#244، مع مراجعة ملفات المهارات الست وملفات CHANGELOG الخمسة على الالتزام المحدد. بُحث عن رسائل الالتزامات lesson/learning/changelog/root cause/درس، وقُرئت الرسائل ذات الصلة. لم يُعد تشغيل كل اختبارات التاريخ، ولم تُفحص كل رسالة من كل فرع أو كل مراجعة مستقلة؛ لذلك لا يدّعي هذا الجرد حصرًا مطلقًا لأي ملاحظة غير مفهرسة أو غير متاحة.
-- مصادر الأرشيف الأصلية محفوظة، ومنها [morv-bugfix CHANGELOG](../morv-bugfix/CHANGELOG.md)، [morv-feature CHANGELOG](../morv-feature/CHANGELOG.md)، [morv-review CHANGELOG](../morv-review/CHANGELOG.md)، [morv-pr-merge CHANGELOG](../morv-pr-merge/CHANGELOG.md)، [morv-report CHANGELOG](../morv-report/CHANGELOG.md)، و[النسخة السابقة من morv-learning](https://github.com/memoteto/morv-tires/blob/aba259c8006853ccee3a73b3fd3fee32e6611849/.claude/skills/morv-learning/SKILL.md).
+- مصادر الأرشيف الأصلية محفوظة، ومنها [morv-bugfix CHANGELOG](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-bugfix/CHANGELOG.md)، [morv-feature CHANGELOG](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-feature/CHANGELOG.md)، [morv-review CHANGELOG](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-review/CHANGELOG.md)، [morv-pr-merge CHANGELOG](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-pr-merge/CHANGELOG.md)، [morv-report CHANGELOG](https://github.com/memoteto/morv-tires/blob/b1b880e722217a9a42b9ebbc2023c5e9823fbac3/.claude/skills/morv-report/CHANGELOG.md)، و[النسخة السابقة من morv-learning](https://github.com/memoteto/morv-tires/blob/aba259c8006853ccee3a73b3fd3fee32e6611849/.claude/skills/morv-learning/SKILL.md).
 - لا يُستبدل سجل البلاغات المعروفة أو قرارات التصميم بهذا المرجع. عند إعادة فتح درس قديم، اذكر المعرف والالتزام الحالي وما ثبت الآن.
