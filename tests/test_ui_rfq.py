@@ -278,3 +278,59 @@ class RfqUiTest(unittest.TestCase):
         self.assertIs(page.currentWidget(),page.form_page)
         page.back_to_list()
         self.assertIs(page.currentWidget(),page.list_page)
+
+
+@require_qt()
+class RfqCompareUiTest(unittest.TestCase):
+    def setUp(self):
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq
+        from morv.ui.session import Session
+        self.fixture = fixtures.RfqTest('test_request_revisions_snapshots_stale_editor_and_replay')
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        self.app = get_app()
+        assert_no_widget_leaks(self)
+        self.session = Session(self.fixture.con, self.fixture.admin)
+        f = self.fixture
+        self.saved = f.request()
+        ids = [x['id'] for x in rfq.get_request(f.con, f.admin, self.saved.request_id)['lines']]
+        for supplier, price in ((f.suppliers[0], 10000), (f.suppliers[1], 9000)):
+            f.quote(self.saved, supplier=supplier, lines=(
+                QuoteLine(ids[0], 'a', 10, price, dot='2324', conformity='match'),
+                QuoteLine(ids[1], 'b', 5, 20000, dot='2324', conformity='match')))
+
+    def test_best_offer_manual_edit_and_approval(self):
+        from morv.core.money import fmt
+        from morv.infra import rfq_awards
+        from morv.ui.rfq_compare_dialog import CompareDialog
+        dlg = own_widget(self, CompareDialog(self.session, self.saved.request_id))
+        self.assertFalse(dlg.approve_button.isEnabled())
+        dlg.run_best()
+        self.assertEqual(dlg.method, 'best_complete')
+        self.assertEqual(dlg.metrics['التكلفة الاقتصادية'].text(), fmt(190000))
+        self.assertEqual(dlg.metrics['التغطية'].text(), 'كاملة')
+        self.assertTrue(dlg.approve_button.isEnabled())
+        dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 0)
+        self.assertEqual(dlg.method, 'manual')
+        self.assertIn('ناقص', dlg.metrics['التغطية'].text())
+        dlg.reason.setText('partial order approved')
+        dlg.approve()
+        self.assertIsNotNone(dlg.saved, dlg.notice.text())
+        awards = rfq_awards.get_awards(self.session.con, self.session.user, self.saved.request_id)
+        self.assertEqual((awards[0]['method'], awards[0]['effective']), ('manual', True))
+
+    def test_effective_award_opens_read_only_and_cancels(self):
+        from morv.infra import rfq_awards
+        from morv.ui.rfq_compare_dialog import CompareDialog
+        first = own_widget(self, CompareDialog(self.session, self.saved.request_id))
+        first.run_suggestion()
+        self.assertIn('أمثل', first.metrics['حالة البحث'].text())
+        first.approve()
+        self.assertIsNotNone(first.saved, first.notice.text())
+        shown = own_widget(self, CompareDialog(self.session, self.saved.request_id))
+        self.assertEqual(shown.metrics['التغطية'].text(), 'اعتماد ساري')
+        shown.reason.setText('plan changed')
+        shown.cancel_award()
+        self.assertFalse(rfq_awards.get_awards(self.session.con, self.session.user,
+                                               self.saved.request_id)[0]['effective'])
