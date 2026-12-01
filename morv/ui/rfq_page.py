@@ -3,10 +3,12 @@ import uuid
 
 from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
 
+from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import rfq
+from morv.infra import rfq, rfq_awards
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
+from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
 from morv.ui.widgets import field, muted, space_button_icon
 
@@ -53,6 +55,11 @@ class RfqPage(ListPage):
             if quote_id is None:
                 label.setObjectName('cardTitle')
             self.preview_layout.addWidget(label)
+        award = next((a for a in rfq_awards.get_awards(self.session.con,self.session.user,row_id) if a['effective']),None)
+        if award:
+            label = muted(f"اعتماد ساري رقم {award['award_no']} — {METHODS[award['method']]} · المستحق {fmt(award['payable'])}")
+            label.setObjectName('cardTitle')
+            self.preview_layout.addWidget(label)
         for ln in request['lines']:
             self.preview_layout.addWidget(muted(f"{ln['item_snapshot']['name']} · الكمية {ln['qty']}"))
         quotes = rfq.list_quotes(self.session.con, self.session.user, request['revision_id'])
@@ -61,23 +68,28 @@ class RfqPage(ListPage):
         for q in quotes:
             self.quote_choice.addItem(f"{q[2]} · إصدار {q[3]} · " + ('مسحوب' if q[7]=='withdrawn' else q[4]), q[0])
         self.preview_layout.addWidget(field('عروض الموردين', self.quote_choice))
-        self.record_feature_action('purchase.rfq.edit', 'فتح الطلب', lambda: self.open_dialog(row_id), 'fa6-eye',
-                                   enabled=self.can_edit())
-        self.record_feature_action('purchase.rfq.quote', 'تسجيل / تعديل عرض',
-            lambda: self.open_quote(row_id, self.quote_choice.currentData()), 'fa6-truck',
-            enabled=self.session.can('purchases.rfq.quotes') and request['state']=='open')
-        self.record_feature_action('purchase.rfq.withdraw', 'سحب العرض المحدد',
-            lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
-            enabled=self.session.can('purchases.rfq.quotes') and bool(quotes))
-        self.record_feature_action('purchase.rfq.cancel', 'إلغاء الطلب',
-            lambda: self.change_state(row_id, request), 'fa6-lock',
-            enabled=self.session.can('purchases.rfq.cancel') and request['state']=='open')
-        self.record_feature_action('purchase.rfq.history', 'سجل إصدارات العروض',
-            lambda: self.open_history(row_id), 'fa6-clock')
+        open_quotes = self.session.can('purchases.rfq.quotes') and request['state']=='open'
+        self.record_feature_actions([
+            ('purchase.rfq.edit', 'فتح الطلب', lambda: self.open_dialog(row_id), 'fa6-eye', self.can_edit()),
+            ('purchase.rfq.quote', 'تسجيل / تعديل عرض',
+             lambda: self.open_quote(row_id, self.quote_choice.currentData()), 'fa6-truck', open_quotes),
+            ('purchase.rfq.compare', 'مقارنة واعتماد', lambda: self.open_compare(row_id),
+             'fa6-magnifying-glass', self.session.can('purchases.rfq.view') and request['state']=='open'),
+            ('purchase.rfq.history', 'سجل إصدارات العروض', lambda: self.open_history(row_id), 'fa6-clock', True),
+            ('purchase.rfq.withdraw', 'سحب العرض المحدد',
+             lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
+             self.session.can('purchases.rfq.quotes') and bool(quotes)),
+            ('purchase.rfq.cancel', 'إلغاء الطلب', lambda: self.change_state(row_id, request), 'fa6-lock',
+             self.session.can('purchases.rfq.cancel') and request['state']=='open')])
         for button in self.preview_footer.findChildren(QPushButton):
             space_button_icon(button)
         for revision in rfq.request_history(self.session.con, self.session.user, row_id):
             self.preview_layout.addWidget(muted(f"إصدار {revision[1]} · {revision[4]} · {revision[5]}"))
+
+    def open_compare(self, request_id):
+        dialog = CompareDialog(self.session, request_id, self)
+        if dialog.exec() and dialog.saved:
+            self.reload(keep_id=request_id)
 
     def open_quote(self, request_id, quote_id):
         dialog = QuoteDialog(self.session, request_id, quote_id, self)

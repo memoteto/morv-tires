@@ -16,12 +16,13 @@ def capture(out):
     from PySide6.QtCore import QRect,QPoint
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
-    from morv.infra import users,rfq
+    from morv.infra import users,rfq,rfq_awards
     from morv.infra.db.connection import open_db
     from morv.infra.db.migrator import migrate
     from morv.ui.session import Session
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_page import RfqPage
     from morv.ui.widgets import dispose
     from tools.ui_audit import _settle,_capture_checked
@@ -53,6 +54,19 @@ def capture(out):
                 lines=tuple(QuoteLine(ln['id'],f'lot{i}',ln['qty'],325000 if i==0 else 450000,
                     dot='2324' if i==0 else None,conformity='match',tax_rate_bp=1400,deductible=True)
                     for i,ln in enumerate(lines)))
+            rfq.save_quote(con,user,request_key='rfq-visual-rival',rfq_revision_id=request.revision_id,
+                supplier_id=sids[1],reference='Q-2026-106',issued=today,expires=expires,
+                terms=QuoteTerms(price_mode='exclusive',freight_amount=10000,payment_days=15),
+                lines=tuple(QuoteLine(ln['id'],f'lot{i}',ln['qty'] if i==0 else 2,315000 if i==0 else 440000,
+                    dot='2424' if i==0 else None,conformity='match',tax_rate_bp=1400,deductible=True)
+                    for i,ln in enumerate(lines)))
+
+            def award_view():
+                first = CompareDialog(session,request.request_id)
+                first.run_best()
+                first.approve()
+                dispose(first,app)
+                return CompareDialog(session,request.request_id)
             for dark in (False,True):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
@@ -63,6 +77,8 @@ def capture(out):
                                   ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('tiers',lambda:TierDialog((),quantity=True,mode='all_units',parent=None)),
+                                  ('compare',lambda:CompareDialog(session,request.request_id)),
+                                  ('compare_award',award_view),
                                   ('workbench',lambda:RfqPage(session))]:
                     root = make()
                     try:
@@ -72,6 +88,9 @@ def capture(out):
                         _settle(app)
                         if name=='workbench':
                             root.show_preview_id(request.request_id)
+                        if name=='compare':
+                            root.run_best()
+                            _settle(app)
                         if name=='quote_partial':
                             root.lines=root.lines[:1]
                             root.refresh_lines()
@@ -133,12 +152,16 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if name!='workbench':
+                            if name!='workbench' and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
                     finally:
                         dispose(root,app)
+                        if name=='compare_award':
+                            rfq_awards.cancel_award(con,user,award_id=rfq_awards.get_awards(
+                                con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{mode}',
+                                reason='visual sample')
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
 

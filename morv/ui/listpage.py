@@ -460,8 +460,9 @@ class ListPage(QWidget):
         return button
 
     def record_feature_actions(self, specs) -> None:
-        """Place registered record actions two per row: (feature, text, on_click, icon_name)."""
-        buttons = [self._feature_button(f, "record_actions", t, c, i, True) for f, t, c, i in specs]
+        """Place registered record actions two per row: (feature, text, on_click, icon_name[, enabled])."""
+        buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
+                   for f, t, c, i, *rest in specs]
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
 
