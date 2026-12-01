@@ -13,7 +13,7 @@ from tools.ui_audit import SIZES, _screen_config
 def capture(out):
     from datetime import date,timedelta
     from dataclasses import replace
-    from PySide6.QtCore import QRect
+    from PySide6.QtCore import QRect,QPoint
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
     from morv.infra import users,rfq
@@ -86,7 +86,14 @@ def capture(out):
                                 (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
                                 _settle(app)
                                 editor = root.minimum_year if name.startswith('request') else root.term_editors['freight_amount'][0]
-                                root.form_scroll.ensureWidgetVisible(editor,0,0)
+                                viewport = root.form_scroll.viewport()
+                                top = editor.mapTo(root.form_scroll.widget(),QPoint()).y()
+                                root.form_scroll.verticalScrollBar().setValue(
+                                    top-max(0,(viewport.height()-editor.height())//2))
+                                _settle(app)
+                                position = editor.mapTo(viewport,QPoint())
+                                if not viewport.rect().contains(QRect(position,editor.size())):
+                                    raise RuntimeError(f'{name}: expanded editor is not fully visible')
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=name!='workbench',screen_h=height)
                             info = report['pages' if name=='workbench' else 'dialogs'][tag]
