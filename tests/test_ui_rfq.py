@@ -373,11 +373,7 @@ class RfqCompareUiTest(unittest.TestCase):
         def receive_button():
             page.show_preview_id(self.saved.request_id)
             return next(b for b in page.preview_footer.findChildren(QPushButton)
-                        if not b.isHidden() and b.text().strip() == 'استلام وتحويل لفاتورة')   # old ones await deleteLater
+                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'استلام وتحويل لفاتورة')   # superseded rows await deleteLater
         self.assertFalse(receive_button().isEnabled())
         self._approved()
-        from morv.infra import rfq_awards
-        state = (rfq_awards.get_awards(self.session.con, self.session.user, self.saved.request_id)[0]['effective'],
-                 self.session.can('purchases.post'),
-                 [(b.text().strip(), b.isEnabled(), b.isHidden()) for b in page.preview_footer.findChildren(QPushButton)])
-        self.assertTrue(receive_button().isEnabled(), state)
+        self.assertTrue(receive_button().isEnabled())
