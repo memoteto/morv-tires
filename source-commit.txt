@@ -1,0 +1,5 @@
+source_ref=fix/wa5-restore-consent
+source_sha=20399739395b43c1d4f012dcdf0295fd1b16884c
+checkout_sha=a80f51a83a0e82b309f846db9ba01f6f0334408f
+run_id=46660319903
+run_attempt=1
