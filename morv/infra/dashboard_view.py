@@ -29,6 +29,8 @@ class DashboardView:
     account_balances: tuple[tuple[str, int], ...] = ()
     last_closing: tuple | None = None     # (closing date, actual time, difference)
     unclosed_days: int = 0
+    chart_counts: tuple[int, ...] = ()    # invoices per chart day, same order as chart_days
+    chart_total: int = 0                  # sum of the seven chart days
 
 
 def _period_start(period: str, today: date) -> str:
@@ -70,11 +72,12 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
     account_balances = tuple((code, ledger.account_balance(con, code)) for code in CASH_ACCOUNTS)
     cash_balance = sum(amount for _, amount in account_balances)
 
-    chart_days = []
-    for i in range(6, -1, -1):
-        d = (today_d - timedelta(days=i)).isoformat()
-        total = con.execute("SELECT coalesce(sum(total), 0) FROM sales WHERE sale_date = ?", (d,)).fetchone()[0]
-        chart_days.append((d, total))
+    days = [(today_d - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    per_day = {d: (total, n) for d, total, n in con.execute(
+        "SELECT sale_date, coalesce(sum(total), 0), count(*) FROM sales WHERE sale_date BETWEEN ? AND ? "
+        "GROUP BY sale_date", (days[0], today_s))}
+    chart_days = [(d, per_day.get(d, (0, 0))[0]) for d in days]
+    chart_counts = tuple(per_day.get(d, (0, 0))[1] for d in days)
 
     alerts = business_alerts.get(con, today_s, by=by) if include_alerts else ()
 
@@ -95,5 +98,5 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
     last_closing = (latest[2], latest[3], latest[4]) if latest else None
     return DashboardView(period, sales_total, sales_count, collected_total, due_count, due_amount, cash_balance,
                          tuple(chart_days), tuple(alerts), tuple(recent), tuple(pay_today), tuple(top_month), account_balances,
-                         last_closing,
-                         cash_closing.unclosed_days(con, today_s))
+                         last_closing, cash_closing.unclosed_days(con, today_s),
+                         chart_counts, sum(total for _, total in chart_days))

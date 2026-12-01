@@ -94,8 +94,8 @@ class AlertCenter(Modal):
         super().showEvent(event)
         anchor = getattr(self.parentWidget(), "alert_button", None)
         if anchor is not None:
-            point = anchor.mapToGlobal(anchor.rect().bottomRight())
-            self.move(point.x() - self.width(), point.y() + 6)
+            point = anchor.mapToGlobal(anchor.rect().bottomLeft())
+            self.move(point.x(), point.y() + 6)
             self._clamp_position()
 
     def _clear_rows(self):

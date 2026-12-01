@@ -125,7 +125,10 @@ class AlertCenterTest(unittest.TestCase):
                 self.assertEqual(win.pages['reports'].search.text(), '')
                 self.assertFalse(win.pages['reports']._debounce.isActive())
             self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
-            self.assertIs(win.alert_feed, win.pages['home'].alert_feed)
+            from morv.ui.alert_feed import feed_for
+            self.assertIs(feed_for(self.session, win), win.alert_feed)
+            self.assertIs(win.alert_feed.parent(), win)
+            self.assertFalse(hasattr(win.pages['home'], 'alert_feed'))
 
     def test_unchanged_snapshot_finishes_without_recreating_dashboard_widgets(self):
         from unittest.mock import Mock

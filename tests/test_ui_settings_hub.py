@@ -173,10 +173,10 @@ class SettingsHubTest(unittest.TestCase):
                             if hosted:
                                 header_rect = QRect(header.mapTo(topbar, QPoint()), header.size())
                                 base_rect = QRect(win.title.mapTo(topbar, QPoint()), win.title.size())
-                                health_rect = QRect(win.health_pill.mapTo(topbar, QPoint()), win.health_pill.size())
+                                bell_rect = QRect(win.alert_button.mapTo(topbar, QPoint()), win.alert_button.size())
                                 self.assertTrue(topbar.rect().contains(header_rect))
                                 self.assertLess(header_rect.right(), base_rect.left())
-                                self.assertGreater(header_rect.left(), health_rect.right())
+                                self.assertGreater(header_rect.left(), bell_rect.right())
                             else:
                                 header_rect = QRect(header.mapTo(page, QPoint()), header.size())
                                 self.assertTrue(page.rect().contains(header_rect))

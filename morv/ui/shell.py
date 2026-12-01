@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, business_alerts, settings
+from morv.infra import backup, backup_status, business_alerts, settings
 from morv.ui import icons, theme
 from morv.ui.alert_center import AlertCenter, NotificationBell
 from morv.ui.alert_feed import feed_for
@@ -18,6 +18,7 @@ from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
 from morv.ui.pos_page import PosPage
 from morv.ui.sales_page import SalesPage
+from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
@@ -148,6 +149,15 @@ class MainWindow(QMainWindow):
             item.setToolTip(title)
             self.nav.addItem(item)
         lay.addWidget(self.nav, 1)
+        u = self.session.user
+        self.session_panel = SessionPanel(u.display_name, security.ROLES[u.role])
+        self.session_panel.logout_button.setToolTip("تسجيل الخروج (Ctrl+L)")
+        self.session_panel.logout_button.setAccessibleName("تسجيل الخروج")
+        self.session_panel.logout_button.clicked.connect(self.logout)
+        self.session_panel.theme_button.setAccessibleName("تبديل المظهر")
+        self.session_panel.theme_button.clicked.connect(self.toggle_theme)
+        self.session_panel.backup_led.clicked.connect(self.open_backup_from_led)
+        lay.addWidget(self.session_panel)
         return self.side
 
     def _build_topbar(self) -> QWidget:
@@ -159,29 +169,12 @@ class MainWindow(QMainWindow):
         lay.setSpacing(10)
         self.title = QLabel()
         self.title.setObjectName("pageTitle")
-        self.health_pill = QLabel()
-        self.health_pill.setObjectName("pillOk")
-        self.health_pill.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.health_pill.mousePressEvent = lambda _e: self.open_backup()
-        self.health_pill.setToolTip("افتح النسخ الاحتياطي")
-        u = self.session.user
-        self.user_label = QLabel(f"{u.display_name} · {security.ROLES[u.role]}")
-        self.user_label.setObjectName("muted")
         self.alert_button = NotificationBell()
         self.alert_button.setObjectName("topButton")
         self.alert_button.setIconSize(QSize(18, 18))
         self.alert_button.setToolTip("مركز الإشعارات")
         self.alert_button.setAccessibleName("مركز الإشعارات")
         self.alert_button.clicked.connect(self.open_alert_center)
-        self.theme_button = QToolButton()
-        self.theme_button.setObjectName("topButton")
-        self.theme_button.setIconSize(QSize(18, 18))
-        self.theme_button.clicked.connect(self.toggle_theme)
-        self.logout_button = QToolButton()
-        self.logout_button.setObjectName("topButton")
-        self.logout_button.setIconSize(QSize(18, 18))
-        self.logout_button.setToolTip("تسجيل الخروج (Ctrl+L)")
-        self.logout_button.clicked.connect(self.logout)
         self._topbar = bar
         self._topbar_layout = lay
         self._header_timer = QTimer(self)
@@ -196,11 +189,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.title, 1)
         lay.addWidget(self._detail_host, 1)
         self._detail_host.hide()
-        lay.addWidget(self.health_pill)
         lay.addWidget(self.alert_button)
-        lay.addWidget(self.user_label)
-        lay.addWidget(self.theme_button)
-        lay.addWidget(self.logout_button)
         return bar
 
     def _shortcuts(self) -> None:
@@ -210,13 +199,19 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
 
     def refresh_health(self) -> None:
-        level, text = backup.health(self.con)
-        self.health_pill.setText({"ok": "النسخ الاحتياطي سليم", "warn": "تنبيه النسخ الاحتياطي",
-                                  "danger": "خلل في النسخ الاحتياطي"}[level])
-        self.health_pill.setObjectName({"ok": "pillOk", "warn": "pillWarn", "danger": "pillDanger"}[level])
-        self.health_pill.setToolTip(text)
-        self.health_pill.style().unpolish(self.health_pill)
-        self.health_pill.style().polish(self.health_pill)
+        status = backup_status.snapshot(self.con)
+        lines = status.lines
+        if not business_alerts.allowed(self.con, self.session.user, "backup"):
+            lines = tuple(line for line in lines if not line.startswith("الإجراء المطلوب"))
+        self.backup_led.set_state(status.level, lines, self.colors)
+
+    @property
+    def backup_led(self):
+        return self.session_panel.backup_led
+
+    def open_backup_from_led(self) -> None:
+        if business_alerts.allowed(self.con, self.session.user, "backup"):
+            self.open_backup()
 
     def _alert_count_changed(self):
         self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
@@ -285,7 +280,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
-            self.health_pill.setText("جارٍ النسخ الاحتياطي…")
+            self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
             runner = BackupRunner(self.session.user.username, None)
             runner.start()
             # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
@@ -321,7 +316,7 @@ class MainWindow(QMainWindow):
         if not first_visit and hasattr(self.pages[key], "refresh"):
             self.pages[key].refresh()
         self._sync_page_header()
-        if key == "settings" and hasattr(self, "health_pill"):
+        if key == "settings" and hasattr(self, "session_panel"):
             self.refresh_health()
 
     def eventFilter(self, watched, event):
@@ -336,8 +331,7 @@ class MainWindow(QMainWindow):
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
         available = layout.contentsRect().size()
-        widgets = (self.title, self.health_pill, self.alert_button, self.user_label,
-                   self.theme_button, self.logout_button)
+        widgets = (self.title, self.alert_button)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -406,6 +400,7 @@ class MainWindow(QMainWindow):
     def _apply_collapse(self) -> None:
         self.side.setFixedWidth(SIDE_NARROW if self.collapsed else SIDE_WIDE)
         self.brand.setVisible(not self.collapsed)
+        self.session_panel.set_collapsed(self.collapsed)
         for i, entry in enumerate(NAV):
             self.nav.item(i).setText("" if self.collapsed else entry[1])
 
@@ -416,7 +411,7 @@ class MainWindow(QMainWindow):
         # The arrow points where it will move: open to the left, collapse to the right
         self.side_toggle.setIcon(icons.icon("expand" if self.collapsed else "collapse", c["side_text"]))
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
-        self.theme_button.setIcon(icons.icon("sun" if self.dark else "moon", c["text"], 18))
-        self.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
+        self.session_panel.set_icons(self.dark, c)
+        self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
         self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
-        self.logout_button.setIcon(icons.icon("logout", c["text"], 18))
+        self.backup_led.recolor(c)

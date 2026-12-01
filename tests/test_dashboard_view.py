@@ -109,6 +109,22 @@ class DashboardViewTest(unittest.TestCase):
         self.assertEqual(view.chart_days[0][0], "2026-11-10")
         self.assertEqual(view.chart_days[-1], ("2026-11-16", 500000))
 
+    def test_chart_counts_and_total_follow_the_seven_days_independent_of_the_period(self):
+        self._sale("2026-11-16")
+        self._sale("2026-11-16")
+        self._sale("2026-11-12")
+        self._sale("2026-11-09")        # outside the seven days
+        for period in ("today", "week", "month"):
+            view = dashboard_view.get(self.con, period=period, today="2026-11-16")
+            self.assertEqual(view.chart_counts, (0, 0, 1, 0, 0, 0, 2))
+            self.assertEqual(view.chart_total, sum(total for _, total in view.chart_days))
+            self.assertEqual(view.chart_total, 1500000)
+
+    def test_chart_of_an_empty_shop_is_seven_zero_days(self):
+        view = dashboard_view.get(self.con, today="2026-11-16")
+        self.assertEqual((view.chart_counts, view.chart_total), ((0,) * 7, 0))
+        self.assertEqual([t for _, t in view.chart_days], [0] * 7)
+
     def test_late_installment_contract_raises_a_late_alert_with_oldest_days(self):
         sale = sales.post_sale(self.con, self.admin, request_key="sale-key-0001", customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, 1200000)],

@@ -55,7 +55,7 @@ def palette(t: dict) -> QPalette:
         QPalette.ColorRole.Button: "surface", QPalette.ColorRole.ButtonText: "text",
         QPalette.ColorRole.Highlight: "select", QPalette.ColorRole.HighlightedText: "text",
         QPalette.ColorRole.ToolTipBase: "surface", QPalette.ColorRole.ToolTipText: "text",
-        QPalette.ColorRole.Mid: "border",
+        QPalette.ColorRole.Mid: "border", QPalette.ColorRole.Accent: "primary",
     }
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
         for role, key in roles.items():
@@ -85,6 +85,14 @@ QListWidget#nav {{ background:{t['side']}; color:{t['side_text']}; border:0; out
 QListWidget#nav::item {{ height:40px; padding:0 10px; border-radius:8px; margin:2px 8px; }}
 QListWidget#nav::item:hover {{ background:{t['side_hover']}; }}
 QListWidget#nav::item:selected {{ background:{t['primary']}; color:{t['on_primary']}; }}
+QWidget#sessionPanel {{ background:transparent; }}
+QFrame#sideSeparator {{ background:{t['side_hover']}; border:0; }}
+QLabel#sessionAvatar {{ background:{t['side_hover']}; border-radius:18px; }}
+QLabel#sessionName {{ color:#FFFFFF; font-weight:600; }}
+QLabel#sessionRole {{ color:{t['side_text']}; font-size:{t['fs']-1}px; }}
+QToolButton#sessionButton {{ background:transparent; border:0; border-radius:8px; }}
+QToolButton#sessionButton:hover {{ background:{t['side_hover']}; }}
+QToolButton#sessionButton:focus {{ border:1px solid {t['side_text']}; }}
 QWidget#topbar {{ background:{t['surface']}; border-bottom:1px solid {t['border']}; }}
 QLabel#pageTitle {{ font-size:{t['fs']+6}px; font-weight:700; }}
 QLabel#muted {{ color:{t['muted']}; }}
@@ -136,6 +144,7 @@ QHeaderView::section {{ background:{t['surface2']}; color:{t['muted']}; border:0
 QTableCornerButton::section {{ background:{t['surface2']}; border:0;
                               border-bottom:1px solid {t['border']}; }}
 QLabel#cardTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
+QLabel#chartTotal {{ font-size:{t['fs']+9}px; font-weight:700; color:{t['total_text']}; }}
 QFrame#summarySection {{ border:0; border-bottom:1px solid {t['border']}; }}
 QLabel#summarySectionTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
 QFrame#summaryMetric, QFrame#summaryDetails {{ background:{t['surface2']};
