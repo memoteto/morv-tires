@@ -1,0 +1,5 @@
+source_ref=feat/wa4-sale-preview
+source_sha=92987a8c3d1ba11ca19d1216f0befc52726c6c3f
+checkout_sha=7febd8f7289ecbb42f25a6c6e53a130f6b205744
+run_id=46656206144
+run_attempt=1
