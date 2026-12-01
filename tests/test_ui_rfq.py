@@ -302,13 +302,14 @@ class RfqCompareUiTest(unittest.TestCase):
 
     def test_best_offer_manual_edit_and_approval(self):
         from morv.core.money import fmt
+        from morv.core.text import ltr
         from morv.infra import rfq_awards
         from morv.ui.rfq_compare_dialog import CompareDialog
         dlg = own_widget(self, CompareDialog(self.session, self.saved.request_id))
         self.assertFalse(dlg.approve_button.isEnabled())
         dlg.run_best()
         self.assertEqual(dlg.method, 'best_complete')
-        self.assertEqual(dlg.metrics['التكلفة الاقتصادية'].text(), fmt(190000))
+        self.assertEqual(dlg.metrics['التكلفة الاقتصادية'].text(), ltr(fmt(190000)))
         self.assertEqual(dlg.metrics['التغطية'].text(), 'كاملة')
         self.assertTrue(dlg.approve_button.isEnabled())
         dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 0)
