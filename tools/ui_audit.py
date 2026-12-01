@@ -1213,6 +1213,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
     required = set()
     for mode in ("light", "dark"):
         tag = f"{w}x{h}_{mode}"
+        for state in ("choose", "message"):
+            required.add(f"dlg_whatsapp_sale_{state}_{tag}")
         for kind in ("customer", "supplier"):
             for state in ("checked", "unchecked"):
                 required.add(f"dlg_whatsapp_quick_{kind}_{state}_{tag}")

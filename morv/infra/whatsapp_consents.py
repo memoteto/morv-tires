@@ -159,6 +159,15 @@ def require_current(con, kind, party_id, purpose, selected) -> str:
     return phone
 
 
+def consented_phones(con, kind, party_id, purpose) -> tuple[str, ...]:
+    """For an authorized document snapshot only; never grants document access."""
+    if not con.in_transaction:
+        raise WhatsAppError("تحقق من الموافقة داخل لقطة المستند")
+    _party(kind, party_id, purpose)
+    return tuple(phone for phone in _options(con, kind, party_id).phones
+                 if (grant := _latest(con, kind, party_id, purpose, phone)) is not None and grant.active)
+
+
 @dataclass(frozen=True)
 class CardConsent:
     recipient: tuple

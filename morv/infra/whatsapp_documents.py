@@ -18,6 +18,30 @@ class SalePreview:
     message: str
 
 
+@dataclass(frozen=True)
+class SaleRecipient:
+    customer_id: int
+    name: str
+    phones: tuple[str, ...]
+
+
+def sale_recipient(con, by, sale_id: int) -> SaleRecipient:
+    with read_snapshot(con):
+        require(con, by, "sales.post", WhatsAppError)
+        require_enabled(whatsapp.load(con), "sale")
+        if type(sale_id) is not int or sale_id <= 0:
+            raise WhatsAppError("هوية الفاتورة غير صالحة")
+        row = con.execute(
+            "SELECT c.id,c.name FROM sales s JOIN customers c ON c.id=s.customer_id "
+            "WHERE s.id=? AND c.active=1", (sale_id,)).fetchone()
+        if row is None or sale_view.get_sale(con, sale_id).returned:
+            raise WhatsAppError("لا يمكن معاينة واتساب لهذه الفاتورة")
+        phones = whatsapp_consents.consented_phones(con, "customer", row[0], "sale")
+        if not phones:
+            raise WhatsAppError("لا توجد موافقة واتساب سارية لأرقام العميل")
+        return SaleRecipient(row[0], row[1], phones)
+
+
 def prepare_sale_preview(con, by, sale_id: int, customer_id: int, selected_phone: str) -> SalePreview:
     """Prepare only with current consent; viewing and consent still do not authorize sending."""
     with read_snapshot(con):

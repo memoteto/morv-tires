@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import sale_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
@@ -106,6 +107,24 @@ class SalesPage(ListPage):
             btn.clicked.connect(lambda: self.open_return(row_id))
             buttons.append(btn)
         self.actions(*buttons)
+        from morv.infra.whatsapp_documents import sale_recipient
+        try:
+            sale_recipient(self.session.con, self.session.user, row_id)
+        except WhatsAppError:
+            return
+        self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
+                                   lambda: self.preview_whatsapp(row_id), "chat")
+
+    def preview_whatsapp(self, sale_id):
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+        from morv.ui.widgets import info
+
+        try:
+            dialog = SaleWhatsAppPreview(self.session, sale_id, self)
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog.exec()
 
     def _shop(self):
         from morv.infra import shop
