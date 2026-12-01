@@ -36,6 +36,7 @@ class BasketPricingTest(unittest.TestCase):
         inclusive = replace(exclusive, unit_price=11400)
         b = price_basket((inclusive,), QuoteTerms(price_mode="inclusive"), (1,))
         self.assertEqual((a.economic, a.payable, a.tax), (10000, 11400, 1400))
+        self.assertEqual((a.gross,a.discounts,a.before_tax),(10000,0,10000))
         self.assertEqual((a.economic, a.payable), (b.economic, b.payable))
         c = price_basket((replace(inclusive, deductible=False),), QuoteTerms(price_mode="inclusive"), (1,))
         self.assertEqual((c.economic, c.payable), (11400, 11400))

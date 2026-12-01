@@ -12,6 +12,7 @@ from tools.ui_audit import SIZES, _screen_config
 
 def capture(out):
     from datetime import date,timedelta
+    from dataclasses import replace
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
@@ -55,8 +56,12 @@ def capture(out):
             for dark in (False,True):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
-                for name,make in [('request',lambda:RequestDialog(session,request.request_id)),
+                for name,make in [('request_empty',lambda:RequestDialog(session)),
+                                  ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('request',lambda:RequestDialog(session,request.request_id)),
                                   ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('tiers',lambda:TierDialog((),quantity=True,mode='all_units',parent=None)),
                                   ('workbench',lambda:RfqPage(session))]:
                     root = make()
@@ -67,12 +72,18 @@ def capture(out):
                         _settle(app)
                         if name=='workbench':
                             root.show_preview_id(request.request_id)
-                        if name=='quote':
+                        if name=='quote_partial':
+                            root.lines=root.lines[:1]
+                            root.refresh_lines()
+                        if name=='quote_unpriced':
+                            root.lines[0]=replace(root.lines[0],unit_price=None)
+                            root.refresh_lines()
+                        if name.startswith('quote'):
                             root.review()
-                        states = ('folded','expanded') if name=='quote' else ('normal',)
+                        states = ('folded','expanded') if name in ('quote','request','quote_empty','request_empty') else ('normal',)
                         for state in states:
                             if state=='expanded':
-                                root.advanced_toggle.setChecked(True)
+                                (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=name!='workbench',screen_h=height)
                             info = report['pages' if name=='workbench' else 'dialogs'][tag]

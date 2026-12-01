@@ -65,6 +65,105 @@ class RfqUiTest(unittest.TestCase):
         edit.save()
         self.assertEqual(edit.saved.revision_no,2)
 
+    def test_live_summary_updates_and_clears_unknown_totals(self):
+        from morv.ui.rfq_dialogs import QuoteDialog
+        from morv.core.money import fmt
+        saved = self.fixture.request()
+        dlg = self.own(QuoteDialog(self.session,saved.request_id))
+        dlg.price_mode.setCurrentIndex(dlg.price_mode.findData('none'))
+        dlg.price.setText('100')
+        dlg.add_line()
+        self.assertTrue(wait_until(lambda:dlg.summary_labels[5].text()==fmt(100000)))
+        dlg.term_editors['freight_amount'][0].setText('10')
+        self.assertTrue(wait_until(lambda:dlg.summary_labels[5].text()==fmt(101000)))
+        dlg.term_editors['invoice_discount'][0].setText('5')
+        self.assertTrue(wait_until(lambda:dlg.summary_labels[5].text()==fmt(100500)))
+        dlg.price.clear()
+        dlg.add_line()
+        self.assertTrue(wait_until(lambda:dlg.totals.isHidden()))
+        self.assertIn('غير مكتمل',dlg.summary.text())
+        self.assertIsNone(dlg.saved)
+
+    def test_summary_inclusive_exclusive_and_unknown_tax(self):
+        from morv.core.rfq import QuoteLine
+        from morv.ui.rfq_dialogs import QuoteDialog
+        from morv.core.money import fmt
+        saved = self.fixture.request()
+        dlg = self.own(QuoteDialog(self.session,saved.request_id))
+        source = dlg.request['lines'][0]['id']
+        dlg.lines = [QuoteLine(source,'lot',1,11400,tax_rate_bp=1400,deductible=True)]
+        dlg.price_mode.setCurrentIndex(dlg.price_mode.findData('inclusive'))
+        dlg.refresh_lines()
+        self.assertTrue(wait_until(lambda:dlg.summary_labels[3].text()==fmt(10000)))
+        self.assertEqual(dlg.summary_labels[5].text(),fmt(11400))
+        self.assertIn('عرض جزئي',dlg.summary.text())
+        from dataclasses import replace
+        dlg.lines=[replace(dlg.lines[0],unit_price=10000)]
+        dlg.price_mode.setCurrentIndex(dlg.price_mode.findData('exclusive'))
+        dlg.refresh_lines()
+        self.assertTrue(wait_until(lambda:dlg.summary_labels[0].text()==fmt(10000)))
+        self.assertEqual(dlg.summary_labels[5].text(),fmt(11400))
+        dlg.lines=[replace(dlg.lines[0],tax_rate_bp=None)]
+        dlg.refresh_lines()
+        self.assertTrue(wait_until(dlg.totals.isHidden))
+        self.assertIn('غير مكتمل',dlg.summary.text())
+
+    def test_request_weights_and_supplier_count(self):
+        from morv.ui.rfq_dialogs import RequestDialog
+        from tools.ui_audit import _settle
+        dlg=self.own(RequestDialog(self.session))
+        dlg.show()
+        _settle(self.app)
+        self.assertGreater(dlg.item.width(),dlg.qty.width()*2)
+        dlg.parties.add_party((self.fixture.suppliers[0],'Supplier','01000000000'))
+        self.assertIn('1',dlg.parties.count_label.text())
+        from PySide6.QtCore import Qt
+        dlg.parties.model.item(0).setCheckState(Qt.CheckState.Unchecked)
+        self.assertEqual(dlg.parties.selected_ids(),())
+        self.assertIn('0',dlg.parties.count_label.text())
+        dlg.parties.selection.setCurrentIndex(dlg.parties.model.index(0,0))
+        dlg.parties.remove_selected()
+        self.assertEqual(dlg.parties.model.rowCount(),0)
+
+    def test_icon_spacing_is_opt_in_idempotent_and_keeps_glyph_size(self):
+        from morv.ui.widgets import icon_button,space_button_icon
+        from PySide6.QtWidgets import QWidget
+        host=self.own(QWidget())
+        regular=icon_button('إضافة','fa6-plus')
+        regular.setParent(host)
+        spaced=icon_button('إضافة','fa6-plus')
+        spaced.setParent(host)
+        size=regular.iconSize()
+        def ink_width(button):
+            im=button.icon().pixmap(button.iconSize()).toImage()
+            xs=[x for x in range(im.width()) for y in range(im.height()) if im.pixelColor(x,y).alpha()>0]
+            return max(xs)-min(xs)+1
+        before=ink_width(spaced)
+        space_button_icon(spaced)
+        self.assertEqual(regular.iconSize(),size)
+        self.assertEqual(spaced.iconSize().width(),size.width()+8)
+        self.assertEqual(ink_width(spaced),before)
+        space_button_icon(spaced)
+        self.assertEqual(spaced.iconSize().width(),size.width()+8)
+
+    def test_supplier_response_rows_include_missing_and_withdrawn_and_require_permission(self):
+        from morv.infra import rfq
+        from morv.core.rfq import RfqError
+        saved=self.fixture.request()
+        before=rfq.invited_responses(self.fixture.con,self.fixture.admin,saved.revision_id)
+        self.assertEqual(len(before),3)
+        self.assertTrue(all(row[2] is None for row in before))
+        quote=self.fixture.quote(saved)
+        offered=rfq.invited_responses(self.fixture.con,self.fixture.admin,saved.revision_id)
+        self.assertEqual(sum(row[3]=='offered' for row in offered),1)
+        rfq.withdraw_quote(self.fixture.con,self.fixture.admin,quote_id=quote.revision_id,
+                           request_key=self.fixture.key(),reason='supplier withdrew')
+        withdrawn=rfq.invited_responses(self.fixture.con,self.fixture.admin,saved.revision_id)
+        self.assertEqual(sum(row[3]=='withdrawn' for row in withdrawn),1)
+        self.assertEqual(sum(row[2] is None for row in withdrawn),2)
+        with self.assertRaises(RfqError):
+            rfq.invited_responses(self.fixture.con,self.fixture.cashier,saved.revision_id)
+
     def test_enter_adds_exactly_one_price_and_keeps_dialog_open(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
