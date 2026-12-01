@@ -122,6 +122,17 @@ def capture(out):
                             if info['clipped_buttons']:
                                 _capture_checked(root,app,out,tag+'_scroll_end',report,
                                                  dialog=True,screen_h=height)
+                            if name!='workbench' and hasattr(root,'pinned_entry'):
+                                from PySide6.QtWidgets import QLabel
+                                entry=QRect(root.pinned_entry.mapTo(root,QPoint()),root.pinned_entry.size())
+                                viewport=root.form_scroll.viewport()
+                                bounds=QRect(viewport.mapTo(root,QPoint()),viewport.size())
+                                if bounds.intersects(entry):
+                                    raise RuntimeError(f'{tag}: terms viewport intersects pinned entry')
+                                for label in root.form_scroll.findChildren(QLabel):
+                                    visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
+                                    if not visible.intersected(entry).isEmpty():
+                                        raise RuntimeError(f'{tag}: terms label paints over pinned entry')
                             if name!='workbench':
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):

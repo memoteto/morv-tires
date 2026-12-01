@@ -217,8 +217,11 @@ class DocumentDraftDialog(DocumentTableDialog):
         margins = self.body.contentsMargins()
         pinned = getattr(self, "pinned_entry", None)
         reserved = pinned.sizeHint().height() + self.body.spacing() if pinned is not None else 0
+        workspace_height = self.workspace.minimumSizeHint().height()
+        if pinned is not None and self.workspace.hasHeightForWidth():
+            workspace_height = max(workspace_height,self.workspace.heightForWidth(self.workspace.width()))
         available = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
-                     self.body.spacing() - self.workspace.minimumSizeHint().height() - reserved)
+                     self.body.spacing() - workspace_height - reserved)
         needed = self.form_scroll.widget().sizeHint().height()
         height = max(0, min(needed, available))
         if height != self.form_scroll.minimumHeight():

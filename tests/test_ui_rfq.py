@@ -171,6 +171,33 @@ class RfqUiTest(unittest.TestCase):
         with self.assertRaises(RfqError):
             rfq.invited_responses(self.fixture.con,self.fixture.cashier,saved.revision_id)
 
+    def test_expanded_terms_do_not_paint_into_pinned_entry(self):
+        from PySide6.QtCore import QPoint,QRect
+        from PySide6.QtWidgets import QLabel
+        from morv.ui import theme
+        from morv.ui.rfq_dialogs import QuoteDialog
+        from tools.ui_audit import _settle
+        saved=self.fixture.request()
+        quote=self.fixture.quote(saved)
+        for dark in (False,True):
+            theme.apply(self.app,dark=dark)
+            dlg=self.own(QuoteDialog(self.session,saved.request_id,quote.revision_id))
+            dlg.show()
+            dlg.setFixedSize(1120,700)
+            dlg.advanced_toggle.setChecked(True)
+            _settle(self.app)
+            editor=dlg.term_editors['freight_amount'][0]
+            view=dlg.form_scroll.viewport()
+            top=editor.mapTo(dlg.form_scroll.widget(),QPoint()).y()
+            dlg.form_scroll.verticalScrollBar().setValue(top-max(0,(view.height()-editor.height())//2))
+            _settle(self.app)
+            entry=QRect(dlg.pinned_entry.mapTo(dlg,QPoint()),dlg.pinned_entry.size())
+            viewport=QRect(view.mapTo(dlg,QPoint()),view.size())
+            self.assertFalse(viewport.intersects(entry),'scroll viewport overlaps fixed entry')
+            for label in dlg.form_scroll.findChildren(QLabel):
+                visible=label.visibleRegion().translated(label.mapTo(dlg,QPoint()))
+                self.assertTrue(visible.intersected(entry).isEmpty(),label.text())
+
     def test_enter_adds_exactly_one_price_and_keeps_dialog_open(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
