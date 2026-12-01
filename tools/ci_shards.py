@@ -78,6 +78,8 @@ def run_shard(args):
     if not 0 <= args.index < args.count:
         raise ValueError("Shard index out of range")
     sys.path.insert(0, str(ROOT))
+    from tools.ci_exit_observer import checkpoint
+
     discovered = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     tests = list(iter_tests(discovered))
     weights = json.loads(WEIGHTS.read_text(encoding="utf-8"))["weights"][args.platform]
@@ -88,16 +90,24 @@ def run_shard(args):
     print(f"Shard {args.index + 1}/{args.count}: {len(selected)} of {len(tests)} tests; "
           f"estimated module loads: {loads}", flush=True)
     runner = unittest.TextTestRunner(verbosity=2, resultclass=TrackingResult)
+    checkpoint("suite_started", assigned=len(selected_ids), discovered=len(all_ids))
     result = runner.run(unittest.TestSuite(selected))
     success = result.wasSuccessful() and Counter(result.started) == Counter(selected_ids)
+    checkpoint("suite_returned", success=success, started=len(result.started), tests_run=result.testsRun,
+               failures=len(result.failures), errors=len(result.errors))
     report = {"index": args.index, "count": args.count, "platform": args.platform,
               "all_ids": all_ids, "selected_ids": selected_ids, "started_ids": result.started,
               "success": success}
     args.report.write_text(json.dumps(report), encoding="utf-8")
+    checkpoint("manifest_written", success=success)
     if not success:
         print("Shard failed or did not execute every assigned test", file=sys.stderr)
+    checkpoint("before_stdout_flush")
     sys.stdout.flush()
+    checkpoint("after_stdout_flush")
     sys.stderr.flush()
+    checkpoint("after_stderr_flush")
+    checkpoint("os_exit_requested", code=0 if success else 1)
     # Match run_tests.py: avoid Qt shutdown changing the test process exit status.
     os._exit(0 if success else 1)
 
@@ -124,4 +134,8 @@ def main():
 
 
 if __name__ == "__main__":
+    from ci_exit_observer import child, enabled, run_observed
+
+    if sys.argv[1:2] == ["run"] and enabled() and not child():
+        run_observed([sys.executable, *sys.argv])
     main()
