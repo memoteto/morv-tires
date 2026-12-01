@@ -125,7 +125,8 @@ def _dialog_lot(session, item_id):
 
 
 # Tabs holding a table or form of their own, which a shot of the page's first tab never shows
-EXTRA_TABS = {"inventory": (("lots", "الدفعات (DOT)"), ("stock", "الجرد والتسويات"))}
+EXTRA_TABS = {"inventory": (("lots", "الدفعات (DOT)"), ("stock", "الجرد والتسويات"),
+                            ("defective", "المخزون المعيب"))}
 
 
 def _open_first_preview(page, app) -> bool:
@@ -728,6 +729,7 @@ def _capture_document_workspaces(win, session, app, out, tag, report, screen_h):
     from morv.ui.widgets import dispose
 
     stocked = stock_adjustments.stocked_items(session.con)
+    stocked = [r for r in stocked if not r[1].startswith("DEF-")]
     stocked_id = next(iid for iid, _code, _name, qty in stocked if qty > 0)
     for state in ("loss", "gain", "review"):
         dlg = StockAdjustmentDialog(session, stocked_id, win)
@@ -854,6 +856,65 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                     dispose(dlg, app)
 
 
+def _capture_defective(win, session, app, out, tag, report, screen_h):
+    """Defective stock tab states and every action dialog, on the seeded fake segments."""
+    from unittest.mock import patch
+
+    from morv.infra import defective_view
+    from morv.ui import defective_dialogs as dlgs
+    from morv.ui.defective_page import DefectivePage
+    from morv.ui.widgets import dispose
+
+    con = session.con
+
+    def seg(status):
+        return con.execute("SELECT id FROM defective_stock WHERE status=? AND qty_remaining>0 ORDER BY id LIMIT 1",
+                           (status,)).fetchone()[0]
+
+    pending, cosmetic = seg("pending"), seg("cosmetic")
+    cases = (("classify", lambda: dlgs.ClassifyDialog(session, pending, win)),
+             ("impair", lambda: dlgs.ValueDialog(session, cosmetic, "impair", win)),
+             ("recover", lambda: dlgs.ValueDialog(session, cosmetic, "recover", win)),
+             ("repair", lambda: dlgs.RepairDialog(session, cosmetic, win)),
+             ("sell", lambda: dlgs.SellDialog(session, cosmetic, win)),
+             ("supplier_return", lambda: dlgs.SupplierReturnDialog(session, cosmetic, win)),
+             ("history", lambda: dlgs.DefectiveHistoryDialog(session, win)))
+    for slug, make in cases:
+        dlg = make()
+        try:
+            dlg.show()
+            if slug == "repair":
+                dlg.nrv.setText("1000.00")
+                dlg.review()
+            _capture_checked(dlg, app, out, f"dlg_defective_{slug}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+    last = con.execute("SELECT id FROM defective_disposals WHERE kind='repair' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    dlg = dlgs.ReverseDisposalDialog(session, last, win)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_defective_reverse_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dispose(dlg, app)
+    zero = {"qty": 0, "value": 0, "pending": 0, "cosmetic": 0, "safety": 0}
+    states = {"empty": (lambda *a, **k: [], lambda *a, **k: zero), "error": (None, None)}
+    for state, (rows, totals) in states.items():
+        if state == "error":
+            def rows(*a, **k):
+                raise RuntimeError("خطأ تجريبي في التحميل")
+            totals = rows
+        with patch.object(defective_view, "rows", rows), patch.object(defective_view, "totals", totals):
+            page = DefectivePage(session)
+            try:
+                page.resize(win.width(), win.height())
+                page.show()
+                _capture_checked(page, app, out, f"page_defective_{state}_{tag}", report)
+            except Exception as e:      # an error state that cannot render is itself a finding
+                report["pages"][f"page_defective_{state}_{tag}"] = {"error": f"{type(e).__name__}: {e}"}
+            finally:
+                dispose(page, app)
+
+
 def _capture_w66(win, session, app, out, tag, report, screen_h):
     """Capture the actual financial dialogs and a real successful sale in the synthetic audit DB."""
     from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
@@ -913,6 +974,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
     seed(con, admin, n_customers=60, n_items=80, n_suppliers=10)
     _seed_search_examples(con, admin)
+    from tools.defective_demo import seed_defective
+    seed_defective(con, admin)
     supplier_records = [
         suppliers.create(con, admin, suppliers.Supplier(
             None, name, mobile, vat_status="registered", vat_prices_inclusive=inclusive))
@@ -1006,6 +1069,9 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     print(f"audit: tab {key}/{tab_name} {mode}", flush=True)
                     win.grab().save(str(out / f"{tab_shot}.png"))
                     report["pages"][tab_shot] = _measure(win)
+                    if tab_name == "defective" and _open_first_preview(tabs.currentWidget(), app):
+                        win.grab().save(str(out / f"{tab_shot}_preview.png"))
+                        report["pages"][f"{tab_shot}_preview"] = _measure(win)
                     tabs.setCurrentIndex(0)
                     _settle(app)
             if not documents_only:
@@ -1017,6 +1083,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+            _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"

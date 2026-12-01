@@ -146,14 +146,20 @@ def main():
         try:
             if "--documents" in sys.argv:
                 opening_session = document_examples(session, folder)
+            if "--defective" in sys.argv:
+                from tools.defective_demo import seed_defective
+                seed_defective(session.con, session.user)
             win = MainWindow(session, app)
             win.setWindowTitle('Morv Tires — نسخة تجريبية ببيانات وهمية')
             win.show()
+            if "--defective" in sys.argv:
+                win.go_key("inventory")
+                win.stack.currentWidget().tabs.setCurrentIndex(3)
             if "--documents" in sys.argv and "--selfcheck" not in sys.argv:
                 QTimer.singleShot(0, lambda: document_gallery(win, session, opening_session))
             if '--selfcheck' in sys.argv:
                 alerts = business_alerts.active(session.con, session.user)
-                if ((opening_session is None and len({a.kind for a in alerts}) != 11) or
+                if ((opening_session is None and '--defective' not in sys.argv and len({a.kind for a in alerts}) != 11) or
                         ledger.unbalanced_entries(session.con)):
                     raise RuntimeError('بيانات الإشعارات التجريبية غير مكتملة')
                 if opening_session is not None:
@@ -163,6 +169,11 @@ def main():
                         raise RuntimeError("document demo imported an unexpected UI implementation")
                     print("ok: shared document workspaces; two isolated temporary databases; " +
                           document_table.__file__, flush=True)
+                elif '--defective' in sys.argv:
+                    from morv.infra import defective_view
+                    if not defective_view.totals(session.con)['qty']:
+                        raise RuntimeError('بيانات المخزون المعيب التجريبية غير مكتملة')
+                    print('ok: defective stock demo data; isolated temporary database', flush=True)
                 else:
                     print('ok: 11 non-tax notification types; isolated temporary database', flush=True)
                 QTimer.singleShot(0, app.quit)

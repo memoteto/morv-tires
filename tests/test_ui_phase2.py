@@ -107,7 +107,7 @@ class InventoryPageTest(_Base):
         from morv.ui.inventory_page import InventoryPage, ItemDialog
         admin_page = self.destroy_on_cleanup(InventoryPage(self.session))
         cashier_page = self.destroy_on_cleanup(InventoryPage(self.cashier_session))
-        self.assertEqual(admin_page.tabs.count(), 3)        # card fields moved into settings
+        self.assertEqual(admin_page.tabs.count(), 4)        # items, lots, stocktake, defective stock
         self.assertEqual(cashier_page.tabs.count(), 3)
         dlg = self.destroy_on_cleanup(ItemDialog(self.session, None))
         self.assertIn("size", dlg.widgets)          # the tyre field
