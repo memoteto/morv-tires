@@ -47,7 +47,7 @@ def _last_award(con, request_id):
 
 
 def _effective(con, request_id):
-    row = con.execute("SELECT award_id FROM rfq_award_balances WHERE request_id=? AND qty>cancelled",
+    row = con.execute("SELECT award_id FROM rfq_award_balances WHERE request_id=? AND qty>cancelled+received",
                       (request_id,)).fetchone()
     return row[0] if row else None
 
@@ -154,7 +154,9 @@ def cancel_award(con, by, *, award_id, request_key, reason, lines=None):
         if award is None:
             raise RfqError("الاعتماد غير موجود")
         remaining = {r[0]: r[1] for r in con.execute(
-            "SELECT l.id,l.qty-coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=l.id),0) "
+            "SELECT l.id,l.qty-coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=l.id),0)"
+            "-coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p ON p.id=k.purchase_line_id "
+            "WHERE k.award_line_id=l.id),0) "
             "FROM rfq_award_lines l WHERE l.award_id=?", (award_id,))}
         if wanted is None:
             wanted = tuple((lid, qty) for lid, qty in sorted(remaining.items()) if qty > 0)
@@ -180,11 +182,12 @@ def get_awards(con, by, request_id):
                          "warnings_json,reason,user_id,created_at FROM rfq_awards WHERE request_id=? AND sealed=1 "
                          "ORDER BY award_no", (request_id,)).fetchall():
         lines = [dict(id=r[0], quote_line_id=r[1], quote_id=r[2], supplier_id=r[3], supplier=r[4], request_line_id=r[5],
-                      qty=r[6], cancelled=r[7], remaining=r[6] - r[7], cost=r[8], payable=r[9])
+                      qty=r[6], cancelled=r[7], received=r[10], remaining=r[6] - r[7] - r[10], cost=r[8], payable=r[9])
                  for r in con.execute(
                      "SELECT l.id,l.quote_line_id,ql.quote_revision_id,q.supplier_id,s.name,ql.request_line_id,l.qty,"
                      "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=l.id),0),"
-                     "l.cost,l.payable FROM rfq_award_lines l JOIN supplier_quote_lines ql ON ql.id=l.quote_line_id "
+                     "l.cost,l.payable,coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p "
+                     "ON p.id=k.purchase_line_id WHERE k.award_line_id=l.id),0) FROM rfq_award_lines l JOIN supplier_quote_lines ql ON ql.id=l.quote_line_id "
                      "JOIN supplier_quote_revisions q ON q.id=ql.quote_revision_id JOIN suppliers s ON s.id=q.supplier_id "
                      "WHERE l.award_id=? ORDER BY l.id", (a[0],))]
         result.append(dict(id=a[0], award_no=a[1], rfq_revision_id=a[2], method=a[3], economic=a[4], payable=a[5],

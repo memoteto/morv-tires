@@ -6,6 +6,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,8 +15,9 @@ from morv import APP_ID
 from morv.core.text import ltr
 from morv.infra import keystore, paths, settings, vault
 from morv.infra.db import migrator
-from morv.infra.db.connection import transaction
+from morv.infra.db.connection import open_db, transaction
 from morv.infra.logs import log
+from morv.infra.users import audit
 
 KINDS = ("manual", "daily", "pre_migration", "safety")
 KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة"}
@@ -484,6 +486,36 @@ def _keep_damaged(db: Path, stamp: str) -> None:
             shutil.copy2(f, sdir / f"damaged_{stamp}_{f.name}")
 
 
+def _protect_restored_consents(staged: Path) -> None:
+    """Invalidate grants on the disposable staged file before it can become the live database."""
+    with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='whatsapp_consents'").fetchone():
+            return
+        if not con.execute("SELECT 1 FROM whatsapp_consents WHERE revoked_at IS NULL LIMIT 1").fetchone():
+            return
+    with closing(open_db(staged)) as con:
+        if 57 not in migrator.applied(con):
+            # Only advance as far as the reason constraint requires; the original backup is untouched.
+            migrations = [mig for mig in migrator.load_migrations() if mig.version <= 57]
+            if not migrations or (migrations[-1].version, migrations[-1].name) != (57, "whatsapp_restore_reason"):
+                raise BackupError("ترقية حماية موافقات واتساب غير موجودة")
+            try:
+                migrator.migrate(con, migrations)
+            except migrator.MigrationError as e:
+                raise BackupError(f"تعذّرت حماية موافقات واتساب: {e}") from e
+        with transaction(con):
+            count = con.execute(
+                "UPDATE whatsapp_consents SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
+                "reason='backup_restored' WHERE revoked_at IS NULL").rowcount
+            audit(con, None, "whatsapp.consent.restore", "whatsapp_consents", detail=f"count={count}")
+    # Never discard an uncheckpointed WAL containing the revocations.
+    if not _settle_live_db(staged):
+        raise BackupError("تعذّر تثبيت حماية موافقات واتساب في النسخة المستعادة")
+    ok, detail = verify_db_file(staged)
+    if not ok:
+        raise BackupError(detail)
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None) -> Path | None:
     db = Path(db_path)
     src = Path(backup_path)
@@ -504,6 +536,7 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         ok, detail = verify_db_file(staged)
         if not ok:
             raise BackupError(detail)
+        _protect_restored_consents(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
         _fsync(staged)

@@ -142,7 +142,7 @@ def _current(con, request_id):
 
 
 def _no_effective_award(con, request_id):
-    if con.execute("SELECT 1 FROM rfq_award_balances WHERE request_id=? AND qty>cancelled", (request_id,)).fetchone():
+    if con.execute("SELECT 1 FROM rfq_award_balances WHERE request_id=? AND qty>cancelled+received", (request_id,)).fetchone():
         raise RfqError("يوجد اعتماد ساري لهذا الطلب؛ ألغه قبل التعديل أو الإلغاء")
 
 
