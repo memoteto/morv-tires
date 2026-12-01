@@ -16,12 +16,16 @@ class PreviewMeasure(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         app = get_app()
+        from morv.ui import theme
+        theme.apply(app, dark=False)
         session = Session(fixture.con, fixture.admin)
         saved = fixture.request()
         ids = [x['id'] for x in rfq.get_request(fixture.con, fixture.admin, saved.request_id)['lines']]
         fixture.quote(saved, supplier=fixture.suppliers[0], lines=(
             QuoteLine(ids[0], 'a', 10, 10000, dot='2324', conformity='match'),
             QuoteLine(ids[1], 'b', 5, 20000, dot='2324', conformity='match')))
+        fixture.quote(saved, supplier=fixture.suppliers[1], lines=(
+            QuoteLine(ids[0], 'a', 10, 9000, dot='2324', conformity='match'),))
         out = []
         for width, height in ((1053, 554), (1306, 708), (1860, 1020)):
             page = own_widget(self, RfqPage(session))
