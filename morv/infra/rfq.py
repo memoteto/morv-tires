@@ -127,6 +127,7 @@ def save_request(con, by, *, request_key, issued, expires, lines: tuple[RequestL
             previous = _current(con, request_id)
             if previous[0] != expected_revision or previous[2] != "open":
                 raise RfqError("تغير إصدار الطلب أو ألغي؛ أعد تحميله")
+            _no_effective_award(con, request_id)
             number = previous[1] + 1
         return _append_request(con, by, request_id, number, key, digest, issued, expires,
                                lines, supplier_ids, notes, reason, "open", snapshots)
@@ -138,6 +139,11 @@ def _current(con, request_id):
     if row is None:
         raise RfqError("الطلب غير موجود")
     return row
+
+
+def _no_effective_award(con, request_id):
+    if con.execute("SELECT 1 FROM rfq_award_balances WHERE request_id=? AND qty>cancelled", (request_id,)).fetchone():
+        raise RfqError("يوجد اعتماد ساري لهذا الطلب؛ ألغه قبل التعديل أو الإلغاء")
 
 
 def get_request(con, by, request_id, *, revision_id=None):
@@ -178,6 +184,7 @@ def cancel_request(con, by, *, request_id, expected_revision, request_key, reaso
         previous = _current(con, request_id)
         if previous[0] != expected_revision or previous[2] != "open":
             raise RfqError("تغير إصدار الطلب أو ألغي")
+        _no_effective_award(con, request_id)
         # Cancellation copies the saved snapshot, even when a master record was later deactivated.
         row = con.execute("SELECT request_date,expires_on,notes FROM rfq_revisions WHERE id=?", (previous[0],)).fetchone()
         raw = con.execute("SELECT line_key,item_id,qty,minimum_year,notes,item_snapshot FROM rfq_lines "

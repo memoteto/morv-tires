@@ -26,6 +26,8 @@ class RfqTest(unittest.TestCase):
         migrate(self.con)
         self.admin = users.create_user(self.con, None, 'admin', 'Admin', 'Admin12345', 'manager')
         self.cashier = users.create_user(self.con, self.admin, 'cashier', 'Cashier', 'Cash12345', 'cashier')
+        for perm in ('purchases.rfq.view', 'purchases.rfq.approve'):   # this cashier models a user without RFQ rights
+            users.set_permission(self.con, self.admin, self.cashier.id, perm, False)
         self.suppliers = tuple(self.con.execute('INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?)',
                                               (f'Supplier {i}', f'supplier {i}', f'0100000000{i}')).lastrowid for i in range(4))
         self.items = tuple(self.con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) VALUES('tire',?,?,?,100,100,100)",
