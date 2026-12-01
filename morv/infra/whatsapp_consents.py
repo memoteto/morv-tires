@@ -1,7 +1,7 @@
 """Persist explicit, recipient-and-number-bound WhatsApp grants and withdrawals."""
 from dataclasses import dataclass
 
-from morv.core.whatsapp import WhatsAppError
+from morv.core.whatsapp import WhatsAppError, normalize_phone
 from morv.core.whatsapp_policy import confirmed_phone
 from morv.infra.db.connection import read_snapshot, transaction
 from morv.infra.users import audit, require
@@ -11,6 +11,16 @@ _PARTIES = {
                  ("sale", "customer_statement", "installment_reminder")),
     "supplier": ("suppliers", "phone2", "suppliers.manage", ("supplier_statement",)),
 }
+
+
+@dataclass(frozen=True)
+class RecipientOptions:
+    kind: str
+    party_id: int
+    name: str
+    phones: tuple[str, ...]
+    purposes: tuple[str, ...]
+    created_at: str
 
 
 @dataclass(frozen=True)
@@ -27,13 +37,45 @@ class Consent:
         return self.revoked_at is None
 
 
-def _party(kind, party_id, purpose):
+def _recipient(kind, party_id):
     if type(kind) is not str or kind not in _PARTIES or type(party_id) is not int or party_id <= 0:
         raise WhatsAppError("هوية مستلم واتساب غير صالحة")
-    party = _PARTIES[kind]
+    return _PARTIES[kind]
+
+
+def _party(kind, party_id, purpose):
+    party = _recipient(kind, party_id)
     if type(purpose) is not str or purpose not in party[3]:
         raise WhatsAppError("غرض التواصل لا يخص هذا المستلم")
     return party
+
+
+def _options(con, kind, party_id):
+    table, alternate, _, purposes = _recipient(kind, party_id)
+    row = con.execute(f"SELECT name,mobile,{alternate},active,created_at FROM {table} WHERE id=?",
+                      (party_id,)).fetchone()
+    if row is None or row[3] != 1:
+        raise WhatsAppError("المستلم غير موجود أو موقوف")
+    phones = []
+    for stored in (row[1], row[2]):
+        try:
+            phone = normalize_phone(stored or "")
+        except WhatsAppError:
+            continue
+        if phone not in phones:
+            phones.append(phone)
+    return RecipientOptions(kind, party_id, row[0], tuple(phones), purposes, row[4])
+
+
+def recipient_options(con, by, kind, party_id) -> RecipientOptions:
+    with read_snapshot(con):
+        require(con, by, _recipient(kind, party_id)[2], WhatsAppError)
+        return _options(con, kind, party_id)
+
+
+def _check_recipient(con, kind, party_id, expected):
+    if expected is not None and _options(con, kind, party_id) != expected:
+        raise WhatsAppError("تغيرت بيانات المستلم؛ أعد تحميلها وأكد الموافقة من جديد")
 
 
 def _phone(con, kind, party_id, purpose, selected):
@@ -54,16 +96,20 @@ def _latest(con, kind, party_id, purpose, phone):
     return Consent(*row) if row else None
 
 
-def status(con, by, kind, party_id, purpose, selected) -> Consent | None:
+def status(con, by, kind, party_id, purpose, selected, *,
+           expected_recipient: RecipientOptions | None = None) -> Consent | None:
     with read_snapshot(con):
         require(con, by, _party(kind, party_id, purpose)[2], WhatsAppError)
+        _check_recipient(con, kind, party_id, expected_recipient)
         phone = _phone(con, kind, party_id, purpose, selected)
         return _latest(con, kind, party_id, purpose, phone)
 
 
-def grant(con, by, kind, party_id, purpose, selected, *, confirmed: bool, expected: Consent | None) -> Consent:
+def grant(con, by, kind, party_id, purpose, selected, *, confirmed: bool, expected: Consent | None,
+          expected_recipient: RecipientOptions | None = None) -> Consent:
     with transaction(con):
         require(con, by, _party(kind, party_id, purpose)[2], WhatsAppError)
+        _check_recipient(con, kind, party_id, expected_recipient)
         if confirmed is not True:
             raise WhatsAppError("يجب تأكيد موافقة المستلم على هذا الرقم والغرض")
         phone = _phone(con, kind, party_id, purpose, selected)
@@ -79,9 +125,11 @@ def grant(con, by, kind, party_id, purpose, selected, *, confirmed: bool, expect
         return _latest(con, kind, party_id, purpose, phone)
 
 
-def revoke(con, by, kind, party_id, purpose, selected, *, expected: Consent) -> Consent:
+def revoke(con, by, kind, party_id, purpose, selected, *, expected: Consent,
+           expected_recipient: RecipientOptions | None = None) -> Consent:
     with transaction(con):
         require(con, by, _party(kind, party_id, purpose)[2], WhatsAppError)
+        _check_recipient(con, kind, party_id, expected_recipient)
         phone = _phone(con, kind, party_id, purpose, selected)
         previous = _latest(con, kind, party_id, purpose, phone)
         if previous is None or previous != expected or not previous.active:

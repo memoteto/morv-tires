@@ -79,6 +79,40 @@ class ConsentTest(unittest.TestCase):
                 self.grant(key)
         self.assertEqual(self.con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0], 1)
 
+    def test_recipient_options_are_current_scoped_and_valid(self):
+        options = consents.recipient_options(self.con, self.admin, "customer", self.customer)
+        self.assertEqual(options.phones, ("+201000000011", "+201100000011"))
+        self.assertEqual(options.purposes, ("sale", "customer_statement", "installment_reminder"))
+        supplier = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
+        self.assertEqual(supplier.purposes, ("supplier_statement",))
+        with self.assertRaises(WhatsAppError):
+            consents.recipient_options(self.con, self.cashier, "supplier", self.supplier)
+        self.con.execute("UPDATE customers SET mobile2='00201000000011' WHERE id=?", (self.customer,))
+        self.assertEqual(consents.recipient_options(self.con, self.admin, "customer", self.customer).phones,
+                         ("+201000000011",))
+        self.con.execute("UPDATE customers SET mobile='01900000011',mobile2='invalid' WHERE id=?",
+                         (self.customer,))
+        self.assertEqual(consents.recipient_options(self.con, self.admin, "customer", self.customer).phones, ())
+
+    def test_recipient_snapshot_is_rechecked_by_status_grant_and_revoke(self):
+        key = self.key()
+        options = consents.recipient_options(self.con, self.admin, "customer", self.customer)
+        first = self.grant()
+        self.con.execute("UPDATE customers SET name='Changed' WHERE id=?", (self.customer,))
+        before = tuple(self.con.iterdump())
+        for action in (lambda: consents.status(self.con, self.admin, *key, expected_recipient=options),
+                       lambda: consents.grant(self.con, self.admin, *key, confirmed=True, expected=first,
+                                              expected_recipient=options),
+                       lambda: consents.revoke(self.con, self.admin, *key, expected=first,
+                                               expected_recipient=options)):
+            with self.assertRaisesRegex(WhatsAppError, "تغيرت بيانات المستلم"):
+                action()
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(self.status(), first)
+        current = consents.recipient_options(self.con, self.admin, "customer", self.customer)
+        self.assertFalse(consents.revoke(self.con, self.admin, *key, expected=first,
+                                        expected_recipient=current).active)
+
     def test_withdrawal_history_and_stale_dialogs(self):
         first = self.grant()
         self.assertEqual(self.grant(expected=first), first)

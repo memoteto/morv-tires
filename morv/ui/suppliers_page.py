@@ -13,6 +13,7 @@ from morv.ui.notifications import notify
 from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
+from morv.ui.whatsapp_consent_dialog import open_consent_dialog
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
 
@@ -87,6 +88,10 @@ class SuppliersPage(ListPage):
             returns = QPushButton("مرتجعات المورد")
             returns.clicked.connect(lambda: self.open_returns(s))
             self.actions(send_back, returns)
+        if self.can_edit() and s.active:
+            self.record_feature_action("supplier.whatsapp.consent", "موافقات واتساب",
+                                       lambda: open_consent_dialog(self.session, "supplier", s.id, self),
+                                       "fa6-shield-halved")
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)

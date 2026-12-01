@@ -9,13 +9,8 @@ from morv.infra import whatsapp
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, FormBody
 from morv.ui.widgets import action_row, ask, field, icon_button, ltr_edit, muted, section_card
+from morv.ui.whatsapp_labels import KINDS
 
-KINDS = {
-    "sale": "فاتورة بيع",
-    "customer_statement": "كشف حساب عميل",
-    "supplier_statement": "كشف حساب مورد",
-    "installment_reminder": "تذكير بقسط",
-}
 
 
 class WhatsAppSettings(FormBody):
