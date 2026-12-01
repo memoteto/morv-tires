@@ -213,7 +213,7 @@ class PurchasesListPage(ListPage):
 class _NewSupplierDialog(QuickPartyDialog):
     def __init__(self, name_hint: str, mobile_hint: str, session, parent=None):
         super().__init__(session, "المورد", name_hint, mobile_hint, sup_infra.SupplierError,
-                         optional=True, parent=parent)
+                         consent_kind="supplier", optional=True, parent=parent)
         self.tax_id = ltr_edit("")
         self.body.addWidget(field("رقم التسجيل الضريبي", self.tax_id))
         self.vat_fields = SupplierVatFields(self.body)
@@ -225,7 +225,8 @@ class _NewSupplierDialog(QuickPartyDialog):
                                                    notes=self.notes_edit.text().strip(),
                                                    tax_id=self.tax_id.text().strip(),
                                                    vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]))
+                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
+                                **self.wa.save_options())
 
     def _save(self):
         self.save()

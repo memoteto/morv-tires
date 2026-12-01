@@ -34,7 +34,7 @@ def _dialogs(session, item_id):
     from morv.ui.purchase_return_dialogs import ReversePurchaseReturnDialog
     from morv.ui.opening_dialogs import ReverseOpeningDialog
     from morv.ui.interest_dialogs import ReverseInterestDialog
-    from morv.ui.party_search import QuickPartyDialog
+    from morv.ui.purchases_page import _NewSupplierDialog
     from datetime import datetime
     from types import SimpleNamespace
     from morv.ui.lot_price_dialog import LotPriceDialog
@@ -90,7 +90,7 @@ def _dialogs(session, item_id):
             ("supplier_return_reverse", lambda: ReversePurchaseReturnDialog(session, 0)),
             ("opening_reverse", lambda: ReverseOpeningDialog(session, 0)),
             ("interest_reverse", lambda: ReverseInterestDialog(session)),
-            ("quick_party", lambda: QuickPartyDialog(session, "المورد", "اسم تجريبي", "01000000000", ValueError, optional=True)),
+            ("quick_party", lambda: _NewSupplierDialog("اسم تجريبي", "01000000000", session)),
             ("password_change", lambda: ChangePasswordDialog(session.con, session.user)),
             ("password_temporary", lambda: TempPasswordDialog(session, session.user)),
             ("backup_secret", lambda: SecretDialog("تأكيد كلمة المرور", "كلمة المرور", True)),
