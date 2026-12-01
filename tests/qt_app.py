@@ -45,6 +45,25 @@ def own_widget(test, widget):
     return widget
 
 
+def wait_until(condition, timeout_ms: int = 5000, poll_ms: int = 10) -> bool:
+    """Run a real event loop until the condition holds; QTest.qWait can end before due timers are delivered."""
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    if condition():
+        return True
+    loop = QEventLoop()
+    poll, limit = QTimer(), QTimer()
+    limit.setSingleShot(True)
+    poll.timeout.connect(lambda: loop.quit() if condition() else None)
+    limit.timeout.connect(loop.quit)
+    poll.start(poll_ms)
+    limit.start(timeout_ms)
+    loop.exec()
+    poll.stop()
+    limit.stop()
+    return bool(condition())
+
+
 _app = None
 
 
