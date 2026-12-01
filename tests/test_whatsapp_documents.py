@@ -10,7 +10,7 @@ from unittest.mock import patch
 from morv.core.money import fmt
 from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import sales, shop, users, whatsapp
+from morv.infra import sales, shop, users, whatsapp, whatsapp_consents
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
 from morv.infra.whatsapp_documents import prepare_sale_preview
@@ -41,6 +41,8 @@ class SalePreviewTest(unittest.TestCase):
         templates["sale"] = "{اسم_العميل} {رقم_الفاتورة} {التاريخ} {الإجمالي} {اسم_المحل}"
         self.enabled = replace(self.default, enabled=True, enabled_types=("sale",), templates=templates)
         whatsapp.save(self.con, self.admin, self.enabled, expected=self.default)
+        self.consent = whatsapp_consents.grant(self.con, self.admin, "customer", self.customer, "sale",
+                                               "01100000011", confirmed=True, expected=None)
 
     def add_customer(self, suffix, name):
         return self.con.execute(
@@ -87,10 +89,22 @@ class SalePreviewTest(unittest.TestCase):
         self.con.execute("UPDATE customers SET mobile2='01100000033' WHERE id=?", (self.customer,))
         with self.assertRaises(WhatsAppError):
             self.preview()
+        with self.assertRaises(WhatsAppError):
+            self.preview(selected="01100000033")
+        whatsapp_consents.grant(self.con, self.admin, "customer", self.customer, "sale",
+                                "01100000033", confirmed=True, expected=None)
         self.assertEqual(self.preview(selected="01100000033").phone, "+201100000033")
         self.con.execute("UPDATE customers SET active=0 WHERE id=?", (self.customer,))
         with self.assertRaises(WhatsAppError):
             self.preview(selected="01100000033")
+
+    def test_withdrawal_blocks_new_preview_without_changing_posted_sale(self):
+        whatsapp_consents.revoke(self.con, self.admin, "customer", self.customer, "sale",
+                                 "01100000011", expected=self.consent)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(WhatsAppError):
+            self.preview()
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_disabled_and_unavailable_balance_variables_fail_closed(self):
         whatsapp.save(self.con, self.admin, self.default, expected=self.enabled)

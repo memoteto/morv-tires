@@ -1,0 +1,252 @@
+"""Verify explicit WhatsApp consent, invalidation, permissions and nonfinancial schema upgrade."""
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from morv.core.sales_rules import Payment
+from morv.core.whatsapp import WhatsAppError
+from morv.infra import backup, customers, sales, suppliers, users, whatsapp_consents as consents
+from morv.infra.db.bootstrap import open_main_db
+from morv.infra.db.connection import open_db, read_snapshot, transaction
+from morv.infra.db.migrator import current_version, load_migrations, migrate
+from morv.infra.sales import SaleLineIn
+
+
+def seed_party(con, kind, suffix):
+    table, alternate = ("customers", "mobile2") if kind == "customer" else ("suppliers", "phone2")
+    return con.execute(f"INSERT INTO {table}(name,name_norm,mobile,{alternate}) VALUES(?,?,?,?) RETURNING id",
+                       (kind, kind, f"010000000{suffix}", "01100000011")).fetchone()[0]
+
+
+class ConsentTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, {"MORV_DATA_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.con = open_main_db(Path(tmp.name) / "wa-consents.db")
+        self.addCleanup(self.con.close)
+        self.admin = users.create_user(self.con, None, "admin", "Admin", "Admin12345", "manager")
+        self.cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cash12345", "cashier")
+        self.customer = seed_party(self.con, "customer", "11")
+        self.other = seed_party(self.con, "customer", "22")
+        self.supplier = seed_party(self.con, "supplier", "11")
+
+    def key(self, kind="customer", party_id=None, purpose="sale", phone="01100000011"):
+        return kind, self.customer if party_id is None else party_id, purpose, phone
+
+    def grant(self, key=None, *, by=None, expected=None, confirmed=True):
+        return consents.grant(self.con, by or self.admin, *(key or self.key()),
+                              confirmed=confirmed, expected=expected)
+
+    def status(self, key=None, by=None):
+        return consents.status(self.con, by or self.admin, *(key or self.key()))
+
+    def revoke(self, expected, key=None, by=None):
+        return consents.revoke(self.con, by or self.admin, *(key or self.key()), expected=expected)
+
+    def allowed(self, key=None):
+        with read_snapshot(self.con):
+            return consents.require_current(self.con, *(key or self.key()))
+
+    def test_no_implicit_consent_and_recipient_number_purpose_isolation(self):
+        self.con.execute("UPDATE customers SET whatsapp_ok=1 WHERE id=?", (self.customer,))
+        self.assertIsNone(self.status())
+        with self.assertRaises(WhatsAppError):
+            self.allowed()
+        for value in (False, 1, None):
+            with self.subTest(confirmed=value), self.assertRaises(WhatsAppError):
+                self.grant(confirmed=value)
+        granted = self.grant()
+        self.assertEqual(granted.granted_by, self.admin.id)
+        self.assertTrue(granted.active)
+        self.assertTrue(granted.granted_at.endswith("Z"))
+        self.assertEqual(self.allowed(self.key(phone="+20 1100000011")), "+201100000011")
+        for key in (self.key(party_id=self.other), self.key(purpose="customer_statement"),
+                    self.key(purpose="installment_reminder"), self.key(phone="01000000011"),
+                    self.key("supplier", self.supplier, "supplier_statement")):
+            with self.subTest(key=key), self.assertRaises(WhatsAppError):
+                self.allowed(key)
+        for key in (self.key("supplier", self.supplier, "sale"), self.key(party_id=True),
+                    self.key(party_id=99999), self.key(phone="01100000099"), self.key(purpose="marketing")):
+            with self.subTest(key=key), self.assertRaises(WhatsAppError):
+                self.grant(key)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0], 1)
+
+    def test_withdrawal_history_and_stale_dialogs(self):
+        first = self.grant()
+        self.assertEqual(self.grant(expected=first), first)
+        with self.assertRaises(WhatsAppError):
+            self.grant()
+        withdrawn = self.revoke(first)
+        self.assertFalse(withdrawn.active)
+        self.assertEqual(withdrawn.id, first.id)
+        self.assertEqual(withdrawn.revoked_by, self.admin.id)
+        self.assertEqual(withdrawn.reason, "withdrawn")
+        with self.assertRaises(WhatsAppError):
+            self.allowed()
+        with self.assertRaises(WhatsAppError):
+            self.grant(expected=first)
+        with self.assertRaises(WhatsAppError):
+            self.revoke(first)
+        second = self.grant(expected=withdrawn)
+        self.assertGreater(second.id, first.id)
+        with self.assertRaises(WhatsAppError):
+            self.revoke(first)
+        self.assertEqual(self.allowed(), "+201100000011")
+        rows = self.con.execute("SELECT id,reason FROM whatsapp_consents ORDER BY id").fetchall()
+        self.assertEqual(rows, [(first.id, "withdrawn"), (second.id, None)])
+        actions = self.con.execute("SELECT action,detail FROM audit_log WHERE action LIKE 'whatsapp.consent.%' "
+                                   "ORDER BY id").fetchall()
+        self.assertEqual([r[0] for r in actions], ["whatsapp.consent.grant", "whatsapp.consent.revoke",
+                                                   "whatsapp.consent.grant"])
+        self.assertTrue(all("01100000011" not in r[1] and "+201100000011" not in r[1] for r in actions))
+
+    def test_phone_edit_away_and_back_and_reactivation_do_not_revive_consent(self):
+        first = self.grant()
+        self.grant(self.key(phone="01000000011"))
+        self.grant(self.key(party_id=self.other))
+        self.con.execute("UPDATE customers SET name='Renamed' WHERE id=?", (self.customer,))
+        self.assertEqual(self.status(), first)
+        with self.assertRaisesRegex(RuntimeError, "rollback"):
+            with transaction(self.con):
+                self.con.execute("UPDATE customers SET mobile2='01100000033' WHERE id=?", (self.customer,))
+                raise RuntimeError("rollback")
+        self.assertEqual(self.status(), first)
+        self.con.execute("UPDATE customers SET mobile2='01100000033' WHERE id=?", (self.customer,))
+        with self.assertRaises(WhatsAppError):
+            self.allowed(self.key(phone="01100000033"))
+        self.con.execute("UPDATE customers SET mobile2='01100000011' WHERE id=?", (self.customer,))
+        self.assertEqual(self.status().reason, "party_changed")
+        self.assertEqual(self.status(self.key(phone="01000000011")).reason, "party_changed")
+        with self.assertRaises(WhatsAppError):
+            self.allowed()
+        self.assertEqual(self.allowed(self.key(party_id=self.other)), "+201100000011")
+        renewed = self.grant(expected=self.status())
+        customers.set_active(self.con, self.admin, self.customer, False)
+        with self.assertRaises(WhatsAppError):
+            self.allowed()
+        customers.set_active(self.con, self.admin, self.customer, True)
+        self.assertEqual(self.status().id, renewed.id)
+        self.assertFalse(self.status().active)
+        with self.assertRaises(WhatsAppError):
+            self.allowed()
+
+    def test_reminder_opt_out_revokes_reminder_only(self):
+        self.con.execute("UPDATE customers SET whatsapp_ok=1 WHERE id=?", (self.customer,))
+        self.grant()
+        key = self.key(purpose="installment_reminder")
+        self.grant(key)
+        self.con.execute("UPDATE customers SET whatsapp_ok=0 WHERE id=?", (self.customer,))
+        self.con.execute("UPDATE customers SET whatsapp_ok=1 WHERE id=?", (self.customer,))
+        self.assertEqual(self.status(key).reason, "reminder_disabled")
+        with self.assertRaises(WhatsAppError):
+            self.allowed(key)
+        self.assertEqual(self.allowed(), "+201100000011")
+
+    def test_supplier_phone_and_delete_cascade_preserve_customer_grant(self):
+        key = self.key("supplier", self.supplier, "supplier_statement")
+        self.grant(key)
+        customer = self.grant()
+        self.con.execute("UPDATE suppliers SET phone2='01100000033' WHERE id=?", (self.supplier,))
+        self.con.execute("UPDATE suppliers SET phone2='01100000011' WHERE id=?", (self.supplier,))
+        self.assertEqual(self.status(key).reason, "party_changed")
+        renewed = self.grant(key, expected=self.status(key))
+        suppliers.set_active(self.con, self.admin, self.supplier, False)
+        suppliers.set_active(self.con, self.admin, self.supplier, True)
+        self.assertEqual(self.status(key).id, renewed.id)
+        self.assertFalse(self.status(key).active)
+        suppliers.delete(self.con, self.admin, self.supplier)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM whatsapp_consents WHERE supplier_id=?",
+                                          (self.supplier,)).fetchone()[0], 0)
+        self.assertEqual(self.status(), customer)
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_live_permissions_and_audit_rollback(self):
+        supplier = self.key("supplier", self.supplier, "supplier_statement")
+        with self.assertRaises(WhatsAppError):
+            self.grant(supplier, by=self.cashier)
+        users.set_permission(self.con, self.admin, self.cashier.id, "customers.manage", True)
+        first = self.grant(by=self.cashier)
+        users.set_permission(self.con, self.admin, self.cashier.id, "customers.manage", False)
+        for action in (lambda: self.status(by=self.cashier),
+                       lambda: self.revoke(first, by=self.cashier),
+                       lambda: self.grant(expected=first, by=self.cashier)):
+            with self.assertRaises(WhatsAppError):
+                action()
+        def fail_after_audit(*args, **kwargs):
+            users.audit(*args, **kwargs)
+            raise WhatsAppError("audit failed")
+
+        before = tuple(self.con.iterdump())
+        with patch.object(consents, "audit", side_effect=fail_after_audit):
+            with self.assertRaises(WhatsAppError):
+                self.revoke(first)
+            with self.assertRaises(WhatsAppError):
+                self.grant(supplier)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(self.status(), first)
+        self.assertIsNone(self.status(supplier))
+        self.assertFalse(self.con.in_transaction)
+
+    def test_sql_constraints_reject_duplicate_and_cross_party_grants(self):
+        self.grant()
+        insert = "INSERT INTO whatsapp_consents(customer_id,supplier_id,phone,purpose,granted_by) VALUES(?,?,?,?,?)"
+        for vals in ((self.customer, None, "+201100000011", "sale", self.admin.id),
+                     (self.customer, self.supplier, "+201100000011", "sale", self.admin.id),
+                     (None, None, "+201100000011", "sale", self.admin.id),
+                     (99999, None, "+201100000011", "sale", self.admin.id),
+                     (None, self.supplier, "+201100000011", "sale", self.admin.id),
+                     (self.customer, None, "+2011000000x1", "sale", self.admin.id)):
+            with self.subTest(vals=vals), self.assertRaises(sqlite3.IntegrityError):
+                self.con.execute(insert, vals)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.con.execute("UPDATE whatsapp_consents SET revoked_at='now',reason=NULL")
+        self.assertEqual(self.allowed(), "+201100000011")
+
+
+class ConsentMigrationTest(unittest.TestCase):
+    def test_upgrade_from_53_preserves_real_posted_history_and_takes_backup(self):
+        tables = ("customers", "suppliers", "users", "accounts", "journal_entries", "journal_lines",
+                  "sales", "sale_lines", "stock_movements", "cost_layers", "stock_lots")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"MORV_DATA_DIR": folder}):
+            root = Path(folder)
+            with closing(open_db(root / "old.db", create=True)) as con:
+                migrations = load_migrations()
+                self.assertEqual((migrations[53].version, migrations[53].name), (54, "whatsapp_consents"))
+                migrate(con, migrations[:53])
+                self.assertEqual(current_version(con), 53)
+                admin = users.create_user(con, None, "admin", "Admin", "Admin12345", "manager")
+                customer = seed_party(con, "customer", "11")
+                seed_party(con, "supplier", "11")
+                con.execute("UPDATE customers SET whatsapp_ok=1 WHERE id=?", (customer,))
+                item = con.execute(
+                    "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                    "VALUES('service','SV','service','service',10000,10000,10000) RETURNING id").fetchone()[0]
+                sales.post_sale(con, admin, request_key="consent-migration-sale", customer_id=customer,
+                                lines=[SaleLineIn(item, 1, 10000)], payments=[Payment("cash", 10000, received=10000)],
+                                sale_date=date.today().isoformat())
+
+                def snapshot(conn):
+                    return {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+
+                before = snapshot(con)
+                backups = []
+                migrate(con, migrations, before_apply=lambda: backups.append(
+                    backup.create_backup(con, "pre_migration", root / "backups", plain=True)))
+                self.assertEqual(len(backups), 1)
+                self.assertTrue(backups[0].ok)
+                with closing(sqlite3.connect(backups[0].path)) as old:
+                    self.assertEqual(current_version(old), 53)
+                    self.assertEqual(snapshot(old), before)
+                self.assertEqual(current_version(con), 54)
+                self.assertEqual(snapshot(con), before)
+                self.assertEqual(con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0], 0)
+                self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(migrate(con, migrations), [])

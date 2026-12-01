@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
-from morv.core.whatsapp_policy import configured_message, confirmed_phone, require_enabled
-from morv.infra import sale_view, shop, whatsapp
+from morv.core.whatsapp_policy import configured_message, require_enabled
+from morv.infra import sale_view, shop, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
 from morv.infra.users import require
 
@@ -19,7 +19,7 @@ class SalePreview:
 
 
 def prepare_sale_preview(con, by, sale_id: int, customer_id: int, selected_phone: str) -> SalePreview:
-    """Internal preview only: neither reminder consent nor viewing permission authorizes sending."""
+    """Prepare only with current consent; viewing and consent still do not authorize sending."""
     with read_snapshot(con):
         require(con, by, "sales.post", WhatsAppError)
         config = whatsapp.load(con)
@@ -27,11 +27,11 @@ def prepare_sale_preview(con, by, sale_id: int, customer_id: int, selected_phone
         if any(type(identity) is not int or identity <= 0 for identity in (sale_id, customer_id)):
             raise WhatsAppError("هوية الفاتورة أو العميل غير صالحة")
         recipient = con.execute(
-            "SELECT c.active,c.mobile,c.mobile2 FROM sales s JOIN customers c ON c.id=s.customer_id "
+            "SELECT c.active FROM sales s JOIN customers c ON c.id=s.customer_id "
             "WHERE s.id=? AND c.id=?", (sale_id, customer_id)).fetchone()
         if recipient is None or recipient[0] != 1:
             raise WhatsAppError("الفاتورة لا تخص العميل المحدد أو العميل موقوف")
-        phone = confirmed_phone(recipient[1], recipient[2] or "", selected_phone)
+        phone = whatsapp_consents.require_current(con, "customer", customer_id, "sale", selected_phone)
         sale = sale_view.get_sale(con, sale_id)
         identity = shop.load(con)
         if sale.returned:
