@@ -31,8 +31,10 @@ class RfqPage(ListPage):
     def extra_actions(self):
         if not self.session.can('purchases.rfq.view'):
             return []
-        return [self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
-                                           lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')]
+        button = self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
+                                            lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')
+        space_button_icon(button)
+        return [button]
 
     def can_edit(self):
         return self.session.can('purchases.rfq.manage')

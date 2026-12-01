@@ -1,5 +1,5 @@
 """Read-only supplier price history: quotes and actual purchases side by side, never averaged."""
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -27,8 +27,13 @@ class PriceHistoryDialog(DocumentTableDialog):
         for label, value in SOURCES:
             self.source.addItem(label, value)
         self.start, self.end = DateEdit(optional=True), DateEdit(optional=True)
+        period = QWidget()
+        row = QHBoxLayout(period)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.start)
+        row.addWidget(self.end)
         self.body.addWidget(self.fields([("الصنف", self.item), ("المورد", self.supplier), ("المصدر", self.source),
-                                         ("من تاريخ", self.start), ("إلى تاريخ", self.end)]))
+                                         ("الفترة: من — إلى", period)]))
         self.note = muted("")
         self.body.addWidget(self.note)
         self.model = TupleModel([
