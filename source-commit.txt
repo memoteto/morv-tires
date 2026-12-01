@@ -1,0 +1,5 @@
+source_ref=feat/rfq-compare
+source_sha=1b8e5050541d65f2964b7a544b49627e567483a1
+checkout_sha=6fa4dfd43f703e778187405a7093652895674a00
+run_id=46636790565
+run_attempt=1
