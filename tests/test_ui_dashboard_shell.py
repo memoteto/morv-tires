@@ -225,7 +225,9 @@ class ShellSessionTest(unittest.TestCase):
                     full = p.measure()[(collapsed, False)]
                     self.assertEqual(p.compact, win.side.height() < chrome + rows + full)
                     if height >= 640:
-                        self.assertEqual(win.nav.verticalScrollBar().maximum(), 0, "an entry needs scrolling")
+                        self.assertEqual(win.nav.verticalScrollBar().maximum(), 0,
+                                     f"an entry needs scrolling: side={win.side.height()} nav={win.nav.height()} "
+                                     f"rows={rows} panel={p.height()} chrome={chrome} measured={p.measure()}")
                     self.assertTrue(win.backup_led.isVisible())
                     self.assertTrue(win.side.rect().contains(win.backup_led.mapTo(win.side, win.backup_led.rect().topLeft())))
 
