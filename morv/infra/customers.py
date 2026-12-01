@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from morv.core import validate
 from morv.core.text import norm_ar
+from morv.infra import whatsapp_consents
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
 
@@ -103,8 +104,10 @@ def _save_vehicles(con, customer_id: int, vehicles: list) -> None:
              v.tire_rear.strip().upper() or None, v.battery.strip() or None, v.odometer))
 
 
-def create(con, by, c: Customer) -> Customer:
+def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
     require(con, by, "customers.manage", CustomerError)
+    if type(whatsapp_consent) is bool:
+        c.whatsapp_ok = whatsapp_consent
     _clean(c)
     dup = _duplicate(con, c.mobile, None)
     if dup:
@@ -119,17 +122,24 @@ def create(con, by, c: Customer) -> Customer:
         c.id = cur.lastrowid
         _save_vehicles(con, c.id, c.vehicles)
         audit(con, by, "customer.create", "customer", c.id, f"{c.name} · {c.mobile}")
+        whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
 
-def update(con, by, c: Customer) -> Customer:
+def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None) -> Customer:
     require(con, by, "customers.manage", CustomerError)
+    if type(whatsapp_consent) is bool:
+        c.whatsapp_ok = whatsapp_consent
     _clean(c)
     old = get(con, c.id)
     dup = _duplicate(con, c.mobile, c.id)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
     with transaction(con):
+        if whatsapp_consent is not None and expected_consent is None:
+            raise CustomerError("أعد فتح البطاقة قبل تغيير موافقة واتساب")
+        if expected_consent is not None:
+            whatsapp_consents.check_card(con, by, "customer", c.id, expected_consent)
         con.execute(
             "UPDATE customers SET name=?, name_norm=?, mobile=?, mobile2=?, national_id=?, customer_type=?, price_level=?, "
             "credit_limit=?, credit_days=?, address=?, work_place=?, tax_id=?, notes=?, whatsapp_ok=?, "
@@ -144,6 +154,7 @@ def update(con, by, c: Customer) -> Customer:
         if old.credit_limit != c.credit_limit:
             detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
         audit(con, by, "customer.update", "customer", c.id, detail)
+        whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
 

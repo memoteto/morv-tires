@@ -1,0 +1,43 @@
+"""One explicit WhatsApp consent checkbox shared by customer and supplier cards."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCheckBox
+
+from morv.infra import whatsapp_consents
+
+
+class ConsentCheckBox(QCheckBox):
+    def __init__(self, session, kind, party, primary, alternate):
+        super().__init__("السماح بواتساب للأرقام المسجلة")
+        self.snapshot = (whatsapp_consents.card_state(session.con, session.user, kind, party.id)
+                         if party else None)
+        self.intent = None
+        self.setToolTip("المستندات المتعلقة بالتعامل وتذكيرات الأقساط فقط، دون رسائل تسويقية.")
+        if self.snapshot and self.snapshot.partial:
+            self.setTristate(True)
+            self.setCheckState(Qt.CheckState.PartiallyChecked)
+            self.setToolTip("موافقات سابقة لبعض الأرقام أو الأغراض. تحديد المربع يؤكد الموافقة للجميع.")
+        else:
+            self.setChecked(bool(self.snapshot and self.snapshot.checked))
+        self.setEnabled(party is None or party.active)
+        self.clicked.connect(self._choose)
+        primary.textChanged.connect(self._phone_changed)
+        alternate.textChanged.connect(self._phone_changed)
+
+    def nextCheckState(self):
+        checked = self.checkState() != Qt.CheckState.Checked
+        self.setTristate(False)
+        self.setChecked(checked)
+
+    def _choose(self, checked):
+        self.intent = bool(checked)
+
+    def _phone_changed(self, _text):
+        self.setTristate(False)
+        self.setChecked(False)
+        self.intent = False
+
+    def save_options(self):
+        options = {"whatsapp_consent": self.intent}
+        if self.snapshot is not None:
+            options["expected_consent"] = self.snapshot
+        return options

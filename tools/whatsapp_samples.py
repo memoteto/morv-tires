@@ -1,53 +1,52 @@
-"""Capture isolated, real WhatsApp consent dialog states in the central visual audit."""
+"""Capture the actual customer and supplier cards with their shared WhatsApp checkbox."""
+from PySide6.QtCore import QPoint, QRect
+
 from morv.infra import customers, suppliers, whatsapp_consents
-from morv.ui.whatsapp_consent_dialog import WhatsAppConsentDialog
+from morv.ui.customers_page import CustomerDialog
+from morv.ui.suppliers_page import SupplierDialog
 
 
 def _party(session, kind, name, phone, alternate):
     con, by = session.con, session.user
     table = "customers" if kind == "customer" else "suppliers"
     row = con.execute(f"SELECT id FROM {table} WHERE mobile=?", (phone,)).fetchone()
-    if row:
-        return row[0]
     if kind == "customer":
-        return customers.create(con, by, customers.Customer(None, name, phone, alternate)).id
-    return suppliers.create(con, by, suppliers.Supplier(None, name, phone, alternate)).id
+        if row:
+            return customers.get(con, row[0])
+        return customers.create(con, by, customers.Customer(None, name, phone, alternate),
+                                whatsapp_consent=True)
+    if row:
+        return suppliers.get(con, row[0])
+    return suppliers.create(con, by, suppliers.Supplier(None, name, phone, alternate))
 
 
 def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, capture):
-    con, by = session.con, session.user
-    customer = _party(session, "customer", "عميل تجريبي للموافقات", "01099997771", "01199997771")
-    supplier = _party(session, "supplier", "مورد تجريبي للموافقات", "01599997772", "01199997772")
-    for kind, party_id, purpose, phone in (
-            ("customer", customer, "sale", "+201099997771"),
-            ("supplier", supplier, "supplier_statement", "+201599997772")):
-        key = kind, party_id, purpose, phone
-        state = whatsapp_consents.status(con, by, *key)
-        if state is None:
-            state = whatsapp_consents.grant(con, by, *key, confirmed=True, expected=None)
-        if kind == "supplier" and state.active:
-            whatsapp_consents.revoke(con, by, *key, expected=state)
-        dialog = WhatsAppConsentDialog(session, kind, party_id, win)
+    from tools.ui_audit import _settle
+
+    for cls, kind, name, phone, alternate in (
+            (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
+            (SupplierDialog, "supplier", "مورد تجريبي", "01599997772", "01199997772")):
+        party = _party(session, kind, name, phone, alternate)
+        state = whatsapp_consents.card_state(session.con, session.user, kind, party.id)
+        dlg = cls(session, party, win)
         try:
-            dialog.show()
-            dialog.phone.setCurrentIndex(dialog.phone.findData(phone))
-            dialog.purpose.setCurrentIndex(dialog.purpose.findData(purpose))
-            expected = "سحب الموافقة" if kind == "customer" else "تسجيل الموافقة"
-            if not dialog.apply_btn.isEnabled() or dialog.apply_btn.text() != expected:
-                raise RuntimeError(f"audit: wrong consent state for {kind}")
-            capture(dialog, app, out, f"dlg_whatsapp_consent_{kind}_{tag}", report,
-                    dialog=True, screen_h=screen_h)
-            if (not dialog.footer.isVisible() or dialog.scroll.horizontalScrollBar().maximum()
-                    or (screen_h >= 768 and dialog.scroll.verticalScrollBar().maximum())
-                    or dialog.scroll.widget().minimumSizeHint().width() > dialog.scroll.viewport().width()
-                    or not dialog.screen().availableGeometry().contains(dialog.frameGeometry())):
-                raise RuntimeError(f"audit: consent dialog clipped at {tag}")
-            if kind == "customer":
-                dialog.purpose.setCurrentIndex(dialog.purpose.findData("customer_statement"))
-                if not dialog.apply_btn.isEnabled() or dialog.apply_btn.text() != "تسجيل الموافقة":
-                    raise RuntimeError("audit: missing ungranted consent state")
-                capture(dialog, app, out, f"dlg_whatsapp_consent_ungranted_{tag}", report,
+            dlg.show()
+            if dlg.wa.isChecked() != state.checked:
+                raise RuntimeError(f"audit: unexpected card consent for {kind}")
+            for expanded in (False, True):
+                dlg.more.setChecked(expanded)
+                _settle(app)
+                dlg.scroll.ensureWidgetVisible(dlg.wa)
+                _settle(app)
+                suffix = "expanded" if expanded else "folded"
+                capture(dlg, app, out, f"dlg_whatsapp_card_{kind}_{suffix}_{tag}", report,
                         dialog=True, screen_h=screen_h)
+                if (not dlg.footer.isVisible() or not dlg.wa.isVisibleTo(dlg)
+                        or dlg.scroll.horizontalScrollBar().maximum()
+                        or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())
+                        or not dlg.scroll.viewport().rect().contains(
+                            QRect(dlg.wa.mapTo(dlg.scroll.viewport(), QPoint()), dlg.wa.size()))):
+                    raise RuntimeError(f"audit: consent card clipped at {tag}")
         finally:
-            dialog.close()
-            dialog.deleteLater()
+            dlg.close()
+            dlg.deleteLater()

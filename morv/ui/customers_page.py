@@ -1,10 +1,11 @@
 """Customers screen: searchable list, row preview, add and edit dialog."""
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
                                QPlainTextEdit, QPushButton, QSpinBox)
 
 from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import customer_statement, customers
 from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -14,7 +15,7 @@ from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
-from morv.ui.whatsapp_consent_dialog import open_consent_dialog
+from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
@@ -94,10 +95,6 @@ class CustomersPage(ListPage):
             self.actions(edit, toggle, self.account_btn)
         else:
             self.actions(self.account_btn)
-        if self.can_edit() and c.active:
-            self.record_feature_action("customer.whatsapp.consent", "موافقات واتساب",
-                                       lambda: open_consent_dialog(self.session, "customer", c.id, self),
-                                       "fa6-shield-halved")
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con
@@ -151,6 +148,8 @@ class CustomerDialog(SectionedFormModal):
         self.name.setPlaceholderText("الاسم ثلاثي على الأقل")
         self.mobile = ltr_edit("01xxxxxxxxx")
         self.mobile.setText(c.mobile if c else "")
+        self.mobile2 = ltr_edit("01xxxxxxxxx")
+        self.mobile2.setText(c.mobile2 if c else "")
         self.level = QComboBox()
         for k, v in customers.LEVELS.items():
             self.level.addItem(v, k)
@@ -169,6 +168,8 @@ class CustomerDialog(SectionedFormModal):
             field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
             field("فئة السعر", self.level, locked=not self.level.isEnabled()), field("نوع العميل", self.ctype),
         ]))
+        self.wa = ConsentCheckBox(session, "customer", c, self.mobile, self.mobile2)
+        lay.addWidget(self.wa)
         lay.addWidget(field("العنوان", self.address))
         lay.addWidget(field("ملاحظات", self.notes))
 
@@ -190,8 +191,6 @@ class CustomerDialog(SectionedFormModal):
         self.national_id = ltr_edit("14 رقمًا")
         self.national_id.setText(c.national_id if c else "")
         self.work = QLineEdit(c.work_place if c else "")
-        self.mobile2 = ltr_edit("01xxxxxxxxx")
-        self.mobile2.setText(c.mobile2 if c else "")
         self.limit = ltr_edit("0 = لا يُسمح بالآجل")
         self.limit.setText(fmt(c.credit_limit) if c and c.credit_limit else "")
         self.days = QSpinBox()
@@ -199,8 +198,6 @@ class CustomerDialog(SectionedFormModal):
         self.days.setValue(c.credit_days if c else 0)
         self.tax = ltr_edit("للشركات فقط")
         self.tax.setText(c.tax_id if c else "")
-        self.wa = QCheckBox("يوافق العميل على تلقي تذكيرات الأقساط عبر واتساب")
-        self.wa.setChecked(bool(c and c.whatsapp_ok))
         mf.addWidget(field("الرقم القومي", self.national_id))
         hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
         hint.setWordWrap(True)
@@ -212,9 +209,8 @@ class CustomerDialog(SectionedFormModal):
             self.limit_field, field("مدة السداد (أيام)", self.days),
         ]))
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
-        mf.addWidget(self.wa)
         self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
-                                                 c.tax_id, c.whatsapp_ok)))
+                                                 c.tax_id)))
 
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
@@ -249,10 +245,13 @@ class CustomerDialog(SectionedFormModal):
         c = Customer(self.c.id if self.c else None, self.name.text(), self.mobile.text(), self.mobile2.text(),
                      self.national_id.text(), self.ctype.currentData(), self.level.currentData(), limit,
                      self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
-                     self.notes.toPlainText(), self.wa.isChecked(), True, self.vehicles)
+                     self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
+                     True, self.vehicles)
         try:
-            self.saved = (customers.update if self.c else customers.create)(self.session.con, self.session.user, c)
-        except customers.CustomerError as e:
+            options = self.wa.save_options()
+            self.saved = (customers.update if self.c else customers.create)(
+                self.session.con, self.session.user, c, **options)
+        except (customers.CustomerError, WhatsAppError) as e:
             self.notice.show_message(str(e))
             return
         self.accept()
