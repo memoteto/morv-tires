@@ -1,0 +1,5 @@
+source_ref=feat/rfq-whatsapp-text
+source_sha=4604ed1e17ff358d86d7a3d3ae69b1e9eb0b57d3
+checkout_sha=d03e70b910e3ee899605b175258fc37e1b18f84f
+run_id=46693173273
+run_attempt=1
