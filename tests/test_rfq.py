@@ -65,6 +65,32 @@ class RfqTest(unittest.TestCase):
                      ('rfq_requests', 'rfq_revisions', 'rfq_lines', 'rfq_invites',
                       'supplier_quote_revisions', 'supplier_quote_lines', 'audit_log'))
 
+    def test_workbench_lists_current_versions_filters_pages_and_protects_reads(self):
+        first = self.request(notes="requested tire")
+        second = self.request()
+        quote = self.quote(first)
+        revised = self.quote(first, expected_quote=quote.revision_id, reason="updated price")
+        self.assertEqual([r[0] for r in rfq.list_requests(self.con, self.admin)],
+                         [second.request_id, first.request_id])
+        self.assertEqual(rfq.list_requests(self.con, self.admin, limit=1, offset=1)[0][0], first.request_id)
+        self.assertEqual(len(rfq.list_requests(self.con, self.admin, query="requested tire")), 1)
+        self.assertEqual([r[0] for r in rfq.list_quotes(self.con, self.admin, first.revision_id)],
+                         [revised.revision_id])
+        history = rfq.quote_history(self.con,self.admin,first.request_id)
+        self.assertEqual([r[0] for r in history],[revised.revision_id,quote.revision_id])
+        self.assertEqual(history[0][9][0][1].unit_price,10000)
+        rfq.cancel_request(self.con, self.admin, request_id=first.request_id,
+                           expected_revision=first.revision_id, request_key=self.key(), reason="cancelled")
+        self.assertEqual(len(rfq.list_requests(self.con, self.admin)), 1)
+        self.assertEqual(len(rfq.list_requests(self.con, self.admin, state="all")), 2)
+        self.assertEqual(len(rfq.request_history(self.con, self.admin, first.request_id)), 2)
+        for operation in (lambda: rfq.list_requests(self.con, self.cashier),
+                          lambda: rfq.list_quotes(self.con, self.cashier, first.revision_id),
+                          lambda: rfq.request_history(self.con, self.cashier, first.request_id),
+                          lambda: rfq.quote_history(self.con,self.cashier,first.request_id)):
+            with self.assertRaises(RfqError):
+                operation()
+
     def test_request_revisions_snapshots_stale_editor_and_replay(self):
         args = self.request_args()
         first = rfq.save_request(self.con, self.admin, **args)

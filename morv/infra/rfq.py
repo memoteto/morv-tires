@@ -146,7 +146,8 @@ def get_request(con, by, request_id, *, revision_id=None):
     if revision_id is not None:
         integer(revision_id, "إصدار الطلب", 1)
     revision_id = _current(con, request_id)[0] if revision_id is None else revision_id
-    row = con.execute("SELECT id,revision_no,request_date,expires_on,notes,reason,state FROM rfq_revisions "
+    row = con.execute("SELECT id,revision_no,request_date,expires_on,notes,reason,state,"
+                      "(SELECT number FROM rfq_requests WHERE id=rfq_revisions.request_id) FROM rfq_revisions "
                       "WHERE id=? AND request_id=? AND sealed=1", (revision_id, request_id)).fetchone()
     if row is None:
         raise RfqError("إصدار الطلب غير موجود")
@@ -154,7 +155,7 @@ def get_request(con, by, request_id, *, revision_id=None):
                   item_snapshot=json.loads(r[6])) for r in con.execute(
         "SELECT id,line_key,item_id,qty,minimum_year,notes,item_snapshot FROM rfq_lines "
         "WHERE revision_id=? ORDER BY line_no", (revision_id,))]
-    return dict(request_id=request_id, revision_id=row[0], revision_no=row[1], issued=row[2],
+    return dict(request_id=request_id, number=row[7], revision_id=row[0], revision_no=row[1], issued=row[2],
                 expires=row[3], notes=row[4], reason=row[5], state=row[6], lines=lines,
                 supplier_ids=[r[0] for r in con.execute(
                     "SELECT supplier_id FROM rfq_invites WHERE revision_id=? ORDER BY supplier_id", (revision_id,))])
@@ -300,3 +301,73 @@ def withdraw_quote(con, by, *, quote_id, request_key, reason):
         con.execute("UPDATE supplier_quote_revisions SET sealed=1 WHERE id=?", (new_id,))
         audit(con, by, "rfq.quote.withdraw", "supplier_quote", new_id, reason)
         return _quote_saved(con, new_id)
+
+
+def list_requests(con, by, *, query="", state="open", limit=100, offset=0):
+    _require(con, by, "purchases.rfq.view")
+    query = text(query, "بحث الطلبات", maximum=200)
+    integer(limit, "عدد النتائج", 1, 500)
+    integer(offset, "بداية النتائج")
+    if state not in ("open", "cancelled", "all"):
+        raise RfqError("حالة طلب غير معروفة")
+    return con.execute(
+        "SELECT q.id,q.number,r.id,r.revision_no,r.request_date,r.expires_on,r.state,"
+        "(SELECT count(*) FROM rfq_lines l WHERE l.revision_id=r.id),"
+        "(SELECT count(*) FROM rfq_invites i WHERE i.revision_id=r.id) "
+        "FROM rfq_requests q JOIN rfq_revisions r ON r.id=q.current_revision_id "
+        "WHERE r.sealed=1 AND (?='all' OR r.state=?) "
+        "AND (instr(q.number,?)>0 OR instr(r.notes,?)>0) ORDER BY q.id DESC LIMIT ? OFFSET ?",
+        (state, state, query, query, limit, offset)).fetchall()
+
+
+def list_quotes(con, by, rfq_revision_id):
+    _require(con, by, "purchases.rfq.view")
+    integer(rfq_revision_id, "إصدار الطلب", 1)
+    return con.execute(
+        "SELECT q.id,q.supplier_id,s.name,q.revision_no,q.supplier_reference,q.issued_on,"
+        "q.expires_on,q.state FROM supplier_quote_revisions q JOIN suppliers s ON s.id=q.supplier_id "
+        "WHERE q.rfq_revision_id=? AND q.sealed=1 AND NOT EXISTS("
+        "SELECT 1 FROM supplier_quote_revisions n WHERE n.rfq_revision_id=q.rfq_revision_id "
+        "AND n.supplier_id=q.supplier_id AND n.sealed=1 AND n.revision_no>q.revision_no) "
+        "ORDER BY s.name,q.supplier_id", (rfq_revision_id,)).fetchall()
+
+
+def request_history(con, by, request_id):
+    _require(con, by, "purchases.rfq.view")
+    integer(request_id, "الطلب", 1)
+    return con.execute(
+        "SELECT r.id,r.revision_no,r.request_date,r.state,r.reason,u.display_name,r.created_at "
+        "FROM rfq_revisions r JOIN users u ON u.id=r.user_id "
+        "WHERE r.request_id=? AND r.sealed=1 ORDER BY r.revision_no DESC", (request_id,)).fetchall()
+
+
+def quote_history(con, by, request_id, *, limit=300, offset=0):
+    _require(con, by, "purchases.rfq.view")
+    integer(request_id, "الطلب", 1)
+    integer(limit, "عدد الإصدارات", 1, 500)
+    integer(offset, "بداية النتائج")
+    rows = con.execute(
+        "SELECT q.id,s.name,r.revision_no,q.revision_no,q.issued_on,q.expires_on,q.state,q.reason,q.terms_json "
+        "FROM supplier_quote_revisions q JOIN rfq_revisions r ON r.id=q.rfq_revision_id "
+        "JOIN suppliers s ON s.id=q.supplier_id WHERE r.request_id=? AND q.sealed=1 "
+        "ORDER BY q.id DESC LIMIT ? OFFSET ?", (request_id, limit, offset)).fetchall()
+    grouped = {row[0]: [] for row in rows}
+    if rows:
+        placeholders = ','.join('?' for _ in rows)
+        for quote_id, name, data in con.execute(
+                "SELECT quote_revision_id,json_extract(item_snapshot,'$.name'),data_json "
+                f"FROM supplier_quote_lines WHERE quote_revision_id IN ({placeholders}) ORDER BY line_no",
+                tuple(grouped)):
+            grouped[quote_id].append((name,decode_line(data)))
+    return [row[:8]+(decode_terms(row[8]),tuple(grouped[row[0]])) for row in rows]
+
+
+def invited_responses(con, by, revision_id):
+    _require(con, by, "purchases.rfq.view")
+    integer(revision_id, "إصدار الطلب", 1)
+    return con.execute(
+        "SELECT s.id,s.name,q.id,q.state FROM rfq_invites i JOIN suppliers s ON s.id=i.supplier_id "
+        "LEFT JOIN supplier_quote_revisions q ON q.rfq_revision_id=i.revision_id AND q.supplier_id=i.supplier_id "
+        "AND q.sealed=1 AND q.revision_no=(SELECT max(n.revision_no) FROM supplier_quote_revisions n "
+        "WHERE n.rfq_revision_id=i.revision_id AND n.supplier_id=i.supplier_id AND n.sealed=1) "
+        "WHERE i.revision_id=? ORDER BY s.name,s.id", (revision_id,)).fetchall()

@@ -16,6 +16,9 @@ class BasketPrice:
     freight: int
     line_values: tuple
     warnings: tuple[str, ...]
+    gross: int
+    discounts: int
+    before_tax: int
 
 
 def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tuple[int, ...], *,
@@ -120,4 +123,6 @@ def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tu
         warnings.append("التقدير لتسليم واحد؛ تكلفة الاستلامات المتعددة غير مثبتة")
     return BasketPrice(economic, payable, sum(t.tax_amount for t in taxes),
                        sum(t.deductible_amount for t in taxes), invoice_discount, freight,
-                       tuple(tuple(row) for row in rows), tuple(warnings))
+                       tuple(tuple(row) for row in rows), tuple(warnings), gross,
+                       sum(ln.line_discount for ln in segments) + invoice_discount,
+                       payable - sum(t.tax_amount for t in taxes))

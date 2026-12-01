@@ -1,0 +1,157 @@
+"""Capture real RFQ entry states on isolated fake databases using the shared UI audit checks."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tools.ui_audit import SIZES, _screen_config
+
+
+def capture(out):
+    from datetime import date,timedelta
+    from dataclasses import replace
+    from PySide6.QtCore import QRect,QPoint
+    from PySide6.QtWidgets import QApplication
+    from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
+    from morv.infra import users,rfq
+    from morv.infra.db.connection import open_db
+    from morv.infra.db.migrator import migrate
+    from morv.ui.session import Session
+    from morv.ui import theme,workers
+    from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.rfq_page import RfqPage
+    from morv.ui.widgets import dispose
+    from tools.ui_audit import _settle,_capture_checked
+    app = QApplication([])
+    workers.SYNC = True
+    width,height = app.primaryScreen().availableGeometry().size().toTuple()
+    report = {'pages':{},'dialogs':{}}
+    with tempfile.TemporaryDirectory() as folder:
+        from contextlib import closing
+        with closing(open_db(Path(folder)/'fake-rfq.db',create=True)) as con:
+            migrate(con)
+            user = users.create_user(con,None,'admin','مدير تجريبي','Admin12345','manager')
+            session = Session(con,user)
+            sids = tuple(con.execute('INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?)',
+                (name,name,f'0100000000{i}')).lastrowid for i,name in enumerate(
+                    ['مورد الإطارات التجريبي','شركة البطاريات التجريبية','المورد الثالث التجريبي']))
+            iids = tuple(con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                "VALUES(?,?,?,?,100,100,100)",(kind,f'RFQ-{i}',name,name)).lastrowid
+                for i,(kind,name) in enumerate([('tire','إطار Michelin 205/55R16'),('battery','بطارية Varta 70 أمبير')]))
+            today = date.today().isoformat()
+            expires = (date.today()+timedelta(days=14)).isoformat()
+            request = rfq.save_request(con,user,request_key='rfq-visual-request',issued=today,expires=expires,
+                lines=tuple(RequestLine(str(i),iid,8 if i==0 else 3) for i,iid in enumerate(iids)),supplier_ids=sids)
+            lines = rfq.get_request(con,user,request.request_id)['lines']
+            terms = QuoteTerms(price_mode='exclusive',freight_amount=25000,invoice_discount=Discount('percent',500),
+                               payment_days=30,lead_days=3,warranty='وفق ضمان المصنع')
+            quote = rfq.save_quote(con,user,request_key='rfq-visual-quote',rfq_revision_id=request.revision_id,
+                supplier_id=sids[0],reference='Q-2026-105',issued=today,expires=expires,terms=terms,
+                lines=tuple(QuoteLine(ln['id'],f'lot{i}',ln['qty'],325000 if i==0 else 450000,
+                    dot='2324' if i==0 else None,conformity='match',tax_rate_bp=1400,deductible=True)
+                    for i,ln in enumerate(lines)))
+            for dark in (False,True):
+                theme.apply(app,dark=dark)
+                mode = 'dark' if dark else 'light'
+                for name,make in [('request_empty',lambda:RequestDialog(session)),
+                                  ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('request',lambda:RequestDialog(session,request.request_id)),
+                                  ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('tiers',lambda:TierDialog((),quantity=True,mode='all_units',parent=None)),
+                                  ('workbench',lambda:RfqPage(session))]:
+                    root = make()
+                    try:
+                        if name=='workbench':
+                            root.resize(width-40,height-60)
+                        root.show()
+                        _settle(app)
+                        if name=='workbench':
+                            root.show_preview_id(request.request_id)
+                        if name=='quote_partial':
+                            root.lines=root.lines[:1]
+                            root.refresh_lines()
+                        if name=='quote_unpriced':
+                            root.lines[0]=replace(root.lines[0],unit_price=None)
+                            root.refresh_lines()
+                        if name.startswith('quote'):
+                            root.review()
+                        states = ('folded','expanded') if name in ('quote','request','quote_empty','request_empty') else ('normal',)
+                        for state in states:
+                            if state=='expanded':
+                                (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
+                                _settle(app)
+                                editor = root.minimum_year if name.startswith('request') else root.term_editors['freight_amount'][0]
+                                viewport = root.form_scroll.viewport()
+                                top = editor.mapTo(root.form_scroll.widget(),QPoint()).y()
+                                root.form_scroll.verticalScrollBar().setValue(
+                                    top-max(0,(viewport.height()-editor.height())//2))
+                                _settle(app)
+                                position = editor.mapTo(viewport,QPoint())
+                                if not viewport.rect().contains(QRect(position,editor.size())):
+                                    raise RuntimeError(f'{name}: expanded editor is not fully visible')
+                            tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
+                            _capture_checked(root,app,out,tag,report,dialog=name!='workbench',screen_h=height)
+                            info = report['pages' if name=='workbench' else 'dialogs'][tag]
+                            if info['outside_screen']:
+                                raise RuntimeError(f'{tag}: {info}')
+                            from PySide6.QtWidgets import QAbstractButton,QScrollArea
+                            for scroll in root.findChildren(QScrollArea):
+                                if scroll.isVisibleTo(root) and scroll.widget() is not None:
+                                    if scroll.widget().width()>scroll.viewport().width():
+                                        raise RuntimeError(f'{tag}: horizontal form clipping')
+                            info['scroll_reachable_buttons'] = []
+                            for clipped in info['clipped_buttons']:
+                                button = next(b for b in root.findChildren(QAbstractButton)
+                                              if b.text()==clipped['text'] and b.isVisibleTo(root))
+                                scroll = button.parentWidget()
+                                while scroll is not None and not isinstance(scroll,QScrollArea):
+                                    scroll = scroll.parentWidget()
+                                if scroll is None:
+                                    raise RuntimeError(f'{tag}: unreachable action {clipped}')
+                                scroll.ensureWidgetVisible(button,0,0)
+                                _settle(app)
+                                point=button.mapTo(scroll.viewport(),button.rect().topLeft())
+                                if not scroll.viewport().rect().contains(QRect(point,button.size())):
+                                    raise RuntimeError(f'{tag}: action cannot be reached by scrolling {clipped}')
+                                info['scroll_reachable_buttons'].append(button.text())
+                            if info['clipped_buttons']:
+                                _capture_checked(root,app,out,tag+'_scroll_end',report,
+                                                 dialog=True,screen_h=height)
+                            if name!='workbench' and hasattr(root,'pinned_entry'):
+                                from PySide6.QtWidgets import QLabel
+                                entry=QRect(root.pinned_entry.mapTo(root,QPoint()),root.pinned_entry.size())
+                                viewport=root.form_scroll.viewport()
+                                bounds=QRect(viewport.mapTo(root,QPoint()),viewport.size())
+                                if bounds.intersects(entry):
+                                    raise RuntimeError(f'{tag}: terms viewport intersects pinned entry')
+                                for label in root.form_scroll.findChildren(QLabel):
+                                    visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
+                                    if not visible.intersected(entry).isEmpty():
+                                        raise RuntimeError(f'{tag}: terms label paints over pinned entry')
+                            if name!='workbench':
+                                point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
+                                if not root.rect().contains(QRect(point,root.add_button.size())):
+                                    raise RuntimeError(f'{tag}: line action outside frame')
+                    finally:
+                        dispose(root,app)
+    (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+def main():
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(parents=True,exist_ok=True)
+    if '--child' in sys.argv:
+        capture(out)
+        return
+    for width,height in SIZES:
+        env = dict(os.environ,QT_QPA_PLATFORM=f'offscreen:configfile={_screen_config(width,height)}')
+        subprocess.run([sys.executable,__file__,str(out),'--child'],env=env,check=True)
+
+
+if __name__=='__main__':
+    main()

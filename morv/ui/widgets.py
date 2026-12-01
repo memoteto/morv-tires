@@ -1,6 +1,6 @@
 """Small shared UI pieces, so screens stay consistent."""
-from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
+from PySide6.QtCore import QDate, QEvent, QLocale, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QMenu, QPlainTextEdit, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
 
@@ -590,6 +590,22 @@ def icon_button(text: str, icon_name: str, color: str = ICON_MUTED) -> QPushButt
     b = QPushButton(text)
     b.setIcon(icons.icon(icon_name, color, 18))
     return b
+
+
+def space_button_icon(button, padding=4):
+    """Opt-in transparent icon padding; native button painting and glyph size remain unchanged."""
+    if button.icon().isNull() or button.property("spacedIcon"):
+        return
+    size = button.iconSize()
+    padded = QPixmap((size.width()+2*padding)*2,size.height()*2)
+    padded.setDevicePixelRatio(2)
+    padded.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(padded)
+    button.icon().paint(painter,QRect(padding,0,size.width(),size.height()))
+    painter.end()
+    button.setIcon(QIcon(padded))
+    button.setIconSize(QSize(size.width()+2*padding,size.height()))
+    button.setProperty("spacedIcon",True)
 
 
 def action_row(*buttons: QPushButton) -> QHBoxLayout:
