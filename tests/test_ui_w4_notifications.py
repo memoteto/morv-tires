@@ -12,8 +12,8 @@ class CentralNotificationTest(unittest.TestCase):
         assert_no_widget_leaks(self)
 
     def test_new_modal_has_one_notification_without_stealing_focus(self):
-        from PySide6.QtCore import Qt
-        from PySide6.QtTest import QTest
+        from PySide6.QtCore import QEventLoop, QTimer, Qt
+        from PySide6.QtTest import QSignalSpy, QTest
         from PySide6.QtWidgets import QLineEdit
 
         from morv.ui import theme
@@ -34,6 +34,7 @@ class CentralNotificationTest(unittest.TestCase):
                 QTest.qWait(50)
                 self.assertIs(dlg.focusWidget(), editor)
                 toast = dlg.notify("تم الحفظ", "تم اعتماد المستند بنجاح")
+                ticks = QSignalSpy(toast._timer.timeout)
                 QTest.qWait(80)
                 self.assertIs(dlg.focusWidget(), editor)
                 self.assertFalse(toast.isWindow())
@@ -46,6 +47,19 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertEqual(toast.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.maximum(), 4000)
+                observed = toast.progress.value()
+                if observed >= 4000:
+                    initial = (f"elapsed={toast._elapsed.elapsed()}ms, active={toast._timer.isActive()}, "
+                               f"remaining={toast._timer.remainingTime()}ms, timeouts={ticks.count()}, "
+                               f"progress={observed}")
+                    # Preserve the original failure even if a real event loop delivers a later timeout.
+                    loop = QEventLoop()
+                    QTimer.singleShot(250, loop.quit)
+                    loop.exec()
+                    later = (f"elapsed={toast._elapsed.elapsed()}ms, active={toast._timer.isActive()}, "
+                             f"remaining={toast._timer.remainingTime()}ms, timeouts={ticks.count()}, "
+                             f"progress={toast.progress.value()}")
+                    self.assertLess(observed, 4000, f"after qWait: {initial}; after event loop: {later}")
                 self.assertLess(toast.progress.value(), 4000)
                 before = toast.progress.value()
                 self.assertIs(notify(editor, "تم الحفظ", "تم اعتماد المستند بنجاح"), toast)
