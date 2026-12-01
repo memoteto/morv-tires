@@ -65,6 +65,24 @@ class RfqUiTest(unittest.TestCase):
         edit.save()
         self.assertEqual(edit.saved.revision_no,2)
 
+    def test_enter_adds_exactly_one_price_and_keeps_dialog_open(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui.rfq_dialogs import QuoteDialog
+        saved = self.fixture.request()
+        dlg = self.own(QuoteDialog(self.session,saved.request_id))
+        dlg.show()
+        dlg.price.setFocus()
+        self.assertTrue(wait_until(dlg.price.hasFocus))
+        QTest.keyClicks(dlg.price,'123.45')
+        QTest.keyClick(dlg.price,Qt.Key.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(len(dlg.lines),1)
+        self.assertEqual(dlg.lines[0].unit_price,12345)
+        self.assertEqual(dlg.request_line.currentIndex(),1)
+        self.assertIsNone(dlg.saved)
+        self.assertTrue(dlg.isVisible())
+
     def test_advanced_rules_and_revised_lines_keep_values(self):
         from morv.core.rfq import QuantityPrice,OrderDiscount,Discount
         from morv.infra import rfq
