@@ -40,7 +40,7 @@ jobs:
           $data = Join-Path $smoke "ReviewData"
           if (-not ((Get-Content (Join-Path $data "startup.txt")) -match '^ok')) { throw "No successful startup" }
           $env:MORV_DATA_DIR = $data
-          python -c "from morv.infra.db.bootstrap import open_main_db; from morv.infra import backup, users, ledger, inventory, setup; c=open_main_db(); assert setup.is_complete(c); assert users.login(c,'review','Review12345').is_manager; assert backup.device_key_state(c)=='ready'; assert not ledger.unbalanced_entries(c); assert not inventory.reconcile(c); assert c.execute('SELECT count(*) FROM partners').fetchone()[0]==4; assert c.execute('SELECT count(*) FROM sales').fetchone()[0]>=60; c.close()"
+          python -c "from morv.infra.db.bootstrap import open_main_db; from morv.infra import backup, users, ledger, inventory, setup; c=open_main_db(); assert setup.is_complete(c); assert users.login(c,'review','Review12345').is_manager; assert backup.device_key_state(c)=='ok'; assert not ledger.unbalanced_entries(c); assert not inventory.reconcile(c); assert c.execute('SELECT count(*) FROM partners').fetchone()[0]==4; assert c.execute('SELECT count(*) FROM sales').fetchone()[0]>=60; c.close()"
           if ($LASTEXITCODE -ne 0) { throw "Restored review data checks failed" }
           if (Test-Path dist\MorvTiresReview\ReviewData) { throw "Build includes live device data" }
       - uses: actions/upload-artifact@v4

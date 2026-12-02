@@ -19,7 +19,7 @@ def seed_review(con):
     from morv.core import security
     from morv.core.money import fmt
     from morv.core.sales_rules import Payment
-    from morv.infra import (customer_deposits, customer_receipts, customers,
+    from morv.infra import (cash_closing, customer_deposits, customer_receipts, customers,
                             income_statement, installment_view, installments, inventory, ledger,
                             opening_balances, period_lock, profit, purchase_returns, purchasing,
                             reports, sale_returns, sales, settings, setup, shop, stock_adjustments,
@@ -35,7 +35,9 @@ def seed_review(con):
     if setup.is_complete(con) or con.execute("SELECT count(*) FROM users").fetchone()[0]:
         raise RuntimeError("Review generation requires a new database")
     today = date.today()
-    day = lambda days: (today + timedelta(days=days)).isoformat()  # noqa: E731
+    def day(days):
+        return (today + timedelta(days=days)).isoformat()
+
     admin = setup.run_first_setup(
         con, shop_name="Morv Tires — محل وهمي للمراجعة", shop_phone="01000000000",
         shop_address="بيانات تدريبية فقط — لا تخص أي محل حقيقي",
@@ -106,8 +108,8 @@ def seed_review(con):
     profit.distribute(con, admin, request_key=key("profit"), through_date=day(-75),
                       amount=p.max_amount // 2, memo="توزيع نصف الربح المتاح للمراجعة")
     movement("transfer", 10_000_000, -74, other_account="1110")
+    movement("partner_deposit", 100_000, -72, partner_id=partners[0].id)
     movement("partner_withdrawal", 50_000, -2, money="1110", partner_id=partners[0].id)
-    movement("partner_deposit", 100_000, -72, partner_id=partners[1].id)
 
     # Purchasing: two genuine receipt layers; all stock items have inventory.
     year = (today.year - 2) % 100
@@ -125,22 +127,23 @@ def seed_review(con):
     for i, (iid, kind, price) in enumerate(stock[:10]):
         req = PurchaseRequest(key("replenish"), sids[i], f"DEMO-B-{i+1}", day(-35),
                               [PurchaseLine(iid, 12, price * 7 // 10, dot2 if kind == "tire" else None)])
-        post_invoice_with_payment(con, admin, req, paid=price * 7 // 10 if i < 3 else 0,
-                                  money_account="1210" if i < 3 else None)
+        unit_cost = price * 7 // 10
+        paid = unit_cost if i < 3 else (12 * unit_cost if i == 3 else 0)
+        post_invoice_with_payment(con, admin, req, paid=paid,
+                                  money_account="1210" if paid else None)
 
     # 60 invoices, spread across the period, with cash/credit/card/bank/wallet/mixed payments.
     methods = ("cash", "credit", "card", "transfer", "wallet", "mixed")
-    ordinary = []
     for i in range(60):
         iid, _, price = stock[1 + i % (len(stock)-1)]
         method = methods[i % len(methods)]
+        offset = -64 + (i * 56 // 59)
         doc = sale([sales.SaleLineIn(iid, 1, price)], method, cids[i % len(cids)],
-                   -64 + i, discount=price // 20 if i % 7 == 0 else 0)
-        ordinary.append(doc)
+                   offset, discount=price // 20 if i % 7 == 0 else 0)
         if method == "credit" and i % 3 == 1:
             customer_receipts.post_receipt(con, admin, request_key=key("receipt"),
                                            customer_id=cids[i % len(cids)], amount=doc.total // 3,
-                                           method="cash", receipt_date=day(-63+i),
+                                           method="cash", receipt_date=day(offset+1),
                                            notes="تحصيل جزئي تجريبي")
     first_id, _, first_price = stock[0]
     fifo = sale([sales.SaleLineIn(first_id, 14, first_price)], "cash", cids[2], -20)
@@ -211,6 +214,10 @@ def seed_review(con):
                                     tax_collection="monthly", notes="ضريبة فوائد تجريبية")
     check(installment_view.get_contract(con, tc.id).interest_tax == 973,
           "Controlled installment interest VAT differs")
+    # Close yesterday only, so a reviewer can still post documents today.
+    _, book = cash_closing.book_snapshot(con)
+    cash_closing.close_day(con, admin, request_key=key("cash-close"), closing_date=day(-1),
+                           counted=book, expected_book=book, memo="مطابقة صندوق تجريبية")
     # Verify the complete dataset before it can be packaged.
     check(not ledger.unbalanced_entries(con), "Unbalanced journal entries")
     check(not ledger.incomplete_entries(con) and not ledger.open_entries(con), "Incomplete journal")
@@ -231,7 +238,7 @@ def seed_review(con):
     counts = {table: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
               for table in ("customers", "suppliers", "items", "partners", "purchase_invoices", "sales",
                             "sale_returns", "purchase_returns", "installment_contracts", "journal_entries",
-                            "stock_adjustments", "defective_stock", "profit_distributions")}
+                            "stock_adjustments", "defective_stock", "profit_distributions", "cash_closings")}
     summary = [
         "Morv Tires — مراجعة محاسبية (بيانات وهمية بالكامل)",
         f"الفترة التجريبية: {day(-90)} إلى {day(0)}",
