@@ -16,7 +16,10 @@ def capture_inventory_field_failure(failure, tab, field_key, text, test_id):
         report = {
             "test": test_id,
             "screen": "Inventory / custom fields",
+            "schema_version": 1,
             "commit": os.getenv("GITHUB_SHA"),
+            "run_id": os.getenv("GITHUB_RUN_ID"),
+            "run_attempt": os.getenv("GITHUB_RUN_ATTEMPT"),
             "platform": platform.platform(),
             "failure": f"{type(failure).__name__}: {failure}",
         }

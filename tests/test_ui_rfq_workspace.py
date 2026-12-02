@@ -35,7 +35,8 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(window.matrix.rowCount(), 2)
         self.assertEqual(window.matrix.columnCount(), 6)
         self.assertIn('سعر غير مقدم', window.matrix.index(0, 3).data())
-        self.assertEqual(window.matrix.index(0, 2).data(), '—\n—')
+        from morv.core.text import ltr
+        self.assertEqual(window.matrix.index(0, 2).data(), '—\n'+ltr('0'))
         self.assertFalse(window.matrix.flags(window.matrix.index(0, 3)) & Qt.ItemFlag.ItemIsEditable)
         self.assertFalse(window.approve_button.isEnabled())
         self.assertEqual(before, '\n'.join(self.fixture.con.iterdump()))

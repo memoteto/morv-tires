@@ -354,6 +354,11 @@ QPushButton#primaryLarge:disabled {{ background:{t['border']}; color:{t['muted']
 """
 
 
+def current_colors() -> dict:
+    from PySide6.QtWidgets import QApplication
+    return getattr(QApplication.instance(), "_morv_theme_colors", LIGHT)
+
+
 def colors(dark: bool) -> dict:
     return DARK if dark else LIGHT
 
@@ -361,6 +366,7 @@ def colors(dark: bool) -> dict:
 def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: int = DEFAULT_SIZE) -> dict:
     t = dict(colors(dark))
     t["fs"] = int(font_size)
+    app._morv_theme_colors = t
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     app.setFont(pick_font(font_size, font_family))
     app.setPalette(palette(t))
