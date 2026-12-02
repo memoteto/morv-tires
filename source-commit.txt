@@ -1,0 +1,5 @@
+source_ref=phase-diag-inventory-wrap
+source_sha=062c6782092c321cbcd17d7567fa861dc06bcad3
+checkout_sha=062c6782092c321cbcd17d7567fa861dc06bcad3
+run_id=46948422812
+run_attempt=1
