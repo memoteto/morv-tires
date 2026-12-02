@@ -1,0 +1,46 @@
+name: Qt 273 safe core inspection calibration
+on:
+  push:
+    branches: [diag/qt273-core-calibration]
+permissions:
+  contents: read
+jobs:
+  calibrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y gdb libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
+      - run: python -m pip install -r requirements.txt
+      - name: Calibrate with a real live QWidget, no application test replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          DIR="$(mktemp -d "$RUNNER_TEMP/qt273-core.XXXXXX")"
+          trap 'rm -rf -- "$DIR"' EXIT
+          SP="$(python -c 'import PySide6,os; print(os.path.dirname(PySide6.__file__))')"
+          export QT273_VERIFIED_WIDGETS="$SP/Qt/lib/libQt6Widgets.so.6"
+          echo "ae894c4a328a883311faf7449dcdd1ec70e6be25784e5676cb9977fe437d01c4  $QT273_VERIFIED_WIDGETS" | sha256sum --check --status
+          echo "QT273_BINARY_SHA256_VERIFIED"
+          export QT273_CALIBRATION_POINTER="$DIR/pointer"
+          export QT273_CALIBRATION_CORE="$DIR/live.core"
+          gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+            -x tools/qt273_core_calibrate.gdb --args "$(command -v python)" tools/qt273_core_fixture.py \
+            >"$DIR/capture.log" 2>&1 || { echo "::error::Live core calibration failed"; exit 1; }
+          grep -qx QT273_CALIBRATION_CORE_WRITTEN "$DIR/capture.log"
+          test -s "$QT273_CALIBRATION_CORE"
+          gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+            -x tools/qt273_core_safe.gdb "$(command -v python)" "$QT273_CALIBRATION_CORE" \
+            >"$DIR/inspect.log" 2>&1
+          grep '^QT273_' "$DIR/inspect.log"
+          for marker in QT273_STYLE_FRAME=present QT273_STYLE_OFFSET=17 QT273_REGISTER_GATE=top_or_signal_context QT273_WIDGET_READABLE=true QT273_PRIVATE_LINK_READABLE=true QT273_STYLE_DATA_LINK_MATCH=true QT273_FAULT_OPERAND_READABLE=true QT273_EXPECTED_WIDGET_MATCH=true QT273_INSPECTION_COMPLETE=true; do
+            grep -qx "$marker" "$DIR/inspect.log"
+          done
+          echo "QT273_CALIBRATION_PASSED"
