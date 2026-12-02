@@ -113,5 +113,55 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         self.assertEqual(table.item(row, 0).text(), long_name)
         self.assertEqual(table.item(row, 0).toolTip(), long_name)
         self.assertFalse(table.horizontalScrollBar().isVisible())
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QTextLayout, QTextOption
+        from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
+
+        class MeasuredWrapDelegate(QStyledItemDelegate):
+            def sizeHint(self, option, index):
+                base = super().sizeHint(option, index)
+                if index.column() != 0:
+                    return base
+                opt = QStyleOptionViewItem(option)
+                self.initStyleOption(opt, index)
+                opt.rect.setWidth(table.columnWidth(index.column()) - int(table.showGrid()))
+                opt.rect.setHeight(max(1, base.height()))
+                opt.features |= QStyleOptionViewItem.ViewItemFeature.WrapText
+                text_rect = table.style().subElementRect(
+                    QStyle.SubElement.SE_ItemViewItemText, opt, table)
+                margin = table.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, opt, table) + 1
+                width = max(1, text_rect.width() - 2 * margin)
+                layout = QTextLayout(opt.text, opt.font)
+                settings = QTextOption()
+                settings.setWrapMode(QTextOption.WrapMode.WordWrap)
+                settings.setTextDirection(opt.direction)
+                layout.setTextOption(settings)
+                layout.beginLayout()
+                height = 0.0
+                while True:
+                    line = layout.createLine()
+                    if not line.isValid():
+                        break
+                    line.setLineWidth(width)
+                    height += line.height()
+                layout.endLayout()
+                return QSize(base.width(), max(base.height(), int(height + 0.999) + 2 * margin))
+
+        before = (table.rowHeight(row), table.sizeHintForRow(row))
+        original = table.itemDelegateForColumn(0)
+        delegate = MeasuredWrapDelegate(table)
+        try:
+            table.setItemDelegateForColumn(0, delegate)
+            table.resizeRowsToContents()
+            after = (table.rowHeight(row), table.sizeHintForRow(row))
+            print(f"WRAP_ALTERNATIVE before={before} after={after} "
+                  f"width={table.columnWidth(0)} text_length={len(long_name)}", flush=True)
+            self.assertGreater(table.rowHeight(row), 36)
+            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+            self.assertFalse(table.horizontalScrollBar().isVisible())
+        finally:
+            table.setItemDelegateForColumn(0, original)
+            table.resizeRowsToContents()
+        # Preserve the baseline assertion; this branch is diagnostic only.
         self.assertGreater(table.rowHeight(row), 36)
         self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
