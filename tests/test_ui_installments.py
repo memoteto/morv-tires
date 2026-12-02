@@ -155,11 +155,35 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertTrue(f.tax_value.isHidden() and f.signing_value.isHidden())
         self.assertNotIn("منها ضريبة", [c[0] for c in f.model.columns])
 
+    def test_inactive_tax_selector_is_destroyed_with_the_form(self):
+        from shiboken6 import isValid, ownedByPython
+        from morv.ui.installments_page import InstallmentsPage
+        from morv.ui.widgets import dispose
+
+        page = InstallmentsPage(self.session)
+        try:
+            page.list_page.open_dialog(None)
+            form = page.form_page
+            selector = form.tax_collection
+            self.assertTrue(selector.isHidden())
+            self.assertFalse(selector.isVisibleTo(form))
+            owned = form.isAncestorOf(selector) and not ownedByPython(selector)
+            standalone = selector.isWindow()
+        finally:
+            dispose(page, self.app)
+        self.assertFalse(isValid(form))
+        self.assertFalse(isValid(selector), "Inactive tax selector outlived its form")
+        self.assertTrue(owned)
+        self.assertFalse(standalone)
+
     def test_tax_collection_choice_changes_the_figures_and_is_stored_in_the_contract(self):
         self.enable_interest_tax()
         _p, f = self.opened_form()
         f.down.setText("2000.00")
         self.assertEqual(f._itax.tax, 9333)           # 150000 interest - 83333 reference = 66667 taxable, at 14%
+        self.assertTrue(f.isAncestorOf(f.tax_collection))
+        self.assertFalse(f.tax_collection.isWindow())
+        self.assertTrue(f.tax_collection.isVisibleTo(f))
         self.assertEqual(f.tax_collection.currentData(), "upfront")
         upfront_signing = f.signing_value.text()
         f.tax_collection.setCurrentIndex(f.tax_collection.findData("monthly"))
