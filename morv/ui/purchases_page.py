@@ -20,6 +20,7 @@ from morv.infra.treasury import NeedsConfirmation
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.infra import suppliers as sup_infra
 from morv.ui import icons
+from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch, KIND_ICON
@@ -394,16 +395,18 @@ class PurchaseForm(QWidget):
         sum_col.setSpacing(14)
 
         sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
+        row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
         self._sub_lbl.setObjectName("cardTitle")
-        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl))
+        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
 
         # Read-only calculated VAT; no input field or tax controls in the summary.
         self.tax = QLabel(ltr(fmt(0)))
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
-        self.tax_row = kv_row("الضريبة", self.tax)
+        self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad)
         self.tax_row.setVisible(self._vat_enabled)
         sbody.addWidget(self.tax_row)
 
@@ -433,6 +436,8 @@ class PurchaseForm(QWidget):
         pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
+        # Keeps the approved summary column width regardless of the account names.
+        self.pay_method.setMinimumWidth(LAYOUT["invoice_payment_combo_min"])
         names = treasury_view.account_names(session.con, treasury_view.ACCOUNTS)
         for code in treasury_view.ACCOUNTS:
             self.pay_method.addItem(names.get(code, code), code)
@@ -445,7 +450,7 @@ class PurchaseForm(QWidget):
         sbody.addLayout(pay_grid)
 
         self._rem_lbl = QLabel()
-        self._rem_lbl.setObjectName("cardTitle")
+        self._rem_lbl.setObjectName("fieldLabel")
         sbody.addWidget(self._rem_lbl)
 
         # Main action
