@@ -184,18 +184,17 @@ class WorkspaceTest(unittest.TestCase):
             callbacks[1][1](data, '')
             self.assertFalse(window._running)
 
-    def test_page_opens_workspace_but_new_request_keeps_existing_editor(self):
+    def test_page_opens_editable_workspace_for_new_and_existing_request(self):
         from morv.ui.rfq_page import RfqPage
         page = own_widget(self, RfqPage(self.session))
-        with patch('morv.ui.rfq_page.RfqWorkspace') as workspace, patch('morv.ui.rfq_page.RequestDialog') as editor:
+        with patch('morv.ui.rfq_page.RfqWorkspace') as workspace:
             workspace.return_value.exec.return_value = 0
             workspace.return_value.saved = None
-            editor.return_value.exec.return_value = 0
-            editor.return_value.saved = None
             page.open_dialog(self.request.request_id)
-            workspace.assert_called_once_with(self.session, self.request.request_id, page)
+            workspace.assert_called_once_with(self.session, self.request.request_id, page, editable=True)
+            workspace.reset_mock()
             page.open_dialog(None)
-            editor.assert_called_once_with(self.session, parent=page)
+            workspace.assert_called_once_with(self.session, None, page, editable=True)
 
     def test_committed_editor_change_refreshes_page_even_when_workspace_closes_normally(self):
         from morv.ui.rfq_page import RfqPage

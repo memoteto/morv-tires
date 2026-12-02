@@ -19,6 +19,7 @@ class RfqMatrix(QAbstractTableModel):
         super().__init__(parent)
         self.summary = summary
         self.request, self.responses, self.offers = None, (), {}
+        self.editor = None
 
     def load(self, request, responses, offers):
         self.beginResetModel()
@@ -40,6 +41,8 @@ class RfqMatrix(QAbstractTableModel):
             return ('الصنف والمقاس', 'المطلوب', 'آخر شراء | المخزون')[section] if role == Qt.ItemDataRole.DisplayRole else None
         row = self.responses[section-3]
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            if self.editor and self.editor.state.quote_dirty(row[0]):
+                return f'{row[1]}\nغير محفوظ'
             state = 'لم يرد' if row[2] is None else 'عرض مسحوب' if row[3] == 'withdrawn' else 'ورد عرض'
             return f'{row[1]}\n{state}'
         return None
@@ -58,16 +61,30 @@ class RfqMatrix(QAbstractTableModel):
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignCenter)
         if self.summary:
+            if self.editor and role == Qt.ItemDataRole.DisplayRole and col >= 3:
+                price = self.editor.preview_values.get(self.responses[col-3][0])
+                if price is not None:
+                    return f'المستحق: {ltr(fmt(price.payable))} ج.م\nالاقتصادي: {ltr(fmt(price.economic))} ج.م'
             if role == Qt.ItemDataRole.DisplayRole and col >= 3:
-                return 'المستحق: — ج.م\nالاقتصادي: — ج.م'
+                return ('الحساب غير مكتمل\nالمستحق: — · الاقتصادي: — ج.م' if self.editor else
+                        'المستحق: — ج.م\nالاقتصادي: — ج.م')
             if role == Qt.ItemDataRole.ToolTipRole:
-                return 'هذه المساحة للعرض؛ الإجماليات النهائية في إجراء المقارنة والاعتماد الحالي.'
+                return ('معاينة كامل الكميات المعروضة، وليست تكلفة تغطية الطلب أو خطة شراء معتمدة. '
+                        'لا يُحسب إجمالي عند غياب السعر أو أساس ضريبي مكتمل.' if self.editor else
+                        'هذه المساحة للعرض؛ الإجماليات النهائية في إجراء المقارنة والاعتماد الحالي.')
             return None
         row = self.request['lines'][index.row()]
+        if self.editor and col >= 3 and role == Qt.ItemDataRole.DisplayRole:
+            lines = self.editor.lines(index)
+            if len(lines) == 1:
+                values = [self.editor.cell_text(index, i) for i in range(3)]
+                return f'{ltr(values[0]) if values[0] else "—"}\nالمتاح: {ltr(values[1])}\nDOT {ltr(values[2]) if values[2] else "غير محدد"}'
         if role == Qt.ItemDataRole.UserRole:
             return norm_ar(row['item_snapshot']['name'])
         if col < 3:
             if role == Qt.ItemDataRole.DisplayRole:
+                if col == 1 and self.editor and row['key'] in self.editor.state.request_raw:
+                    return self.editor.state.request_raw[row['key']]
                 return (row['item_snapshot']['name'], ltr(str(row['qty'])), '—\n—')[col]
             if role == Qt.ItemDataRole.ToolTipRole:
                 return ('لم تحمّل بيانات آخر شراء أو المخزون؛ الشرطة لا تعني صفرًا.' if col == 2 else row['notes'])
@@ -87,11 +104,23 @@ class RfqMatrix(QAbstractTableModel):
             return f'{price}\nالمتاح: {ln.available_qty}\nDOT {ln.dot or "غير محدد"}'
         return None
 
+    def flags(self, index):
+        flags = super().flags(index)
+        return flags | Qt.ItemFlag.ItemIsEditable if self.editor and self.editor.can_edit(index) else flags
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+        if (self.editor and role == Qt.ItemDataRole.EditRole and self.editor.can_edit(index)
+                and isinstance(value, tuple) and len(value) == 2 and value[0] in (0, 1, 2)
+                and isinstance(value[1], str)):
+            return self.editor.set_cell(index, value)
+        return False
+
 
 class RfqWorkspace(DocumentTableDialog):
-    def __init__(self, session, request_id, parent=None):
+    def __init__(self, session, request_id=None, parent=None, *, editable=False):
         super().__init__('مساحة طلب عروض الأسعار', parent)
         self.session, self.request_id, self.saved = session, request_id, None
+        self.editing = None
         self._running, self._again = False, False
         self._loading_parties = False
         self.request, self.responses, self.offers = None, (), {}
@@ -145,9 +174,16 @@ class RfqWorkspace(DocumentTableDialog):
         self.table.view.selectionModel().currentChanged.connect(self._details)
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
+        if editable:
+            from morv.ui.rfq_workspace_edit import WorkspaceEditor
+            self.editing = WorkspaceEditor(self)
+            self.matrix.editor = self.totals.editor = self.editing
         self.reload()
 
     def _toggle_search(self):
+        if self.editing and self.session.can('purchases.rfq.manage'):
+            self.editing.toggle_add()
+            return
         if self.parties.isVisible():
             self._toggle_suppliers()
         self.query.setVisible(not self.query.isVisible())
@@ -155,6 +191,9 @@ class RfqWorkspace(DocumentTableDialog):
             self.query.setFocus()
 
     def _toggle_suppliers(self):
+        if self.editing:
+            self.editing.finish()
+            self.editing.panel.hide()
         opening = not self.parties.isVisible()
         self.parties.setVisible(opening)
         self.table.set_summary_visible(not opening)
@@ -164,10 +203,15 @@ class RfqWorkspace(DocumentTableDialog):
             self.details.hide()
 
     def _lookup(self, query, limit):
+        if self.editing:
+            return self.editing.lookup(query, limit)
         return [(r[0], r[1], '') for r in self.responses if norm_ar(query) in norm_ar(r[1])][:limit]
 
     def _filter_suppliers(self, *_args):
         if self._loading_parties:
+            return
+        if self.editing:
+            self.editing.participants_changed()
             return
         ids = set(self.parties.selected_ids())
         responses = [r for r in self.responses if r[0] in ids]
@@ -175,20 +219,27 @@ class RfqWorkspace(DocumentTableDialog):
         self.matrix.load(self.request, responses, self.offers)
         self.totals.load(self.request, responses, self.offers)
 
-    def reload(self):
+    def reload(self, force=False):
+        if self.editing and not force and self.editing.ready and not self.editing.confirm_leave():
+            return
+        if self.editing and self.request_id is None:
+            self.editing.new_request()
+            return
         if self._running:
             self._again = True
             return
         self._running = True
         self.reload_button.setEnabled(False)
         user, request_id = self.session.user, self.request_id
+        editable = self.editing is not None
 
         def load(con):
             with read_snapshot(con):
                 request = rfq.get_request(con, user, request_id)
                 responses = rfq.invited_responses(con, user, request['revision_id'])
                 data = rfq_awards.load_inputs(con, user, request_id)
-                return request, responses, {o.supplier_id: o for o in data['offers']}
+                headers = {o.supplier_id: rfq.get_quote(con, user, o.quote_id) for o in data['offers']} if editable else {}
+                return request, responses, {o.supplier_id: o for o in data['offers']}, headers
 
         run_async(load, self._loaded, self, self.session.con)
 
@@ -199,7 +250,9 @@ class RfqWorkspace(DocumentTableDialog):
             self._again = False
             self.reload()
             return
-        self.request, self.responses, self.offers = data if not error else (None, (), {})
+        if self.editing:
+            self.editing.loading = True
+        self.request, self.responses, self.offers = data[:3] if not error else (None, (), {})
         self.details.hide()
         self._loading_parties = True
         try:
@@ -212,6 +265,8 @@ class RfqWorkspace(DocumentTableDialog):
         self._filter_suppliers()
         self.edit_button.setEnabled(not error and self.session.can('purchases.rfq.manage'))
         if error:
+            if self.editing:
+                self.editing.clear()
             self.meta.setText('تعذر تحميل الطلب')
             self.notice.show_message(error)
             return
@@ -219,8 +274,12 @@ class RfqWorkspace(DocumentTableDialog):
         r = self.request
         self.meta.setText(f'{ltr(r["number"])} · إصدار {r["revision_no"]} · {ltr(r["issued"])}'
                           f' · صالح حتى {ltr(r["expires"])} · {len(r["lines"])} أصناف · {len(self.responses)} موردين')
+        if self.editing:
+            self.editing.loaded(data[3])
 
     def _details(self, index, _previous):
+        if self.editing:
+            return
         source = self.proxy.mapToSource(index)
         if not source.isValid() or source.column() < 3 or self.parties.isVisible():
             self.details.hide()
@@ -236,6 +295,9 @@ class RfqWorkspace(DocumentTableDialog):
         self.details.show()
 
     def edit_request(self):
+        if self.editing:
+            self.editing.panel_for(self.editing.request_fields)
+            return
         if not self.session.can('purchases.rfq.manage'):
             self.notice.show_message('لا تملك صلاحية تعديل الطلب')
             return
@@ -243,3 +305,12 @@ class RfqWorkspace(DocumentTableDialog):
         if dialog.exec() and dialog.saved:
             self.saved = dialog.saved
             self.reload()
+
+    def _add_row(self, item_id, _kind, name):
+        if self.editing:
+            self.editing.select_item(item_id, name)
+
+    def reject(self):
+        if self.editing and not self.editing.confirm_leave():
+            return
+        super().reject()

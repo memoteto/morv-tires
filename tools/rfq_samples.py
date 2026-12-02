@@ -108,6 +108,11 @@ def capture(out):
                                   ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('workspace_entry',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_entry_add',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_entry_terms',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_entry_lots',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_entry_empty',lambda:RfqWorkspace(session,editable=True)),
                                   ('workspace',lambda:RfqWorkspace(session,request.request_id)),
                                   ('workspace_search',lambda:RfqWorkspace(session,request.request_id)),
                                   ('workspace_suppliers',lambda:RfqWorkspace(session,request.request_id)),
@@ -121,6 +126,9 @@ def capture(out):
                                   ('documents',lambda:SupplierDocumentsDialog(True)),
                                   ('workbench',lambda:RfqPage(session)),
                                   ('workbench_award',workbench_award)]:
+                    selected = os.environ.get('MORV_RFQ_SAMPLE_FILTER')
+                    if selected and selected not in name:
+                        continue
                     root = make()
                     try:
                         if name.startswith('workbench'):
@@ -132,6 +140,12 @@ def capture(out):
                         if name=='compare':
                             root.run_best()
                             _settle(app)
+                        if name=='workspace_entry_add':
+                            root.search_button.click()
+                        if name=='workspace_entry_terms':
+                            root.editing.show_quote(sids[0])
+                        if name=='workspace_entry_lots':
+                            root.editing.show_line(root.matrix.index(0,3))
                         if name=='workspace_search':
                             root.search_button.click()
                         if name=='workspace_suppliers':
@@ -224,6 +238,8 @@ def capture(out):
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
                     finally:
+                        if isinstance(root,RfqWorkspace) and root.editing:
+                            root.editing.clear()
                         dispose(root,app)
                         if name in ('compare_award','receive','workbench_award'):
                             rfq_awards.cancel_award(con,user,award_id=rfq_awards.get_awards(
