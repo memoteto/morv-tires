@@ -1,0 +1,5 @@
+source_ref=diag/main-qt-crash-46809141688
+source_sha=5ec688396816573dcbb6b566bdc540e1dcad187d
+checkout_sha=ca4a5f50468781d80337014eb2c99e8a935b8726
+run_id=46832156728
+run_attempt=1
