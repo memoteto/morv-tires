@@ -5,7 +5,6 @@ import json
 import os
 import sys
 import unittest
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,60 +31,23 @@ def modules_of(tests):
 
 
 def install_census():
-    import traceback
-
     from PySide6 import __version__ as pyside_version
     from PySide6.QtCore import qVersion
     from PySide6.QtWidgets import QApplication
     from morv.ui import theme
+    from qss_hook import DestroyHook
     original = theme.apply
-    state = {"inside": False, "gc": False, "hits": []}
+    hook = DestroyHook()
     print(f"VERSIONS python={sys.version.split()[0]} pyside={pyside_version} qt={qVersion()}", file=sys.stderr, flush=True)
 
-    def on_gc(phase, info):
-        state["gc"] = phase == "start"
-
-    gc.callbacks.append(on_gc)
-
-    def record(name, oid):
-        if state["inside"]:
-            stack = [f"{f.name}:{f.lineno}" for f in traceback.extract_stack(limit=7)[:-1]]
-            state["hits"].append({"widget": name, "object": oid, "during_gc": state["gc"], "stack": stack})
-
-    def watch(widget):
-        name = f"{type(widget).__module__}.{type(widget).__name__}"
-        oid = widget.objectName()
-        widget.destroyed.connect(lambda *_a: record(name, oid))
-
-    def control(app):
-        from PySide6.QtCore import QEvent
-        from PySide6.QtWidgets import QWidget
-        probe = QWidget()
-        watch(probe)
-        state["inside"], state["hits"] = True, []
-        probe.deleteLater()
-        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        state["inside"] = False
-        print(f"CONTROL hook_records_deletion={len(state['hits']) == 1}", file=sys.stderr, flush=True)
-        state["hits"] = []
-
     def apply(app, *args, **kwargs):
-        if not state.get("controlled"):
-            state["controlled"] = True
-            control(app)
         widgets = QApplication.allWidgets()
         for widget in widgets:
-            watch(widget)
-        tops = [w for w in widgets if w.parent() is None]
-        census = {"n": len(widgets), "tops": len(tops), "gc": gc.get_count(),
-                  "top_classes": Counter(type(w).__name__ for w in tops).most_common(6)}
-        print("QSS_CENSUS " + json.dumps(census), file=sys.stderr, flush=True)
-        state["inside"], state["hits"] = True, []
-        try:
+            hook.watch(widget)
+        print("QSS_BEGIN " + json.dumps({"n": len(widgets), "gc": gc.get_count()}), file=sys.stderr, flush=True)
+        with hook.window():
             result = original(app, *args, **kwargs)
-        finally:
-            state["inside"] = False
-        print("QSS_DONE " + json.dumps({"destroyed_inside": len(state["hits"]), "hits": state["hits"][:5]}),
+        print("QSS_END " + json.dumps({"destroyed_inside": len(hook.hits), "hits": hook.hits[:5]}),
               file=sys.stderr, flush=True)
         return result
 
