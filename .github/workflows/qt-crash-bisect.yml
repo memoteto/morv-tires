@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2, 3, 4, 5, 6]
-        modules: ["", "0:7"]
+        trial: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        modules: [""]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -34,4 +34,5 @@ jobs:
       - name: Replay
         env:
           MORV_DATA_DIR: ${{ runner.temp }}/qss-replay
-        run: python tools/qss_repro.py --census --modules "${{ matrix.modules }}" 2>&1 | grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" | tail -400
+        shell: bash
+        run: set -o pipefail; python tools/qss_repro.py --census --repeat 3 --modules "${{ matrix.modules }}" 2>&1 | grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" | tail -300

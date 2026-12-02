@@ -58,6 +58,7 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--modules", default="", help="comma list of module indexes or lo:hi range")
     parser.add_argument("--census", action="store_true")
+    parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
     tests = selected_tests(args.index, args.count)
     order = modules_of(tests)
@@ -75,9 +76,13 @@ def main():
     if args.census:
         install_census()
     print(f"RUN {len(tests)} tests in {len(modules_of(tests))} modules", flush=True)
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(tests))
+    ok = True
+    for turn in range(args.repeat):
+        print(f"TURN {turn + 1}", flush=True)
+        result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(tests))
+        ok = ok and result.wasSuccessful()
     sys.stdout.flush()
-    os._exit(0 if result.wasSuccessful() else 1)
+    os._exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
