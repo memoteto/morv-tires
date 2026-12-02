@@ -98,20 +98,26 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         for _ in range(12):
             self.app.processEvents()
         table = tab.table
-        for col, (_, icon_name) in ItemFieldsTab.CONTROLS.items():
-            head = table.horizontalHeaderItem(col)
-            self.assertEqual("", head.text())
-            self.assertFalse(head.icon().isNull())
-            self.assertEqual(head.icon().pixmap(16, 16).toImage(),
-                             muted_icon(icon_name).pixmap(16, 16).toImage())
-            self.assertEqual(ItemFieldsTab.COLS[col], head.toolTip())
-            self.assertEqual(ItemFieldsTab.COLS[col], head.data(Qt.ItemDataRole.AccessibleTextRole))
-            self.assertGreaterEqual(table.columnWidth(col), table.sizeHintForColumn(col))
-            self.assertGreaterEqual(table.columnWidth(col), table.horizontalHeader().sectionSizeHint(col))
-        row = next(r for r in range(table.rowCount())
-                   if table.item(r, 0).data(Qt.ItemDataRole.UserRole) == key)
-        self.assertEqual(table.item(row, 0).text(), long_name)
-        self.assertEqual(table.item(row, 0).toolTip(), long_name)
-        self.assertFalse(table.horizontalScrollBar().isVisible())
-        self.assertGreater(table.rowHeight(row), 36)
-        self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        try:
+            for col, (_, icon_name) in ItemFieldsTab.CONTROLS.items():
+                head = table.horizontalHeaderItem(col)
+                self.assertEqual("", head.text())
+                self.assertFalse(head.icon().isNull())
+                self.assertEqual(head.icon().pixmap(16, 16).toImage(),
+                                 muted_icon(icon_name).pixmap(16, 16).toImage())
+                self.assertEqual(ItemFieldsTab.COLS[col], head.toolTip())
+                self.assertEqual(ItemFieldsTab.COLS[col], head.data(Qt.ItemDataRole.AccessibleTextRole))
+                self.assertGreaterEqual(table.columnWidth(col), table.sizeHintForColumn(col))
+                self.assertGreaterEqual(table.columnWidth(col), table.horizontalHeader().sectionSizeHint(col))
+            row = next(r for r in range(table.rowCount())
+                       if table.item(r, 0).data(Qt.ItemDataRole.UserRole) == key)
+            self.assertEqual(table.item(row, 0).text(), long_name)
+            self.assertEqual(table.item(row, 0).toolTip(), long_name)
+            self.assertFalse(table.horizontalScrollBar().isVisible())
+            self.assertGreater(table.rowHeight(row), 36)
+            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        except Exception as failure:
+            from tests.ui_failure_report import capture_inventory_field_failure
+
+            capture_inventory_field_failure(failure, tab, key, long_name, self.id())
+            raise
