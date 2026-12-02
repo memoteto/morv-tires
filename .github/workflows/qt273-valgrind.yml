@@ -1,0 +1,105 @@
+# One-shot Memcheck calibration for PR 273; never merge.
+name: Qt 273 Valgrind witness and isolated test
+on:
+  push:
+    branches: [diag/qt273-valgrind]
+permissions:
+  contents: read
+jobs:
+  memcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: '1'
+      PYTHONUTF8: '1'
+      PYTHONFAULTHANDLER: '1'
+      PYTHONMALLOC: malloc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.16'
+      - name: Install exact diagnostic dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y valgrind libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
+          valgrind --version
+          python -m pip download --no-deps --only-binary=:all: --index-url https://pypi.org/simple PySide6-Essentials==6.12.0 -d wheels
+          wheel=wheels/pyside6_essentials-6.12.0-cp310-abi3-manylinux_2_34_x86_64.whl
+          echo "16f4b5e41daf49235ae048458243da9efe5f3d8040f9cc5aa454ce69893d3bd9  $wheel" | sha256sum -c -
+          python -m pip install "$wheel" -r requirements.txt
+          python -c 'import PySide6, shiboken6; from PySide6.QtCore import qVersion; print(PySide6.__version__, shiboken6.__version__, qVersion()); assert qVersion() == "6.12.0"'
+      - name: Validate control and intentional deletion once each
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for mode in control delete; do
+            export MORV_DATA_DIR="$RUNNER_TEMP/morv-vg-$mode"
+            rc=0
+            timeout 300s valgrind --tool=memcheck --leak-check=no --num-callers=30 --error-limit=no --error-exitcode=97 --xml=yes --xml-file="out/$mode.xml" python tools/qss_mechanism.py "$mode" > "out/$mode.log" 2>&1 || rc=$?
+            printf '%s\n' "$rc" > "out/$mode.rc"
+            echo "WITNESS $mode rc=$rc"
+            tail -n 30 "out/$mode.log"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          def errors(mode):
+              root = ET.parse(Path("out") / (mode + ".xml")).getroot()
+              items = root.findall("error")
+              reads = [e for e in items if e.findtext("kind") == "InvalidRead"]
+              print(mode, "all_error_contexts", len(items), "invalid_reads", len(reads), flush=True)
+              return reads
+          control, positive = errors("control"), errors("delete")
+          matched = []
+          for error in positive:
+              stack = error.find("stack")
+              if stack is None:
+                  continue
+              qt_access = any("libQt6Widgets.so" in (f.findtext("obj") or "") for f in stack.findall("frame"))
+              freed = any("free'd" in (t.text or "") for t in error.findall("auxwhat"))
+              if qt_access and freed:
+                  matched.append(error)
+          for error in matched[:3]:
+              print(ET.tostring(error, encoding="unicode"), flush=True)
+          control_rc = int(Path("out/control.rc").read_text())
+          delete_rc = int(Path("out/delete.rc").read_text())
+          control_ok = control_rc == 0 and not control and "SURVIVED control deleted_inside_qss= 0" in Path("out/control.log").read_text()
+          positive_ok = delete_rc in (97, 139) and bool(matched)
+          print("GATE control_ok=", control_ok, "positive_ok=", positive_ok, "qt_freed_block_reads=", len(matched), flush=True)
+          if not (control_ok and positive_ok):
+              raise SystemExit("Calibration failed: stop before target")
+          PY
+      - name: Run the original failing test once under calibrated Memcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MORV_DATA_DIR="$RUNNER_TEMP/morv-vg-target"
+          rc=0
+          timeout 900s valgrind --tool=memcheck --leak-check=no --num-callers=30 --error-limit=no --error-exitcode=97 --xml=yes --xml-file=out/target.xml python -m unittest -v tests.test_ui_shop_settings.ShopSettingsTest.test_geometry_and_fixed_save_at_reference_sizes > out/target.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > out/target.rc
+          echo "TARGET_RC $rc"
+          tail -n 45 out/target.log
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("out/target.xml").getroot()
+          errors = root.findall("error")
+          reads = [e for e in errors if e.findtext("kind") == "InvalidRead"]
+          print("TARGET_ERROR_CONTEXTS", len(errors), "INVALID_READ_CONTEXTS", len(reads), flush=True)
+          for error in reads[:10]:
+              print(ET.tostring(error, encoding="unicode"), flush=True)
+          PY
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qt273-memcheck
+          path: out
+          if-no-files-found: warn
+          retention-days: 14
