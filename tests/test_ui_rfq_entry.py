@@ -189,3 +189,17 @@ class EntryTest(unittest.TestCase):
         self.assertEqual(editor.state.request['notes'], 'unsaved request note')
         self.assertEqual(before, self.fixture.counts())
         self.assertFalse(editor.busy)
+
+    def test_unmodeled_commercial_conditions_do_not_present_complete_totals(self):
+        from dataclasses import replace
+        window = self.window()
+        editor = window.editing
+        index = window.matrix.index(0,3)
+        editor.set_cell(index,(0,'125'))
+        sid = editor.sid(index)
+        q = editor.state.quote(sid)
+        q['terms'] = replace(q['terms'], price_mode='none', unmodeled_conditions='conditional rebate needs review')
+        editor.changed()
+        self.assertTrue(wait_until(lambda: not editor.preview_running and not editor.preview_timer.isActive()))
+        self.assertIsNone(editor.preview_values.get(sid))
+        self.assertIn('غير مكتمل', window.totals.index(0,3).data())

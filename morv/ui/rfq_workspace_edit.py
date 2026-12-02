@@ -771,7 +771,8 @@ class WorkspaceEditor(QWidget):
             result = {}
             for sid, lines, terms in values:
                 try:
-                    if dirty_request or sid in errors or not lines or any(ln.unit_price is None for ln in lines):
+                    if (dirty_request or sid in errors or not lines or terms.unmodeled_conditions.strip()
+                            or any(ln.unit_price is None for ln in lines)):
                         raise RfqError('الحساب غير مكتمل')
                     result[sid] = price_basket(lines, terms, tuple(ln.available_qty for ln in lines))
                 except ValueError:
