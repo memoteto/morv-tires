@@ -14,7 +14,7 @@ class Diag272(fixtures.PosFixture):
     def measure(self, win, form, tag):
         from PySide6.QtWidgets import QFrame
         ws = form.invoice_layout
-        card = form.summary.findChildren(QFrame, "card")[0]
+        card = ws.summary.findChildren(QFrame, "card")[0]
         lay = card.layout()
         rows = []
         for i in range(lay.count()):
@@ -25,7 +25,7 @@ class Diag272(fixtures.PosFixture):
         host = ws._summary_host
         area = ws.summary_area
         info = dict(tag=tag, columns=ws.columns, minima=list(ws._column_minima()),
-                    summary_min=form.summary.minimumSizeHint().width(), panel_w=ws._summary_panel.width(),
+                    summary_min=ws.summary.minimumSizeHint().width(), panel_w=ws._summary_panel.width(),
                     panel_h=ws._summary_panel.height(), vmax=area.verticalScrollBar().maximum(),
                     vpage=area.verticalScrollBar().pageStep(), viewport_h=area.viewport().height(),
                     host_h=host.height(), host_hint_h=host.sizeHint().height(),
