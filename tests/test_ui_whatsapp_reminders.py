@@ -120,34 +120,14 @@ class ReminderWhatsAppTest(unittest.TestCase):
         collect = next(b for b in actions if b.text() == "تحصيل قسط")
         self.assertTrue(wait_until(lambda: collect.isVisible() and collect.isEnabled()))
         self.assertIs(collect.parentWidget(), reminder.parentWidget())
+        grid = collect.parentWidget().layout()
+        # Visible widgets can still have provisional geometry before their grid is laid out.
+        self.assertTrue(wait_until(lambda: grid.geometry().width() > 0
+                                  and grid.geometry().height() > 0))
         self.assertTrue(wait_until(lambda: collect.geometry().top() == reminder.geometry().top()
                                   and collect.geometry().right() != reminder.geometry().right()))
         self.assertGreater(collect.geometry().left(), reminder.geometry().right())
-        try:
-            self.assertEqual(collect.geometry().height(), reminder.geometry().height())
-        except AssertionError:
-            from PySide6.QtCore import QEventLoop, QTimer
-            from tools.ui_audit import _settle
-
-            def measure(stage):
-                print(f"WA_ROW {stage}: page={page.size().toTuple()} "
-                      f"grid={collect.parentWidget().layout().geometry().getRect()} "
-                      f"rects={[b.geometry().getRect() for b in (collect, reminder)]} "
-                      f"hints={[b.sizeHint().toTuple() for b in (collect, reminder)]} "
-                      f"policies={[str(b.sizePolicy().verticalPolicy()) for b in (collect, reminder)]}",
-                      flush=True)
-
-            measure("original_failure")
-            loop = QEventLoop()
-            QTimer.singleShot(0, loop.quit)
-            loop.exec()
-            measure("event_loop_turn")
-            try:
-                _settle(self.app)
-            except RuntimeError as error:
-                print(f"WA_ROW settle_error: {error}", flush=True)
-            measure("after_settle")
-            raise
+        self.assertEqual(collect.geometry().height(), reminder.geometry().height())
         self.assertEqual(collect.objectName(), "primary")
         with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
             reminder.click()
