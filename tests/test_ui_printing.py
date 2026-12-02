@@ -162,6 +162,8 @@ class SaleDocumentTest(unittest.TestCase):
         for _ in range(5):
             self.app.processEvents()
         self.assertIsNone(dlg.scroll)
+        self.assertTrue(dlg.table_mode)
+        self.assertEqual((dlg._preferred_width, dlg._preferred_height), (1100, 1200))
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
         self.assertEqual(dlg.preview_area.horizontalScrollBar().maximum(), 0)
         self.assertTrue(dlg.print_btn.isVisible())

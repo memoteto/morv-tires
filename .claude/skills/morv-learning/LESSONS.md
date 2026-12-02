@@ -161,9 +161,9 @@
 
 **الحالة:** مثبت في رسائل الالتزامات.
 
-#98: field() يستقبل QWidget لا QHBoxLayout؛ overload قديم في QFormLayout كان يقبل التخطيط. لفّ التخطيط داخل QWidget وراجع مستهلكي helper. وفي نموذج التقسيط أثبتت الرسالة أن العناوين والقيم المقروءة بلا بطاقات أفقدت التصميم بنيته؛ استخدم ro_field/card المعتمدين بدل عناصر حرة. لا تجعل هذه الأمثلة تصريحًا بتغيير تصميم جديد.
+#98: field() يستقبل QWidget لا QHBoxLayout؛ overload قديم في QFormLayout كان يقبل التخطيط. لفّ التخطيط داخل QWidget وراجع مستهلكي helper. وفي نموذج التقسيط أثبتت الرسالة أن العناوين والقيم المقروءة بلا بطاقات أفقدت التصميم بنيته؛ استخدم ro_field/card المعتمدين بدل عناصر حرة. #271: استخراج _PagedPreview نقل استثناء أبعاد PrintPreview إلى مستهلك غير مسموح؛ فشل حارس التخطيط على النظامين. نقل 1100×1200 إلى preset مركزي مع اختبار الأبعاد السابقة نجح في CI 46801570198؛ افحص الحارس قبل رفع استخراج مكوّن. لا تجعل هذه الأمثلة تصريحًا بتغيير تصميم جديد.
 
-**المصدر:** [83c4353](https://github.com/memoteto/morv-tires/commit/83c4353547ba04829e70cc964999f587d131724d)؛ [ae2ab45](https://github.com/memoteto/morv-tires/commit/ae2ab45b6ca5c1615b890e5eec168e582a356be0).
+**المصدر:** [83c4353](https://github.com/memoteto/morv-tires/commit/83c4353547ba04829e70cc964999f587d131724d)؛ [ae2ab45](https://github.com/memoteto/morv-tires/commit/ae2ab45b6ca5c1615b890e5eec168e582a356be0)؛ [#271](https://github.com/memoteto/morv-tires/pull/271#issuecomment-7333753202)؛ [CI 46801570198](https://github.com/memoteto/morv-tires/actions/runs/46801570198).
 
 ### QT-18 — تطابق معاينة الإدخال والترحيل وحالة الصف الجديد
 
@@ -185,9 +185,9 @@
 
 **الحالة:** مثبت.
 
-#219: Ruff B023 بسبب helper داخل حلقة يلتقط متغيرها؛ ربط الكائن صراحة أصلح الخطأ، لا إخفاء القاعدة. افحص lint هدفيًا، docstring ≤100 حرف، تبعيات الاختبار، تواريخ غير مستقبلية، المعاملة والحساب القابل للترحيل، واذكر إن تعذر الاختبار المحلي.
+#219: Ruff B023 بسبب helper داخل حلقة يلتقط متغيرها؛ ربط الكائن صراحة أصلح الخطأ، لا إخفاء القاعدة. افحص lint هدفيًا، docstring ≤100 حرف، تبعيات الاختبار، تواريخ غير مستقبلية، المعاملة والحساب القابل للترحيل، واذكر إن تعذر الاختبار المحلي. #271: تركيب ل مع اسم معرف بـ«ال» أنتج «مستحق لالمورد»؛ فشل الاختبار نفسه على النظامين، ونجح بعد استبدال التركيب بنص صريح دون تعديل التوقع. اختبر الصياغة كاملة مع الرصيد الموجب والصفر والسالب حين تسمح قواعد العمل.
 
-**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [CI 46360677800](https://github.com/memoteto/morv-tires/actions/runs/46360677800)؛ [CI 46361358968](https://github.com/memoteto/morv-tires/actions/runs/46361358968)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
+**المصدر:** [#219](https://github.com/memoteto/morv-tires/pull/219)؛ [CI 46360677800](https://github.com/memoteto/morv-tires/actions/runs/46360677800)؛ [CI 46361358968](https://github.com/memoteto/morv-tires/actions/runs/46361358968)؛ [#271](https://github.com/memoteto/morv-tires/pull/271#issuecomment-7333238917)؛ [CI 46797947452](https://github.com/memoteto/morv-tires/actions/runs/46797947452)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
 
 ### CI-02 — لا تقبل CI أخضر بلا أدلة مكتملة
 

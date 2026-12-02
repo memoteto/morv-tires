@@ -25,12 +25,14 @@ class Modal(QDialog):
                  keep_on_screen: bool = True):
         widths = {key: tokens.LAYOUT[f"modal_{key}_width"] for key in ("small", "medium", "large")}
         widths["table"] = tokens.LAYOUT["document_dialog_width"]
+        widths["print_preview"] = tokens.LAYOUT["print_preview_width"]
         if size not in widths:
             raise ValueError(f"Unknown modal size: {size}")
         super().__init__(parent)
-        self.table_mode = table_mode = table_mode or size == "table"
+        self.table_mode = table_mode = table_mode or size in ("table", "print_preview")
         self._preferred_width = widths[size] if width is None else width
-        self._preferred_height = tokens.LAYOUT["document_dialog_height"] if height is None else height
+        height_key = "print_preview_height" if size == "print_preview" else "document_dialog_height"
+        self._preferred_height = tokens.LAYOUT[height_key] if height is None else height
         self._watched_screen = None
         self._screen_connected = False
         self.keep_on_screen = keep_on_screen
