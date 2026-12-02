@@ -1,0 +1,5 @@
+source_ref=phase-fix-inventory-wrap-fixture
+source_sha=dde538d32685ea1ba1c8adb99e0552c733cc9f1b
+checkout_sha=dde538d32685ea1ba1c8adb99e0552c733cc9f1b
+run_id=46949694885
+run_attempt=1
