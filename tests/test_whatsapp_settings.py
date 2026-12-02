@@ -7,10 +7,12 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from morv.core.money import fmt
 from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import WhatsAppConfig
-from morv.infra import installments, sales, settings, users, whatsapp, whatsapp_consents
+from morv.infra import installment_view, installments, sales, settings, users, whatsapp, whatsapp_consents
+from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_recipient
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
 
@@ -144,3 +146,73 @@ class WhatsAppSettingsTest(unittest.TestCase):
         with self.assertRaises(WhatsAppError):
             phone(selected="01100000033")
         self.assertFalse(self.con.in_transaction)
+
+    def reminder_fixture(self):
+        cid = self.customer("11", True)
+        contract = self.contract(True, cid)
+        config = self.config()
+        whatsapp.save(self.con, self.admin, config, expected=self.default)
+        grant = whatsapp_consents.grant(self.con, self.admin, "customer", cid, "installment_reminder",
+                                        "01100000011", confirmed=True, expected=None)
+        row = installment_view.collection_view(self.con, contract).rows[0]
+        return cid, contract, row, grant
+
+    def test_reminder_offsets_and_amounts_are_read_only(self):
+        cid, contract, row, _ = self.reminder_fixture()
+        due = date.fromisoformat(row.due_date)
+        before = tuple(self.con.iterdump())
+        for offset in (-7, -3, 0, 3, 7):
+            day = (due + timedelta(days=offset)).isoformat()
+            options = reminder_recipient(self.con, self.admin, contract, today=day)
+            self.assertEqual(options.customer_id, cid)
+            self.assertEqual(options.phones, ("+201100000011",))
+            self.assertEqual([(r.no, r.days_from_due) for r in options.rows], [(1, offset)])
+            data = prepare_reminder_preview(self.con, self.admin, contract, cid, 1, "01100000011", today=day)
+            self.assertEqual(data.row.remaining, row.remaining)
+            self.assertIn(fmt(row.remaining), data.message)
+            self.assertIn(row.due_date, data.message)
+        for offset in (-8, -2, 1, 8):
+            with self.assertRaises(WhatsAppError):
+                reminder_recipient(self.con, self.admin, contract,
+                                   today=(due + timedelta(days=offset)).isoformat())
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_reminder_changes_after_partial_payment_and_disappears_after_full_payment(self):
+        cid, contract, row, _ = self.reminder_fixture()
+
+        def preview():
+            return prepare_reminder_preview(self.con, self.admin, contract, cid, 1,
+                                            "01100000011", today=row.due_date)
+
+        original = preview()
+        installments.collect_payment(self.con, self.admin, request_key="wa-partial-01", contract_id=contract,
+                                     amount=100, method="cash", payment_date=date.today().isoformat())
+        data = preview()
+        self.assertNotEqual(original, data)
+        self.assertEqual((data.row.remaining, data.row.paid), (row.remaining - 100, 100))
+        self.assertEqual(data.remaining_total, original.remaining_total - 100)
+        self.assertIn(fmt(row.remaining - 100), data.message)
+        installments.collect_payment(self.con, self.admin, request_key="wa-full-0001", contract_id=contract,
+                                     amount=row.remaining - 100, method="cash", payment_date=date.today().isoformat())
+        with self.assertRaises(WhatsAppError):
+            preview()
+
+    def test_reminder_rejects_wrong_identity_and_revoked_consent(self):
+        cid, contract, row, grant = self.reminder_fixture()
+        other = self.customer("22", True)
+        for customer, no, phone, by in (
+            (other, 1, "01100000011", self.admin),
+            (cid, 1, "01100000022", self.admin),
+            (cid, 2, "01100000011", self.admin),
+            (cid, True, "01100000011", self.admin),
+            (cid, 1, "01100000011", self.cashier),
+        ):
+            with self.subTest(customer=customer, no=no), self.assertRaises(WhatsAppError):
+                prepare_reminder_preview(self.con, by, contract, customer, no, phone, today=row.due_date)
+        whatsapp_consents.revoke(self.con, self.admin, "customer", cid, "installment_reminder",
+                                 "01100000011", expected=grant)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(WhatsAppError):
+            prepare_reminder_preview(self.con, self.admin, contract, cid, 1, "01100000011", today=row.due_date)
+        self.assertEqual(tuple(self.con.iterdump()), before)
