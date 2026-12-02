@@ -87,8 +87,12 @@ class TabAndHeaderIconsTest(unittest.TestCase):
     def test_compact_icons_and_wrapped_long_field_at_narrow_width(self):
         from PySide6.QtCore import Qt
         from morv.infra import items
+        from morv.ui import theme
         from morv.ui.inventory_page import ItemFieldsTab
         from morv.ui.widgets import dispose, muted_icon
+
+        # Match the production Arabic font and style even in a fresh test shard.
+        theme.apply(self.app)
         long_name = " ".join(["اسم حقل مخصص طويل"] * 20)
         key = items.add_custom_field(self.con, self.session.user, "common", long_name, "text")
         tab = ItemFieldsTab(self.session)
