@@ -123,6 +123,7 @@ class ReminderWhatsAppTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: collect.geometry().top() == reminder.geometry().top()
                                   and collect.geometry().right() != reminder.geometry().right()))
         self.assertGreater(collect.geometry().left(), reminder.geometry().right())
+        self.assertEqual(collect.geometry().height(), reminder.geometry().height())
         self.assertEqual(collect.objectName(), "primary")
         with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
             reminder.click()

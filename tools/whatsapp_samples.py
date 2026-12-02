@@ -269,6 +269,7 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         if collect.parentWidget() is not reminder.parentWidget():
             raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
         if available >= needed and (collect.geometry().top() != reminder.geometry().top()
+                                    or collect.height() != reminder.height()
                                     or collect.geometry().left() <= reminder.geometry().right()):
             raise RuntimeError(f"audit: reminder and collect actions are not side by side in RTL at {tag}")
         header = listing.view.horizontalHeader()

@@ -459,6 +459,11 @@ class ListPage(QWidget):
         if beside is None:
             self.actions(button)
         else:
+            # Different themed borders produce different fixed vertical size hints.
+            for action in (beside, button):
+                policy = action.sizePolicy()
+                policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+                action.setSizePolicy(policy)
             self.actions(beside, button)
         return button
 
