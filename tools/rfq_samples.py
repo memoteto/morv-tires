@@ -13,10 +13,10 @@ from tools.ui_audit import SIZES, _screen_config
 def capture(out):
     from datetime import date,timedelta
     from dataclasses import replace
-    from PySide6.QtCore import QRect,QPoint
+    from PySide6.QtCore import QRect,QPoint,Qt
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
-    from morv.infra import users,rfq,rfq_awards
+    from morv.infra import users,rfq,rfq_awards,purchasing
     from morv.infra.db.connection import open_db
     from morv.infra.db.migrator import migrate
     from morv.ui.session import Session
@@ -47,6 +47,19 @@ def capture(out):
                 for i,(kind,name) in enumerate([('tire','إطار Michelin 205/55R16'),('battery','بطارية Varta 70 أمبير')]))
             today = date.today().isoformat()
             expires = (date.today()+timedelta(days=14)).isoformat()
+            purchasing.post_invoice(con,user,request_key='rfq-reference-buy',supplier_id=sids[0],
+                supplier_invoice_no='REFERENCE-01',invoice_date=today,
+                lines=[purchasing.PurchaseLine(iids[0],2,23000,'2324')])
+            multi_item = con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                "VALUES('tire','REF-MULTI','إطار متعدد الدفعات','إطار متعدد الدفعات',100,100,100)").lastrowid
+            purchasing.post_invoice(con,user,request_key='rfq-reference-multi-buy',supplier_id=sids[0],
+                supplier_invoice_no='REFERENCE-02',invoice_date=today,
+                lines=[purchasing.PurchaseLine(multi_item,2,21000,'2324'),
+                       purchasing.PurchaseLine(multi_item,3,24000,'2424')])
+            multi_request = rfq.save_request(con,user,request_key='rfq-reference-multi-request',issued=today,
+                expires=expires,lines=(RequestLine('multi',multi_item,5),),supplier_ids=sids)
+            viewer = users.create_user(con,user,'viewer','مستخدم دون صلاحية التكلفة','Viewer12345','cashier')
+
             request = rfq.save_request(con,user,request_key='rfq-visual-request',issued=today,expires=expires,
                 lines=tuple(RequestLine(str(i),iid,8 if i==0 else 3) for i,iid in enumerate(iids)),supplier_ids=sids)
             lines = rfq.get_request(con,user,request.request_id)['lines']
@@ -108,6 +121,8 @@ def capture(out):
                                   ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('workspace_reference_multi',lambda:RfqWorkspace(session,multi_request.request_id,editable=True)),
+                                  ('workspace_reference_hidden',lambda:RfqWorkspace(Session(con,viewer),request.request_id)),
                                   ('workspace_entry',lambda:RfqWorkspace(session,request.request_id,editable=True)),
                                   ('workspace_entry_add',lambda:RfqWorkspace(session,request.request_id,editable=True)),
                                   ('workspace_entry_terms',lambda:RfqWorkspace(session,request.request_id,editable=True)),
@@ -150,6 +165,10 @@ def capture(out):
                             root.search_button.click()
                         if name=='workspace_suppliers':
                             root.suppliers_button.click()
+                        if name=='workspace_reference_hidden':
+                            tip = root.matrix.index(0,2).data(Qt.ItemDataRole.ToolTipRole)
+                            if '230.00' in tip or root.references.values[iids[0]].purchases:
+                                raise RuntimeError('purchase cost leaked into a restricted reference')
                         if name.startswith('workspace'):
                             _settle(app)
                             table = root.table
