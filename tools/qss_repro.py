@@ -54,7 +54,8 @@ def install_census():
 
     def watch(widget):
         name = f"{type(widget).__module__}.{type(widget).__name__}"
-        widget.destroyed.connect(lambda *_a, n=name, o=widget.objectName(): record(n, o))
+        oid = widget.objectName()
+        widget.destroyed.connect(lambda *_a: record(name, oid))
 
     def apply(app, *args, **kwargs):
         widgets = QApplication.allWidgets()
