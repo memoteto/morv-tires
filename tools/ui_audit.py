@@ -684,13 +684,17 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
             return False
 
         original_ask = _pp.ask
+        original_fail = form._fail
+        fails = []
+        form._fail = lambda message, *a, **k: fails.append(message)
         _pp.ask = _grab_ask
         try:
             form.post()
         finally:
             _pp.ask = original_ask
+            form._fail = original_fail
         if "text" not in shown:
-            raise RuntimeError("diag: confirmation dialog was not shown")
+            raise RuntimeError(f"diag: no confirmation; fails={fails} posted={getattr(form, 'posted', None) is not None}")
         form.paid.setText("")
         # Instantiate exactly the production detail dialog with the populated draft.
         dlg = PurchaseVatDialog(form._vat_mode, form._vat_freight, form._rows,
