@@ -5,7 +5,7 @@ from datetime import date
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message
-from morv.infra import installment_view, ledger, shop, whatsapp, whatsapp_consents
+from morv.infra import installment_view, shop, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
 
 
@@ -58,8 +58,8 @@ def _recipient(con, by, contract_id, today):
 
 def _day(today):
     try:
-        return date.fromisoformat(ledger.valid_date(
-            today if today is not None else date.today().isoformat(), "تاريخ التذكير"))
+        # A reference day is not a financial posting date.
+        return date.fromisoformat(today) if today is not None else date.today()
     except (ValueError, TypeError) as error:
         raise WhatsAppError("تاريخ التذكير غير صالح") from error
 
