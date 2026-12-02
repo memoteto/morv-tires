@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: eeaf3d15da48a31a03837a6f5e58c03cc576ffe6
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
