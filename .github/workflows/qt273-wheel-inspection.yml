@@ -1,0 +1,84 @@
+# One-shot binary inspection for diagnostic PR 273; never merge.
+name: Qt 273 wheel identity and original frame offsets
+on:
+  push:
+    branches: [diag/qt273-wheel-symbols]
+permissions:
+  contents: read
+jobs:
+  inspect-wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.16'
+      - name: Download and verify exact published wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip download --index-url https://pypi.org/simple --no-cache-dir --no-deps PySide6-Essentials==6.12.0 -d wheels
+          python - <<'PY'
+          import hashlib, json, pathlib, urllib.request, zipfile
+          name = "pyside6_essentials-6.12.0-cp310-abi3-manylinux_2_34_x86_64.whl"
+          wheel = pathlib.Path("wheels") / name
+          assert wheel.is_file(), "Not the filename recorded in the original CI"
+          with urllib.request.urlopen("https://pypi.org/pypi/PySide6-Essentials/6.12.0/json", timeout=30) as response:
+              meta = json.load(response)
+          entries = [x for x in meta["urls"] if x["filename"] == name]
+          assert len(entries) == 1
+          expected = entries[0]["digests"]["sha256"]
+          actual = hashlib.file_digest(wheel.open("rb"), "sha256").hexdigest()
+          print("WHEEL", name, "PyPI_SHA256", expected, "ACTUAL_SHA256", actual, flush=True)
+          assert expected == actual, "Wheel digest mismatch"
+          with zipfile.ZipFile(wheel) as archive:
+              for name in ("PySide6/Qt/lib/libQt6Core.so.6", "PySide6/Qt/lib/libQt6Widgets.so.6", "PySide6/QtWidgets.abi3.so"):
+                  archive.extract(name, "extracted")
+          PY
+          for f in extracted/PySide6/Qt/lib/libQt6Core.so.6 extracted/PySide6/Qt/lib/libQt6Widgets.so.6 extracted/PySide6/QtWidgets.abi3.so; do
+            echo "ELF $f"
+            readelf -n "$f" | grep 'Build ID'
+            sha256sum "$f"
+          done
+      - name: Resolve original frames conditionally on wheel identity
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+          f = Path("extracted/PySide6/Qt/lib/libQt6Widgets.so.6")
+          def run(*args):
+              return subprocess.check_output(args, text=True)
+          syms = run("nm", "-D", "--defined-only", "-S", "-n", str(f))
+          rows = [line.split() for line in syms.splitlines() if line.split() and line.split()[-1].split("@")[0] == "_ZNK7QWidget5styleEv"]
+          assert len(rows) == 1, rows
+          off, size = map(lambda s: int(s, 16), rows[0][:2])
+          pc = 0x7418bbbdae61
+          bases = [pc - off - delta for delta in range(size) if (pc - off - delta) % 4096 == 0]
+          print("STYLE", hex(off), "SIZE", hex(size), "CANDIDATE_BASES", [hex(x) for x in bases], flush=True)
+          assert len(bases) == 1, "No unique page-aligned load bias; stop"
+          base = bases[0]
+          frames = [(5, pc-base), (6, 0x7418bbc77451-base), (7, 0x7418bbc77a20-base)]
+          headers = run("readelf", "-lW", str(f))
+          print(headers)
+          executable = []
+          for line in headers.splitlines():
+              fields = line.split()
+              if fields and fields[0] == "LOAD" and "E" in fields[6:-1]:
+                  start = int(fields[2], 16)
+                  executable.append((start, start + int(fields[5], 16)))
+          assert all(any(lo <= addr < hi for lo, hi in executable) for _, addr in frames), "Frame outside executable LOAD"
+          unwind = run("readelf", "--debug-dump=frames", str(f))
+          ranges = [(int(a,16), int(b,16)) for a,b in re.findall(r"pc=([0-9a-f]+)\.\.([0-9a-f]+)", unwind)]
+          for n, addr in frames:
+              target = addr if n == 5 else addr-1
+              containing = [(lo, hi) for lo, hi in ranges if lo <= target < hi]
+              print("FRAME", n, "OFFSET", hex(addr), "FDE", [(hex(lo),hex(hi)) for lo,hi in containing], flush=True)
+              if len(containing) == 1:
+                  lo,hi = containing[0]
+                  if hi-lo > 8192:
+                      lo,hi = max(lo, target-256),min(hi,target+256)
+              else:
+                  lo,hi = max(0,target-64),target+64
+              print(run("objdump", "-dC", "--start-address="+hex(lo), "--stop-address="+hex(hi), str(f)), flush=True)
+          PY
