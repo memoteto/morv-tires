@@ -1,4 +1,6 @@
 """Read-only supplier price history: quotes and actual purchases side by side, never averaged."""
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
 from morv.core.money import fmt
@@ -14,11 +16,15 @@ SOURCES = (("الكل", None), ("عروض الموردين", "quote"), ("فوا�
 
 
 class PriceHistoryDialog(DocumentTableDialog):
-    def __init__(self, session, parent=None):
+    def __init__(self, session, parent=None, *, item_id=None, item_name='', source=None):
         super().__init__("تاريخ أسعار الموردين — للقراءة", parent)
         self.session, self.page, self._serial = session, 0, 0
+        self.item_id = item_id
         self.item = QLineEdit()
         self.item.setPlaceholderText("اسم الصنف أو كوده")
+        if item_id is not None:
+            self.item.setText(item_name)
+            self.item.setReadOnly(True)
         self.supplier = QComboBox()
         self.supplier.addItem("كل الموردين", None)
         for row in suppliers.search(session.con, include_inactive=True):
@@ -26,6 +32,7 @@ class PriceHistoryDialog(DocumentTableDialog):
         self.source = QComboBox()
         for label, value in SOURCES:
             self.source.addItem(label, value)
+        self.source.setCurrentIndex(self.source.findData(source))
         self.start, self.end = DateEdit(optional=True), DateEdit(optional=True)
         period = QWidget()
         row = QHBoxLayout(period)
@@ -43,6 +50,7 @@ class PriceHistoryDialog(DocumentTableDialog):
             ("أساس السعر", lambda p: p.basis), ("DOT", lambda p: ltr(p.dot) if p.dot else "—"),
             ("الحالة", lambda p: p.status), ("المرجع", lambda p: ltr(p.ref))])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 1, 2: 3, 3: 4, 4: 1, 5: 2, 6: 2, 7: 1, 8: 2, 9: 2})
+        self.view.viewport().installEventFilter(self)
         paging = QHBoxLayout()
         self.previous, self.next = QPushButton("السابق"), QPushButton("التالي")
         self.label = muted("")
@@ -63,7 +71,8 @@ class PriceHistoryDialog(DocumentTableDialog):
     def load(self, page):
         self.page, self._serial = max(page, 0), self._serial + 1
         serial, user, offset = self._serial, self.session.user, self.page * PAGE
-        filters = dict(item_text=self.item.text(), supplier_id=self.supplier.currentData(),
+        filters = dict(item_id=self.item_id, item_text=self.item.text() if self.item_id is None else None,
+                       supplier_id=self.supplier.currentData(),
                        source=self.source.currentData(), start=self.start.text().strip() or None,
                        end=self.end.text().strip() or None)
         self.previous.setEnabled(False)
@@ -80,11 +89,32 @@ class PriceHistoryDialog(DocumentTableDialog):
             self.note.setText(error)
             self.label.setText("")
             return
+        rows = self._visible_rows(rows)
         more = len(rows) > PAGE
         self.model.reset_rows(rows[:PAGE])
         self.previous.setEnabled(self.page > 0)
         self.next.setEnabled(more)
         self.label.setText(f"الصفحة {self.page + 1}")
         self.note.setText("" if rows else "لا توجد أسعار مطابقة.")
-        if not self.session.can("purchases.post") and not self.session.can("items.cost_view"):
+        if not self.session.can("purchases.rfq.view"):
+            self.note.setText("لا تملك صلاحية عرض تاريخ الأسعار.")
+        elif not rfq_prices.can_see_purchases(self.session.con,self.session.user):
             self.note.setText("أسعار الشراء الفعلية تتطلب صلاحية الشراء أو رؤية التكلفة؛ المعروض عروض الموردين فقط.")
+
+
+    def _visible_rows(self, rows):
+        if not self.session.can('purchases.rfq.view'):
+            return []
+        if not rfq_prices.can_see_purchases(self.session.con,self.session.user):
+            return [point for point in rows if point.kind!='invoice']
+        return rows
+
+    def eventFilter(self, watched, event):
+        protected = event.type()==QEvent.Type.ToolTip or (
+            event.type()==QEvent.Type.KeyPress and event.matches(QKeySequence.StandardKey.Copy))
+        if protected:
+            visible = self._visible_rows(self.model.rows)
+            if len(visible)!=len(self.model.rows):
+                self.model.reset_rows(visible)
+                self.note.setText('تغيرت صلاحية العرض؛ حُجبت البيانات غير المسموح بها.')
+        return False

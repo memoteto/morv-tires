@@ -1,6 +1,11 @@
 """Transient RFQ cell editors with sequential keyboard entry and preserved invalid input."""
 from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt, QTimer
-from PySide6.QtWidgets import QLineEdit, QStyledItemDelegate
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import QApplication, QLineEdit, QStyle, QStyledItemDelegate, QStyleOptionViewItem
+
+from morv.ui import theme
+
+STOCK_ROLE = int(Qt.ItemDataRole.UserRole)+1
 
 
 class RfqCellEditor(QStyledItemDelegate):
@@ -91,3 +96,42 @@ class RfqCellEditor(QStyledItemDelegate):
         if self.active_editor is editor:
             self.active_editor = None
         super().destroyEditor(editor, index)
+
+
+class RfqReferenceDelegate(QStyledItemDelegate):
+    @staticmethod
+    def stock_font(font):
+        font = QFont(font)
+        if font.pixelSize() > 0:
+            font.setPixelSize(max(8,font.pixelSize()-2))
+        else:
+            font.setPointSize(max(8,font.pointSize()-1))
+        return font
+
+    @staticmethod
+    def stock_color(index):
+        return QColor(theme.current_colors()['warn' if index.data(STOCK_ROLE)==0 else 'muted'])
+
+    def paint(self, painter, option, index):
+        box = QStyleOptionViewItem(option)
+        self.initStyleOption(box,index)
+        parts = box.text.splitlines()
+        box.text = ''
+        style = box.widget.style() if box.widget else QApplication.style()
+        painter.save()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem,box,painter,box.widget)
+        from PySide6.QtGui import QFontMetrics
+        from PySide6.QtCore import QRect
+        small = self.stock_font(box.font)
+        top_h, lower_h = QFontMetrics(box.font).height(), QFontMetrics(small).height()
+        y = box.rect.center().y()-(top_h+lower_h+2)//2
+        rect = QRect(box.rect.x()+4,y,box.rect.width()-8,top_h)
+        painter.setFont(box.font)
+        painter.setPen(box.palette.text().color())
+        painter.drawText(rect,Qt.AlignmentFlag.AlignCenter,parts[0])
+        painter.setFont(small)
+        painter.setPen(self.stock_color(index))
+        rect.setY(y+top_h+2)
+        rect.setHeight(lower_h)
+        painter.drawText(rect,Qt.AlignmentFlag.AlignCenter,parts[1] if len(parts)>1 else '—')
+        painter.restore()

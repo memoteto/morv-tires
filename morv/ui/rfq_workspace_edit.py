@@ -380,6 +380,7 @@ class WorkspaceEditor(QWidget):
                             f"{ltr(request['issued'])} — صالح حتى {ltr(request['expires'])} · "
                             f"{len(request['lines'])} أصناف · إجمالي الكمية: {quantity} · {len(responses)} موردين")
         self.w.table.caption.setText('إجمالي بنود عرض المورد\nليست خطة شراء معتمدة')
+        self.w.references.ensure(line['item_id'] for line in self.state.request['lines'])
 
     def changed(self):
         if self.loading:

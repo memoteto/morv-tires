@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
-from morv.infra import rfq, rfq_awards
+from morv.infra import rfq, rfq_awards, rfq_prices
 from morv.infra.db.connection import read_snapshot
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.frozen_table import FrozenDocumentTable
@@ -20,6 +20,7 @@ class RfqMatrix(QAbstractTableModel):
         self.summary = summary
         self.request, self.responses, self.offers = None, (), {}
         self.editor = None
+        self.references = None
 
     def load(self, request, responses, offers):
         self.beginResetModel()
@@ -74,6 +75,8 @@ class RfqMatrix(QAbstractTableModel):
                         'هذه المساحة للعرض؛ الإجماليات النهائية في إجراء المقارنة والاعتماد الحالي.')
             return None
         row = self.request['lines'][index.row()]
+        if col == 2 and self.references:
+            return self.references.data(row['item_id'],role)
         if self.editor and col >= 3 and role == Qt.ItemDataRole.DisplayRole:
             lines = self.editor.lines(index)
             if len(lines) == 1:
@@ -174,6 +177,9 @@ class RfqWorkspace(DocumentTableDialog):
         self.table.view.selectionModel().currentChanged.connect(self._details)
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
+        from morv.ui.rfq_references import RfqReferences
+        self.references = RfqReferences(self)
+        self.matrix.references = self.references
         if editable:
             from morv.ui.rfq_workspace_edit import WorkspaceEditor
             self.editing = WorkspaceEditor(self)
@@ -239,7 +245,8 @@ class RfqWorkspace(DocumentTableDialog):
                 responses = rfq.invited_responses(con, user, request['revision_id'])
                 data = rfq_awards.load_inputs(con, user, request_id)
                 headers = {o.supplier_id: rfq.get_quote(con, user, o.quote_id) for o in data['offers']} if editable else {}
-                return request, responses, {o.supplier_id: o for o in data['offers']}, headers
+                references = rfq_prices.references(con,user,(line['item_id'] for line in request['lines']))
+                return request, responses, {o.supplier_id: o for o in data['offers']}, headers, references
 
         run_async(load, self._loaded, self, self.session.con)
 
@@ -253,6 +260,7 @@ class RfqWorkspace(DocumentTableDialog):
         if self.editing:
             self.editing.loading = True
         self.request, self.responses, self.offers = data[:3] if not error else (None, (), {})
+        self.references.set_data(data[4] if not error else {})
         self.details.hide()
         self._loading_parties = True
         try:
