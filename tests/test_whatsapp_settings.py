@@ -11,7 +11,7 @@ from morv.core.money import fmt
 from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import WhatsAppConfig
-from morv.infra import installment_view, installments, sales, settings, users, whatsapp, whatsapp_consents
+from morv.infra import installment_view, installments, sales, settings, shop, users, whatsapp, whatsapp_consents
 from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_recipient
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
@@ -147,7 +147,9 @@ class WhatsAppSettingsTest(unittest.TestCase):
             phone(selected="01100000033")
         self.assertFalse(self.con.in_transaction)
 
-    def reminder_fixture(self):
+    def reminder_fixture(self, *, with_identity=True):
+        if with_identity:
+            shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
         cid = self.customer("11", True)
         contract = self.contract(True, cid)
         config = self.config()
@@ -171,6 +173,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
             self.assertEqual(data.row.remaining, row.remaining)
             self.assertIn(fmt(row.remaining), data.message)
             self.assertIn(row.due_date, data.message)
+            self.assertIn("Test Shop", data.message)
         for offset in (-8, -2, 1, 8):
             with self.assertRaises(WhatsAppError):
                 reminder_recipient(self.con, self.admin, contract,
@@ -216,3 +219,17 @@ class WhatsAppSettingsTest(unittest.TestCase):
         with self.assertRaises(WhatsAppError):
             prepare_reminder_preview(self.con, self.admin, contract, cid, 1, "01100000011", today=row.due_date)
         self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_reminder_missing_shop_identity_is_refused(self):
+        cid, contract, row, _ = self.reminder_fixture(with_identity=False)
+        self.assertEqual(shop.load(self.con).name, "")
+        recipient = reminder_recipient(self.con, self.admin, contract, today=row.due_date)
+        self.assertEqual(recipient.customer_id, cid)
+        self.assertEqual(recipient.phones, ("+201100000011",))
+        self.assertEqual(recipient.rows[0].remaining, row.remaining)
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(WhatsAppError, "متغير غير معروف أو بلا قيمة"):
+            prepare_reminder_preview(self.con, self.admin, contract, cid, 1, "01100000011",
+                                     today=row.due_date)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
