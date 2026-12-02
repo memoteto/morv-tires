@@ -26,6 +26,7 @@ def capture(out):
     from morv.ui.rfq_receive_dialog import ReceiveDialog
     from morv.ui.rfq_price_dialog import PriceHistoryDialog
     from morv.ui.rfq_page import RfqPage
+    from morv.ui.rfq_workspace import RfqWorkspace
     from morv.ui.widgets import dispose
     from tools.ui_audit import _settle,_capture_checked
     app = QApplication([])
@@ -62,6 +63,12 @@ def capture(out):
                 lines=tuple(QuoteLine(ln['id'],f'lot{i}',ln['qty'] if i==0 else 2,315000 if i==0 else 440000,
                     dot='2424' if i==0 else None,conformity='match',tax_rate_bp=1400,deductible=True)
                     for i,ln in enumerate(lines)))
+
+            extra_sids = tuple(con.execute('INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?)',
+                (f'مورد إضافي {i}',f'extra supplier {i}',f'0110000000{i}')).lastrowid for i in range(7))
+            wide_request = rfq.save_request(con,user,request_key='rfq-visual-wide',issued=today,expires=expires,
+                lines=tuple(RequestLine(str(i),iid,8 if i==0 else 3) for i,iid in enumerate(iids)),
+                supplier_ids=sids+extra_sids)
 
             from morv.infra import whatsapp,whatsapp_consents
             from morv.ui.whatsapp_documents import RfqWhatsAppPreview
@@ -101,6 +108,10 @@ def capture(out):
                                   ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
+                                  ('workspace',lambda:RfqWorkspace(session,request.request_id)),
+                                  ('workspace_search',lambda:RfqWorkspace(session,request.request_id)),
+                                  ('workspace_suppliers',lambda:RfqWorkspace(session,request.request_id)),
+                                  ('workspace_ten',lambda:RfqWorkspace(session,wide_request.request_id)),
                                   ('tiers',lambda:TierDialog((),quantity=True,mode='all_units',parent=None)),
                                   ('compare',lambda:CompareDialog(session,request.request_id)),
                                   ('compare_award',award_view),
@@ -121,6 +132,32 @@ def capture(out):
                         if name=='compare':
                             root.run_best()
                             _settle(app)
+                        if name=='workspace_search':
+                            root.search_button.click()
+                        if name=='workspace_suppliers':
+                            root.suppliers_button.click()
+                        if name.startswith('workspace'):
+                            _settle(app)
+                            table = root.table
+                            if table.fixed.horizontalScrollBar().maximum():
+                                raise RuntimeError(f'{name}: fixed columns are clipped')
+                            before = table.fixed.geometry()
+                            table.view.horizontalScrollBar().setValue(table.view.horizontalScrollBar().maximum())
+                            _settle(app)
+                            if table.fixed.geometry()!=before:
+                                raise RuntimeError(f'{name}: fixed columns moved')
+                            if table.summary.horizontalScrollBar().value()!=table.view.horizontalScrollBar().value():
+                                raise RuntimeError(f'{name}: supplier summary lost horizontal alignment')
+                            if root.approve_button.isEnabled():
+                                raise RuntimeError(f'{name}: unverified workspace approval enabled')
+                            if name=='workspace_suppliers':
+                                selection = root.parties.selection
+                                for row in range(root.parties.model.rowCount()):
+                                    rect = selection.visualRect(root.parties.model.index(row,0))
+                                    if rect.isEmpty() or not selection.viewport().rect().contains(rect):
+                                        raise RuntimeError(f'{name}: selected supplier is not visible')
+                                if table.view.viewport().height()<table.view.rowHeight(0):
+                                    raise RuntimeError(f'{name}: table cannot show one full row')
                         if name=='quote_partial':
                             root.lines=root.lines[:1]
                             root.refresh_lines()
@@ -182,7 +219,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith('workbench') and name not in ('receive','prices','whatsapp','documents') and not name.startswith('compare'):
+                            if not name.startswith(('workbench','workspace')) and name not in ('receive','prices','whatsapp','documents') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
