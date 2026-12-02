@@ -97,7 +97,6 @@ def prepare_reminder_preview(con, by, contract_id: int, customer_id: int, row_no
                                view.remaining_total, day.isoformat(), message)
 
 
-
 def _eligible_ids(con, config, day, query):
     dates = tuple((day - timedelta(days=offset)).isoformat() for offset in config.reminder_offsets)
     if not dates:
