@@ -453,10 +453,13 @@ class ListPage(QWidget):
         """Return a registered secondary header action from extra_actions()."""
         return self._feature_button(feature, "page_actions", text, on_click, icon_name, enabled)
 
-    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True):
-        """Place a registered action in the selected record's existing preview footer."""
+    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None):
+        """Place a registered action, optionally beside the existing primary record action."""
         button = self._feature_button(feature, "record_actions", text, on_click, icon_name, enabled)
-        self.actions(button)
+        if beside is None:
+            self.actions(button)
+        else:
+            self.actions(beside, button)
         return button
 
     def record_feature_actions(self, specs) -> None:

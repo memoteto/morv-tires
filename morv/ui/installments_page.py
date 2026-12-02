@@ -225,16 +225,17 @@ class ContractsPage(ListPage):
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
             btn.clicked.connect(lambda: self.stack.open_collect(row_id))
-            self.actions(btn)
-            statement_btn = deferred_button("كشف حساب العقد")
-            self.actions(statement_btn)
             try:
                 whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
             except WhatsAppError:
-                return
-            reminder_button = self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
-                                                         lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
-            space_button_icon(reminder_button)
+                self.actions(btn)
+            else:
+                reminder_button = self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                                                             lambda: self.preview_whatsapp(row_id),
+                                                             "fa6-whatsapp", beside=btn)
+                space_button_icon(reminder_button)
+            statement_btn = deferred_button("كشف حساب العقد")
+            self.actions(statement_btn)
 
     def preview_whatsapp(self, contract_id):
         from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview

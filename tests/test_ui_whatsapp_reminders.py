@@ -117,6 +117,13 @@ class ReminderWhatsAppTest(unittest.TestCase):
         reminder = next(b for b in actions if b.text() == "تذكير عبر واتساب")
         self.assertTrue(wait_until(lambda: reminder.isVisible() and reminder.isEnabled()))
         self.assertTrue(reminder.property("spacedIcon"))
+        collect = next(b for b in actions if b.text() == "تحصيل قسط")
+        self.assertTrue(wait_until(lambda: collect.isVisible() and collect.isEnabled()))
+        self.assertIs(collect.parentWidget(), reminder.parentWidget())
+        self.assertTrue(wait_until(lambda: collect.geometry().top() == reminder.geometry().top()
+                                  and collect.geometry().right() != reminder.geometry().right()))
+        self.assertGreater(collect.geometry().left(), reminder.geometry().right())
+        self.assertEqual(collect.objectName(), "primary")
         with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
             reminder.click()
             preview.assert_called_once_with(self.contract)

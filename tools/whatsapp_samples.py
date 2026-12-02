@@ -202,6 +202,7 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
     from morv.core.sales_rules import Payment
     from morv.infra import installment_view, installments, sales, whatsapp
     from morv.infra.sales import SaleLineIn
+    from morv.ui import tokens
     from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
 
     con, by = session.con, session.user
@@ -250,6 +251,14 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         reminder = next((b for b in actions if b.text() == "تذكير عبر واتساب"), None)
         if reminder is None or not reminder.isVisible() or not reminder.isEnabled():
             raise RuntimeError(f"audit: reminder action missing at {tag}")
+        collect = next(b for b in actions if b.text() == "تحصيل قسط")
+        available = max(0, listing.preview.width() - 2 * tokens.LAYOUT["preview_padding"])
+        needed = collect.sizeHint().width() + reminder.sizeHint().width() + 8
+        if collect.parentWidget() is not reminder.parentWidget():
+            raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
+        if available >= needed and (collect.geometry().top() != reminder.geometry().top()
+                                    or collect.geometry().left() <= reminder.geometry().right()):
+            raise RuntimeError(f"audit: reminder and collect actions are not side by side in RTL at {tag}")
         header = listing.view.horizontalHeader()
         print(f"audit: reminder table {tag}: viewport={listing.view.viewport().width()} "
               f"header={header.length()} horizontal_max={listing.view.horizontalScrollBar().maximum()}", flush=True)
