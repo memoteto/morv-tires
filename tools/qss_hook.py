@@ -8,12 +8,14 @@ class DestroyHook:
         self.inside = False
         self.gc_running = False
         self.hits = []
+        self.seen = 0
         gc.callbacks.append(self._on_gc)
 
     def _on_gc(self, phase, info):
         self.gc_running = phase == "start"
 
     def record(self, name, object_name):
+        self.seen += 1
         if self.inside:
             stack = [f"{f.name}:{f.lineno}" for f in traceback.extract_stack(limit=9)[:-1]]
             self.hits.append({"widget": name, "object": object_name,
@@ -22,7 +24,7 @@ class DestroyHook:
     def watch(self, widget):
         name = f"{type(widget).__module__}.{type(widget).__name__}"
         object_name = widget.objectName()
-        widget.destroyed.connect(lambda *_a: self.record(name, object_name))
+        widget.destroyed.connect(lambda: self.record(name, object_name))
 
     def window(self):
         hook = self

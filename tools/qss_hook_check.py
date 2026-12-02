@@ -11,11 +11,14 @@ from qss_hook import DestroyHook  # noqa: E402
 
 hook = DestroyHook()
 app = QApplication([])
-mode = {"action": None}
+mode = {"action": None, "calls": 0, "style_changes": 0}
 
 
 class Probe(QWidget):
     def changeEvent(self, event):
+        mode["calls"] += 1
+        if event.type() == QEvent.Type.StyleChange:
+            mode["style_changes"] += 1
         if event.type() == QEvent.Type.StyleChange and mode["action"]:
             action, mode["action"] = mode["action"], None
             if action == "delete":
@@ -39,6 +42,7 @@ for name, action, color in (("negative", None, "blue"), ("positive", "delete", "
     with hook.window():
         app.setStyleSheet(f"QWidget {{ color: {color}; }}")
     results[name] = list(hook.hits)
+    print(f"STEP {name} handler_calls={mode['calls']} style_changes={mode['style_changes']} seen={hook.seen}", flush=True)
 outside = QWidget()
 hook.watch(outside)
 shiboken6.delete(outside)
