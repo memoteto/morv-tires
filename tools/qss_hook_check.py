@@ -47,8 +47,10 @@ for name, action, color in (("negative", None, "blue"), ("positive", "delete", "
     print(f"STEP {name} handler_calls={mode['calls']} style_changes={mode['style_changes']} seen={hook.seen}", flush=True)
 outside = QWidget()
 hook.watch(outside)
+before = (len(hook.hits), hook.seen)
 shiboken6.delete(outside)
-outside_hits = len(hook.hits)
+outside_hits = len(hook.hits) - before[0]
+assert hook.seen == before[1] + 1, "destroyed signal was not delivered outside the window"
 ok_negative = results["negative"] == []
 ok_positive = len(results["positive"]) == 1 and not results["positive"][0]["during_gc"] \
     and any("changeEvent" in frame for frame in results["positive"][0]["stack"])
