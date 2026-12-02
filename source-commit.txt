@@ -1,0 +1,5 @@
+source_ref=phase-wa10-qt-diagnostic-791d6c9
+source_sha=dc230bb3120ceaf4cf6e19d342ce596a81bdfbf7
+checkout_sha=dc230bb3120ceaf4cf6e19d342ce596a81bdfbf7
+run_id=46933633717
+run_attempt=1
