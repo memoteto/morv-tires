@@ -16,6 +16,7 @@ from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
@@ -95,6 +96,11 @@ class CustomersPage(ListPage):
             self.actions(edit, toggle, self.account_btn)
         else:
             self.actions(self.account_btn)
+
+        if can_preview_statement(self.session, "customer", c.id):
+            self.record_feature_action("customer.whatsapp.statement", "كشف حساب واتساب",
+                                       lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
+                                       "fa6-whatsapp")
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con

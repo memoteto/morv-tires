@@ -163,6 +163,12 @@ def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, paint
     return pages
 
 
+def preview_page_count(table: Table, *, shop: Shop, printed_at: str, operator: str = "") -> int:
+    rect = _page_layout(table).paintRectPixels(_DPI)
+    body, _height, _footer = _page_documents(table, shop, printed_at, operator, rect.width(), rect.height())
+    return max(1, body.pageCount())
+
+
 def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = "", page_index=0) -> QImage:
     rect = _page_layout(table).paintRectPixels(_DPI)
     image = QImage(rect.size(), QImage.Format.Format_RGB32)

@@ -1,20 +1,21 @@
-"""Preview posted sales and explicitly hand off messages and PDFs for manual WhatsApp sending."""
+"""Preview authorized documents and hand off messages and PDFs for manual WhatsApp sending."""
 from contextlib import contextmanager
+from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, QUrl
+from PySide6.QtCore import QDate, QIODevice, QSaveFile, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QComboBox, QFileDialog, QPlainTextEdit
+from PySide6.QtWidgets import QComboBox, QDateEdit, QFileDialog, QHBoxLayout, QPlainTextEdit
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
-                                            sale_recipient)
-from morv.ui import print_doc, printing, tokens
+                                            sale_recipient, prepare_statement_preview, statement_recipient)
+from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, icon_button, muted, space_button_icon
+from morv.ui.widgets import field, icon_button, info, muted, space_button_icon, style_calendar
 
 
 @contextmanager
@@ -30,32 +31,32 @@ def _save_pdf(source: Path, destination: str) -> None:
     target = QSaveFile(destination)
     target.setDirectWriteFallback(False)
     if not target.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise WhatsAppError("تعذر فتح مسار حفظ الفاتورة")
+        raise WhatsAppError("تعذر فتح مسار حفظ المستند")
     try:
         with source.open("rb") as stream:
             while chunk := stream.read(65536):
                 if target.write(chunk) != len(chunk):
-                    raise WhatsAppError("تعذر حفظ الفاتورة كاملة")
+                    raise WhatsAppError("تعذر حفظ المستند كاملًا")
         if not target.commit():
-            raise WhatsAppError("تعذر حفظ ملف الفاتورة")
+            raise WhatsAppError("تعذر حفظ ملف المستند")
     except OSError as error:
-        raise WhatsAppError("تعذر قراءة ملف الفاتورة المؤقت") from error
+        raise WhatsAppError("تعذر قراءة ملف المستند المؤقت") from error
     finally:
         if target.isOpen():
             target.cancelWriting()
 
 
-class SaleWhatsAppPreview(Modal):
-    def __init__(self, session, sale_id, parent=None):
-        self.recipient = sale_recipient(session.con, session.user, sale_id)
-        super().__init__("معاينة واتساب — فاتورة بيع", parent)
-        self.session, self.sale_id = session, sale_id
+class _AttachmentWhatsAppPreview(Modal):
+    def __init__(self, session, recipient, title, document_label, parent=None):
+        super().__init__(title, parent)
+        self.session, self.recipient, self.document_label = session, recipient, document_label
         self.prepared = None
         self.phone = QComboBox()
         self.phone.addItem("اختر رقم المستلم", None)
         for number in self.recipient.phones:
             self.phone.addItem(ltr(number), number)
         self.body.addWidget(muted(self.recipient.name))
+        self._extra_fields()
         self.body.addWidget(field("رقم واتساب", self.phone))
         self.message = QPlainTextEdit()
         self.message.setReadOnly(True)
@@ -65,10 +66,10 @@ class SaleWhatsAppPreview(Modal):
         option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
         self.message.document().setDefaultTextOption(option)
         self.body.addWidget(field("معاينة نص الرسالة", self.message))
-        self.invoice_button = icon_button("معاينة فاتورة A4", "fa6-eye")
+        self.invoice_button = icon_button(f"معاينة {document_label} A4", "fa6-eye")
         self.body.addWidget(self.invoice_button)
         self.body.addWidget(muted("فتح واتساب ينقل الرقم ونص الرسالة إلى الخدمة. "
-                                  "احفظ الفاتورة وأرفقها يدويًا؛ الإرسال من واتساب فقط."))
+                                  "احفظ المستند وأرفقه يدويًا؛ الإرسال من واتساب فقط."))
         self.save_button = icon_button("حفظ PDF", "fa6-download")
         self.open_button = icon_button("فتح واتساب", "fa6-whatsapp")
         self._actions = (self.invoice_button, self.save_button, self.open_button)
@@ -84,6 +85,9 @@ class SaleWhatsAppPreview(Modal):
         self.save_button.clicked.connect(self.save_invoice)
         self.open_button.clicked.connect(self.open_whatsapp)
 
+    def _extra_fields(self):
+        pass
+
     def refresh_preview(self, *_args):
         self.prepared = None
         self.message.clear()
@@ -94,8 +98,7 @@ class SaleWhatsAppPreview(Modal):
         if not selected:
             return
         try:
-            self.prepared = prepare_sale_preview(
-                self.session.con, self.session.user, self.sale_id, self.recipient.customer_id, selected)
+            self.prepared = self._prepare(selected)
         except WhatsAppError as error:
             self.notice.show_message(str(error))
             return
@@ -116,10 +119,7 @@ class SaleWhatsAppPreview(Modal):
         data = self._reviewed_preview(self.prepared)
         if data is None:
             return
-        dlg = printing.PrintPreview(self, replace(data.shop, paper="a4"),
-                                    printing.sale_document(data.sale, data.shop))
-        dlg.print_btn.hide()
-        dlg.exec()
+        self._render_preview(data).exec()
 
     def open_whatsapp(self):
         data = self._reviewed_preview(self.prepared)
@@ -133,14 +133,14 @@ class SaleWhatsAppPreview(Modal):
         if not QDesktopServices.openUrl(url):
             self.notice.show_message("تعذر فتح واتساب؛ تحقق من المتصفح أو التطبيق")
             return
-        self.notice.show_message("تم طلب فتح المحادثة. أرفق الفاتورة وأرسل الرسالة يدويًا.", "success")
+        self.notice.show_message("تم طلب فتح المحادثة. أرفق المستند وأرسل الرسالة يدويًا.", "success")
 
     def save_invoice(self):
         data = self._reviewed_preview(self.prepared)
         if data is None:
             return
         destination, _ = QFileDialog.getSaveFileName(
-            self, "حفظ فاتورة PDF للإرفاق اليدوي", f"{data.sale.number}.pdf", "PDF (*.pdf)")
+            self, "حفظ PDF للإرفاق اليدوي", f"{self._filename(data)}.pdf", "PDF (*.pdf)")
         if not destination:
             return
         if Path(destination).suffix.lower() != ".pdf":
@@ -150,8 +150,7 @@ class SaleWhatsAppPreview(Modal):
         if self._reviewed_preview(data) is None:
             return
         try:
-            with sale_attachment(self.session.con, self.session.user, self.sale_id,
-                                 data.customer_id, data.phone) as (prepared, _doc, path):
+            with self._attachment(data) as (prepared, path):
                 if prepared != data or self._reviewed_preview(data) is None:
                     self.notice.show_message("تغيرت بيانات المعاينة؛ راجع الرسالة ثم أعد المحاولة")
                     return
@@ -160,6 +159,94 @@ class SaleWhatsAppPreview(Modal):
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ PDF. أرفقه يدويًا في محادثة واتساب الصحيحة.", "success")
+
+class SaleWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, sale_id, parent=None):
+        self.sale_id = sale_id
+        recipient = sale_recipient(session.con, session.user, sale_id)
+        super().__init__(session, recipient, "معاينة واتساب — فاتورة بيع", "فاتورة", parent)
+
+    def _prepare(self, selected):
+        return prepare_sale_preview(self.session.con, self.session.user, self.sale_id,
+                                    self.recipient.customer_id, selected)
+
+    def _render_preview(self, data):
+        dlg = printing.PrintPreview(self, replace(data.shop, paper="a4"),
+                                    printing.sale_document(data.sale, data.shop))
+        dlg.print_btn.hide()
+        return dlg
+
+    def _filename(self, data):
+        return data.sale.number
+
+    @contextmanager
+    def _attachment(self, data):
+        with sale_attachment(self.session.con, self.session.user, self.sale_id,
+                             data.customer_id, data.phone) as (prepared, _doc, path):
+            yield prepared, path
+
+
+class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, party_id, parent=None):
+        recipient = statement_recipient(session.con, session.user, kind, party_id)
+        label = "العميل" if kind == "customer" else "المورد"
+        super().__init__(session, recipient, f"معاينة واتساب — كشف حساب {label}", "كشف الحساب", parent)
+        self.date_from.dateChanged.connect(self.refresh_preview)
+        self.date_to.dateChanged.connect(self.refresh_preview)
+
+    def _extra_fields(self):
+        today = QDate.currentDate()
+        self.date_from, self.date_to = QDateEdit(), QDateEdit()
+        dates = QHBoxLayout()
+        for title, control, value in (
+                ("من تاريخ", self.date_from, QDate(today.year(), today.month(), 1)),
+                ("إلى تاريخ", self.date_to, today)):
+            control.setCalendarPopup(True)
+            control.setDisplayFormat("dd/MM/yyyy")
+            control.setKeyboardTracking(False)
+            control.setMaximumDate(today)
+            control.setDate(value)
+            style_calendar(control.calendarWidget())
+            dates.addWidget(field(title, control))
+        self.body.addLayout(dates)
+
+    def _prepare(self, selected):
+        return prepare_statement_preview(
+            self.session.con, self.session.user, self.recipient.kind, self.recipient.party_id,
+            selected, self.date_from.date().toString("yyyy-MM-dd"), self.date_to.date().toString("yyyy-MM-dd"))
+
+    def _render_preview(self, data):
+        return printing.ReportPreview(self, data.table, data.shop,
+                                      datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                      self.session.user.display_name)
+
+    def _filename(self, data):
+        return f"{data.kind}-statement-{data.party_id}-{data.date_from}-{data.date_to}"
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        with temporary_pdf(self._filename(prepared), lambda path: report_export.export_pdf(
+                prepared.table, path, shop=prepared.shop, operator=self.session.user.display_name)) as path:
+            yield prepared, path
+
+
+def can_preview_statement(session, kind, party_id):
+    try:
+        statement_recipient(session.con, session.user, kind, party_id)
+    except WhatsAppError:
+        return False
+    return True
+
+
+def open_statement_whatsapp(parent, session, kind, party_id):
+    try:
+        dlg = StatementWhatsAppPreview(session, kind, party_id, parent)
+    except WhatsAppError as error:
+        info(parent, "واتساب", str(error), error=True)
+        return
+    dlg.exec()
+
 
 class RfqWhatsAppPreview(Modal):
     def __init__(self, session, request_id, parent=None):

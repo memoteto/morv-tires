@@ -27,6 +27,7 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
 
     _capture_quick(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
+    _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
@@ -136,5 +137,59 @@ def _capture_sale(win, session, app, out, tag, report, screen_h, capture, settle
         finally:
             dlg.close()
             dlg.deleteLater()
+    finally:
+        whatsapp.save(con, by, original, expected=enabled)
+
+
+def _capture_statements(win, session, app, out, tag, report, screen_h, capture, settle):
+    from dataclasses import replace
+
+    from morv.infra import whatsapp
+    from morv.ui.whatsapp_documents import StatementWhatsAppPreview
+
+    con, by = session.con, session.user
+    original = whatsapp.load(con)
+    templates = dict(original.templates, customer_statement="{اسم_العميل} — {الرصيد} {حالة_الرصيد}",
+                     supplier_statement="{اسم_المورد} — {الرصيد} {حالة_الرصيد}")
+    enabled = replace(original, enabled=True, enabled_types=("customer_statement", "supplier_statement"),
+                      templates=templates)
+    whatsapp.save(con, by, enabled, expected=original)
+    try:
+        for kind, name, number, alternate in (
+                ("customer", "عميل كشف تجريبي", "01099997775", "01199997775"),
+                ("supplier", "مورد كشف تجريبي", "01599997776", "01199997776")):
+            party = _party(session, kind, name, number, alternate)
+            purpose = f"{kind}_statement"
+            current = whatsapp_consents.status(con, by, kind, party.id, purpose, number)
+            if current is None or not current.active:
+                whatsapp_consents.grant(con, by, kind, party.id, purpose, number, confirmed=True, expected=current)
+            dlg = StatementWhatsAppPreview(session, kind, party.id, win)
+            try:
+                dlg.show()
+                dlg.phone.setCurrentIndex(1)
+                settle(app)
+                if dlg.prepared is None or not dlg.message.toPlainText():
+                    raise RuntimeError(f"audit: statement preview not prepared for {kind}")
+                for action in (dlg.save_button, dlg.open_button):
+                    if (not action.isEnabled() or not action.isVisibleTo(dlg)
+                            or not dlg.footer.rect().contains(QRect(action.mapTo(dlg.footer, QPoint()), action.size()))):
+                        raise RuntimeError(f"audit: statement action clipped at {tag}")
+                capture(dlg, app, out, f"dlg_whatsapp_statement_{kind}_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+                if (dlg.scroll.horizontalScrollBar().maximum()
+                        or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
+                    raise RuntimeError(f"audit: statement preview clipped at {tag}")
+                page = dlg._render_preview(dlg.prepared)
+                try:
+                    page.show()
+                    settle(app)
+                    capture(page, app, out, f"dlg_whatsapp_statement_pdf_{kind}_{tag}", report,
+                            dialog=True, screen_h=screen_h)
+                finally:
+                    page.close()
+                    page.deleteLater()
+            finally:
+                dlg.close()
+                dlg.deleteLater()
     finally:
         whatsapp.save(con, by, original, expected=enabled)
