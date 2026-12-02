@@ -32,6 +32,9 @@ jobs:
       - name: Mechanism control and deletion inside StyleChange
         shell: bash
         run: |
+          sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/mcore.%p" || true
+          ulimit -c unlimited || true
+          sudo apt-get install -y gdb > /dev/null 2>&1 || true
           for mode in control delete; do
             ok=0; bad=0
             for n in $(seq 1 25); do
@@ -41,3 +44,5 @@ jobs:
             grep -h SURVIVED "m-$mode-1.log" || true
             if [ -f "m-$mode-last-bad.log" ]; then head -12 "m-$mode-last-bad.log"; fi
           done
+          core=$(ls "$RUNNER_TEMP"/mcore.* 2>/dev/null | head -1)
+          if [ -n "$core" ]; then gdb --batch -ex 'bt 12' "$(command -v python)" "$core" 2>&1 | grep -E "^#[0-9]+ " | sed -E 's/ from .*site-packages\// from /' | cut -c1-200; fi
