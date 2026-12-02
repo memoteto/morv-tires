@@ -95,7 +95,7 @@ def send(shop, doc: print_doc.Document) -> str:
 
 class _PagedPreview(Modal):
     def __init__(self, parent, title, pages, render_page, *, roll=False, print_action=None):
-        super().__init__(title, parent, width=1100, height=1200, table_mode=True)
+        super().__init__(title, parent, size="print_preview")
         self._render_page = render_page
         self._roll = roll
         self.page_index = 0
