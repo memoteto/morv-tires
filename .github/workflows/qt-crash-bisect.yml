@@ -32,7 +32,13 @@ jobs:
       - name: Module order of shard 0
         run: python tools/qss_repro.py --list
       - name: Replay
-        env:
-          MORV_DATA_DIR: ${{ runner.temp }}/qss-replay
         shell: bash
-        run: set -o pipefail; python tools/qss_repro.py --census --repeat 3 --modules "${{ matrix.modules }}" 2>&1 | grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" | tail -300
+        run: |
+          bad=0
+          for turn in 1 2 3 4; do
+            export MORV_DATA_DIR="${RUNNER_TEMP}/qss-replay-$turn"
+            python tools/qss_repro.py --census --modules "${{ matrix.modules }}" > "replay-$turn.log" 2>&1 && rc=0 || rc=$?
+            echo "TURN_RC $turn $rc"
+            if [ "$rc" != 0 ]; then bad=1; grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" "replay-$turn.log" | tail -120; fi
+          done
+          exit $bad
