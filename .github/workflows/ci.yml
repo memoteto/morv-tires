@@ -61,7 +61,90 @@ jobs:
       - name: مجلد بيانات مؤقت
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
+      # Diagnostic PR only: preserve the original shard and every required check.
+      - name: Calibrated crash capture (PR 273, Linux shard 0)
+        if: github.event.pull_request.number == 273 && runner.os == 'Linux' && matrix.shard == 0
+        shell: bash
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          set -euo pipefail
+          umask 077
+          shopt -s nullglob
+          sudo apt-get install -y gdb
+          core_dir="$(mktemp -d "$RUNNER_TEMP/morv-core.XXXXXX")"
+          original_pattern="$(cat /proc/sys/kernel/core_pattern)"
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            rm -rf -- "$core_dir"
+            if ! sudo sysctl -w "kernel.core_pattern=$original_pattern" >/dev/null; then
+              echo "::error::Could not restore runner core pattern"
+              if (( rc == 0 )); then rc=1; fi
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          sudo sysctl -w "kernel.core_pattern=$core_dir/core.%p"
+          ulimit -c unlimited
+          gdb_stack() {
+            gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+              -ex 'set pagination off' -ex 'set print frame-arguments none' \
+              -ex 'thread apply all bt 40' "$(command -v python)" "$1"
+          }
+          # One isolated synthetic abort verifies capture before running Morv.
+          calibration_rc=0
+          python -c 'import os; os.abort()' >"$core_dir/calibration.stdout" 2>&1 || calibration_rc=$?
+          cores=("$core_dir"/core.*)
+          if (( calibration_rc != 134 || ${#cores[@]} != 1 )); then
+            echo "::error::Core calibration failed: rc=$calibration_rc files=${#cores[@]}"
+            exit 1
+          fi
+          gdb_stack "${cores[0]}" >"$core_dir/calibration.gdb" 2>&1
+          grep -q 'SIGABRT' "$core_dir/calibration.gdb"
+          grep -Eq '^#0[[:space:]]' "$core_dir/calibration.gdb"
+          rm -f -- "${cores[0]}" "$core_dir/calibration.stdout" "$core_dir/calibration.gdb"
+          echo "CORE_CAPTURE_CALIBRATED signal=SIGABRT rc=$calibration_rc"
+          export PYTHONHASHSEED="$(python -c 'import secrets; print(secrets.randbelow(4294967295) + 1)')"
+          echo "DIAGNOSTIC_SEED=$PYTHONHASHSEED SOURCE_SHA=$GITHUB_SHA"
+          echo "RUNNER_IMAGE=${ImageOS:-unknown} VERSION=${ImageVersion:-unknown}"
+          python --version
+          python -m pip freeze --exclude-editable
+          SP="$(python -c 'import PySide6,os;print(os.path.dirname(PySide6.__file__))')"
+          for f in "$SP/Qt/lib/libQt6Core.so.6" "$SP/Qt/lib/libQt6Widgets.so.6" "$SP/QtWidgets.abi3.so"; do
+            echo "BUILD_ID $(basename "$f") $(readelf -n "$f" | awk '/Build ID/{print $3}') sha256=$(sha256sum "$f" | cut -d' ' -f1)"
+          done
+          unset QT273_CALIBRATION_POINTER QT273_VERIFIED_WIDGETS
+          if echo "ae894c4a328a883311faf7449dcdd1ec70e6be25784e5676cb9977fe437d01c4  $SP/Qt/lib/libQt6Widgets.so.6" | sha256sum --check --status; then
+            export QT273_VERIFIED_WIDGETS="$SP/Qt/lib/libQt6Widgets.so.6"
+            echo "QT273_BINARY_SHA256_VERIFIED"
+          else
+            echo "QT273_BINARY_SHA256_UNMATCHED"
+          fi
+          rc=0
+          python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json || rc=$?
+          echo "ORIGINAL_SHARD_RC=$rc"
+          cores=("$core_dir"/core.*)
+          echo "CAPTURED_CORE_COUNT=${#cores[@]}"
+          if (( rc != 0 )); then
+            for core in "${cores[@]}"; do
+              if gdb_stack "$core" >"$core_dir/native.log" 2>&1; then
+                # Frame names only: exclude addresses, arguments, paths and raw memory.
+                python tools/qt273_stack_summary.py "$core_dir/native.log" || echo "::warning::Native stack summary unavailable"
+              else
+                echo "::warning::Native stack unavailable"
+              fi
+              inspect_rc=0
+              gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+                -x tools/qt_core_inspect.gdb "$(command -v python)" "$core" >"$core_dir/inspect.log" 2>&1 || inspect_rc=$?
+              grep -E '^QT273_[A-Z_]+=[a-z0-9_:]+$' "$core_dir/inspect.log" || true
+              echo "QT273_INSPECTOR_RC=$inspect_rc"
+            done
+          fi
+          # Raw core files stay in this private runner directory and are removed by EXIT.
+          exit "$rc"
       - name: الاختبارات
+        if: github.event.pull_request.number != 273 || runner.os != 'Linux' || matrix.shard != 0
         run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
       - name: سجل الاختبارات المنفذة
         uses: actions/upload-artifact@v4
