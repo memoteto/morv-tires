@@ -32,20 +32,45 @@ def modules_of(tests):
 
 
 def install_census():
+    import traceback
+
+    from PySide6 import __version__ as pyside_version
+    from PySide6.QtCore import qVersion
     from PySide6.QtWidgets import QApplication
     from morv.ui import theme
     original = theme.apply
+    state = {"inside": False, "gc": False, "hits": []}
+    print(f"VERSIONS python={sys.version.split()[0]} pyside={pyside_version} qt={qVersion()}", file=sys.stderr, flush=True)
+
+    def on_gc(phase, info):
+        state["gc"] = phase == "start"
+
+    gc.callbacks.append(on_gc)
+
+    def record(name, oid):
+        if state["inside"]:
+            stack = [f"{f.name}:{f.lineno}" for f in traceback.extract_stack(limit=7)[:-1]]
+            state["hits"].append({"widget": name, "object": oid, "during_gc": state["gc"], "stack": stack})
+
+    def watch(widget):
+        name = f"{type(widget).__module__}.{type(widget).__name__}"
+        widget.destroyed.connect(lambda *_a, n=name, o=widget.objectName(): record(n, o))
 
     def apply(app, *args, **kwargs):
         widgets = QApplication.allWidgets()
+        for widget in widgets:
+            watch(widget)
         tops = [w for w in widgets if w.parent() is None]
-        census = {
-            "n": len(widgets), "tops": len(tops), "visible_tops": sum(1 for w in tops if w.isVisible()),
-            "gc": gc.get_count(), "top_classes": Counter(type(w).__name__ for w in tops).most_common(6),
-        }
+        census = {"n": len(widgets), "tops": len(tops), "gc": gc.get_count(),
+                  "top_classes": Counter(type(w).__name__ for w in tops).most_common(6)}
         print("QSS_CENSUS " + json.dumps(census), file=sys.stderr, flush=True)
-        result = original(app, *args, **kwargs)
-        print("QSS_DONE", file=sys.stderr, flush=True)
+        state["inside"], state["hits"] = True, []
+        try:
+            result = original(app, *args, **kwargs)
+        finally:
+            state["inside"] = False
+        print("QSS_DONE " + json.dumps({"destroyed_inside": len(state["hits"]), "hits": state["hits"][:5]}),
+              file=sys.stderr, flush=True)
         return result
 
     theme.apply = apply

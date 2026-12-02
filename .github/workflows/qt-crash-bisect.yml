@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        modules: ["exact", "census"]
+        trial: [1, 2, 3]
+        modules: ["census"]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           bad=0
-          for turn in 1 2 3 4; do
+          for turn in 1 2; do
             export MORV_DATA_DIR="${RUNNER_TEMP}/qss-replay-$turn"
             if [ "${{ matrix.modules }}" = exact ]; then
               python tools/ci_shards.py run --platform ubuntu-latest --count 5 --index 0 --report "report-$turn.json" > "replay-$turn.log" 2>&1 && rc=0 || rc=$?
@@ -43,6 +43,7 @@ jobs:
               python tools/qss_repro.py --census > "replay-$turn.log" 2>&1 && rc=0 || rc=$?
             fi
             echo "TURN_RC $turn $rc"
-            if [ "$rc" != 0 ]; then bad=1; grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" "replay-$turn.log" | tail -120; fi
+            grep -E "VERSIONS|QSS_DONE" "replay-$turn.log" | grep -vE '"destroyed_inside": 0' | cut -c1-1500 | head -20
+            if [ "$rc" != 0 ]; then bad=1; grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" "replay-$turn.log" | tail -80; fi
           done
           exit $bad
