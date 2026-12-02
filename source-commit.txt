@@ -1,0 +1,5 @@
+source_ref=phase-diag-inventory-text-layout
+source_sha=b4e05edfa915b1c826e1566de5bb404068c17f57
+checkout_sha=b4e05edfa915b1c826e1566de5bb404068c17f57
+run_id=46947044500
+run_attempt=1
