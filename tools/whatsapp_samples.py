@@ -254,6 +254,18 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         collect = next(b for b in actions if b.text() == "تحصيل قسط")
         available = max(0, listing.preview.width() - 2 * tokens.LAYOUT["preview_padding"])
         needed = collect.sizeHint().width() + reminder.sizeHint().width() + 8
+        grid = next(grid for grid, buttons in listing._action_groups if collect in buttons)
+        print(f"audit: reminder row {tag}: available={available} needed={needed} "
+              f"preview={listing.preview.geometry().getRect()} footer={listing.preview_footer.geometry().getRect()} "
+              f"group={collect.parentWidget().geometry().getRect()} "
+              f"grid={grid.geometry().getRect()} direction={collect.parentWidget().layoutDirection()} "
+              f"origin={grid.originCorner()} spacing={grid.spacing()}", flush=True)
+        for action in (collect, reminder):
+            print(f"audit: action {action.text()}: rect={action.geometry().getRect()} "
+                  f"hint={action.sizeHint().toTuple()} min_hint={action.minimumSizeHint().toTuple()} "
+                  f"min={action.minimumSize().toTuple()} max={action.maximumSize().toTuple()} "
+                  f"visible={action.isVisible()} slot={grid.getItemPosition(grid.indexOf(action))}", flush=True)
+        capture(win, app, out, f"page_installments_reminder_action_diagnostic_{tag}", report)
         if collect.parentWidget() is not reminder.parentWidget():
             raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
         if available >= needed and (collect.geometry().top() != reminder.geometry().top()
