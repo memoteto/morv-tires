@@ -1,0 +1,34 @@
+# One-shot capability probe for rr on GitHub-hosted runners (PR 273 diagnostics); never merge.
+name: Qt 273 rr capability probe
+on:
+  push:
+    branches: [diag/qt273-rr-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Environment
+        shell: bash
+        run: |
+          uname -r; lscpu | grep -E "Model name|Hypervisor|Virtualization type|Flags" | cut -c1-200
+          cat /proc/sys/kernel/perf_event_paranoid || true
+          ls /sys/bus/event_source/devices 2>&1 | head -20
+      - name: Install rr
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          apt-cache policy rr | head -4
+          sudo apt-get install -y rr
+          rr --version
+      - name: rr record a trivial program (single attempt)
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.perf_event_paranoid=1 || true
+          rc=0
+          rr record /bin/true > rr.log 2>&1 || rc=$?
+          echo "RR_RECORD_RC $rc"
+          cat rr.log | head -40
+          if [ "$rc" = 0 ]; then rr replay -a 2>&1 | tail -3; fi
