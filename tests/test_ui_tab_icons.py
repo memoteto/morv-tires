@@ -113,5 +113,32 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         self.assertEqual(table.item(row, 0).text(), long_name)
         self.assertEqual(table.item(row, 0).toolTip(), long_name)
         self.assertFalse(table.horizontalScrollBar().isVisible())
-        self.assertGreater(table.rowHeight(row), 36)
-        self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        try:
+            self.assertGreater(table.rowHeight(row), 36)
+            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        except AssertionError:
+            from PySide6.QtCore import QEventLoop, QTimer
+            from tools.ui_audit import _settle
+
+            delivered = []
+            tab.columns.timer.timeout.connect(lambda: delivered.append(True))
+
+            def measure(stage):
+                print(f"FIELD_ROW {stage}: height={table.rowHeight(row)} "
+                      f"hint={table.sizeHintForRow(row)} viewport={table.viewport().size().toTuple()} "
+                      f"widths={[table.columnWidth(c) for c in range(table.columnCount())]} "
+                      f"wrap={table.wordWrap()} timer_active={tab.columns.timer.isActive()} "
+                      f"timer_deliveries={len(delivered)} "
+                      f"scroll={table.horizontalScrollBar().maximum()}", flush=True)
+
+            measure("original_failure")
+            loop = QEventLoop()
+            QTimer.singleShot(0, loop.quit)
+            loop.exec()
+            measure("event_loop_turn")
+            try:
+                _settle(self.app)
+            except RuntimeError as error:
+                print(f"FIELD_ROW settle_error: {error}", flush=True)
+            measure("after_settle")
+            raise
