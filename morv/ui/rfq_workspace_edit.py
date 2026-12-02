@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLin
                                QPushButton, QVBoxLayout, QWidget)
 
 from morv.core.money import fmt, parse_money
+from morv.core.text import ltr
 from morv.core.rfq import Discount, RequestLine, RfqError
 from morv.core.rfq_compare import Offer
 from morv.infra import rfq_excel, suppliers
@@ -365,6 +366,11 @@ class WorkspaceEditor(QWidget):
             self.w.matrix.request, self.w.matrix.offers = self.state.request, offers
             self.w.matrix.responses = tuple(responses)
             self.w.totals.responses = tuple(responses)
+        request = self.state.request
+        quantity = 'غير مكتمل' if self.state.request_raw else ltr(str(sum(line['qty'] for line in request['lines'])))
+        self.w.meta.setText(f"{ltr(request['number'])} · إصدار {request['revision_no']} · "
+                            f"{ltr(request['issued'])} — صالح حتى {ltr(request['expires'])} · "
+                            f"{len(request['lines'])} أصناف · إجمالي الكمية: {quantity} · {len(responses)} موردين")
         self.w.table.caption.setText('إجمالي بنود عرض المورد\nليست خطة شراء معتمدة')
 
     def changed(self):
