@@ -666,6 +666,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
         from morv.ui import modal as _modal
         from morv.ui import purchases_page as _pp
         form.paid.setText("500")
+        form.pay_method.setCurrentIndex(form.pay_method.count() - 1)
         workspace.summary_area.verticalScrollBar().setValue(0)
         _settle(app)
         _diag272(form, workspace, f"paid_{tag}")
