@@ -57,6 +57,15 @@ def install_census():
         oid = widget.objectName()
         widget.destroyed.connect(lambda *_a: record(name, oid))
 
+    from PySide6.QtWidgets import QWidget
+    probe = QWidget()
+    watch(probe)
+    state["inside"] = True
+    probe.deleteLater()
+    QApplication.sendPostedEvents(None, 16)
+    state["inside"] = False
+    print(f"CONTROL hook_records_deletion={len(state['hits']) == 1}", file=sys.stderr, flush=True)
+
     def apply(app, *args, **kwargs):
         widgets = QApplication.allWidgets()
         for widget in widgets:

@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2, 3, 4, 5, 6]
+        trial: [1, 2, 3, 4, 5, 6, 7, 8]
         modules: ["x"]
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -38,8 +38,10 @@ jobs:
           bad=0
           for turn in 1 2 3; do
             export MORV_DATA_DIR="${RUNNER_TEMP}/ft-$turn"
-            faketime -f "@2026-12-02 04:20:00" python tools/ci_shards.py run --platform ubuntu-latest --count 5 --index 0 --report "r-$turn.json" > "ft-$turn.log" 2>&1 && rc=0 || rc=$?
+            faketime -f "@2026-12-02 04:20:00" python tools/qss_repro.py --census > "ft-$turn.log" 2>&1 && rc=0 || rc=$?
             echo "FT_RC $turn $rc $(grep -c 'Fatal Python' ft-$turn.log)"
+            grep -E "^CONTROL|^VERSIONS" "ft-$turn.log" | head -2
+            grep "^QSS_DONE" "ft-$turn.log" | grep -v '"destroyed_inside": 0' | cut -c1-1800 | head -6
             if [ "$rc" != 0 ]; then bad=1; grep -vE "propagateSizeHints| \.\.\. (ok|skipped)" "ft-$turn.log" | tail -60; fi
           done
           exit $bad
