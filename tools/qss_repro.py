@@ -44,7 +44,8 @@ def install_census():
         widgets = QApplication.allWidgets()
         for widget in widgets:
             hook.watch(widget)
-        print("QSS_BEGIN " + json.dumps({"n": len(widgets), "gc": gc.get_count()}), file=sys.stderr, flush=True)
+        print("\nQSS_BEGIN " + json.dumps({"n": len(widgets), "gc": gc.get_count()}), file=sys.stderr, flush=True)
+        del widgets  # a live list would pin wrappers and change the lifetimes being observed
         with hook.window():
             result = original(app, *args, **kwargs)
         print("QSS_END " + json.dumps({"destroyed_inside": len(hook.hits), "hits": hook.hits[:5]}),
