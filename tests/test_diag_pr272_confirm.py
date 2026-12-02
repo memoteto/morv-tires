@@ -16,6 +16,9 @@ class DiagConfirm(unittest.TestCase):
     _configure_supplier_vat = base.PurchasesUiTest._configure_supplier_vat
     _confirm_vat = base.PurchasesUiTest._confirm_vat
     movements = base.PurchasesUiTest.movements
+    item = base.PurchasesUiTest.item
+    destroy_on_cleanup = base.PurchasesUiTest.destroy_on_cleanup
+    page = base.PurchasesUiTest.page
 
     def emit(self, name, widget):
         data = widget.grab().toImage()
