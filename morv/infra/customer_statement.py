@@ -20,7 +20,7 @@ _MOVES = (
     "LEFT JOIN customer_deposits cd ON e.source_type = 'customer_deposit' AND cd.id = e.source_id "
     "LEFT JOIN opening_balance_lines ol ON e.source_type = 'opening_balance' AND ol.id = e.source_id "
     "LEFT JOIN opening_balances ob ON ob.id = ol.opening_id "
-    f"WHERE l.account_code = '{CUSTOMER_ACCOUNT}' "
+    f"WHERE l.account_code = '{CUSTOMER_ACCOUNT}' AND e.status = 'posted' "
     "ORDER BY e.entry_date, e.id, l.line_no")
 
 
@@ -56,12 +56,18 @@ def statement(con: sqlite3.Connection, customer_id: int, date_from: str = "", da
     date_to = ledger.valid_date(date_to, "تاريخ النهاية") if date_to else ""
     if date_from and date_to and date_from > date_to:
         raise ledger.LedgerError("تاريخ البداية بعد تاريخ النهاية")
+    amounts = summarize(con.execute(_MOVES), customer_id, date_from, date_to, TEXTS)
+    return Statement(customer_id, head[0], head[1], date_from, date_to, *amounts)
+
+
+def summarize(moves, party_id, date_from, date_to, texts, *, sign=1):
+    """Positive balance is on the party account's normal side."""
     opening = closing = balance = debit = credit = 0
     rows = []
-    for day, dr, cr, source_type, _source_id, doc, owner in con.execute(_MOVES):
-        if owner != customer_id:
+    for day, dr, cr, source_type, _source_id, doc, owner in moves:
+        if owner != party_id:
             continue
-        balance += dr - cr
+        balance += sign * (dr - cr)
         if date_from and day < date_from:
             opening = closing = balance
             continue
@@ -70,8 +76,8 @@ def statement(con: sqlite3.Connection, customer_id: int, date_from: str = "", da
         debit += dr
         credit += cr
         closing = balance
-        rows.append(StatementRow(day, doc, TEXTS.get(source_type, source_type), dr, cr, balance))
-    return Statement(customer_id, head[0], head[1], date_from, date_to, opening, debit, credit, closing, tuple(rows))
+        rows.append(StatementRow(day, doc, texts.get(source_type, source_type), dr, cr, balance))
+    return opening, debit, credit, closing, tuple(rows)
 
 
 def unassigned(con: sqlite3.Connection) -> list[tuple]:
