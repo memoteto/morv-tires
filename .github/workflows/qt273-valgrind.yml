@@ -1,10 +1,11 @@
 # One-shot Memcheck calibration for PR 273; never merge.
-name: Qt 273 Valgrind witness and isolated test
+name: Qt 273 calibrated Memcheck single target
 on:
   push:
     branches: [diag/qt273-valgrind]
 permissions:
   contents: read
+  actions: read
 jobs:
   memcheck:
     runs-on: ubuntu-latest
@@ -34,48 +35,38 @@ jobs:
           echo "16f4b5e41daf49235ae048458243da9efe5f3d8040f9cc5aa454ce69893d3bd9  $wheel" | sha256sum -c -
           python -m pip install "$wheel" -r requirements.txt
           python -c 'import PySide6, shiboken6; from PySide6.QtCore import qVersion; print(PySide6.__version__, shiboken6.__version__, qVersion()); assert qVersion() == "6.12.0"'
-      - name: Validate control and intentional deletion once each
+      - name: Retrieve the two original witness reports (no rerun)
+        uses: actions/download-artifact@v4
+        with:
+          name: qt273-memcheck
+          path: witnesses
+          github-token: ${{ github.token }}
+          run-id: 46854867968
+      - name: Check owner-approved freed-block calibration
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p out
-          for mode in control delete; do
-            export MORV_DATA_DIR="$RUNNER_TEMP/morv-vg-$mode"
-            rc=0
-            timeout 300s valgrind --tool=memcheck --leak-check=no --num-callers=30 --error-limit=no --error-exitcode=97 --xml=yes --xml-file="out/$mode.xml" python tools/qss_mechanism.py "$mode" > "out/$mode.log" 2>&1 || rc=$?
-            printf '%s\n' "$rc" > "out/$mode.rc"
-            echo "WITNESS $mode rc=$rc"
-            tail -n 30 "out/$mode.log"
-          done
+          test "$(valgrind --version)" = "valgrind-3.26.0"
+          echo "e2e251d13b79bf563ce722def1ce15cb400bd9f07861d25d62548cd64649495c  witnesses/control.xml" | sha256sum -c -
+          echo "4c312f2ac10264c1180e69257251347c93d2dac329cc7833f583281cdac93a53  witnesses/delete.xml" | sha256sum -c -
           python - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          def errors(mode):
-              root = ET.parse(Path("out") / (mode + ".xml")).getroot()
-              items = root.findall("error")
-              reads = [e for e in items if e.findtext("kind") == "InvalidRead"]
-              print(mode, "all_error_contexts", len(items), "invalid_reads", len(reads), flush=True)
-              return reads
-          control, positive = errors("control"), errors("delete")
-          matched = []
-          for error in positive:
-              stack = error.find("stack")
-              if stack is None:
-                  continue
-              qt_access = any("libQt6Widgets.so" in (f.findtext("obj") or "") for f in stack.findall("frame"))
-              freed = any("free'd" in (t.text or "") for t in error.findall("auxwhat"))
-              if qt_access and freed:
-                  matched.append(error)
-          for error in matched[:3]:
-              print(ET.tostring(error, encoding="unicode"), flush=True)
-          control_rc = int(Path("out/control.rc").read_text())
-          delete_rc = int(Path("out/delete.rc").read_text())
-          control_ok = control_rc == 0 and not control and "SURVIVED control deleted_inside_qss= 0" in Path("out/control.log").read_text()
-          positive_ok = delete_rc in (97, 139) and bool(matched)
-          print("GATE control_ok=", control_ok, "positive_ok=", positive_ok, "qt_freed_block_reads=", len(matched), flush=True)
-          if not (control_ok and positive_ok):
-              raise SystemExit("Calibration failed: stop before target")
+          def reads(mode):
+              root = ET.parse(Path("witnesses") / (mode + ".xml")).getroot()
+              assert root.findall("status")[-1].findtext("state") == "FINISHED"
+              return [e for e in root.findall("error") if e.findtext("kind") == "InvalidRead"]
+          def freed(error):
+              return any("free'd" in (t.text or "") for t in error.findall("auxwhat"))
+          control, positive = reads("control"), reads("delete")
+          c = [e for e in control if freed(e)]
+          p = [e for e in positive if freed(e)]
+          matched = [e for e in p if any("Shiboken::Object::callCppDestructors" in (f.findtext("fn") or "") for f in e.findall("stack/frame"))]
+          print("EXISTING_CALIBRATION", "control_invalid", len(control), "control_freed", len(c), "delete_invalid", len(positive), "delete_freed", len(p), "matched_deleter", len(matched), flush=True)
+          assert len(control) == 1 and len(c) == 0 and len(positive) == 24 and len(p) == 23 and matched
+          print("Startup invalid read is retained; no suppressions. UAF-specific calibration passed.")
           PY
+          mkdir -p out
       - name: Run the original failing test once under calibrated Memcheck
         shell: bash
         run: |
@@ -92,14 +83,16 @@ jobs:
           errors = root.findall("error")
           reads = [e for e in errors if e.findtext("kind") == "InvalidRead"]
           print("TARGET_ERROR_CONTEXTS", len(errors), "INVALID_READ_CONTEXTS", len(reads), flush=True)
-          for error in reads[:10]:
+          freed = [e for e in reads if any("free'd" in (t.text or "") for t in e.findall("auxwhat"))]
+          print("TARGET_FREED_READ_CONTEXTS", len(freed), flush=True)
+          for error in reads:
               print(ET.tostring(error, encoding="unicode"), flush=True)
           PY
           exit "$rc"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qt273-memcheck
+          name: qt273-memcheck-target
           path: out
           if-no-files-found: warn
           retention-days: 14
