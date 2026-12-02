@@ -23,8 +23,6 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, admin)
         self.app = get_app()
-        from morv.ui import theme
-        theme.apply(self.app)
 
     def test_every_inventory_tab_has_an_icon(self):
         from morv.ui.inventory_page import InventoryPage
@@ -89,8 +87,12 @@ class TabAndHeaderIconsTest(unittest.TestCase):
     def test_compact_icons_and_wrapped_long_field_at_narrow_width(self):
         from PySide6.QtCore import Qt
         from morv.infra import items
+        from morv.ui import theme
         from morv.ui.inventory_page import ItemFieldsTab
         from morv.ui.widgets import dispose, muted_icon
+
+        # Match the production Arabic font and style even in a fresh test shard.
+        theme.apply(self.app)
         long_name = " ".join(["اسم حقل مخصص طويل"] * 20)
         key = items.add_custom_field(self.con, self.session.user, "common", long_name, "text")
         tab = ItemFieldsTab(self.session)
@@ -115,32 +117,5 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         self.assertEqual(table.item(row, 0).text(), long_name)
         self.assertEqual(table.item(row, 0).toolTip(), long_name)
         self.assertFalse(table.horizontalScrollBar().isVisible())
-        try:
-            self.assertGreater(table.rowHeight(row), 36)
-            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
-        except AssertionError:
-            from PySide6.QtCore import QEventLoop, QTimer
-            from tools.ui_audit import _settle
-
-            delivered = []
-            tab.columns.timer.timeout.connect(lambda: delivered.append(True))
-
-            def measure(stage):
-                print(f"FIELD_ROW {stage}: height={table.rowHeight(row)} "
-                      f"hint={table.sizeHintForRow(row)} viewport={table.viewport().size().toTuple()} "
-                      f"widths={[table.columnWidth(c) for c in range(table.columnCount())]} "
-                      f"wrap={table.wordWrap()} timer_active={tab.columns.timer.isActive()} "
-                      f"timer_deliveries={len(delivered)} "
-                      f"scroll={table.horizontalScrollBar().maximum()}", flush=True)
-
-            measure("original_failure")
-            loop = QEventLoop()
-            QTimer.singleShot(0, loop.quit)
-            loop.exec()
-            measure("event_loop_turn")
-            try:
-                _settle(self.app)
-            except RuntimeError as error:
-                print(f"FIELD_ROW settle_error: {error}", flush=True)
-            measure("after_settle")
-            raise
+        self.assertGreater(table.rowHeight(row), 36)
+        self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
