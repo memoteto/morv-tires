@@ -364,32 +364,7 @@ def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: i
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     app.setFont(pick_font(font_size, font_family))
     app.setPalette(palette(t))
-    # Diagnostic-only experiment; this branch must never be merged.
-    import os
-    mode = os.environ.get("MORV_QT_GC_PROBE")
-    if mode in ("observe", "pause"):
-        import gc
-        import sys
-        from time import monotonic_ns
-
-        def trace(phase, details):
-            print("GC_IN_QSS", mode, phase, monotonic_ns(), details, file=sys.stderr, flush=True)
-
-        sheet = qss(t)
-        was_enabled = gc.isenabled()
-        gc.callbacks.append(trace)
-        if mode == "pause":
-            gc.disable()
-        try:
-            print("QSS_BEGIN", mode, dark, font_size, gc.get_count(), file=sys.stderr, flush=True)
-            app.setStyleSheet(sheet)
-            print("QSS_END", mode, dark, font_size, gc.get_count(), file=sys.stderr, flush=True)
-        finally:
-            gc.callbacks.remove(trace)
-            if mode == "pause" and was_enabled:
-                gc.enable()
-    else:
-        app.setStyleSheet(qss(t))
+    app.setStyleSheet(qss(t))
     from morv.ui.control_feedback import install
     install(app, t)
     return t
