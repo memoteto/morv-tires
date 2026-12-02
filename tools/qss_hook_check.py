@@ -35,6 +35,8 @@ class Probe(QWidget):
 
 
 probe = Probe()
+probe.show()
+app.processEvents()
 app.setStyleSheet("QWidget { color: red; }")
 results = {}
 for name, action, color in (("negative", None, "blue"), ("positive", "delete", "green"), ("gc", "gc", "black")):
