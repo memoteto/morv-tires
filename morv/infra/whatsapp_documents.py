@@ -1,11 +1,12 @@
-"""Prepare read-only WhatsApp invoice previews from the actual posted sale and its recipient."""
+"""Prepare recipient-bound WhatsApp previews from posted documents and statements."""
 from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import rfq, sale_view, shop, whatsapp, whatsapp_consents
+from morv.infra import (customer_statement, ledger, reports, rfq, sale_view, shop,
+                        supplier_statement, whatsapp, whatsapp_consents)
 from morv.infra.db.connection import read_snapshot
 
 
@@ -138,3 +139,91 @@ def prepare_rfq_preview(con, by, request_id: int, revision_id: int, supplier_id:
                   "رقم_التواصل": identity.whatsapp or identity.phone}
         message = configured_message(config, "supplier_rfq", values)
         return RfqPreview(request_id, request["revision_id"], supplier_id, phone, message)
+
+
+@dataclass(frozen=True)
+class StatementRecipient:
+    kind: str
+    party_id: int
+    name: str
+    phones: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StatementPreview:
+    kind: str
+    party_id: int
+    phone: str
+    date_from: str
+    date_to: str
+    table: reports.Table
+    shop: shop.Shop
+    message: str
+
+
+_STATEMENT_PARTIES = {"customer": ("customers", "العميل"), "supplier": ("suppliers", "المورد")}
+
+
+def _statement_recipient(con, by, kind, party_id):
+    whatsapp.require_communication(con, by, "reports.view")
+    if type(kind) is not str or kind not in _STATEMENT_PARTIES or type(party_id) is not int or party_id <= 0:
+        raise WhatsAppError("هوية مستلم كشف الحساب غير صالحة")
+    config = whatsapp.load(con)
+    purpose = f"{kind}_statement"
+    require_enabled(config, purpose)
+    table, _label = _STATEMENT_PARTIES[kind]
+    row = con.execute(f"SELECT name FROM {table} WHERE id=? AND active=1", (party_id,)).fetchone()
+    if row is None:
+        raise WhatsAppError("المستلم غير موجود أو موقوف")
+    phones = whatsapp_consents.consented_phones(con, kind, party_id, purpose)
+    if not phones:
+        raise WhatsAppError("لا توجد موافقة واتساب سارية على كشف الحساب")
+    return StatementRecipient(kind, party_id, row[0], phones), config
+
+
+def statement_recipient(con, by, kind, party_id):
+    with read_snapshot(con):
+        recipient, _config = _statement_recipient(con, by, kind, party_id)
+        return recipient
+
+
+def prepare_statement_preview(con, by, kind, party_id, selected_phone, date_from, date_to):
+    with read_snapshot(con):
+        recipient, config = _statement_recipient(con, by, kind, party_id)
+        purpose = f"{kind}_statement"
+        phone = whatsapp_consents.require_current(con, kind, party_id, purpose, selected_phone)
+        try:
+            start = ledger.valid_date(date_from, "تاريخ البداية")
+            end = ledger.valid_date(date_to, "تاريخ النهاية")
+            if start > end:
+                raise ledger.LedgerError("تاريخ البداية بعد تاريخ النهاية")
+            if kind == "customer":
+                if any(row[0] <= end for row in customer_statement.unassigned(con)):
+                    raise ledger.LedgerError("توجد حركات في حساب العملاء غير مرتبطة بعميل؛ راجع الدفتر")
+                data = customer_statement.statement(con, party_id, start, end)
+            else:
+                data = supplier_statement.statement(con, party_id, start, end)
+        except (LookupError, ValueError) as error:
+            raise WhatsAppError(str(error)) from error
+        _table, label = _STATEMENT_PARTIES[kind]
+        if data.closing == 0:
+            status = "لا يوجد رصيد مستحق"
+        elif (data.closing > 0) == (kind == "customer"):
+            status = "مستحق للمحل"
+        else:
+            status = "مستحق للعميل" if kind == "customer" else "مستحق للمورد"
+        rows = [("head", ("", "", "رصيد أول المدة", 0, 0, data.opening))]
+        rows.extend(("line", (r.date, r.doc, r.text, r.debit, r.credit, r.balance)) for r in data.rows)
+        rows.append(("grand", ("", "", "الإجمالي والرصيد الختامي",
+                               data.debit_total, data.credit_total, data.closing)))
+        table = reports.Table(purpose, f"كشف حساب {label} — {recipient.name}",
+                              f"من {start} إلى {end} · {status}",
+                              ("التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"),
+                              (reports.DATE, reports.CODE, reports.TEXT, reports.MONEY, reports.MONEY, reports.MONEY),
+                              tuple(rows), 2)
+        identity = shop.load(con)
+        values = {f"اسم_{label}": recipient.name, "بداية_الفترة": start, "نهاية_الفترة": end,
+                  "الرصيد": fmt(abs(data.closing)), "حالة_الرصيد": status,
+                  "اسم_المحل": identity.name, "رقم_التواصل": identity.whatsapp or identity.phone}
+        message = configured_message(config, purpose, values)
+        return StatementPreview(kind, party_id, phone, start, end, table, identity, message)

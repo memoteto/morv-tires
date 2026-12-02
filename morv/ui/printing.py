@@ -5,7 +5,7 @@ from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea
 
 from morv.core.money import fmt
-from morv.ui import print_doc
+from morv.ui import print_doc, report_export
 from morv.ui.modal import Modal
 
 PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
@@ -93,18 +93,13 @@ def send(shop, doc: print_doc.Document) -> str:
     return printer.printerName()
 
 
-class PrintPreview(Modal):
-    """Shows the page as it will print, so a reprint is never a guess."""
-
-    def __init__(self, parent, shop, doc: print_doc.Document):
-        super().__init__(f"معاينة الطباعة · {doc.title} {doc.number}", parent,
-                         width=1100, height=1200, table_mode=True)
-        self.shop = shop
-        self.doc = doc
-        self.printed = False
-        self.shape = shape_for(shop)
+class _PagedPreview(Modal):
+    def __init__(self, parent, title, pages, render_page, *, roll=False, print_action=None):
+        super().__init__(title, parent, size="print_preview")
+        self._render_page = render_page
+        self._roll = roll
         self.page_index = 0
-        self.page_count = print_doc.preview_page_count(shop, doc, self.shape)
+        self.page_count = pages
         self._source = QPixmap()
         self._fit_key = None
         self.page = QLabel()
@@ -120,7 +115,10 @@ class PrintPreview(Modal):
         close.clicked.connect(self.reject)
         self.print_btn = QPushButton("طباعة")
         self.print_btn.setObjectName("primary")
-        self.print_btn.clicked.connect(self._print)
+        if print_action is not None:
+            self.print_btn.clicked.connect(print_action)
+        else:
+            self.print_btn.hide()
         self.zoom_btn = QPushButton("تكبير")
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.toggled.connect(self._fit_page)
@@ -147,8 +145,7 @@ class PrintPreview(Modal):
         if not 0 <= index < self.page_count:
             return
         self.page_index = index
-        self._source = QPixmap.fromImage(print_doc.preview_image(
-            self.shop, self.doc, self.shape, page_index=index))
+        self._source = QPixmap.fromImage(self._render_page(index))
         self.page_number.setText(f"{index + 1} / {self.page_count}")
         self.previous_btn.setEnabled(index > 0)
         self.next_btn.setEnabled(index + 1 < self.page_count)
@@ -163,8 +160,8 @@ class PrintPreview(Modal):
         fit_width = min(width, max(1, height * self._source.width() // self._source.height()))
         zoomed = self.zoom_btn.isChecked()
         if zoomed:
-            target = min(width, 560) if self.shape.roll else width
-        elif self.shape.roll:
+            target = min(width, 560) if self._roll else width
+        elif self._roll:
             # Fit short receipts; keep long ones legible rather than shrink to a strip.
             target = min(width, max(fit_width, min(self._source.width(), 320)))
         else:
@@ -187,6 +184,16 @@ class PrintPreview(Modal):
         super().showEvent(event)
         self._fit_timer.start()
 
+class PrintPreview(_PagedPreview):
+    def __init__(self, parent, shop, doc: print_doc.Document):
+        self.shop, self.doc = shop, doc
+        self.printed = False
+        self.shape = shape_for(shop)
+        super().__init__(parent, f"معاينة الطباعة · {doc.title} {doc.number}",
+                         print_doc.preview_page_count(shop, doc, self.shape),
+                         lambda index: print_doc.preview_image(shop, doc, self.shape, page_index=index),
+                         roll=self.shape.roll, print_action=self._print)
+
     def _print(self) -> None:
         try:
             send(self.shop, self.doc)
@@ -195,3 +202,11 @@ class PrintPreview(Modal):
             return
         self.printed = True
         self.accept()
+
+
+class ReportPreview(_PagedPreview):
+    def __init__(self, parent, table, shop, printed_at, operator=""):
+        pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
+        super().__init__(parent, table.title, pages,
+                         lambda index: report_export.preview_image(
+                             table, shop=shop, printed_at=printed_at, operator=operator, page_index=index))
