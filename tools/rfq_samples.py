@@ -150,6 +150,14 @@ def capture(out):
                                 raise RuntimeError(f'{name}: supplier summary lost horizontal alignment')
                             if root.approve_button.isEnabled():
                                 raise RuntimeError(f'{name}: unverified workspace approval enabled')
+                            if name=='workspace_suppliers':
+                                selection = root.parties.selection
+                                for row in range(root.parties.model.rowCount()):
+                                    rect = selection.visualRect(root.parties.model.index(row,0))
+                                    if rect.isEmpty() or not selection.viewport().rect().contains(rect):
+                                        raise RuntimeError(f'{name}: selected supplier is not visible')
+                                if table.view.viewport().height()<table.view.rowHeight(0):
+                                    raise RuntimeError(f'{name}: table cannot show one full row')
                         if name=='quote_partial':
                             root.lines=root.lines[:1]
                             root.refresh_lines()

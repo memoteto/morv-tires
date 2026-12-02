@@ -93,6 +93,7 @@ class RfqWorkspace(DocumentTableDialog):
         super().__init__('مساحة طلب عروض الأسعار', parent)
         self.session, self.request_id, self.saved = session, request_id, None
         self._running, self._again = False, False
+        self._loading_parties = False
         self.request, self.responses, self.offers = None, (), {}
         self.meta = muted('جار تحميل الطلب...')
         self.meta.setWordWrap(True)
@@ -130,13 +131,16 @@ class RfqWorkspace(DocumentTableDialog):
         self.approve_button = self.add_footer('اعتماد الشراء', lambda: None, 'إغلاق')
         self.approve_button.setEnabled(False)
         self.approve_button.setToolTip('استخدم إجراء المقارنة والاعتماد الحالي؛ لا توجد خطة متحققة في هذه المساحة.')
-        self.body.addWidget(muted('عرض الطلب والعروض المحفوظة؛ التسجيل والمقارنة والاستلام متاحة في إجراءات الطلب الحالية.'))
+        self.hint = muted('عرض الطلب والعروض المحفوظة؛ التسجيل والمقارنة والاستلام متاحة في إجراءات الطلب الحالية.')
+        self.hint.setWordWrap(True)
+        self.body.addWidget(self.hint)
         self.query.textChanged.connect(lambda text: self.proxy.setFilterFixedString(norm_ar(text)))
         self.search_button.clicked.connect(self._toggle_search)
-        self.suppliers_button.clicked.connect(lambda: self.parties.setVisible(not self.parties.isVisible()))
+        self.suppliers_button.clicked.connect(self._toggle_suppliers)
         self.edit_button.clicked.connect(self.edit_request)
         self.reload_button.clicked.connect(self.reload)
         self.parties.model.itemChanged.connect(self._filter_suppliers)
+        self.parties.model.rowsInserted.connect(self._filter_suppliers)
         self.parties.model.rowsRemoved.connect(self._filter_suppliers)
         self.table.view.selectionModel().currentChanged.connect(self._details)
         for button in self.findChildren(QPushButton):
@@ -144,14 +148,27 @@ class RfqWorkspace(DocumentTableDialog):
         self.reload()
 
     def _toggle_search(self):
+        if self.parties.isVisible():
+            self._toggle_suppliers()
         self.query.setVisible(not self.query.isVisible())
         if self.query.isVisible():
             self.query.setFocus()
+
+    def _toggle_suppliers(self):
+        opening = not self.parties.isVisible()
+        self.parties.setVisible(opening)
+        self.table.set_summary_visible(not opening)
+        self.hint.setVisible(not opening)
+        if opening:
+            self.query.hide()
+            self.details.hide()
 
     def _lookup(self, query, limit):
         return [(r[0], r[1], '') for r in self.responses if norm_ar(query) in norm_ar(r[1])][:limit]
 
     def _filter_suppliers(self, *_args):
+        if self._loading_parties:
+            return
         ids = set(self.parties.selected_ids())
         responses = [r for r in self.responses if r[0] in ids]
         self.details.hide()
@@ -184,11 +201,13 @@ class RfqWorkspace(DocumentTableDialog):
             return
         self.request, self.responses, self.offers = data if not error else (None, (), {})
         self.details.hide()
-        self.parties.model.blockSignals(True)
-        self.parties.model.clear()
-        for row in self.responses:
-            self.parties.add_party((row[0], row[1], ''))
-        self.parties.model.blockSignals(False)
+        self._loading_parties = True
+        try:
+            self.parties.model.clear()
+            for row in self.responses:
+                self.parties.add_party((row[0], row[1], ''))
+        finally:
+            self._loading_parties = False
         self.parties._update_count()
         self._filter_suppliers()
         self.edit_button.setEnabled(not error and self.session.can('purchases.rfq.manage'))
@@ -203,7 +222,7 @@ class RfqWorkspace(DocumentTableDialog):
 
     def _details(self, index, _previous):
         source = self.proxy.mapToSource(index)
-        if not source.isValid() or source.column() < 3:
+        if not source.isValid() or source.column() < 3 or self.parties.isVisible():
             self.details.hide()
             return
         row = self.matrix.responses[source.column()-3]

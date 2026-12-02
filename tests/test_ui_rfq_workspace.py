@@ -58,6 +58,24 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(window.matrix.columnCount(), 6)
         self.assertFalse(window.approve_button.isEnabled())
 
+    def test_reloading_supplier_list_notifies_its_view_and_small_table_remains_usable(self):
+        from PySide6.QtTest import QSignalSpy
+        window = self.window()
+        window.setFixedWidth(1053)
+        window.resize(1053, 554)
+        inserted = QSignalSpy(window.parties.model.rowsInserted)
+        window.reload()
+        self.assertTrue(wait_until(lambda: not window._running))
+        self.assertEqual(inserted.count(), len(window.responses))
+        window.suppliers_button.click()
+        self.app.processEvents()
+        for row in range(len(window.responses)):
+            rect = window.parties.selection.visualRect(window.parties.model.index(row, 0))
+            self.assertFalse(rect.isEmpty())
+        self.assertGreaterEqual(window.table.view.viewport().height(), window.table.view.rowHeight(0))
+        window.suppliers_button.click()
+        self.assertTrue(window.table.summary.isVisible())
+
     def test_ten_supplier_scroll_keeps_summary_under_its_supplier(self):
         from PySide6.QtCore import QPoint
         window = self.window()
@@ -115,6 +133,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not window._running))
         self.assertEqual(window.matrix.rowCount(), 0)
         self.assertEqual(window.matrix.responses, ())
+        self.assertIn('0', window.parties.count_label.text())
         self.assertFalse(window.edit_button.isEnabled())
 
     def test_file_database_snapshot_load_runs_off_the_ui_thread(self):

@@ -50,6 +50,7 @@ class FrozenDocumentTable(QWidget):
         layout.addLayout(body, 1)
         layout.addLayout(footer)
         self._fixed_box = fixed_box
+        self._summary_box = summary_box
         self._fit_timer = QTimer(self, singleShot=True, interval=0)
         self._fit_timer.timeout.connect(self._fit)
         for view in (self.fixed, self.view):
@@ -94,6 +95,10 @@ class FrozenDocumentTable(QWidget):
     def set_row_height(self, height):
         for view in (self.fixed, self.view):
             view.verticalHeader().setDefaultSectionSize(height)
+
+    def set_summary_visible(self, visible):
+        self.caption.setVisible(visible)
+        self._summary_box.setVisible(visible)
 
     def _schedule(self, *_args):
         if not self._fit_timer.isActive():
