@@ -1,0 +1,5 @@
+source_ref=phase-ui-failure-report-inventory
+source_sha=4ae6ab6a9ff8c95d635d74a038f50ea02280bb6f
+checkout_sha=665b619351bd322860d0432ce7af333263226f60
+run_id=46954167703
+run_attempt=1
