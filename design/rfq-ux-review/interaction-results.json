@@ -1,0 +1,12 @@
+{
+  "current": {
+    "pointer_events": 27,
+    "dialogs": 3,
+    "elapsed_ms": 672
+  },
+  "improved": {
+    "pointer_events": 6,
+    "dialogs": 1,
+    "elapsed_ms": 131
+  }
+}

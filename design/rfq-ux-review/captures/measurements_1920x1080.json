@@ -1,0 +1,460 @@
+{
+  "normal_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      278
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "add_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      257
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "terms_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      658,
+      230
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 1,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "ten_suppliers_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      291
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 10,
+    "horizontal_range": 7,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "empty_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "edited_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      114,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "added_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      658,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 1,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "suppliers_light": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      267
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "normal_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      278
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "add_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      257
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "terms_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      658,
+      230
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 1,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "ten_suppliers_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      291
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 10,
+    "horizontal_range": 7,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "empty_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "edited_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      114,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "added_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      658,
+      301
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 1,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  },
+  "suppliers_dark": {
+    "window": [
+      1120,
+      700
+    ],
+    "table_viewport": [
+      666,
+      267
+    ],
+    "frozen_widths": [
+      170,
+      80,
+      168
+    ],
+    "row_heights": [
+      78,
+      78,
+      78
+    ],
+    "supplier_columns": 3,
+    "horizontal_range": 0,
+    "vertical_range": 0,
+    "footer": [
+      996,
+      648,
+      101,
+      38
+    ]
+  }
+}
