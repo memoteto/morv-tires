@@ -211,7 +211,7 @@ def prepare_statement_preview(con, by, kind, party_id, selected_phone, date_from
         elif (data.closing > 0) == (kind == "customer"):
             status = "مستحق للمحل"
         else:
-            status = f"مستحق ل{label}"
+            status = "مستحق للعميل" if kind == "customer" else "مستحق للمورد"
         rows = [("head", ("", "", "رصيد أول المدة", 0, 0, data.opening))]
         rows.extend(("line", (r.date, r.doc, r.text, r.debit, r.credit, r.balance)) for r in data.rows)
         rows.append(("grand", ("", "", "الإجمالي والرصيد الختامي",
