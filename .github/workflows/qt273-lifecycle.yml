@@ -36,3 +36,10 @@ jobs:
             if (( rc != 0 )); then failed=1; fi
           done
           exit "$failed"
+      - name: Follow selector identity and natural GC through the original target test
+        shell: bash
+        env:
+          PYTHONHASHSEED: "1391489796"
+        run: |
+          export MORV_DATA_DIR="$(mktemp -d "$RUNNER_TEMP/selector-identity.XXXXXX")"
+          python -m tools.qt273_selector_identity

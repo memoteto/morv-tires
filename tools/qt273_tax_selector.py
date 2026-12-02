@@ -52,7 +52,12 @@ def main():
         print("INITIAL", json.dumps(details(combo)), flush=True)
         if args.arm == "parented":
             combo.setParent(form)
-            assert combo.parentWidget() is form and combo.isHidden()
+            print("AFTER_REPARENT", json.dumps(details(combo)), flush=True)
+            combo.hide()
+            parent = combo.parentWidget()
+            assert parent is not None and widget_id(parent) == widget_id(form)
+            assert combo.isHidden() and not combo.isWindow()
+            assert not Shiboken.ownedByPython(combo), "Qt must own the child"
         print("AFTER_ARM", json.dumps(details(combo)), flush=True)
         for label, widget in [("page", page), ("form", form), ("tax_selector", combo)]:
             tracked[widget_id(widget)] = label
@@ -82,8 +87,13 @@ def main():
     drain(app)
     measure("AFTER_DRAIN")
     assert events["page"] == 1 and events["form"] == 1, "Destruction observer did not see form disposal"
+    if args.arm == "parented":
+        assert events["tax_selector"] == 1, "Child did not die with the form"
+        assert all(events[label] == 1 for label in tracked.values()
+                   if label.startswith("selector_child_")), "Selector descendant survived form disposal"
     gc.collect()
     measure("AFTER_GC")
+    assert events["tax_selector"] == 1, "Selector survived final collection"
     print("ARM_COMPLETE", args.arm, flush=True)
 
 
