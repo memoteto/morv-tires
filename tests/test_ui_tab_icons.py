@@ -23,6 +23,8 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
         self.session = Session(self.con, admin)
         self.app = get_app()
+        from morv.ui import theme
+        theme.apply(self.app)
 
     def test_every_inventory_tab_has_an_icon(self):
         from morv.ui.inventory_page import InventoryPage
