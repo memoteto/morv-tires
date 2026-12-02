@@ -1,0 +1,5 @@
+source_ref=feat/wa8-wa9-party-statements
+source_sha=c61424b5f57b714b50fddfce6f8243a21e626110
+checkout_sha=2e1e6a4e2170b97fada693b3d5a369f1b77a561d
+run_id=46805461432
+run_attempt=1
