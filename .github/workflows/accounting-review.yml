@@ -1,0 +1,51 @@
+name: Accounting review portable Windows
+
+on:
+  push:
+    branches: ["review/accounting-portable"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-review:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint review-only sources
+        run: ruff check tools/accounting_review_seed.py tools/accounting_review_launch.py tools/build_accounting_review.py
+      - name: Build separate portable package and checked synthetic seed
+        run: python tools/build_accounting_review.py
+      - name: Smoke-test frozen package in isolated copied directory
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "review-package-smoke"
+          Copy-Item dist\MorvTiresReview $smoke -Recurse
+          $exe = Join-Path $smoke "MorvTiresReview.exe"
+          $env:MORV_DATA_DIR = Join-Path $env:RUNNER_TEMP "review-forbidden-default"
+          foreach ($attempt in 1..2) {
+            $p = Start-Process -FilePath $exe -ArgumentList "--selfcheck" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Review selfcheck timed out" }
+            if ($p.ExitCode -ne 0) { throw "Review executable failed: $($p.ExitCode)" }
+          }
+          if (Test-Path $env:MORV_DATA_DIR) { throw "Review touched caller's data directory" }
+          $data = Join-Path $smoke "ReviewData"
+          if (-not ((Get-Content (Join-Path $data "startup.txt")) -match '^ok')) { throw "No successful startup" }
+          $env:MORV_DATA_DIR = $data
+          python -c "from morv.infra.db.bootstrap import open_main_db; from morv.infra import backup, users, ledger, inventory, setup; c=open_main_db(); assert setup.is_complete(c); assert users.login(c,'review','Review12345').is_manager; assert backup.device_key_state(c)=='ready'; assert not ledger.unbalanced_entries(c); assert not inventory.reconcile(c); assert c.execute('SELECT count(*) FROM partners').fetchone()[0]==4; assert c.execute('SELECT count(*) FROM sales').fetchone()[0]>=60; c.close()"
+          if ($LASTEXITCODE -ne 0) { throw "Restored review data checks failed" }
+          if (Test-Path dist\MorvTiresReview\ReviewData) { throw "Build includes live device data" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MorvTires-Accounting-Review-Portable
+          path: dist/MorvTiresReview
+          if-no-files-found: error
+          retention-days: 30
