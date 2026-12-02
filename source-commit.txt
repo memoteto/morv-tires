@@ -1,0 +1,5 @@
+source_ref=feat/purchase-paid-now
+source_sha=97f874cec2ad9195c11b9486395071f83794dde0
+checkout_sha=98319d8d96691950dd6da6fca5e84576a3315afa
+run_id=46803836739
+run_attempt=1
