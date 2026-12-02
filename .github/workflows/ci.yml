@@ -110,6 +110,10 @@ jobs:
           echo "RUNNER_IMAGE=${ImageOS:-unknown} VERSION=${ImageVersion:-unknown}"
           python --version
           python -m pip freeze --exclude-editable
+          SP="$(python -c 'import PySide6,os;print(os.path.dirname(PySide6.__file__))')"
+          for f in "$SP/Qt/lib/libQt6Core.so.6" "$SP/Qt/lib/libQt6Widgets.so.6" "$SP/QtWidgets.abi3.so"; do
+            echo "BUILD_ID $(basename "$f") $(readelf -n "$f" | awk '/Build ID/{print $3}') sha256=$(sha256sum "$f" | cut -d' ' -f1)"
+          done
           rc=0
           python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json || rc=$?
           echo "ORIGINAL_SHARD_RC=$rc"
@@ -120,6 +124,8 @@ jobs:
               if ! gdb_stack "$core"; then
                 echo "::warning::Native stack unavailable"
               fi
+              gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+                -x tools/qt_core_inspect.gdb "$(command -v python)" "$core" || echo "::warning::Core inspection unavailable"
             done
           fi
           # Raw core files stay in this private runner directory and are removed by EXIT.
