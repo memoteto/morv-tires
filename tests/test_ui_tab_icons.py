@@ -113,5 +113,59 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         self.assertEqual(table.item(row, 0).text(), long_name)
         self.assertEqual(table.item(row, 0).toolTip(), long_name)
         self.assertFalse(table.horizontalScrollBar().isVisible())
-        self.assertGreater(table.rowHeight(row), 36)
-        self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QFontInfo, QFontMetrics
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        from morv.ui import theme
+
+        def measure(stage):
+            index = table.model().index(row, 0)
+            option = QStyleOptionViewItem()
+            option.initFrom(table)
+            option.rect = table.visualRect(index)
+            option.features |= QStyleOptionViewItem.ViewItemFeature.WrapText
+            font = table.font()
+            metrics = QFontMetrics(font)
+            bounds = metrics.boundingRect(QRect(0, 0, max(1, option.rect.width() - 20), 10000),
+                                          int(Qt.TextFlag.TextWordWrap), long_name)
+            hint = table.itemDelegateForIndex(index).sizeHint(option, index)
+            print(f"WRAP_DIAG {stage} row={table.rowHeight(row)} hint={table.sizeHintForRow(row)} "
+                  f"delegate={hint.toTuple()} rect={option.rect.getRect()} "
+                  f"font={font.toString()} resolved={QFontInfo(font).family()} "
+                  f"app_font={self.app.font().toString()} line={metrics.height()} "
+                  f"text_width={metrics.horizontalAdvance(long_name)} wrapped_height={bounds.height()} "
+                  f"style={table.style().metaObject().className()} qss={len(self.app.styleSheet())} "
+                  f"direction={table.layoutDirection()} elide={table.textElideMode()} "
+                  f"widths={[table.columnWidth(c) for c in range(table.columnCount())]} "
+                  f"timer={tab.columns.timer.isActive()}", flush=True)
+
+        measure("original")
+        try:
+            self.assertGreater(table.rowHeight(row), 36)
+            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        finally:
+            original_font = table.font()
+            original_elide = table.textElideMode()
+            original_qss = self.app.styleSheet()
+            try:
+                table.resizeRowsToContents()
+                measure("explicit_resize")
+                table.setTextElideMode(Qt.TextElideMode.ElideNone)
+                table.resizeRowsToContents()
+                measure("no_elide")
+                table.setTextElideMode(original_elide)
+                for family in theme.FONT_CHOICES:
+                    table.setFont(theme.pick_font(theme.DEFAULT_SIZE, family))
+                    tab.columns.reflow()
+                    measure("font_" + family)
+                table.setFont(original_font)
+                self.app.setStyleSheet("")
+                tab.columns.reflow()
+                measure("no_stylesheet")
+                self.app.setStyleSheet(original_qss)
+                tab.columns.reflow()
+                measure("restored")
+            finally:
+                table.setFont(original_font)
+                table.setTextElideMode(original_elide)
+                self.app.setStyleSheet(original_qss)

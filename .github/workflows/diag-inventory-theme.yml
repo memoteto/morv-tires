@@ -1,0 +1,30 @@
+name: Inventory theme isolation (diagnostic only)
+on:
+  push:
+    branches: [phase-diag-inventory-wrap]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: "1"
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [uninitialized, initialized]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Isolated original regression with measured state
+        env:
+          DIAG_THEME: ${{ matrix.theme }}
+        run: |
+          python -c "import os, unittest; from tests.qt_app import get_app; from morv.ui import theme; app=get_app(); theme.apply(app) if os.environ['DIAG_THEME']=='initialized' else None; print('THEME_ISOLATION', os.environ['DIAG_THEME'], app.font().toString(), len(app.styleSheet()), app.layoutDirection(), flush=True); suite=unittest.defaultTestLoader.loadTestsFromName('tests.test_ui_tab_icons.TabAndHeaderIconsTest.test_compact_icons_and_wrapped_long_field_at_narrow_width'); result=unittest.TextTestRunner(verbosity=2).run(suite); os._exit(0 if result.wasSuccessful() and result.testsRun==1 else 1)"
