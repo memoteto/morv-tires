@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QDate, QIODevice, QSaveFile, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QComboBox, QDateEdit, QFileDialog, QHBoxLayout, QPlainTextEdit
+from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdit
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
@@ -15,7 +15,7 @@ from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_pre
                                             sale_recipient, prepare_statement_preview, statement_recipient)
 from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, icon_button, info, muted, space_button_icon, style_calendar
+from morv.ui.widgets import DateEdit, field, icon_button, info, muted, space_button_icon
 
 
 @contextmanager
@@ -196,17 +196,13 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
 
     def _extra_fields(self):
         today = QDate.currentDate()
-        self.date_from, self.date_to = QDateEdit(), QDateEdit()
+        self.date_from, self.date_to = DateEdit(), DateEdit()
         dates = QHBoxLayout()
         for title, control, value in (
                 ("من تاريخ", self.date_from, QDate(today.year(), today.month(), 1)),
                 ("إلى تاريخ", self.date_to, today)):
-            control.setCalendarPopup(True)
-            control.setDisplayFormat("dd/MM/yyyy")
             control.setKeyboardTracking(False)
-            control.setMaximumDate(today)
             control.setDate(value)
-            style_calendar(control.calendarWidget())
             dates.addWidget(field(title, control))
         self.body.addLayout(dates)
 

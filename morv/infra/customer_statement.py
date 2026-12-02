@@ -6,10 +6,13 @@ from morv.infra import ledger
 
 CUSTOMER_ACCOUNT = "1310"
 TEXTS = {"sale": "فاتورة بيع آجلة", "sale_return": "مرتجع بيع", "customer_receipt": "سند قبض", "customer_deposit": "تسوية عربون على الدين",
-         "opening_balance": "رصيد افتتاحي"}
+         "opening_balance": "رصيد افتتاحي", "receipt_reversal": "عكس سند قبض",
+         "opening_reversal": "عكس رصيد افتتاحي"}
 
 _MOVES = (
-    "SELECT e.entry_date, l.debit, l.credit, e.source_type, e.source_id, "
+    "SELECT e.entry_date, l.debit, l.credit, CASE "
+    "WHEN cr.kind='reversal' THEN 'receipt_reversal' "
+    "WHEN ob.kind='reversal' THEN 'opening_reversal' ELSE e.source_type END, e.source_id, "
     "coalesce(s.number, r.number, cr.number, cd.number, ob.number, e.source_type || '#' || e.source_id), "
     "coalesce(s.customer_id, rs.customer_id, cr.customer_id, cd.customer_id, ol.customer_id) "
     "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "

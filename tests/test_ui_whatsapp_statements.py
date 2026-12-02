@@ -39,6 +39,32 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         dlg.date_to.setDate(QDate(2026, 11, 30))
         return dlg
 
+    def test_statement_period_uses_latin_digits_in_arabic_and_english_locales(self):
+        from PySide6.QtCore import QLocale, Qt
+        from PySide6.QtWidgets import QDateEdit
+        from morv.ui.widgets import DateEdit
+
+        self.addCleanup(QLocale.setDefault, QLocale())
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        for locale in ("ar_SA", "en_US"):
+            QLocale.setDefault(QLocale(locale))
+            for direction in (Qt.LayoutDirection.RightToLeft, Qt.LayoutDirection.LeftToRight):
+                self.app.setLayoutDirection(direction)
+                for kind in ("customer", "supplier"):
+                    with self.subTest(locale=locale, direction=direction, kind=kind):
+                        dlg = self.dialog(kind)
+                        for control, expected in ((dlg.date_from, "2026-11-01"),
+                                                  (dlg.date_to, "2026-11-30")):
+                            self.assertIsInstance(control, DateEdit)
+                            self.assertEqual(QDateEdit.text(control), expected)
+                            self.assertEqual(control.date().toString("yyyy-MM-dd"), expected)
+                            self.assertEqual(control.locale().zeroDigit(), "0")
+                            self.assertFalse(control.keyboardTracking())
+                        dlg.phone.setCurrentIndex(1)
+                        self.assertEqual((dlg.prepared.date_from, dlg.prepared.date_to),
+                                         ("2026-11-01", "2026-11-30"))
+                        dlg.close()
+
     def test_manual_handoff_real_pdf_and_preview_for_both_parties(self):
         f = self.fixture
         before = tuple(f.con.iterdump())
