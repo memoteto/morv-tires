@@ -200,6 +200,21 @@ def _wait_for_events() -> None:
     loop.exec()
 
 
+def _diag272(form, ws, tag):
+    import json
+    import sys
+    sa = ws.summary_area
+    rem = form._rem_lbl
+    host = ws._summary_host
+    info = dict(tag=tag, columns=ws.columns, minima=list(ws._column_minima()), panel_w=ws._summary_panel.width(),
+                panel_h=ws._summary_panel.height(), vmax=sa.verticalScrollBar().maximum(), viewport_h=sa.viewport().height(),
+                host_h=host.height(), host_hint_h=host.sizeHint().height(), rem_y=rem.mapTo(host, rem.rect().topLeft()).y(),
+                rem_h=rem.height(), footer_h=ws.footer.height(), summary_hint_h=ws.summary.sizeHint().height(),
+                summary_min_w=ws.summary.minimumSizeHint().width(), pay_min=form.pay_method.minimumSizeHint().width(),
+                paid_min=form.paid.minimumSizeHint().width())
+    print("DIAG272 " + json.dumps(info, ensure_ascii=False), file=sys.stderr, flush=True)
+
+
 def _settle(app) -> None:
     """Wait for actual read completion and zero-delay layout delivery before measuring widgets."""
     import time
@@ -643,6 +658,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 workspace = form.invoice_layout
                 area = workspace.summary_area if workspace.columns == 2 else workspace.primary_area
                 area.verticalScrollBar().setValue(0)
+                _diag272(form, workspace, f"{mode}_{freight}_{tag}")
                 _capture_checked(win, app, out, f"form_purchase_vat_{mode}_{freight}_{tag}", report)
                 # A stacked or short layout may put the summary below the initial viewport.
                 area.ensureWidgetVisible(form.freight_basis_field if amount != "0" else form.ship)
