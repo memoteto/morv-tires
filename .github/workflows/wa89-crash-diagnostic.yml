@@ -5,99 +5,70 @@ on:
 permissions:
   contents: read
 jobs:
-  replay:
-    name: ${{ matrix.source }} / ${{ matrix.mode }}
+  original-shard:
+    name: original runner / trial ${{ matrix.trial }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        source: [current, previous]
-        mode: [standalone, prefix]
+        trial: [1, 2, 3]
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
       PYTHONUTF8: '1'
       PYTHONFAULTHANDLER: '1'
-      PYTHONUNBUFFERED: '1'
-      SOURCE: ${{ matrix.source }}
-      MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: c61424b5f57b714b50fddfce6f8243a21e626110
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y gdb libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
+          python-version: '3.12.16'
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
       - run: python -m pip install -r requirements.txt
-      - name: Isolated diagnostic data
+      - name: Verify source tree and isolate data
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/wa89-data"
-          echo "MORV_DATA_DIR=$RUNNER_TEMP/wa89-data" >> "$GITHUB_ENV"
-      - name: Freeze current shard order through the exact failing test
-        shell: bash
-        run: |
-          python - <<'PY'
-          import json, os, unittest
-          from pathlib import Path
-          from tools.ci_shards import ROOT, WEIGHTS, iter_tests, make_plan
-          target = "tests.test_ui_shop_settings.ShopSettingsTest.test_geometry_and_fixed_save_at_reference_sizes"
-          tests = list(iter_tests(unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))))
-          weights = json.loads(WEIGHTS.read_text(encoding="utf-8"))["weights"]["ubuntu-latest"]
-          plan, loads = make_plan(tests, 5, weights)
-          ids = [t.id() for t in plan[0]]
-          assert ids.count(target) == 1
-          prefix = ids[:ids.index(target) + 1]
-          print("Frozen prefix count", len(prefix), "target", target, "loads", loads)
-          assert len(prefix) == 322, "Different prefix length from failure log; stop rather than compare different order"
-          Path(os.environ["RUNNER_TEMP"], "wa89-order.json").write_text(json.dumps(prefix))
-          PY
-      - name: Checkout exact comparison source
-        shell: bash
-        run: |
-          if [ "$SOURCE" = previous ]; then git checkout --detach 00b0d23df812a9205f2f553d4816e2370da920da; fi
-          git rev-parse HEAD
+          test "$(git rev-parse HEAD^{tree})" = ec7c15f01541ab7da186abff0a3a42651d3317a9
           python -VV
           python -c 'import PySide6; print("Qt binding", PySide6.__version__)'
-          mkdir -p "$MORV_DATA_DIR"
-      - name: Replay under native debugger and Python fault handler
+          echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-0" >> "$GITHUB_ENV"
+          cat /etc/os-release
+          cat /proc/sys/kernel/core_pattern
+      - name: Original CI shard without debugger attached
         shell: bash
         run: |
-          cat > "$RUNNER_TEMP/replay-wa89.py" <<'PY'
-          import faulthandler, json, os, sys, unittest
-          from pathlib import Path
-          sys.path.insert(0, os.getcwd())
-          faulthandler.enable(all_threads=True)
-          ids = json.loads(Path(os.environ["RUNNER_TEMP"], "wa89-order.json").read_text())
-          if os.environ["MODE"] == "standalone":
-              ids = ids[-1:]
-          class Trace(unittest.TextTestResult):
-              def startTest(self, test):
-                  print("START", test.id(), flush=True)
-                  super().startTest(test)
-              def stopTest(self, test):
-                  super().stopTest(test)
-                  print("STOP", test.id(), flush=True)
-          suite = unittest.defaultTestLoader.loadTestsFromNames(ids)
-          assert suite.countTestCases() == len(ids)
-          result = unittest.TextTestRunner(verbosity=2, resultclass=Trace).run(suite)
-          print("RESULT", result.testsRun, result.wasSuccessful(), flush=True)
-          sys.stdout.flush()
-          sys.stderr.flush()
-          os._exit(0 if result.wasSuccessful() else 1)
-          PY
           set -o pipefail
-          gdb --batch --return-child-result -ex 'set pagination off' -ex 'set print thread-events off' -ex run -ex 'thread apply all bt 35' --args python -X faulthandler "$RUNNER_TEMP/replay-wa89.py" 2>&1 | tee "$RUNNER_TEMP/wa89-native.log"
+          if sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/wa89-core.%p"; then
+            ulimit -c unlimited || true
+          fi
+          set +e
+          python tools/ci_shards.py run --platform ubuntu-latest --count 5 --index 0 --report shard-report.json 2>&1 | tee "$RUNNER_TEMP/wa89-replay.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf 'Python exit=%s tee exit=%s\n' "${codes[0]}" "${codes[1]}" | tee -a "$RUNNER_TEMP/wa89-replay.log"
+          shopt -s nullglob
+          cores=("$RUNNER_TEMP"/wa89-core.*)
+          if (( ${#cores[@]} )); then
+            if sudo apt-get install -y gdb; then
+              for core in "${cores[@]}"; do
+                gdb --batch -ex 'set pagination off' -ex 'thread apply all bt 35' "$(command -v python)" "$core" >> "$RUNNER_TEMP/wa89-native.log" 2>&1 || true
+              done
+            fi
+            rm -f -- "${cores[@]}"
+          fi
+          test "${codes[0]}" = 0
+          test "${codes[1]}" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: wa89-native-${{ matrix.source }}-${{ matrix.mode }}
+          name: wa89-original-trial-${{ matrix.trial }}
           path: |
+            ${{ runner.temp }}/wa89-replay.log
             ${{ runner.temp }}/wa89-native.log
-            ${{ runner.temp }}/wa89-order.json
+            shard-report.json
           if-no-files-found: error
           retention-days: 14
