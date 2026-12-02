@@ -475,7 +475,7 @@ class WorkspaceEditor(QWidget):
     def select_item(self, item_id, name):
         self.selected_item = (item_id, name)
         self.item.setPlaceholderText(name)
-        QTimer.singleShot(0, self.quantity.setFocus)
+        QTimer.singleShot(0, self.quantity, self.quantity.setFocus)
 
     def add_item(self):
         self.finish()

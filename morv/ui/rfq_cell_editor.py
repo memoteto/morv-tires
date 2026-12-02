@@ -1,5 +1,5 @@
 """Transient RFQ cell editors with sequential keyboard entry and preserved invalid input."""
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt, QTimer
 from PySide6.QtWidgets import QLineEdit, QStyledItemDelegate
 
 
@@ -55,7 +55,7 @@ class RfqCellEditor(QStyledItemDelegate):
                 self.commitData.emit(editor)
                 self.closeEditor.emit(editor, QStyledItemDelegate.EndEditHint.NoHint)
                 self.part = part
-                QTimer.singleShot(0, lambda: self.parent().edit(index))
+                self._queue_edit(index)
                 return True
         if event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             index = editor.rfq_index
@@ -67,9 +67,14 @@ class RfqCellEditor(QStyledItemDelegate):
                 next_index = index.model().index(row, index.column())
                 self.part = 0
                 view.setCurrentIndex(next_index)
-                QTimer.singleShot(0, lambda: view.edit(next_index))
+                self._queue_edit(next_index)
             return True
         return super().eventFilter(editor, event)
+
+    def _queue_edit(self, index):
+        view = self.parent()
+        pending = QPersistentModelIndex(index)
+        QTimer.singleShot(0, view, lambda: view.edit(QModelIndex(pending)) if pending.isValid() else None)
 
     def finish(self):
         editor = self.active_editor

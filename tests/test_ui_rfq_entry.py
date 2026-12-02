@@ -226,3 +226,43 @@ class EntryTest(unittest.TestCase):
         self.assertEqual(len(window.matrix.responses),2)
         self.assertEqual(window.editing.state.request['supplier_ids'],before)
         self.assertFalse(window.editing.state.request_dirty)
+
+    def test_queued_keyboard_and_search_focus_cancel_when_window_is_disposed(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+        window = self.window()
+        view = window.table.view
+        index = window.proxy.index(0,3)
+        view.setCurrentIndex(index)
+        view.edit(index)
+        self.app.processEvents()
+        cell = next(w for w in view.findChildren(QLineEdit) if w.isVisible())
+        cell.setText('120')
+        caught = []
+        with patch('sys.excepthook', side_effect=lambda *args: caught.append(args)):
+            QTest.keyClick(cell, Qt.Key.Key_Return)
+            window.editing.select_item(self.fixture.items[0], 'Tire 0')
+            self.doCleanups()
+            self.app.processEvents()
+        self.assertEqual(caught, [], 'queued editor/focus callbacks survived their owning window')
+
+    def test_queued_next_cell_does_not_reopen_after_model_reset(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+        window = self.window()
+        view = window.table.view
+        index = window.proxy.index(0,3)
+        view.setCurrentIndex(index)
+        view.edit(index)
+        self.app.processEvents()
+        cell = next(w for w in view.findChildren(QLineEdit) if w.isVisible())
+        with patch.object(view, 'edit') as edit:
+            QTest.keyClick(cell, Qt.Key.Key_Return)
+            window.editing.sync()
+            edit.reset_mock()
+            self.app.processEvents()
+            edit.assert_not_called()
