@@ -117,6 +117,17 @@ class FrozenDocumentTable(QWidget):
         self._side_gap.setFixedWidth(vbar.width() if vbar.isVisible() else 0)
         self.summary.horizontalScrollBar().setValue(hbar.value())
 
+    def _leave_table(self, watched, backwards):
+        candidate = watched.previousInFocusChain() if backwards else watched.nextInFocusChain()
+        while candidate is not watched:
+            if (not self.isAncestorOf(candidate) and candidate.isVisible() and candidate.isEnabled()
+                    and candidate.focusPolicy() & Qt.FocusPolicy.TabFocus):
+                reason = Qt.FocusReason.BacktabFocusReason if backwards else Qt.FocusReason.TabFocusReason
+                candidate.setFocus(reason)
+                return True
+            candidate = candidate.previousInFocusChain() if backwards else candidate.nextInFocusChain()
+        return False
+
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.Resize:
             self._schedule()
@@ -127,7 +138,9 @@ class FrozenDocumentTable(QWidget):
             count = self.model.columnCount()
             backwards = key == Qt.Key.Key_Backtab or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
-                pos = max(0, min(self.model.rowCount()*count-1, row*count+col+(-1 if backwards else 1)))
+                pos = row*count+col+(-1 if backwards else 1)
+                if not 0 <= pos < self.model.rowCount()*count:
+                    return self._leave_table(watched, backwards)
                 row, col = divmod(pos, count)
             elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
                 step = 1 if key == Qt.Key.Key_Right else -1

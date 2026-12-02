@@ -55,7 +55,8 @@ class RfqPage(ListPage):
 
     def open_dialog(self, row_id):
         dialog = RequestDialog(self.session, parent=self) if row_id is None else RfqWorkspace(self.session, row_id, self)
-        if dialog.exec() and dialog.saved:
+        dialog.exec()
+        if dialog.saved:
             self.reload(keep_id=dialog.saved.request_id)
 
     def build_preview(self, row_id):

@@ -114,6 +114,17 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(table.view.currentIndex().column(), 3)
         QTest.keyClick(table.view, Qt.Key.Key_Down)
         self.assertEqual(table.view.currentIndex().row(), 1)
+        table.view.setCurrentIndex(window.proxy.index(window.proxy.rowCount()-1, window.proxy.columnCount()-1))
+        table.view.setFocus()
+        self.app.processEvents()
+        QTest.keyClick(table.view, Qt.Key.Key_Tab)
+        self.assertIsNotNone(self.app.focusWidget())
+        self.assertNotIn(self.app.focusWidget(), (table.fixed, table.view))
+        table.fixed.setCurrentIndex(window.proxy.index(0, 0))
+        table.fixed.setFocus()
+        QTest.keyClick(table.fixed, Qt.Key.Key_Backtab)
+        self.assertIsNotNone(self.app.focusWidget())
+        self.assertNotIn(self.app.focusWidget(), (table.fixed, table.view))
 
     def test_load_failure_clears_old_prices_and_remains_distinct_from_empty(self):
         window = self.window()
@@ -178,11 +189,22 @@ class WorkspaceTest(unittest.TestCase):
         page = own_widget(self, RfqPage(self.session))
         with patch('morv.ui.rfq_page.RfqWorkspace') as workspace, patch('morv.ui.rfq_page.RequestDialog') as editor:
             workspace.return_value.exec.return_value = 0
+            workspace.return_value.saved = None
             editor.return_value.exec.return_value = 0
+            editor.return_value.saved = None
             page.open_dialog(self.request.request_id)
             workspace.assert_called_once_with(self.session, self.request.request_id, page)
             page.open_dialog(None)
             editor.assert_called_once_with(self.session, parent=page)
+
+    def test_committed_editor_change_refreshes_page_even_when_workspace_closes_normally(self):
+        from morv.ui.rfq_page import RfqPage
+        page = own_widget(self, RfqPage(self.session))
+        with patch('morv.ui.rfq_page.RfqWorkspace') as workspace, patch.object(page, 'reload') as reload:
+            workspace.return_value.exec.return_value = 0
+            workspace.return_value.saved = self.request
+            page.open_dialog(self.request.request_id)
+            reload.assert_called_once_with(keep_id=self.request.request_id)
 
     def test_multiple_dot_lots_alternative_and_terms_survive_view_filters(self):
         from morv.core.rfq import Discount, QuantityPrice, QuoteLine, QuoteTerms
