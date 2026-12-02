@@ -203,3 +203,9 @@ class EntryTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not editor.preview_running and not editor.preview_timer.isActive()))
         self.assertIsNone(editor.preview_values.get(sid))
         self.assertIn('غير مكتمل', window.totals.index(0,3).data())
+
+    def test_controller_does_not_cover_the_central_close_button(self):
+        window = self.window()
+        close = window.close_btn
+        center = close.mapTo(window, close.rect().center())
+        self.assertIs(window.childAt(center), close)

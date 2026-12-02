@@ -85,6 +85,7 @@ class QuoteFields(QWidget):
 class WorkspaceEditor(QWidget):
     def __init__(self, window):
         super().__init__(window)
+        self.hide()
         self.w, self.ready, self.busy = window, False, False
         self.state = RfqDraftState()
         self.names, self.forms = {}, {}
