@@ -48,7 +48,7 @@ class Diag272(fixtures.PosFixture):
                 win.resize(*size)
                 if vat:
                     sup = suppliers.create(self.con, self.session.user, suppliers.Supplier(
-                        None, f"مورد ضريبي {size[0]}", f"0101234{size[0]}", vat_status="registered"))
+                        None, f"مورد ضريبي {size[0]}", f"0109{size[0]:04d}123", vat_status="registered"))
                     page._pick_supplier(sup.id, sup.name, sup.mobile)
                 page.ship.setText("100")
                 self.settle()
