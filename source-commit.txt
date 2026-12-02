@@ -1,0 +1,5 @@
+source_ref=feat/wa10-installment-reminders
+source_sha=e90d6800e811839be0f0e95d8bd78dd482c3f5ee
+checkout_sha=3741d8b718b49172ca6a7828ab0db1d842128756
+run_id=46892012572
+run_attempt=1
