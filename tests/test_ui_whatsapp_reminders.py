@@ -1,0 +1,123 @@
+"""Verify reminder filter, explicit choices and fresh authorization at manual handoff."""
+import unittest
+from dataclasses import replace
+from datetime import date
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from tests import test_whatsapp_settings
+from tests.qt_app import get_app, own_widget, require_qt, wait_until
+
+
+@require_qt()
+class ReminderWhatsAppTest(unittest.TestCase):
+    def setUp(self):
+        from morv.infra import whatsapp
+        from morv.ui import theme
+        from morv.ui.session import Session
+
+        self.app = get_app()
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        f = self.fixture = test_whatsapp_settings.WhatsAppSettingsTest()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        self.cid, self.contract, self.row, self.grant = f.reminder_fixture()
+        current = whatsapp.load(f.con)
+        offset = (date.today() - date.fromisoformat(self.row.due_date)).days
+        whatsapp.save(f.con, f.admin, replace(current, reminder_offsets=(offset,)), expected=current)
+        self.session = Session(f.con, f.admin)
+
+    def dialog(self):
+        from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
+
+        dlg = own_widget(self, ReminderWhatsAppPreview(self.session, self.contract))
+        dlg.show()
+        self.assertTrue(wait_until(dlg.isVisible))
+        return dlg
+
+    def test_only_explicit_choices_open_reviewed_message(self):
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+
+        dlg = self.dialog()
+        before = tuple(self.fixture.con.iterdump())
+        with patch("morv.ui.whatsapp_reminder_dialog.QDesktopServices") as desktop:
+            desktop.openUrl.return_value = True
+            self.assertFalse(dlg.open_button.isEnabled())
+            dlg.row.setCurrentIndex(1)
+            self.assertFalse(dlg.open_button.isEnabled())
+            dlg.phone.setCurrentIndex(1)
+            self.assertTrue(dlg.open_button.isEnabled())
+            self.assertTrue(dlg.open_button.property("spacedIcon"))
+            self.assertEqual(dlg.phone.currentText(), ltr("+201100000011"))
+            self.assertIn(fmt(self.row.remaining), dlg.message.toPlainText())
+            desktop.openUrl.assert_not_called()
+            dlg.open_button.click()
+            desktop.openUrl.assert_called_once()
+            url = urlsplit(bytes(desktop.openUrl.call_args.args[0].toEncoded()).decode("ascii"))
+            self.assertEqual((url.scheme, url.netloc, url.path), ("https", "wa.me", "/201100000011"))
+            self.assertEqual(parse_qs(url.query), {"text": [dlg.message.toPlainText()]})
+            desktop.openUrl.return_value = False
+            dlg.open_button.click()
+            self.assertIn("تعذر فتح", dlg.notice.text())
+        self.assertEqual(tuple(self.fixture.con.iterdump()), before)
+
+    def test_changed_amount_requires_review_and_revocation_blocks_open(self):
+        from morv.infra import installments, whatsapp_consents
+
+        f = self.fixture
+        dlg = self.dialog()
+        dlg.row.setCurrentIndex(1)
+        dlg.phone.setCurrentIndex(1)
+        installments.collect_payment(f.con, f.admin, request_key="wa-ui-partial", contract_id=self.contract,
+                                     amount=100, method="cash", payment_date=date.today().isoformat())
+        before = tuple(f.con.iterdump())
+        with patch("morv.ui.whatsapp_reminder_dialog.QDesktopServices") as desktop:
+            desktop.openUrl.return_value = True
+            dlg.open_button.click()
+            desktop.openUrl.assert_not_called()
+            self.assertIn("تغيرت", dlg.notice.text())
+            self.assertEqual(dlg.prepared.row.remaining, self.row.remaining - 100)
+            dlg.open_button.click()
+            desktop.openUrl.assert_called_once()
+            self.assertEqual(tuple(f.con.iterdump()), before)
+            whatsapp_consents.revoke(f.con, f.admin, "customer", self.cid, "installment_reminder",
+                                     "01100000011", expected=self.grant)
+            desktop.openUrl.reset_mock()
+            before = tuple(f.con.iterdump())
+            dlg.open_button.click()
+            desktop.openUrl.assert_not_called()
+            self.assertFalse(dlg.open_button.isEnabled())
+            self.assertEqual(dlg.message.toPlainText(), "")
+            self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_filter_and_selected_contract_action_follow_current_eligibility(self):
+        from morv.infra import whatsapp_consents
+        from morv.ui.installments_page import InstallmentsPage
+
+        f = self.fixture
+        page = own_widget(self, InstallmentsPage(self.session))
+        page.resize(1100, 650)
+        page.show()
+        listing = page.list_page
+        self.assertEqual(len(listing._kpi_buttons), 4)
+        listing.filter_buttons["reminders"].click()
+        self.assertTrue(wait_until(lambda: [r[0] for r in listing.model.rows] == [self.contract]))
+        self.assertEqual(listing._reminder_count, 1)
+        listing.show_preview_id(self.contract)
+        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
+        reminder = next(b for b in actions if b.text() == "تذكير عبر واتساب")
+        self.assertTrue(wait_until(lambda: reminder.isVisible() and reminder.isEnabled()))
+        with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
+            reminder.click()
+            preview.assert_called_once_with(self.contract)
+        whatsapp_consents.revoke(f.con, f.admin, "customer", self.cid, "installment_reminder",
+                                 "01100000011", expected=self.grant)
+        listing.reload()
+        self.assertTrue(wait_until(lambda: not listing.model.rows))
+        self.assertEqual(listing._reminder_count, 0)
+        listing.filter_buttons["all"].click()
+        listing.show_preview_id(self.contract)
+        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
+        self.assertEqual({b.text() for b in actions}, {"تحصيل قسط", "كشف حساب العقد"})

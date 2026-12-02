@@ -11,7 +11,8 @@ from morv.core import installment_tax as tax_calc
 from morv.core import installments as calc
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import installment_tax, installment_view, installments, tax_settings
+from morv.core.whatsapp import WhatsAppError
+from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage, TupleModel
@@ -72,6 +73,7 @@ class ContractsPage(ListPage):
     title = "التقسيط والتحصيل"
     add_label = "عقد تقسيط جديد"
     search_placeholder = "اسم العميل أو رقم الموبايل (F2)"
+    filters = [("all", "الكل"), ("reminders", "تذكيرات اليوم")]
     columns = [
         ("العميل", lambda r: r[2]),
         ("العقد", lambda r: ltr(r[1])),
@@ -86,6 +88,7 @@ class ContractsPage(ListPage):
         self.stack = stack
         self.notice = Notice()
         self._kpis = None
+        self._reminder_count = None
         self._kpi_values: dict[str, tuple] = {}
         self._kpi_buttons: dict[str, QPushButton] = {}
         super().__init__(session)       # Qt refuses attributes set before its own init
@@ -143,23 +146,28 @@ class ContractsPage(ListPage):
         self.set_filter("all" if self.filter_key == key else key)
 
     def set_filter(self, key) -> None:
-        self.filter_key = key
         for k, b in self._kpi_buttons.items():
             b.setChecked(k == key)
-        self.reload()
+        super().set_filter(key)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_edit(con):
             return []
-        view = installment_view.list_view(con, query=query, filter_key=filter_key or "all",
-                                          limit=PAGE, offset=offset)
+        if filter_key == "reminders":
+            view = whatsapp_reminders.reminder_list_view(con, self.session.user, query=query,
+                                                         limit=PAGE, offset=offset)
+        else:
+            view = installment_view.list_view(con, query=query, filter_key=filter_key or "all",
+                                              limit=PAGE, offset=offset)
         rows = _RowsWithKpis(
             (r.contract_id, r.number, r.customer_name, r.customer_mobile, r.next_due, r.amount_now,
              r.status, r.progress_text, r.remaining_total, r.can_collect) for r in view.rows)
         rows.kpis = view.kpis
+        rows.reminder_count = view.reminder_count
         return rows
 
     def on_loaded(self, rows: list) -> None:
+        self._reminder_count = getattr(rows, "reminder_count", None)
         k = self._kpis = getattr(rows, "kpis", None)
         if k is None:
             return
@@ -175,6 +183,8 @@ class ContractsPage(ListPage):
     def total(self) -> str:
         if not self.can_edit():
             return "لا تملك صلاحية الاطلاع على عقود التقسيط"
+        if self.filter_key == "reminders" and self._reminder_count is not None:
+            return f"{ltr(str(self._reminder_count))} عقد للتذكير اليوم"
         waiting = len(installment_view.invoices_without_contract(self.session.con))
         text = f"{installment_view.count(self.session.con)} عقد تقسيط"
         return f"{text} · {waiting} فاتورة بلا عقد" if waiting else text
@@ -218,6 +228,23 @@ class ContractsPage(ListPage):
             self.actions(btn)
             statement_btn = deferred_button("كشف حساب العقد")
             self.actions(statement_btn)
+            try:
+                whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
+            except WhatsAppError:
+                return
+            self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                                       lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
+
+    def preview_whatsapp(self, contract_id):
+        from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
+        from morv.ui.widgets import info
+
+        try:
+            dialog = ReminderWhatsAppPreview(self.session, contract_id, self)
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog.exec()
 
     def open_dialog(self, row_id):
         if row_id is not None:

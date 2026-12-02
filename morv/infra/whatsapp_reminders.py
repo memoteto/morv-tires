@@ -1,12 +1,13 @@
 """Read-only, recipient-bound installment reminders from the current collection view."""
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
-from morv.core.whatsapp_policy import configured_message
+from morv.core.whatsapp_policy import configured_message, confirmed_phone, require_enabled
 from morv.infra import installment_view, shop, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
+from morv.infra.users import require
 
 
 @dataclass(frozen=True)
@@ -94,3 +95,53 @@ def prepare_reminder_preview(con, by, contract_id: int, customer_id: int, row_no
         message = configured_message(config, "installment_reminder", values)
         return ReminderPreview(contract_id, customer_id, phone, row, view.overdue_amount,
                                view.remaining_total, day.isoformat(), message)
+
+
+
+def _eligible_ids(con, config, day, query):
+    dates = tuple((day - timedelta(days=offset)).isoformat() for offset in config.reminder_offsets)
+    if not dates:
+        return ()
+    marks = ",".join("?" for _ in dates)
+    like = f"%{(query or '').strip()}%"
+    candidates = con.execute(
+        "SELECT DISTINCT c.id, cu.mobile, cu.mobile2, g.phone "
+        "FROM installment_rows r JOIN installment_contracts c ON c.id=r.contract_id "
+        "JOIN customers cu ON cu.id=c.customer_id "
+        "JOIN whatsapp_consents g ON g.customer_id=cu.id AND g.purpose='installment_reminder' "
+        "AND g.revoked_at IS NULL "
+        f"WHERE r.due_date IN ({marks}) AND cu.active=1 AND cu.whatsapp_ok=1 AND c.whatsapp_ok=1 "
+        "AND (cu.name LIKE ? OR cu.mobile LIKE ? OR c.number LIKE ?) "
+        "AND r.amount+r.tax > "
+        "coalesce((SELECT sum(amount) FROM installment_payment_lines WHERE row_id=r.id),0) + "
+        "coalesce((SELECT sum(amount) FROM installment_return_allocations WHERE row_id=r.id),0) "
+        "AND NOT EXISTS (SELECT 1 FROM whatsapp_consents newer WHERE newer.customer_id=g.customer_id "
+        "AND newer.phone=g.phone AND newer.purpose=g.purpose AND newer.id>g.id)",
+        (*dates, like, like, like)).fetchall()
+    eligible = set()
+    for contract_id, primary, alternate, phone in candidates:
+        try:
+            confirmed_phone(primary, alternate, phone)
+        except WhatsAppError:
+            continue
+        eligible.add(contract_id)
+    return tuple(sorted(eligible))
+
+
+def reminder_list_view(con, by, query="", *, today=None, limit=None, offset=0):
+    """Filter authorized reminder candidates before paging; preserve the ordinary search KPIs."""
+    day = _day(today)
+    with read_snapshot(con):
+        require(con, by, "installments.manage", WhatsAppError)
+        try:
+            whatsapp.require_communication(con, by, "installments.manage")
+            config = whatsapp.load(con)
+            require_enabled(config, "installment_reminder")
+        except WhatsAppError:
+            ids = ()
+        else:
+            ids = _eligible_ids(con, config, day, query)
+        view = installment_view.list_view(con, query=query, filter_key="reminders",
+                                          today=day.isoformat(), limit=limit, offset=offset,
+                                          reminder_ids=ids)
+        return replace(view, reminder_count=len(ids))

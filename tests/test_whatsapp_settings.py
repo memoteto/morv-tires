@@ -12,7 +12,7 @@ from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import WhatsAppConfig
 from morv.infra import installment_view, installments, sales, settings, shop, users, whatsapp, whatsapp_consents
-from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_recipient
+from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_list_view, reminder_recipient
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
 
@@ -233,3 +233,66 @@ class WhatsAppSettingsTest(unittest.TestCase):
                                      today=row.due_date)
         self.assertEqual(tuple(self.con.iterdump()), before)
         self.assertFalse(self.con.in_transaction)
+
+
+    def test_reminder_filter_precedes_paging_and_preserves_search_kpis(self):
+        _, first, row, _ = self.reminder_fixture()
+        second_cid = self.customer("22", True)
+        second = self.contract(True, second_cid)
+        whatsapp_consents.grant(self.con, self.admin, "customer", second_cid, "installment_reminder",
+                                "01100000022", confirmed=True, expected=None)
+        denied_cid = self.customer("33", True)
+        self.contract(False, denied_cid)
+        self.customer("44", True)
+        before = tuple(self.con.iterdump())
+        day = row.due_date
+        all_rows = installment_view.list_view(self.con, today=day)
+        page1 = reminder_list_view(self.con, self.admin, today=day, limit=1)
+        page2 = reminder_list_view(self.con, self.admin, today=day, limit=1, offset=1)
+        page3 = reminder_list_view(self.con, self.admin, today=day, limit=1, offset=2)
+        self.assertEqual([r.contract_id for r in page1.rows + page2.rows], [second, first])
+        for page in (page1, page2, page3):
+            self.assertEqual(page.reminder_count, 2)
+            self.assertEqual(page.kpis, all_rows.kpis)
+        self.assertEqual(page3.rows, ())
+        matched = reminder_list_view(self.con, self.admin, "01000000011", today=day)
+        self.assertEqual([r.contract_id for r in matched.rows], [first])
+        self.assertEqual(matched.reminder_count, 1)
+        self.assertEqual(matched.kpis, installment_view.list_view(self.con, "01000000011", today=day).kpis)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+        installments.collect_payment(self.con, self.admin, request_key="wa-filter-pay", contract_id=first,
+                                     amount=row.remaining, method="cash", payment_date=date.today().isoformat())
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=day).reminder_count, 1)
+        self.con.execute("UPDATE customers SET whatsapp_ok=0 WHERE id=?", (second_cid,))
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=day).reminder_count, 0)
+
+    def test_reminder_filter_offsets_and_permissions_match_single_recipient(self):
+        _, contract, row, _ = self.reminder_fixture()
+        current = whatsapp.load(self.con)
+        day = row.due_date
+        for offset in (-7, -3, 0, 3, 7, 8):
+            reference = (date.fromisoformat(day) + timedelta(days=offset)).isoformat()
+            result = reminder_list_view(self.con, self.admin, today=reference)
+            if offset == 8:
+                self.assertEqual(result.rows, ())
+                with self.assertRaises(WhatsAppError):
+                    reminder_recipient(self.con, self.admin, contract, today=reference)
+            else:
+                self.assertEqual(result.reminder_count, 1)
+                self.assertEqual(result.rows[0].contract_id,
+                                 reminder_recipient(self.con, self.admin, contract, today=reference).contract_id)
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", True)
+        self.assertEqual(reminder_list_view(self.con, self.cashier, today=day).rows, ())
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
+        self.assertEqual(reminder_list_view(self.con, self.cashier, today=day).reminder_count, 1)
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", False)
+        with self.assertRaises(WhatsAppError):
+            reminder_list_view(self.con, self.cashier, today=day)
+        custom = replace(current, reminder_offsets=(2,))
+        whatsapp.save(self.con, self.admin, custom, expected=current)
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=day).rows, ())
+        reference = (date.fromisoformat(day) + timedelta(days=2)).isoformat()
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=reference).reminder_count, 1)
+        whatsapp.save(self.con, self.admin, replace(custom, reminder_offsets=()), expected=custom)
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=reference).rows, ())
