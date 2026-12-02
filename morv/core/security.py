@@ -45,6 +45,7 @@ PERMISSIONS = {
     "opening.post": "إدخال الأرصدة الافتتاحية وعكسها",
     "users.manage": "المستخدمون والصلاحيات",
     "settings.edit": "الإعدادات العامة",
+    "whatsapp.communicate": "التواصل عبر واتساب",
     "tax.settings": "تعديل الإعدادات الضريبية (للمدير فقط)",
     "backup.restore": "الاستعادة من نسخة احتياطية",
 }

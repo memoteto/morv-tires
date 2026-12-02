@@ -96,6 +96,7 @@ class RfqWhatsAppTest(unittest.TestCase):
             self.preview(phone="01000000077")
 
     def test_permission_type_state_and_expiry_gates(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
         users.set_permission(self.con, self.admin, self.cashier.id, "purchases.rfq.view", False)
         with self.assertRaises(WhatsAppError):
             self.preview(by=self.cashier)
@@ -152,6 +153,30 @@ class RfqWhatsAppTest(unittest.TestCase):
         self.assertIn("supplier_rfq", loaded.templates)
         with self.assertRaises(WhatsAppError):
             self.preview()
+
+    def test_independent_communication_permission_for_rfq(self):
+        self.assertTrue(users.has_permission(self.con, self.cashier, "purchases.rfq.view"))
+        self.assertFalse(users.has_permission(self.con, self.cashier, "whatsapp.communicate"))
+
+        def check_denied():
+            before = tuple(self.con.iterdump())
+            with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+                rfq_recipients(self.con, self.cashier, self.request.request_id)
+            with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+                self.preview(by=self.cashier)
+            self.assertEqual(tuple(self.con.iterdump()), before)
+
+        check_denied()
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
+        offered = rfq_recipients(self.con, self.cashier, self.request.request_id)
+        self.assertEqual(offered.suppliers[0][0], self.supplier)
+        self.assertEqual(self.preview(by=self.cashier).phone, "+201000000001")
+        users.set_permission(self.con, self.admin, self.cashier.id, "purchases.rfq.view", False)
+        check_denied()
+        users.set_permission(self.con, self.admin, self.cashier.id, "purchases.rfq.view", True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", False)
+        self.assertTrue(users.has_permission(self.con, self.cashier, "purchases.rfq.view"))
+        check_denied()
 
 
 class UpgradeTest(unittest.TestCase):

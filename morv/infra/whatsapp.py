@@ -46,10 +46,16 @@ def save(con, by, config: WhatsAppConfig, *, expected: WhatsAppConfig) -> WhatsA
         return load(con)
 
 
+def require_communication(con, by, document_permission: str) -> None:
+    """Communication never replaces the original permission to access its document."""
+    require(con, by, document_permission, WhatsAppError)
+    require(con, by, "whatsapp.communicate", WhatsAppError)
+
+
 def reminder_phone(con, by, contract_id: int, customer_id: int, selected: str) -> str:
     """Check current recipient and both consent layers; due amounts are a separate gate."""
     with read_snapshot(con):
-        require(con, by, "installments.manage", WhatsAppError)
+        require_communication(con, by, "installments.manage")
         require_enabled(load(con), "installment_reminder")
         if type(contract_id) is not int or type(customer_id) is not int:
             raise WhatsAppError("هوية العقد أو العميل غير صالحة")

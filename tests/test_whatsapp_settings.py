@@ -112,6 +112,19 @@ class WhatsAppSettingsTest(unittest.TestCase):
         whatsapp_consents.grant(self.con, self.admin, "customer", customer_id, "installment_reminder",
                                 "01100000011", confirmed=True, expected=None)
         self.assertEqual(phone(), "+201100000011")
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", True)
+        with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+            phone(by=self.cashier)
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
+        self.assertEqual(phone(by=self.cashier), "+201100000011")
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", False)
+        with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+            phone(by=self.cashier)
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", False)
+        with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+            phone(by=self.cashier)
+        self.assertTrue(users.has_permission(self.con, self.cashier, "installments.manage"))
         for args in (dict(cid=other), dict(by=self.cashier), dict(selected="01100000022"),
                      dict(cid=other, contract=other_contract, selected="01100000022")):
             with self.subTest(args=args), self.assertRaises(WhatsAppError):

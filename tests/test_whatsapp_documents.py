@@ -82,6 +82,7 @@ class SalePreviewTest(unittest.TestCase):
                 self.preview(**args)
 
     def test_latest_recipient_and_permission_are_checked(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
         self.assertEqual(self.preview(by=self.cashier).phone, "+201100000011")
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.post", False)
         with self.assertRaises(WhatsAppError):
@@ -117,6 +118,7 @@ class SalePreviewTest(unittest.TestCase):
 
 
     def test_recipient_options_are_sale_bound_and_only_current_grants(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
         before = tuple(self.con.iterdump())
         recipient = sale_recipient(self.con, self.cashier, self.sale.id)
         self.assertEqual(recipient.customer_id, self.customer)
@@ -129,3 +131,30 @@ class SalePreviewTest(unittest.TestCase):
                                  "01100000011", expected=self.consent)
         with self.assertRaises(WhatsAppError):
             sale_recipient(self.con, self.admin, self.sale.id)
+
+    def test_communication_permission_is_independent_and_default_denied(self):
+        self.assertTrue(users.has_permission(self.con, self.cashier, "sales.post"))
+        self.assertFalse(users.has_permission(self.con, self.cashier, "whatsapp.communicate"))
+        self.assertTrue(users.has_permission(self.con, self.admin, "whatsapp.communicate"))
+        self.assertEqual(self.preview().phone, "+201100000011")
+
+        def check_denied():
+            before = tuple(self.con.iterdump())
+            with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+                sale_recipient(self.con, self.cashier, self.sale.id)
+            with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+                self.preview(by=self.cashier)
+            self.assertEqual(tuple(self.con.iterdump()), before)
+
+        check_denied()
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
+        before = tuple(self.con.iterdump())
+        self.assertEqual(sale_recipient(self.con, self.cashier, self.sale.id).phones, ("+201100000011",))
+        self.assertEqual(self.preview(by=self.cashier).phone, "+201100000011")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.post", False)
+        check_denied()
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.post", True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", False)
+        self.assertTrue(users.has_permission(self.con, self.cashier, "sales.post"))
+        check_denied()

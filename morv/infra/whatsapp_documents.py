@@ -7,7 +7,6 @@ from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
 from morv.infra import rfq, sale_view, shop, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
-from morv.infra.users import require
 
 
 @dataclass(frozen=True)
@@ -28,7 +27,7 @@ class SaleRecipient:
 
 def sale_recipient(con, by, sale_id: int) -> SaleRecipient:
     with read_snapshot(con):
-        require(con, by, "sales.post", WhatsAppError)
+        whatsapp.require_communication(con, by, "sales.post")
         require_enabled(whatsapp.load(con), "sale")
         if type(sale_id) is not int or sale_id <= 0:
             raise WhatsAppError("هوية الفاتورة غير صالحة")
@@ -44,9 +43,9 @@ def sale_recipient(con, by, sale_id: int) -> SaleRecipient:
 
 
 def prepare_sale_preview(con, by, sale_id: int, customer_id: int, selected_phone: str) -> SalePreview:
-    """Prepare only with current consent; viewing and consent still do not authorize sending."""
+    """Prepare only with current consent and both permissions; this does not send a message."""
     with read_snapshot(con):
-        require(con, by, "sales.post", WhatsAppError)
+        whatsapp.require_communication(con, by, "sales.post")
         config = whatsapp.load(con)
         require_enabled(config, "sale")
         if any(type(identity) is not int or identity <= 0 for identity in (sale_id, customer_id)):
@@ -86,7 +85,7 @@ class RfqPreview:
 
 
 def _open_request(con, by, request_id, revision_id=None):
-    require(con, by, "purchases.rfq.view", WhatsAppError)
+    whatsapp.require_communication(con, by, "purchases.rfq.view")
     try:
         request = rfq.get_request(con, by, request_id, revision_id=revision_id)
     except ValueError as error:

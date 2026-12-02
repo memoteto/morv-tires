@@ -240,7 +240,16 @@ class SettingsTest(_Base):
         self.assertEqual(tab.current.username, "karim")
         tab.checks["backup.restore"].setChecked(True)
         self.assertTrue(users.has_permission(self.con, dlg.created, "backup.restore"))
+        permission = tab.checks["whatsapp.communicate"]
+        self.assertFalse(permission.isChecked())
+        before = users.permissions(self.con, dlg.created)
+        permission.setChecked(True)
+        self.assertEqual(users.permissions(self.con, dlg.created), before | {"whatsapp.communicate"})
+        permission.setChecked(False)
+        self.assertEqual(users.permissions(self.con, dlg.created), before)
         tab.reload(self.admin.id)
+        self.assertTrue(permission.isChecked())
+        self.assertFalse(permission.isEnabled())
         tab.role.setCurrentIndex(1)               # turning the last manager into a cashier
         self.assertIn("مدير واحد", tab.notice.text())
         self.assertEqual(users.get_user(self.con, self.admin.id).role, "manager")

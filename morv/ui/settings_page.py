@@ -309,7 +309,7 @@ class UsersTab(QWidget):
             ("المبيعات والعملاء", ("customers", "sales", "installments", "receipts")),
             ("المشتريات والمخزون", ("suppliers", "items", "purchases", "stock")),
             ("الإدارة المالية", ("treasury", "reports", "profit", "period", "opening")),
-            ("إدارة النظام", ("users", "settings", "backup")),
+            ("إدارة النظام", ("users", "settings", "whatsapp", "backup")),
         ]
         cards = []
         bodies = {}

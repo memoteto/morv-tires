@@ -22,7 +22,10 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.fixture = test_whatsapp_documents.SalePreviewTest()
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
-        self.session = Session(self.fixture.con, self.fixture.cashier)
+        from morv.infra import users
+        f = self.fixture
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
+        self.session = Session(f.con, f.cashier)
 
     def test_preview_requires_selection_and_checks_current_consent_before_invoice(self):
         from morv.core.text import ltr
@@ -66,15 +69,47 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
 
     def test_record_action_only_appears_for_eligible_sale(self):
         from PySide6.QtWidgets import QPushButton
+        from morv.infra import users
         from morv.ui.sales_page import SalesPage
+        from tests.qt_app import wait_until
 
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
         page.show()
+        print_labels = {"طباعة", "معاينة الطباعة"}
+
+        def visible_labels():
+            return {b.text() for b in page.preview_footer.findChildren(QPushButton)
+                    if b.isVisibleTo(page.preview_footer) and b.isVisible()}
+
+        def assert_actions(expected):
+            # Rebuilding an already visible footer posts Qt show events for the new buttons.
+            active = [b for _layout, buttons in page._action_groups for b in buttons]
+            self.assertEqual({b.text() for b in active}, expected)
+            self.assertEqual(len(active), len(expected))
+            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
+                                                  for b in active) and visible_labels() == expected),
+                            f"Expected {expected}; visible {visible_labels()}")
+            self.assertEqual(visible_labels(), expected)
+            self.assertTrue(all(b.isEnabled() for b in active))
+
         for sale, expected in ((f.sale, True), (f.other_sale, False), (f.anonymous, False)):
             page.show_preview_id(sale.id)
-            self.assertEqual(any(b.text() == "معاينة واتساب" and b.isVisibleTo(page.preview_footer)
-                                 for b in page.preview_footer.findChildren(QPushButton)), expected)
+            assert_actions(print_labels | ({"معاينة واتساب"} if expected else set()))
+            self.assertEqual("معاينة واتساب" in visible_labels(), expected)
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
+        self.assertTrue(users.has_permission(f.con, f.cashier, "sales.post"))
+        page.show_preview_id(f.sale.id)
+        assert_actions(print_labels)
+        visible = visible_labels()
+        self.assertNotIn("معاينة واتساب", visible)
+        self.assertIn("طباعة", visible)
+        self.assertIn("معاينة الطباعة", visible)
+        page.show_preview_id(f.sale.id)
+        assert_actions(print_labels)
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
+        page.show_preview_id(f.sale.id)
+        assert_actions(print_labels | {"معاينة واتساب"})
 
 
     def test_only_explicit_open_hands_off_the_reviewed_number_and_message(self):
@@ -242,3 +277,33 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
             self.assertEqual(len(staged), 1)
             self.assertFalse(staged[0].parent.exists())
             self.assertFalse(dlg.open_button.isEnabled())
+
+    def test_revoking_communication_alone_blocks_preview_save_and_open(self):
+        from morv.core.whatsapp import WhatsAppError
+        from morv.infra import users
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        f = self.fixture
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, f.sale.id))
+        dlg.show()
+        dlg.phone.setCurrentIndex(1)
+        self.assertTrue(dlg.open_button.isEnabled())
+        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
+        self.assertTrue(users.has_permission(f.con, f.cashier, "sales.post"))
+        before = tuple(f.con.iterdump())
+        with patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop, \
+                patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                patch("morv.ui.whatsapp_documents.printing.PrintPreview") as renderer:
+            dlg.open_whatsapp()
+            dlg.save_invoice()
+            dlg.preview_invoice()
+            desktop.openUrl.assert_not_called()
+            picker.getSaveFileName.assert_not_called()
+            renderer.assert_not_called()
+        self.assertFalse(dlg.open_button.isEnabled())
+        self.assertFalse(dlg.save_button.isEnabled())
+        self.assertFalse(dlg.invoice_button.isEnabled())
+        self.assertEqual(dlg.message.toPlainText(), "")
+        with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
+            SaleWhatsAppPreview(self.session, f.sale.id)
+        self.assertEqual(tuple(f.con.iterdump()), before)
