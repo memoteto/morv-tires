@@ -3,11 +3,14 @@ import json
 import sys
 
 from tests.qt_app import require_qt
-from tests.test_ui_fixed_invoice_summary import FixedInvoiceSummaryTest
+from tests import test_ui_fixed_invoice_summary as fixtures
 
 
 @require_qt()
-class Diag272(FixedInvoiceSummaryTest):
+class Diag272(fixtures.PosFixture):
+    settle = fixtures.FixedInvoiceSummaryTest.settle
+    invoice = fixtures.FixedInvoiceSummaryTest.invoice
+
     def measure(self, win, form, tag):
         from PySide6.QtWidgets import QFrame
         ws = form.invoice_layout
@@ -42,8 +45,6 @@ class Diag272(FixedInvoiceSummaryTest):
                 settings.put(self.con, "tax.rate", "1400")
             for size in ((1366, 768), (1920, 1080)):
                 win, page = self.invoice(purchase=True)
-                for i in range(len(page._rows) - 2):
-                    page._remove_row(page._rows[-1]) if hasattr(page, "_remove_row") else None
                 win.resize(*size)
                 if vat:
                     sup = suppliers.create(self.con, self.session.user, suppliers.Supplier(
@@ -53,7 +54,6 @@ class Diag272(FixedInvoiceSummaryTest):
                 self.settle()
                 tag = f"vat={vat} {size[0]}x{size[1]}"
                 self.measure(win, page, tag + " new-items")
-                saved = [(page.pay_method.itemText(i), page.pay_method.itemData(i)) for i in range(page.pay_method.count())]
                 page.pay_method.clear()
                 for label in ("الخزينة (نقدي)", "تحويل بنكي", "InstaPay / محفظة"):
                     page.pay_method.addItem(label)
