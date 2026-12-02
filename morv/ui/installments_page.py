@@ -361,12 +361,14 @@ class ContractForm(QWidget):
         t.addWidget(field("تاريخ أول قسط", self.first_due), 2, 0)
         t.addWidget(field("طريقة الدفع عند التعاقد" if self._tax_is_active() else "تحصيل المقدم",
                           self.down_method), 2, 1)
-        self.tax_collection = QComboBox()
+        self.tax_collection = QComboBox(self)
         self.tax_collection.addItem("تُحصَّل كاملة عند التعاقد (الافتراضي)", tax_calc.UPFRONT)
         self.tax_collection.addItem("موزعة على الأقساط الشهرية", tax_calc.MONTHLY)
         if self._tax_is_active():
             t.addWidget(field("طريقة تحصيل ضريبة الفوائد", self.tax_collection), 2, 2)
             self.tax_collection.currentIndexChanged.connect(self.recompute)
+        else:
+            self.tax_collection.hide()
         terms_lay.addLayout(t)
         col.addWidget(terms_box)
 
