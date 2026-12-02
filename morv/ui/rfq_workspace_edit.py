@@ -89,6 +89,7 @@ class WorkspaceEditor(QWidget):
         self.w, self.ready, self.busy = window, False, False
         self.state = RfqDraftState()
         self.names, self.forms = {}, {}
+        self.visible_supplier_ids = None
         self.loading = False
         self.active_line = None
         self.line_loading, self.line_dirty = False, False
@@ -130,6 +131,9 @@ class WorkspaceEditor(QWidget):
         self.revert_button.clicked.connect(self.revert)
         window.add_footer_widget(self.revert_button)
         window.search_button.setText('إضافة صنف')
+        if window.session.can('purchases.rfq.manage'):
+            window.suppliers_button.setText('الموردون المدعوون')
+            window.suppliers_button.setToolTip('تغيير الدعوات يُحفظ في إصدار طلب جديد؛ لا ينقل العروض السابقة.')
         window.edit_button.setText('بيانات الطلب')
         self.delegates = []
         for view in (window.table.fixed, window.table.view):
@@ -226,6 +230,7 @@ class WorkspaceEditor(QWidget):
     def loaded(self, headers):
         self.panel.hide()
         self.selected_item, self.request_row = None, None
+        self.visible_supplier_ids = None
         self.loading = True
         self.state = RfqDraftState(self.w.request, headers)
         self.names = {r[0]: r[1] for r in self.w.responses}
@@ -358,6 +363,8 @@ class WorkspaceEditor(QWidget):
             q = self.state.quotes.get(sid)
             responses.append((sid, self.names.get(sid, str(sid)), q['id'] if q else None,
                               q['state'] if q else None))
+        if self.visible_supplier_ids is not None:
+            responses = [row for row in responses if row[0] in self.visible_supplier_ids]
         offers = {sid: Offer(q['id'] or 0, sid, self.names.get(sid, str(sid)), q['terms'], tuple(q['lines']), (),
                              q['state'], q['expires']) for sid, q in self.state.quotes.items()}
         if reset:
@@ -420,6 +427,7 @@ class WorkspaceEditor(QWidget):
         self.finish()
         if not self.w.session.can('purchases.rfq.manage'):
             wanted = set(self.w.parties.selected_ids())
+            self.visible_supplier_ids = wanted
             responses = [r for r in self.w.responses if r[0] in wanted]
             self.w.matrix.load(self.state.request, responses, self.w.matrix.offers)
             self.w.totals.load(self.state.request, responses, self.w.matrix.offers)

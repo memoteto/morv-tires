@@ -209,3 +209,20 @@ class EntryTest(unittest.TestCase):
         close = window.close_btn
         center = close.mapTo(window, close.rect().center())
         self.assertIs(window.childAt(center), close)
+
+    def test_quote_only_supplier_filter_survives_edits_without_changing_invitations(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        from PySide6.QtCore import Qt
+        for permission in ('purchases.rfq.view','purchases.rfq.quotes'):
+            users.set_permission(self.fixture.con, self.fixture.admin, self.fixture.cashier.id, permission, True)
+        self.session = Session(self.fixture.con, self.fixture.cashier)
+        window = self.window()
+        before = list(window.editing.state.request['supplier_ids'])
+        window.parties.model.item(0).setCheckState(Qt.CheckState.Unchecked)
+        self.assertEqual(window.matrix.columnCount(), 5)
+        window.editing.set_cell(window.matrix.index(0,3),(0,'80'))
+        self.assertEqual(window.matrix.columnCount(), 5)
+        self.assertEqual(len(window.matrix.responses),2)
+        self.assertEqual(window.editing.state.request['supplier_ids'],before)
+        self.assertFalse(window.editing.state.request_dirty)
