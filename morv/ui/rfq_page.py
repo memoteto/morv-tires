@@ -18,6 +18,7 @@ from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
 from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
 from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
+from morv.ui.rfq_workspace import RfqWorkspace
 from morv.ui.whatsapp_documents import RfqWhatsAppPreview
 from morv.ui.widgets import field, muted, space_button_icon
 
@@ -53,7 +54,7 @@ class RfqPage(ListPage):
         return f"{len(self.model.rows)} طلبًا"
 
     def open_dialog(self, row_id):
-        dialog = RequestDialog(self.session, row_id, self)
+        dialog = RequestDialog(self.session, parent=self) if row_id is None else RfqWorkspace(self.session, row_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=dialog.saved.request_id)
 
@@ -87,7 +88,7 @@ class RfqPage(ListPage):
         self.preview_layout.addWidget(field('عروض الموردين', self.quote_choice))
         open_quotes = self.session.can('purchases.rfq.quotes') and request['state']=='open'
         self.record_feature_actions([
-            ('purchase.rfq.edit', 'فتح الطلب', lambda: self.open_dialog(row_id), 'fa6-eye', self.can_edit()),
+            ('purchase.rfq.edit', 'مساحة الطلب', lambda: self.open_dialog(row_id), 'fa6-eye', self.session.can('purchases.rfq.view')),
             ('purchase.rfq.quote', 'تسجيل / تعديل عرض',
              lambda: self.open_quote(row_id, self.quote_choice.currentData()), 'fa6-truck', open_quotes),
             ('purchase.rfq.compare', 'مقارنة واعتماد', lambda: self.open_compare(row_id),
