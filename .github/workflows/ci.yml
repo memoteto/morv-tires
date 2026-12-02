@@ -61,43 +61,8 @@ jobs:
       - name: مجلد بيانات مؤقت
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
-      - name: Capture original Linux shard with fault handler
-        if: runner.os == 'Linux' && matrix.shard == 0
-        shell: bash
-        env:
-          PYTHONFAULTHANDLER: "1"
-        run: |
-          if sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/morv-core.%p"; then
-            ulimit -c unlimited || true
-          fi
-          lib="$RUNNER_TEMP/libmorv_qt_probe.so"
-          cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -g -O1 -o "$lib" tools/qt_lifetime_probe.c -ldl
-          if env LD_PRELOAD="$lib" python tools/qt_lifetime_calibrate.py; then
-            echo "Native probe calibrated on installed Qt"
-            env LD_PRELOAD="$lib" python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
-          else
-            echo "::warning::Native probe calibration failed; collecting uninstrumented core evidence"
-            python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
-          fi
       - name: الاختبارات
-        if: runner.os != 'Linux' || matrix.shard != 0
         run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
-      - name: Inspect failed Linux shard core
-        if: failure() && runner.os == 'Linux' && matrix.shard == 0
-        shell: bash
-        run: |
-          shopt -s nullglob
-          cores=("$RUNNER_TEMP"/morv-core.*)
-          if (( ${#cores[@]} )); then
-            if sudo apt-get install -y gdb; then
-              for core in "${cores[@]}"; do
-                gdb --batch -ex 'set pagination off' -ex 'thread apply all bt 40' -x tools/qt_lifetime_core.gdb "$(command -v python)" "$core" || true
-              done
-            fi
-            rm -f -- "${cores[@]}"
-          else
-            echo "No core file captured; inspect Python faulthandler output above"
-          fi
       - name: سجل الاختبارات المنفذة
         uses: actions/upload-artifact@v4
         if: always()

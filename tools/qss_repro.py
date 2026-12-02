@@ -1,0 +1,84 @@
+"""Diagnostic: replay ubuntu shard 0 modules in order with a stylesheet census; never merge."""
+import argparse
+import gc
+import json
+import os
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+import ci_shards  # noqa: E402
+
+
+def selected_tests(index, count):
+    discovered = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+    tests = list(ci_shards.iter_tests(discovered))
+    weights = json.loads(ci_shards.WEIGHTS.read_text(encoding="utf-8"))["weights"]["ubuntu-latest"]
+    plan, _ = ci_shards.make_plan(tests, count, weights)
+    return plan[index]
+
+
+def modules_of(tests):
+    seen = []
+    for test in tests:
+        name = type(test).__module__
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
+def install_census():
+    from PySide6.QtWidgets import QApplication
+    from morv.ui import theme
+    original = theme.apply
+
+    def apply(app, *args, **kwargs):
+        widgets = QApplication.allWidgets()
+        tops = [w for w in widgets if w.parent() is None]
+        census = {
+            "n": len(widgets), "tops": len(tops), "visible_tops": sum(1 for w in tops if w.isVisible()),
+            "gc": gc.get_count(), "top_classes": Counter(type(w).__name__ for w in tops).most_common(6),
+        }
+        print("QSS_CENSUS " + json.dumps(census), file=sys.stderr, flush=True)
+        result = original(app, *args, **kwargs)
+        print("QSS_DONE", file=sys.stderr, flush=True)
+        return result
+
+    theme.apply = apply
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--index", type=int, default=0)
+    parser.add_argument("--count", type=int, default=5)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--modules", default="", help="comma list of module indexes or lo:hi range")
+    parser.add_argument("--census", action="store_true")
+    args = parser.parse_args()
+    tests = selected_tests(args.index, args.count)
+    order = modules_of(tests)
+    if args.list:
+        for i, m in enumerate(order):
+            print(i, m, sum(1 for t in tests if type(t).__module__ == m))
+        return
+    if args.modules:
+        keep = set()
+        for part in args.modules.split(","):
+            lo, _, hi = part.partition(":")
+            keep.update(range(int(lo), int(hi or lo) + 1) if hi else [int(lo)])
+        names = {order[i] for i in keep}
+        tests = [t for t in tests if type(t).__module__ in names]
+    if args.census:
+        install_census()
+    print(f"RUN {len(tests)} tests in {len(modules_of(tests))} modules", flush=True)
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(tests))
+    sys.stdout.flush()
+    os._exit(0 if result.wasSuccessful() else 1)
+
+
+if __name__ == "__main__":
+    main()
