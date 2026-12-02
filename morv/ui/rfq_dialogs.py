@@ -189,48 +189,12 @@ class QuoteDialog(DocumentDraftDialog):
                            ("الصلاحية", self.expires),("أساس الضريبة", self.price_mode)])
         self.reason = QLineEdit(self)
         self.reason.setVisible(bool(self.original))
-        self.term_editors = {}
-        from morv.core.money import fmt
-        definitions = [('freight_amount', 'الشحن', 'money'), ('invoice_discount', 'خصم إجمالي', 'discount'),
-                       ('payment_method', 'طريقة الدفع', 'text'), ('payment_days', 'أيام الائتمان', 'int'),
-                       ('lead_days', 'أيام التوريد', 'optional_int'), ('warranty', 'الضمان', 'text'),
-                       ('notes', 'ملاحظات العرض', 'text'),
-                       ('unmodeled_conditions', 'شروط تحتاج مراجعة منفصلة', 'text'),
-                       ('minimum_order', 'الحد الأدنى للطلب', 'money'),
-                       ('free_freight_at', 'حد الشحن المجاني — فارغ دون شرط', 'optional_money')]
-        entries = [("رقم عرض المورد",self.reference)]
+        from morv.ui.rfq_fields import term_fields
+        self.term_editors, term_entries = term_fields(self.terms)
+        entries = [("رقم عرض المورد", self.reference)]
         if self.original:
-            entries.append(("سبب تعديل العرض",self.reason))
-        for name, caption, kind in definitions:
-            value = getattr(self.terms, name)
-            if name == 'invoice_discount':
-                value = value.value
-            editor = ltr_edit() if kind != 'text' else QLineEdit()
-            editor.setText('' if value is None else fmt(value) if 'money' in kind or kind == 'discount' else str(value))
-            self.term_editors[name] = (editor, kind)
-            entries.append((caption, editor))
-        choices = {
-            'freight_basis': [('qty','بالكمية'),('value','بالقيمة'),('manual','حصص يدوية')],
-            'freight_scope': [('per_order','مرة للطلب'),('per_delivery','لكل تسليم')],
-            'freight_taxable': [(False,'الشحن غير خاضع'),(True,'الشحن خاضع')],
-            'discount_basis': [('after_line_price','السعر بعد خصم السطر'),('gross_price','السعر الإجمالي الخام')],
-            'payment_from': [('invoice_date','تاريخ الفاتورة'),('received_date','تاريخ الاستلام')],
-        }
-        bases = [('after_line_price','السعر قبل خصم السلة'),('after_line_ex_vat','الصافي قبل خصم السلة'),
-                 ('after_order_price','السعر بعد خصم السلة'),('after_order_ex_vat','الصافي بعد خصم السلة')]
-        choices['freight_threshold_basis'] = bases
-        choices['minimum_order_basis'] = bases
-        choices['invoice_discount_kind'] = [('amount','مبلغ خصم إجمالي'),('percent','نسبة خصم إجمالي %')]
-        captions = dict(freight_basis='توزيع الشحن', freight_scope='نطاق الشحن', freight_taxable='ضريبة الشحن',
-                        discount_basis='أساس الخصم',payment_from='بداية الأجل',
-                        freight_threshold_basis='أساس حد الشحن',minimum_order_basis='أساس الحد الأدنى',
-                        invoice_discount_kind='نوع الخصم الإجمالي')
-        for name, options in choices.items():
-            editor = _combo(options)
-            value = self.terms.invoice_discount.kind if name == 'invoice_discount_kind' else getattr(self.terms, name)
-            editor.setCurrentIndex(editor.findData(value))
-            self.term_editors[name] = (editor, 'combo')
-            entries.append((captions[name], editor))
+            entries.append(("سبب تعديل العرض", self.reason))
+        entries.extend(term_entries)
         self.order_tiers_button = icon_button("شرائح خصم السلة", "fa6-percent")
         self.order_tiers_button.clicked.connect(self.edit_order_tiers)
         entries.append(("الخصومات المشروطة", self.order_tiers_button))
@@ -343,22 +307,8 @@ class QuoteDialog(DocumentDraftDialog):
             self.qty.setText(str(line['qty']))
 
     def read_terms(self):
-        from morv.core.money import parse_money
-        from morv.core.rfq import Discount
-        values = {}
-        for name, (editor, kind) in self.term_editors.items():
-            if kind == 'combo':
-                values[name] = editor.currentData()
-            elif kind == 'text':
-                values[name] = editor.text()
-            elif kind.startswith('optional') and not editor.text().strip():
-                values[name] = None
-            elif kind in ('int','optional_int'):
-                values[name] = int(editor.text())
-            else:
-                values[name] = parse_money(editor.text() or '0')
-        values['invoice_discount'] = Discount(values.pop('invoice_discount_kind'), values['invoice_discount'])
-        return replace(self.terms, price_mode=self.price_mode.currentData(), **values)
+        from morv.ui.rfq_fields import read_terms
+        return read_terms(self.terms, self.price_mode.currentData(), self.term_editors)
 
     def add_line(self):
         from morv.core.money import parse_money

@@ -14,7 +14,7 @@ from morv.ui.modal import Modal
 from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
-from morv.ui.rfq_dialogs import RequestDialog, QuoteDialog
+from morv.ui.rfq_dialogs import QuoteDialog
 from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
 from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
@@ -54,7 +54,8 @@ class RfqPage(ListPage):
         return f"{len(self.model.rows)} طلبًا"
 
     def open_dialog(self, row_id):
-        dialog = RequestDialog(self.session, parent=self) if row_id is None else RfqWorkspace(self.session, row_id, self)
+        dialog = RfqWorkspace(self.session, row_id, self,
+                              editable=self.session.can('purchases.rfq.manage') or self.session.can('purchases.rfq.quotes'))
         dialog.exec()
         if dialog.saved:
             self.reload(keep_id=dialog.saved.request_id)
