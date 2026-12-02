@@ -7,7 +7,7 @@ permissions:
 jobs:
   lifecycle:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: "1"
@@ -21,25 +21,28 @@ jobs:
           cache: pip
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
       - run: python -m pip install -r requirements.txt
-      - name: Compare original and explicitly owned inactive tax selector
+      - run: sudo apt-get install -y valgrind
+      - name: One controlled collection during real theme application per arm
         shell: bash
         env:
           PYTHONHASHSEED: "1391489796"
         run: |
           set -euo pipefail
+          umask 077
+          DIR="$(mktemp -d "$RUNNER_TEMP/memcheck-theme.XXXXXX")"
+          trap 'rm -rf -- "$DIR"' EXIT
+          valgrind --version
           failed=0
-          for arm in original parented; do
-            export MORV_DATA_DIR="$(mktemp -d "$RUNNER_TEMP/tax-selector.XXXXXX")"
+          for arm in parented original; do
+            export MORV_DATA_DIR="$(mktemp -d "$DIR/data.XXXXXX")"
             rc=0
-            python -m tools.qt273_tax_selector "$arm" || rc=$?
+            valgrind --tool=memcheck --leak-check=no --num-callers=30 --error-exitcode=97 \
+              --xml=yes --xml-file="$DIR/$arm.xml" \
+              python -m tools.qt273_gc_theme "$arm" || rc=$?
             echo "ARM_RESULT $arm $rc"
-            if (( rc != 0 )); then failed=1; fi
+            report_rc=0
+            python -m tools.qt273_memcheck_summary "$DIR/$arm.xml" || report_rc=$?
+            echo "REPORT_RESULT $arm $report_rc"
+            if (( rc != 0 || report_rc != 0 )); then failed=1; fi
           done
           exit "$failed"
-      - name: Follow selector identity and natural GC through the original target test
-        shell: bash
-        env:
-          PYTHONHASHSEED: "1391489796"
-        run: |
-          export MORV_DATA_DIR="$(mktemp -d "$RUNNER_TEMP/selector-identity.XXXXXX")"
-          python -m tools.qt273_selector_identity
