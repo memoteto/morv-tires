@@ -61,7 +61,71 @@ jobs:
       - name: مجلد بيانات مؤقت
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
+      # Diagnostic PR only: preserve the original shard and every required check.
+      - name: Calibrated crash capture (PR 273, Linux shard 0)
+        if: github.event.pull_request.number == 273 && runner.os == 'Linux' && matrix.shard == 0
+        shell: bash
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          set -euo pipefail
+          umask 077
+          shopt -s nullglob
+          sudo apt-get install -y gdb
+          core_dir="$(mktemp -d "$RUNNER_TEMP/morv-core.XXXXXX")"
+          original_pattern="$(cat /proc/sys/kernel/core_pattern)"
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            rm -rf -- "$core_dir"
+            if ! sudo sysctl -w "kernel.core_pattern=$original_pattern" >/dev/null; then
+              echo "::error::Could not restore runner core pattern"
+              if (( rc == 0 )); then rc=1; fi
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          sudo sysctl -w "kernel.core_pattern=$core_dir/core.%p"
+          ulimit -c unlimited
+          gdb_stack() {
+            gdb --batch --nx -iex 'set auto-load off' -iex 'set debuginfod enabled off' \
+              -ex 'set pagination off' -ex 'set print frame-arguments none' \
+              -ex 'thread apply all bt 40' "$(command -v python)" "$1"
+          }
+          # One isolated synthetic abort verifies capture before running Morv.
+          calibration_rc=0
+          python -c 'import os; os.abort()' >"$core_dir/calibration.stdout" 2>&1 || calibration_rc=$?
+          cores=("$core_dir"/core.*)
+          if (( calibration_rc != 134 || ${#cores[@]} != 1 )); then
+            echo "::error::Core calibration failed: rc=$calibration_rc files=${#cores[@]}"
+            exit 1
+          fi
+          gdb_stack "${cores[0]}" >"$core_dir/calibration.gdb" 2>&1
+          grep -q 'SIGABRT' "$core_dir/calibration.gdb"
+          grep -Eq '^#0[[:space:]]' "$core_dir/calibration.gdb"
+          rm -f -- "${cores[0]}" "$core_dir/calibration.stdout" "$core_dir/calibration.gdb"
+          echo "CORE_CAPTURE_CALIBRATED signal=SIGABRT rc=$calibration_rc"
+          export PYTHONHASHSEED="$(python -c 'import secrets; print(secrets.randbelow(4294967295) + 1)')"
+          echo "DIAGNOSTIC_SEED=$PYTHONHASHSEED SOURCE_SHA=$GITHUB_SHA"
+          echo "RUNNER_IMAGE=${ImageOS:-unknown} VERSION=${ImageVersion:-unknown}"
+          python --version
+          python -m pip freeze --exclude-editable
+          rc=0
+          python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json || rc=$?
+          echo "ORIGINAL_SHARD_RC=$rc"
+          cores=("$core_dir"/core.*)
+          echo "CAPTURED_CORE_COUNT=${#cores[@]}"
+          if (( rc != 0 )); then
+            for core in "${cores[@]}"; do
+              if ! gdb_stack "$core"; then
+                echo "::warning::Native stack unavailable"
+              fi
+            done
+          fi
+          # Raw core files stay in this private runner directory and are removed by EXIT.
+          exit "$rc"
       - name: الاختبارات
+        if: github.event.pull_request.number != 273 || runner.os != 'Linux' || matrix.shard != 0
         run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
       - name: سجل الاختبارات المنفذة
         uses: actions/upload-artifact@v4
