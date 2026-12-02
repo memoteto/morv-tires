@@ -37,26 +37,36 @@ class Diag272(fixtures.PosFixture):
                     items=[form.pay_method.itemText(i) for i in range(form.pay_method.count())])
         print("DIAG272 " + json.dumps(info, ensure_ascii=False), file=sys.stderr, flush=True)
 
-    def test_measure(self):
+    def run_case(self, vat, size):
         from morv.infra import settings, suppliers
-        for vat in (False, True):
-            if vat:
-                settings.put(self.con, "tax.enabled", "1")
-                settings.put(self.con, "tax.rate", "1400")
-            for size in ((1366, 768), (1920, 1080)):
-                win, page = self.invoice(purchase=True)
-                win.resize(*size)
-                if vat:
-                    sup = suppliers.create(self.con, self.session.user, suppliers.Supplier(
-                        None, f"مورد ضريبي {size[0]}", f"0109{size[0]:04d}123", vat_status="registered"))
-                    page._pick_supplier(sup.id, sup.name, sup.mobile)
-                page.ship.setText("100")
-                self.settle()
-                tag = f"vat={vat} {size[0]}x{size[1]}"
-                self.measure(win, page, tag + " new-items")
-                page.pay_method.clear()
-                for label in ("الخزينة (نقدي)", "تحويل بنكي", "InstaPay / محفظة"):
-                    page.pay_method.addItem(label)
-                page.pay_method.updateGeometry()
-                self.settle()
-                self.measure(win, page, tag + " old-items")
+        if vat:
+            settings.put(self.con, "tax.enabled", "1")
+            settings.put(self.con, "tax.rate", "1400")
+        win, page = self.invoice(purchase=True)
+        win.resize(*size)
+        if vat:
+            sup = suppliers.create(self.con, self.session.user, suppliers.Supplier(
+                None, "مورد ضريبي", "01091366123", vat_status="registered"))
+            page._pick_supplier(sup.id, sup.name, sup.mobile)
+        page.ship.setText("100")
+        self.settle()
+        tag = f"vat={vat} {size[0]}x{size[1]}"
+        self.measure(win, page, tag + " new-items")
+        page.pay_method.clear()
+        for label in ("الخزينة (نقدي)", "تحويل بنكي", "InstaPay / محفظة"):
+            page.pay_method.addItem(label)
+        page.pay_method.updateGeometry()
+        self.settle()
+        self.measure(win, page, tag + " old-items")
+
+    def test_plain_small(self):
+        self.run_case(False, (1366, 768))
+
+    def test_plain_large(self):
+        self.run_case(False, (1920, 1080))
+
+    def test_vat_small(self):
+        self.run_case(True, (1366, 768))
+
+    def test_vat_large(self):
+        self.run_case(True, (1920, 1080))
