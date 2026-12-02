@@ -14,8 +14,10 @@ from PySide6.QtWidgets import (
 from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
-from morv.infra import purchase_view, purchasing, settings, suppliers
-from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine
+from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra.purchase_payment import post_invoice_with_payment
+from morv.infra.treasury import NeedsConfirmation
+from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.infra import suppliers as sup_infra
 from morv.ui import icons
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
@@ -24,6 +26,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
 from morv.ui.listpage import ListPage
+from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
@@ -430,13 +433,13 @@ class PurchaseForm(QWidget):
         pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
-        for label in ("الخزينة (نقدي)", "تحويل بنكي", "InstaPay / محفظة"):
-            self.pay_method.addItem(label)
-        # Same as discount/tax/shipping above: no partial-payment/cash-ledger
-        # handling exists in the engine yet, so this stays disabled, not wired.
-        for disabled_edit in (self.paid, self.pay_method):
-            disabled_edit.setEnabled(False)
-            disabled_edit.setToolTip("غير مفعّل حاليًا — سيُضاف لاحقًا")
+        names = treasury_view.account_names(session.con, treasury_view.ACCOUNTS)
+        for code in treasury_view.ACCOUNTS:
+            self.pay_method.addItem(names.get(code, code), code)
+        if not session.can("treasury.manage"):
+            for locked in (self.paid, self.pay_method):
+                locked.setEnabled(False)
+                locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
         pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
         pay_grid.addWidget(field("من", self.pay_method), 0, 1)
         sbody.addLayout(pay_grid)
@@ -465,6 +468,7 @@ class PurchaseForm(QWidget):
         root.addWidget(self.invoice_layout, 1)
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
+        self.paid.textChanged.connect(self._on_row_changed)
         self.disc_unit_btn.toggled.connect(self._on_row_changed)
         self.ship.textChanged.connect(self._on_freight_basis_changed)
         self.freight_basis.currentIndexChanged.connect(self._on_freight_basis_changed)
@@ -927,8 +931,22 @@ class PurchaseForm(QWidget):
         else:
             net = sum(c.cost_amount + c.deductible_amount for c in tax_calcs or [])
             self._total_lbl.setText(f"{ltr(fmt(net))} ج.م")
-            self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+            paid = self._paid_amount()
+            if paid is None:
+                self._rem_lbl.setText("المدفوع الآن غير صحيح")
+            elif paid > net:
+                self._rem_lbl.setText("المدفوع الآن يتجاوز إجمالي الفاتورة")
+            elif paid:
+                self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
+            else:
+                self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
         self._line_table.sync_columns()
+
+    def _paid_amount(self) -> int | None:
+        try:
+            return parse_money(self.paid.text().strip() or "0")
+        except MoneyError:
+            return None
 
     def _fail(self, text: str) -> bool:
         self.notice.show_message(text)
@@ -966,6 +984,10 @@ class PurchaseForm(QWidget):
         except MoneyError as e:
             self._fail(f"الشحن: {e}")
             return
+        paid = self._paid_amount()
+        if paid is None:
+            self._fail("المدفوع الآن: قيمة غير صحيحة.")
+            return
         sub = sum(ln.qty * ln.unit_cost for ln in lines)
         invoice_discount = _resolve_amount_or_percent(self.disc_edit, self.disc_unit_btn, sub)
         if invoice_discount is None:
@@ -981,8 +1003,7 @@ class PurchaseForm(QWidget):
         self._busy = True
         self.post_btn.setEnabled(False)
         try:
-            self.posted = purchasing.post_invoice(
-                self.session.con, self.session.user,
+            request = PurchaseRequest(
                 request_key=self._request_key,
                 supplier_id=self._supplier_id,
                 supplier_invoice_no=inv_no_text,
@@ -995,6 +1016,15 @@ class PurchaseForm(QWidget):
                 invoice_discount=invoice_discount,
                 **self._vat_kwargs(),
             )
+            pay = dict(paid=paid, money_account=self.pay_method.currentData())
+            try:
+                done = post_invoice_with_payment(self.session.con, self.session.user, request, **pay)
+            except NeedsConfirmation as e:
+                warnings = "\n".join(f"• {w}" for w in e.warnings)
+                if not ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True):
+                    return
+                done = post_invoice_with_payment(self.session.con, self.session.user, request, confirmed=True, **pay)
+            self.posted = done.invoice
         except PurchaseError as e:
             self._fail(f"لم تُرحَّل الفاتورة: {e}")
         except Exception as e:

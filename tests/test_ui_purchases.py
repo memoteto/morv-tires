@@ -691,22 +691,107 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIsNotNone(quick.created)
         self.assertEqual(quick.created.vat_mode, "none")
 
-    def test_discount_and_shipping_enabled_tax_and_payment_still_disabled(self):
-        # P01/P02 enable discount and shipping; tax waits for P04 and the payment
-        # fields are a separate future feature, so both stay disabled.
-        dlg = self.dialog()
-        for enabled in (dlg.disc_edit, dlg.ship, dlg.freight_basis):
-            self.assertTrue(enabled.isEnabled())
-        for disabled in (dlg.tax, dlg.paid, dlg.pay_method):
-            self.assertFalse(disabled.isEnabled())
+    def test_discount_shipping_and_payment_enabled_tax_still_disabled(self):
+        from morv.infra import treasury_view
 
-    def test_still_disabled_fields_never_affect_the_shown_or_posted_total(self):
+        dlg = self.dialog()
+        for enabled in (dlg.disc_edit, dlg.ship, dlg.freight_basis, dlg.paid, dlg.pay_method):
+            self.assertTrue(enabled.isEnabled())
+        self.assertFalse(dlg.tax.isEnabled())
+        names = treasury_view.account_names(self.con, treasury_view.ACCOUNTS)
+        self.assertEqual([dlg.pay_method.itemData(i) for i in range(dlg.pay_method.count())],
+                         list(treasury_view.ACCOUNTS))
+        self.assertEqual([dlg.pay_method.itemText(i) for i in range(dlg.pay_method.count())],
+                         [names[code] for code in treasury_view.ACCOUNTS])
+
+    def test_payment_fields_stay_locked_without_the_treasury_permission(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        def session_with(username, *permissions):
+            user = users.create_user(self.con, self.admin, username, username, "Buyer12345", "cashier")
+            for permission in permissions:
+                users.set_permission(self.con, self.admin, user.id, permission, True)
+            return Session(self.con, user)
+
+        locked = self.dialog(session_with("buyer1", "purchases.post"))
+        for widget in (locked.paid, locked.pay_method):
+            self.assertFalse(widget.isEnabled())
+            self.assertIn("الخزينة", widget.toolTip())
+        open_form = self.dialog(session_with("buyer2", "purchases.post", "treasury.manage"))
+        self.assertTrue(open_form.paid.isEnabled() and open_form.pay_method.isEnabled())
+
+    def test_remaining_label_follows_the_paid_amount(self):
         dlg = self.dialog()
         self.add_row(dlg, self.battery, 2, "100")
-        # Force values into the fields that remain disabled (as a stray future edit
-        # might) to prove the summary and the posted total ignore them completely.
+        for text, parts in (("", ("يُضاف بالكامل لرصيد المورد", "200.00")), ("50", ("المتبقي لرصيد المورد", "150.00")),
+                            ("200", ("المتبقي لرصيد المورد", "0.00")), ("300", ("يتجاوز إجمالي الفاتورة",)),
+                            ("abc", ("المدفوع الآن غير صحيح",))):
+            with self.subTest(paid=text):
+                dlg.paid.setText(text)
+                for part in parts:
+                    self.assertIn(part, dlg._rem_lbl.text())
+
+    def fund(self, account, amount=1_000_000):
+        from morv.infra import treasury
+
+        partner = treasury.add_partner(self.con, self.admin, "شريك وهمي")
+        treasury.post_movement(self.con, self.admin, request_key=f"ui-fund-{account}", kind="partner_capital",
+                               amount=amount, memo="تمويل اختبار", money_account=account, partner_id=partner.id)
+
+    def payment_dialog(self, paid, account="1130"):
+        dlg = self.dialog()
+        self.add_row(dlg, self.battery, 2, "100")
+        dlg.inv_no.setText("S-1")
+        dlg.pay_method.setCurrentIndex(dlg.pay_method.findData(account))
+        dlg.paid.setText(paid)
+        return dlg
+
+    def movements(self):
+        return self.con.execute("SELECT kind, amount, credit_account, supplier_id, reference "
+                                "FROM treasury_movements WHERE kind='supplier_payment'").fetchall()
+
+    def test_paid_now_posts_the_invoice_and_the_supplier_payment_together(self):
+        from morv.infra import treasury
+
+        self.fund("1130")
+        dlg = self.payment_dialog("50")
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        number = self.con.execute("SELECT number FROM purchase_invoices WHERE id=?", (dlg.posted.id,)).fetchone()[0]
+        self.assertEqual(self.movements(), [("supplier_payment", 5000, "1130", self.sup, number)])
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 15000)
+
+    def test_paid_above_the_total_or_invalid_text_posts_nothing(self):
+        self.fund("1130")
+        for paid, expected in (("300", "لا يتجاوز"), ("abc", "المدفوع الآن")):
+            with self.subTest(paid=paid):
+                dlg = self.payment_dialog(paid)
+                dlg.post()
+                self.assertIsNone(dlg.posted)
+                self.assertIn(expected, dlg.notice.text())
+                self.assertEqual((self.invoices(), self.movements()), (0, []))
+
+    def test_unfunded_account_asks_for_confirmation_before_anything_is_posted(self):
+        from unittest import mock
+
+        dlg = self.payment_dialog("50")
+        with mock.patch("morv.ui.purchases_page.ask", return_value=False) as asked:
+            dlg.post()
+        self.assertIn("رصيد الحساب الدافع لا يكفي", asked.call_args.args[2])
+        self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
+        self.assertTrue(dlg.post_btn.isEnabled())
+        with mock.patch("morv.ui.purchases_page.ask", return_value=True):
+            dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+
+    def test_disabled_tax_field_never_affects_the_shown_or_posted_total(self):
+        dlg = self.dialog()
+        self.add_row(dlg, self.battery, 2, "100")
+        # Force a value into the field that remains disabled (as a stray future edit
+        # might) to prove the summary and the posted total ignore it completely.
         dlg.tax.setText("20")
-        dlg.paid.setText("999")
         dlg._refresh_summary()
         self.assertIn("200.00", dlg._total_lbl.text())
         self.assertIn("200.00", dlg._rem_lbl.text())

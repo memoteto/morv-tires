@@ -307,6 +307,19 @@ def post_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, a
                             day, reference, confirmed, False)
 
 
+def post_supplier_payment_in_transaction(con: sqlite3.Connection, by, *, request_key: str, amount: int, memo: str,
+                                         money_account: str, supplier_id: int, movement_date: str | None = None,
+                                         reference: str | None = None, confirmed: bool = False) -> PostedMovement:
+    """Post a supplier payment inside the caller's open transaction so it can roll back with it."""
+    if not con.in_transaction:
+        raise TreasuryError("الترحيل هنا يلزمه معاملة مفتوحة من المنسق")
+    key, memo, reference, day, _partner, supplier_id = _prepare(
+        con, by, request_key, "supplier_payment", amount, memo, money_account, None, None, supplier_id,
+        movement_date, reference)
+    return _post_locked(con, by, key, "supplier_payment", amount, memo, money_account, None, None, supplier_id,
+                        day, reference, confirmed, False)
+
+
 def vat_position(con: sqlite3.Connection, period_end: str, movement_date: str | None = None) -> VatPosition:
     """Cumulative balances include later treasury entries explicitly attributed to the same period."""
     try:
