@@ -1,0 +1,5 @@
+source_ref=feat/rfq-ux-02-entry
+source_sha=b25bc0ed1bf667b67226d081864a89e402fb34df
+checkout_sha=fb41776d3ee93f67579c24f30a5f1b1b0c753dd5
+run_id=46934376944
+run_attempt=1
