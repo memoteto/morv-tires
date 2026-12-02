@@ -52,18 +52,29 @@ def require_communication(con, by, document_permission: str) -> None:
     require(con, by, "whatsapp.communicate", WhatsAppError)
 
 
+def reminder_context(con, by, contract_id: int):
+    """Resolve the current contract and consent flags inside an authorized read snapshot."""
+    if not con.in_transaction:
+        raise WhatsAppError("تحقق من التذكير داخل لقطة العقد")
+    require_communication(con, by, "installments.manage")
+    config = load(con)
+    require_enabled(config, "installment_reminder")
+    if type(contract_id) is not int or contract_id <= 0:
+        raise WhatsAppError("هوية العقد غير صالحة")
+    row = con.execute(
+        "SELECT cu.id, cu.name, cu.active, cu.whatsapp_ok, c.whatsapp_ok "
+        "FROM installment_contracts c JOIN customers cu ON cu.id=c.customer_id "
+        "WHERE c.id=?", (contract_id,)).fetchone()
+    if row is None:
+        raise WhatsAppError("العقد غير موجود")
+    require_reminder_consent(row[2] == 1, row[3] == 1, row[4] == 1)
+    return config, row[0], row[1]
+
+
 def reminder_phone(con, by, contract_id: int, customer_id: int, selected: str) -> str:
     """Check current recipient and both consent layers; due amounts are a separate gate."""
     with read_snapshot(con):
-        require_communication(con, by, "installments.manage")
-        require_enabled(load(con), "installment_reminder")
-        if type(contract_id) is not int or type(customer_id) is not int:
-            raise WhatsAppError("هوية العقد أو العميل غير صالحة")
-        row = con.execute(
-            "SELECT cu.active, cu.whatsapp_ok, c.whatsapp_ok "
-            "FROM installment_contracts c JOIN customers cu ON cu.id=c.customer_id "
-            "WHERE c.id=? AND cu.id=?", (contract_id, customer_id)).fetchone()
-        if row is None:
+        _, current_id, _ = reminder_context(con, by, contract_id)
+        if type(customer_id) is not int or customer_id != current_id:
             raise WhatsAppError("العقد لا يخص العميل المحدد")
-        require_reminder_consent(row[0] == 1, row[1] == 1, row[2] == 1)
         return whatsapp_consents.require_current(con, "customer", customer_id, "installment_reminder", selected)
