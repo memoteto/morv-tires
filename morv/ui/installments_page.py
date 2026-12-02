@@ -18,7 +18,7 @@ from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestD
 from morv.ui.listpage import PAGE, ListPage, TupleModel
 from morv.ui.notifications import notify
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
-                              primary_button, ro_field)
+                              primary_button, ro_field, space_button_icon)
 
 DOWN_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"))
 COLLECT_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"),
@@ -232,8 +232,9 @@ class ContractsPage(ListPage):
                 whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
             except WhatsAppError:
                 return
-            self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
-                                       lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
+            reminder_button = self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                                                         lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
+            space_button_icon(reminder_button)
 
     def preview_whatsapp(self, contract_id):
         from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview

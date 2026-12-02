@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from morv.core.money import fmt
 from morv.core.sales_rules import Payment
+from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import WhatsAppConfig
 from morv.infra import installment_view, installments, sales, settings, shop, users, whatsapp, whatsapp_consents
@@ -173,6 +174,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
             self.assertEqual(data.row.remaining, row.remaining)
             self.assertIn(fmt(row.remaining), data.message)
             self.assertIn(row.due_date, data.message)
+            self.assertIn(ltr(row.due_date), data.message)
             self.assertIn("Test Shop", data.message)
         for offset in (-8, -2, 1, 8):
             with self.assertRaises(WhatsAppError):
@@ -296,3 +298,64 @@ class WhatsAppSettingsTest(unittest.TestCase):
         self.assertEqual(reminder_list_view(self.con, self.admin, today=reference).reminder_count, 1)
         whatsapp.save(self.con, self.admin, replace(custom, reminder_offsets=()), expected=custom)
         self.assertEqual(reminder_list_view(self.con, self.admin, today=reference).rows, ())
+
+
+    def test_returned_contract_is_excluded_without_writing_on_read(self):
+        from morv.infra import ledger, sale_returns
+        from morv.infra.sale_returns import ReturnLineIn
+
+        _, contract, row, _ = self.reminder_fixture()
+        sale_id, line_id = self.con.execute(
+            "SELECT c.sale_id, l.id FROM installment_contracts c JOIN sale_lines l ON l.sale_id=c.sale_id "
+            "WHERE c.id=?", (contract,)).fetchone()
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=row.due_date).reminder_count, 1)
+        sale_returns.post_return(self.con, self.admin, request_key="wa-reminder-return",
+                                 sale_id=sale_id, lines=[ReturnLineIn(line_id, 1, "sound")],
+                                 reason="مرتجع تجريبي", return_date=date.today().isoformat())
+        self.assertEqual(installment_view.collection_view(self.con, contract).remaining_total, 0)
+        before = tuple(self.con.iterdump())
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=row.due_date).rows, ())
+        with self.assertRaises(WhatsAppError):
+            reminder_recipient(self.con, self.admin, contract, today=row.due_date)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_monthly_interest_tax_keeps_reminder_eligible_until_tax_is_paid(self):
+        from morv.core import installment_tax as calc
+        from morv.infra import ledger, tax_settings
+
+        today = date.today().isoformat()
+        cid = self.customer("55", True)
+        shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
+        config = replace(tax_settings.load(self.con), enabled=True, installment_enabled=True,
+                         installment_base="before_tax", reference_rate_bp=2725, reference_date=today)
+        tax_settings.save(self.con, self.admin, config, "إعداد اختبار", confirmed=True)
+        item = self.con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('service','WA-VAT','Test','test',100000,100000,100000) RETURNING id").fetchone()[0]
+        sale = sales.post_sale(self.con, self.admin, request_key="wa-tax-sale", customer_id=cid,
+                               lines=[SaleLineIn(item, 1, 100000)], payments=[Payment("installment", 114000)],
+                               sale_date=today, prices_tax_inclusive=False)
+        due = (date.today() + timedelta(days=30)).isoformat()
+        contract = installments.post_contract(
+            self.con, self.admin, request_key="wa-tax-contract", sale_id=sale.id, down=0, rate_bp=3000,
+            months=12, first_due=due, national_id="29001011201234", contract_date=today,
+            tax_collection=calc.MONTHLY, whatsapp_ok=True).id
+        whatsapp.save(self.con, self.admin, self.config(), expected=self.default)
+        whatsapp_consents.grant(self.con, self.admin, "customer", cid, "installment_reminder",
+                                "01100000055", confirmed=True, expected=None)
+        amount, tax = self.con.execute(
+            "SELECT amount,tax FROM installment_rows WHERE contract_id=? AND no=1", (contract,)).fetchone()
+        self.assertEqual(tax, 81)
+        installments.collect_payment(self.con, self.admin, request_key="wa-tax-before-tax", contract_id=contract,
+                                     amount=amount, method="cash", payment_date=today)
+        before = tuple(self.con.iterdump())
+        result = reminder_list_view(self.con, self.admin, today=due)
+        self.assertEqual([r.contract_id for r in result.rows], [contract])
+        preview = prepare_reminder_preview(self.con, self.admin, contract, cid, 1, "01100000055", today=due)
+        self.assertEqual(preview.row.remaining, tax)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        installments.collect_payment(self.con, self.admin, request_key="wa-tax-final", contract_id=contract,
+                                     amount=tax, method="cash", payment_date=today)
+        self.assertEqual(reminder_list_view(self.con, self.admin, today=due).rows, ())
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])

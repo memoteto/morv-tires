@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from morv.core.money import fmt
+from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, confirmed_phone, require_enabled
 from morv.infra import installment_view, shop, whatsapp, whatsapp_consents
@@ -87,7 +88,7 @@ def prepare_reminder_preview(con, by, contract_id: int, customer_id: int, row_no
         identity = shop.load(con)
         values = {
             "اسم_العميل": recipient.name, "رقم_العقد": recipient.contract_number,
-            "رقم_القسط": str(row.no), "تاريخ_الاستحقاق": row.due_date,
+            "رقم_القسط": str(row.no), "تاريخ_الاستحقاق": ltr(row.due_date),
             "المبلغ_المستحق": fmt(row.remaining), "المبلغ_المدفوع": fmt(row.paid),
             "المبلغ_المتأخر": fmt(view.overdue_amount), "الرصيد_المتبقي": fmt(view.remaining_total),
             "اسم_المحل": identity.name, "رقم_التواصل": identity.whatsapp or identity.phone,

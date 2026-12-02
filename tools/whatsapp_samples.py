@@ -250,6 +250,9 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         reminder = next((b for b in actions if b.text() == "تذكير عبر واتساب"), None)
         if reminder is None or not reminder.isVisible() or not reminder.isEnabled():
             raise RuntimeError(f"audit: reminder action missing at {tag}")
+        header = listing.view.horizontalHeader()
+        print(f"audit: reminder table {tag}: viewport={listing.view.viewport().width()} "
+              f"header={header.length()} horizontal_max={listing.view.horizontalScrollBar().maximum()}", flush=True)
         capture(win, app, out, f"page_installments_reminder_action_{tag}", report)
         dlg = ReminderWhatsAppPreview(session, contract_id, win)
         try:
@@ -268,6 +271,8 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
                         or dlg.scroll.horizontalScrollBar().maximum()
                         or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
                     raise RuntimeError(f"audit: reminder preview clipped or invalid at {tag}")
+                print(f"audit: reminder dialog {tag} {state}: window={dlg.width()}x{dlg.height()} "
+                      f"message={dlg.message.width()}x{dlg.message.height()}", flush=True)
                 capture(dlg, app, out, f"dlg_whatsapp_reminder_{state}_{tag}", report,
                         dialog=True, screen_h=screen_h)
         finally:

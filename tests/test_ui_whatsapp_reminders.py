@@ -44,6 +44,12 @@ class ReminderWhatsAppTest(unittest.TestCase):
         before = tuple(self.fixture.con.iterdump())
         with patch("morv.ui.whatsapp_reminder_dialog.QDesktopServices") as desktop:
             desktop.openUrl.return_value = True
+            from morv.ui import tokens
+
+            self.assertEqual(dlg.message.minimumHeight(), tokens.LAYOUT["print_policy_min_height"])
+            self.assertEqual(dlg.open_button.objectName(), "primary")
+            self.assertNotEqual(dlg.close_button.objectName(), "primary")
+            self.assertFalse(dlg.open_button.autoDefault())
             self.assertFalse(dlg.open_button.isEnabled())
             dlg.row.setCurrentIndex(1)
             self.assertFalse(dlg.open_button.isEnabled())
@@ -52,6 +58,7 @@ class ReminderWhatsAppTest(unittest.TestCase):
             self.assertTrue(dlg.open_button.property("spacedIcon"))
             self.assertEqual(dlg.phone.currentText(), ltr("+201100000011"))
             self.assertIn(fmt(self.row.remaining), dlg.message.toPlainText())
+            self.assertIn(ltr(self.row.due_date), dlg.message.toPlainText())
             desktop.openUrl.assert_not_called()
             dlg.open_button.click()
             desktop.openUrl.assert_called_once()
@@ -109,6 +116,7 @@ class ReminderWhatsAppTest(unittest.TestCase):
         actions = [b for _layout, buttons in listing._action_groups for b in buttons]
         reminder = next(b for b in actions if b.text() == "تذكير عبر واتساب")
         self.assertTrue(wait_until(lambda: reminder.isVisible() and reminder.isEnabled()))
+        self.assertTrue(reminder.property("spacedIcon"))
         with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
             reminder.click()
             preview.assert_called_once_with(self.contract)

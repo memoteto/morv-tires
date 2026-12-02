@@ -1,7 +1,7 @@
 """Preview one consented installment reminder and open its chat only after a fresh check."""
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QComboBox, QPlainTextEdit
+from PySide6.QtWidgets import QComboBox, QPlainTextEdit, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -9,7 +9,7 @@ from morv.core.whatsapp import WhatsAppError, chat_url
 from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_recipient
 from morv.ui import tokens
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, icon_button, muted, space_button_icon
+from morv.ui.widgets import field, muted, primary_button, space_button_icon
 
 
 def _row_label(row):
@@ -41,12 +41,14 @@ class ReminderWhatsAppPreview(Modal):
         self.message.document().setDefaultTextOption(option)
         self.body.addWidget(field("معاينة نص الرسالة", self.message))
         self.body.addWidget(muted("فتح واتساب ينقل الرقم ونص الرسالة إلى الخدمة. الإرسال يدوي فقط."))
-        self.open_button = icon_button("فتح واتساب", "fa6-whatsapp")
+        self.open_button = primary_button("فتح واتساب", "fa6-whatsapp")
         self.open_button.setEnabled(False)
         self.open_button.setAutoDefault(False)
         space_button_icon(self.open_button)
         self.add_footer_widget(self.open_button)
-        self.add_close_footer()
+        self.close_button = QPushButton("إغلاق")
+        self.close_button.clicked.connect(self.accept)
+        self.add_footer_widget(self.close_button)
         self.row.currentIndexChanged.connect(self.refresh_preview)
         self.phone.currentIndexChanged.connect(self.refresh_preview)
         self.open_button.clicked.connect(self.open_whatsapp)
