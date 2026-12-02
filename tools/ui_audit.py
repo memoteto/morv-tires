@@ -663,6 +663,34 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 # A stacked or short layout may put the summary below the initial viewport.
                 area.ensureWidgetVisible(form.freight_basis_field if amount != "0" else form.ship)
                 _capture_checked(win, app, out, f"form_purchase_vat_{mode}_{freight}_summary_{tag}", report)
+        from morv.ui import modal as _modal
+        from morv.ui import purchases_page as _pp
+        form.paid.setText("500")
+        workspace.summary_area.verticalScrollBar().setValue(0)
+        _settle(app)
+        _diag272(form, workspace, f"paid_{tag}")
+        _capture_checked(win, app, out, f"diag_paid_summary_{tag}", report)
+        shown = {}
+
+        def _grab_ask(parent, title, text, danger=False):
+            dlg = _modal.Confirm(title, text, parent, danger)
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"diag_confirm_{tag}", report, dialog=True, screen_h=screen_h)
+            shown["text"] = text
+            dlg.close()
+            dlg.deleteLater()
+            return False
+
+        original_ask = _pp.ask
+        _pp.ask = _grab_ask
+        try:
+            form.post()
+        finally:
+            _pp.ask = original_ask
+        if "text" not in shown:
+            raise RuntimeError("diag: confirmation dialog was not shown")
+        form.paid.setText("")
         # Instantiate exactly the production detail dialog with the populated draft.
         dlg = PurchaseVatDialog(form._vat_mode, form._vat_freight, form._rows,
                                 form._default_vat_rate(), form)
