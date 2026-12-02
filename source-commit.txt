@@ -1,0 +1,5 @@
+source_ref=diag/pr272-summary
+source_sha=976f8c5a22e2e86db04af9d02bc221300ed14e6a
+checkout_sha=13e0135d3eb25e4eb32d6347b489206c3de497bb
+run_id=46819851421
+run_attempt=1
