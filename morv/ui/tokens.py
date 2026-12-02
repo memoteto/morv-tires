@@ -41,6 +41,7 @@ LAYOUT = dict(
     settings_card_min=320, settings_group_header_min=54, settings_link_min=44,
     settings_user_list_max=320, settings_partner_preview_max=420,
     compact_card_padding_x=14, compact_card_padding_y=10, compact_card_spacing=6,
+    invoice_summary_spacing=4, invoice_summary_row_pad=2, invoice_payment_combo_min=162,
     adaptive_table_row_min=36, adaptive_table_control_target=92,
     modal_small_width=460, modal_medium_width=600, modal_large_width=900,
     modal_screen_margin_x=40, modal_screen_margin_y=60,

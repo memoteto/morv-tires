@@ -173,10 +173,10 @@ def field_label(text: str) -> QLabel:
     return lbl
 
 
-def kv_row(label: str, value_widget: QWidget) -> QWidget:
+def kv_row(label: str, value_widget: QWidget, *, pad: int = 4) -> QWidget:
     w = QWidget()
     h = QHBoxLayout(w)
-    h.setContentsMargins(0, 4, 0, 4)
+    h.setContentsMargins(0, pad, 0, pad)
     h.addWidget(field_label(label))
     h.addStretch(1)
     h.addWidget(value_widget)

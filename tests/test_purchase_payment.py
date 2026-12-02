@@ -3,8 +3,9 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from morv.infra import ledger, purchasing, treasury, users
+from morv.infra import ledger, period_lock, purchase_returns, purchasing, supplier_statement, treasury, users
 from morv.infra.purchase_payment import post_invoice_with_payment
+from morv.infra.purchase_returns import ReturnLine
 from morv.infra.purchasing import PurchaseError, PurchaseLine
 from tests.test_purchasing import Base
 
@@ -175,6 +176,90 @@ class PurchasePaymentTest(Base):
         self.assertEqual((again.payment.id, again.payment.replayed), (first.payment.id, True))
         self.assertEqual(self.con.execute("SELECT movement_date FROM treasury_movements WHERE id=?",
                                           (first.payment.id,)).fetchone()[0], "2026-11-20")
+
+
+    def lock_through(self, day):
+        period_lock.lock_period(self.con, self.admin, request_key=f"lock-{day}", through_date=day)
+
+    def test_a_closed_period_refuses_invoice_and_payment_and_writes_nothing(self):
+        self.fund()
+        self.lock_through("2026-11-05")
+        before = self.snapshot()
+        for paid in (0, 1000):
+            with self.subTest(paid=paid), self.assertRaises(PurchaseError) as caught:
+                post_invoice_with_payment(self.con, self.admin, self.request(), paid=paid, money_account="1130")
+            self.assertIn("مقفل", str(caught.exception))
+            self.assertEqual(self.snapshot(), before)
+
+    def test_a_payment_dated_inside_a_closed_period_is_refused_even_when_the_invoice_is_open(self):
+        from morv.infra import purchase_payment
+
+        class Day(date):
+            @classmethod
+            def today(cls):
+                return cls.fromisoformat("2026-11-04")
+
+        self.fund()
+        self.lock_through("2026-11-05")
+        before = self.snapshot()
+        with mock.patch.object(purchase_payment, "date", Day), self.assertRaises(PurchaseError) as caught:
+            post_invoice_with_payment(self.con, self.admin, self.request(invoice_date="2026-11-20"), paid=1000,
+                                      money_account="1130")
+        self.assertIn("مقفلة", str(caught.exception))
+        self.assertEqual(self.snapshot(), before)
+
+    def statement(self):
+        return supplier_statement.statement(self.con, self.sup, "2026-11-01", date.today().isoformat())
+
+    def test_wa9_statement_shows_the_invoice_the_payment_and_the_remaining_balance(self):
+        self.fund()
+        done = post_invoice_with_payment(self.con, self.admin, self.request(), paid=12000, money_account="1130")
+        st = self.statement()
+        invoice_row, payment_row = st.rows
+        self.assertEqual((invoice_row.text, invoice_row.credit, invoice_row.debit), ("فاتورة شراء", TOTAL, 0))
+        self.assertEqual((payment_row.doc, payment_row.text, payment_row.debit),
+                         (done.payment.number, "سداد مورد", 12000))
+        self.assertEqual((st.debit_total, st.credit_total, st.closing), (12000, TOTAL, TOTAL - 12000))
+        self.assertEqual(st.closing, treasury.supplier_owed(self.con, self.sup))
+        self.assertEqual(st.closing, -ledger.account_balance(self.con, "2110"))
+
+    def test_wa9_statement_follows_a_supplier_return_and_a_payment_reversal(self):
+        self.fund()
+        done = post_invoice_with_payment(self.con, self.admin, self.request(), paid=12000, money_account="1130")
+        line = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (done.invoice.id,)).fetchone()[0]
+        purchase_returns.post_return(self.con, self.admin, request_key="return-0001", supplier_id=self.sup,
+                                     lines=[ReturnLine(line, 1)], reason="مرتجع وهمي", return_date="2026-11-03")
+        st = self.statement()
+        returned = [r for r in st.rows if r.text == "مرتجع مورد"]
+        self.assertEqual([(r.debit, r.credit) for r in returned], [(10000, 0)])
+        self.assertEqual(st.closing, TOTAL - 12000 - 10000)
+        treasury.reverse_movement(self.con, self.admin, request_key="rev-pay-0001", movement_id=done.payment.id,
+                                  memo="عكس دفعة وهمية")
+        st = self.statement()
+        self.assertEqual((st.rows[-1].text, st.rows[-1].credit), ("عكس سداد مورد", 12000))
+        self.assertEqual(st.closing, TOTAL - 10000)
+        self.assertEqual(st.closing, treasury.supplier_owed(self.con, self.sup))
+        self.assertEqual(st.closing, -ledger.account_balance(self.con, "2110"))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertReconciled()
+
+    def test_a_replay_after_the_payment_date_was_closed_is_refused_and_never_duplicates(self):
+        from morv.infra import purchase_payment
+
+        class Day(date):
+            @classmethod
+            def today(cls):
+                return cls.fromisoformat("2026-11-03")
+
+        self.fund()
+        req = self.request()
+        with mock.patch.object(purchase_payment, "date", Day):
+            post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")
+        self.lock_through("2026-11-05")
+        before = self.snapshot()
+        with self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")
+        self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":
