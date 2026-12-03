@@ -196,13 +196,54 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
     finally:
         whatsapp.save(con, by, original, expected=enabled)
 
-def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, settle):
-    from dataclasses import replace
+def _audit_contract(con, by, party, prefix, *, reminders):
+    """A real posted contract owned by one audit scenario; repeated themes reuse it."""
     from datetime import date, timedelta
 
     from morv.core.sales_rules import Payment
-    from morv.infra import installment_view, installments, sales, whatsapp
+    from morv.infra import installments, sales
     from morv.infra.sales import SaleLineIn
+
+    existing = con.execute("SELECT id,customer_id FROM installment_contracts WHERE request_key=?",
+                           (f"{prefix}-contract",)).fetchone()
+    if existing is not None:
+        if existing[1] != party.id:
+            raise RuntimeError("audit: contract fixture owner changed")
+        return existing[0]
+    today = date.today()
+    item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
+    sale = sales.post_sale(con, by, request_key=f"{prefix}-sale", customer_id=party.id,
+                          lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("installment", 20000)],
+                          sale_date=today.isoformat())
+    return installments.post_contract(
+        con, by, request_key=f"{prefix}-contract", sale_id=sale.id, down=5000, rate_bp=1500,
+        months=2, first_due=(today + timedelta(days=30)).isoformat(), national_id="29001011201234",
+        down_method="cash", contract_date=today.isoformat(), whatsapp_ok=reminders).id
+
+
+def _audit_receipt_payment(session):
+    """Never collect against the separate reminder scenario."""
+    from morv.infra import installments
+
+    con, by = session.con, session.user
+    party = _party(session, "customer", "عميل تحصيل تجريبي", "01099997780", "01199997780")
+    contract_id = _audit_contract(con, by, party, "audit-wa-receipt-installment", reminders=False)
+    existing = con.execute("SELECT id,contract_id FROM installment_payments WHERE request_key=?",
+                           ("audit-wa-payment",)).fetchone()
+    if existing:
+        if existing[1] != contract_id:
+            raise RuntimeError("audit: receipt payment belongs to a different fixture")
+        return contract_id, party.id, existing[0]
+    payment = installments.collect_payment(con, by, request_key="audit-wa-payment", contract_id=contract_id,
+                                          amount=10000, method="cash")
+    return contract_id, party.id, payment.id
+
+
+def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, settle):
+    from dataclasses import replace
+    from datetime import date
+
+    from morv.infra import installment_view, whatsapp
     from morv.ui import tokens
     from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
 
@@ -212,21 +253,13 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
     if grant is None or not grant.active:
         whatsapp_consents.grant(con, by, "customer", party.id, "installment_reminder", party.mobile,
                                 confirmed=True, expected=grant)
-    existing = con.execute("SELECT id FROM installment_contracts WHERE request_key=?",
-                           ("audit-wa-reminder-contract",)).fetchone()
     today = date.today()
-    if existing is None:
-        item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
-        sale = sales.post_sale(con, by, request_key="audit-wa-reminder-sale", customer_id=party.id,
-                              lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("installment", 20000)],
-                              sale_date=today.isoformat())
-        contract_id = installments.post_contract(
-            con, by, request_key="audit-wa-reminder-contract", sale_id=sale.id, down=5000, rate_bp=1500,
-            months=2, first_due=(today + timedelta(days=30)).isoformat(), national_id="29001011201234",
-            down_method="cash", contract_date=today.isoformat(), whatsapp_ok=True).id
-    else:
-        contract_id = existing[0]
+    contract_id = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
     row = installment_view.collection_view(con, contract_id).rows[0]
+    print(f"audit: reminder fixture {tag}: contract={contract_id}; first_due={row.due_date}; "
+          f"amount={row.amount}; paid={row.paid}; remaining={row.remaining}", flush=True)
+    if row.remaining <= 0:
+        raise RuntimeError(f"audit: reminder fixture unexpectedly settled at {tag}")
     original = whatsapp.load(con)
     templates = dict(original.templates, installment_reminder=(
         "مرحبًا {اسم_العميل}،\nتذكير بالقسط {رقم_القسط} من العقد {رقم_العقد}.\n"
@@ -366,7 +399,7 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
     from PySide6.QtTest import QTest
 
     from morv.core.sales_rules import Payment
-    from morv.infra import customer_receipts, installments, sales, shop, whatsapp, whatsapp_receipts
+    from morv.infra import customer_receipts, installment_view, sales, shop, whatsapp, whatsapp_receipts
     from morv.core.whatsapp import WhatsAppError
     from morv.infra.db.connection import transaction
     from morv.infra.sales import SaleLineIn
@@ -387,14 +420,15 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                                                     amount=10000, method="transfer").id
     else:
         receipt_id = receipt[0]
-    contract_id, installment_customer = con.execute(
-        "SELECT id,customer_id FROM installment_contracts WHERE request_key='audit-wa-reminder-contract'").fetchone()
-    payment = con.execute("SELECT id FROM installment_payments WHERE request_key='audit-wa-payment'").fetchone()
-    if payment is None:
-        payment_id = installments.collect_payment(con, by, request_key="audit-wa-payment", contract_id=contract_id,
-                                                  amount=10000, method="cash").id
-    else:
-        payment_id = payment[0]
+    reminder_contract = con.execute(
+        "SELECT id FROM installment_contracts WHERE request_key='audit-wa-reminder-contract'").fetchone()[0]
+    before_reminder = installment_view.collection_view(con, reminder_contract)
+    contract_id, installment_customer, payment_id = _audit_receipt_payment(session)
+    after_reminder = installment_view.collection_view(con, reminder_contract)
+    if contract_id == reminder_contract or after_reminder != before_reminder:
+        raise RuntimeError("audit: receipt scenario changed the reminder contract")
+    print(f"audit: isolated receipt fixture {tag}: reminder={reminder_contract}; receipt={contract_id}; "
+          f"reminder_first_remaining={after_reminder.rows[0].remaining}", flush=True)
     original = whatsapp.load(con)
     enabled = replace(original, enabled=True, enabled_types=("customer_receipt", "installment_receipt"))
     whatsapp.save(con, by, enabled, expected=original)

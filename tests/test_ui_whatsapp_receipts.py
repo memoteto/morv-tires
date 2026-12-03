@@ -110,6 +110,43 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         self.f.setUp()
         self.session = Session(self.f.con, self.f.admin)
 
+    def test_audit_receipt_fixture_keeps_reminder_eligible_across_themes(self):
+        from dataclasses import replace
+        from datetime import date
+
+        from morv.infra import installment_view, installments, whatsapp, whatsapp_consents, whatsapp_reminders
+        from tools.whatsapp_samples import _audit_contract, _audit_receipt_payment, _party
+
+        con, by = self.f.con, self.f.admin
+        con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('service','AUDIT-WA','Test','test',10000,10000,10000)")
+        party = _party(self.session, "customer", "Reminder fixture", "01099997777", "01199997777")
+        contract = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
+        before = installment_view.collection_view(con, contract)
+        offset = (date.today() - date.fromisoformat(before.rows[0].due_date)).days
+        config = whatsapp.load(con)
+        enabled = replace(config, enabled_types=("installment_reminder", "installment_receipt"),
+                          reminder_offsets=(offset,))
+        whatsapp.save(con, by, enabled, expected=config)
+        self.assertEqual(whatsapp_reminders.reminder_count(con, by), 1)
+        self.assertTrue(whatsapp_consents.status(
+            con, by, "customer", party.id, "installment_reminder", party.mobile).active)
+        receipt_contract, _, payment = _audit_receipt_payment(self.session)
+        self.assertNotEqual(receipt_contract, contract)
+        self.assertEqual(installment_view.collection_view(con, contract), before)
+        self.assertEqual(whatsapp_reminders.reminder_count(con, by), 1)
+        snapshot = tuple(con.iterdump())
+        self.assertEqual(_audit_receipt_payment(self.session)[::2], (receipt_contract, payment))
+        self.assertEqual(tuple(con.iterdump()), snapshot)
+        self.assertEqual(whatsapp_reminders.reminder_count(con, by), 1)
+        # Reproduce the previous fixture's failure with its actual amount and oldest-first allocation.
+        installments.collect_payment(con, by, request_key="audit-old-shared-contract",
+                                     contract_id=contract, amount=10000, method="cash")
+        after = installment_view.collection_view(con, contract)
+        self.assertEqual((before.rows[0].remaining, after.rows[0].remaining), (8625, 0))
+        self.assertEqual(whatsapp_reminders.reminder_count(con, by), 0)
+
     def test_real_rtl_click_selects_payment_and_pdf_has_exact_allocations(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
