@@ -82,6 +82,13 @@ def get_app():
         _app = App.instance() or App([])
         from morv.ui import workers
         workers.SYNC = True
+        from morv.ui.guidance_dialog import GuidanceDialog
+
+        def refuse_to_block(self, *_args):
+            raise AssertionError(f"a test opened the real blocking guidance dialog: {self.guidance.headline}")
+
+        # A real exec() would hang offscreen CI; tests that show it must record it with capture_refusals.
+        GuidanceDialog.exec = refuse_to_block
         import atexit
         atexit.register(_shutdown)
     return _app
