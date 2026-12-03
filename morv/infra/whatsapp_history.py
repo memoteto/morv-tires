@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders
+from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders, whatsapp_returns
 from morv.infra.db.connection import read_snapshot, transaction
 
 _PREFIX = "whatsapp.contact."
@@ -16,6 +16,8 @@ _KINDS = {
     "installment_reminder": ("customer", "installments.manage"),
     "customer_receipt": ("customer", "receipts.post"),
     "installment_receipt": ("customer", "installments.manage"),
+    "sale_return": ("customer", "sales.return"),
+    "purchase_return": ("supplier", "purchases.post"),
 }
 _OUTCOMES = ("opened", "failed")
 _ENTITY = "whatsapp.contact"
@@ -47,6 +49,10 @@ def _fresh(con, by, data):
         doc = data.document
         fresh = whatsapp_receipts.prepare_receipt_preview(con, by, doc.kind, doc.id, doc.customer_id, data.phone)
         return fresh, doc.kind, doc.customer_id, doc.id, doc.number, None
+    if isinstance(data, whatsapp_returns.ReturnPreview):
+        doc = data.document
+        fresh = whatsapp_returns.prepare_return_preview(con, by, doc.kind, doc.id, doc.party_id, data.phone)
+        return fresh, doc.kind, doc.party_id, doc.id, doc.number, None
     if isinstance(data, whatsapp_reminders.ReminderPreview):
         fresh = whatsapp_reminders.prepare_reminder_preview(
             con, by, data.contract_id, data.customer_id, data.row.no, data.phone)
