@@ -1,0 +1,641 @@
+{
+  "source": "9b1919c",
+  "kind": "design-only synthetic Qt",
+  "captures": [
+    {
+      "state": "list_empty",
+      "title": "قائمة فارغة",
+      "file": "list_empty_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_ten",
+      "title": "عشرة عروض محفوظة",
+      "file": "list_ten_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_five",
+      "title": "خمسة عروض محددة",
+      "file": "list_five_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_search",
+      "title": "بحث وتصفية",
+      "file": "list_search_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_rfq",
+      "title": "طلبات اختيارية",
+      "file": "list_rfq_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_empty",
+      "title": "عرض جديد",
+      "file": "entry_empty_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_filled",
+      "title": "عرض محفوظ",
+      "file": "entry_filled_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_add",
+      "title": "إضافة صنف",
+      "file": "entry_add_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_edit",
+      "title": "تحرير مباشر",
+      "file": "entry_edit_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_advanced",
+      "title": "شروط متقدمة",
+      "file": "entry_advanced_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_needs",
+      "title": "تحديد الاحتياج",
+      "file": "compare_needs_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_three",
+      "title": "ثلاثة عروض",
+      "file": "compare_three_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_five",
+      "title": "خمسة عروض",
+      "file": "compare_five_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_partial",
+      "title": "عرض ناقص",
+      "file": "compare_partial_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_best",
+      "title": "مورد منفرد",
+      "file": "compare_best_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_proposal",
+      "title": "اقتراح شراء",
+      "file": "compare_proposal_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_manual",
+      "title": "تخصيص داخل المصفوفة",
+      "file": "compare_manual_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_details",
+      "title": "تفاصيل الخطة",
+      "file": "compare_details_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_warning",
+      "title": "تحذير مؤثر",
+      "file": "compare_warning_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_blocked",
+      "title": "مقارنة قديمة",
+      "file": "compare_blocked_1366x768_light.png",
+      "theme": "light",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_empty",
+      "title": "قائمة فارغة",
+      "file": "list_empty_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_ten",
+      "title": "عشرة عروض محفوظة",
+      "file": "list_ten_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_five",
+      "title": "خمسة عروض محددة",
+      "file": "list_five_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_search",
+      "title": "بحث وتصفية",
+      "file": "list_search_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "list_rfq",
+      "title": "طلبات اختيارية",
+      "file": "list_rfq_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_empty",
+      "title": "عرض جديد",
+      "file": "entry_empty_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_filled",
+      "title": "عرض محفوظ",
+      "file": "entry_filled_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_add",
+      "title": "إضافة صنف",
+      "file": "entry_add_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_edit",
+      "title": "تحرير مباشر",
+      "file": "entry_edit_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "entry_advanced",
+      "title": "شروط متقدمة",
+      "file": "entry_advanced_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_needs",
+      "title": "تحديد الاحتياج",
+      "file": "compare_needs_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_three",
+      "title": "ثلاثة عروض",
+      "file": "compare_three_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_five",
+      "title": "خمسة عروض",
+      "file": "compare_five_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_partial",
+      "title": "عرض ناقص",
+      "file": "compare_partial_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_best",
+      "title": "مورد منفرد",
+      "file": "compare_best_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_proposal",
+      "title": "اقتراح شراء",
+      "file": "compare_proposal_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_manual",
+      "title": "تخصيص داخل المصفوفة",
+      "file": "compare_manual_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_details",
+      "title": "تفاصيل الخطة",
+      "file": "compare_details_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_warning",
+      "title": "تحذير مؤثر",
+      "file": "compare_warning_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    },
+    {
+      "state": "compare_blocked",
+      "title": "مقارنة قديمة",
+      "file": "compare_blocked_1366x768_dark.png",
+      "theme": "dark",
+      "screen": [
+        1366,
+        768
+      ],
+      "window": [
+        1120,
+        700
+      ]
+    }
+  ],
+  "financial": {
+    "offers": [
+      {
+        "gross": 442500,
+        "discounts": 8850,
+        "freight": 10000,
+        "before_tax": 443650,
+        "tax": 62111,
+        "economic": 443650,
+        "payable": 505761
+      },
+      {
+        "gross": 438500,
+        "discounts": 0,
+        "freight": 0,
+        "before_tax": 438500,
+        "tax": 61390,
+        "economic": 438500,
+        "payable": 499890
+      },
+      {
+        "gross": 367200,
+        "discounts": 0,
+        "freight": 18000,
+        "before_tax": 385200,
+        "tax": 53927,
+        "economic": 385200,
+        "payable": 439127
+      },
+      {
+        "gross": 438000,
+        "discounts": 0,
+        "freight": 5000,
+        "before_tax": 443000,
+        "tax": 62020,
+        "economic": 443000,
+        "payable": 505020
+      },
+      {
+        "gross": 475000,
+        "discounts": 0,
+        "freight": 0,
+        "before_tax": 475000,
+        "tax": 66500,
+        "economic": 475000,
+        "payable": 541500
+      }
+    ],
+    "best": {
+      "economic": 438500,
+      "payable": 499890
+    },
+    "proposal": {
+      "economic": 434300,
+      "payable": 495102,
+      "proven": false,
+      "picks": [
+        [
+          0,
+          0,
+          10
+        ],
+        [
+          1,
+          1,
+          5
+        ],
+        [
+          1,
+          2,
+          10
+        ]
+      ]
+    }
+  }
+}
