@@ -16,6 +16,7 @@ from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturn
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
 
@@ -90,6 +91,11 @@ class SuppliersPage(ListPage):
             returns = QPushButton("مرتجعات المورد")
             returns.clicked.connect(lambda: self.open_returns(s))
             self.actions(send_back, returns)
+
+        if can_view_history(self.session, "supplier"):
+            self.record_feature_action("supplier.whatsapp.history", "سجل التواصل",
+                                       lambda: open_history(self, self.session, "supplier", s.id, s.name),
+                                       "fa6-clock-rotate-left")
 
         if can_preview_statement(self.session, "supplier", s.id):
             self.record_feature_action("supplier.whatsapp.statement", "كشف حساب واتساب",

@@ -257,6 +257,25 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
             center.close()
             center.deleteLater()
             settle(app)
+        from morv.infra import whatsapp_history, whatsapp_reminders
+        from morv.ui.whatsapp_history import WhatsAppHistoryDialog
+
+        data = whatsapp_reminders.prepare_reminder_preview(con, by, contract_id, party.id, row.no, party.mobile)
+        attempt = whatsapp_history.begin(con, by, data)
+        whatsapp_history.finish(con, by, attempt, True)
+        history = WhatsAppHistoryDialog(session, "customer", party.id, party.name, win)
+        try:
+            history.show()
+            settle(app)
+            history.view.selectRow(0)
+            settle(app)
+            if not history.confirm_button.isEnabled():
+                raise RuntimeError(f"audit: missing confirmation action at {tag}")
+            capture(history, app, out, f"dlg_whatsapp_history_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            history.close()
+            history.deleteLater()
+            settle(app)
         win.go_key("installments")
         settle(app)
         page = win.pages["installments"]

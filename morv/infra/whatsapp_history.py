@@ -125,6 +125,8 @@ def history(con, by, party_kind, party_id, *, offset=0, reminder=None, limit=100
     try:
         with nullcontext() if con.in_transaction else read_snapshot(con):
             return _history(con, by, party_kind, party_id, offset, reminder, limit)
+    except WhatsAppError:
+        raise
     except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
         raise WhatsAppError("تعذر قراءة سجل التواصل") from error
 

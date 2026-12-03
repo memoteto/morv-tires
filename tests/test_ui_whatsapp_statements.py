@@ -97,7 +97,9 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 self.assertEqual((url.scheme, url.netloc, url.path), ("https", "wa.me", f"/{phone}"))
                 self.assertEqual(parse_qs(url.query), {"text": [dlg.message.toPlainText()]})
             dlg.close()
-        self.assertEqual(tuple(f.con.iterdump()), before)
+        from tests.whatsapp_history_checks import assert_contact_additions
+
+        assert_contact_additions(self, f.con, before, ("customer_statement", "opened", "supplier_statement", "opened"))
 
     def test_revocation_during_picker_preserves_existing_pdf(self):
         from morv.infra import users

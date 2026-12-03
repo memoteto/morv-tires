@@ -15,6 +15,7 @@ from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_pre
                                             sale_recipient, prepare_statement_preview, statement_recipient)
 from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.modal import Modal
+from morv.ui.whatsapp_history import handoff
 from morv.ui.widgets import DateEdit, field, icon_button, info, muted, space_button_icon
 
 
@@ -130,10 +131,8 @@ class _AttachmentWhatsAppPreview(Modal):
         except WhatsAppError as error:
             self.notice.show_message(str(error))
             return
-        if not QDesktopServices.openUrl(url):
-            self.notice.show_message("تعذر فتح واتساب؛ تحقق من المتصفح أو التطبيق")
-            return
-        self.notice.show_message("تم طلب فتح المحادثة. أرفق المستند وأرسل الرسالة يدويًا.", "success")
+        handoff(self.session, data, lambda: QDesktopServices.openUrl(url), self.notice,
+                "تم طلب فتح المحادثة. أرفق المستند وأرسل الرسالة يدويًا.")
 
     def save_invoice(self):
         data = self._reviewed_preview(self.prepared)
