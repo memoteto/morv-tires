@@ -20,12 +20,24 @@ checkpoint("shard_started")
 watchdog.progress("test", "synthetic.blocked")
 mode = sys.argv[1]
 if mode == "abort":
+    if os.name == "posix":
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.abort()
 if mode == "timeout":
     time.sleep(60)
 else:
     time.sleep(0.5)
 watchdog.close()
+if mode == "slow":
+    import json
+    from pathlib import Path
+    checkpoint("tests_finished", success=True, started=1)
+    Path(sys.argv[2]).write_text(json.dumps({"success": True, "selected_ids": ["test"],
+                                           "started_ids": ["test"]}), encoding="utf-8")
+    checkpoint("manifest_written")
+    checkpoint("before_exit", requested_exit=0)
+    os._exit(0)
 os._exit(1)
 """
 
@@ -34,14 +46,14 @@ class WatchdogTest(unittest.TestCase):
     def run_child(self, mode):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            code = observe([sys.executable, "-c", CHILD, mode],
+            code = observe([sys.executable, "-c", CHILD, mode, str(root / "manifest.json")],
                            root / "evidence", root / "manifest.json",
                            stall_seconds=0.15, timeout=5)
             path = next((root / "evidence").glob("*/process.json"))
             summary = json.loads(path.read_text(encoding="utf-8"))
             stacks = (path.parent / "thread-stacks.log").read_text(
                 encoding="utf-8", errors="replace")
-            self.assertNotEqual(code, 0)
+            self.assertEqual(code, 0 if mode == "slow" else 1)
             self.assertEqual(summary["watchdog"]["last_progress"]["test"], "synthetic.blocked")
             return summary, stacks
 
@@ -56,7 +68,8 @@ class WatchdogTest(unittest.TestCase):
     def test_slow_child_can_continue_without_timeout(self):
         summary, stacks = self.run_child("slow")
         self.assertEqual(summary["watchdog"]["status"], "stall-observed")
-        self.assertEqual(summary["child_returncode"], 1)
+        self.assertEqual(summary["child_returncode"], 0)
+        self.assertEqual(summary["classification"], "consistent")
         self.assertIn("Timeout (", stacks)
 
     def test_aborted_child_retains_fatal_evidence(self):
