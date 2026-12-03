@@ -8,7 +8,7 @@ from morv.infra.users import audit, require
 
 _PARTIES = {
     "customer": ("customers", "mobile2", "customers.manage",
-                 ("sale", "customer_statement", "installment_reminder")),
+                 ("sale", "customer_statement", "installment_reminder", "customer_receipt", "installment_receipt")),
     "supplier": ("suppliers", "phone2", "suppliers.manage", ("supplier_statement", "supplier_rfq")),
 }
 

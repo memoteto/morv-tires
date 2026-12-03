@@ -55,6 +55,7 @@ FEATURE_SLOT = {
     "customer.whatsapp.history": "record_actions",
     "supplier.whatsapp.history": "record_actions",
     "installment.whatsapp.reminder": "record_actions",
+    "installment.whatsapp.receipts": "record_actions",
     "purchase.tax.apply": "invoice_fields",
     "pos.tax.apply": "invoice_fields",
     "settings.tax.configure": "settings_fields",

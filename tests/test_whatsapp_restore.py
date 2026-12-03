@@ -32,6 +32,12 @@ class WhatsAppRestoreTest(unittest.TestCase):
     def test_current_schema_backup_cannot_restore_active_grants(self):
         self.check_restore(encrypted=True, version=57)
 
+    def test_receipt_schema_plain_backup_cannot_restore_active_grants(self):
+        self.check_restore(encrypted=False, version=60)
+
+    def test_receipt_schema_encrypted_backup_cannot_restore_active_grants(self):
+        self.check_restore(encrypted=True, version=60)
+
     def check_restore(self, *, encrypted, version=55, new_device=False):
         tables = ("accounts", "journal_entries", "journal_lines", "users", "customers", "suppliers",
                   "items", "sales", "sale_lines", "purchase_invoices", "purchase_lines",
@@ -81,6 +87,10 @@ class WhatsAppRestoreTest(unittest.TestCase):
                 keys = [("customer", customer, purpose, "01100000011")
                         for purpose in ("sale", "customer_statement", "installment_reminder")]
                 keys.append(("supplier", supplier, "supplier_statement", "01100000011"))
+                if version >= 60:
+                    self.assertEqual((migrations[59].version, migrations[59].name), (60, "whatsapp_receipts"))
+                    keys.extend(("customer", customer, purpose, "01100000011")
+                                for purpose in ("customer_receipt", "installment_receipt"))
                 grants = [consents.grant(con, admin, *key, confirmed=True, expected=None) for key in keys]
                 old_key = ("customer", customer, "sale", "01000000011")
                 old = consents.grant(con, admin, *old_key, confirmed=True, expected=None)
@@ -119,11 +129,12 @@ class WhatsAppRestoreTest(unittest.TestCase):
                     expected_business["purchase_invoices"] = [
                         (*row, None, None) for row in expected_business["purchase_invoices"]]
                 self.assertEqual(business_snapshot(con), expected_business)
-                self.assertEqual(current_version(con), 57)
-                self.assertEqual(applied(con), {mig.version: mig.checksum for mig in migrations[:57]})
+                restored_version = max(version, 57)
+                self.assertEqual(current_version(con), restored_version)
+                self.assertEqual(applied(con), {mig.version: mig.checksum for mig in migrations[:restored_version]})
                 self.assertEqual(con.execute(
                     "SELECT user_id,username,detail FROM audit_log WHERE action='whatsapp.consent.restore'"
-                ).fetchall(), [(None, None, "count=4")])
+                ).fetchall(), [(None, None, f"count={len(keys)}")])
                 self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(consents.status(con, admin, *old_key), withdrawn)
