@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | الواجهة وQt | QT-01…QT-19 | [morv-bugfix](../morv-bugfix/SKILL.md) |
 | CI والتحقق والتكامل | CI-01…CI-05 | [morv-bugfix](../morv-bugfix/SKILL.md)، [morv-pr-merge](../morv-pr-merge/SKILL.md) |
-| SQLite والترقيات | DB-01…DB-04 | [morv-feature](../morv-feature/SKILL.md)، [morv-bugfix](../morv-bugfix/SKILL.md) |
+| SQLite والترقيات | DB-01…DB-05 | [morv-feature](../morv-feature/SKILL.md)، [morv-bugfix](../morv-bugfix/SKILL.md) |
 | الصلاحيات والأمان والنسخ | SEC-01…SEC-04 | [morv-review](../morv-review/SKILL.md) |
 | المحاسبة والمخزون | ACC-01…ACC-05 | [morv-feature](../morv-feature/SKILL.md)، [morv-review](../morv-review/SKILL.md)، [morv-report](../morv-report/SKILL.md) |
 | الأداء | PERF-01 | [morv-bugfix](../morv-bugfix/SKILL.md) |
@@ -231,6 +231,8 @@
 
 **المصدر:** [#243 — تعليق](https://github.com/memoteto/morv-tires/pull/243#issuecomment-7305180100)؛ [#243 — تعليق](https://github.com/memoteto/morv-tires/pull/243#issuecomment-7305331899)؛ [#221 — تعليق](https://github.com/memoteto/morv-tires/pull/221#issuecomment-7272108798)؛ [#224 — تعليق](https://github.com/memoteto/morv-tires/pull/224#issuecomment-7274603902)؛ [#232 — تعليق](https://github.com/memoteto/morv-tires/pull/232#issuecomment-7280629837)؛ [CI 46605923552](https://github.com/memoteto/morv-tires/actions/runs/46605923552).
 
+في R1 أعادت 0059 بناء جداول ذات views ومشغلات تابعة؛ بقي مشغل يعتمد على view بعد إسقاطها فرفض SQLite إعادة البناء. احصر الاعتماد غير المباشر أيضًا، وأعد إنشاء التوابع داخل نفس الترقية؛ الاختبار يحقن فشل SQL وفشل FK بعد إعادة البناء ويقارن المخطط وكل الصفوف القديمة ثم يعيد التنفيذ. [اختبارات R1](https://github.com/memoteto/morv-tires/blob/58b827ca20b9dc695562c7534cb4614fdd1a0c26/tests/test_rfq_identity.py). الحد: قواعد اصطناعية فقط، لا دليل ترحيل بيانات المحل.
+
 ### DB-02 — لقطات الأعمدة التاريخية
 
 **الحالة:** مقترح كلود — مرتبط بدليل DB-01.
@@ -256,6 +258,14 @@
 #221: reconcile الموسع كسر 12 اختبارًا قديمًا على مخطط قبل 0046؛ ثبت وجود الجدول قبل تشغيل الفحوص الجديدة في الحالة التاريخية. #224 أوصى بتشغيل مجموعة غير الواجهة كاملة عند تعديل مسار مشترك مثل issue_in_tx وفحص fixtures التي تزرع بيانات على مخطط وسيط. لا تتسامح مع مخطط تشغيل حديث ناقص ولا تغيّر المحرك لتجاوز خطأ fixture غير مثبت. شغّل التغطية الموسعة عند هذا النوع من الاعتماديات.
 
 **المصدر:** [#221 — تعليق](https://github.com/memoteto/morv-tires/pull/221#issuecomment-7272108798)؛ [#224 — تعليق](https://github.com/memoteto/morv-tires/pull/224#issuecomment-7274603902).
+
+### DB-05 — رمز الإتاحة يشمل الحجوزات لا تعديلات الرصيد وحدها
+
+**الحالة:** مثبت باختبار أحمر ثم أخضر في RFQ R1.
+
+آخر حدث تأكيد لا يتغير عند حجز كمية؛ استعماله منفردًا سمح لتأكيد رصيد مبني على قراءة قديمة بالمرور بعد اعتماد جديد. الرمز الحالي يشمل حدث الإتاحة واستهلاك الدفعة والمجموعة، ويُقارن داخل المعاملة؛ لقطة المقارنة تثبت الأحداث والحجوزات وترفض المصدر المتغير حتى مع بقاء كمية كافية. الحماية الذرية للسقف تبقى مستقلة عن رمز الواجهة.
+
+**المصدر:** [اختبارات stale confirmation والتزامن والمقارنة](https://github.com/memoteto/morv-tires/blob/58b827ca20b9dc695562c7534cb4614fdd1a0c26/tests/test_rfq_identity.py). **الحد:** يثبت سلامة التزام SQLite فقط، وليس صحة الرصيد الذي يقرره المورد أو اكتمال واجهات R2/R3.
 
 ### SEC-01 — الصلاحية الحالية لا نسخة الجلسة
 
