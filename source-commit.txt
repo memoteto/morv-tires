@@ -1,0 +1,5 @@
+source_ref=docs/ux-study
+source_sha=d36c0c592516e2daf4c129220d1a29fa3e70fd1b
+checkout_sha=d3d83dc644a137deb72e36e676d8d2cd9bfcfddd
+run_id=47125498813
+run_attempt=1
