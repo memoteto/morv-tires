@@ -368,7 +368,7 @@ class RfqCompareUiTest(unittest.TestCase):
     def test_receive_action_needs_an_effective_award_and_purchase_permission(self):
         from PySide6.QtWidgets import QPushButton
         from morv.ui.rfq_page import RfqPage
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
 
         def receive_button():
             page.show_preview_id(self.saved.request_id)
@@ -392,7 +392,7 @@ class RfqCompareUiTest(unittest.TestCase):
         dlg.item.setText('Tire 0')
         dlg.load(0)
         self.assertTrue(dlg.model.rows and all(p.item == 'Tire 0' for p in dlg.model.rows))
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
         self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))
 
     def test_request_pdf_is_written_through_the_central_exporter(self):
@@ -400,7 +400,7 @@ class RfqCompareUiTest(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
         from morv.ui.rfq_page import RfqPage
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
         with tempfile.TemporaryDirectory() as folder:
             target = str(Path(folder) / 'request.pdf')
             with mock.patch('morv.ui.rfq_page.QFileDialog.getSaveFileName', return_value=(target, 'PDF (*.pdf)')):
@@ -421,7 +421,7 @@ class RfqCompareUiTest(unittest.TestCase):
         shop.save_identity(f.con, f.admin, shop.Shop(name='Test Shop', phone='01000000099'))
         base = whatsapp.load(f.con)
         whatsapp.save(f.con, f.admin, replace(base, enabled=True, enabled_types=('supplier_rfq',)), expected=base)
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
 
         def button():
             page.show_preview_id(self.saved.request_id)
@@ -454,7 +454,7 @@ class RfqCompareUiTest(unittest.TestCase):
         from morv.ui.session import Session
         users.set_permission(f.con, f.admin, f.cashier.id, "purchases.rfq.view", True)
         cashier_session = Session(f.con, f.cashier)
-        cashier_page = own_widget(self, RfqPage(cashier_session))
+        cashier_page = own_widget(self, RfqPage(cashier_session,requests=True))
         self.assertTrue(users.has_permission(f.con, f.cashier, "purchases.rfq.view"))
         self.assertFalse(cashier_page.can_whatsapp(self.saved.request_id, {"state": "open"}))
         with self.assertRaisesRegex(WhatsAppError, "صلاحية"):
@@ -481,7 +481,7 @@ class RfqCompareUiTest(unittest.TestCase):
         from morv.ui.rfq_dialogs import QuoteDialog
         from morv.ui.rfq_page import RfqPage
         f = self.fixture
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
         before = f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0]
         with tempfile.TemporaryDirectory() as folder:
             target = str(Path(folder) / 'template.xlsx')

@@ -25,6 +25,7 @@ def capture(out):
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
     from morv.ui.rfq_price_dialog import PriceHistoryDialog
+    from morv.ui.supplier_availability import AvailabilityDialog
     from morv.ui.rfq_page import RfqPage
     from morv.ui.rfq_workspace import RfqWorkspace
     from morv.ui.widgets import dispose
@@ -111,12 +112,28 @@ def capture(out):
 
             def workbench_award():
                 dispose(award_view(),app)
-                return RfqPage(session)
+                return RfqPage(session,requests=True)
+            incoming = rfq.save_quote(con,user,request_key='incoming-visual-offer',rfq_revision_id=None,
+                supplier_id=sids[0],reference='IN-2026-20',issued=today,expires=expires,terms=terms,
+                lines=tuple(QuoteLine(None,f'incoming-{i}',8 if i==0 else 3,325000 if i==0 else 450000,
+                    offered_item_id=iid,dot='2324' if i==0 else None,tax_rate_bp=1400,deductible=True)
+                    for i,iid in enumerate(iids)))
+            for i in range(9):
+                rfq.save_quote(con,user,request_key=f'incoming-visual-extra-{i}',rfq_revision_id=None,
+                    supplier_id=sids[i%len(sids)],reference=f'IN-2026-{100+i}',issued=today,expires=expires,terms=terms,
+                    lines=(QuoteLine(None,'incoming-extra',5,250000,offered_item_id=iids[0],dot='2324',
+                                     tax_rate_bp=1400,deductible=True),))
             for dark in (False,True):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
                 for name,make in [('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('incoming_empty',lambda:QuoteDialog(session)),
+                                  ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
+                                  ('incoming_search',lambda:QuoteDialog(session)),
+                                  ('incoming_list',lambda:RfqPage(session)),
+                                  ('incoming_selected',lambda:RfqPage(session)),
+                                  ('incoming_availability',lambda:AvailabilityDialog(session,incoming.offer_id)),
                                   ('request',lambda:RequestDialog(session,request.request_id)),
                                   ('quote',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('quote_partial',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
@@ -139,19 +156,28 @@ def capture(out):
                                   ('prices',lambda:PriceHistoryDialog(session)),
                                   ('whatsapp',whatsapp_view),
                                   ('documents',lambda:SupplierDocumentsDialog(True)),
-                                  ('workbench',lambda:RfqPage(session)),
+                                  ('workbench',lambda:RfqPage(session,requests=True)),
                                   ('workbench_award',workbench_award)]:
                     selected = os.environ.get('MORV_RFQ_SAMPLE_FILTER')
                     if selected and selected not in name:
                         continue
                     root = make()
                     try:
-                        if name.startswith('workbench'):
+                        if name.startswith('workbench') or name in ('incoming_list','incoming_selected'):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
                         if name.startswith('workbench'):
                             root.show_preview_id(request.request_id)
+                        if name=='incoming_list':
+                            root.show_preview_id(incoming.offer_id)
+                        if name=='incoming_selected':
+                            root.search.setText('IN-2026-')
+                            root.reload()
+                            for row in range(5):
+                                root.model.setData(root.model.index(row,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+                        if name=='incoming_search':
+                            root.search_toggle.setChecked(True)
                         if name=='compare':
                             root.run_best()
                             _settle(app)
@@ -199,7 +225,7 @@ def capture(out):
                             root.refresh_lines()
                         if name.startswith('quote'):
                             root.review()
-                        states = ('folded','expanded') if name in ('quote','request','quote_empty','request_empty') else ('normal',)
+                        states = ('folded','expanded') if name in ('quote','request','quote_empty','request_empty','incoming_empty','incoming_filled') else ('normal',)
                         for state in states:
                             if state=='expanded':
                                 (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
@@ -214,8 +240,8 @@ def capture(out):
                                 if not viewport.rect().contains(QRect(position,editor.size())):
                                     raise RuntimeError(f'{name}: expanded editor is not fully visible')
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
-                            _capture_checked(root,app,out,tag,report,dialog=not name.startswith('workbench'),screen_h=height)
-                            info = report['pages' if name.startswith('workbench') else 'dialogs'][tag]
+                            _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
+                            info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
                             if info['outside_screen']:
                                 raise RuntimeError(f'{tag}: {info}')
                             from PySide6.QtWidgets import QAbstractButton,QScrollArea
@@ -252,7 +278,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace')) and name not in ('receive','prices','whatsapp','documents') and not name.startswith('compare'):
+                            if not name.startswith(('workbench','workspace')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')

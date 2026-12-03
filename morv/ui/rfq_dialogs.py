@@ -7,10 +7,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QLineEdit, QPushButton
 
 from morv.core.rfq import RequestLine, RfqError
+from morv.core.text import ltr
 from morv.infra import rfq, rfq_excel, suppliers
 from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.item_search import ItemSearch
-from morv.ui.party_search import MultiPartySearch
+from morv.ui.party_search import MultiPartySearch, PartySearch
 from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon
 
 
@@ -160,28 +161,47 @@ def _combo(entries):
 
 
 class QuoteDialog(DocumentDraftDialog):
-    def __init__(self, session, request_id, quote_id=None, parent=None):
+    def __init__(self, session, request_id=None, quote_id=None, parent=None):
         from morv.core.rfq import QuoteTerms
         super().__init__("عرض أسعار المورد", parent)
         self.session, self.saved = session, None
         self.key = uuid.uuid4().hex
-        self.request = rfq.get_request(session.con, session.user, request_id)
         self.original = rfq.get_quote(session.con, session.user, quote_id) if quote_id else None
+        self.request = rfq.get_request(session.con, session.user, request_id,
+            revision_id=self.original['rfq_revision_id'] if self.original else None) if request_id is not None else None
         self.terms = self.original['terms'] if self.original else QuoteTerms()
         self.lines = list(self.original['lines']) if self.original else []
         self.editing = None
-        quoted = {row[1] for row in rfq.list_quotes(session.con, session.user, self.request['revision_id'])}
-        candidates = self.request['supplier_ids'] if self.original else [
-            sid for sid in self.request['supplier_ids'] if sid not in quoted]
-        self.supplier = _combo([(sid, suppliers.get(session.con, sid).name) for sid in candidates])
-        if self.original:
-            self.supplier.setCurrentIndex(self.supplier.findData(self.original['supplier_id']))
-            self.supplier.setEnabled(False)
+        self.offer_id = None
+        self.selected_item = None
+        self.item_names = {}
+        if self.request is None:
+            from morv.infra import supplier_offers
+            if self.original:
+                self.offer_id = self.original_identity(quote_id)
+                detail = supplier_offers.get_offer(session.con,session.user,self.offer_id,revision_id=quote_id)
+                self.item_names = {ln.offered_item_id:row['item']['name'] for ln,row in zip(self.lines,detail['line_details'],strict=True)}
+            self.supplier_id = self.original['supplier_id'] if self.original else None
+            self.supplier = PartySearch(self,label='المورد',
+                lookup=lambda q,limit:suppliers.search(session.con,q,limit=limit),pick=self.pick_supplier,
+                new=None,can_new=lambda:False,unresolved=self.clear_supplier)
+            if self.original:
+                self.supplier.commit_text(suppliers.get(session.con,self.supplier_id).name)
+                self.supplier.setEnabled(False)
+            candidates = [True]
+        else:
+            quoted = {row[1] for row in rfq.list_quotes(session.con, session.user, self.request['revision_id'])}
+            candidates = self.request['supplier_ids'] if self.original else [
+                sid for sid in self.request['supplier_ids'] if sid not in quoted]
+            self.supplier = _combo([(sid, suppliers.get(session.con, sid).name) for sid in candidates])
+            if self.original:
+                self.supplier.setCurrentIndex(self.supplier.findData(self.original['supplier_id']))
+                self.supplier.setEnabled(False)
         self.reference = QLineEdit(self.original['reference'] if self.original else "")
         self.issued = DateEdit()
         self.expires = DateEdit(allow_future=True)
         self.issued.setText(self.original['issued'] if self.original else date.today().isoformat())
-        self.expires.setText(self.original['expires'] if self.original else self.request['expires'])
+        self.expires.setText(self.original['expires'] if self.original else self.request['expires'] if self.request else (date.today()+timedelta(days=14)).isoformat())
         self.price_mode = _combo([('unknown', 'غير محدد'), ('none', 'دون ضريبة'),
                                   ('exclusive', 'الأسعار غير شاملة'), ('inclusive', 'الأسعار شاملة')])
         self.price_mode.setCurrentIndex(self.price_mode.findData(self.terms.price_mode))
@@ -194,6 +214,10 @@ class QuoteDialog(DocumentDraftDialog):
         entries = [("رقم عرض المورد", self.reference)]
         if self.original:
             entries.append(("سبب تعديل العرض", self.reason))
+        if self.request is None:
+            self.independence = QLineEdit(detail['independence_reference'] or '' if self.original else '')
+            self.independence.setEnabled(self.original is None)
+            entries.append(('دليل استقلال كميات العرض عن عروض المورد الأخرى — إن وُجد',self.independence))
         entries.extend(term_entries)
         self.order_tiers_button = icon_button("شرائح خصم السلة", "fa6-percent")
         self.order_tiers_button.clicked.connect(self.edit_order_tiers)
@@ -202,13 +226,24 @@ class QuoteDialog(DocumentDraftDialog):
         self.line_tiers = ()
         self.line_tier_mode = 'all_units'
         self.offered_item_id = None
-        self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
+        if self.request is not None:
+            self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
+        else:
+            self.request_line = QLineEdit()
+            self.request_line.setReadOnly(True)
+            self.request_line.setPlaceholderText('اختر صنفًا من البحث')
+            self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.pick_item)
+            self.search_toggle,self.search_fields = self.optional_fields('إضافة صنف', [('بحث الأصناف',self.item_search)],fixed_toggle=True)
+            self.search_toggle.setShortcut('Alt+A')
+            self._search_reveal = QTimer(self,singleShot=True,interval=0)
+            self._search_reveal.timeout.connect(self.focus_item_search)
+            self.search_toggle.toggled.connect(lambda checked:self._search_reveal.start() if checked else self._search_reveal.stop())
         self.lot_key = QLineEdit()
         self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
         self.qty = ltr_edit()
-        self.price = ltr_edit("فارغ = سعر غير مقدم")
-        self.dot = ltr_edit("WWYY اختياري في العرض")
-        self.pin_entry([("الصنف المطلوب", self.request_line), ("الكمية المتاحة", self.qty),
+        self.price = ltr_edit("فارغ = سعر غير مقدم",submit=True)
+        self.dot = ltr_edit("WWYY اختياري في العرض",submit=True)
+        self.pin_entry([("الصنف المطلوب" if self.request else "الصنف المعروض", self.request_line), ("الكمية المتاحة", self.qty),
                            ("سعر الوحدة", self.price), ("DOT", self.dot)], column_weights=(4,1,2,1))
         self.line_discount = ltr_edit()
         self.discount_kind = _combo([('amount','مبلغ'),('percent','نسبة %')])
@@ -227,21 +262,27 @@ class QuoteDialog(DocumentDraftDialog):
             ('أسعار الكميات',self.line_tiers_button)])
         self.remove_button = icon_button("حذف المحدد", "fa6-trash-can")
         self.remove_button.clicked.connect(self.remove_line)
+        self.remove_button.setVisible(self.request is not None)
         self.line_actions.addWidget(self.remove_button,0, Qt.AlignmentFlag.AlignLeading)
         self.import_button = icon_button("استيراد من Excel", "fa6-boxes-stacked")
         self.import_button.clicked.connect(self.import_excel)
         self.import_button.setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
+        self.import_button.setVisible(self.request is not None)
         self.line_actions.addWidget(self.import_button,0, Qt.AlignmentFlag.AlignLeading)
         self.line_actions.addStretch(1)
         self.add_draft_table([('الصنف', lambda r:r[0]),('الكمية',lambda r:r[1]),
-                              ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])])
+                              ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])],
+                             remove_row=self.remove_line if self.request is None else None)
         self.line_table.doubleClicked.connect(self.edit_line)
         self.preview_button.setText("حساب العرض")
         self.add_footer("حفظ إصدار العرض", self.save).setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
         if not candidates:
             self.notice.show_message('لكل مورد مدعو عرض مسجل؛ اختر العرض الموجود من قائمة الإصدارات لتعديله')
         self.price.returnPressed.connect(self.add_line)
-        self.request_line.currentIndexChanged.connect(self.suggest_qty)
+        self.dot.returnPressed.connect(self.add_line)
+        if self.request is not None:
+            self.request_line.currentIndexChanged.connect(self.suggest_qty)
+        self.add_button.setText("إضافة")
         self.line_actions.insertWidget(1,self.preview_button,0,Qt.AlignmentFlag.AlignLeading)
         self.summary_labels = self.add_totals(['الإجمالي قبل الخصومات','الخصومات','الشحن',
             'الإجمالي قبل الضريبة','ضريبة القيمة المضافة','الإجمالي شامل الضريبة'])
@@ -255,6 +296,31 @@ class QuoteDialog(DocumentDraftDialog):
         self.refresh_lines()
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
+
+    def focus_item_search(self):
+        if self.search_toggle.isChecked():
+            self.form_scroll.ensureWidgetVisible(self.item_search)
+            self.item_search.setFocus()
+
+    def original_identity(self, quote_id):
+        from morv.infra import supplier_offers
+        return supplier_offers.identity_for_revision(self.session.con,self.session.user,quote_id)
+
+    def pick_supplier(self, row):
+        self.supplier_id = row[0]
+        self.supplier.commit_text(row[1])
+
+    def clear_supplier(self, *_args):
+        self.supplier_id = None
+
+    def pick_item(self, item_id, _kind, name):
+        self.selected_item = item_id
+        self.offered_item_id = None
+        self.item_names[item_id] = name
+        self.request_line.setText(name)
+        self.item_search.clear()
+        self.search_toggle.setChecked(False)
+        self.qty.setFocus()
 
     def import_excel(self):
         from morv.core.money import fmt
@@ -285,6 +351,8 @@ class QuoteDialog(DocumentDraftDialog):
             self._price_timer.start()
 
     def _add_row(self, item_id, _kind, name):
+        if self.request is None:
+            self.pick_item(item_id,_kind,name)
         self.offered_item_id = item_id
         self.offered_item.setPlaceholderText(name)
         self.conformity.setCurrentIndex(self.conformity.findData('different'))
@@ -302,6 +370,9 @@ class QuoteDialog(DocumentDraftDialog):
             self.line_tier_mode = dialog.mode.currentData()
 
     def suggest_qty(self):
+        if self.request is None:
+            self.qty.setText('1')
+            return
         line = next((ln for ln in self.request['lines'] if ln['id'] == self.request_line.currentData()), None)
         if line:
             self.qty.setText(str(line['qty']))
@@ -315,11 +386,11 @@ class QuoteDialog(DocumentDraftDialog):
         from morv.core.rfq import Discount, QuoteLine
         try:
             original = self.lines[self.editing] if self.editing is not None else QuoteLine(
-                self.request_line.currentData(), self.lot_key.text().strip() or uuid.uuid4().hex, 0)
-            line = replace(original, request_line_id=self.request_line.currentData(),
+                self.request_line.currentData() if self.request else None, self.lot_key.text().strip() or uuid.uuid4().hex, 0)
+            line = replace(original, request_line_id=self.request_line.currentData() if self.request else None,
                 lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=int(self.qty.text()),
                 unit_price=parse_money(self.price.text()) if self.price.text().strip() else None,
-                offered_item_id=self.offered_item_id, tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
+                offered_item_id=self.offered_item_id or (self.selected_item if self.request is None else None), tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
                 dot=self.dot.text().strip() or None, discount=Discount(self.discount_kind.currentData(),
                 parse_money(self.line_discount.text() or '0')), tax_rate_bp=parse_money(self.tax_rate.text())
                 if self.tax_rate.text().strip() else None, deductible=self.deductible.currentData(),
@@ -336,6 +407,15 @@ class QuoteDialog(DocumentDraftDialog):
             self.lines.append(line)
         else:
             self.lines[self.editing] = line
+        self.reset_line_entry()
+        self.refresh_lines()
+        if self.request is None:
+            self.search_toggle.setChecked(False)
+            self.search_toggle.setFocus()
+        else:
+            self.price.setFocus()
+
+    def reset_line_entry(self):
         self.editing = None
         self.line_tiers = ()
         self.line_tier_mode = 'all_units'
@@ -351,11 +431,12 @@ class QuoteDialog(DocumentDraftDialog):
         self.discount_kind.setCurrentIndex(0)
         self.deductible.setCurrentIndex(0)
         self.conformity.setCurrentIndex(0)
-        if self.request_line.currentIndex() + 1 < self.request_line.count():
+        if self.request is None:
+            self.selected_item = None
+            self.request_line.clear()
+        elif self.request_line.currentIndex() + 1 < self.request_line.count():
             self.request_line.setCurrentIndex(self.request_line.currentIndex() + 1)
         self.suggest_qty()
-        self.refresh_lines()
-        self.price.setFocus()
 
     def edit_line(self, index):
         from morv.core.money import fmt
@@ -363,7 +444,10 @@ class QuoteDialog(DocumentDraftDialog):
         ln = self.lines[self.editing]
         self.line_tiers, self.line_tier_mode = ln.tiers, ln.tier_mode
         self.offered_item_id = ln.offered_item_id
-        self.request_line.setCurrentIndex(self.request_line.findData(ln.request_line_id))
+        if self.request is None:
+            self.pick_item(ln.offered_item_id,None,self.item_names[ln.offered_item_id])
+        else:
+            self.request_line.setCurrentIndex(self.request_line.findData(ln.request_line_id))
         self.qty.setText(str(ln.available_qty))
         self.lot_key.setText(ln.lot_key)
         self.price.setText('' if ln.unit_price is None else fmt(ln.unit_price))
@@ -381,14 +465,18 @@ class QuoteDialog(DocumentDraftDialog):
     def remove_line(self):
         index = self.line_table.currentIndex()
         if index.isValid():
-            self.lines.pop(index.row())
-            self.editing = None
+            row = index.row()
+            self.lines.pop(row)
+            if self.editing == row:
+                self.reset_line_entry()
+            elif self.editing is not None and self.editing > row:
+                self.editing -= 1
             self.refresh_lines()
 
     def refresh_lines(self):
         from morv.core.money import fmt
-        names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']}
-        self.line_model.reset_rows([(names[ln.request_line_id],str(ln.available_qty),
+        names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']} if self.request else self.item_names
+        self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],str(ln.available_qty),
                                     fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم', ln.dot or 'غير محدد')
                                    for ln in self.lines])
         self.columns.schedule()
@@ -412,28 +500,33 @@ class QuoteDialog(DocumentDraftDialog):
             return
         for label,value in zip(self.summary_labels,(result.gross,result.discounts,result.freight,
                 result.before_tax,result.tax,result.payable),strict=True):
-            label.setText(fmt(value))
+            label.setText(ltr(fmt(value))+" ج.م" if self.request is None else fmt(value))
         self.totals.show()
         supplied = {}
         for line in self.lines:
             supplied[line.request_line_id] = supplied.get(line.request_line_id,0)+line.available_qty
-        partial = any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
+        partial = bool(self.request) and any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
         self.summary.setText(('عرض جزئي — إجمالي الأسطر المعروضة فقط\n' if partial else '') +
-                             f"التكلفة الاقتصادية: {fmt(result.economic)}\n"
+                             f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م\n"
                              + ('الأسعار المدخلة شاملة الضريبة\n' if self.price_mode.currentData()=='inclusive' else '')
                              + '\n'.join(result.warnings))
 
     def save(self):
-        requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData())
-        if (self.editing is not None or self.line_tiers or self.offered_item_id is not None or
+        requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData()) if self.request else 1
+        if (self.editing is not None or self.line_tiers or self.offered_item_id is not None or self.selected_item is not None or
                 self.conformity.currentData()!='unknown' or self.deductible.currentData() is not None or
                 self.qty.text().strip()!=str(requested) or any(editor.text().strip() for editor in (
                 self.price,self.dot,self.lot_key,self.line_discount,self.tax_rate,self.freight_share,self.line_notes))):
             self.notice.show_message("أضف السطر الجاري أو تعديله أولًا")
             return
         try:
+            if self.request is None and (self.supplier_id is None or self.supplier.pending):
+                raise RfqError('اختر المورد من نتائج البحث قبل الحفظ')
             self.saved = rfq.save_quote(self.session.con, self.session.user, request_key=self.key,
-                rfq_revision_id=self.request['revision_id'], supplier_id=self.supplier.currentData(),
+                rfq_revision_id=self.request['revision_id'] if self.request else None,
+                supplier_id=self.supplier.currentData() if self.request else self.supplier_id,
+                offer_id=self.offer_id,
+                independence_reference=(self.independence.text().strip() or None) if self.request is None else None,
                 reference=self.reference.text(), issued=self.issued.text(), expires=self.expires.text(),
                 terms=self.read_terms(), lines=tuple(self.lines),
                 expected_quote=self.original['id'] if self.original else None, reason=self.reason.text())

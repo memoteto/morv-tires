@@ -1,13 +1,15 @@
 """Purchase-owned RFQ workbench using the central list and record action paths."""
 import uuid
+from datetime import date
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton
 
 from morv.core.money import fmt
 from morv.core.rfq import RfqError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, shop
+from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, shop, supplier_offers
 from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Modal
@@ -15,6 +17,7 @@ from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import QuoteDialog
+from morv.ui.rfq_fields import PRICE_MODES
 from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
 from morv.ui.rfq_price_dialog import PriceHistoryDialog
 from morv.ui.rfq_receive_dialog import ReceiveDialog
@@ -25,35 +28,111 @@ from morv.ui.widgets import field, muted, space_button_icon
 
 class RfqPage(ListPage):
     title = "عروض أسعار الموردين"
+    view_object_name = "checkedList"
     add_label = "طلب عرض أسعار جديد"
     search_placeholder = "رقم الطلب أو الملاحظات"
     filters = [('open', 'الطلبات المفتوحة'), ('cancelled', 'الملغاة'), ('all', 'كل الطلبات')]
     columns = [('الطلب', lambda r:r[1]), ('التاريخ', lambda r:r[4]), ('الصلاحية', lambda r:r[5]),
                ('الأسطر', lambda r:str(r[7])), ('الموردون', lambda r:str(r[8]))]
 
-    def __init__(self, session):
+    filters_as_dropdown = True
+    offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','المسحوبة'),('all','كل العروض')]
+    offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:r[2] or str(r[0])),
+                     ('التاريخ',lambda r:r[3]),('الصلاحية',lambda r:r[4]),('الإصدار',lambda r:str(r[7])),
+                     ('الحالة',lambda r:'مسحوب' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
+
+    def __init__(self, session, *, requests=False):
+        self.requests_mode = requests
+        self.request_columns = type(self).columns
+        self.request_filters = type(self).filters
+        self.selected_quotes = {}
+        if not requests:
+            self.columns,self.filters = self.offer_columns,self.offer_filters
+            self.add_label = 'عرض مورد جديد'
+            self.search_placeholder = 'المورد أو رقم العرض أو الصنف أو الكود'
         super().__init__(session)
+        self.model.checked_ids = None if requests else set()
+        self.model.checkedChanged.connect(self.check_offer)
+        self.mode.currentIndexChanged.connect(self.change_mode)
         if self.add_btn is not None:
             space_button_icon(self.add_btn)
+
+    def extra_header(self):
+        self.mode = QComboBox()
+        self.mode.addItem('العروض المحفوظة',False)
+        self.mode.addItem('طلبات عروض الأسعار — اختياري',True)
+        self.mode.setCurrentIndex(1 if self.requests_mode else 0)
+        return self.mode
+
+    def change_mode(self):
+        self.requests_mode = self.mode.currentData()
+        self.hide_preview()
+        self.columns = self.request_columns if self.requests_mode else self.offer_columns
+        self.model.columns = self.columns
+        self.model.checked_ids = None if self.requests_mode else set(self.selected_quotes)
+        self.model.reset_rows([])
+        self.filters = self.request_filters if self.requests_mode else self.offer_filters
+        with QSignalBlocker(self.filter_combo),QSignalBlocker(self.search):
+            self.filter_combo.clear()
+            for key,label in self.filters:self.filter_combo.addItem(label,key)
+            self.search.clear()
+        self.filter_key = self.filters[0][0]
+        self.search.setPlaceholderText('رقم الطلب أو الملاحظات' if self.requests_mode else 'المورد أو رقم العرض أو الصنف أو الكود')
+        self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض مورد جديد')
+        self.add_btn.setEnabled(self.can_edit())
+        self.reload()
 
     def extra_actions(self):
         if not self.session.can('purchases.rfq.view'):
             return []
         button = self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
                                             lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')
-        space_button_icon(button)
-        return [button]
+        clear = self.header_feature_action('purchase.offers.clear','مسح التحديد',self.clear_checked,'fa6-trash-can')
+        for b in (button,clear):space_button_icon(b)
+        return [button,clear]
+
+    def clear_checked(self):
+        self.selected_quotes.clear()
+        if self.model.checked_ids is not None:
+            self.model.checked_ids.clear()
+            self.model.reset_rows(self.model.rows)
+        self.count_label.setText(self.total())
+
+    def check_offer(self, row, checked):
+        if checked:self.selected_quotes[row[0]] = row[6]
+        else:self.selected_quotes.pop(row[0],None)
+        self.count_label.setText(self.total())
+
+    def on_loaded(self, rows):
+        if self.requests_mode:return
+        stale = [r[0] for r in rows if r[0] in self.selected_quotes and self.selected_quotes[r[0]] != r[6]]
+        for identity in stale:
+            self.selected_quotes.pop(identity)
+            self.model.checked_ids.discard(identity)
+        if stale:
+            notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','warning')
 
     def can_edit(self):
-        return self.session.can('purchases.rfq.manage')
+        return self.session.can('purchases.rfq.manage' if self.requests_mode else 'purchases.rfq.quotes')
 
     def fetch(self, con, query, filter_key, offset):
-        return rfq.list_requests(con, self.session.user, query=query, state=filter_key, limit=PAGE, offset=offset)
+        source = rfq.list_requests if self.requests_mode else supplier_offers.list_offers
+        return source(con, self.session.user, query=query, state=filter_key, limit=PAGE, offset=offset)
+
+    def load_more(self):
+        super().load_more()
+        self.on_loaded(self.model.rows)
+        self.count_label.setText(self.total())
 
     def total(self):
-        return f"{len(self.model.rows)} طلبًا"
+        return f"{len(self.model.rows)} طلبًا" if self.requests_mode else f"{len(self.model.rows)} عرضًا · المحدد {len(self.selected_quotes)}"
 
     def open_dialog(self, row_id):
+        if not self.requests_mode:
+            quote = supplier_offers.get_offer(self.session.con,self.session.user,row_id) if row_id else None
+            dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
+            if dialog.exec() and dialog.saved:self.reload(keep_id=dialog.saved.offer_id)
+            return
         dialog = RfqWorkspace(self.session, row_id, self,
                               editable=self.session.can('purchases.rfq.manage') or self.session.can('purchases.rfq.quotes'))
         dialog.exec()
@@ -61,6 +140,9 @@ class RfqPage(ListPage):
             self.reload(keep_id=dialog.saved.request_id)
 
     def build_preview(self, row_id):
+        if not self.requests_mode:
+            self.offer_preview(row_id)
+            return
         request = rfq.get_request(self.session.con, self.session.user, row_id)
         status = 'مفتوح' if request['state']=='open' else 'ملغى'
         self.preview_title.setText(f"{ltr(request['number'])} — إصدار {request['revision_no']} — {status}")
@@ -109,6 +191,57 @@ class RfqPage(ListPage):
             space_button_icon(button)
         for revision in rfq.request_history(self.session.con, self.session.user, row_id):
             self.preview_layout.addWidget(muted(f"إصدار {revision[1]} · {revision[4]} · {revision[5]}"))
+
+    def offer_preview(self, offer_id):
+        quote = supplier_offers.get_offer(self.session.con,self.session.user,offer_id)
+        self.preview_title.setText(f"{quote['supplier_name']} — عرض {offer_id} — إصدار {quote['revision_no']} — " +
+                                   ('مسحوب' if quote['state']=='withdrawn' else 'محفوظ'))
+        for caption,value in (('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
+                              ('الصلاحية',quote['expires'])):
+            self.preview_layout.addWidget(muted(f'{caption}: {ltr(value)}'))
+        self.preview_layout.addWidget(muted(f"{len(quote['lines'])} أصناف/دفعات · مجموع الكميات {sum(ln.available_qty for ln in quote['lines'])}"))
+        for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
+            price = 'غير مقدم' if line.unit_price is None else fmt(line.unit_price)+' ج.م'
+            balance = detail['balance']['available']
+            self.preview_layout.addWidget(muted(f"{detail['item']['name']} · {line.available_qty} × {price}\nDOT {ltr(line.dot or '—')} · المتاح للحجز: {balance if balance is not None else 'يحتاج تأكيد المورد'}"))
+        terms=quote['terms']
+        self.preview_layout.addWidget(muted(f"الشحن {fmt(terms.freight_amount)} ج.م · الأجل {terms.payment_days} يومًا\n{terms.warranty}\n{terms.notes}"))
+        editable=self.session.can('purchases.rfq.quotes')
+        self.record_feature_actions([
+            ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
+            ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),'fa6-clock',True),
+            ('purchase.offers.availability','تأكيد إتاحة المورد',lambda:self.offer_availability(offer_id),'fa6-boxes-stacked',editable and bool(quote['lines'])),
+            ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),'fa6-lock',editable and quote['state']=='offered')])
+
+        for button in self.preview_footer.findChildren(QPushButton):
+            space_button_icon(button)
+
+    def offer_history(self, offer_id):
+        from morv.ui.document_table import HistoryDialog,HistoryRecord
+        records=[]
+        for row in supplier_offers.history(self.session.con,self.session.user,offer_id):
+            details=[f"{name} · {ln.available_qty} · DOT {ln.dot or '—'} · " +
+                     (fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم') +
+                     f" · خصم {fmt(ln.discount.value)} {'%' if ln.discount.kind=='percent' else 'ج.م'} · " +
+                     ('ضريبة غير محددة' if ln.tax_rate_bp is None else f'ضريبة {fmt(ln.tax_rate_bp)}%') +
+                     (' · خصم الضريبة غير محدد' if ln.deductible is None else ' · الضريبة قابلة للخصم' if ln.deductible else ' · الضريبة غير قابلة للخصم')
+                     for name,ln in row[6]]
+            terms=row[5]
+            details += [f"الشحن {fmt(terms.freight_amount)} ج.م · الخصم {fmt(terms.invoice_discount.value)} {'%' if terms.invoice_discount.kind=='percent' else 'ج.م'}",
+                        f"أجل {terms.payment_days} يومًا · التوريد {terms.lead_days if terms.lead_days is not None else 'غير محدد'} · أساس الضريبة {dict(PRICE_MODES)[terms.price_mode]}",
+                        terms.notes,terms.warranty,terms.unmodeled_conditions,row[4]]
+            records.append(HistoryRecord(row[0],[str(row[1]),row[2],row[3]],False,'\n'.join(details)))
+        dialog=HistoryDialog('آخر 300 إصدار لعرض المورد',self,headings=['الإصدار','التاريخ','الحالة'],reverse_text='غير قابل للعكس')
+        dialog.set_records(records)
+        dialog.exec()
+
+    def withdraw_offer(self, offer_id, revision_id):
+        self.change_state(offer_id,{},revision_id)
+
+    def offer_availability(self, offer_id):
+        from morv.ui.supplier_availability import AvailabilityDialog
+        dialog=AvailabilityDialog(self.session,offer_id,self)
+        if dialog.exec():self.reload(keep_id=offer_id)
 
     def open_compare(self, request_id):
         dialog = CompareDialog(self.session, request_id, self)

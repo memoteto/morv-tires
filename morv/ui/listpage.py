@@ -32,6 +32,7 @@ class ListPage(QWidget):
     filters: list = []          # [(key, title)]; empty means no filters
     filters_as_dropdown = False  # a combo box instead of a row of buttons, for long filter lists
     search_placeholder = "بحث"
+    view_object_name = None
 
     def __init__(self, session):
         super().__init__()
@@ -106,6 +107,8 @@ class ListPage(QWidget):
 
         self.model = self.model_class(self.columns, self.row_icon)
         self.view = QTableView()
+        if self.view_object_name:
+            self.view.setObjectName(self.view_object_name)
         self.view.setModel(self.model)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

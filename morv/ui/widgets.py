@@ -312,8 +312,18 @@ def ro_field(title: str, text: str, is_ltr: bool = False) -> QWidget:
     return field(title, e)
 
 
-def ltr_edit(placeholder: str = "") -> QLineEdit:
-    e = QLineEdit()
+class _SubmitLineEdit(QLineEdit):
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.hasAcceptableInput():
+                self.returnPressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
+    e = _SubmitLineEdit() if submit else QLineEdit()
     e.setPlaceholderText(placeholder)
     # The value is Latin so the field alone runs LTR: field content, not layout
     e.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
