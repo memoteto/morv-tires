@@ -1,0 +1,1224 @@
+{
+  "pages": {
+    "rfq_incoming_list_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        0,
+        0,
+        1057,
+        558
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_selected_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "checkedList",
+          "viewport_w": 1005,
+          "columns_w": 1005,
+          "h_scroll": false,
+          "rows": 10
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        0,
+        0,
+        1057,
+        558
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_list_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        0,
+        0,
+        1057,
+        558
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_selected_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "checkedList",
+          "viewport_w": 1005,
+          "columns_w": 1005,
+          "h_scroll": false,
+          "rows": 10
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        0,
+        0,
+        1057,
+        558
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "scroll_reachable_buttons": []
+    }
+  },
+  "dialogs": {
+    "rfq_incoming_empty_folded_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_empty_terms_1093x614_light": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح خصم السلة",
+          "x": 46,
+          "y": 1013,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_empty_terms_1093x614_light_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_empty_expanded_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_filled_folded_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_filled_terms_1093x614_light": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح خصم السلة",
+          "x": 460,
+          "y": 1092,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_filled_terms_1093x614_light_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_filled_expanded_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_search_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_details_tax_discount_1093x614_light": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح أسعار الكمية",
+          "x": 46,
+          "y": 539,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_details_tax_discount_1093x614_light_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_details_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_edit_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_summary_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_availability_normal_1093x614_light": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        600,
+        554
+      ],
+      "frame": [
+        247,
+        29,
+        600,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        600,
+        554
+      ],
+      "screen_h": 614,
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_empty_folded_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_empty_terms_1093x614_dark": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح خصم السلة",
+          "x": 46,
+          "y": 1013,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_empty_terms_1093x614_dark_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_empty_expanded_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_filled_folded_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_filled_terms_1093x614_dark": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح خصم السلة",
+          "x": 460,
+          "y": 1092,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_filled_terms_1093x614_dark_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_filled_expanded_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_search_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 0
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 128,
+      "pinned_entry": [
+        16,
+        126,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_details_tax_discount_1093x614_dark": {
+      "clipped_buttons": [
+        {
+          "text": "شرائح أسعار الكمية",
+          "x": 46,
+          "y": 539,
+          "w": 402,
+          "h": 40,
+          "in_scroll": true
+        }
+      ],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614,
+      "all_editors_reachable": true
+    },
+    "rfq_incoming_details_tax_discount_1093x614_dark_scroll_end": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        900,
+        554
+      ],
+      "frame": [
+        97,
+        28,
+        900,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        900,
+        554
+      ],
+      "screen_h": 614
+    },
+    "rfq_incoming_details_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_edit_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_summary_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [
+        {
+          "name": "summaryTable",
+          "viewport_w": 580,
+          "columns_w": 580,
+          "h_scroll": false,
+          "rows": 2
+        }
+      ],
+      "window": [
+        1053,
+        554
+      ],
+      "frame": [
+        20,
+        30,
+        1053,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        1053,
+        554
+      ],
+      "screen_h": 614,
+      "header_scroll_max": 0,
+      "table_viewport_height": 126,
+      "pinned_entry": [
+        16,
+        128,
+        1019,
+        67
+      ],
+      "scroll_reachable_buttons": []
+    },
+    "rfq_incoming_availability_normal_1093x614_dark": {
+      "clipped_buttons": [],
+      "tables": [],
+      "window": [
+        600,
+        554
+      ],
+      "frame": [
+        247,
+        29,
+        600,
+        554
+      ],
+      "available": [
+        0,
+        0,
+        1093,
+        614
+      ],
+      "outside_screen": false,
+      "size": [
+        600,
+        554
+      ],
+      "screen_h": 614,
+      "scroll_reachable_buttons": []
+    }
+  }
+}

@@ -1,0 +1,5 @@
+source_ref=phase-rfq-r2
+source_sha=c1267732650d3010226121d528d5f2ba276fdb09
+source_tree=ea4f0b7a371b690fbc3974dadcec1e74505fa1c9
+platform=Linux-6.18.64-x86_64-with-glibc2.41
+command=MORV_RFQ_SAMPLE_FILTER=incoming python tools/rfq_samples.py out
