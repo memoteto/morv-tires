@@ -52,6 +52,29 @@ class TrackingResult(unittest.TextTestResult):
         self.started.append(test.id())
         super().startTest(test)
 
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self._capture_ui_failure(test, err)
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self._capture_ui_failure(test, err)
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            self._capture_ui_failure(test, err)
+
+    def _capture_ui_failure(self, test, err):
+        target = os.getenv("MORV_UI_FAILURE_DIR")
+        if not target or not type(test).__module__.startswith("tests.test_ui_"):
+            return
+        try:
+            from tests.ui_failure_report import capture_ui_failure
+            capture_ui_failure(target, test.id(), err[0].__name__)
+        except Exception as error:
+            print(f"UI failure capture unavailable: {type(error).__name__}", file=sys.stderr)
+
 
 def verify_manifests(reports, count, platform):
     if len(reports) != count or {r["index"] for r in reports} != set(range(count)):
