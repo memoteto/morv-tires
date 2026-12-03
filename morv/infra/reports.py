@@ -17,13 +17,13 @@ from morv.infra.db.connection import read_snapshot
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
-GROUPS = (("المالية", ("income", "trial", "journal", "ledger", "partner", "suspended", "vat")),
+GROUPS = (("المالية", ("income", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
-TITLES = {"vat": "ضريبة القيمة المضافة", "income": "قائمة الدخل", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
+TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
           "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "كشف حساب",
           "aging": "أعمار ديون التقسيط", "credit_aging": "أعمار البيع الآجل",
@@ -821,43 +821,36 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
                  (DATE, TEXT, CODE, CODE, CODE, CODE), tuple(rows), 1)
 
 
-def vat(con, start: str, end: str) -> Table:
-    """Posted VAT in normal account signs: input debit-positive, output credit-positive.
-
-    Compare each posted document to its own journal, in one read snapshot. Other
-    movements are visible, never assumed to be tax payments or netted into document VAT.
-    """
-    start, end = _range(start, end)
-    data = con.execute("""
+_VAT_RECONCILIATION = """
         WITH period_entries AS (
-            SELECT id, source_type, source_id FROM journal_entries
+            SELECT id, entry_date, source_type, source_id FROM journal_entries
             WHERE status='posted' AND entry_date BETWEEN :start AND :end
         ), docs AS (
-            SELECT e.id, 'sale' AS kind, 0 AS input_vat, s.tax_total AS output_vat
+            SELECT e.id, 'sale' AS kind, s.number AS document, 0 AS input_vat, s.tax_total AS output_vat
             FROM sales s JOIN period_entries e
                 ON e.id=s.journal_entry_id AND e.source_type='sale' AND e.source_id=s.id
             UNION ALL
-            SELECT e.id, 'sale_return', 0, -r.tax_total
+            SELECT e.id, 'sale_return', r.number, 0, -r.tax_total
             FROM sale_returns r JOIN period_entries e
                 ON e.id=r.journal_entry_id AND e.source_type='sale_return' AND e.source_id=r.id
             UNION ALL
-            SELECT e.id, 'installment_interest', 0, c.tax_amount
+            SELECT e.id, 'installment_interest', c.number, 0, c.tax_amount
             FROM installment_contracts c JOIN period_entries e
                 ON e.id=c.journal_entry_id AND e.source_type='installment_contract' AND e.source_id=c.id
             WHERE c.tax_amount > 0
             UNION ALL
-            SELECT e.id, 'purchase', coalesce(sum(l.deductible_tax_amount),0), 0
+            SELECT e.id, 'purchase', p.number, coalesce(sum(l.deductible_tax_amount),0), 0
             FROM purchase_invoices p JOIN period_entries e
                 ON e.id=p.journal_entry_id AND e.source_type='purchase_invoice' AND e.source_id=p.id
             LEFT JOIN purchase_lines l ON l.invoice_id=p.id
             GROUP BY e.id
             UNION ALL
-            SELECT e.id, CASE r.kind WHEN 'return' THEN 'purchase_return' ELSE 'purchase_reversal' END,
+            SELECT e.id, CASE r.kind WHEN 'return' THEN 'purchase_return' ELSE 'purchase_reversal' END, r.number,
                 CASE r.kind WHEN 'return' THEN -r.deductible_tax_total ELSE r.deductible_tax_total END, 0
             FROM purchase_returns r JOIN period_entries e
                 ON e.id=r.journal_entry_id AND e.source_type='purchase_return' AND e.source_id=r.id
             UNION ALL
-            SELECT e.id, coalesce(o.kind,m.kind),
+            SELECT e.id, coalesce(o.kind,m.kind), m.number,
                 CASE WHEN m.debit_account='1520' THEN m.amount WHEN m.credit_account='1520' THEN -m.amount ELSE 0 END,
                 CASE WHEN m.credit_account='2350' THEN m.amount WHEN m.debit_account='2350' THEN -m.amount ELSE 0 END
             FROM treasury_movements m JOIN period_entries e
@@ -872,13 +865,25 @@ def vat(con, start: str, end: str) -> Table:
             WHERE e.status='posted' AND e.entry_date<=:end AND l.account_code IN ('1520','2350')
             GROUP BY e.id
         ), paired AS (
-            SELECT d.kind, coalesce(v.i,0) AS i, coalesce(v.o,0) AS o,
+            SELECT d.id, d.kind, d.document, d.input_vat AS expected_i, d.output_vat AS expected_o,
+                coalesce(v.i,0) AS i, coalesce(v.o,0) AS o,
                 CASE WHEN d.input_vat<>coalesce(v.i,0) OR d.output_vat<>coalesce(v.o,0) THEN 1 ELSE 0 END AS bad
             FROM docs d LEFT JOIN vat_entries v ON v.id=d.id
             UNION ALL
-            SELECT 'other', v.i, v.o, 1 FROM vat_entries v
+            SELECT v.id, 'other', NULL, NULL, NULL, v.i, v.o, 1 FROM vat_entries v
             WHERE v.entry_date>=:start AND NOT EXISTS (SELECT 1 FROM docs d WHERE d.id=v.id)
         )
+"""
+
+
+def vat(con, start: str, end: str) -> Table:
+    """Posted VAT in normal account signs: input debit-positive, output credit-positive.
+
+    Compare each posted document to its own journal, in one read snapshot. Other
+    movements are visible, never assumed to be tax payments or netted into document VAT.
+    """
+    start, end = _range(start, end)
+    data = con.execute(_VAT_RECONCILIATION + """
         SELECT kind, sum(i), sum(o), sum(bad) FROM paired GROUP BY kind
         UNION ALL
         SELECT 'opening', coalesce(sum(i),0), coalesce(sum(o),0), 0
@@ -938,10 +943,44 @@ def vat(con, start: str, end: str) -> Table:
                  ("البيان", "المبلغ"), (TEXT, MONEY), tuple(rows), 0)
 
 
+def vat_differences(con, start: str, end: str) -> Table:
+    """Explain the same posted-entry exceptions as VAT, without offsetting different accounts."""
+    start, end = _range(start, end)
+    exceptions = con.execute(_VAT_RECONCILIATION + """
+        SELECT e.entry_date, e.id, e.source_type, e.source_id, p.kind, p.document,
+            p.expected_i, p.expected_o, p.i, p.o
+        FROM paired p JOIN period_entries e ON e.id=p.id
+        WHERE p.bad=1
+        ORDER BY e.entry_date, e.id, p.kind
+        """, {"start": start, "end": end}).fetchall()
+    rows = []
+    mismatches = unknown = 0
+    for day, entry, source, source_id, kind, document, expected_i, expected_o, actual_i, actual_o in exceptions:
+        unclassified = kind == "other"
+        unknown += int(unclassified)
+        mismatches += int(not unclassified)
+        for account, expected, actual in (("1520", expected_i, actual_i), ("2350", expected_o, actual_o)):
+            if unclassified:
+                if not actual and (actual_i or actual_o):
+                    continue
+            elif expected == actual:
+                continue
+            rows.append(("line", (day, document or f"{source}#{source_id}", str(entry), account,
+                                  expected, actual, None if expected is None else actual - expected)))
+    note = (f"تحذير: {mismatches} مستند غير مطابق و{unknown} قيد غير مصنف؛ لا يعتمد التقرير قبل المراجعة"
+            if exceptions else "لا توجد فروق في مطابقة القيود المرتبطة بالمستندات")
+    return Table("vat_differences", TITLES["vat_differences"],
+                 f"من {start} إلى {end} · {note} · الفرق = القيد − المستند؛ الفراغ يعني قيدًا غير مصنف",
+                 ("التاريخ", "المستند / المصدر", "القيد", "الحساب", "ضريبة المستند", "ضريبة القيد", "الفرق"),
+                 (DATE, CODE, CODE, CODE, MONEY, MONEY, MONEY), tuple(rows), 1)
+
+
 def build(con, key: str, start: str, end: str, account: str = "", compare: bool = False,
           full: bool = False) -> Table:
     if key == "vat":
         return vat(con, start, end)
+    if key == "vat_differences":
+        return vat_differences(con, start, end)
     if key == "income":
         return income(con, start, end, compare)
     if key == "trial":
