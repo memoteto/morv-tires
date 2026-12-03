@@ -231,7 +231,7 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
-    warnings = _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
+    warnings = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
     if warnings and not confirmed:
         raise NeedsConfirmation(warnings)
 
@@ -394,10 +394,21 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
                             day, reference, confirmed, False, expected_vat=expected)
 
 
-def _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed=False) -> list[str]:
+def _short_cash_text(con, by, account: str, amount: int) -> str:
+    """Figures appear only for users who may view the treasury; others get the plain warning."""
+    tail = "؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو تابع ليصبح الرصيد سالبًا"
+    if by is None or not has_permission(con, by, "treasury.view"):
+        return "رصيد الحساب الدافع لا يكفي، وسيصبح سالبًا" + tail
+    balance = ledger.account_balance(con, account)
+    name = con.execute("SELECT name FROM accounts WHERE code=?", (account,)).fetchone()[0]
+    return (f"رصيد الحساب الدافع لا يكفي: «{name}» رصيده {fmt(balance)} والمطلوب {fmt(amount)} "
+            f"والعجز {fmt(amount - balance)}" + tail)
+
+
+def _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed=False) -> list[str]:
     out = []
     if credit in MONEY_ACCOUNTS and ledger.account_balance(con, credit) < amount:
-        out.append("رصيد الحساب الدافع لا يكفي، وسيصبح سالبًا")
+        out.append(_short_cash_text(con, by, credit, amount))
     closed = cash_closing.last_closed_date(con)
     if closed and day < closed and not skip_closed:
         out.append(f"التاريخ يقع في فترة مُقفلة (آخر إقفال {closed})")

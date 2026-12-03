@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import costing, inventory_nrv
+from morv.core.guidance import guidance
 from morv.infra import ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -46,11 +47,20 @@ def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     return _check_picks(con, item_id, qty, picks)
 
 
+def _shortage_text(con, item_id: int, e: costing.InsufficientStock) -> str:
+    if e.requested is None or e.available is None:
+        return str(e)
+    name = con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
+    return guidance(f"الرصيد غير كافٍ لـ«{name}»",
+                    [f"المتاح: {e.available} · المطلوب: {e.requested} · العجز: {e.requested - e.available}"],
+                    "قلّل الكمية أو استلم رصيدًا إضافيًا")
+
+
 def suggest_lots(con, item_id: int, qty: int) -> dict:
     try:
         return costing.plan_lots(_lots(con, item_id), qty)
     except costing.InsufficientStock as e:
-        raise StockError(str(e)) from e
+        raise StockError(_shortage_text(con, item_id, e)) from e
 
 
 def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -141,7 +151,7 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
     try:
         alloc = costing.plan_fifo([row[:3] for row in layers], qty)
     except costing.InsufficientStock as e:
-        raise StockError(str(e)) from e
+        raise StockError(_shortage_text(con, item_id, e)) from e
     cost_total = sum(c for _, _, c in alloc)
     released = plan_release(layers, alloc)
     issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]

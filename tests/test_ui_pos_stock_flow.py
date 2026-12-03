@@ -127,6 +127,8 @@ class PosStockFlowTest(PosFixture):
         form.post_btn.click()
         self.assertIsNone(form.posted)
         self.assertIn("الرصيد غير كاف", form.notice.text())
+        for part in ("بطارية تجريبية 70 أمبير", "المتاح: 2", "المطلوب: 3", "العجز: 1", "الإجراء:"):
+            self.assertIn(part, form.notice.text())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(form._request_key, key)
         self.assertEqual(len(form._rows), 2)
@@ -299,6 +301,24 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(dlg.reason_row.isVisibleTo(dlg))
         dlg.save()
         self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
+
+    def test_an_unexpected_failure_is_logged_and_shown_without_technical_names(self):
+        from unittest import mock
+
+        form = self.page()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("250.00")
+        before = self.snapshot()
+        with mock.patch("morv.ui.pos_page.sales.post_sale", side_effect=RuntimeError("secret-detail")), \
+                self.assertLogs("morv", level="ERROR"):
+            form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.assertIn("حدث خطأ غير متوقع", form.notice.text())
+        self.assertIn("الإجراء:", form.notice.text())
+        self.assertNotIn("RuntimeError", form.notice.text())
+        self.assertNotIn("secret-detail", form.notice.text())
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(form.post_btn.isEnabled())
 
     def test_a_quantity_above_all_stock_stays_one_row_and_is_refused_by_the_engine(self):
         form = self.page()

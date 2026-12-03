@@ -4,6 +4,11 @@
 class InsufficientStock(ValueError):
     """Asked for more than the stock holds."""
 
+    def __init__(self, message: str, requested: int | None = None, available: int | None = None):
+        super().__init__(message)
+        self.requested = requested
+        self.available = available
+
 
 def slice_cost(cost_remaining: int, qty_remaining: int, take: int) -> int:
     if not (0 < take <= qty_remaining) or cost_remaining < 0:
@@ -26,7 +31,7 @@ def plan_fifo(layers, qty: int) -> list:
             out.append((layer_id, take, slice_cost(c_rem, q_rem, take)))
             need -= take
     if need:
-        raise InsufficientStock(f"الرصيد غير كافٍ: ينقص {need}")
+        raise InsufficientStock(f"الرصيد غير كافٍ: ينقص {need}", qty, qty - need)
     return out
 
 
@@ -55,5 +60,5 @@ def plan_lots(lots, qty: int) -> dict:
             out[lot_id] = take
             need -= take
     if need:
-        raise InsufficientStock(f"الرصيد غير كافٍ: ينقص {need}")
+        raise InsufficientStock(f"الرصيد غير كافٍ: ينقص {need}", qty, qty - need)
     return out

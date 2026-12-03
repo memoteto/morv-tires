@@ -8,9 +8,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayou
                                QLabel, QLineEdit, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
+from morv.core.guidance import UNEXPECTED_POST_FAILURE
 from morv.core import sales_rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
+from morv.infra.logs import log
 from morv.infra import (customer_receipts, customers, inventory, items, lot_prices, sale_view, sales,
                         settings, users)
 from morv.infra.sales import SaleError, SaleLineIn
@@ -1056,8 +1058,9 @@ class PosPage(QWidget):
         except (SaleError, sales_rules.SaleRuleError) as e:
             self._refresh_total()
             self._fail(f"لم تُرحَّل الفاتورة: {e}")
-        except Exception as e:      # Any unexpected failure: the engine is atomic, so nothing half-written remains
-            self._fail(f"تعذّر الترحيل ولم يُحفظ شيء ({type(e).__name__}). أعد المحاولة أو راجع السجل.")
+        except Exception:      # Any unexpected failure: the engine is atomic, so nothing half-written remains
+            log.exception("POS sale posting failed unexpectedly")
+            self._fail(UNEXPECTED_POST_FAILURE)
         else:
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
