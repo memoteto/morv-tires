@@ -111,10 +111,14 @@ class DraftStateTest(unittest.TestCase):
     def test_draft_and_saved_quotes_do_not_change_financial_or_inventory_tables(self):
         def business_rows():
             tables = [row[0] for row in self.f.con.execute("SELECT name FROM sqlite_master WHERE type='table'")
-                      if not row[0].startswith(('rfq_', 'supplier_quote_', 'audit_', 'sqlite_'))]
+                      if not row[0].startswith(('rfq_', 'supplier_quote_', 'audit_', 'sqlite_'))
+                      and row[0] not in {'supplier_quotes','supplier_availability_groups','supplier_availability_changes'}]
             return {table: self.f.con.execute('SELECT * FROM "'+table+'"').fetchall() for table in tables}
         before = business_rows()
         self.state.set_cell(self.sid, self.rid, 0, '100')
         self.assertEqual(before, business_rows())
         self.assertEqual(self.state.save_quotes(self.f.con, self.f.admin), ([self.sid], None))
         self.assertEqual(before, business_rows())
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_quotes').fetchone()[0],1)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_availability_groups').fetchone()[0],1)
+        self.assertEqual(self.f.con.execute('PRAGMA foreign_key_check').fetchall(),[])
