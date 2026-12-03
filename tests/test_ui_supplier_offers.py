@@ -48,6 +48,28 @@ class IncomingUiTest(unittest.TestCase):
                 self.assertGreaterEqual(window.line_table.viewport().height(),
                                         window.line_table.verticalHeader().defaultSectionSize())
 
+    def test_cancel_details_does_not_restart_hidden_item_search(self):
+        from PySide6.QtCore import QTimer
+        window = self.dialog()
+
+        def apply_query():
+            window.offered_item.setText('Tire')
+            window.details_dialog.accept()
+
+        QTimer.singleShot(0, apply_query)
+        window.edit_details()
+        self.assertFalse(window.offered_item.timer.isActive())
+
+        def cancel_query():
+            window.offered_item.setText('discarded')
+            window.details_dialog.reject()
+
+        QTimer.singleShot(0, cancel_query)
+        window.edit_details()
+        self.assertEqual(window.offered_item.text(), 'Tire')
+        self.assertFalse(window.offered_item.timer.isActive())
+        self.assertFalse(window.offered_item.popup.isVisible())
+
     def test_terms_cancel_preserves_engine_results_for_both_tax_bases(self):
         from PySide6.QtCore import QTimer
         from morv.core.money import fmt

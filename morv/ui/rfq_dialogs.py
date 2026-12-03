@@ -183,10 +183,11 @@ class QuoteOptionsDialog(Modal):
         if self.exec():
             return True
         for editor, value in values:
-            if isinstance(editor, QComboBox):
-                editor.setCurrentIndex(value)
-            else:
-                editor.setText(value)
+            with QSignalBlocker(editor):
+                if isinstance(editor, QComboBox):
+                    editor.setCurrentIndex(value)
+                else:
+                    editor.setText(value)
         return False
 
 
