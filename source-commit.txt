@@ -1,0 +1,5 @@
+source_ref=phase-morv-diagnostics-e2e
+source_sha=aead6ba45a1ec606b23dd1c98169946c6098d822
+checkout_sha=aead6ba45a1ec606b23dd1c98169946c6098d822
+run_id=47061096404
+run_attempt=1
