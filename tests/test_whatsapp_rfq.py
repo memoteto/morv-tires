@@ -131,13 +131,14 @@ class RfqWhatsAppTest(unittest.TestCase):
         with self.assertRaises(WhatsAppError):
             prepare_rfq_preview(self.con, self.admin, saved.request_id, saved.revision_id, self.supplier, PHONE)
 
-    def test_card_grants_both_supplier_purposes_and_reads_do_not_write(self):
+    def test_supplier_purposes_are_independent_and_reads_do_not_write(self):
         options = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
-        self.assertEqual(options.purposes, ("supplier_statement", "supplier_rfq"))
+        self.assertEqual(options.purposes, ("supplier_statement", "supplier_rfq", "purchase_return"))
         before = self.con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0]
         with read_snapshot(self.con):
             self.assertEqual(consents.consented_phones(self.con, "supplier", self.supplier, "supplier_rfq"),
                              ("+201000000001",))
+            self.assertEqual(consents.consented_phones(self.con, "supplier", self.supplier, "purchase_return"), ())
         self.assertEqual(self.con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0], before)
         with self.assertRaises(WhatsAppError):
             consents.grant(self.con, self.admin, "customer", 1, "supplier_rfq", PHONE, confirmed=True, expected=None)

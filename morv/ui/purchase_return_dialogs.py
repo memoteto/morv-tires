@@ -7,12 +7,13 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QSpinBox
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import ledger, purchase_returns, purchase_view, users
+from morv.core.whatsapp import WhatsAppError
+from morv.infra import ledger, purchase_returns, purchase_view, users, whatsapp_returns
 from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog, HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, field, form, ltr_edit, muted
+from morv.ui.widgets import DateEdit, field, form, icon_button, ltr_edit, muted, space_button_icon
 
 
 class PurchaseReturnModel(QAbstractTableModel):
@@ -362,12 +363,55 @@ class SupplierReturnsDialog(HistoryDialog):
         super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
                          money_columns=(4,), reverse_text="عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
+        self.wa_btn = None
         self.view.setColumnHidden(3, supplier_id is not None)
         self._fill()
 
     def _fill(self) -> None:
+        if self.wa_btn is not None:
+            self.wa_btn.setEnabled(False)
+            self.wa_btn.hide()
         empty = "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد."
         self.reload_records(self._records, self.session.con, empty_text=empty)
+
+    def _eligible_return(self):
+        record = self.selected_record()
+        if self._loading or record is None or not record.reversible:
+            return None
+        try:
+            recipient = whatsapp_returns.return_recipient(
+                self.session.con, self.session.user, "purchase_return", record.key)
+        except WhatsAppError:
+            return None
+        if self.supplier_id is not None and recipient.party_id != self.supplier_id:
+            return None
+        return record, recipient
+
+    def _selected(self):
+        super()._selected()
+        if not hasattr(self, "wa_btn"):
+            return
+        eligible = self._eligible_return()
+        if eligible is not None and self.wa_btn is None:
+            self.wa_btn = icon_button("معاينة واتساب", "fa6-whatsapp")
+            self.wa_btn.setAutoDefault(False)
+            space_button_icon(self.wa_btn)
+            self.wa_btn.clicked.connect(self.preview_return_whatsapp)
+            self.add_footer_widget(self.wa_btn)
+        if self.wa_btn is not None:
+            self.wa_btn.setEnabled(eligible is not None)
+            self.wa_btn.setVisible(eligible is not None)
+
+    def preview_return_whatsapp(self):
+        from morv.ui.whatsapp_documents import open_return_whatsapp
+
+        eligible = self._eligible_return()
+        if eligible is None:
+            self._selected()
+            self.notice.show_message("تغيرت حالة المرتجع أو صلاحيات التواصل؛ أعد اختيار المستند.")
+            return
+        record, recipient = eligible
+        open_return_whatsapp(self, self.session, "purchase_return", record.key, recipient.party_id)
 
     def _records(self, con):
         rows = purchase_returns.history(con, self.supplier_id)

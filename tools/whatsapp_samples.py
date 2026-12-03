@@ -30,6 +30,8 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_receipts(win, session, app, out, tag, report, screen_h, capture, _settle)
+    from tools.whatsapp_return_samples import capture_returns
+    capture_returns(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
@@ -165,6 +167,33 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
             current = whatsapp_consents.status(con, by, kind, party.id, purpose, number)
             if current is None or not current.active:
                 whatsapp_consents.grant(con, by, kind, party.id, purpose, number, confirmed=True, expected=current)
+            previous_nav = win.nav.currentRow()
+            win.go_key(f"{kind}s")
+            listing = win.pages[f"{kind}s"]
+            try:
+                settle(app)
+                listing.show_preview_id(party.id)
+                settle(app)
+                labels = ("سجل التواصل", "كشف حساب واتساب")
+                groups = [buttons for _, buttons in listing._action_groups
+                          if any(button.text() in labels for button in buttons)]
+                if len(groups) != 1 or tuple(button.text() for button in groups[0]) != labels:
+                    raise RuntimeError(f"audit: ungrouped communication actions {kind} at {tag}")
+                history, statement = groups[0]
+                for button in groups[0]:
+                    if (not button.isVisible() or not button.isEnabled()
+                            or not listing.preview_footer.rect().contains(
+                                QRect(button.mapTo(listing.preview_footer, QPoint()), button.size()))):
+                        raise RuntimeError(f"audit: communication action clipped {kind} at {tag}")
+                available = listing.preview_footer.width()
+                needed = history.sizeHint().width() + statement.sizeHint().width() + 8
+                if needed <= available and (history.y() != statement.y() or history.x() <= statement.x()):
+                    raise RuntimeError(f"audit: communication row not RTL {kind} at {tag}")
+                capture(win, app, out, f"page_wa_party_actions_{kind}_{tag}", report)
+            finally:
+                listing.hide_preview()
+                win.nav.setCurrentRow(previous_nav)
+                settle(app)
             dlg = StatementWhatsAppPreview(session, kind, party.id, win)
             try:
                 dlg.show()

@@ -50,6 +50,7 @@ FEATURE_SLOT = {
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
     "sale.whatsapp.preview": "record_actions",
+    "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
     "supplier.whatsapp.statement": "record_actions",
     "customer.whatsapp.history": "record_actions",
