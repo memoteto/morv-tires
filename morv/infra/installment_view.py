@@ -1,4 +1,5 @@
 """Read-only views of instalment contracts, their schedules and invoices still waiting for one."""
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -167,6 +168,7 @@ class ListKpis:
 class ListView:
     kpis: ListKpis
     rows: tuple
+    reminder_count: int | None = None
 
 
 _KIND = {                                    # A fully returned contract reads differently from one paid off
@@ -248,19 +250,24 @@ SELECT id, number, cname, cmobile, next_tag, overdue_amt, today_amt, kind, paid_
        k_week_count, k_week_amount, k_active_count, k_active_amount
 FROM shaped
 WHERE :fk = 'all' OR (:fk = 'week' AND week_amt > 0)
+      OR (:fk = 'reminders' AND id IN (SELECT value FROM json_each(:reminder_ids)))
       OR :fk = (CASE WHEN kind = 'returned' THEN 'done' ELSE kind END)
 ORDER BY id DESC LIMIT :limit OFFSET :offset
 """
 
 
 def list_view(con: sqlite3.Connection, query: str = "", filter_key: str = "all", today: str | None = None,
-              limit: int | None = None, offset: int = 0) -> ListView:
+              limit: int | None = None, offset: int = 0, *, reminder_ids: tuple[int, ...] = ()) -> ListView:
     """One row per contract with its urgency category; KPIs cover the whole query, not the page."""
     today = today or date.today().isoformat()
     args = {"q": query, "like": _like(query), "today": today,
             "week": (date.fromisoformat(today) + timedelta(days=7)).isoformat()}
+    # No eligible reminders: retain search-wide KPIs without running the page aggregate twice.
+    if filter_key == "reminders" and not reminder_ids:
+        return ListView(ListKpis(*con.execute(_KPI_SQL, args).fetchone()), ())
     page = con.execute(_PAGE_SQL, {**args, "fk": filter_key,
-                                   "limit": -1 if limit is None else limit, "offset": offset}).fetchall()
+                                   "limit": -1 if limit is None else limit, "offset": offset,
+                                   "reminder_ids": json.dumps(reminder_ids)}).fetchall()
     rows = []
     for cid, number, name, mobile, next_tag, overdue_amt, today_amt, kind, paid_rows, row_count, remaining, *_k \
             in page:
