@@ -92,7 +92,7 @@ def build_report(folder, manifest, process, environment, shard, ui_root=None):
     if not ci.get("GITHUB_RUN_ATTEMPT"):
         artifacts = {}
     evidence = {name: (folder / name).is_file() for name in (
-        "process.json", "environment.json", "checkpoints.jsonl", "progress.json",
+        "process.json", "environment.json", "checkpoints.jsonl", "progress.json", "progress.jsonl",
         "thread-stacks.log", "resources.jsonl")}
     return {"schema_version": 1, "scope": "single-shard-observer", "shard": shard,
             "outcome": outcome, "process": process, "environment": environment,

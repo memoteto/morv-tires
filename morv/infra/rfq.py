@@ -241,21 +241,24 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         if any(ln.request_line_id not in requests for ln in lines):
             raise RfqError("سطر العرض لا ينتمي لإصدار الطلب")
         snapshots = _items(con, [ln.offered_item_id or requests[ln.request_line_id] for ln in lines])
+        from morv.infra import rfq_identity
+        identity = rfq_identity.enabled(con)
+        commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests) if identity else (None, [])
         quote_id = con.execute(
             "INSERT INTO supplier_quote_revisions(rfq_revision_id,supplier_id,revision_no,previous_id,request_key,"
-            "payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'offered',?)", (rfq_revision_id, supplier_id,
+            f"payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id{',quote_id' if identity else ''}) "
+            f"VALUES(?,?,?,?,?,?,?,?,?,?,?,'offered',?{',?' if identity else ''})", (rfq_revision_id, supplier_id,
              previous[1] + 1 if previous else 1, expected_quote, key, digest, reference, issued, expires,
-             encode(terms), reason, by.id)).lastrowid
+             encode(terms), reason, by.id, *((commercial,) if identity else ()))).lastrowid
         for no, line in enumerate(lines, 1):
             item_id = line.offered_item_id or requests[line.request_line_id]
             if line.conformity == "match" and item_id != requests[line.request_line_id]:
                 raise RfqError("الصنف البديل لا يسجل كمطابق دون تعديل الطلب")
             line = replace(line, offered_item_id=item_id)
             con.execute("INSERT INTO supplier_quote_lines(quote_revision_id,rfq_revision_id,request_line_id,line_no,"
-                        "lot_key,offered_item_id,available_qty,unit_price,data_json,item_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        f"lot_key,offered_item_id,available_qty,unit_price,data_json,item_snapshot{',lot_id' if identity else ''}) VALUES(?,?,?,?,?,?,?,?,?,?{',?' if identity else ''})",
                         (quote_id, rfq_revision_id, line.request_line_id, no, line.lot_key, item_id,
-                         line.available_qty, line.unit_price, encode(line), _json(snapshots[item_id])))
+                         line.available_qty, line.unit_price, encode(line), _json(snapshots[item_id]), *((lots[no-1],) if identity else ())))
         con.execute("UPDATE supplier_quote_revisions SET sealed=1 WHERE id=?", (quote_id,))
         audit(con, by, "rfq.quote.save", "supplier_quote", quote_id, _json(dict(previous=expected_quote, reason=reason)))
         return _quote_saved(con, quote_id)
@@ -301,10 +304,13 @@ def withdraw_quote(con, by, *, quote_id, request_key, reason):
                              "AND supplier_id=? AND sealed=1", row[:2]).fetchone()[0]
         if latest != row[2]:
             raise RfqError("تغير إصدار العرض؛ لا تسحب إصدارًا قديمًا")
+        from morv.infra import rfq_identity
+        identity = rfq_identity.enabled(con)
+        commercial = con.execute('SELECT quote_id FROM supplier_quote_revisions WHERE id=?', (quote_id,)).fetchone()[0] if identity else None
         new_id = con.execute("INSERT INTO supplier_quote_revisions(rfq_revision_id,supplier_id,revision_no,previous_id,"
-                             "request_key,payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id) "
-                             "VALUES(?,?,?,?,?,?,?,?,?,?,?,'withdrawn',?)",
-                             (row[0], row[1], row[2] + 1, quote_id, key, digest, *row[3:7], reason, by.id)).lastrowid
+                             f"request_key,payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id{',quote_id' if identity else ''}) "
+                             f"VALUES(?,?,?,?,?,?,?,?,?,?,?,'withdrawn',?{',?' if identity else ''})",
+                             (row[0], row[1], row[2] + 1, quote_id, key, digest, *row[3:7], reason, by.id, *((commercial,) if identity else ()))).lastrowid
         con.execute("UPDATE supplier_quote_revisions SET sealed=1 WHERE id=?", (new_id,))
         audit(con, by, "rfq.quote.withdraw", "supplier_quote", new_id, reason)
         return _quote_saved(con, new_id)
