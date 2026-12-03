@@ -242,3 +242,27 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0],0)
         page=own_widget(self,RfqPage(self.session))
         self.assertFalse(page.add_btn.isEnabled())
+
+    def test_checking_small_screen_rows_does_not_open_preview_or_hide_the_list(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QStyle,QStyleOptionViewItem
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        for _ in range(6):rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session));page.resize(1053,554);page.show()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==6))
+        for row in range(5):
+            index=page.model.index(row,0)
+            option=QStyleOptionViewItem();option.initFrom(page.view)
+            page.view.itemDelegate().initStyleOption(option,index)
+            option.rect=page.view.visualRect(index)
+            rect=page.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,page.view)
+            QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=rect.center())
+            self.assertEqual(len(page.selected_quotes),row+1)
+            self.assertTrue(page.view.isVisibleTo(page))
+            self.assertTrue(page.preview.isHidden())
+        index=page.model.index(5,1)
+        QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=page.view.visualRect(index).center())
+        self.assertFalse(page.preview.isHidden())
+        self.assertEqual(len(page.selected_quotes),5)

@@ -174,8 +174,17 @@ def capture(out):
                         if name=='incoming_selected':
                             root.search.setText('IN-2026-')
                             root.reload()
+                            from PySide6.QtTest import QTest
+                            from PySide6.QtWidgets import QStyle,QStyleOptionViewItem
                             for row in range(5):
-                                root.model.setData(root.model.index(row,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+                                index=root.model.index(row,0)
+                                option=QStyleOptionViewItem();option.initFrom(root.view)
+                                root.view.itemDelegate().initStyleOption(option,index)
+                                option.rect=root.view.visualRect(index)
+                                rect=root.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,root.view)
+                                QTest.mouseClick(root.view.viewport(),Qt.MouseButton.LeftButton,pos=rect.center())
+                            if len(root.selected_quotes)!=5 or not root.preview.isHidden():
+                                raise RuntimeError('checkbox selection opened preview or lost the source list')
                         if name=='incoming_search':
                             root.search_toggle.setChecked(True)
                         if name=='compare':
