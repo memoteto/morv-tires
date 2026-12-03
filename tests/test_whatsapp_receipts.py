@@ -64,6 +64,16 @@ class ReceiptPreviewTest(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(WhatsAppError):
                 self.preview(**args)
 
+    def test_default_receipt_template_requires_real_shop_identity(self):
+        self.grant()
+        settings.put(self.con, "shop.name", "")
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(WhatsAppError, "بلا قيمة"):
+            self.preview()
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
+        self.assertIn("Test Shop", self.preview().message)
+
     def test_reversal_revocation_and_current_permissions_block_handoff(self):
         grant = self.grant()
         data = self.preview()

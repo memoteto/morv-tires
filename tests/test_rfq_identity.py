@@ -300,6 +300,8 @@ class IdentityMigrationTest(unittest.TestCase):
         with patch('tests.test_rfq_awards.migrate',side_effect=lambda con:migrate(con,load_migrations()[:58])):
             self.f.setUp()
         self.con,self.by=self.f.con,self.f.admin
+        self.migrations=load_migrations()[:59]
+        self.assertEqual((self.migrations[-1].version,self.migrations[-1].name),(59,"supplier_offer_identity"))
         self.picks=self.f.full(self.f.b)
         self.args=dict(request_id=self.f.saved.request_id,expected_revision=self.f.saved.revision_id,expected_award=None,
             request_key='r1-legacy-approval',method='manual',picks=self.picks,reason='legacy fixture')
@@ -322,7 +324,7 @@ class IdentityMigrationTest(unittest.TestCase):
             try:self.con.backup(dest);self.assertEqual(dest.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
             finally:dest.close()
             backups.append(True)
-        self.assertEqual(migrate(self.con,before_apply=backup),[59])
+        self.assertEqual(migrate(self.con,self.migrations,before_apply=backup),[59])
         self.assertEqual(backups,[True])
         for table,(cols,rows) in before.items():
             got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall()
@@ -331,7 +333,7 @@ class IdentityMigrationTest(unittest.TestCase):
         self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
         self.assertTrue(rfq_awards.approve(self.con,self.by,**self.args).replayed)
         self.assertTrue(rfq_purchase.convert(self.con,self.by,**self.convert_args).invoice.replayed)
-        self.assertEqual(migrate(self.con),[])
+        self.assertEqual(migrate(self.con,self.migrations),[])
         lot=self.con.execute('SELECT lot_id FROM supplier_quote_lines WHERE id=?',(self.picks[0][0],)).fetchone()[0]
         self.assertFalse(rfq_identity.balance(self.con,self.by,lot)['verified'])
         with self.assertRaises(RfqError):
@@ -339,6 +341,15 @@ class IdentityMigrationTest(unittest.TestCase):
         rest=[(ln['id'],ln['remaining']) for ln in rfq_awards.get_awards(self.con,self.by,self.f.saved.request_id)[0]['lines']]
         rfq_purchase.convert(self.con,self.by,**{**self.convert_args,'request_key':'r1-legacy-rest','supplier_invoice_no':'legacy remainder','receipts':rest})
         self.assertEqual(self.con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0],15)
+        # Exercise later upgrades separately, after proving the exact historical step.
+        before_later=self.snapshot()
+        self.assertEqual(migrate(self.con),[m.version for m in load_migrations()[59:]])
+        for table,(cols,rows) in before_later.items():
+            got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall()
+            self.assertEqual(got[:len(rows)] if table=='schema_migrations' else got,rows,table)
+        self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
+        self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
+        self.assertEqual(migrate(self.con),[])
 
     def test_legacy_cancellation_survives_upgrade_replay_and_remaining_receipt(self):
         args=dict(award_id=self.award.award_id,request_key='r1-legacy-cancellation',
@@ -346,7 +357,7 @@ class IdentityMigrationTest(unittest.TestCase):
         rfq_awards.cancel_award(self.con,self.by,**args)
         rfq.withdraw_quote(self.con,self.by,quote_id=self.f.a,request_key='r1-legacy-withdrawn',reason='withdraw unused alternative')
         before=self.snapshot()
-        migrate(self.con)
+        migrate(self.con,self.migrations)
         for table,(cols,rows) in before.items():
             if table=='schema_migrations':continue
             self.assertEqual(self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall(),rows,table)
@@ -370,7 +381,7 @@ class IdentityMigrationTest(unittest.TestCase):
         rfq_purchase.convert(self.con,self.by,**{**self.convert_args,'award_id':again.award_id,'request_key':'r1-overcommit-receipt','supplier_invoice_no':'second full receipt','receipts':[(ln['id'],ln['qty']) for ln in lines]})
         self.f.quote(self.f.sup[1],9500,22000,previous=self.f.b)
         before=self.snapshot()
-        migrate(self.con)
+        migrate(self.con,self.migrations)
         for table,(cols,rows) in before.items():
             if table=='schema_migrations':continue
             self.assertEqual(self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall(),rows,table)
@@ -388,10 +399,11 @@ class IdentityMigrationTest(unittest.TestCase):
 
     def test_foreign_key_check_failure_also_rolls_back_rebuild(self):
         before=self.snapshot()
-        mig=load_migrations()[-1]
+        mig=self.migrations[-1]
         bad_sql=mig.sql+'\nINSERT INTO comparison_cycles(source_request_id) VALUES(-999);'
         bad=replace(mig,sql=bad_sql,checksum=hashlib.sha256(bad_sql.encode()).hexdigest())
-        with self.assertRaises(MigrationError):migrate(self.con,[*load_migrations()[:58],bad])
+        with self.assertRaisesRegex(MigrationError,'0059_supplier_offer_identity.*comparison_cycles'):
+            migrate(self.con,[*self.migrations[:58],bad])
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.con.execute('PRAGMA foreign_keys').fetchone()[0],1)
         self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
@@ -399,18 +411,19 @@ class IdentityMigrationTest(unittest.TestCase):
     def test_backup_failure_does_not_start_rebuild(self):
         before=self.snapshot()
         def refuse():raise RuntimeError('verified backup unavailable')
-        with self.assertRaises(RuntimeError):migrate(self.con,before_apply=refuse)
+        with self.assertRaises(RuntimeError):migrate(self.con,self.migrations,before_apply=refuse)
         self.assertEqual(self.snapshot(),before)
 
     def test_failure_after_rebuild_rolls_back_schema_rows_and_migration_record(self):
         before=self.snapshot()
         schema=self.con.execute('SELECT type,name,sql FROM sqlite_master ORDER BY name').fetchall()
-        mig=load_migrations()[-1]
+        mig=self.migrations[-1]
         bad_sql=mig.sql+'\nSELECT * FROM r1_injected_missing_table;'
         bad=replace(mig,sql=bad_sql,checksum=hashlib.sha256(bad_sql.encode()).hexdigest())
-        with self.assertRaises(MigrationError):migrate(self.con,[*load_migrations()[:58],bad])
+        with self.assertRaisesRegex(MigrationError,'0059_supplier_offer_identity.*r1_injected_missing_table'):
+            migrate(self.con,[*self.migrations[:58],bad])
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.con.execute('SELECT type,name,sql FROM sqlite_master ORDER BY name').fetchall(),schema)
         self.assertEqual(self.con.execute('PRAGMA foreign_keys').fetchone()[0],1)
         self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
-        self.assertEqual(migrate(self.con),[59])
+        self.assertEqual(migrate(self.con,self.migrations),[59])

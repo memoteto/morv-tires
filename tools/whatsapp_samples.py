@@ -366,7 +366,9 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
     from PySide6.QtTest import QTest
 
     from morv.core.sales_rules import Payment
-    from morv.infra import customer_receipts, installments, sales, whatsapp
+    from morv.infra import customer_receipts, installments, sales, shop, whatsapp, whatsapp_receipts
+    from morv.core.whatsapp import WhatsAppError
+    from morv.infra.db.connection import transaction
     from morv.infra.sales import SaleLineIn
     from morv.ui.deposit_dialogs import CustomerDocumentsDialog
     from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
@@ -396,7 +398,26 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
     original = whatsapp.load(con)
     enabled = replace(original, enabled=True, enabled_types=("customer_receipt", "installment_receipt"))
     whatsapp.save(con, by, enabled, expected=original)
+    saved_identity = con.execute(
+        "SELECT key,value,updated_at FROM settings WHERE key LIKE 'shop.%'").fetchall()
     try:
+        identity = shop.load(con)
+        print(f"audit: receipt shop identity before {tag}: name_present={bool(identity.name.strip())}; "
+              f"phone_present={bool(identity.phone.strip())}", flush=True)
+        if not identity.name.strip():
+            # Prove the incomplete synthetic fixture reproduces the refusal before filling it.
+            recipient = whatsapp_receipts.receipt_recipient(con, by, "customer_receipt", receipt_id)
+            try:
+                whatsapp_receipts.prepare_receipt_preview(
+                    con, by, "customer_receipt", receipt_id, party.id, recipient.phones[0])
+            except WhatsAppError as error:
+                print(f"audit: receipt preview before fixture correction {tag}: {error}", flush=True)
+                if "بلا قيمة" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("audit: missing identity did not reproduce default receipt refusal")
+            shop.save_identity(con, by, replace(identity, name="محل مورف التجريبي",
+                                                phone=identity.phone or "01099997779"))
         for kind, identity, customer_id, history in (
                 ("customer_receipt", receipt_id, party.id, CustomerDocumentsDialog(session, party.id, party.name, win)),
                 ("installment_receipt", payment_id, installment_customer,
@@ -424,7 +445,8 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                     dlg.phone.setCurrentIndex(1)
                     settle(app)
                     if dlg.prepared is None or dlg.prepared.document.id != identity:
-                        raise RuntimeError(f"audit: receipt not prepared {kind} at {tag}")
+                        raise RuntimeError(f"audit: receipt not prepared {kind} at {tag}: "
+                                           f"selected={dlg.phone.currentData() is not None}; {dlg.notice.text()}")
                     for action in (dlg.save_button, dlg.open_button):
                         if (not action.isEnabled() or not action.isVisibleTo(dlg)
                                 or not dlg.footer.rect().contains(
@@ -449,4 +471,7 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                 history.deleteLater()
                 settle(app)
     finally:
+        with transaction(con):
+            con.execute("DELETE FROM settings WHERE key LIKE 'shop.%'")
+            con.executemany("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)", saved_identity)
         whatsapp.save(con, by, original, expected=enabled)
