@@ -11,10 +11,11 @@ from morv.infra.users import audit, has_permission
 
 @dataclass(frozen=True)
 class Saved:
-    request_id: int
+    request_id: int | None
     revision_id: int
     revision_no: int
     replayed: bool = False
+    offer_id: int | None = None
 
 
 def _require(con, by, perm):
@@ -197,10 +198,14 @@ def cancel_request(con, by, *, request_id, expected_revision, request_key, reaso
 
 
 def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference, issued, expires,
-               terms: QuoteTerms, lines: tuple[QuoteLine, ...], expected_quote=None, reason=""):
+               terms: QuoteTerms, lines: tuple[QuoteLine, ...], expected_quote=None, reason="",
+               offer_id=None, independence_reference=None):
     _require(con, by, "purchases.rfq.quotes")
     key = _key(request_key)
-    integer(rfq_revision_id, "إصدار الطلب", 1)
+    if rfq_revision_id is not None:
+        integer(rfq_revision_id, "إصدار الطلب", 1)
+    if offer_id is not None:
+        integer(offer_id, "هوية العرض", 1)
     integer(supplier_id, "المورد", 1)
     if expected_quote is not None:
         integer(expected_quote, "إصدار العرض المتوقع", 1)
@@ -218,32 +223,55 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         raise RfqError("دفعة عرض مكررة")
     digest = _hash(rfq_revision_id, supplier_id, reference, issued, expires, asdict(terms),
                    [asdict(x) for x in lines], expected_quote, reason)
+    if rfq_revision_id is None:
+        digest = _hash('incoming', supplier_id, reference, issued, expires, asdict(terms),
+                       [asdict(x) for x in lines], expected_quote, reason, offer_id, independence_reference)
+        if any(ln.request_line_id is not None or ln.offered_item_id is None for ln in lines):
+            raise RfqError('العرض المستقل يحتاج أصنافًا فعلية دون أسطر طلب مصطنع')
+    elif offer_id is not None or independence_reference is not None:
+        raise RfqError('استخدم مسار هوية العرض المستقل دون تغيير ربط الطلب')
     with transaction(con):
         old = _replay(con, "supplier_quote_revisions", key, digest)
         if old:
             return _quote_saved(con, old, True)
-        header = con.execute("SELECT q.id,r.state FROM rfq_requests q JOIN rfq_revisions r ON r.id=q.current_revision_id "
-                             "WHERE r.id=?", (rfq_revision_id,)).fetchone()
-        if not header or header[1] != "open":
-            raise RfqError("العرض يجب أن يرتبط بإصدار الطلب الحالي المفتوح")
-        if con.execute("SELECT 1 FROM rfq_invites i JOIN suppliers s ON s.id=i.supplier_id "
-                       "WHERE i.revision_id=? AND i.supplier_id=? AND s.active=1",
-                       (rfq_revision_id, supplier_id)).fetchone() is None:
-            raise RfqError("المورد غير مدعو أو موقوف")
-        previous = con.execute("SELECT id,revision_no FROM supplier_quote_revisions WHERE rfq_revision_id=? "
-                               "AND supplier_id=? AND sealed=1 ORDER BY revision_no DESC LIMIT 1",
-                               (rfq_revision_id, supplier_id)).fetchone()
+        if rfq_revision_id is None:
+            from morv.infra import rfq_identity
+            if not rfq_identity.enabled(con):
+                raise RfqError('العروض المستقلة تحتاج ترقية هوية العروض')
+            if con.execute('SELECT 1 FROM suppliers WHERE id=? AND active=1', (supplier_id,)).fetchone() is None:
+                raise RfqError('اختر موردًا نشطًا')
+            if offer_id is not None and con.execute('SELECT 1 FROM supplier_quotes WHERE id=? AND supplier_id=?',
+                                                   (offer_id,supplier_id)).fetchone() is None:
+                raise RfqError('هوية العرض لا تخص المورد')
+            previous = con.execute('SELECT id,revision_no,rfq_revision_id FROM supplier_quote_revisions WHERE quote_id=? '
+                                   'AND sealed=1 ORDER BY revision_no DESC LIMIT 1',
+                                   (offer_id,)).fetchone() if offer_id is not None else None
+            if previous and previous[2] is not None:
+                raise RfqError('لا يتغير ربط عرض الطلب ضمن مسار العرض المستقل')
+        else:
+            header = con.execute("SELECT q.id,r.state FROM rfq_requests q JOIN rfq_revisions r ON r.id=q.current_revision_id "
+                                 "WHERE r.id=?", (rfq_revision_id,)).fetchone()
+            if not header or header[1] != "open":
+                raise RfqError("العرض يجب أن يرتبط بإصدار الطلب الحالي المفتوح")
+            if con.execute("SELECT 1 FROM rfq_invites i JOIN suppliers s ON s.id=i.supplier_id "
+                           "WHERE i.revision_id=? AND i.supplier_id=? AND s.active=1",
+                           (rfq_revision_id, supplier_id)).fetchone() is None:
+                raise RfqError("المورد غير مدعو أو موقوف")
+            previous = con.execute("SELECT id,revision_no FROM supplier_quote_revisions WHERE rfq_revision_id=? "
+                                   "AND supplier_id=? AND sealed=1 ORDER BY revision_no DESC LIMIT 1",
+                                   (rfq_revision_id, supplier_id)).fetchone()
         if (previous[0] if previous else None) != expected_quote:
             raise RfqError("تغير إصدار العرض؛ أعد تحميله")
         if previous and len(reason) < 3:
             raise RfqError("اكتب سبب تعديل العرض")
         requests = dict(con.execute("SELECT id,item_id FROM rfq_lines WHERE revision_id=?", (rfq_revision_id,)))
-        if any(ln.request_line_id not in requests for ln in lines):
+        if rfq_revision_id is not None and any(ln.request_line_id not in requests for ln in lines):
             raise RfqError("سطر العرض لا ينتمي لإصدار الطلب")
         snapshots = _items(con, [ln.offered_item_id or requests[ln.request_line_id] for ln in lines])
         from morv.infra import rfq_identity
         identity = rfq_identity.enabled(con)
-        commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests) if identity else (None, [])
+        commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests,
+            existing_quote=offer_id, independence_reference=independence_reference) if identity else (None, [])
         quote_id = con.execute(
             "INSERT INTO supplier_quote_revisions(rfq_revision_id,supplier_id,revision_no,previous_id,request_key,"
             f"payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id{',quote_id' if identity else ''}) "
@@ -252,7 +280,7 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
              encode(terms), reason, by.id, *((commercial,) if identity else ()))).lastrowid
         for no, line in enumerate(lines, 1):
             item_id = line.offered_item_id or requests[line.request_line_id]
-            if line.conformity == "match" and item_id != requests[line.request_line_id]:
+            if rfq_revision_id is not None and line.conformity == "match" and item_id != requests[line.request_line_id]:
                 raise RfqError("الصنف البديل لا يسجل كمطابق دون تعديل الطلب")
             line = replace(line, offered_item_id=item_id)
             con.execute("INSERT INTO supplier_quote_lines(quote_revision_id,rfq_revision_id,request_line_id,line_no,"
@@ -265,9 +293,12 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
 
 
 def _quote_saved(con, quote_id, replayed=False):
-    row = con.execute("SELECT r.request_id,q.revision_no FROM supplier_quote_revisions q "
-                      "JOIN rfq_revisions r ON r.id=q.rfq_revision_id WHERE q.id=?", (quote_id,)).fetchone()
-    return Saved(row[0], quote_id, row[1], replayed)
+    from morv.infra import rfq_identity
+    identity = rfq_identity.enabled(con)
+    row = con.execute("SELECT r.request_id,q.revision_no" + (",q.quote_id" if identity else "") +
+                      " FROM supplier_quote_revisions q LEFT JOIN rfq_revisions r ON r.id=q.rfq_revision_id WHERE q.id=?",
+                      (quote_id,)).fetchone()
+    return Saved(row[0], quote_id, row[1], replayed, row[2] if identity else None)
 
 
 def get_quote(con, by, quote_id):
@@ -300,8 +331,13 @@ def withdraw_quote(con, by, *, quote_id, request_key, reason):
                           "terms_json,state FROM supplier_quote_revisions WHERE id=? AND sealed=1", (quote_id,)).fetchone()
         if not row or row[7] != "offered":
             raise RfqError("العرض غير موجود أو مسحوب")
-        latest = con.execute("SELECT max(revision_no) FROM supplier_quote_revisions WHERE rfq_revision_id=? "
-                             "AND supplier_id=? AND sealed=1", row[:2]).fetchone()[0]
+        from morv.infra import rfq_identity
+        if rfq_identity.enabled(con):
+            latest = con.execute('SELECT max(revision_no) FROM supplier_quote_revisions WHERE quote_id='
+                '(SELECT quote_id FROM supplier_quote_revisions WHERE id=?) AND sealed=1', (quote_id,)).fetchone()[0]
+        else:
+            latest = con.execute("SELECT max(revision_no) FROM supplier_quote_revisions WHERE rfq_revision_id=? "
+                                 "AND supplier_id=? AND sealed=1", row[:2]).fetchone()[0]
         if latest != row[2]:
             raise RfqError("تغير إصدار العرض؛ لا تسحب إصدارًا قديمًا")
         from morv.infra import rfq_identity
