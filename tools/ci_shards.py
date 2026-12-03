@@ -101,6 +101,9 @@ def run_shard(args):
     if not 0 <= args.index < args.count:
         raise ValueError("Shard index out of range")
     sys.path.insert(0, str(ROOT))
+    from tools.ci_process_observer import checkpoint
+
+    checkpoint("shard_started")
     discovered = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     tests = list(iter_tests(discovered))
     weights = json.loads(WEIGHTS.read_text(encoding="utf-8"))["weights"][args.platform]
@@ -113,16 +116,20 @@ def run_shard(args):
     runner = unittest.TextTestRunner(verbosity=2, resultclass=TrackingResult)
     result = runner.run(unittest.TestSuite(selected))
     success = result.wasSuccessful() and Counter(result.started) == Counter(selected_ids)
+    checkpoint("tests_finished", success=success, started=len(result.started))
     report = {"index": args.index, "count": args.count, "platform": args.platform,
               "all_ids": all_ids, "selected_ids": selected_ids, "started_ids": result.started,
               "success": success}
     args.report.write_text(json.dumps(report), encoding="utf-8")
+    checkpoint("manifest_written")
     if not success:
         print("Shard failed or did not execute every assigned test", file=sys.stderr)
     sys.stdout.flush()
     sys.stderr.flush()
     # Match run_tests.py: avoid Qt shutdown changing the test process exit status.
-    os._exit(0 if success else 1)
+    exit_code = 0 if success else 1
+    checkpoint("before_exit", requested_exit=exit_code)
+    os._exit(exit_code)
 
 
 def main():
