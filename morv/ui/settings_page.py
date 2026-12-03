@@ -14,8 +14,9 @@ from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTable
 from morv.ui.listpage import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.models import AuditModel, BackupsModel
+from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
-from morv.ui.widgets import (Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
+from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
                              primary_button, section_card, icon_button, kbd)
 
 SHORTCUTS = [
@@ -495,21 +496,41 @@ class TempPasswordDialog(Modal):
 class AuditTab(QWidget):
     def __init__(self, session):
         super().__init__()
+        self.session = session
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(tokens.LAYOUT["pane_gap"])
-        lay.addWidget(muted("يعرض سجل العمليات من الأحدث إلى الأقدم. استخدم تحميل الأقدم لعرض المزيد."))
+        lay.addWidget(muted("يعرض سجل العمليات من الأحدث إلى الأقدم. البحث والتصفية يشملان السجل الكامل."))
         listing, inner = card("سجل العمليات", compact=True)
-        self.model = AuditModel(session.con)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("رقم المستند أو جزء من التفاصيل")
+        self.search.setClearButtonEnabled(True)
+        self.user_filter, self.action_filter = QComboBox(), QComboBox()
+        for combo in (self.user_filter, self.action_filter):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+        self.from_date, self.to_date = DateEdit(optional=True), DateEdit(optional=True)
+        self.filters = AdaptiveFields([
+            field("بحث", self.search), field("المستخدم", self.user_filter),
+            field("العملية", self.action_filter), field("من تاريخ", self.from_date),
+            field("إلى تاريخ", self.to_date),
+        ], max_columns=3)
+        inner.addWidget(self.filters)
+        self.model = AuditModel(session.con, can_read=lambda: session.can("users.manage"))
         self.view = _table(self.model)
         self.view.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.columns = AdaptiveTableColumns(self.view, {0: 200, 1: 170, 2: 220, 3: 448}, {})
         self.model.modelReset.connect(self.columns.schedule)
         self.model.rowsInserted.connect(self.columns.schedule)
         inner.addWidget(self.view, 1)
+        self.record_ref = muted("")
+        self.record_ref.hide()
+        inner.addWidget(self.record_ref)
+        self.view.selectionModel().currentChanged.connect(self._show_reference)
+        self.model.modelReset.connect(lambda: self._show_reference(self.view.currentIndex()))
         lay.addWidget(listing, 1)
         self.refresh_btn = QPushButton("تحديث")
-        self.refresh_btn.clicked.connect(self.model.reload)
+        self.refresh_btn.clicked.connect(self.refresh)
         self.more_btn = QPushButton("تحميل الأقدم")
         self.more_btn.clicked.connect(self.load_older)
         self.count = muted("")
@@ -518,7 +539,65 @@ class AuditTab(QWidget):
         lay.addLayout(row)
         self.model.modelReset.connect(self.update_count)
         self.model.rowsInserted.connect(self.update_count)
-        self.update_count()
+        self.filter_timer = QTimer(self)
+        self.filter_timer.setSingleShot(True)
+        self.filter_timer.setInterval(200)
+        self.filter_timer.timeout.connect(self.apply_filters)
+        self.search.textChanged.connect(self._schedule_filter)
+        self.user_filter.currentIndexChanged.connect(self._schedule_filter)
+        self.action_filter.currentIndexChanged.connect(self._schedule_filter)
+        self.from_date.textChanged.connect(self._schedule_filter)
+        self.to_date.textChanged.connect(self._schedule_filter)
+        self.refresh()
+
+    def _schedule_filter(self, *_args):
+        self.filter_timer.start()
+
+    def _fill_choices(self):
+        allowed = self.session.can("users.manage")
+        names, actions = users.audit_filter_choices(self.session.con) if allowed else ([], [])
+        for combo, label, choices in (
+                (self.user_filter, "كل المستخدمين", [(n or "بلا مستخدم مسجل", n) for n in names]),
+                (self.action_filter, "كل العمليات", [(AuditModel.ACTIONS.get(a, a), a) for a in actions])):
+            previous = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem(label, None)
+            for text, key in choices:
+                combo.addItem(text, key)
+            combo.setCurrentIndex(max(0, combo.findData(previous)))
+            combo.blockSignals(False)
+
+    def refresh(self):
+        self._fill_choices()
+        self.apply_filters()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.refresh()
+
+    def apply_filters(self):
+        self.filter_timer.stop()
+        if not self.session.can("users.manage"):
+            self._fill_choices()
+            self.model.clear()
+            self.count.setText("لا تملك صلاحية الاطلاع على سجل العمليات")
+            return
+        try:
+            self.model.set_filters(query=self.search.text(), username=self.user_filter.currentData(),
+                                   action=self.action_filter.currentData(), start=self.from_date.text(),
+                                   end=self.to_date.text())
+        except ValueError as exc:
+            self.model.clear()
+            self.count.setText(str(exc))
+
+    def _show_reference(self, index, *_args):
+        visible = index.isValid() and self.session.can("users.manage") and index.row() < len(self.model.rows)
+        entity, entity_id = self.model.rows[index.row()][4:6] if visible else (None, None)
+        self.record_ref.setText(f"مرجع السجل: {entity_label(entity)} · الرقم الداخلي {ltr(entity_id)}"
+                                if entity and entity_id else "")
+        self.record_ref.setToolTip(f"{entity}#{entity_id}" if entity and entity_id else "")
+        self.record_ref.setVisible(bool(entity and entity_id))
 
     def update_count(self) -> None:
         count = self.model.rowCount()
@@ -526,6 +605,9 @@ class AuditTab(QWidget):
         self.more_btn.setEnabled(count > 0)
 
     def load_older(self) -> None:
+        if self.filter_timer.isActive() or not self.session.can("users.manage"):
+            self.apply_filters()
+            return
         if not self.model.load_more():
             self.count.setText(f"{self.model.rowCount()} سجل معروض · لا توجد سجلات أقدم")
             self.more_btn.setEnabled(False)

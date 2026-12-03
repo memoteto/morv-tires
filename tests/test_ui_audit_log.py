@@ -41,6 +41,107 @@ class AuditLogTest(unittest.TestCase):
         self.assertTrue(tab.more_btn.isEnabled())
         self.assertEqual(tab.model.rows, users.audit_rows(self.con, 200))
 
+    def test_filters_search_old_records_and_reference_without_writing(self):
+        from morv.infra import users
+        from morv.infra.db.connection import transaction
+        from morv.ui.settings_page import AuditTab
+        from morv.ui.widgets import dispose
+
+        cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cashier12345", "cashier")
+        with transaction(self.con):
+            self.con.execute(
+                "INSERT INTO audit_log(at,username,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)",
+                ("2026-11-10 23:59:59", "cashier", "sale.post", "sale", "12", "SI-000012"))
+            for i in range(205):
+                users.audit(self.con, self.admin, "purchase.post", "purchase_invoice", i, f"PI-{i:06d}")
+        before = users.audit_rows(self.con, 1000)
+        tab = AuditTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        self.assertNotIn("SI-000012", [r[6] for r in tab.model.rows])
+        tab.user_filter.setCurrentIndex(tab.user_filter.findData(cashier.username))
+        tab.action_filter.setCurrentIndex(tab.action_filter.findData("sale.post"))
+        tab.from_date.setText("2026-11-10")
+        tab.to_date.setText("2026-11-10")
+        tab.search.setText("SI-000012")
+        tab.apply_filters()
+        self.assertEqual(len(tab.model.rows), 1)
+        self.assertEqual(tab.model.rows[0][4:7], ("sale", "12", "SI-000012"))
+        tab.view.setCurrentIndex(tab.model.index(0, 0))
+        self.assertIn("12", tab.record_ref.text())
+        tab.refresh_btn.click()
+        self.assertEqual(len(tab.model.rows), 1)
+        tab.from_date.setText("2026-11-11")
+        tab.apply_filters()
+        self.assertEqual(tab.model.rows, [])
+        self.assertIn("تاريخ البداية", tab.count.text())
+        self.assertFalse(tab.more_btn.isEnabled())
+        self.assertEqual(users.audit_rows(self.con, 1000), before)
+
+    def test_direct_tab_without_permission_cannot_read_or_filter_audit(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        from morv.ui.settings_page import AuditTab
+        from morv.ui.widgets import dispose
+        cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cashier12345", "cashier")
+        tab = AuditTab(Session(self.con, cashier))
+        self.addCleanup(dispose, tab, self.app)
+        self.assertEqual(tab.model.rows, [])
+        self.assertEqual(tab.user_filter.count(), 1)
+        self.assertEqual(tab.action_filter.count(), 1)
+        tab.search.setText("admin")
+        tab.apply_filters()
+        self.assertEqual(tab.model.rows, [])
+        self.assertFalse(tab.more_btn.isEnabled())
+        users.set_permission(self.con, self.admin, cashier.id, "users.manage", True)
+        tab.search.clear()
+        tab.refresh()
+        self.assertGreater(len(tab.model.rows), 0)
+        users.set_permission(self.con, self.admin, cashier.id, "users.manage", False)
+        tab.refresh()
+        self.assertEqual(tab.model.rows, [])
+        self.assertEqual(tab.user_filter.count(), 1)
+        self.assertEqual(tab.action_filter.count(), 1)
+        self.assertFalse(tab.more_btn.isEnabled())
+
+    def test_arabic_display_preserves_exact_audit_payload_and_search(self):
+        from PySide6.QtCore import Qt
+        from morv.core.text import ltr
+        from morv.infra import users
+        from morv.ui.settings_page import AuditTab
+        from morv.ui.widgets import dispose
+
+        cases = (
+            ("journal.post", "journal_entry", "purchase_return#1", "ترحيل قيد محاسبي",
+             f"مرتجع شراء — الرقم الداخلي {ltr('1')}"),
+            ("sale.post", "sale", "SI-000007 · 130000", "ترحيل بيع",
+             f"{ltr('SI-000007')} · إجمالي الفاتورة: {ltr('1,300.00')} ج.م"),
+            ("stock.issue", "stock_issue", "صنف 2 · 1 · 80000", "صرف مخزون",
+             f"صنف 2 · الكمية: {ltr('1')} · التكلفة: {ltr('800.00')} ج.م"),
+            ("inventory.defective.classify", "defective_disposal", "DD-2026-000004 · cosmetic",
+             "تصنيف مخزون معيب", f"{ltr('DD-2026-000004')} · عيب تجميلي"),
+            ("lot.prices", "stock_lot", "1200000 · - · 1320000", "تعديل أسعار دفعة",
+             f"قطاعي: {ltr('12,000.00')} ج.م · جملة: يتبع الصنف · سوبر: {ltr('13,200.00')} ج.م"),
+        )
+        for action, entity, detail, _, _ in cases:
+            users.audit(self.con, self.admin, action, entity, 7, detail)
+        before = users.audit_rows(self.con, 1000)
+        tab = AuditTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        for i, (action, _entity, detail, label, rendered) in enumerate(reversed(cases)):
+            with self.subTest(action=action):
+                self.assertEqual(tab.model.index(i, 2).data(), label)
+                self.assertEqual(tab.model.index(i, 3).data(), rendered)
+                self.assertEqual(tab.model.index(i, 2).data(Qt.ItemDataRole.ToolTipRole), action)
+                self.assertEqual(tab.model.index(i, 3).data(Qt.ItemDataRole.ToolTipRole), detail)
+                self.assertGreaterEqual(tab.action_filter.findData(action), 0)
+        tab.search.setText("SI-000007")
+        tab.apply_filters()
+        self.assertEqual(len(tab.model.rows), 1)
+        tab.view.setCurrentIndex(tab.model.index(0, 0))
+        self.assertIn("فاتورة بيع", tab.record_ref.text())
+        self.assertEqual(tab.record_ref.toolTip(), "sale#7")
+        self.assertEqual(users.audit_rows(self.con, 1000), before)
+
     def test_wrapping_translation_and_fixed_actions(self):
         from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtGui import QFontInfo
