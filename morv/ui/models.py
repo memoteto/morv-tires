@@ -43,21 +43,40 @@ class AuditModel(QAbstractTableModel):
         "safe.count": "جرد صندوق", "safe.count.cancel": "إلغاء جرد صندوق",
     }
 
-    def __init__(self, con):
+    def __init__(self, con, *, can_read=None):
         super().__init__()
         self.con = con
+        self.can_read = can_read
+        self.filters = {}
         self.rows = []
         self.reload()
 
-    def reload(self) -> None:
+    def _allowed(self):
+        return self.can_read is None or self.can_read()
+
+    def _replace_rows(self, rows):
         self.beginResetModel()
-        self.rows = users.audit_rows(self.con, self.PAGE)
+        self.rows = rows
         self.endResetModel()
 
+    def clear(self):
+        self._replace_rows([])
+
+    def set_filters(self, **filters):
+        rows = users.audit_rows(self.con, self.PAGE, **filters) if self._allowed() else []
+        self.filters = filters
+        self._replace_rows(rows)
+
+    def reload(self) -> None:
+        self.set_filters(**self.filters)
+
     def load_more(self) -> int:
+        if not self._allowed():
+            self.clear()
+            return 0
         if not self.rows:
             return 0
-        more = users.audit_rows(self.con, self.PAGE, before_id=self.rows[-1][0])
+        more = users.audit_rows(self.con, self.PAGE, before_id=self.rows[-1][0], **self.filters)
         if more:
             self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows) + len(more) - 1)
             self.rows.extend(more)
