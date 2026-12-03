@@ -1,0 +1,183 @@
+"""Read-only supplier prices and editable purchase quantities for independent comparison."""
+from PySide6.QtCore import QAbstractTableModel, Qt
+from PySide6.QtGui import QColor
+
+from morv.core.money import fmt
+from morv.core.rfq_compare import line_issues, offer_issues
+from morv.core.text import ltr, norm_ar
+from morv.ui import theme
+from morv.ui.document_table import DocumentEditor
+
+
+class DecisionMatrix(QAbstractTableModel):
+    def __init__(self, window, *, summary=False):
+        super().__init__(window)
+        self.w, self.summary = window, summary
+        self.references = None
+
+    @property
+    def request(self):
+        return {'lines':[dict(item_id=r['item_id'], item_snapshot=r['item']) for r in self.w.entries]}
+
+    def rowCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else 1 if self.summary else len(self.w.entries)
+
+    def columnCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else 3+len(self.w.data.offers) if self.w.data else 3
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return None
+        return ('الصنف والمقاس','المطلوب','آخر شراء | المخزون')[section] if section < 3 else self.w.data.offers[section-3].name
+
+    def need(self, row):
+        if not self.w.data or not self.w.entries[row]['qty']:
+            return None
+        index = sum(bool(r['qty']) for r in self.w.entries[:row+1])-1
+        if index >= len(self.w.data.needs):
+            return None
+        need = self.w.data.needs[index]
+        entry = self.w.entries[row]
+        return need if (need.item_id,need.qty,need.minimum_year,need.notes)==(entry['item_id'],entry['qty'],entry['year'],entry.get('notes','').strip()) else None
+
+    def lines(self, index):
+        need = self.need(index.row())
+        if need is None or index.column() < 3:
+            return ()
+        return self.w.cells.get((need.request_line_id,index.column()-3),())
+
+    def eligible(self, index):
+        if index.column() < 3 or self.w.ready_serial!=self.w.serial:
+            return ()
+        need = self.need(index.row())
+        return self.w.eligible_cells.get((need.request_line_id,index.column()-3),()) if need else ()
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        col, row = index.column(), index.row()
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            return int(Qt.AlignmentFlag.AlignCenter)
+        if self.summary:
+            if col < 3 or role != Qt.ItemDataRole.DisplayRole:
+                return None
+            result = self.w.ranking.get(col-3)
+            if result is None or result.plan is None:
+                return 'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م'
+            return f'المستحق: {ltr(fmt(result.plan.payable))} ج.م\nالاقتصادي: {ltr(fmt(result.plan.economic))} ج.م'
+        entry = self.w.entries[row]
+        if role == Qt.ItemDataRole.UserRole:
+            return norm_ar(entry['item']['name'])
+        if col == 0:
+            return entry['item']['name'] if role == Qt.ItemDataRole.DisplayRole else None
+        if col == 1:
+            if role == Qt.ItemDataRole.EditRole:
+                return entry['qty']
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return 'الاحتياج الفعلي؛ لا ينسخ من المتاح'
+            return ltr(str(entry['qty'])) if role == Qt.ItemDataRole.DisplayRole else None
+        if col == 2:
+            return self.references.data(entry['item_id'],role) if self.references else None
+        offer = self.w.data.offers[col-3]
+        lines = self.lines(index)
+        if role == Qt.ItemDataRole.BackgroundRole and self.eligible(index):
+            bases = {self.w.data.offers[c-3].terms.price_mode for c in range(3,self.columnCount())
+                     if self.eligible(self.index(row,c))}
+            if len(bases)!=1:
+                return None
+            prices = [line.unit_price for c in range(3,self.columnCount()) for line in self.eligible(self.index(row,c))]
+            if prices and min(line.unit_price for line in self.eligible(index))==min(prices):
+                return QColor(theme.current_colors()['success_soft'])
+        if role == Qt.ItemDataRole.ToolTipRole:
+            notes = [issue.reason for issue in offer_issues(offer,self.w.data.today)]
+            notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty} · {line.notes}' for _,line in lines]
+            notes.append('الأخضر يقارن السعر الأساسي قبل الخصومات والشرائح؛ يوقف عند اختلاف أساس الضريبة.')
+            notes.append(f'التوريد: {offer.terms.lead_days if offer.terms.lead_days is not None else "غير محدد"} يوم · '
+                         f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
+            notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
+            return '\n'.join(notes)
+        selected = sum(self.w.picks.get(offer.line_ids[i],0) for i,_ in lines)
+        if role == Qt.ItemDataRole.EditRole:
+            return selected
+        if role != Qt.ItemDataRole.DisplayRole:
+            return None
+        if not entry['qty']:
+            return 'حدد الكمية المطلوبة\nلم تحسب مقارنة بعد'
+        if not lines:
+            return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
+        prices = [line.unit_price for _,line in lines if line.unit_price is not None]
+        unit = ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
+        dot = lines[0][1].dot or 'غير محدد' if len(lines)==1 else f'{len(lines)} دفعات'
+        groups = {}
+        for li,line in lines:
+            group,limit = offer.capacity_groups[li]
+            current,cap = groups.get(group,(0,limit))
+            groups[group] = current+line.available_qty,min(cap,limit)
+        available = str(sum(min(qty,limit) for qty,limit in groups.values()))
+        source_rows = [self.w.data.sources[offer.line_ids[li]] for li,_ in lines]
+        if any(not source['verified'] for source in source_rows):
+            available = 'تحتاج تأكيد المورد'
+        elif any(source['blocked'] for source in source_rows):
+            available = 'محجوز بعرض بديل'
+        issues = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
+        if issues:
+            return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
+        return f'{unit}\nمتاح: {ltr(available)} · شراء: {ltr(str(selected))}\nDOT {ltr(dot)}'
+
+    def flags(self, index):
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if self.summary or not index.isValid():
+            return flags
+        if index.column()==1:
+            return flags | Qt.ItemFlag.ItemIsEditable
+        if not self.w.running and self.w.ready_serial==self.w.serial and index.column()>=3 and len(self.lines(index))==1:
+            offer = self.w.data.offers[index.column()-3]
+            _,line = self.lines(index)[0]
+            issues = [*offer_issues(offer,self.w.data.today),*line_issues(self.need(index.row()),line,offer.terms)]
+            if not any(issue.hard for issue in issues):
+                return flags | Qt.ItemFlag.ItemIsEditable
+        return flags
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+        if role != Qt.ItemDataRole.EditRole or type(value) is not int or value<0:
+            return False
+        if index.column()==1:
+            if value!=self.w.entries[index.row()]['qty']:
+                self.w.change_need(index.row(),qty=value)
+            return True
+        elif index.column()>=3 and len(self.lines(index))==1:
+            oi = index.column()-3
+            li,line = self.lines(index)[0]
+            if value>line.available_qty:
+                return False
+            lid = self.w.data.offers[oi].line_ids[li]
+            if self.w.picks.get(lid,0)==value:
+                return True
+            self.w.picks[lid] = value
+        else:
+            return False
+        self.w.invalidate('manual')
+        self.dataChanged.emit(index,index,[])
+        return True
+
+
+class DecisionEditor(DocumentEditor):
+    def __init__(self, parent, window):
+        super().__init__(parent,consume_return=True)
+        self.w = window
+
+    def createEditor(self, parent, option, index):
+        source = self.w.proxy.mapToSource(index)
+        lines = self.w.matrix.lines(source)
+        maximum = 2_147_483_647 if source.column()==1 else lines[0][1].available_qty
+        self.active_editor = self.quantity_editor(parent,maximum)
+        if source.column()>=3:
+            self.active_editor.setPrefix('شراء: ')
+        return self.active_editor
+
+    def setEditorData(self, editor, index):
+        editor.setValue(index.data(Qt.ItemDataRole.EditRole))
+
+    def setModelData(self, editor, model, index):
+        editor.interpretText()
+        model.setData(index,editor.value())

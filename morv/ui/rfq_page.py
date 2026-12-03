@@ -77,6 +77,7 @@ class RfqPage(ListPage):
             for key,label in self.filters:self.filter_combo.addItem(label,key)
             self.search.clear()
         self.filter_key = self.filters[0][0]
+        self.sync_selection()
         self.search.setPlaceholderText('رقم الطلب أو الملاحظات' if self.requests_mode else 'المورد أو رقم العرض أو الصنف أو الكود')
         self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض مورد جديد')
         self.add_btn.setEnabled(self.can_edit())
@@ -88,8 +89,26 @@ class RfqPage(ListPage):
         button = self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
                                             lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')
         clear = self.header_feature_action('purchase.offers.clear','مسح التحديد',self.clear_checked,'fa6-trash-can')
-        for b in (button,clear):space_button_icon(b)
-        return [button,clear]
+        self.compare_button = self.header_feature_action('purchase.offers.compare','مقارنة المحدد (0)',
+            self.compare_selected,'fa6-eye')
+        self.sync_selection()
+        for b in (button,clear,self.compare_button):space_button_icon(b)
+        return [button,clear,self.compare_button]
+
+    def sync_selection(self):
+        if hasattr(self,'compare_button'):
+            self.compare_button.setText(f'مقارنة المحدد ({len(self.selected_quotes)})')
+            self.compare_button.setEnabled(not self.requests_mode and len(self.selected_quotes)>=2)
+            space_button_icon(self.compare_button)
+
+    def compare_selected(self):
+        if self.requests_mode or len(self.selected_quotes)<2:
+            return
+        from morv.ui.rfq_decision import DecisionDialog
+        dialog = DecisionDialog(self.session,tuple(self.selected_quotes.items()),self)
+        if dialog.exec():
+            self.clear_checked()
+            self.reload()
 
     def clear_checked(self):
         self.selected_quotes.clear()
@@ -97,11 +116,13 @@ class RfqPage(ListPage):
             self.model.checked_ids.clear()
             self.model.reset_rows(self.model.rows)
         self.count_label.setText(self.total())
+        self.sync_selection()
 
     def check_offer(self, row, checked):
         if checked:self.selected_quotes[row[0]] = row[6]
         else:self.selected_quotes.pop(row[0],None)
         self.count_label.setText(self.total())
+        self.sync_selection()
 
     def on_loaded(self, rows):
         if self.requests_mode:return
@@ -109,6 +130,7 @@ class RfqPage(ListPage):
         for identity in stale:
             self.selected_quotes.pop(identity)
             self.model.checked_ids.discard(identity)
+        self.sync_selection()
         if stale:
             notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','warning')
 
@@ -123,6 +145,7 @@ class RfqPage(ListPage):
         super().load_more()
         self.on_loaded(self.model.rows)
         self.count_label.setText(self.total())
+        self.sync_selection()
 
     def total(self):
         return f"{len(self.model.rows)} طلبًا" if self.requests_mode else f"{len(self.model.rows)} عرضًا · المحدد {len(self.selected_quotes)}"
@@ -210,6 +233,7 @@ class RfqPage(ListPage):
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),'fa6-clock',True),
+            ('purchase.offers.awards','اعتمادات الشراء',lambda:self.offer_awards(offer_id),'fa6-check',True),
             ('purchase.offers.availability','تأكيد إتاحة المورد',lambda:self.offer_availability(offer_id),'fa6-boxes-stacked',editable and bool(quote['lines'])),
             ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),'fa6-lock',editable and quote['state']=='offered')])
 
@@ -237,6 +261,13 @@ class RfqPage(ListPage):
 
     def withdraw_offer(self, offer_id, revision_id):
         self.change_state(offer_id,{},revision_id)
+
+    def offer_awards(self, offer_id):
+        from morv.ui.rfq_award_history import OfferAwardsDialog
+        dialog = OfferAwardsDialog(self.session,offer_id,self)
+        dialog.exec()
+        if dialog.changed:
+            self.reload(keep_id=offer_id)
 
     def offer_availability(self, offer_id):
         from morv.ui.supplier_availability import AvailabilityDialog

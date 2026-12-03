@@ -78,6 +78,39 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertFalse(self.con.in_transaction)
 
+    def shortcut(self, form, key):
+        from PySide6.QtGui import QShortcut
+        found = [s for s in form.findChildren(QShortcut) if s.key().toString() == key]
+        self.assertEqual(len(found), 1, key)
+        return found[0]
+
+    def test_f10_posts_and_prints_and_f9_only_posts(self):
+        from unittest import mock
+        form = self.page()
+        with mock.patch.object(form, "post") as post:
+            self.shortcut(form, "F10").activated.emit()
+            post.assert_called_once_with(and_print=True)
+            post.reset_mock()
+            self.shortcut(form, "F9").activated.emit()
+            post.assert_called_once_with()
+
+    def test_f6_focuses_the_quantity_of_the_last_row_and_is_inert_without_rows(self):
+        form = self.page()
+        self.shortcut(form, "F6").activated.emit()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        last = self.add_item(form, "service", "SV-FLOW", 2)
+        self.shortcut(form, "F6").activated.emit()
+        self.assertTrue(last["qty_spin"].hasFocus())
+
+    def test_focus_returns_to_the_search_box_after_a_successful_sale(self):
+        form = self.page()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("250.00")
+        form.pay1_received.setFocus()
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertTrue(form.item_search.hasFocus())
+
     def test_mixed_invoice_split_payment_discounts_dot_and_fifo(self):
         form = self.page()
         tire = self.add_item(form, "tire", "12345678", 3, barcode=True)

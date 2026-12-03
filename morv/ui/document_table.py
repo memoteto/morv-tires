@@ -19,9 +19,18 @@ from morv.ui.widgets import action_row, card, field, icon_button, muted
 class DocumentEditor(QStyledItemDelegate):
     """Commit an open editor before approval, including the keyboard shortcut."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, *, consume_return=False):
         super().__init__(parent)
         self.active_editor = None
+        self.consume_return = consume_return
+
+    def eventFilter(self, watched, event):
+        if (self.consume_return and watched is self.active_editor and event.type()==QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+            self.finish()
+            event.accept()
+            return True
+        return super().eventFilter(watched,event)
 
     @staticmethod
     def quantity_editor(parent, maximum):
