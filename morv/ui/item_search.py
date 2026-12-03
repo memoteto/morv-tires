@@ -246,9 +246,11 @@ class ItemSearch(QLineEdit):
     def pick(self, item_id, kind, name):
         self.clear()
         self.close_results()
-        (self.on_pick or self.form._add_row)(item_id, kind, name)
         if self.on_pick is None:
+            self.form._add_row(item_id, kind, name)
             self.setFocus()
+        else:
+            self.on_pick(item_id, kind, name)
 
     def new_item(self):
         self.close_results()
