@@ -7,5 +7,7 @@ KINDS = {
     "installment_reminder": "تذكير بقسط",
     "customer_receipt": "سند قبض عميل",
     "installment_receipt": "إيصال تحصيل قسط",
+    "sale_return": "مرتجع بيع",
+    "purchase_return": "مرتجع مشتريات",
 }
 

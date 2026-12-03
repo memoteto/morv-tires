@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
-from morv.infra import whatsapp_receipts
+from morv.infra import whatsapp_receipts, whatsapp_returns
+from morv.infra.reports import CODE, MONEY, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
                                             sale_recipient, prepare_statement_preview, statement_recipient)
@@ -220,6 +221,71 @@ class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
 def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
     try:
         dlg = ReceiptWhatsAppPreview(session, kind, document_id, customer_id, parent)
+    except WhatsAppError as error:
+        info(parent, "واتساب", str(error), error=True)
+        return
+    try:
+        dlg.exec()
+    finally:
+        dlg.deleteLater()
+
+
+def return_table(doc):
+    purchase = doc.kind == "purchase_return"
+    title = "مرتجع مشتريات" if purchase else "مرتجع بيع"
+    party_label = "المورد" if purchase else "العميل"
+    details = [f"{party_label}: {doc.party_name}", f"التاريخ: {doc.day}"]
+    if doc.invoice:
+        details.append(f"فاتورة البيع: {doc.invoice}")
+    if doc.contract:
+        details.append(f"العقد: {doc.contract}")
+    if doc.credit_note:
+        details.append(f"مرجع إشعار المورد: {doc.credit_note}")
+    details.append("بيان مستند مرحّل، وليس إشعارًا ضريبيًا مستقلًا")
+    rows = [("line", (item.name, " / ".join(part for part in (item.invoice, item.dot) if part),
+                      str(item.quantity), item.value)) for item in doc.items]
+    if not purchase:
+        rows.append(("total", ("إجمالي قبل الضريبة", "", "", doc.amount - doc.tax)))
+    rows.append(("total", ("ضريبة المرتجع", "", "", doc.tax)))
+    for label, amount in whatsapp_returns.settlement_details(doc):
+        rows.append(("grand" if label in ("إجمالي مرتجع البيع", "مبلغ تسوية المورد") else "total",
+                     (label, "", "", amount)))
+    return Table(doc.kind, f"{title} — {doc.number}", " · ".join(details),
+                 ("الصنف / البيان", "الفاتورة / DOT", "الكمية", "المبلغ (ج.م)"),
+                 (TEXT, CODE, TEXT, MONEY), tuple(rows))
+
+
+class ReturnWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, document_id, party_id, parent=None):
+        self.kind, self.document_id = kind, document_id
+        recipient = whatsapp_returns.return_recipient(session.con, session.user, kind, document_id)
+        if recipient.party_id != party_id:
+            raise WhatsAppError("المرتجع لا يخص المستلم المحدد")
+        label = "مرتجع البيع" if kind == "sale_return" else "مرتجع المشتريات"
+        super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
+
+    def _prepare(self, selected):
+        return whatsapp_returns.prepare_return_preview(
+            self.session.con, self.session.user, self.kind, self.document_id, self.recipient.party_id, selected)
+
+    def _render_preview(self, data):
+        return printing.ReportPreview(self, return_table(data.document), data.shop,
+                                      datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    def _filename(self, data):
+        return data.document.number
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        with temporary_pdf(self._filename(prepared), lambda path: report_export.export_pdf(
+                return_table(prepared.document), path, shop=prepared.shop)) as path:
+            yield prepared, path
+
+
+def open_return_whatsapp(parent, session, kind, document_id, party_id):
+    try:
+        dlg = ReturnWhatsAppPreview(session, kind, document_id, party_id, parent)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

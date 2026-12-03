@@ -38,6 +38,12 @@ class WhatsAppRestoreTest(unittest.TestCase):
     def test_receipt_schema_encrypted_backup_cannot_restore_active_grants(self):
         self.check_restore(encrypted=True, version=60)
 
+    def test_return_schema_plain_backup_cannot_restore_active_grants(self):
+        self.check_restore(encrypted=False, version=61)
+
+    def test_return_schema_encrypted_backup_cannot_restore_active_grants(self):
+        self.check_restore(encrypted=True, version=61)
+
     def check_restore(self, *, encrypted, version=55, new_device=False):
         tables = ("accounts", "journal_entries", "journal_lines", "users", "customers", "suppliers",
                   "items", "sales", "sale_lines", "purchase_invoices", "purchase_lines",
@@ -91,6 +97,10 @@ class WhatsAppRestoreTest(unittest.TestCase):
                     self.assertEqual((migrations[59].version, migrations[59].name), (60, "whatsapp_receipts"))
                     keys.extend(("customer", customer, purpose, "01100000011")
                                 for purpose in ("customer_receipt", "installment_receipt"))
+                if version >= 61:
+                    self.assertEqual((migrations[60].version, migrations[60].name), (61, "whatsapp_returns"))
+                    keys.extend((("customer", customer, "sale_return", "01100000011"),
+                                 ("supplier", supplier, "purchase_return", "01100000011")))
                 grants = [consents.grant(con, admin, *key, confirmed=True, expected=None) for key in keys]
                 old_key = ("customer", customer, "sale", "01000000011")
                 old = consents.grant(con, admin, *old_key, confirmed=True, expected=None)

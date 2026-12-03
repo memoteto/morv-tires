@@ -30,6 +30,8 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_receipts(win, session, app, out, tag, report, screen_h, capture, _settle)
+    from tools.whatsapp_return_samples import capture_returns
+    capture_returns(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),

@@ -4,10 +4,11 @@ from PySide6.QtWidgets import QDialog, QPushButton
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import sale_view
+from morv.infra import sale_view, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
+from morv.ui.widgets import space_button_icon
 
 PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
                   "credit": "آجل", "installment": "تقسيط"}
@@ -107,6 +108,14 @@ class SalesPage(ListPage):
             btn.clicked.connect(lambda: self.open_return(row_id))
             buttons.append(btn)
         self.actions(*buttons)
+        try:
+            returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
+        except WhatsAppError:
+            returns = ()
+        if returns:
+            action = self.record_feature_action("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
+                                                lambda: self.preview_returns(row_id), "fa6-whatsapp")
+            space_button_icon(action)
         from morv.infra.whatsapp_documents import sale_recipient
         try:
             sale_recipient(self.session.con, self.session.user, row_id)
@@ -114,6 +123,23 @@ class SalesPage(ListPage):
             return
         self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
                                    lambda: self.preview_whatsapp(row_id), "chat")
+
+    def preview_returns(self, sale_id):
+        from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
+        from morv.ui.widgets import info
+
+        try:
+            if not whatsapp_returns.sale_return_documents(
+                    self.session.con, self.session.user, sale_id, limit=1):
+                raise WhatsAppError("لا توجد مرتجعات متاحة لهذه الفاتورة")
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dlg = SaleReturnsWhatsAppDialog(self.session, sale_id, self)
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
 
     def preview_whatsapp(self, sale_id):
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview
