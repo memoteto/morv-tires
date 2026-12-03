@@ -1,4 +1,4 @@
-"""Read-only RFQ workspace shell; existing editors and posting flows remain authoritative."""
+"""Unified RFQ workspace using existing revision, pricing, comparison and approval services."""
 from PySide6.QtCore import QAbstractTableModel, QSortFilterProxyModel, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
@@ -21,6 +21,7 @@ class RfqMatrix(QAbstractTableModel):
         self.request, self.responses, self.offers = None, (), {}
         self.editor = None
         self.references = None
+        self.comparison = None
 
     def load(self, request, responses, offers):
         self.beginResetModel()
@@ -61,6 +62,33 @@ class RfqMatrix(QAbstractTableModel):
         col = index.column()
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignCenter)
+        comparison = self.comparison
+        if col >= 3 and comparison and comparison.available():
+            sid = self.responses[col-3][0]
+            if self.summary and role == Qt.ItemDataRole.DisplayRole:
+                if comparison.plan and not comparison.ranked:
+                    basket = next((b for oi, b in comparison.plan.baskets
+                                   if comparison.data['offers'][oi].supplier_id == sid), None)
+                    if basket:
+                        return f'المستحق: {ltr(fmt(basket.payable))} ج.م\nالاقتصادي: {ltr(fmt(basket.economic))} ج.م'
+                    return 'غير مختار في الخطة\nالمستحق: — · الاقتصادي: —'
+                result = comparison.ranked.get(sid)
+                if result and result.plan:
+                    price = result.plan
+                    return f'المستحق: {ltr(fmt(price.payable))} ج.م\nالاقتصادي: {ltr(fmt(price.economic))} ج.م'
+                if result:
+                    return 'لا يغطي الطلب كاملًا\nراجع الكميات والشروط'
+            if self.summary and role == Qt.ItemDataRole.ToolTipRole:
+                result = comparison.ranked.get(sid)
+                if result and result.reasons:
+                    return '\n'.join(result.reasons)
+                return ('تكلفة تغطية كامل الطلب بمحرك التسعير، بعد الخصومات والشحن والضريبة.'
+                        if comparison.ranked else 'تكلفة الكميات المختارة لهذا المورد في الخطة الحالية؛ ليست كل الكميات المعروضة.')
+            if not self.summary and role in (Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.BackgroundRole):
+                if (self.request['lines'][index.row()]['id'], sid) in comparison.winners:
+                    from PySide6.QtGui import QColor
+                    from morv.ui.theme import current_colors
+                    return QColor(current_colors()['success' if role == Qt.ItemDataRole.ForegroundRole else 'success_soft'])
         if self.summary:
             if self.editor and role == Qt.ItemDataRole.DisplayRole and col >= 3:
                 price = self.editor.preview_values.get(self.responses[col-3][0])
@@ -184,6 +212,9 @@ class RfqWorkspace(DocumentTableDialog):
             from morv.ui.rfq_workspace_edit import WorkspaceEditor
             self.editing = WorkspaceEditor(self)
             self.matrix.editor = self.totals.editor = self.editing
+        from morv.ui.rfq_workspace_compare import WorkspaceComparison
+        self.comparison = WorkspaceComparison(self)
+        self.matrix.comparison = self.totals.comparison = self.comparison
         self.reload()
 
     def _toggle_search(self):
@@ -234,6 +265,7 @@ class RfqWorkspace(DocumentTableDialog):
         if self._running:
             self._again = True
             return
+        self.comparison.invalidate()
         self._running = True
         self.reload_button.setEnabled(False)
         user, request_id = self.session.user, self.request_id
@@ -246,7 +278,8 @@ class RfqWorkspace(DocumentTableDialog):
                 data = rfq_awards.load_inputs(con, user, request_id)
                 headers = {o.supplier_id: rfq.get_quote(con, user, o.quote_id) for o in data['offers']} if editable else {}
                 references = rfq_prices.references(con,user,(line['item_id'] for line in request['lines']))
-                return request, responses, {o.supplier_id: o for o in data['offers']}, headers, references
+                return (request, responses, {o.supplier_id: o for o in data['offers']}, headers, references,
+                        data, rfq_awards.get_awards(con, user, request_id))
 
         run_async(load, self._loaded, self, self.session.con)
 
@@ -284,6 +317,7 @@ class RfqWorkspace(DocumentTableDialog):
                           f' · صالح حتى {ltr(r["expires"])} · {len(r["lines"])} أصناف · {len(self.responses)} موردين')
         if self.editing:
             self.editing.loaded(data[3])
+        self.comparison.loaded(data[5], data[6])
 
     def _details(self, index, _previous):
         if self.editing:

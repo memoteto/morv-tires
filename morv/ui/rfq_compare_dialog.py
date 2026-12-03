@@ -108,60 +108,7 @@ class QuantityEditor(DocumentEditor):
         model.setData(index, editor.value())
 
 
-class CompareDialog(DocumentTableDialog):
-    def __init__(self, session, request_id, parent=None):
-        super().__init__("مقارنة العروض واعتماد الخطة", parent)
-        self.session, self.request_id, self.saved = session, request_id, None
-        self.today = date.today().isoformat()
-        self.data = rfq_awards.load_inputs(session.con, session.user, request_id)
-        names = {ln["id"]: ln["item_snapshot"]["name"]
-                 for ln in rfq.get_request(session.con, session.user, request_id)["lines"]}
-        self.needs = {n.request_line_id: n for n in self.data["needs"]}
-        self.names = names
-        self.award = next((a for a in rfq_awards.get_awards(session.con, session.user, request_id) if a["effective"]), None)
-        self.method, self.plan, self.error, self._key, self._cancel = "manual", None, "", None, False
-        self.metrics = self.add_document_metrics([("التكلفة الاقتصادية", "—"), ("المستحق", "—"),
-                                                  ("التغطية", "—"), ("حالة البحث", "—")], columns=4)
-        self.note = muted("")
-        self.body.addWidget(self.note)
-        if self.award:
-            self._build_award_view()
-        else:
-            self._build_compare_view()
-        for button in self.findChildren(QPushButton):
-            space_button_icon(button)
-
-    # ---- active approval: read-only lines and cancellation ----
-    def _build_award_view(self):
-        award = self.award
-        self.metrics["التكلفة الاقتصادية"].setText(ltr(fmt(award["economic"])))
-        self.metrics["المستحق"].setText(ltr(fmt(award["payable"])))
-        self.metrics["التغطية"].setText("اعتماد ساري")
-        self.metrics["حالة البحث"].setText(METHOD_LABELS[award["method"]])
-        self.note.setText("هذا الطلب معتمد: لا مقارنة جديدة قبل إلغاء الاعتماد الساري. "
-                          + (f"السبب: {award['reason']}" if award["reason"] else ""))
-        model = TupleModel([("المورد", lambda r: r["supplier"]),
-                            ("الصنف", lambda r: self.names.get(r["request_line_id"], "")),
-                            ("المعتمد", lambda r: ltr(str(r["qty"]))), ("الملغى", lambda r: ltr(str(r["cancelled"]))),
-                            ("المتبقي", lambda r: ltr(str(r["remaining"]))), ("التكلفة", lambda r: ltr(fmt(r["cost"])))])
-        model.reset_rows(award["lines"])
-        self.view = self.read_only_table(model, self.body, {0: 3, 1: 4, 2: 1, 3: 1, 4: 1, 5: 2})
-        self.reason = QLineEdit()
-        self.body.addWidget(field("سبب إلغاء الاعتماد — إلزامي", self.reason))
-        self.cancel_button = self.add_footer("إلغاء الاعتماد", self.cancel_award, "إغلاق", danger=True)
-        self.cancel_button.setEnabled(self.session.can("purchases.rfq.cancel"))
-
-    def cancel_award(self):
-        try:
-            rfq_awards.cancel_award(self.session.con, self.session.user, award_id=self.award["id"],
-                                    request_key=uuid.uuid4().hex, reason=self.reason.text())
-        except ValueError as error:
-            self.notice.show_message(str(error))
-            return
-        self.saved = True
-        self.accept()
-
-    # ---- comparison ----
+class ComparisonActions:
     def _rows(self):
         rows = []
         for oi, offer in enumerate(self.data["offers"]):
@@ -177,34 +124,6 @@ class CompareDialog(DocumentTableDialog):
                 rows.append(Row(oi, li, offer.name, item, line.available_qty, line.unit_price,
                                 " · ".join(blocked + notes), hard))
         return rows
-
-    def _build_compare_view(self):
-        toolbar = QHBoxLayout()
-        self.best_button = icon_button("أفضل عرض كامل", "check")
-        self.suggest_button = icon_button("اقتراح توزيع محدود", "fa6-magnifying-glass")
-        self.stop_button = icon_button("إيقاف البحث", "close")
-        self.clear_button = icon_button("تصفير", "close")
-        self.stop_button.setVisible(False)
-        for button in (self.best_button, self.suggest_button, self.stop_button, self.clear_button):
-            toolbar.addWidget(button)
-        toolbar.addStretch(1)
-        self.body.addLayout(toolbar)
-        self.model = CompareModel(self._rows())
-        self.view = self.add_document_table(self.model, QuantityEditor, stretch_column=CompareModel.ITEM)
-        self.reason = QLineEdit()
-        self.body.addWidget(field("سبب الاعتماد — إلزامي عند الاختيار اليدوي أو النقص أو التنبيهات", self.reason))
-        self.approve_button = self.add_footer("اعتماد الخطة", self.approve, "إغلاق")
-        self.approve_button.setEnabled(False)
-        self.best_button.clicked.connect(self.run_best)
-        self.suggest_button.clicked.connect(self.run_suggestion)
-        self.stop_button.clicked.connect(self._stop)
-        self.clear_button.clicked.connect(lambda: self._set_plan([], "manual"))
-        self.model.dataChanged.connect(self._edited)
-        has_offers = any(not r.blocked for r in self.model.rows)
-        for button in (self.best_button, self.suggest_button):
-            button.setEnabled(has_offers)
-        if not self.model.rows:
-            self.note.setText("لا توجد عروض مسجلة لهذا الطلب بعد.")
 
     def _busy(self, on, text=""):
         self._cancel = False
@@ -293,8 +212,92 @@ class CompareDialog(DocumentTableDialog):
             self.saved = rfq_awards.approve(
                 self.session.con, self.session.user, request_id=self.request_id,
                 expected_revision=self.data["revision_id"], expected_award=self.data["last_award_id"],
-                request_key=self._key[1], method=self.method, picks=picks, reason=self.reason.text())
+                request_key=self._key[1], method=self.method, picks=picks, reason=self.reason.text(),
+                expected_quotes=getattr(self, "expected_quotes", None))
         except ValueError as error:
             self.notice.show_message(str(error))
             return
         self.accept()
+
+
+class CompareDialog(ComparisonActions, DocumentTableDialog):
+    def __init__(self, session, request_id, parent=None):
+        super().__init__("مقارنة العروض واعتماد الخطة", parent)
+        self.session, self.request_id, self.saved = session, request_id, None
+        self.today = date.today().isoformat()
+        self.data = rfq_awards.load_inputs(session.con, session.user, request_id)
+        names = {ln["id"]: ln["item_snapshot"]["name"]
+                 for ln in rfq.get_request(session.con, session.user, request_id)["lines"]}
+        self.needs = {n.request_line_id: n for n in self.data["needs"]}
+        self.names = names
+        self.award = next((a for a in rfq_awards.get_awards(session.con, session.user, request_id) if a["effective"]), None)
+        self.method, self.plan, self.error, self._key, self._cancel = "manual", None, "", None, False
+        self.metrics = self.add_document_metrics([("التكلفة الاقتصادية", "—"), ("المستحق", "—"),
+                                                  ("التغطية", "—"), ("حالة البحث", "—")], columns=4)
+        self.note = muted("")
+        self.body.addWidget(self.note)
+        if self.award:
+            self._build_award_view()
+        else:
+            self._build_compare_view()
+        for button in self.findChildren(QPushButton):
+            space_button_icon(button)
+
+    # ---- active approval: read-only lines and cancellation ----
+    def _build_award_view(self):
+        award = self.award
+        self.metrics["التكلفة الاقتصادية"].setText(ltr(fmt(award["economic"])))
+        self.metrics["المستحق"].setText(ltr(fmt(award["payable"])))
+        self.metrics["التغطية"].setText("اعتماد ساري")
+        self.metrics["حالة البحث"].setText(METHOD_LABELS[award["method"]])
+        self.note.setText("هذا الطلب معتمد: لا مقارنة جديدة قبل إلغاء الاعتماد الساري. "
+                          + (f"السبب: {award['reason']}" if award["reason"] else ""))
+        model = TupleModel([("المورد", lambda r: r["supplier"]),
+                            ("الصنف", lambda r: self.names.get(r["request_line_id"], "")),
+                            ("المعتمد", lambda r: ltr(str(r["qty"]))), ("الملغى", lambda r: ltr(str(r["cancelled"]))),
+                            ("المتبقي", lambda r: ltr(str(r["remaining"]))), ("التكلفة", lambda r: ltr(fmt(r["cost"])))])
+        model.reset_rows(award["lines"])
+        self.view = self.read_only_table(model, self.body, {0: 3, 1: 4, 2: 1, 3: 1, 4: 1, 5: 2})
+        self.reason = QLineEdit()
+        self.body.addWidget(field("سبب إلغاء الاعتماد — إلزامي", self.reason))
+        self.cancel_button = self.add_footer("إلغاء الاعتماد", self.cancel_award, "إغلاق", danger=True)
+        self.cancel_button.setEnabled(self.session.can("purchases.rfq.cancel"))
+
+    def cancel_award(self):
+        try:
+            rfq_awards.cancel_award(self.session.con, self.session.user, award_id=self.award["id"],
+                                    request_key=uuid.uuid4().hex, reason=self.reason.text())
+        except ValueError as error:
+            self.notice.show_message(str(error))
+            return
+        self.saved = True
+        self.accept()
+
+    # ---- comparison ----
+    def _build_compare_view(self):
+        toolbar = QHBoxLayout()
+        self.best_button = icon_button("أفضل عرض كامل", "check")
+        self.suggest_button = icon_button("اقتراح توزيع محدود", "fa6-magnifying-glass")
+        self.stop_button = icon_button("إيقاف البحث", "close")
+        self.clear_button = icon_button("تصفير", "close")
+        self.stop_button.setVisible(False)
+        for button in (self.best_button, self.suggest_button, self.stop_button, self.clear_button):
+            toolbar.addWidget(button)
+        toolbar.addStretch(1)
+        self.body.addLayout(toolbar)
+        self.model = CompareModel(self._rows())
+        self.view = self.add_document_table(self.model, QuantityEditor, stretch_column=CompareModel.ITEM)
+        self.reason = QLineEdit()
+        self.body.addWidget(field("سبب الاعتماد — إلزامي عند الاختيار اليدوي أو النقص أو التنبيهات", self.reason))
+        self.approve_button = self.add_footer("اعتماد الخطة", self.approve, "إغلاق")
+        self.approve_button.setEnabled(False)
+        self.best_button.clicked.connect(self.run_best)
+        self.suggest_button.clicked.connect(self.run_suggestion)
+        self.stop_button.clicked.connect(self._stop)
+        self.clear_button.clicked.connect(lambda: self._set_plan([], "manual"))
+        self.model.dataChanged.connect(self._edited)
+        has_offers = any(not r.blocked for r in self.model.rows)
+        for button in (self.best_button, self.suggest_button):
+            button.setEnabled(has_offers)
+        if not self.model.rows:
+            self.note.setText("لا توجد عروض مسجلة لهذا الطلب بعد.")

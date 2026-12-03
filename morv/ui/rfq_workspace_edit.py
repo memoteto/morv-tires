@@ -386,6 +386,8 @@ class WorkspaceEditor(QWidget):
         if self.loading:
             return
         self.version += 1
+        if hasattr(self.w, 'comparison'):
+            self.w.comparison.invalidate()
         dirty = self.state.dirty or self.line_dirty
         self.save_button.setEnabled(self.ready and dirty and not self.busy)
         self.w.approve_button.setEnabled(False)
@@ -739,6 +741,7 @@ class WorkspaceEditor(QWidget):
         for form in self.forms.values():
             form.flush()
         self.busy = True
+        reload_saved = False
         try:
             if self.state.request_dirty or self.w.request_id is None:
                 if self.state.original_quotes and not ask(self.w, 'إصدار جديد للطلب',
@@ -746,7 +749,7 @@ class WorkspaceEditor(QWidget):
                     return
                 self.w.saved = self.state.save_request(self.w.session.con, self.w.session.user, self.request_reason.text())
                 self.w.request_id = self.w.saved.request_id
-                self.w.reload(force=True)
+                reload_saved = True
             else:
                 saved, error = self.state.save_quotes(self.w.session.con, self.w.session.user)
                 if saved:
@@ -757,6 +760,7 @@ class WorkspaceEditor(QWidget):
                     self.w.notice.show_message(f'حُفظ {len(saved)} عرض؛ لم يُحفظ عرض {self.names.get(sid,sid)}: {message}')
                 else:
                     self.w.notice.show_message(f'تم حفظ {len(saved)} عرض؛ لا قيد أو حركة مخزون', 'success')
+                    reload_saved = bool(saved)
                 for sid in saved:
                     if sid in self.forms:
                         self.forms[sid].loading = True
@@ -768,6 +772,8 @@ class WorkspaceEditor(QWidget):
         finally:
             self.busy = False
             self.changed()
+        if reload_saved:
+            self.w.reload(force=True)
 
     def confirm_leave(self):
         self.finish()

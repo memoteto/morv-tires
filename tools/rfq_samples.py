@@ -123,6 +123,9 @@ def capture(out):
                                   ('quote_unpriced',lambda:QuoteDialog(session,request.request_id,quote.revision_id)),
                                   ('workspace_reference_multi',lambda:RfqWorkspace(session,multi_request.request_id,editable=True)),
                                   ('workspace_reference_hidden',lambda:RfqWorkspace(Session(con,viewer),request.request_id)),
+                                  ('workspace_compare',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_suggestion',lambda:RfqWorkspace(session,request.request_id,editable=True)),
+                                  ('workspace_manual',lambda:RfqWorkspace(session,request.request_id,editable=True)),
                                   ('workspace_entry',lambda:RfqWorkspace(session,request.request_id,editable=True)),
                                   ('workspace_entry_add',lambda:RfqWorkspace(session,request.request_id,editable=True)),
                                   ('workspace_entry_terms',lambda:RfqWorkspace(session,request.request_id,editable=True)),
@@ -155,6 +158,13 @@ def capture(out):
                         if name=='compare':
                             root.run_best()
                             _settle(app)
+                        if name=='workspace_compare':
+                            root.comparison.run_best()
+                        if name=='workspace_suggestion':
+                            root.comparison.run_suggestion()
+                        if name=='workspace_manual':
+                            root.comparison.toggle_manual()
+                            root.comparison.model.setData(root.comparison.model.index(0,4),2)
                         if name=='workspace_entry_add':
                             root.search_button.click()
                         if name=='workspace_entry_terms':
@@ -172,6 +182,8 @@ def capture(out):
                         if name.startswith('workspace'):
                             _settle(app)
                             table = root.table
+                            if table.isVisible() and table.view.viewport().height()<table.view.rowHeight(0):
+                                raise RuntimeError(f'{name}: table cannot show one full row')
                             if table.fixed.horizontalScrollBar().maximum():
                                 raise RuntimeError(f'{name}: fixed columns are clipped')
                             before = table.fixed.geometry()
@@ -181,7 +193,7 @@ def capture(out):
                                 raise RuntimeError(f'{name}: fixed columns moved')
                             if table.summary.horizontalScrollBar().value()!=table.view.horizontalScrollBar().value():
                                 raise RuntimeError(f'{name}: supplier summary lost horizontal alignment')
-                            if root.approve_button.isEnabled():
+                            if root.approve_button.isEnabled() and name not in ('workspace_compare','workspace_suggestion'):
                                 raise RuntimeError(f'{name}: unverified workspace approval enabled')
                             if name=='workspace_suppliers':
                                 selection = root.parties.selection

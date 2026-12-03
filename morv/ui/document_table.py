@@ -116,7 +116,7 @@ class DocumentTableDialog(Modal):
         self.all_btn.setEnabled(any(r.available > 0 for r in self.model.rows))
         self.clear_btn.setEnabled(any(self.model.quantities))
 
-    def add_document_table(self, model, delegate, *, stretch_column):
+    def add_document_table(self, model, delegate, *, stretch_column, layout=None):
         view = QTableView()
         view.setModel(model)
         self.editor = delegate(view)
@@ -133,7 +133,7 @@ class DocumentTableDialog(Modal):
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         view.horizontalHeader().setSectionResizeMode(stretch_column, QHeaderView.ResizeMode.Stretch)
         view.setMinimumHeight(LAYOUT["document_table_min"])
-        self.body.addWidget(view, 1)
+        (layout if layout is not None else self.body).addWidget(view, 1)
         return view
 
     @staticmethod
