@@ -8,7 +8,7 @@
 
 | المجال | المعرفات | المهارة التشغيلية |
 | --- | --- | --- |
-| الواجهة وQt | QT-01…QT-19 | [morv-bugfix](../morv-bugfix/SKILL.md) |
+| الواجهة وQt | QT-01…QT-20 | [morv-bugfix](../morv-bugfix/SKILL.md) |
 | CI والتحقق والتكامل | CI-01…CI-05 | [morv-bugfix](../morv-bugfix/SKILL.md)، [morv-pr-merge](../morv-pr-merge/SKILL.md) |
 | SQLite والترقيات | DB-01…DB-05 | [morv-feature](../morv-feature/SKILL.md)، [morv-bugfix](../morv-bugfix/SKILL.md) |
 | الصلاحيات والأمان والنسخ | SEC-01…SEC-04 | [morv-review](../morv-review/SKILL.md) |
@@ -180,6 +180,14 @@
 #259: أرقام الهاتف يجب أن تعرض عبر ltr دون تغيير القيمة الخام المستخدمة للرابط؛ استعمل تباعد الأيقونة المركزي. قارن صور الالتزام المحدد في الثيمين واعتماد الجهاز. لا تعتبر طلب فتح المحادثة إرسالًا فعليًا؛ العرض التجريبي كان يحاكي الفتح.
 
 **المصدر:** [#259 — تعليق](https://github.com/memoteto/morv-tires/pull/259#issuecomment-7316790080)؛ [#259 — تعليق](https://github.com/memoteto/morv-tires/pull/259#issuecomment-7317707683).
+
+### QT-20 — Enter في مدخل المسودة لا ينفذ زر الحوار أيضًا
+
+**الحالة:** مثبت باختبار أحمر ثم أخضر في RFQ R2.
+
+أضاف returnPressed السطر ونقل التركيز إلى زر البحث، ثم فعّل QDialog زر autoDefault بنفس Enter ففتح البحث مجددًا. الحقل المركزي الاختياري يستهلك الحدث بعد الإضافة؛ اختبر إضافة واحدة وصفر نقرات زر، وTab/Barcode، لا العدد وحده. إثبات الرسم يجب أن يبدأ بثيم مطبق قبل إنشاء الصفحة: إعادة تطبيقه بعد الإنشاء أخفت تأخر objectName عن polish، رغم بقاء مؤشرات القائمة ضعيفة التباين في أول فتح. تُضبط هوية العرض قبل إنشاء محتواه، وتبقى قواعد QCheckBox نفسها دون تغيير.
+
+**المصدر:** [اختبارات R2](https://github.com/memoteto/morv-tires/blob/a0fd217e484767c8dfeab756a9609441c6049991/tests/test_ui_supplier_offers.py). **الحد:** الخيارات الجديدة مفعلة في RFQ فقط؛ لا تعميم لسلوك Enter أو إعادة تصميم مربعات الاختيار في باقي النوافذ.
 
 ### CI-01 — Lint وfixture قبل الرفع
 
