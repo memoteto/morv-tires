@@ -1,0 +1,5 @@
+source_ref=feat/wa13a-receipts
+source_sha=0bb57863a408b7229d7e96b980e53d4c8e274508
+checkout_sha=5efbdda3949b0a4bcabb94550b60c8ab24501eb1
+run_id=47093180354
+run_attempt=1
