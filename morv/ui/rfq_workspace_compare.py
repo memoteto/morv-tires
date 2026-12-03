@@ -1,7 +1,7 @@
 """Workspace comparison orchestration reusing existing plan actions and authoritative award services."""
 from datetime import date
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
@@ -81,7 +81,16 @@ class WorkspaceComparison(ComparisonActions, QObject):
         self.stop_button.clicked.connect(self._stop)
         self.clear_button.clicked.connect(lambda: self._set_plan([], 'manual'))
         self.model.dataChanged.connect(self._edited)
+        for widget in (window.parties, window.query, *([window.editing.panel] if window.editing else [])):
+            widget.installEventFilter(self)
         self._approval_state()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+            editing = self.w.editing
+            self.panel.setVisible(not (self.w.parties.isVisible() or self.w.query.isVisible()
+                                       or (editing and editing.panel.isVisible())))
+        return super().eventFilter(watched, event)
 
     def dirty(self):
         e = self.w.editing
@@ -165,6 +174,8 @@ class WorkspaceComparison(ComparisonActions, QObject):
         if not error and complete and any(not r.proven for r in ranked):
             self._busy(False)
             self._set_plan(complete[0].plan.picks, 'manual')
+            self.metrics['حالة البحث'].setText('اقتراح عرض كامل — غير مثبت')
+            self.show_plan()
             self.note.setText('اقتراح عرض كامل من النتائج المحسوبة؛ لم يثبت أنه الأقل تكلفة. يلزم سبب الاختيار.')
         else:
             super()._best_done(ranked, error)
@@ -200,6 +211,9 @@ class WorkspaceComparison(ComparisonActions, QObject):
         self.refresh()
         self.w.hint.setText(f'{self.metrics["التغطية"].text()} · {self.metrics["حالة البحث"].text()}')
         self.show_plan()
+        if not self.error:
+            self.note.setToolTip(self.note.text())
+            self.note.setText('الأخضر: أقل سعر وحدة لدفعة صالحة تغطي المطلوب؛ ليس أقل تكلفة نهائية.')
 
     def refresh(self):
         w = self.w
@@ -228,7 +242,7 @@ class WorkspaceComparison(ComparisonActions, QObject):
             self.w.details.hide()
             return
         plan = self.plan
-        lines = [f'خطة الشراء · المستحق {ltr(fmt(plan.payable))} ج.م · الاقتصادي {ltr(fmt(plan.economic))} ج.م']
+        lines = [f'{self.metrics["حالة البحث"].text()} · خطة الشراء · المستحق {ltr(fmt(plan.payable))} ج.م · الاقتصادي {ltr(fmt(plan.economic))} ج.م']
         for pick in plan.picks:
             offer = self.data['offers'][pick.offer_index]
             line = offer.lines[pick.line_index]
@@ -236,7 +250,6 @@ class WorkspaceComparison(ComparisonActions, QObject):
         for lid, qty in plan.shortfalls:
             lines.append(f'ناقص: {self.names[lid]} · {qty} وحدة — يلزم سبب اعتماد صريح')
         lines.extend(plan.warnings)
-        lines.append(self.metrics['حالة البحث'].text())
         self.w.hint.hide()
         self.w.details.setPlainText('\n'.join(lines))
         self.w.details.show()

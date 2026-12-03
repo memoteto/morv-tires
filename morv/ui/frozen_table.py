@@ -99,6 +99,7 @@ class FrozenDocumentTable(QWidget):
     def set_summary_visible(self, visible):
         self.caption.setVisible(visible)
         self._summary_box.setVisible(visible)
+        self._schedule()
 
     def _schedule(self, *_args):
         if not self._fit_timer.isActive():
@@ -116,7 +117,7 @@ class FrozenDocumentTable(QWidget):
         self._bottom_gap.setFixedHeight(hbar.height() if hbar.isVisible() else 0)
         self._side_gap.setFixedWidth(vbar.width() if vbar.isVisible() else 0)
         row = self.view.verticalHeader().defaultSectionSize()
-        self.setMinimumHeight(self.view.horizontalHeader().height() + row + self.summary.height()
+        self.setMinimumHeight(self.view.horizontalHeader().height() + row + (0 if self._summary_box.isHidden() else self.summary.height())
                               + self.view.frameWidth()*2 + self.layout().spacing()
                               + (hbar.height() if hbar.isVisible() else 0))
         self.summary.horizontalScrollBar().setValue(hbar.value())

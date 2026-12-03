@@ -186,6 +186,27 @@ class WorkspaceCompareTest(unittest.TestCase):
         self.assertNotEqual(w.saved.award_id, first.award_id)
         self.assertEqual(len(rfq_awards.get_awards(self.f.con, self.f.admin, self.f.saved.request_id)), 2)
 
+    def test_supplier_and_entry_panels_release_comparison_space_without_losing_plan(self):
+        w = self.window()
+        c = w.comparison
+        c.run_best()
+        plan = c.plan
+        w.suppliers_button.click()
+        self.app.processEvents()
+        self.assertFalse(c.panel.isVisible())
+        self.assertGreaterEqual(w.table.view.viewport().height(), w.table.view.rowHeight(0))
+        selection = w.parties.selection
+        for row in range(w.parties.model.rowCount()):
+            self.assertTrue(selection.viewport().rect().contains(selection.visualRect(w.parties.model.index(row, 0))))
+        w.suppliers_button.click()
+        self.assertTrue(c.panel.isVisible())
+        self.assertEqual(c.plan, plan)
+        w.editing.show_quote(self.f.sup[0])
+        self.assertFalse(c.panel.isVisible())
+        w.editing.show_quote(self.f.sup[0])
+        self.assertTrue(c.panel.isVisible())
+        self.assertEqual(c.plan, plan)
+
     def test_cached_matrix_reads_do_not_query_database(self):
         w = self.window()
         w.comparison.run_best()
