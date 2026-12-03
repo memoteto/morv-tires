@@ -15,6 +15,10 @@ class PosStockFlowTest(PosFixture):
         shown = mock.patch("morv.ui.pos_page.show_guidance", return_value=False)
         self.guidance_shown = shown.start()
         self.addCleanup(shown.stop)
+        # The generic refusal helper looks the function up in its own module, so patch that name too.
+        generic = mock.patch("morv.ui.guidance_dialog.show_guidance", new=self.guidance_shown)
+        generic.start()
+        self.addCleanup(generic.stop)
         self.ids = {}
         for kind, code, name, barcode, price in (
             ("tire", "TR-FLOW", "إطار تجريبي 205/60R16", "12345678", 150000),
@@ -280,9 +284,9 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
         form.post_btn.click()
         self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
-        # The per-lot pick check refuses here, which has no structured guidance yet, so the page shows it.
-        self.guidance_shown.assert_not_called()
-        self.assertNotEqual(form.notice.text(), "")
+        self.guidance_shown.assert_called_once()
+        self.assertIn("الدفعة", self.guidance_shown.call_args.args[1].text())
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
 

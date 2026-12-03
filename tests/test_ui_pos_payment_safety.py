@@ -2,16 +2,12 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import capture_refusals, refusal_text, require_qt
+from tests.qt_app import refusal_text, require_qt
 from tests.test_ui_sales import _Fixture
 
 
 @require_qt()
 class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.shown = capture_refusals(self)
-
     def page(self, customer=None):
         from morv.ui.pos_page import PosPage
         p = self.destroy_on_cleanup(PosPage(self.session))
