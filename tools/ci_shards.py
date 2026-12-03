@@ -105,6 +105,18 @@ def verify_manifests(reports, count, platform):
     return sum(executed.values())
 
 
+def outcome_counts(result):
+    failed = [test.id() for test, _ in result.failures]
+    errors = [test.id() for test, _ in result.errors]
+    unexpected = [test.id() for test in result.unexpectedSuccesses]
+    return {"failures": len(failed), "errors": len(errors),
+            "unexpected_successes": len(unexpected), "skipped": len(result.skipped),
+            "expected_failures": len(result.expectedFailures),
+            "failure_ids": failed[:50], "error_ids": errors[:50],
+            "unexpected_success_ids": unexpected[:50],
+            "ids_truncated": max(len(failed), len(errors), len(unexpected)) > 50}
+
+
 def run_shard(args):
     if not 0 <= args.index < args.count:
         raise ValueError("Shard index out of range")
@@ -139,7 +151,7 @@ def run_shard(args):
     checkpoint("tests_finished", success=success, started=len(result.started))
     report = {"index": args.index, "count": args.count, "platform": args.platform,
               "all_ids": all_ids, "selected_ids": selected_ids, "started_ids": result.started,
-              "success": success}
+              "success": success, "outcomes": outcome_counts(result)}
     args.report.write_text(json.dumps(report), encoding="utf-8")
     checkpoint("manifest_written")
     if not success:
