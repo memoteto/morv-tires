@@ -61,10 +61,34 @@ jobs:
       - name: مجلد بيانات مؤقت
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
-      - name: الاختبارات
+      - name: الاختبارات (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
         env:
           MORV_UI_FAILURE_DIR: ui-failures
-        run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
+        run: |
+          code=0
+          python tools/ci_process_observer.py --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json --evidence process-evidence || code=$?
+          printf '%s\n' "$code" > process-evidence/shell-exit.txt
+          exit "$code"
+      - name: الاختبارات (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MORV_UI_FAILURE_DIR: ui-failures
+        run: |
+          python tools/ci_process_observer.py --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json --evidence process-evidence
+          $code = $LASTEXITCODE
+          Set-Content -Path process-evidence/shell-exit.txt -Value $code -Encoding ascii -ErrorAction Stop
+          exit $code
+      - name: سجل خروج عملية الاختبارات
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: process-evidence-${{ matrix.os }}-${{ matrix.shard }}
+          path: process-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: تقرير فشل الواجهة
         if: failure()
         uses: actions/upload-artifact@v4
