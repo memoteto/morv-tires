@@ -3,6 +3,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
 from morv.core.text import ltr
 from morv.infra import backup, users
+from morv.ui.audit_display import EXTRA_ACTIONS, detail_text
 
 
 class AuditModel(QAbstractTableModel):
@@ -41,6 +42,7 @@ class AuditModel(QAbstractTableModel):
         "bank.reconcile": "مطابقة بنك", "bank.reconcile.cancel": "إلغاء مطابقة بنك",
         "cash.close": "إقفال يومي", "cash.close.cancel": "إلغاء إقفال يومي",
         "safe.count": "جرد صندوق", "safe.count.cancel": "إلغاء جرد صندوق",
+        **EXTRA_ACTIONS,
     }
 
     def __init__(self, con, *, can_read=None):
@@ -95,7 +97,8 @@ class AuditModel(QAbstractTableModel):
         _id, at, username, action, _entity, _eid, detail = self.rows[index.row()]
         if role == Qt.ItemDataRole.ToolTipRole:
             return (at, username or "—", action, detail or "")[index.column()]
-        return (ltr(at), username or "—", self.ACTIONS.get(action, action), detail or "")[index.column()]
+        return (ltr(at), username or "—", self.ACTIONS.get(action, action),
+                detail_text(action, detail))[index.column()]
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:

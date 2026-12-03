@@ -103,6 +103,45 @@ class AuditLogTest(unittest.TestCase):
         self.assertEqual(tab.action_filter.count(), 1)
         self.assertFalse(tab.more_btn.isEnabled())
 
+    def test_arabic_display_preserves_exact_audit_payload_and_search(self):
+        from PySide6.QtCore import Qt
+        from morv.core.text import ltr
+        from morv.infra import users
+        from morv.ui.settings_page import AuditTab
+        from morv.ui.widgets import dispose
+
+        cases = (
+            ("journal.post", "journal_entry", "purchase_return#1", "ترحيل قيد محاسبي",
+             f"مرتجع شراء — الرقم الداخلي {ltr('1')}"),
+            ("sale.post", "sale", "SI-000007 · 130000", "ترحيل بيع",
+             f"{ltr('SI-000007')} · إجمالي الفاتورة: {ltr('1,300.00')} ج.م"),
+            ("stock.issue", "stock_issue", "صنف 2 · 1 · 80000", "صرف مخزون",
+             f"صنف 2 · الكمية: {ltr('1')} · التكلفة: {ltr('800.00')} ج.م"),
+            ("inventory.defective.classify", "defective_disposal", "DD-2026-000004 · cosmetic",
+             "تصنيف مخزون معيب", f"{ltr('DD-2026-000004')} · عيب تجميلي"),
+            ("lot.prices", "stock_lot", "1200000 · - · 1320000", "تعديل أسعار دفعة",
+             f"قطاعي: {ltr('12,000.00')} ج.م · جملة: يتبع الصنف · سوبر: {ltr('13,200.00')} ج.م"),
+        )
+        for action, entity, detail, _, _ in cases:
+            users.audit(self.con, self.admin, action, entity, 7, detail)
+        before = users.audit_rows(self.con, 1000)
+        tab = AuditTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        for i, (action, _entity, detail, label, rendered) in enumerate(reversed(cases)):
+            with self.subTest(action=action):
+                self.assertEqual(tab.model.index(i, 2).data(), label)
+                self.assertEqual(tab.model.index(i, 3).data(), rendered)
+                self.assertEqual(tab.model.index(i, 2).data(Qt.ItemDataRole.ToolTipRole), action)
+                self.assertEqual(tab.model.index(i, 3).data(Qt.ItemDataRole.ToolTipRole), detail)
+                self.assertGreaterEqual(tab.action_filter.findData(action), 0)
+        tab.search.setText("SI-000007")
+        tab.apply_filters()
+        self.assertEqual(len(tab.model.rows), 1)
+        tab.view.setCurrentIndex(tab.model.index(0, 0))
+        self.assertIn("فاتورة بيع", tab.record_ref.text())
+        self.assertEqual(tab.record_ref.toolTip(), "sale#7")
+        self.assertEqual(users.audit_rows(self.con, 1000), before)
+
     def test_wrapping_translation_and_fixed_actions(self):
         from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtGui import QFontInfo

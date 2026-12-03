@@ -14,6 +14,7 @@ from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTable
 from morv.ui.listpage import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.models import AuditModel, BackupsModel
+from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
 from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
                              primary_button, section_card, icon_button, kbd)
@@ -593,8 +594,9 @@ class AuditTab(QWidget):
     def _show_reference(self, index, *_args):
         visible = index.isValid() and self.session.can("users.manage") and index.row() < len(self.model.rows)
         entity, entity_id = self.model.rows[index.row()][4:6] if visible else (None, None)
-        self.record_ref.setText(f"مرجع السجل: {ltr(entity)} · الرقم الداخلي {ltr(entity_id)}"
+        self.record_ref.setText(f"مرجع السجل: {entity_label(entity)} · الرقم الداخلي {ltr(entity_id)}"
                                 if entity and entity_id else "")
+        self.record_ref.setToolTip(f"{entity}#{entity_id}" if entity and entity_id else "")
         self.record_ref.setVisible(bool(entity and entity_id))
 
     def update_count(self) -> None:
