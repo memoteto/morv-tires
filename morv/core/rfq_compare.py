@@ -16,6 +16,7 @@ class Need:
     item_id: int
     qty: int
     minimum_year: int | None = None
+    notes: str = ""
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,8 @@ class Offer:
     line_ids: tuple[int, ...]
     state: str = "offered"
     expires: str = ""
+    alternative_group: int | None = None
+    capacity_groups: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,8 @@ def offer_issues(offer: Offer, today: str) -> list[Issue]:
 
 def line_issues(need: Need, line: QuoteLine, terms: QuoteTerms) -> list[Issue]:
     issues = []
+    if need.notes.strip():
+        issues.append(Issue('اشتراطات نصية تحتاج مراجعة يدوية', False))
     if line.unit_price is None:
         issues.append(Issue("سعر غير مقدم", True))
     if line.available_qty <= 0:
@@ -113,8 +118,26 @@ def _need_map(needs):
     return {need.request_line_id: need for need in needs}
 
 
+def _check_capacities(offers, picks):
+    alternatives, taken, limits = {}, {}, {}
+    for pick in picks:
+        offer = offers[pick.offer_index]
+        if offer.alternative_group is not None:
+            previous = alternatives.setdefault(offer.alternative_group, pick.offer_index)
+            if previous != pick.offer_index:
+                raise RfqError("عروض المورد بدائل تجارية؛ لا تجمع كمياتها دون إثبات الاستقلال")
+        if offer.capacity_groups:
+            group, available = offer.capacity_groups[pick.line_index]
+            limits[group] = min(limits.get(group, available), available)
+            taken[group] = taken.get(group, 0) + pick.qty
+            if taken[group] > limits[group]:
+                raise RfqError("الكمية المختارة تتجاوز الإتاحة المشتركة لدفعات المورد")
+
+
 def build_plan(needs, offers, picks, price, today: str) -> Plan:
     """Price each supplier basket with the injected calculator; refuse over-buying and unusable offers."""
+    picks = tuple(picks)
+    _check_capacities(offers, picks)
     by_need = _need_map(needs)
     grouped: dict[int, list[Pick]] = {}
     taken: dict[int, int] = {}
@@ -248,6 +271,12 @@ def search(needs, offers, price, today: str, *, only_offer: int | None = None, m
             for (i, j), qty in zip(mine, vector, strict=True):
                 if qty:
                     groups.setdefault(i, []).append((j, qty))
+        try:
+            _check_capacities(offers, [Pick(i, j, q) for i, group in groups.items() for j, q in group])
+        except RfqError as error:
+            if str(error) not in failures and len(failures) < 3:
+                failures.append(str(error))
+            continue
         results = [(i, basket(i, tuple(sorted(group)))) for i, group in sorted(groups.items())]
         bad = [r for _, r in results if isinstance(r, str)]
         if bad:

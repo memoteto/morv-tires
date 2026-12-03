@@ -1,0 +1,335 @@
+"""Independent need quantities, read-only supplier prices and guarded comparison approval."""
+from dataclasses import replace
+import unittest
+
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt, wait_until
+from tests import test_supplier_offers as fixtures
+
+
+@require_qt()
+class DecisionUiTest(unittest.TestCase):
+    def setUp(self):
+        from morv.infra import rfq
+        from morv.ui import theme
+        from morv.ui.session import Session
+        self.f = fixtures.SupplierOffersTest('test_standalone_save_replay_multiple_offers_and_no_fake_request_or_posting')
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.app = get_app()
+        theme.load_bundled_fonts()
+        theme.apply(self.app)
+        assert_no_widget_leaks(self)
+        self.a = rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        self.b = rfq.save_quote(self.f.con,self.f.by,**self.f.args(supplier_id=self.f.f.suppliers[1],reference='B'))
+        self.selection = ((self.a.offer_id,self.a.revision_id),(self.b.offer_id,self.b.revision_id))
+        self.session = Session(self.f.con,self.f.by)
+
+    def dialog(self):
+        from morv.ui.rfq_decision import DecisionDialog
+        window = own_widget(self,DecisionDialog(self.session,self.selection))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None))
+        return window
+
+    def quantity(self, window, value):
+        from PySide6.QtCore import Qt
+        self.assertTrue(window.matrix.setData(window.matrix.index(0,1),value,Qt.ItemDataRole.EditRole))
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
+    def test_need_is_not_supplier_availability_and_prices_are_read_only(self):
+        from PySide6.QtCore import Qt
+        window = self.dialog()
+        self.assertEqual([r['qty'] for r in window.entries],[0])
+        self.assertFalse(window.approve_button.isEnabled())
+        self.quantity(window,4)
+        self.assertEqual(window.data.needs[0].qty,4)
+        self.assertFalse(window.matrix.setData(window.matrix.index(0,3),'12.00',Qt.ItemDataRole.EditRole))
+        self.assertIsNone(window.saved)
+
+    def test_best_plan_has_visible_supplier_item_quantity_and_no_preapproval_posting(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        before = self.f.con.total_changes
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
+        self.assertTrue(window.plan.complete)
+        self.assertEqual(window.plan.economic,50000)
+        self.assertEqual(window.plan_model.rowCount(),1)
+        self.assertIn('Supplier',window.plan_model.rows[0][0])
+        self.assertEqual(window.plan_model.rows[0][2],'4')
+        self.assertEqual(self.f.con.total_changes,before)
+        self.assertTrue(window.approve_button.isEnabled())
+        window.approve()
+        self.assertIsNotNone(window.saved)
+        self.assertIsNone(self.f.con.execute('SELECT request_id FROM rfq_awards WHERE id=?',(window.saved.award_id,)).fetchone()[0])
+
+    def test_pending_need_edit_and_external_revision_prevent_approval(self):
+        from PySide6.QtCore import Qt
+        from morv.infra import rfq
+        window = self.dialog()
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.approve_button.isEnabled()))
+        window.matrix.setData(window.matrix.index(0,1),3,Qt.ItemDataRole.EditRole)
+        self.assertFalse(window.approve_button.isEnabled())
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.approve_button.isEnabled()))
+        original = rfq.get_quote(self.f.con,self.f.by,self.a.revision_id)
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args(offer_id=self.a.offer_id,expected_quote=self.a.revision_id,
+            reason='supplier changed',lines=(replace(original['lines'][0],unit_price=15000),)))
+        window.approve()
+        self.assertIsNone(window.saved)
+        self.assertFalse(window.approve_button.isEnabled())
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_awards').fetchone()[0],0)
+
+    def test_keyboard_quantity_commit_does_not_trigger_a_purchase_action(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest, QSignalSpy
+        window = self.dialog()
+        index = window.proxy.index(0,1)
+        QTest.mouseClick(window.table.fixed.viewport(),Qt.MouseButton.LeftButton,
+                         pos=window.table.fixed.visualRect(index).center())
+        self.assertTrue(wait_until(lambda:window.need_editor.active_editor is not None))
+        editor = window.need_editor.active_editor
+        spy = QSignalSpy(window.best_button.clicked)
+        approve = QSignalSpy(window.approve_button.clicked)
+        QTest.keyClick(editor,Qt.Key.Key_A,Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClicks(editor,'4')
+        QTest.keyClick(editor,Qt.Key.Key_Return)
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial and window.entries[0]['qty']==4))
+        self.assertEqual((spy.count(),approve.count()),(0,0))
+        self.assertIsNone(window.saved)
+
+    def test_manual_shortfall_needs_explicit_acknowledgement_and_reason(self):
+        from PySide6.QtCore import Qt
+        window = self.dialog()
+        self.quantity(window,4)
+        window.matrix.setData(window.matrix.index(0,3),2,Qt.ItemDataRole.EditRole)
+        self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
+        self.assertFalse(window.plan.complete)
+        window.reason.setText('buy available quantity only')
+        self.assertFalse(window.approve_button.isEnabled())
+        window.shortfall.setChecked(True)
+        self.assertTrue(window.approve_button.isEnabled())
+        window.reason.clear()
+        self.assertFalse(window.approve_button.isEnabled())
+        window.reason.setText('explicit partial decision')
+        window.approve()
+        self.assertIsNotNone(window.saved)
+        self.assertEqual(self.f.con.execute('SELECT sum(qty) FROM rfq_award_lines').fetchone()[0],2)
+
+    def test_need_indices_do_not_silently_reassign_an_explicit_alternative(self):
+        from PySide6.QtCore import Qt
+        window = self.dialog()
+        self.quantity(window,2)
+        window.add_need(self.f.f.items[0],'tire','another DOT requirement')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.matrix.setData(window.matrix.index(1,1),3,Qt.ItemDataRole.EditRole)
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        lid = next(iter(window.data.sources))
+        window.matches[lid] = 2
+        window.invalidate('manual')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.change_need(0,qty=0)
+        self.assertEqual(window.matches,{lid:1})
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(dict(window.data.matches)[lid],1)
+        self.assertEqual(len(window.data.matches),2)
+        self.assertEqual({target for _,target in window.data.matches},{1})
+
+
+    def in_modal(self, window, open_dialog, action):
+        from PySide6.QtCore import QTimer
+        errors = []
+
+        def act():
+            dialog = self.app.activeModalWidget()
+            try:
+                self.assertIsNotNone(dialog)
+                action(dialog)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                from shiboken6 import isValid
+                if dialog is not None and isValid(dialog) and dialog.isVisible():
+                    dialog.reject()
+
+        QTimer.singleShot(0,window,act)
+        open_dialog()
+        if errors:
+            raise errors[0]
+
+    def test_lot_dialog_details_and_cancel_do_not_change_choices(self):
+        from PySide6.QtWidgets import QTableView,QPlainTextEdit
+        from morv.ui.rfq_decision_options import choose_lots
+        window = self.dialog()
+        self.quantity(window,4)
+        index = window.matrix.index(0,3)
+        before = dict(window.picks)
+
+        def inspect(dialog):
+            view = dialog.findChild(QTableView)
+            view.model().quantities[0] = 2
+            text = dialog.findChild(QPlainTextEdit).toPlainText()
+            self.assertIn('هوية الدفعة',text)
+            self.assertIn('خصم الضريبة',text)
+            self.assertIn('نصيب الشحن',text)
+            dialog.reject()
+
+        self.in_modal(window,lambda:choose_lots(window,index),inspect)
+        self.assertEqual(window.picks,before)
+
+    def test_need_requirements_cancel_and_apply_are_draft_only(self):
+        from PySide6.QtWidgets import QAbstractButton,QPlainTextEdit
+        from morv.ui.rfq_decision_options import edit_need
+        window = self.dialog()
+        self.quantity(window,4)
+        before = self.f.con.total_changes
+
+        def cancel(dialog):
+            dialog.findChild(QPlainTextEdit).setPlainText('discarded draft')
+            dialog.reject()
+
+        self.in_modal(window,lambda:edit_need(window,0),cancel)
+        self.assertEqual(window.entries[0].get('notes',''),'')
+
+        def apply(dialog):
+            dialog.findChild(QPlainTextEdit).setPlainText('approved draft requirement')
+            next(b for b in dialog.findChildren(QAbstractButton) if b.text()=='تطبيق').click()
+
+        self.in_modal(window,lambda:edit_need(window,0),apply)
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.entries[0]['notes'],'approved draft requirement')
+        self.assertEqual(self.f.con.total_changes,before)
+        self.assertFalse(window.approve_button.isEnabled())
+
+    def test_offer_history_loads_canonical_award_and_cancel_preserves_sources(self):
+        from morv.infra import rfq_comparison,rfq_awards
+        from morv.ui.rfq_award_history import CancelPlanDialog,OfferAwardsDialog
+        data = rfq_comparison.load(self.f.con,self.f.by,self.selection,((self.f.f.items[0],4,None),))
+        saved = rfq_comparison.approve(self.f.con,self.f.by,selection=self.selection,
+            needs=((self.f.f.items[0],4,None),),expected_token=data.token,request_key=self.f.f.key(),
+            method='manual',picks=((data.offers[0].line_ids[0],4),),reason='manual choice')
+        history = own_widget(self,OfferAwardsDialog(self.session,self.a.offer_id))
+        history.show()
+        self.assertTrue(wait_until(lambda:history.model.rowCount()==1))
+        self.assertEqual(history.model.rows[0].key,saved.award_id)
+        cancel = own_widget(self,CancelPlanDialog(self.session,saved.award_id))
+        cancel.reason.setText('release unreceived plan')
+        cancel.save()
+        self.assertTrue(cancel.saved)
+        awards = rfq_awards.get_awards(self.f.con,self.f.by,offer_id=self.a.offer_id)
+        self.assertEqual(sum(line['remaining'] for line in awards[0]['lines']),0)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0],2)
+
+
+    def test_multiline_warnings_keep_compact_status_and_full_details(self):
+        window = self.dialog()
+        text = 'manual decision\nWarnings:\nfirst requirement\nsecond requirement'
+        window.set_feedback(text)
+        self.assertNotIn('\n',window.status.text())
+        self.assertIn('2',window.status.text())
+        self.assertEqual(window.feedback,text)
+        self.assertEqual(window.status.toolTip(),text)
+        window.search_button.setChecked(True)
+        window.resize(window.width()-1,window.height())
+        self.app.processEvents()
+        self.assertFalse(window.table.summary.isVisible())
+
+    def test_request_selector_requires_explicit_business_identity(self):
+        from PySide6.QtCore import QItemSelectionModel
+        from morv.core.rfq import RequestLine
+        from morv.infra import rfq
+        from morv.ui.rfq_decision_options import RequestNeedsDialog
+        saved = rfq.save_request(self.f.con,self.f.by,request_key=self.f.f.key(),
+            issued=self.f.f.issued,expires=self.f.f.expires,
+            lines=(RequestLine('needed',self.f.f.items[0],3),),supplier_ids=self.f.f.suppliers)
+        dialog = own_widget(self,RequestNeedsDialog(self.session))
+        dialog.show()
+        self.assertTrue(wait_until(lambda:dialog.model.rowCount()==1))
+        dialog.accept()
+        self.assertIsNone(dialog.selected_request)
+        index = dialog.proxy.index(0,0)
+        dialog.view.selectionModel().select(index,QItemSelectionModel.SelectionFlag.ClearAndSelect |
+            QItemSelectionModel.SelectionFlag.Rows)
+        dialog.accept()
+        self.assertEqual(dialog.selected_request,(saved.request_id,saved.revision_id))
+
+
+    def test_write_failure_retains_draft_and_retry_creates_one_award(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.approve_button.isEnabled()))
+        chosen = dict(window.picks)
+        self.f.con.execute("CREATE TEMP TRIGGER fail_decision_write BEFORE INSERT ON rfq_award_lines "
+                           "BEGIN SELECT RAISE(ABORT,'simulated write failure'); END")
+        window.approve()
+        self.assertIsNone(window.saved)
+        self.assertEqual(window.picks,chosen)
+        self.assertEqual(window.entries[0]['qty'],4)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM comparison_cycles').fetchone()[0],0)
+        self.assertFalse(window.approve_button.isEnabled())
+        self.f.con.execute('DROP TRIGGER fail_decision_write')
+        window.invalidate('manual')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.reason.setText('retry the reviewed plan')
+        self.assertTrue(window.approve_button.isEnabled())
+        window.approve()
+        self.assertIsNotNone(window.saved)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_awards').fetchone()[0],1)
+
+    def test_real_comparison_reader_uses_private_connection_off_ui_thread(self):
+        import threading
+        from unittest.mock import patch
+        from morv.infra import rfq_comparison
+        from morv.ui import workers
+        window = self.dialog()
+        previous = workers.SYNC
+        self.addCleanup(setattr,workers,'SYNC',previous)
+        workers.SYNC = False
+        observed = []
+        original = rfq_comparison.load
+
+        def read(con, *args, **kwargs):
+            observed.append((threading.get_ident(),con is self.f.con))
+            return original(con,*args,**kwargs)
+
+        with patch('morv.ui.rfq_decision.rfq_comparison.load',side_effect=read):
+            self.quantity(window,4)
+        self.assertEqual(len(observed),1)
+        self.assertNotEqual(observed[0][0],threading.get_ident())
+        self.assertFalse(observed[0][1])
+
+    def test_coalesced_invalidations_discard_old_comparison_without_parallel_reader(self):
+        from unittest.mock import patch
+        window = self.dialog()
+        callbacks = []
+        with patch('morv.ui.rfq_decision.run_async',
+                   side_effect=lambda fn,done,owner,con:callbacks.append((fn,done))):
+            window.change_need(0,qty=4)
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),1)
+            window.change_need(0,qty=3)
+            window.change_need(0,qty=2)
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),1)
+            callbacks[0][1](callbacks[0][0](self.f.con),'')
+            self.assertFalse(window.approve_button.isEnabled())
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),2)
+            callbacks[1][1](callbacks[1][0](self.f.con),'')
+        self.assertEqual(window.data.needs[0].qty,2)
+        self.assertEqual(window.ready_serial,window.serial)
+        self.assertFalse(window.running)
+
+    def test_padded_text_requirements_keep_canonical_supplier_matches(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        window.change_need(0,notes='  warranty requirement\n ')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.data.needs[0].notes,'warranty requirement')
+        self.assertIsNotNone(window.matrix.need(0))
+        self.assertEqual(len(window.matrix.lines(window.matrix.index(0,3))),1)
+        self.assertEqual(window.entries[0]['notes'],'  warranty requirement\n ')
