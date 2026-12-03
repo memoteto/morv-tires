@@ -267,10 +267,20 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         try:
             history.show()
             settle(app)
+            from PySide6.QtTest import QSignalSpy
+            from tests.whatsapp_history_checks import selection_evidence
+
+            spy = QSignalSpy(history.view.selectionModel().selectionChanged)
+            before_select = selection_evidence(history)
             history.view.selectRow(0)
+            immediate = selection_evidence(history)
             settle(app)
+            settled = selection_evidence(history)
             if not history.confirm_button.isEnabled():
-                raise RuntimeError(f"audit: missing confirmation action at {tag}")
+                history.update_selection()
+                raise RuntimeError(f"audit: missing confirmation action at {tag}; before={before_select}; "
+                                   f"immediate={immediate}; settled={settled}; signals={spy.count()}; "
+                                   f"explicit refresh={selection_evidence(history)}")
             capture(history, app, out, f"dlg_whatsapp_history_{tag}", report, dialog=True, screen_h=screen_h)
         finally:
             history.close()

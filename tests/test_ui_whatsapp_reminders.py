@@ -123,13 +123,28 @@ class ReminderWhatsAppTest(unittest.TestCase):
         history = own_widget(self, WhatsAppHistoryDialog(self.session, "customer", self.cid, "Test"))
         self.assertFalse(history.confirm_button.isEnabled())
         self.assertEqual(history.model.rows[0].status, "opened")
+        from PySide6.QtTest import QSignalSpy
+        from tests.whatsapp_history_checks import selection_evidence
+
+        spy = QSignalSpy(history.view.selectionModel().selectionChanged)
+        before_select = selection_evidence(history)
         history.view.selectRow(0)
-        with patch("morv.ui.whatsapp_history.ask", return_value=False):
+        immediate = selection_evidence(history)
+        self.app.processEvents()
+        settled = selection_evidence(history)
+        if not history.confirm_button.isEnabled():
+            history.update_selection()
+            self.fail(f"selection diagnostic: before={before_select}; immediate={immediate}; "
+                      f"settled={settled}; signals={spy.count()}; explicit refresh={selection_evidence(history)}")
+        with patch("morv.ui.whatsapp_history.ask", return_value=False) as ask:
             history.confirm_button.click()
+            ask.assert_called_once()
         self.assertEqual(whatsapp_history.history(f.con, f.admin, "customer", self.cid)[0].status, "opened")
-        with patch("morv.ui.whatsapp_history.ask", return_value=True):
+        with patch("morv.ui.whatsapp_history.ask", return_value=True) as ask:
             history.confirm_button.click()
-        self.assertEqual(whatsapp_history.history(f.con, f.admin, "customer", self.cid)[0].status, "confirmed")
+            ask.assert_called_once()
+        self.assertEqual(whatsapp_history.history(f.con, f.admin, "customer", self.cid)[0].status, "confirmed",
+                         selection_evidence(history))
         self.assertFalse(history.confirm_button.isEnabled())
 
     def test_notification_center_opens_reminders_without_posting(self):

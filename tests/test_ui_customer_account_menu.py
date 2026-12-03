@@ -47,8 +47,32 @@ class CustomerAccountMenuTest(unittest.TestCase):
         from PySide6.QtWidgets import QAbstractButton
         page = self._preview()
         shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب"]), f"found {shown}")
+        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب", "سجل التواصل"]), f"found {shown}")
         self.assertEqual([a.text() for a in page.account_btn.menu().actions()], ENTRIES)
+
+    def test_contact_history_action_requires_current_communication_permission(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QAbstractButton
+
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        clerk = users.create_user(self.con, self.admin, "clerk", "موظف", "Clerk12345", "cashier")
+        session = Session(self.con, clerk)
+        page = self._preview(session)
+        self.assertNotIn("سجل التواصل", [b.text() for b in page.preview_footer.findChildren(QAbstractButton)])
+        users.set_permission(self.con, self.admin, clerk.id, "whatsapp.communicate", True)
+        allowed = self._preview(session)
+        actions = [b for b in allowed.preview_footer.findChildren(QAbstractButton) if b.text() == "سجل التواصل"]
+        self.assertEqual(len(actions), 1)
+        self.assertTrue(actions[0].isEnabled())
+        with patch("morv.ui.customers_page.open_history") as opened:
+            actions[0].click()
+            opened.assert_called_once_with(allowed, session, "customer", allowed.model.rows[0][0], "أمين محمد")
+        users.set_permission(self.con, self.admin, clerk.id, "whatsapp.communicate", False)
+        denied = self._preview(session)
+        self.assertNotIn("سجل التواصل", [b.text() for b in denied.preview_footer.findChildren(QAbstractButton)])
 
     def test_the_two_posting_entries_follow_the_receipts_permission(self):
         from morv.infra import users
