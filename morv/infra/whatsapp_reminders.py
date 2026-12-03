@@ -76,7 +76,7 @@ def reminder_recipient(con, by, contract_id: int, *, today: str | None = None) -
 def prepare_reminder_preview(con, by, contract_id: int, customer_id: int, row_no: int,
                              selected_phone: str, *, today: str | None = None) -> ReminderPreview:
     """Prepare a current reminder for one explicitly selected unpaid schedule row."""
-    with read_snapshot(con):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
         day = _day(today)
         recipient, config, view = _recipient(con, by, contract_id, day)
         if type(customer_id) is not int or customer_id != recipient.customer_id:
