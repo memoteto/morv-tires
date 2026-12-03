@@ -169,6 +169,23 @@ class WorkspaceCompareTest(unittest.TestCase):
         self.assertIsNotNone(c.plan)
         self.assertTrue(w.approve_button.isEnabled())
 
+    def test_reapproval_after_cancellation_uses_a_new_idempotency_key(self):
+        from morv.infra import rfq_awards
+        w = self.window()
+        c = w.comparison
+        c.run_best()
+        c.approve()
+        first = w.saved
+        rfq_awards.cancel_award(self.f.con, self.f.admin, award_id=first.award_id,
+                               request_key=self.f.key(), reason='changed purchase plan')
+        w.reload(force=True)
+        self.assertTrue(wait_until(lambda: not w._running))
+        self.assertIsNone(c._key)
+        c.run_best()
+        c.approve()
+        self.assertNotEqual(w.saved.award_id, first.award_id)
+        self.assertEqual(len(rfq_awards.get_awards(self.f.con, self.f.admin, self.f.saved.request_id)), 2)
+
     def test_cached_matrix_reads_do_not_query_database(self):
         w = self.window()
         w.comparison.run_best()

@@ -102,7 +102,7 @@ class WorkspaceComparison(ComparisonActions, QObject):
     def loaded(self, data, awards):
         self.invalidate()
         self.data, self.request_id = data, self.w.request_id
-        self.saved = None
+        self.saved, self._key = None, None
         self.today = date.today().isoformat()
         self.can_view = self.session.can('purchases.rfq.view')
         self.award = next((a for a in awards if a['effective']), None)
@@ -267,11 +267,12 @@ class WorkspaceComparison(ComparisonActions, QObject):
         self.reason.setEnabled(False)
         self._approval_state()
         data, version = self.data, self.version
+        user, request_id = self.session.user, self.request_id
 
         def check(con):
             with read_snapshot(con):
-                current = rfq_awards.load_inputs(con, self.session.user, self.request_id)
-                awards = rfq_awards.get_awards(con, self.session.user, self.request_id)
+                current = rfq_awards.load_inputs(con, user, request_id)
+                awards = rfq_awards.get_awards(con, user, request_id)
                 return current == data and not any(a['effective'] for a in awards)
 
         def checked(fresh, error):

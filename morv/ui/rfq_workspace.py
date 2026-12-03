@@ -1,4 +1,4 @@
-"""Read-only RFQ workspace shell; existing editors and posting flows remain authoritative."""
+"""Unified RFQ workspace using existing revision, pricing, comparison and approval services."""
 from PySide6.QtCore import QAbstractTableModel, QSortFilterProxyModel, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton
 
@@ -78,6 +78,12 @@ class RfqMatrix(QAbstractTableModel):
                     return f'المستحق: {ltr(fmt(price.payable))} ج.م\nالاقتصادي: {ltr(fmt(price.economic))} ج.م'
                 if result:
                     return 'لا يغطي الطلب كاملًا\nراجع الكميات والشروط'
+            if self.summary and role == Qt.ItemDataRole.ToolTipRole:
+                result = comparison.ranked.get(sid)
+                if result and result.reasons:
+                    return '\n'.join(result.reasons)
+                return ('تكلفة تغطية كامل الطلب بمحرك التسعير، بعد الخصومات والشحن والضريبة.'
+                        if comparison.ranked else 'تكلفة الكميات المختارة لهذا المورد في الخطة الحالية؛ ليست كل الكميات المعروضة.')
             if not self.summary and role in (Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.BackgroundRole):
                 if (self.request['lines'][index.row()]['id'], sid) in comparison.winners:
                     from PySide6.QtGui import QColor
