@@ -77,6 +77,7 @@ jobs:
         env:
           MORV_UI_FAILURE_DIR: ui-failures
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           python tools/ci_process_observer.py --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json --evidence process-evidence
           $code = $LASTEXITCODE
           Set-Content -Path process-evidence/shell-exit.txt -Value $code -Encoding ascii -ErrorAction Stop
@@ -85,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: process-evidence-${{ matrix.os }}-${{ matrix.shard }}
+          name: process-evidence-${{ matrix.os }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: process-evidence/
           if-no-files-found: error
           retention-days: 14
