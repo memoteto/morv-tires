@@ -131,6 +131,9 @@ def capture(out):
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
                                   ('incoming_search',lambda:QuoteDialog(session)),
+                                  ('incoming_details',lambda:QuoteDialog(session,None,incoming.revision_id)),
+                                  ('incoming_edit',lambda:QuoteDialog(session,None,incoming.revision_id)),
+                                  ('incoming_summary',lambda:QuoteDialog(session,None,incoming.revision_id)),
                                   ('incoming_list',lambda:RfqPage(session)),
                                   ('incoming_selected',lambda:RfqPage(session)),
                                   ('incoming_availability',lambda:AvailabilityDialog(session,incoming.offer_id)),
@@ -186,7 +189,20 @@ def capture(out):
                             if len(root.selected_quotes)!=5 or not root.preview.isHidden():
                                 raise RuntimeError('checkbox selection opened preview or lost the source list')
                         if name=='incoming_search':
-                            root.search_toggle.setChecked(True)
+                            root.item_search.setFocus()
+                        if name in ('incoming_details', 'incoming_edit'):
+                            root.edit_line(root.line_model.index(0, 0))
+                        if name=='incoming_summary':
+                            from PySide6.QtCore import QTimer
+                            def apply_sample_terms(root=root):
+                                root.term_editors['freight_amount'][0].setText('25.00')
+                                root.term_editors['invoice_discount'][0].setText('10.00')
+                                root.term_editors['payment_method'][0].setText('نقدي')
+                                root.terms_dialog.accept()
+                            QTimer.singleShot(0, apply_sample_terms)
+                            root.edit_terms()
+                            root.review()
+
                         if name=='compare':
                             root.run_best()
                             _settle(app)
@@ -237,20 +253,37 @@ def capture(out):
                         states = ('folded','expanded') if name in ('quote','request','quote_empty','request_empty','incoming_empty','incoming_filled') else ('normal',)
                         for state in states:
                             if state=='expanded':
-                                (root.details_toggle if name.startswith('request') else root.advanced_toggle).setChecked(True)
-                                _settle(app)
-                                editor = root.minimum_year if name.startswith('request') else root.term_editors['freight_amount'][0]
-                                viewport = root.form_scroll.viewport()
-                                top = editor.mapTo(root.form_scroll.widget(),QPoint()).y()
-                                root.form_scroll.verticalScrollBar().setValue(
-                                    top-max(0,(viewport.height()-editor.height())//2))
-                                _settle(app)
-                                position = editor.mapTo(viewport,QPoint())
-                                if not viewport.rect().contains(QRect(position,editor.size())):
-                                    raise RuntimeError(f'{name}: expanded editor is not fully visible')
+                                if name.startswith('request'):
+                                    root.details_toggle.setChecked(True)
+                                    _settle(app)
+                                    editor = root.minimum_year
+                                    viewport = root.form_scroll.viewport()
+                                    top = editor.mapTo(root.form_scroll.widget(),QPoint()).y()
+                                    root.form_scroll.verticalScrollBar().setValue(
+                                        top-max(0,(viewport.height()-editor.height())//2))
+                                    _settle(app)
+                                    position = editor.mapTo(viewport,QPoint())
+                                    if not viewport.rect().contains(QRect(position,editor.size())):
+                                        raise RuntimeError(f'{name}: expanded editor is not fully visible')
+                                else:
+                                    _capture_options(root.terms_dialog, app, out,
+                                        f'rfq_{name}_terms_{width}x{height}_{mode}', report, height)
+                            if name=='incoming_details':
+                                _capture_options(root.details_dialog, app, out,
+                                    f'rfq_{name}_tax_discount_{width}x{height}_{mode}', report, height)
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
+                            if isinstance(root, QuoteDialog):
+                                info['header_scroll_max'] = root.form_scroll.verticalScrollBar().maximum()
+                                info['table_viewport_height'] = root.line_table.viewport().height()
+                                info['pinned_entry'] = list(root.pinned_entry.geometry().getRect())
+                                if name!='incoming_search' and info['header_scroll_max']:
+                                    raise RuntimeError(f'{tag}: compact quote header needs scrolling')
+                                for action in (root.terms_button, root.details_button, root.add_button):
+                                    if not action.visibleRegion().contains(action.rect()):
+                                        raise RuntimeError(f'{tag}: main action clipped: {action.text()}')
+
                             if info['outside_screen']:
                                 raise RuntimeError(f'{tag}: {info}')
                             from PySide6.QtWidgets import QAbstractButton,QScrollArea
@@ -300,6 +333,37 @@ def capture(out):
                                 con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{name}-{mode}',
                                 reason='visual sample')
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+def _capture_options(dialog, app, out, tag, report, height):
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QAbstractButton
+    from tools.ui_audit import _settle, _capture_checked
+    dialog.show()
+    _settle(app)
+    _capture_checked(dialog, app, out, tag, report, dialog=True, screen_h=height)
+    info = report['dialogs'][tag]
+    if info['outside_screen'] or dialog.scroll.widget().width() > dialog.scroll.viewport().width():
+        raise RuntimeError(f'{tag}: option dialog outside screen or clipped horizontally')
+    for button in dialog.footer.findChildren(QAbstractButton):
+        point = button.mapTo(dialog, button.rect().topLeft())
+        if not dialog.rect().contains(QRect(point, button.size())) or not button.visibleRegion():
+            raise RuntimeError(f'{tag}: fixed footer action clipped')
+    for editor in dialog.editors:
+        center = editor.mapTo(dialog.scroll.widget(), editor.rect().center())
+        dialog.scroll.ensureVisible(center.x(), center.y(),
+                                    editor.width()//2+1, editor.height()//2+1)
+        _settle(app)
+        point = editor.mapTo(dialog.scroll.viewport(), editor.rect().topLeft())
+        if not dialog.scroll.viewport().rect().contains(QRect(point, editor.size())):
+            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
+                               f'{type(editor).__name__} {getattr(editor, "text", lambda: "")()} '
+                               f'{QRect(point, editor.size()).getRect()} vs {dialog.scroll.viewport().rect().getRect()}')
+    info['all_editors_reachable'] = True
+    dialog.scroll.verticalScrollBar().setValue(dialog.scroll.verticalScrollBar().maximum())
+    _settle(app)
+    _capture_checked(dialog, app, out, tag+'_scroll_end', report, dialog=True, screen_h=height)
+    dialog.hide()
 
 
 def main():

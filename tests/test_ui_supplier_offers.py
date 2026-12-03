@@ -27,10 +27,142 @@ class IncomingUiTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def test_compact_header_and_fixed_actions_are_not_clipped(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QAbstractButton
+        from morv.ui import theme
+        from tools.ui_audit import _settle
+        window = self.dialog()
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width, height in ((1053, 554), (1120, 700)):
+                window.setFixedSize(width, height)
+                _settle(self.app)
+                self.assertEqual(window.form_scroll.verticalScrollBar().maximum(), 0)
+                for button in (window.terms_button, window.details_button, window.add_button,
+                               *window.footer.findChildren(QAbstractButton)):
+                    self.assertTrue(button.isVisibleTo(window), button.text())
+                    bounds = QRect(button.mapTo(window, QPoint()), button.size())
+                    self.assertTrue(window.rect().contains(bounds), button.text())
+                    self.assertTrue(button.visibleRegion().contains(button.rect()), button.text())
+                self.assertGreaterEqual(window.line_table.viewport().height(),
+                                        window.line_table.verticalHeader().defaultSectionSize())
+
+    def test_terms_cancel_preserves_engine_results_for_both_tax_bases(self):
+        from PySide6.QtCore import QTimer
+        from morv.core.money import fmt
+        from morv.core.rfq import QuoteLine
+        from morv.infra.rfq_pricing import price_basket
+        window = self.dialog()
+        window.item_names[self.f.f.items[0]] = 'Tire'
+        for mode, price in (('inclusive', 11400), ('exclusive', 10000)):
+            window.price_mode.setCurrentIndex(window.price_mode.findData(mode))
+            window.lines = [QuoteLine(None, 'lot', 2, price,
+                offered_item_id=self.f.f.items[0], tax_rate_bp=1400, deductible=True)]
+            before = price_basket(tuple(window.lines), window.read_terms(), (2,))
+
+            def cancel():
+                window.term_editors['freight_amount'][0].setText('25')
+                window.term_editors['invoice_discount'][0].setText('7')
+                window.term_editors['freight_taxable'][0].setCurrentIndex(1)
+                window.terms_dialog.reject()
+
+            QTimer.singleShot(0, cancel)
+            window.edit_terms()
+            after = price_basket(tuple(window.lines), window.read_terms(), (2,))
+            self.assertEqual(after, before)
+            window.review()
+            self.assertIn(fmt(before.payable), window.summary_labels[5].text())
+            self.assertEqual(before.payable, 22800)
+            self.assertEqual(before.economic, 20000)
+            window.lines = [replace(window.lines[0], unit_price=None)]
+            window.review()
+            self.assertTrue(window.totals.isHidden())
+            self.assertIn('غير مكتمل', window.summary.text())
+        window.lines = [replace(window.lines[0], unit_price=10000)]
+        window.term_editors['unmodeled_conditions'][0].setText('review required')
+        window.review()
+        self.assertTrue(window.totals.isHidden())
+        self.assertIn('مراجعة', window.summary.text())
+
+    def test_option_dialogs_apply_cancel_and_keep_details_per_item(self):
+        from PySide6.QtCore import QTimer
+        from morv.core.rfq import QuantityPrice
+        window = self.dialog()
+        key = window.key
+        before = self.f.con.total_changes
+
+        def cancel_terms():
+            window.reference.setText('discarded')
+            window.term_editors['freight_amount'][0].setText('99')
+            window.terms = replace(window.terms, warranty='discarded')
+            window.terms_dialog.reject()
+
+        QTimer.singleShot(0, cancel_terms)
+        window.edit_terms()
+        self.assertEqual(window.reference.text(), '')
+        self.assertEqual(window.term_editors['freight_amount'][0].text(), '0.00')
+        self.assertNotEqual(window.terms.warranty, 'discarded')
+
+        def apply_terms():
+            window.reference.setText('QUOTE-A')
+            window.term_editors['freight_amount'][0].setText('15')
+            window.term_editors['warranty'][0].setText('12 months')
+            window.terms_dialog.accept()
+
+        QTimer.singleShot(0, apply_terms)
+        window.edit_terms()
+        self.assertEqual(window.read_terms().freight_amount, 1500)
+        self.assertIn('12 months', window.terms_summary.text())
+        self.fill(window)
+
+        def apply_details():
+            window.line_discount.setText('5')
+            window.line_notes.setText('first only')
+            window.tax_rate.setText('14')
+            window.deductible.setCurrentIndex(window.deductible.findData(True))
+            window.details_dialog.accept()
+
+        QTimer.singleShot(0, apply_details)
+        window.edit_details()
+        window.add_line()
+        first = window.lines[0]
+        self.assertEqual((first.discount.value, first.notes, first.tax_rate_bp),
+                         (500, 'first only', 1400))
+        self.assertEqual(window.line_notes.text(), '')
+        self.fill(window, item=1)
+
+        def cancel_details():
+            window.line_discount.setText('50')
+            window.line_notes.setText('discarded')
+            window.pick_alternative(self.f.f.items[0], 'tire', 'alternative')
+            window.line_tiers = (QuantityPrice(5, 9000),)
+            window.details_dialog.reject()
+
+        selected = window.selected_item
+        QTimer.singleShot(0, cancel_details)
+        window.edit_details()
+        self.assertEqual(window.selected_item, selected)
+        self.assertIsNone(window.offered_item_id)
+        self.assertEqual(window.line_tiers, ())
+        window.add_line()
+        self.assertEqual(window.lines[0], first)
+        self.assertEqual((window.lines[1].discount.value, window.lines[1].notes), (0, ''))
+        window.edit_line(window.line_model.index(0, 0))
+        self.assertEqual(window.line_notes.text(), 'first only')
+        QTimer.singleShot(0, cancel_details)
+        window.edit_details()
+        self.assertEqual(window.line_notes.text(), 'first only')
+        window.price.setText('130')
+        window.add_line()
+        self.assertEqual(window.lines[0].discount, first.discount)
+        self.assertEqual(window.lines[0].notes, first.notes)
+        self.assertEqual((window.key, window.saved, self.f.con.total_changes), (key, None, before))
+
     def fill(self, window, item=0, price='125.00'):
-        window.search_toggle.setChecked(True)
+        window.item_search.setFocus()
         window.item_search.pick(self.f.f.items[item],'tire',f'Tire {item}')
-        self.assertTrue(window.search_fields.isHidden())
+        self.assertFalse(window.item_search.popup.isVisible())
         window.qty.setText('2')
         window.price.setText(price)
         window.dot.setText('2324')
@@ -46,7 +178,7 @@ class IncomingUiTest(unittest.TestCase):
             self.fill(window,i,price='125.00' if i<2 else '')
             QTest.keyClick(window.price,Qt.Key.Key_Return)
             self.assertEqual(len(window.lines),i+1)
-            self.assertTrue(window.search_fields.isHidden())
+            self.assertFalse(window.item_search.popup.isVisible())
         self.assertTrue(wait_until(lambda:'غير مكتمل' in window.summary.text()))
         self.assertTrue(window.totals.isHidden())
         window.save()
@@ -148,7 +280,7 @@ class IncomingUiTest(unittest.TestCase):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest,QSignalSpy
         self.f.con.execute('UPDATE items SET barcode=? WHERE id=?',('12345678',self.f.f.items[0]))
-        window=self.dialog();window.search_toggle.setChecked(True)
+        window=self.dialog();window.item_search.setFocus()
         self.assertTrue(wait_until(lambda:window.item_search.hasFocus()))
         window.item_search.setText('12345678')
         QTest.keyClick(window.item_search,Qt.Key.Key_Return)
@@ -157,7 +289,7 @@ class IncomingUiTest(unittest.TestCase):
         QTest.keyClick(window.qty,Qt.Key.Key_Tab)
         self.assertTrue(window.price.hasFocus())
         window.price.setText('15.25')
-        spy=QSignalSpy(window.search_toggle.clicked)
+        spy=QSignalSpy(window.details_button.clicked)
         QTest.keyClick(window.price,Qt.Key.Key_Return)
         self.assertEqual(len(window.lines),1)
         self.assertEqual(spy.count(),0)
@@ -168,21 +300,21 @@ class IncomingUiTest(unittest.TestCase):
         QTest.mouseClick(window.line_table.viewport(),Qt.MouseButton.LeftButton,pos=window.line_table.visualRect(index).center())
         self.assertEqual(window.lines,[])
 
-    def test_collapsed_search_action_and_footer_remain_visible_on_small_screens(self):
+    def test_inline_search_action_and_footer_remain_visible_on_small_screens(self):
         from PySide6.QtCore import QPoint,QRect
         from tools.ui_audit import _settle
         window=self.dialog()
         for width,height in ((1053,554),(1120,700)):
             window.resize(width,height);_settle(self.app)
-            for button in (window.search_toggle,window.add_button):
+            for button in (window.item_search,window.add_button):
                 bounds=QRect(button.mapTo(window,QPoint()),button.size())
                 self.assertTrue(button.isVisibleTo(window))
                 self.assertTrue(window.rect().contains(bounds))
                 self.assertFalse(button.visibleRegion().isEmpty())
-            window.search_toggle.setChecked(True);_settle(self.app)
-            bounds=QRect(window.item_search.mapTo(window.form_scroll.viewport(),QPoint()),window.item_search.size())
-            self.assertTrue(window.form_scroll.viewport().rect().contains(bounds))
-            window.search_toggle.setChecked(False)
+            window.item_search.setFocus();_settle(self.app)
+            bounds=QRect(window.item_search.mapTo(window,QPoint()),window.item_search.size())
+            self.assertTrue(window.rect().contains(bounds))
+            window.item_search.clearFocus()
 
     def test_delete_currently_edited_line_does_not_leave_a_ghost_draft(self):
         from morv.infra import supplier_offers

@@ -176,8 +176,9 @@ class DocumentDraftDialog(DocumentTableDialog):
 
     release_on_close = True
 
-    def __init__(self, title, parent=None):
+    def __init__(self, title, parent=None, *, prioritize_form=False):
         super().__init__(title, parent)
+        self.prioritize_form = prioritize_form
         form = QWidget()
         self.form = QVBoxLayout(form)
         self.form.setContentsMargins(0, 0, 0, 0)
@@ -221,9 +222,14 @@ class DocumentDraftDialog(DocumentTableDialog):
         workspace_height = self.workspace.minimumSizeHint().height()
         if pinned is not None and self.workspace.hasHeightForWidth():
             workspace_height = max(workspace_height,self.workspace.heightForWidth(self.workspace.width()))
-        available = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
-                     self.body.spacing() - workspace_height - reserved)
         needed = self.form_scroll.widget().sizeHint().height()
+        budget = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
+                  self.body.spacing() - reserved)
+        if self.prioritize_form:
+            # Spare table rows must not hide a compact document header.
+            workspace_height = max(self.workspace.minimumSizeHint().height(),
+                                   min(workspace_height, budget - needed))
+        available = budget - workspace_height
         height = max(0, min(needed, available))
         if height != self.form_scroll.minimumHeight():
             self.form_scroll.setMinimumHeight(height)

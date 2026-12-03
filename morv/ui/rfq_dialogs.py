@@ -3,16 +3,19 @@ from dataclasses import replace
 from datetime import date, timedelta
 import uuid
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFileDialog, QLineEdit, QPushButton
+from PySide6.QtCore import Qt, QTimer, QSignalBlocker
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QFileDialog, QLineEdit, QPushButton, QComboBox, QLabel
 
 from morv.core.rfq import RequestLine, RfqError
 from morv.core.text import ltr
 from morv.infra import rfq, rfq_excel, suppliers
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentDraftDialog
+from morv.ui.modal import Modal
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import MultiPartySearch, PartySearch
-from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon
+from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
 
 
 class RequestDialog(DocumentDraftDialog):
@@ -160,10 +163,37 @@ def _combo(entries):
     return editor
 
 
+class QuoteOptionsDialog(Modal):
+    """Own draft editors for the quote lifetime; cancel restores their pre-open state."""
+
+    def __init__(self, title, groups, parent):
+        super().__init__(title, parent, size="large")
+        self.editors = []
+        for caption, entries in groups:
+            card, body, _ = section_card(caption, "fa6-percent", compact=True)
+            body.addWidget(AdaptiveFields([field(label, editor) for label, editor in entries],
+                                          max_columns=2))
+            self.body.addWidget(card)
+            self.editors.extend(editor for _, editor in entries)
+        self.add_footer("تطبيق", self.accept)
+
+    def edit(self):
+        values = [(editor, editor.currentIndex() if isinstance(editor, QComboBox) else editor.text())
+                  for editor in self.editors if isinstance(editor, (QLineEdit, QComboBox))]
+        if self.exec():
+            return True
+        for editor, value in values:
+            if isinstance(editor, QComboBox):
+                editor.setCurrentIndex(value)
+            else:
+                editor.setText(value)
+        return False
+
+
 class QuoteDialog(DocumentDraftDialog):
     def __init__(self, session, request_id=None, quote_id=None, parent=None):
         from morv.core.rfq import QuoteTerms
-        super().__init__("عرض أسعار المورد", parent)
+        super().__init__("عرض أسعار المورد", parent, prioritize_form=True)
         self.session, self.saved = session, None
         self.key = uuid.uuid4().hex
         self.original = rfq.get_quote(session.con, session.user, quote_id) if quote_id else None
@@ -217,27 +247,36 @@ class QuoteDialog(DocumentDraftDialog):
         if self.request is None:
             self.independence = QLineEdit(detail['independence_reference'] or '' if self.original else '')
             self.independence.setEnabled(self.original is None)
-            entries.append(('دليل استقلال كميات العرض عن عروض المورد الأخرى — إن وُجد',self.independence))
+            self.independence.setToolTip('مرجع يؤكد أن هذه الكميات مستقلة عن عروض المورد الأخرى؛ لا تملأه بالتخمين')
+            entries.append(('دليل استقلال الكميات — إن وُجد', self.independence))
         entries.extend(term_entries)
         self.order_tiers_button = icon_button("شرائح خصم السلة", "fa6-percent")
         self.order_tiers_button.clicked.connect(self.edit_order_tiers)
         entries.append(("الخصومات المشروطة", self.order_tiers_button))
-        self.advanced_toggle, self.advanced_fields = self.optional_fields("شروط العرض والخصومات والشحن", entries)
+        financial = {'freight_amount', 'invoice_discount', 'payment_method', 'payment_days',
+                     'invoice_discount_kind'}
+        financial_editors = {self.term_editors[name][0] for name in financial}
+        financial_entries = [entry for entry in entries if entry[1] in financial_editors]
+        other_entries = [entry for entry in entries if entry[1] not in financial_editors]
+        self.terms_dialog = QuoteOptionsDialog("شروط العرض", [
+            ("الشروط المالية", financial_entries), ("التوريد والشروط الإضافية", other_entries)], self)
+        self.terms_button = icon_button("شروط العرض", "fa6-truck")
+        self.terms_button.clicked.connect(self.edit_terms)
+        self.terms_summary = QLabel()
+        self.terms_summary.setWordWrap(True)
+        row = action_row(self.terms_button)
+        row.insertWidget(1, self.terms_summary, 1)
+        self.form.addLayout(row)
         self.line_tiers = ()
         self.line_tier_mode = 'all_units'
         self.offered_item_id = None
         if self.request is not None:
             self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
         else:
-            self.request_line = QLineEdit()
-            self.request_line.setReadOnly(True)
-            self.request_line.setPlaceholderText('اختر صنفًا من البحث')
             self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.pick_item)
-            self.search_toggle,self.search_fields = self.optional_fields('إضافة صنف', [('بحث الأصناف',self.item_search)],fixed_toggle=True)
-            self.search_toggle.setShortcut('Alt+A')
-            self._search_reveal = QTimer(self,singleShot=True,interval=0)
-            self._search_reveal.timeout.connect(self.focus_item_search)
-            self.search_toggle.toggled.connect(lambda checked:self._search_reveal.start() if checked else self._search_reveal.stop())
+            self.request_line = self.item_search
+            self.item_search.textEdited.connect(self.clear_item_selection)
+            QShortcut(QKeySequence('Alt+A'), self, activated=self.item_search.setFocus)
         self.lot_key = QLineEdit()
         self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
         self.qty = ltr_edit()
@@ -252,14 +291,20 @@ class QuoteDialog(DocumentDraftDialog):
         self.conformity = _combo([('unknown','لم تؤكد المطابقة'),('match','مطابق'),('different','مختلف')])
         self.freight_share = ltr_edit("للشحن اليدوي فقط")
         self.line_notes = QLineEdit()
-        self.offered_item = ItemSearch(self, lambda: ("tire", "battery"))
+        self.offered_item = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.pick_alternative)
         self.line_tiers_button = icon_button("شرائح أسعار الكمية", "fa6-percent")
         self.line_tiers_button.clicked.connect(self.edit_line_tiers)
-        self.optional_fields("تفاصيل السطر والضريبة", [('هوية الدفعة', self.lot_key),
-            ('خصم السطر', self.line_discount),('نوع الخصم', self.discount_kind),('معدل الضريبة %', self.tax_rate),
+        detail_entries = [('هوية الدفعة', self.lot_key),
+            ('الخصم', self.line_discount),('نوع الخصم', self.discount_kind),('معدل الضريبة %', self.tax_rate),
             ('خصم الضريبة', self.deductible),('المطابقة', self.conformity),('نصيب الشحن اليدوي', self.freight_share),
-            ('ملاحظات السطر', self.line_notes),('صنف بديل اختياري',self.offered_item),
-            ('أسعار الكميات',self.line_tiers_button)])
+            ('ملاحظات', self.line_notes),('صنف بديل اختياري',self.offered_item),
+            ('أسعار الكميات',self.line_tiers_button)]
+        self.details_dialog = QuoteOptionsDialog("تفاصيل الضريبة والخصم", [
+            ("الضريبة والخصم", detail_entries[1:5]),
+            ("الدفعة والمطابقة والتفاصيل", [detail_entries[0], *detail_entries[5:]])], self)
+        self.details_button = icon_button("تفاصيل الضريبة والخصم", "fa6-percent")
+        self.details_button.clicked.connect(self.edit_details)
+        self.line_actions.addWidget(self.details_button, 0, Qt.AlignmentFlag.AlignLeading)
         self.remove_button = icon_button("حذف المحدد", "fa6-trash-can")
         self.remove_button.clicked.connect(self.remove_line)
         self.remove_button.setVisible(self.request is not None)
@@ -269,6 +314,10 @@ class QuoteDialog(DocumentDraftDialog):
         self.import_button.setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
         self.import_button.setVisible(self.request is not None)
         self.line_actions.addWidget(self.import_button,0, Qt.AlignmentFlag.AlignLeading)
+        if self.request is not None:
+            self.line_actions.removeWidget(self.remove_button)
+            self.line_actions.removeWidget(self.import_button)
+            self.lines_layout.addLayout(action_row(self.remove_button, self.import_button))
         self.line_actions.addStretch(1)
         self.add_draft_table([('الصنف', lambda r:r[0]),('الكمية',lambda r:r[1]),
                               ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])],
@@ -292,15 +341,56 @@ class QuoteDialog(DocumentDraftDialog):
             signal = editor.currentIndexChanged if kind=='combo' else editor.textChanged
             signal.connect(self.schedule_price)
         self.price_mode.currentIndexChanged.connect(self.schedule_price)
+        self.update_terms_summary()
         self.suggest_qty()
         self.refresh_lines()
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
 
-    def focus_item_search(self):
-        if self.search_toggle.isChecked():
-            self.form_scroll.ensureWidgetVisible(self.item_search)
-            self.item_search.setFocus()
+    def edit_terms(self):
+        previous = self.terms
+        if not self.terms_dialog.edit():
+            self.terms = previous
+        self.update_terms_summary()
+        self.schedule_price()
+
+    def update_terms_summary(self):
+        values = []
+        for name, caption in (('freight_amount', 'شحن'), ('invoice_discount', 'خصم'),
+                              ('payment_method', 'الدفع'), ('payment_days', 'أجل'),
+                              ('warranty', 'ضمان')):
+            value = self.term_editors[name][0].text().strip()
+            if value and value not in ('0', '0.00'):
+                if name == 'freight_amount':
+                    value = ltr(value) + ' ج.م'
+                elif name == 'invoice_discount':
+                    suffix = ' %' if self.term_editors['invoice_discount_kind'][0].currentData() == 'percent' else ' ج.م'
+                    value = ltr(value) + suffix
+                elif name == 'payment_days':
+                    value = ltr(value) + ' يوم'
+                values.append(f'{caption}: {value}')
+        text = ' · '.join(values)
+        self.terms_summary.setToolTip(text)
+        self.terms_summary.setText(text or 'خصومات وشحن وشروط التوريد — اختياري')
+
+    def edit_details(self):
+        previous = self.line_tiers, self.line_tier_mode, self.offered_item_id, dict(self.item_names)
+        placeholder = self.offered_item.placeholderText()
+        if not self.details_dialog.edit():
+            self.line_tiers, self.line_tier_mode, self.offered_item_id, self.item_names = previous
+            self.offered_item.setPlaceholderText(placeholder)
+
+    def pick_alternative(self, item_id, _kind, name):
+        self.item_names[item_id] = name
+        self.offered_item_id = item_id
+        self.offered_item.setPlaceholderText(name)
+        self.offered_item.clear()
+        self.conformity.setCurrentIndex(self.conformity.findData('different'))
+
+    def clear_item_selection(self, _text):
+        self.selected_item = None
+        self.offered_item_id = None
+
 
     def original_identity(self, quote_id):
         from morv.infra import supplier_offers
@@ -317,9 +407,9 @@ class QuoteDialog(DocumentDraftDialog):
         self.selected_item = item_id
         self.offered_item_id = None
         self.item_names[item_id] = name
-        self.request_line.setText(name)
-        self.item_search.clear()
-        self.search_toggle.setChecked(False)
+        with QSignalBlocker(self.item_search):
+            self.item_search.setText(name)
+        self.item_search.close_results()
         self.qty.setFocus()
 
     def import_excel(self):
@@ -410,8 +500,7 @@ class QuoteDialog(DocumentDraftDialog):
         self.reset_line_entry()
         self.refresh_lines()
         if self.request is None:
-            self.search_toggle.setChecked(False)
-            self.search_toggle.setFocus()
+            self.item_search.setFocus()
         else:
             self.price.setFocus()
 
