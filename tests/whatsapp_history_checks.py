@@ -22,7 +22,12 @@ def selection_evidence(dialog):
     index = dialog.model.index(0, 0)
     row = dialog.selected()
     first = dialog.model.rows[0] if dialog.model.rows else None
+    header = view.horizontalHeader()
+    width = view.viewport().width()
     return {
+        "direction": str(view.layoutDirection()), "viewport_width": width,
+        "header_width": header.viewport().width(), "header_offset": header.offset(),
+        "edge_column": header.logicalIndexAt(width), "inner_column": header.logicalIndexAt(width - 1),
         "visible": view.isVisible(), "enabled": view.isEnabled(),
         "rows": dialog.model.rowCount(), "columns": dialog.model.columnCount(),
         "first_valid": index.isValid(), "first_selectable": bool(index.flags() & Qt.ItemFlag.ItemIsSelectable),
@@ -37,3 +42,18 @@ def selection_evidence(dialog):
         "confirm_enabled": dialog.confirm_button.isEnabled(),
         "notice": dialog.notice.text(),
     }
+
+
+
+def click_history_row(dialog, row):
+    """Exercise the real viewport click; Qt selectRow probes outside the RTL header."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    index = dialog.model.index(row, 0)
+    view = dialog.view
+    view.scrollTo(index)
+    point = view.visualRect(index).center()
+    if not view.viewport().rect().contains(point) or view.indexAt(point) != index:
+        raise AssertionError(f"history row is not clickable: {selection_evidence(dialog)}")
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)

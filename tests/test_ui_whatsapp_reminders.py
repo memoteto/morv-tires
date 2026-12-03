@@ -123,19 +123,25 @@ class ReminderWhatsAppTest(unittest.TestCase):
         history = own_widget(self, WhatsAppHistoryDialog(self.session, "customer", self.cid, "Test"))
         self.assertFalse(history.confirm_button.isEnabled())
         self.assertEqual(history.model.rows[0].status, "opened")
+        from PySide6.QtCore import Qt
         from PySide6.QtTest import QSignalSpy
-        from tests.whatsapp_history_checks import selection_evidence
+        from tests.whatsapp_history_checks import click_history_row, selection_evidence
 
-        spy = QSignalSpy(history.view.selectionModel().selectionChanged)
-        before_select = selection_evidence(history)
-        history.view.selectRow(0)
-        immediate = selection_evidence(history)
+        history.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        history.show()
+        self.assertTrue(wait_until(history.view.isVisible))
         self.app.processEvents()
-        settled = selection_evidence(history)
-        if not history.confirm_button.isEnabled():
-            history.update_selection()
-            self.fail(f"selection diagnostic: before={before_select}; immediate={immediate}; "
-                      f"settled={settled}; signals={spy.count()}; explicit refresh={selection_evidence(history)}")
+        history.view.columns.reflow()
+        self.assertIsNone(history.selected())
+        self.assertFalse(history.confirm_button.isEnabled())
+        spy = QSignalSpy(history.view.selectionModel().selectionChanged)
+        print(f"WA12 RTL selection before click: {selection_evidence(history)}", flush=True)
+        click_history_row(history, 0)
+        self.assertTrue(wait_until(history.confirm_button.isEnabled), selection_evidence(history))
+        self.assertGreater(spy.count(), 0)
+        self.assertEqual([i.row() for i in history.view.selectionModel().selectedRows()], [0])
+        self.assertEqual(history.selected().id, history.model.rows[0].id)
+        self.assertEqual(history.selected().status, "opened")
         with patch("morv.ui.whatsapp_history.ask", return_value=False) as ask:
             history.confirm_button.click()
             ask.assert_called_once()
