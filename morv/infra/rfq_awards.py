@@ -59,11 +59,14 @@ def _basket_snapshot(offers, plan):
                  discounts=b.discounts, before_tax=b.before_tax) for i, b in plan.baskets]
 
 
-def _search_note(method, needs, offers, plan, today):
+def _search_note(method, needs, offers, plan, today, *, require_proof=False):
     if method == "manual":
         return dict(method=method)
     if method == "best_complete":
-        ranked = [r for r in compare_offers(needs, offers, price_basket, today) if r.plan and r.plan.complete]
+        compared = compare_offers(needs, offers, price_basket, today)
+        if require_proof and any(not r.proven for r in compared):
+            raise RfqError('لم تثبت أفضلية العرض الكامل؛ راجع الاختيار يدويًا مع سبب')
+        ranked = [r for r in compared if r.plan and r.plan.complete]
         if not ranked or not plan.complete or len({i for i, _ in plan.baskets}) != 1 \
                 or plan.economic != ranked[0].plan.economic:
             raise RfqError("الخطة المختارة ليست أفضل عرض كامل حاليًا؛ أعد المقارنة")
@@ -119,26 +122,36 @@ def approve(con, by, *, request_id, expected_revision, expected_award, request_k
         cycle, matches = rfq_identity.context(con, request_id, expected_revision, offers) if identity else (None, {})
         number = con.execute("SELECT coalesce(max(award_no),0)+1 FROM rfq_awards WHERE request_id=?",
                              (request_id,)).fetchone()[0]
-        award_id = con.execute(
-            "INSERT INTO rfq_awards(request_id,rfq_revision_id,award_no,previous_award_id,request_key,payload_hash,"
-            f"method,economic,payable,baskets_json,search_json,warnings_json,reason,user_id{',cycle_id' if identity else ''}) "
-            f"VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?{',?' if identity else ''})",
-            (request_id, expected_revision, number, expected_award, key, digest, method, plan.economic,
-             plan.payable, _json(_basket_snapshot(offers, plan)), _json(note), _json(list(plan.warnings)),
-             reason, by.id, *((cycle,) if identity else ()))).lastrowid
-        position = 0
-        for _, basket in plan.baskets:
-            for pick, values in zip(plan.picks[position:position + len(basket.line_values)], basket.line_values,
-                                    strict=True):
-                con.execute("INSERT INTO rfq_award_lines(award_id,quote_line_id,qty,cost,payable,invoice_share,"
-                            f"freight_share{',need_id' if identity else ''}) VALUES(?,?,?,?,?,?,?{',?' if identity else ''})",
-                            (award_id, offers[pick.offer_index].line_ids[pick.line_index], pick.qty, *values,
-                             *((matches[offers[pick.offer_index].line_ids[pick.line_index]],) if identity else ())))
-            position += len(basket.line_values)
-        con.execute("UPDATE rfq_awards SET sealed=1 WHERE id=?", (award_id,))
-        audit(con, by, "rfq.award", "rfq_award", award_id, _json(dict(request=request_id, method=method,
-              economic=plan.economic, shortfalls=len(plan.shortfalls))))
-        return AwardSaved(award_id, number)
+        return _store_plan(con, by, request_id=request_id, expected_revision=expected_revision,
+            number=number, expected_award=expected_award, key=key, digest=digest, method=method,
+            plan=plan, note=note, reason=reason, offers=offers, cycle=cycle, matches=matches)
+
+
+def _store_plan(con, by, *, request_id, expected_revision, number, expected_award, key, digest,
+                method, plan, note, reason, offers, cycle=None, matches=None):
+    if not con.in_transaction:
+        raise RfqError('حفظ الاعتماد يتطلب معاملة واحدة')
+    identity = cycle is not None
+    award_id = con.execute(
+        "INSERT INTO rfq_awards(request_id,rfq_revision_id,award_no,previous_award_id,request_key,payload_hash,"
+        f"method,economic,payable,baskets_json,search_json,warnings_json,reason,user_id{',cycle_id' if identity else ''}) "
+        f"VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?{',?' if identity else ''})",
+        (request_id, expected_revision, number, expected_award, key, digest, method, plan.economic,
+         plan.payable, _json(_basket_snapshot(offers, plan)), _json(note), _json(list(plan.warnings)),
+         reason, by.id, *((cycle,) if identity else ()))).lastrowid
+    position = 0
+    for _, basket in plan.baskets:
+        for pick, values in zip(plan.picks[position:position + len(basket.line_values)], basket.line_values,
+                                strict=True):
+            con.execute("INSERT INTO rfq_award_lines(award_id,quote_line_id,qty,cost,payable,invoice_share,"
+                        f"freight_share{',need_id' if identity else ''}) VALUES(?,?,?,?,?,?,?{',?' if identity else ''})",
+                        (award_id, offers[pick.offer_index].line_ids[pick.line_index], pick.qty, *values,
+                         *((matches[offers[pick.offer_index].line_ids[pick.line_index]],) if identity else ())))
+        position += len(basket.line_values)
+    con.execute("UPDATE rfq_awards SET sealed=1 WHERE id=?", (award_id,))
+    audit(con, by, "rfq.award", "rfq_award", award_id, _json(dict(request=request_id, method=method,
+          economic=plan.economic, shortfalls=len(plan.shortfalls))))
+    return AwardSaved(award_id, number)
 
 
 def cancel_award(con, by, *, award_id, request_key, reason, lines=None):
@@ -179,14 +192,24 @@ def cancel_award(con, by, *, award_id, request_key, reason, lines=None):
         return AwardSaved(award_id, award[0])
 
 
-def get_awards(con, by, request_id):
-    """All approvals of a request, oldest first, with remaining quantities per line."""
+def get_awards(con, by, request_id=None, *, offer_id=None):
+    """Read canonical approvals by request or stable offer, including current receipt balances."""
     _require(con, by, "purchases.rfq.view")
-    integer(request_id, "الطلب", 1)
+    if offer_id is not None:
+        integer(offer_id, 'هوية العرض', 1)
+        if request_id is not None:
+            raise RfqError('اختر مصدر سجل الاعتمادات فقط')
+        where = ('id IN (SELECT l.award_id FROM rfq_award_lines l JOIN supplier_quote_lines ql '
+                 'ON ql.id=l.quote_line_id JOIN supplier_quote_revisions q ON q.id=ql.quote_revision_id '
+                 'WHERE q.quote_id=?)')
+        parameter = offer_id
+    else:
+        integer(request_id, "الطلب", 1)
+        where, parameter = 'request_id=?', request_id
     result = []
     for a in con.execute("SELECT id,award_no,rfq_revision_id,method,economic,payable,baskets_json,search_json,"
-                         "warnings_json,reason,user_id,created_at FROM rfq_awards WHERE request_id=? AND sealed=1 "
-                         "ORDER BY award_no", (request_id,)).fetchall():
+                         f"warnings_json,reason,user_id,created_at FROM rfq_awards WHERE {where} AND sealed=1 "
+                         "ORDER BY id", (parameter,)).fetchall():
         lines = [dict(id=r[0], quote_line_id=r[1], quote_id=r[2], supplier_id=r[3], supplier=r[4], request_line_id=r[5],
                       qty=r[6], cancelled=r[7], received=r[10], remaining=r[6] - r[7] - r[10], cost=r[8], payable=r[9])
                  for r in con.execute(
