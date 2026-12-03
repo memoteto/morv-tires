@@ -257,6 +257,31 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
             center.close()
             center.deleteLater()
             settle(app)
+        from morv.infra import whatsapp_history, whatsapp_reminders
+        from morv.ui.whatsapp_history import WhatsAppHistoryDialog
+
+        data = whatsapp_reminders.prepare_reminder_preview(con, by, contract_id, party.id, row.no, party.mobile)
+        attempt = whatsapp_history.begin(con, by, data)
+        whatsapp_history.finish(con, by, attempt, True)
+        history = WhatsAppHistoryDialog(session, "customer", party.id, party.name, win)
+        try:
+            history.show()
+            settle(app)
+            from tests.whatsapp_history_checks import click_history_row, selection_evidence
+
+            print(f"audit: history RTL selection {tag}: {selection_evidence(history)}", flush=True)
+            if history.selected() is not None or history.confirm_button.isEnabled():
+                raise RuntimeError(f"audit: history selected a row automatically at {tag}")
+            click_history_row(history, 0)
+            settle(app)
+            selected = history.selected()
+            if not history.confirm_button.isEnabled() or selected is None or selected.id != attempt:
+                raise RuntimeError(f"audit: missing confirmation action at {tag}: {selection_evidence(history)}")
+            capture(history, app, out, f"dlg_whatsapp_history_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            history.close()
+            history.deleteLater()
+            settle(app)
         win.go_key("installments")
         settle(app)
         page = win.pages["installments"]

@@ -134,7 +134,9 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
             desktop.openUrl.return_value = False
             dlg.open_button.click()
             self.assertIn("تعذر فتح", dlg.notice.text())
-        self.assertEqual(tuple(f.con.iterdump()), before)
+        from tests.whatsapp_history_checks import assert_contact_additions
+
+        assert_contact_additions(self, f.con, before, ("sale", "opened", "sale", "failed"))
 
     def test_stale_template_requires_review_and_revocation_blocks_open_and_save(self):
         from morv.infra import whatsapp, whatsapp_consents

@@ -68,7 +68,9 @@ class ReminderWhatsAppTest(unittest.TestCase):
             desktop.openUrl.return_value = False
             dlg.open_button.click()
             self.assertIn("تعذر فتح", dlg.notice.text())
-        self.assertEqual(tuple(self.fixture.con.iterdump()), before)
+        from tests.whatsapp_history_checks import assert_contact_additions
+
+        assert_contact_additions(self, self.fixture.con, before, ("installment_reminder", "opened", "installment_reminder", "failed"))
 
     def test_changed_amount_requires_review_and_revocation_blocks_open(self):
         from morv.infra import installments, whatsapp_consents
@@ -88,7 +90,9 @@ class ReminderWhatsAppTest(unittest.TestCase):
             self.assertEqual(dlg.prepared.row.remaining, self.row.remaining - 100)
             dlg.open_button.click()
             desktop.openUrl.assert_called_once()
-            self.assertEqual(tuple(f.con.iterdump()), before)
+            from tests.whatsapp_history_checks import assert_contact_additions
+
+            assert_contact_additions(self, f.con, before, ("installment_reminder", "opened"))
             whatsapp_consents.revoke(f.con, f.admin, "customer", self.cid, "installment_reminder",
                                      "01100000011", expected=self.grant)
             desktop.openUrl.reset_mock()
@@ -98,6 +102,56 @@ class ReminderWhatsAppTest(unittest.TestCase):
             self.assertFalse(dlg.open_button.isEnabled())
             self.assertEqual(dlg.message.toPlainText(), "")
             self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_history_confirmation_is_explicit_and_audit_failure_blocks_open(self):
+        import sqlite3
+
+        from morv.infra import users, whatsapp_history
+        from morv.ui.whatsapp_history import WhatsAppHistoryDialog
+
+        f = self.fixture
+        dlg = self.dialog()
+        dlg.row.setCurrentIndex(1)
+        dlg.phone.setCurrentIndex(1)
+        with patch("morv.ui.whatsapp_reminder_dialog.QDesktopServices") as desktop:
+            desktop.openUrl.return_value = True
+            with patch.object(users, "audit", side_effect=sqlite3.OperationalError("test failure")):
+                dlg.open_button.click()
+                desktop.openUrl.assert_not_called()
+            dlg.open_button.click()
+            desktop.openUrl.assert_called_once()
+        history = own_widget(self, WhatsAppHistoryDialog(self.session, "customer", self.cid, "Test"))
+        self.assertFalse(history.confirm_button.isEnabled())
+        self.assertEqual(history.model.rows[0].status, "opened")
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QSignalSpy
+        from tests.whatsapp_history_checks import click_history_row, selection_evidence
+
+        history.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        history.show()
+        self.assertTrue(wait_until(history.view.isVisible))
+        self.app.processEvents()
+        history.view.columns.reflow()
+        self.assertIsNone(history.selected())
+        self.assertFalse(history.confirm_button.isEnabled())
+        spy = QSignalSpy(history.view.selectionModel().selectionChanged)
+        print(f"WA12 RTL selection before click: {selection_evidence(history)}", flush=True)
+        click_history_row(history, 0)
+        self.assertTrue(wait_until(history.confirm_button.isEnabled), selection_evidence(history))
+        self.assertGreater(spy.count(), 0)
+        self.assertEqual([i.row() for i in history.view.selectionModel().selectedRows()], [0])
+        self.assertEqual(history.selected().id, history.model.rows[0].id)
+        self.assertEqual(history.selected().status, "opened")
+        with patch("morv.ui.whatsapp_history.ask", return_value=False) as ask:
+            history.confirm_button.click()
+            ask.assert_called_once()
+        self.assertEqual(whatsapp_history.history(f.con, f.admin, "customer", self.cid)[0].status, "opened")
+        with patch("morv.ui.whatsapp_history.ask", return_value=True) as ask:
+            history.confirm_button.click()
+            ask.assert_called_once()
+        self.assertEqual(whatsapp_history.history(f.con, f.admin, "customer", self.cid)[0].status, "confirmed",
+                         selection_evidence(history))
+        self.assertFalse(history.confirm_button.isEnabled())
 
     def test_notification_center_opens_reminders_without_posting(self):
         from PySide6.QtWidgets import QPushButton

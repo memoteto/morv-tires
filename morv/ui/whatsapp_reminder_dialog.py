@@ -9,6 +9,7 @@ from morv.core.whatsapp import WhatsAppError, chat_url
 from morv.infra.whatsapp_reminders import prepare_reminder_preview, reminder_recipient
 from morv.ui import tokens
 from morv.ui.modal import Modal
+from morv.ui.whatsapp_history import handoff, last_reminder_text
 from morv.ui.widgets import field, muted, primary_button, space_button_icon
 
 
@@ -32,6 +33,8 @@ class ReminderWhatsAppPreview(Modal):
         for number in recipient.phones:
             self.phone.addItem(ltr(number), number)
         self.body.addWidget(field("رقم واتساب", self.phone))
+        self.last_contact = muted("آخر تواصل: اختر القسط والرقم")
+        self.body.addWidget(self.last_contact)
         self.message = QPlainTextEdit()
         self.message.setReadOnly(True)
         self.message.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
@@ -56,6 +59,7 @@ class ReminderWhatsAppPreview(Modal):
     def refresh_preview(self, *_args):
         self.prepared = None
         self.message.clear()
+        self.last_contact.setText("آخر تواصل: اختر القسط والرقم")
         self.open_button.setEnabled(False)
         self.notice.show_message("")
         no, phone = self.row.currentData(), self.phone.currentData()
@@ -70,6 +74,7 @@ class ReminderWhatsAppPreview(Modal):
         self.prepared = data
         self.row.setItemText(self.row.currentIndex(), _row_label(data.row))
         self.message.setPlainText(data.message)
+        self.last_contact.setText(last_reminder_text(self.session, data))
         self.open_button.setEnabled(True)
 
     def open_whatsapp(self):
@@ -86,7 +91,6 @@ class ReminderWhatsAppPreview(Modal):
         except WhatsAppError as error:
             self.notice.show_message(str(error))
             return
-        if not QDesktopServices.openUrl(url):
-            self.notice.show_message("تعذر فتح واتساب؛ تحقق من المتصفح أو التطبيق")
-            return
-        self.notice.show_message("تم طلب فتح المحادثة. أرسل الرسالة يدويًا من واتساب.", "success")
+        handoff(self.session, data, lambda: QDesktopServices.openUrl(url), self.notice,
+                "تم طلب فتح المحادثة. أرسل الرسالة يدويًا من واتساب.")
+        self.last_contact.setText(last_reminder_text(self.session, data))

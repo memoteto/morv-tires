@@ -17,6 +17,7 @@ from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
@@ -96,6 +97,11 @@ class CustomersPage(ListPage):
             self.actions(edit, toggle, self.account_btn)
         else:
             self.actions(self.account_btn)
+
+        if can_view_history(self.session, "customer"):
+            self.record_feature_action("customer.whatsapp.history", "سجل التواصل",
+                                       lambda: open_history(self, self.session, "customer", c.id, c.name),
+                                       "fa6-clock-rotate-left")
 
         if can_preview_statement(self.session, "customer", c.id):
             self.record_feature_action("customer.whatsapp.statement", "كشف حساب واتساب",

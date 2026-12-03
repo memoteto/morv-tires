@@ -1,4 +1,5 @@
 """Prepare recipient-bound WhatsApp previews from posted documents and statements."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
 
@@ -45,7 +46,7 @@ def sale_recipient(con, by, sale_id: int) -> SaleRecipient:
 
 def prepare_sale_preview(con, by, sale_id: int, customer_id: int, selected_phone: str) -> SalePreview:
     """Prepare only with current consent and both permissions; this does not send a message."""
-    with read_snapshot(con):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
         whatsapp.require_communication(con, by, "sales.post")
         config = whatsapp.load(con)
         require_enabled(config, "sale")
@@ -188,7 +189,7 @@ def statement_recipient(con, by, kind, party_id):
 
 
 def prepare_statement_preview(con, by, kind, party_id, selected_phone, date_from, date_to):
-    with read_snapshot(con):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
         recipient, config = _statement_recipient(con, by, kind, party_id)
         purpose = f"{kind}_statement"
         phone = whatsapp_consents.require_current(con, kind, party_id, purpose, selected_phone)
