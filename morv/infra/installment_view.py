@@ -262,6 +262,9 @@ def list_view(con: sqlite3.Connection, query: str = "", filter_key: str = "all",
     today = today or date.today().isoformat()
     args = {"q": query, "like": _like(query), "today": today,
             "week": (date.fromisoformat(today) + timedelta(days=7)).isoformat()}
+    # No eligible reminders: retain search-wide KPIs without running the page aggregate twice.
+    if filter_key == "reminders" and not reminder_ids:
+        return ListView(ListKpis(*con.execute(_KPI_SQL, args).fetchone()), ())
     page = con.execute(_PAGE_SQL, {**args, "fk": filter_key,
                                    "limit": -1 if limit is None else limit, "offset": offset,
                                    "reminder_ids": json.dumps(reminder_ids)}).fetchall()
