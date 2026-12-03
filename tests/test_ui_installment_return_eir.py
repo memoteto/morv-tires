@@ -9,13 +9,14 @@ from morv.core.sales_rules import Payment
 from morv.infra import interest_recognition, ledger, sale_view, sales, users, installments
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import capture_refusals, get_app, require_qt
 
 
 @require_qt()
 class InstallmentReturnEirUiTest(unittest.TestCase):
     def setUp(self):
         self.app = get_app()
+        capture_refusals(self)
         self.folder = Path(tempfile.mkdtemp(prefix="morv_eir_return_ui_"))
         self.con = open_main_db(self.folder / "ui.db")
         self.manager = users.create_user(self.con, None, "eir_return_ui", "مدير اختبار", "Admin12345", "manager")

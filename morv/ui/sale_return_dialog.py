@@ -5,9 +5,12 @@ from datetime import date
 from PySide6.QtCore import QAbstractTableModel, Qt
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSizePolicy, QSpinBox
 
+from morv.core.guidance import UNEXPECTED_POST_FAILURE
+from morv.ui.guidance_dialog import refuse
 from morv.core import return_rules
 from morv.core.money import fmt
 from morv.core.text import ltr
+from morv.infra.logs import log
 from morv.infra.sale_returns import ReturnError, ReturnLineIn, post_return, preview_installment_refund
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.widgets import DateEdit, ltr_edit, muted
@@ -255,9 +258,10 @@ class SaleReturnDialog(DocumentTableDialog):
                 return_date=self.return_date.text().strip(), notes=self.note.text().strip() or None,
                 expected_amounts=self.model.expected_amounts())
         except ReturnError as exc:
-            self.notice.show_message(f"لم يُرحَّل المرتجع: {exc}")
-        except Exception as exc:
-            self.notice.show_message(f"تعذّر الترحيل ولم يُحفظ شيء ({type(exc).__name__}).")
+            refuse(self, f"لم يُرحَّل المرتجع: {exc}", "تعذّر اعتماد المرتجع")
+        except Exception:
+            log.exception("Sale return posting failed unexpectedly")
+            refuse(self, UNEXPECTED_POST_FAILURE, "تعذّر اعتماد المرتجع")
         else:
             self.accept()
         finally:

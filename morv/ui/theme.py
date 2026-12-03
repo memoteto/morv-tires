@@ -215,6 +215,18 @@ QLabel#fieldError {{ color:{t['danger']}; font-weight:600; }}
 QLabel#noticeError {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeSuccess {{ background:{t['success_soft']}; color:{t['success']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:8px; padding:8px 12px; }}
+QLabel#guidanceHeadline {{ font-size:17px; font-weight:700; }}
+QLabel#guidanceHeadline[kind="error"] {{ color:{t['danger']}; }}
+QLabel#guidanceHeadline[kind="warning"] {{ color:{t['warn']}; }}
+QLabel#guidanceHeadline[kind="info"] {{ color:{t['primary']}; }}
+QLabel#guidanceSubject {{ font-weight:700; }}
+QFrame#guidanceTile, QFrame#guidanceRows {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:8px; }}
+QFrame#guidanceTile[emphasis="true"] {{ background:{t['danger_soft']}; border-color:{t['danger']}; }}
+QLabel#guidanceTileValue, QLabel#guidanceRowValue {{ font-size:16px; font-weight:700; }}
+QFrame#guidanceTile[emphasis="true"] QLabel#guidanceTileValue, QLabel#guidanceRowValue[emphasis="true"] {{ color:{t['danger']}; }}
+QFrame#guidanceRule {{ background:{t['border']}; border:0; }}
+QFrame#guidanceAction {{ background:{t['primary_soft']}; border-radius:8px; }}
+QFrame#guidanceNotes {{ background:{t['warn_soft']}; border-radius:8px; }}
 QLabel#pillOk {{ background:{t['success_soft']}; color:{t['success']}; border-radius:14px; padding:4px 12px; max-height:28px; }}
 QLabel#pillWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:14px; padding:4px 12px; max-height:28px; }}
 QLabel#pillDanger {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:14px; padding:4px 12px; max-height:28px; font-weight:600; }}

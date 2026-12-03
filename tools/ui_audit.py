@@ -690,6 +690,62 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
         _settle(app)
 
 
+def _scroll_metrics(dlg) -> dict:
+    """Why a modal shows a scrollbar: the label height Qt asked for against the viewport it got."""
+    from PySide6.QtWidgets import QLabel
+    labels = [{"text": label.text()[:40], "width": label.width(), "height": label.height(),
+               "size_hint_h": label.sizeHint().height(), "for_width_h": label.heightForWidth(label.width())}
+              for label in dlg.findChildren(QLabel) if label.wordWrap() and label.isVisible()]
+    body = dlg.scroll.widget()
+    return {"vbar_visible": dlg.scroll.verticalScrollBar().isVisible(), "viewport_h": dlg.scroll.viewport().height(),
+            "body_h": body.height(), "body_hint_h": body.sizeHint().height(),
+            "body_min_hint_h": body.minimumSizeHint().height(), "dialog_h": dlg.height(),
+            "dialog_max_h": dlg.maximumHeight(), "labels": labels}
+
+
+def _capture_guidance(win, app, out, tag, report, screen_h):
+    """Capture the central guidance dialogs and the old plain confirmation, with scroll measurements."""
+    from morv.core.guidance import Fact, Guidance
+    from morv.ui.guidance_dialog import GuidanceDialog
+    from morv.ui.modal import Confirm
+
+    stock = Guidance("error", "تعذّر اعتماد الفاتورة", "الكمية المتاحة غير كافية", subject="بطارية تجريبية 70 أمبير",
+                     facts=(Fact("المتاح", "2"), Fact("المطلوب", "3"), Fact("العجز", "1", True)),
+                     action="خفّض الكمية إلى 2 أو استلم مخزونًا إضافيًا.", primary_label="مراجعة الكمية")
+    cash = Guidance("warning", "تأكيد حركة الخزينة", "رصيد الصندوق غير كافٍ", summary="تحويل داخلي إلى «بنك التحويلات»",
+                    facts_layout="rows",
+                    facts=(Fact("الرصيد المتاح", "3,500.00 ج.م"), Fact("المبلغ المطلوب", "5,000.00 ج.م"),
+                           Fact("العجز", "1,500.00 ج.م", True)),
+                    action="إذا تابعت سيصبح رصيد الصندوق سالبًا. يمكنك العودة لتعديل المبلغ أو اختيار حساب آخر.",
+                    primary_label="مراجعة الحركة", proceed_label="متابعة رغم العجز")
+    cases = [
+        ("guidance_stock", GuidanceDialog(stock, win)),
+        ("guidance_stock_long_name", GuidanceDialog(Guidance(
+            stock.kind, stock.window_title, stock.headline, subject="إطار سيارة ملاكي راديال بدون كاميرا 205/60R16 92V "
+            "موسم صيفي إصدار خاص طويل جدًا لاختبار الالتفاف", facts=stock.facts, action=stock.action,
+            primary_label=stock.primary_label), win)),
+        ("guidance_cash", GuidanceDialog(cash, win)),
+        ("guidance_cash_notes_big", GuidanceDialog(Guidance(
+            cash.kind, cash.window_title, cash.headline, summary=cash.summary, facts_layout="rows",
+            facts=(Fact("الرصيد المتاح", "123,456,789.00 ج.م"), Fact("المبلغ المطلوب", "223,456,789.00 ج.م"),
+                   Fact("العجز", "100,000,000.00 ج.م", True)), action=cash.action, primary_label=cash.primary_label,
+            proceed_label=cash.proceed_label, notes=("التاريخ يقع في فترة مُقفلة (آخر إقفال 2026-11-30)",
+                                                     "سُجّلت حركة مماثلة من قبل")), win)),
+        ("guidance_old_confirm", Confirm("تأكيد الحركة", "• رصيد الحساب الدافع لا يكفي: «الصندوق» رصيده 3,500.00 "
+                                         "والمطلوب 5,000.00 والعجز 1,500.00؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو "
+                                         "تابع ليصبح الرصيد سالبًا\n\nهل تريد المتابعة؟", win, danger=True)),
+    ]
+    for name, dlg in cases:
+        try:
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_{name}_{tag}", report, dialog=True, screen_h=screen_h)
+            report["dialogs"][f"dlg_{name}_{tag}"]["scroll"] = _scroll_metrics(dlg)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
 def _capture_w4(win, app, out, tag, report, screen_h):
     """Capture the shared toast, field error and dangerous confirmation with synthetic content."""
     from PySide6.QtWidgets import QLineEdit
@@ -1170,6 +1226,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)

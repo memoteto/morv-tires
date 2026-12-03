@@ -5,11 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import capture_refusals, get_app, require_qt
 
 
 class PosFixture(unittest.TestCase):
     def setUp(self):
+        self.shown = capture_refusals(self)
         from morv.infra import users
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui.session import Session

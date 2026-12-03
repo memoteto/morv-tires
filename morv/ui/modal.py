@@ -201,6 +201,17 @@ class Modal(QDialog):
         self.scroll.setMinimumHeight(max(0, min(wanted, self.maximumHeight() - chrome)))
         self.resize(self.width(), min(self.sizeHint().height(), self.maximumHeight()))
 
+    def fit_wrapped_text(self) -> None:
+        """Give each wrapped label its height at the real width; sizeHint under-reports it."""
+        if self.table_mode:
+            return
+        self.layout().activate()
+        self.scroll.widget().layout().activate()
+        for lbl in self.scroll.widget().findChildren(QLabel):
+            if lbl.wordWrap() and lbl.width() > 0:
+                lbl.setMinimumHeight(max(lbl.minimumHeight(), lbl.heightForWidth(lbl.width())))
+        self.request_content_fit()
+
     def request_content_fit(self, *_args) -> None:
         """Coalesce content changes; retained for existing explicit callers."""
         if not self.table_mode and self.isVisible():
@@ -300,6 +311,8 @@ class Confirm(Modal):
         super().__init__(title, parent, size="small")
         lbl = QLabel(text)
         lbl.setWordWrap(True)
+        # A wrapped label's sizeHint is shorter than its height at the real width (measured 84 vs 105 px).
+        lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
         self.add_footer(yes_text, self.accept, "لا", danger=danger)
 

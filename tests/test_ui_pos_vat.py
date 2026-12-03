@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import require_qt
+from tests.qt_app import refusal_text, require_qt
 from tests.test_ui_sales import _Fixture
 
 
@@ -91,7 +91,7 @@ class PosVatTest(_Fixture, unittest.TestCase):
         settings.put(self.con, "tax.rate", "500")
         p.post()
         self.assertEqual(self.count_sales(), 0)
-        self.assertIn("تغيّر", p.notice.text())
+        self.assertIn("تغيّر", refusal_text(p, self.shown))
         self.assertEqual(p.total_minor(), 114000)
         self.assertIn("54.29", p.tax_value.text())
         p.post()
@@ -207,5 +207,5 @@ class PosVatTest(_Fixture, unittest.TestCase):
         with patch("morv.ui.pos_page.sales.post_sale", side_effect=changed):
             p.post()
         self.assertEqual(self.count_sales(), 0)
-        self.assertIn("تغيّر", p.notice.text())
+        self.assertIn("تغيّر", refusal_text(p, self.shown))
         self.assertIn("54.29", p.tax_value.text())

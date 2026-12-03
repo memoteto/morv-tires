@@ -2,9 +2,10 @@
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
+from morv.core.guidance import Fact, Guidance
 from morv.core.money import fmt
 from morv.infra import cash_closing, ledger
 from morv.infra.db.connection import transaction
@@ -31,9 +32,10 @@ class TreasuryError(ValueError):
 class NeedsConfirmation(TreasuryError):
     """The movement is valid but looks unusual; repeat the call with confirmed=True to post it."""
 
-    def __init__(self, warnings: list[str]):
+    def __init__(self, warnings: list[str], guidances: tuple[Guidance, ...] = ()):
         super().__init__("؛ ".join(warnings))
         self.warnings = warnings
+        self.guidances = guidances
 
 
 @dataclass(frozen=True)
@@ -231,9 +233,9 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
-    warnings = _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
+    warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
     if warnings and not confirmed:
-        raise NeedsConfirmation(warnings)
+        raise NeedsConfirmation(warnings, details)
 
     movement_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM treasury_movements").fetchone()[0]
     number = f"TM-{day[:4]}-{movement_id:06d}"
@@ -394,10 +396,36 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
                             day, reference, confirmed, False, expected_vat=expected)
 
 
-def _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed=False) -> list[str]:
-    out = []
+def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tuple[str, Guidance]:
+    """Figures appear only for users who may view the treasury; others get the plain warning."""
+    action = "راجع الحركة لتعديل المبلغ أو اختيار حساب آخر، أو تابع ليصبح الرصيد سالبًا."
+    def name(code: str) -> str:
+        return con.execute("SELECT name FROM accounts WHERE code=?", (code,)).fetchone()[0]
+
+    summary = f"{LABELS[kind]} إلى «{name(other)}»" if kind == "transfer" else LABELS[kind]
+    if by is None or not has_permission(con, by, "treasury.view"):
+        detail = Guidance("warning", "تأكيد حركة الخزينة", "رصيد الحساب الدافع غير كافٍ", summary=summary,
+                          action=action, primary_label="مراجعة الحركة", proceed_label="متابعة رغم العجز")
+        return "رصيد الحساب الدافع لا يكفي، وسيصبح سالبًا", detail
+    balance = ledger.account_balance(con, account)
+    payer = name(account)
+    detail = Guidance(
+        "warning", "تأكيد حركة الخزينة", f"رصيد {payer} غير كافٍ", summary=summary, facts_layout="rows",
+        facts=(Fact("الرصيد المتاح", f"{fmt(balance)} ج.م"), Fact("المبلغ المطلوب", f"{fmt(amount)} ج.م"),
+               Fact("العجز", f"{fmt(amount - balance)} ج.م", True)),
+        action=f"إذا تابعت سيصبح رصيد {payer} سالبًا. يمكنك العودة لتعديل المبلغ أو اختيار حساب آخر.",
+        primary_label="مراجعة الحركة", proceed_label="متابعة رغم العجز")
+    return (f"رصيد الحساب الدافع لا يكفي: «{payer}» رصيده {fmt(balance)} والمطلوب {fmt(amount)} "
+            f"والعجز {fmt(amount - balance)}؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو تابع ليصبح الرصيد سالبًا"), detail
+
+
+def _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id,
+              skip_closed=False) -> tuple[list[str], tuple[Guidance, ...]]:
+    out, details = [], []
     if credit in MONEY_ACCOUNTS and ledger.account_balance(con, credit) < amount:
-        out.append("رصيد الحساب الدافع لا يكفي، وسيصبح سالبًا")
+        text, detail = _short_cash(con, by, kind, credit, debit, amount)
+        out.append(text)
+        details.append(detail)
     closed = cash_closing.last_closed_date(con)
     if closed and day < closed and not skip_closed:
         out.append(f"التاريخ يقع في فترة مُقفلة (آخر إقفال {closed})")
@@ -414,7 +442,9 @@ def _warnings(con, kind, day, amount, debit, credit, partner_id, supplier_id, sk
         (kind, day, amount, debit, credit, partner_id or 0, supplier_id or 0)).fetchone()
     if same:
         out.append("سُجّلت حركة مماثلة (النوع والمبلغ والتاريخ والطرف) من قبل")
-    return out
+    if details and len(out) > len(details):          # the short-cash warning is always first
+        details = [replace(details[0], notes=tuple(out[1:]))]
+    return out, tuple(details)
 
 
 def reverse_movement(con: sqlite3.Connection, by, *, request_key: str, movement_id: int, memo: str) -> PostedMovement:

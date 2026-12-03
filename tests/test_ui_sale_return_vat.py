@@ -6,7 +6,7 @@ from morv.core.sales_rules import Payment
 from morv.infra import installments, ledger, sale_returns, sale_view, settings
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import capture_refusals, get_app, require_qt
 from tests.test_sale_output_vat import _Fixture
 
 
@@ -17,6 +17,7 @@ class SaleReturnUiTest(_Fixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.app = get_app()
+        capture_refusals(self)
         self.dialogs = []
         self.parents = []
         self.addCleanup(self.close_dialogs)

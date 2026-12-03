@@ -9,7 +9,16 @@ from tests.test_ui_pos_customer_lookup import PosFixture
 @require_qt()
 class PosStockFlowTest(PosFixture):
     def setUp(self):
+        from unittest import mock
         super().setUp()
+        # A real refusal dialog would block the test run in exec(); tests read what it was asked to show.
+        shown = mock.patch("morv.ui.pos_page.show_guidance", return_value=False)
+        self.guidance_shown = shown.start()
+        self.addCleanup(shown.stop)
+        # The generic refusal helper looks the function up in its own module, so patch that name too.
+        generic = mock.patch("morv.ui.guidance_dialog.show_guidance", new=self.guidance_shown)
+        generic.start()
+        self.addCleanup(generic.stop)
         self.ids = {}
         for kind, code, name, barcode, price in (
             ("tire", "TR-FLOW", "إطار تجريبي 205/60R16", "12345678", 150000),
@@ -124,9 +133,22 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("7500.00")
         before = self.snapshot()
         key = form._request_key
+        layout = (form.size(), form.post_btn.geometry(), form.item_search.geometry(), form._rows[0]["widget"].geometry())
+        shown = self.guidance_shown
         form.post_btn.click()
+        self.app.processEvents()
+        self.assertEqual((form.size(), form.post_btn.geometry(), form.item_search.geometry(),
+                          form._rows[0]["widget"].geometry()), layout, "the refusal must not move the page")
         self.assertIsNone(form.posted)
-        self.assertIn("الرصيد غير كاف", form.notice.text())
+        shown.assert_called_once()
+        refusal = shown.call_args.args[1]
+        self.assertEqual((refusal.kind, refusal.window_title, refusal.headline, refusal.subject),
+                         ("error", "تعذّر اعتماد الفاتورة", "الكمية المتاحة غير كافية", "بطارية تجريبية 70 أمبير"))
+        self.assertEqual([(f.label, f.value, f.emphasis) for f in refusal.facts],
+                         [("المتاح", "2", False), ("المطلوب", "3", False), ("العجز", "1", True)])
+        self.assertIn("خفّض الكمية إلى 2", refusal.action)
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
+        self.assertTrue(battery["qty_spin"].hasFocus())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(form._request_key, key)
         self.assertEqual(len(form._rows), 2)
@@ -262,6 +284,8 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
         form.post_btn.click()
         self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
+        self.guidance_shown.assert_called_once()
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
 
@@ -300,6 +324,27 @@ class PosStockFlowTest(PosFixture):
         dlg.save()
         self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
 
+    def test_an_unexpected_failure_is_logged_and_shown_without_technical_names(self):
+        from unittest import mock
+
+        form = self.page()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("250.00")
+        before = self.snapshot()
+        with mock.patch("morv.ui.pos_page.sales.post_sale", side_effect=RuntimeError("secret-detail")), \
+                self.assertLogs("morv", level="ERROR"):
+            form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.guidance_shown.assert_called_once()
+        shown = self.guidance_shown.call_args.args[1]
+        self.assertEqual(form.notice.text(), "", "the failure belongs to the dialog, not to the page")
+        self.assertIn("حدث خطأ غير متوقع", shown.headline)
+        self.assertTrue(shown.action)
+        self.assertNotIn("RuntimeError", shown.text())
+        self.assertNotIn("secret-detail", shown.text())
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(form.post_btn.isEnabled())
+
     def test_a_quantity_above_all_stock_stays_one_row_and_is_refused_by_the_engine(self):
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 9)
@@ -309,6 +354,8 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("13500.00")
         form.post_btn.click()
         self.assertIsNone(form.posted)
+        self.guidance_shown.assert_called_once()
+        self.assertEqual(self.guidance_shown.call_args.args[1].facts[1].value, "9")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
 
     def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):
