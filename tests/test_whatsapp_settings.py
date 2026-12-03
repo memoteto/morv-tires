@@ -269,6 +269,28 @@ class WhatsAppSettingsTest(unittest.TestCase):
         self.con.execute("UPDATE customers SET whatsapp_ok=0 WHERE id=?", (second_cid,))
         self.assertEqual(reminder_list_view(self.con, self.admin, today=day).reminder_count, 0)
 
+    def test_empty_reminder_filter_aggregates_kpis_once(self):
+        _, _, row, _ = self.reminder_fixture()
+        day = row.due_date
+        config = whatsapp.load(self.con)
+        whatsapp.save(self.con, self.admin, replace(config, reminder_offsets=()), expected=config)
+        before = tuple(self.con.iterdump())
+        expected = installment_view.list_view(self.con, today=day)
+        self.assertGreater(expected.kpis.today_count, 0)
+        statements = []
+        self.con.set_trace_callback(statements.append)
+        try:
+            result = reminder_list_view(self.con, self.admin, today=day, limit=1)
+        finally:
+            self.con.set_trace_callback(None)
+        self.assertEqual(result.rows, ())
+        self.assertEqual(result.reminder_count, 0)
+        self.assertEqual(result.kpis, expected.kpis)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+        aggregates = [sql for sql in statements if sql.lstrip().startswith("WITH paid AS")]
+        self.assertEqual(len(aggregates), 1, "empty reminder filter repeats KPI aggregation")
+
     def test_reminder_filter_offsets_and_permissions_match_single_recipient(self):
         _, contract, row, _ = self.reminder_fixture()
         current = whatsapp.load(self.con)
