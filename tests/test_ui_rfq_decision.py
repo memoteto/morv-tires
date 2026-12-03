@@ -323,3 +323,13 @@ class DecisionUiTest(unittest.TestCase):
         self.assertEqual(window.data.needs[0].qty,2)
         self.assertEqual(window.ready_serial,window.serial)
         self.assertFalse(window.running)
+
+    def test_padded_text_requirements_keep_canonical_supplier_matches(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        window.change_need(0,notes='  warranty requirement\n ')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.data.needs[0].notes,'warranty requirement')
+        self.assertIsNotNone(window.matrix.need(0))
+        self.assertEqual(len(window.matrix.lines(window.matrix.index(0,3))),1)
+        self.assertEqual(window.entries[0]['notes'],'  warranty requirement\n ')

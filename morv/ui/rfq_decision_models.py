@@ -38,7 +38,7 @@ class DecisionMatrix(QAbstractTableModel):
             return None
         need = self.w.data.needs[index]
         entry = self.w.entries[row]
-        return need if (need.item_id,need.qty,need.minimum_year,need.notes)==(entry['item_id'],entry['qty'],entry['year'],entry.get('notes','')) else None
+        return need if (need.item_id,need.qty,need.minimum_year,need.notes)==(entry['item_id'],entry['qty'],entry['year'],entry.get('notes','').strip()) else None
 
     def lines(self, index):
         need = self.need(index.row())
