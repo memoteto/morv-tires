@@ -8,7 +8,7 @@
 
 | المجال | المعرفات | المهارة التشغيلية |
 | --- | --- | --- |
-| الواجهة وQt | QT-01…QT-19 | [morv-bugfix](../morv-bugfix/SKILL.md) |
+| الواجهة وQt | QT-01…QT-20 | [morv-bugfix](../morv-bugfix/SKILL.md) |
 | CI والتحقق والتكامل | CI-01…CI-05 | [morv-bugfix](../morv-bugfix/SKILL.md)، [morv-pr-merge](../morv-pr-merge/SKILL.md) |
 | SQLite والترقيات | DB-01…DB-05 | [morv-feature](../morv-feature/SKILL.md)، [morv-bugfix](../morv-bugfix/SKILL.md) |
 | الصلاحيات والأمان والنسخ | SEC-01…SEC-04 | [morv-review](../morv-review/SKILL.md) |
@@ -42,6 +42,10 @@
 عند اختبار المؤشر تحقق أيضًا من ArrowCursor وWA_SetCursor الموروث والمخصص بعد unsetCursor؛ الاختبار الأبوي هو المرجع لا زر نافذة مستقلة.
 
 **المصدر:** [#231](https://github.com/memoteto/morv-tires/pull/231)؛ [CI 46420981912](https://github.com/memoteto/morv-tires/actions/runs/46420981912)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
+
+R2: نجح تنظيف الاختبار بسبب own_widget، لكن نافذة Modal المؤقتة بقيت حية بعد exec طوال بقاء الصفحة. فعّل release_on_close المركزي للنافذة المؤقتة، واختبر بقاء الأب وتحرير الابن عبر الأحداث المؤجلة الطبيعية، دون تنظيف عام. [الاختبار](https://github.com/memoteto/morv-tires/blob/295acc943b869dc09f29c06298188282487e8df7/tests/test_ui_supplier_offers.py). لا يثبت هذا سبب أي انهيار Qt سابق.
+
+R2 UI: قياس الرأس والجدول معًا ضروري؛ حجز ارتفاع الجدول المفضل قد يخفي إجراءً رغم إمكان تصغير الجدول. خيار القالب محصور بالمستهلك المعني؛ اختبر ظهور مساحة الزر كاملة وصفر تمرير افتراضي، ثم راجع الصور. حوارات تحرير المسودة المملوكة للنافذة يعاد استخدامها حتى انتهاء مالكها، مع لقطة إلغاء تشمل الشرائح وهوية البديل، وليست نوافذ exec مؤقتة. ثبت أيضًا أن استعادة نص ItemSearch بعد الإلغاء تطلق textChanged فتبدأ مهمة بحث مخفية؛ اختبر توقف المؤقت فور الإلغاء، واحجب إشارات الاستعادة ثم حدّث الحساب المطلوب صراحةً. الأدلة في [#297](https://github.com/memoteto/morv-tires/pull/297)؛ اعتماد الجهاز ما زال مطلوبًا.
 
 ### QT-04 — تمييز اكتمال القراءة عن تغيّر البيانات
 
@@ -165,6 +169,8 @@
 
 **المصدر:** [83c4353](https://github.com/memoteto/morv-tires/commit/83c4353547ba04829e70cc964999f587d131724d)؛ [ae2ab45](https://github.com/memoteto/morv-tires/commit/ae2ab45b6ca5c1615b890e5eec168e582a356be0)؛ [#271](https://github.com/memoteto/morv-tires/pull/271#issuecomment-7333753202)؛ [CI 46801570198](https://github.com/memoteto/morv-tires/actions/runs/46801570198).
 
+R2: التحديد المباشر عبر setData نجح، لكن نقر العلامة أطلق معاينة الصف فأخفى القائمة على الشاشة الصغيرة. اختبر نقر مؤشر Qt الحقيقي وخمس اختيارات متتالية، مع بقاء نقر بيانات الصف مفعّلًا؛ عزل الحدث يخص نمط التحديد الاختياري فقط. [الدليل والاختبار](https://github.com/memoteto/morv-tires/blob/4e3b82af6f2858cc52986483a56db3f908e3be86/tests/test_ui_supplier_offers.py).
+
 ### QT-18 — تطابق معاينة الإدخال والترحيل وحالة الصف الجديد
 
 **الحالة:** مثبت في رسالة الالتزام.
@@ -180,6 +186,14 @@
 #259: أرقام الهاتف يجب أن تعرض عبر ltr دون تغيير القيمة الخام المستخدمة للرابط؛ استعمل تباعد الأيقونة المركزي. قارن صور الالتزام المحدد في الثيمين واعتماد الجهاز. لا تعتبر طلب فتح المحادثة إرسالًا فعليًا؛ العرض التجريبي كان يحاكي الفتح.
 
 **المصدر:** [#259 — تعليق](https://github.com/memoteto/morv-tires/pull/259#issuecomment-7316790080)؛ [#259 — تعليق](https://github.com/memoteto/morv-tires/pull/259#issuecomment-7317707683).
+
+### QT-20 — Enter في مدخل المسودة لا ينفذ زر الحوار أيضًا
+
+**الحالة:** مثبت باختبار أحمر ثم أخضر في RFQ R2.
+
+أضاف returnPressed السطر ونقل التركيز إلى زر البحث، ثم فعّل QDialog زر autoDefault بنفس Enter ففتح البحث مجددًا. الحقل المركزي الاختياري يستهلك الحدث بعد الإضافة؛ اختبر إضافة واحدة وصفر نقرات زر، وTab/Barcode، لا العدد وحده. إثبات الرسم يجب أن يبدأ بثيم مطبق قبل إنشاء الصفحة: إعادة تطبيقه بعد الإنشاء أخفت تأخر objectName عن polish، رغم بقاء مؤشرات القائمة ضعيفة التباين في أول فتح. تُضبط هوية العرض قبل إنشاء محتواه، وتبقى قواعد QCheckBox نفسها دون تغيير.
+
+**المصدر:** [اختبارات R2](https://github.com/memoteto/morv-tires/blob/a0fd217e484767c8dfeab756a9609441c6049991/tests/test_ui_supplier_offers.py). **الحد:** الخيارات الجديدة مفعلة في RFQ فقط؛ لا تعميم لسلوك Enter أو إعادة تصميم مربعات الاختيار في باقي النوافذ.
 
 ### CI-01 — Lint وfixture قبل الرفع
 

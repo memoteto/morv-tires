@@ -1,11 +1,11 @@
 """Shared list-and-preview skeleton for the master-data screens."""
 import re
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTableView,
-                               QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget, QStyle, QStyleOptionViewItem)
 
 from morv.core.text import RLM
 from morv.infra.db.connection import ClosedDatabase
@@ -32,6 +32,7 @@ class ListPage(QWidget):
     filters: list = []          # [(key, title)]; empty means no filters
     filters_as_dropdown = False  # a combo box instead of a row of buttons, for long filter lists
     search_placeholder = "بحث"
+    view_object_name = None
 
     def __init__(self, session):
         super().__init__()
@@ -106,6 +107,8 @@ class ListPage(QWidget):
 
         self.model = self.model_class(self.columns, self.row_icon)
         self.view = QTableView()
+        if self.view_object_name:
+            self.view.setObjectName(self.view_object_name)
         self.view.setModel(self.model)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -120,8 +123,11 @@ class ListPage(QWidget):
         self.view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)   # the name column stretches
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
-        self.view.clicked.connect(lambda idx: self.show_preview(self.model.rows[idx.row()]))
-        self.view.doubleClicked.connect(lambda idx: self.open_dialog(self.model.rows[idx.row()][0]) if self.can_edit() else None)
+        self._check_indicator_click = False
+        self._list_viewport = self.view.viewport()
+        self._list_viewport.installEventFilter(self)
+        self.view.clicked.connect(self._preview_clicked)
+        self.view.doubleClicked.connect(self._edit_clicked)
         left.addWidget(self.view, 1)
         self.more_btn = QPushButton("تحميل المزيد")
         self.more_btn.clicked.connect(self.load_more)
@@ -185,6 +191,28 @@ class ListPage(QWidget):
         self._action_groups = []
         self.reload()
         self._update_responsive_layout()
+
+    def eventFilter(self, watched, event):
+        if (event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick)
+                and watched is getattr(self,'_list_viewport',None)):
+            self._check_indicator_click = False
+            index = self.view.indexAt(event.position().toPoint())
+            if index.isValid() and getattr(self.model,'checked_ids',None) is not None and index.data(Qt.ItemDataRole.CheckStateRole) is not None:
+                option=QStyleOptionViewItem()
+                option.initFrom(self.view)
+                self.view.itemDelegate().initStyleOption(option,index)
+                option.rect=self.view.visualRect(index)
+                rect=self.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,self.view)
+                self._check_indicator_click=rect.contains(event.position().toPoint())
+        return super().eventFilter(watched,event)
+
+    def _preview_clicked(self, index):
+        if not self._check_indicator_click:
+            self.show_preview(self.model.rows[index.row()])
+
+    def _edit_clicked(self, index):
+        if not self._check_indicator_click and self.can_edit():
+            self.open_dialog(self.model.rows[index.row()][0])
 
     # ---------- What a subclass defines ----------
     def can_edit(self) -> bool:

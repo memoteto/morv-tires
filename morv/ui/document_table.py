@@ -1,5 +1,6 @@
 """Shared table-document layout: business rules stay in each document model."""
 from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
                                QStyledItemDelegate, QTableView, QVBoxLayout, QWidget, QSizePolicy,
                                QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame)
@@ -175,8 +176,9 @@ class DocumentDraftDialog(DocumentTableDialog):
 
     release_on_close = True
 
-    def __init__(self, title, parent=None):
+    def __init__(self, title, parent=None, *, prioritize_form=False):
         super().__init__(title, parent)
+        self.prioritize_form = prioritize_form
         form = QWidget()
         self.form = QVBoxLayout(form)
         self.form.setContentsMargins(0, 0, 0, 0)
@@ -220,9 +222,14 @@ class DocumentDraftDialog(DocumentTableDialog):
         workspace_height = self.workspace.minimumSizeHint().height()
         if pinned is not None and self.workspace.hasHeightForWidth():
             workspace_height = max(workspace_height,self.workspace.heightForWidth(self.workspace.width()))
-        available = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
-                     self.body.spacing() - workspace_height - reserved)
         needed = self.form_scroll.widget().sizeHint().height()
+        budget = (self.form_scroll.parentWidget().height() - margins.top() - margins.bottom() -
+                  self.body.spacing() - reserved)
+        if self.prioritize_form:
+            # Spare table rows must not hide a compact document header.
+            workspace_height = max(self.workspace.minimumSizeHint().height(),
+                                   min(workspace_height, budget - needed))
+        available = budget - workspace_height
         height = max(0, min(needed, available))
         if height != self.form_scroll.minimumHeight():
             self.form_scroll.setMinimumHeight(height)
@@ -244,10 +251,13 @@ class DocumentDraftDialog(DocumentTableDialog):
         self.body.insertWidget(1,self.pinned_entry)
         return fields
 
-    def optional_fields(self, title, entries):
+    def optional_fields(self, title, entries, *, fixed_toggle=False):
         toggle = icon_button(title, "fa6-chevron-left")
         toggle.setCheckable(True)
-        self.form.addWidget(toggle)
+        if fixed_toggle:
+            self.line_actions.insertWidget(0,toggle)
+        else:
+            self.form.addWidget(toggle)
         fields = self.draft_fields(entries)
         fields.hide()
         toggle.toggled.connect(fields.setVisible)
@@ -262,11 +272,20 @@ class DocumentDraftDialog(DocumentTableDialog):
     def finish_line_entry(self):
         self.form.addLayout(action_row(self.add_button))
 
-    def add_draft_table(self, columns):
+    def add_draft_table(self, columns, *, remove_row=None):
+        if remove_row is not None:
+            columns = [*columns,('حذف',lambda row:'')]
         self.line_model = TupleModel(columns)
+        if remove_row is not None:
+            self.line_model.cell_icons[len(columns)-1] = 'fa6-trash-can'
         self.line_table = self.read_only_table(
             self.line_model, self.lines_layout, dict.fromkeys(range(len(columns)), 1))
         self.columns = self.line_table.columns
+        if remove_row is not None:
+            self.line_table.clicked.connect(lambda index:remove_row() if index.column()==len(columns)-1 else None)
+            shortcut=QShortcut(QKeySequence('Delete'),self.line_table)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(remove_row)
         return self.line_table
 
     def add_totals(self, captions):

@@ -187,7 +187,7 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_page_opens_editable_workspace_for_new_and_existing_request(self):
         from morv.ui.rfq_page import RfqPage
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
         with patch('morv.ui.rfq_page.RfqWorkspace') as workspace:
             workspace.return_value.exec.return_value = 0
             workspace.return_value.saved = None
@@ -199,7 +199,7 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_committed_editor_change_refreshes_page_even_when_workspace_closes_normally(self):
         from morv.ui.rfq_page import RfqPage
-        page = own_widget(self, RfqPage(self.session))
+        page = own_widget(self, RfqPage(self.session,requests=True))
         with patch('morv.ui.rfq_page.RfqWorkspace') as workspace, patch.object(page, 'reload') as reload:
             workspace.return_value.exec.return_value = 0
             workspace.return_value.saved = self.request

@@ -196,9 +196,10 @@ class _ItemPopup(QFrame):
 
 
 class ItemSearch(QLineEdit):
-    def __init__(self, form, kinds, icon_size=16, *, sale_price=None):
+    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None):
         super().__init__(form)
         self.form = form
+        self.on_pick = on_pick
         self.kinds = kinds
         self.sale_price = sale_price
         self.setPlaceholderText("اسم الصنف، الكود، المقاس أو امسح الباركود")
@@ -245,8 +246,11 @@ class ItemSearch(QLineEdit):
     def pick(self, item_id, kind, name):
         self.clear()
         self.close_results()
-        self.form._add_row(item_id, kind, name)
-        self.setFocus()
+        if self.on_pick is None:
+            self.form._add_row(item_id, kind, name)
+            self.setFocus()
+        else:
+            self.on_pick(item_id, kind, name)
 
     def new_item(self):
         self.close_results()

@@ -1,0 +1,457 @@
+"""Standalone supplier offer entry, retained drafts and stable paginated checkbox selection."""
+from dataclasses import replace
+import unittest
+from unittest.mock import patch
+
+from tests import test_supplier_offers as fixtures
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt, wait_until
+
+
+@require_qt()
+class IncomingUiTest(unittest.TestCase):
+    def setUp(self):
+        from morv.ui import theme
+        from morv.ui.session import Session
+        self.f=fixtures.SupplierOffersTest('test_standalone_save_replay_multiple_offers_and_no_fake_request_or_posting')
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.app=get_app()
+        theme.apply(self.app)
+        assert_no_widget_leaks(self)
+        self.session=Session(self.f.con,self.f.by)
+
+    def dialog(self, quote_id=None):
+        from morv.ui.rfq_dialogs import QuoteDialog
+        window=own_widget(self,QuoteDialog(self.session,None,quote_id))
+        window.show()
+        self.app.processEvents()
+        return window
+
+    def test_compact_header_and_fixed_actions_are_not_clipped(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QAbstractButton
+        from morv.ui import theme
+        from tools.ui_audit import _settle
+        window = self.dialog()
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width, height in ((1053, 554), (1120, 700)):
+                window.setFixedSize(width, height)
+                _settle(self.app)
+                self.assertEqual(window.form_scroll.verticalScrollBar().maximum(), 0)
+                for button in (window.terms_button, window.details_button, window.add_button,
+                               *window.footer.findChildren(QAbstractButton)):
+                    self.assertTrue(button.isVisibleTo(window), button.text())
+                    bounds = QRect(button.mapTo(window, QPoint()), button.size())
+                    self.assertTrue(window.rect().contains(bounds), button.text())
+                    self.assertTrue(button.visibleRegion().contains(button.rect()), button.text())
+                self.assertGreaterEqual(window.line_table.viewport().height(),
+                                        window.line_table.verticalHeader().defaultSectionSize())
+
+    def test_cancel_details_does_not_restart_hidden_item_search(self):
+        from PySide6.QtCore import QTimer
+        window = self.dialog()
+
+        def apply_query():
+            window.offered_item.setText('Tire')
+            window.details_dialog.accept()
+
+        QTimer.singleShot(0, apply_query)
+        window.edit_details()
+        self.assertFalse(window.offered_item.timer.isActive())
+
+        def cancel_query():
+            window.offered_item.setText('discarded')
+            window.details_dialog.reject()
+
+        QTimer.singleShot(0, cancel_query)
+        window.edit_details()
+        self.assertEqual(window.offered_item.text(), 'Tire')
+        self.assertFalse(window.offered_item.timer.isActive())
+        self.assertFalse(window.offered_item.popup.isVisible())
+
+    def test_terms_cancel_preserves_engine_results_for_both_tax_bases(self):
+        from PySide6.QtCore import QTimer
+        from morv.core.money import fmt
+        from morv.core.rfq import QuoteLine
+        from morv.infra.rfq_pricing import price_basket
+        window = self.dialog()
+        window.item_names[self.f.f.items[0]] = 'Tire'
+        for mode, price in (('inclusive', 11400), ('exclusive', 10000)):
+            window.price_mode.setCurrentIndex(window.price_mode.findData(mode))
+            window.lines = [QuoteLine(None, 'lot', 2, price,
+                offered_item_id=self.f.f.items[0], tax_rate_bp=1400, deductible=True)]
+            before = price_basket(tuple(window.lines), window.read_terms(), (2,))
+
+            def cancel():
+                window.term_editors['freight_amount'][0].setText('25')
+                window.term_editors['invoice_discount'][0].setText('7')
+                window.term_editors['freight_taxable'][0].setCurrentIndex(1)
+                window.terms_dialog.reject()
+
+            QTimer.singleShot(0, cancel)
+            window.edit_terms()
+            after = price_basket(tuple(window.lines), window.read_terms(), (2,))
+            self.assertEqual(after, before)
+            window.review()
+            self.assertIn(fmt(before.payable), window.summary_labels[5].text())
+            self.assertEqual(before.payable, 22800)
+            self.assertEqual(before.economic, 20000)
+            window.lines = [replace(window.lines[0], unit_price=None)]
+            window.review()
+            self.assertTrue(window.totals.isHidden())
+            self.assertIn('غير مكتمل', window.summary.text())
+        window.lines = [replace(window.lines[0], unit_price=10000)]
+        window.term_editors['unmodeled_conditions'][0].setText('review required')
+        window.review()
+        self.assertTrue(window.totals.isHidden())
+        self.assertIn('مراجعة', window.summary.text())
+
+    def test_option_dialogs_apply_cancel_and_keep_details_per_item(self):
+        from PySide6.QtCore import QTimer
+        from morv.core.rfq import QuantityPrice
+        window = self.dialog()
+        key = window.key
+        before = self.f.con.total_changes
+
+        def cancel_terms():
+            window.reference.setText('discarded')
+            window.term_editors['freight_amount'][0].setText('99')
+            window.terms = replace(window.terms, warranty='discarded')
+            window.terms_dialog.reject()
+
+        QTimer.singleShot(0, cancel_terms)
+        window.edit_terms()
+        self.assertEqual(window.reference.text(), '')
+        self.assertEqual(window.term_editors['freight_amount'][0].text(), '0.00')
+        self.assertNotEqual(window.terms.warranty, 'discarded')
+
+        def apply_terms():
+            window.reference.setText('QUOTE-A')
+            window.term_editors['freight_amount'][0].setText('15')
+            window.term_editors['warranty'][0].setText('12 months')
+            window.terms_dialog.accept()
+
+        QTimer.singleShot(0, apply_terms)
+        window.edit_terms()
+        self.assertEqual(window.read_terms().freight_amount, 1500)
+        self.assertIn('12 months', window.terms_summary.text())
+        self.fill(window)
+
+        def apply_details():
+            window.line_discount.setText('5')
+            window.line_notes.setText('first only')
+            window.tax_rate.setText('14')
+            window.deductible.setCurrentIndex(window.deductible.findData(True))
+            window.details_dialog.accept()
+
+        QTimer.singleShot(0, apply_details)
+        window.edit_details()
+        window.add_line()
+        first = window.lines[0]
+        self.assertEqual((first.discount.value, first.notes, first.tax_rate_bp),
+                         (500, 'first only', 1400))
+        self.assertEqual(window.line_notes.text(), '')
+        self.fill(window, item=1)
+
+        def cancel_details():
+            window.line_discount.setText('50')
+            window.line_notes.setText('discarded')
+            window.pick_alternative(self.f.f.items[0], 'tire', 'alternative')
+            window.line_tiers = (QuantityPrice(5, 9000),)
+            window.details_dialog.reject()
+
+        selected = window.selected_item
+        QTimer.singleShot(0, cancel_details)
+        window.edit_details()
+        self.assertEqual(window.selected_item, selected)
+        self.assertIsNone(window.offered_item_id)
+        self.assertEqual(window.line_tiers, ())
+        window.add_line()
+        self.assertEqual(window.lines[0], first)
+        self.assertEqual((window.lines[1].discount.value, window.lines[1].notes), (0, ''))
+        window.edit_line(window.line_model.index(0, 0))
+        self.assertEqual(window.line_notes.text(), 'first only')
+        QTimer.singleShot(0, cancel_details)
+        window.edit_details()
+        self.assertEqual(window.line_notes.text(), 'first only')
+        window.price.setText('130')
+        window.add_line()
+        self.assertEqual(window.lines[0].discount, first.discount)
+        self.assertEqual(window.lines[0].notes, first.notes)
+        self.assertEqual((window.key, window.saved, self.f.con.total_changes), (key, None, before))
+
+    def fill(self, window, item=0, price='125.00'):
+        window.item_search.setFocus()
+        window.item_search.pick(self.f.f.items[item],'tire',f'Tire {item}')
+        self.assertFalse(window.item_search.popup.isVisible())
+        window.qty.setText('2')
+        window.price.setText(price)
+        window.dot.setText('2324')
+
+    def test_search_enter_repeat_unknown_price_and_save_closes_without_request(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import supplier_offers
+        window=self.dialog()
+        window.pick_supplier((self.f.f.suppliers[0],'Supplier 0'))
+        window.price_mode.setCurrentIndex(window.price_mode.findData('none'))
+        for i in range(3):
+            self.fill(window,i,price='125.00' if i<2 else '')
+            QTest.keyClick(window.price,Qt.Key.Key_Return)
+            self.assertEqual(len(window.lines),i+1)
+            self.assertFalse(window.item_search.popup.isVisible())
+        self.assertTrue(wait_until(lambda:'غير مكتمل' in window.summary.text()))
+        self.assertTrue(window.totals.isHidden())
+        window.save()
+        self.assertIsNotNone(window.saved)
+        self.assertFalse(window.isVisible())
+        q=supplier_offers.get_offer(self.f.con,self.f.by,window.saved.offer_id)
+        self.assertEqual(len(q['lines']),3)
+        self.assertIsNone(q['lines'][-1].unit_price)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_requests').fetchone()[0],0)
+
+    def test_failed_save_retains_lines_terms_and_same_retry_key(self):
+        window=self.dialog();window.pick_supplier((self.f.f.suppliers[0],'Supplier 0'))
+        self.fill(window);window.add_line()
+        window.term_editors['warranty'][0].setText('retain warranty')
+        key=window.key
+        with patch('morv.infra.rfq.audit',side_effect=ValueError('audit failure')):window.save()
+        self.assertIsNone(window.saved)
+        self.assertEqual((len(window.lines),window.key,window.term_editors['warranty'][0].text()),(1,key,'retain warranty'))
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_quotes').fetchone()[0],0)
+        window.save();self.assertIsNotNone(window.saved)
+
+    def test_edit_delete_revisions_totals_and_pending_supplier_are_guarded(self):
+        from morv.infra import rfq,supplier_offers
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        window=self.dialog(saved.revision_id)
+        window.edit_line(window.line_model.index(0,0))
+        window.price.setText('150')
+        window.add_line()
+        window.reason.setText('new price')
+        window.save()
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['lines'][0].unit_price,12500)
+        current=supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        self.assertEqual(current['lines'][0].unit_price,15000)
+        other=self.dialog();other.pick_supplier((self.f.f.suppliers[0],'Supplier 0'))
+        self.fill(other);other.add_line()
+        other.supplier.setText('another unresolved supplier')
+        other.save();self.assertIsNone(other.saved)
+        other.line_table.setCurrentIndex(other.line_model.index(0,0));other.remove_line()
+        self.assertEqual(other.lines,[])
+
+    def test_page_selects_five_of_ten_across_paging_filters_and_keeps_rfqs_optional(self):
+        from PySide6.QtCore import Qt
+        from morv.infra import rfq,supplier_offers
+        from morv.ui.rfq_page import RfqPage
+        for i in range(10):rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference=f'offer-{i}'))
+        for target in ('morv.ui.rfq_page.PAGE','morv.ui.listpage.PAGE'):
+            paging=patch(target,3);paging.start();self.addCleanup(paging.stop)
+        page=own_widget(self,RfqPage(self.session))
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
+        rows=supplier_offers.list_offers(self.f.con,self.f.by)
+        self.assertEqual(page.model.rows,rows[:3])
+        for i in (0,1,2):page.model.setData(page.model.index(i,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        page.load_more()
+        self.assertEqual(page.model.rows,rows[:6])
+        for i in (3,4):page.model.setData(page.model.index(i,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        expected=dict(page.selected_quotes)
+        self.assertEqual(len(expected),5)
+        page.search.setText('offer-0');page.reload()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        self.assertEqual(page.selected_quotes,expected)
+        page.mode.setCurrentIndex(1)
+        self.assertTrue(page.requests_mode)
+        self.assertIsNone(page.model.checked_ids)
+        page.mode.setCurrentIndex(0)
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
+        self.assertEqual(page.selected_quotes,expected)
+        self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
+        page.clear_checked();self.assertEqual(page.selected_quotes,{})
+
+    def test_stale_selected_revision_is_removed_with_explanation(self):
+        from PySide6.QtCore import Qt
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session))
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args(offer_id=saved.offer_id,expected_quote=saved.revision_id,
+            reason='source updated',lines=(replace(self.f.args()['lines'][0],unit_price=20000),)))
+        with patch('morv.ui.rfq_page.notify') as notify:
+            page.reload();self.assertTrue(wait_until(lambda:not page.selected_quotes))
+            notify.assert_called_once()
+
+    def test_availability_requires_explicit_confirmation_and_rejects_a_stale_snapshot(self):
+        from morv.infra import rfq,rfq_identity,supplier_offers
+        from morv.ui.supplier_availability import AvailabilityDialog
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        window=own_widget(self,AvailabilityDialog(self.session,saved.offer_id))
+        detail=supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)['line_details'][0]
+        before=rfq_identity.balance(self.f.con,self.f.by,detail['lot_id'])
+        rfq_identity.confirm(self.f.con,self.f.by,lot_id=detail['lot_id'],mode='add',quantity=1,
+            expected_token=before['token'],request_key=self.f.f.key(),reason='supplier added one')
+        window.quantity.setText('5');window.reason.setText('outdated free balance');window.save()
+        self.assertEqual(rfq_identity.balance(self.f.con,self.f.by,detail['lot_id'])['available'],11)
+        window.show_balance();window.save()
+        self.assertEqual(rfq_identity.balance(self.f.con,self.f.by,detail['lot_id'])['available'],5)
+
+    def test_barcode_tab_enter_and_inline_delete_use_central_controls_once(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest,QSignalSpy
+        self.f.con.execute('UPDATE items SET barcode=? WHERE id=?',('12345678',self.f.f.items[0]))
+        window=self.dialog();window.item_search.setFocus()
+        self.assertTrue(wait_until(lambda:window.item_search.hasFocus()))
+        window.item_search.setText('12345678')
+        QTest.keyClick(window.item_search,Qt.Key.Key_Return)
+        self.assertTrue(window.qty.hasFocus())
+        self.assertEqual(window.selected_item,self.f.f.items[0])
+        QTest.keyClick(window.qty,Qt.Key.Key_Tab)
+        self.assertTrue(window.price.hasFocus())
+        window.price.setText('15.25')
+        spy=QSignalSpy(window.details_button.clicked)
+        QTest.keyClick(window.price,Qt.Key.Key_Return)
+        self.assertEqual(len(window.lines),1)
+        self.assertEqual(spy.count(),0)
+        self.assertEqual(window.line_model.columnCount(),5)
+        index=window.line_model.index(0,4)
+        self.assertFalse(index.data(Qt.ItemDataRole.DecorationRole).isNull())
+        self.assertTrue(wait_until(lambda:window.line_table.visualRect(index).height()>0))
+        QTest.mouseClick(window.line_table.viewport(),Qt.MouseButton.LeftButton,pos=window.line_table.visualRect(index).center())
+        self.assertEqual(window.lines,[])
+
+    def test_inline_search_action_and_footer_remain_visible_on_small_screens(self):
+        from PySide6.QtCore import QPoint,QRect
+        from tools.ui_audit import _settle
+        window=self.dialog()
+        for width,height in ((1053,554),(1120,700)):
+            window.resize(width,height);_settle(self.app)
+            for button in (window.item_search,window.add_button):
+                bounds=QRect(button.mapTo(window,QPoint()),button.size())
+                self.assertTrue(button.isVisibleTo(window))
+                self.assertTrue(window.rect().contains(bounds))
+                self.assertFalse(button.visibleRegion().isEmpty())
+            window.item_search.setFocus();_settle(self.app)
+            bounds=QRect(window.item_search.mapTo(window,QPoint()),window.item_search.size())
+            self.assertTrue(window.rect().contains(bounds))
+            window.item_search.clearFocus()
+
+    def test_delete_currently_edited_line_does_not_leave_a_ghost_draft(self):
+        from morv.infra import supplier_offers
+        window=self.dialog();window.pick_supplier((self.f.f.suppliers[0],'Supplier 0'))
+        self.fill(window,0);window.add_line()
+        self.fill(window,1);window.add_line()
+        window.line_table.setCurrentIndex(window.line_model.index(0,0))
+        window.edit_line(window.line_model.index(0,0))
+        window.price.setText('99')
+        window.remove_line()
+        window.save()
+        self.assertIsNotNone(window.saved)
+        saved=supplier_offers.get_offer(self.f.con,self.f.by,window.saved.offer_id)
+        self.assertEqual([ln.offered_item_id for ln in saved['lines']],[self.f.f.items[1]])
+
+    def test_list_check_indicator_reuses_central_visible_theme_states(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QStyle,QStyleOptionViewItem
+        from morv.ui import theme
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        from tests.test_theme import contrast
+        self.addCleanup(theme.apply,self.app)
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        for dark in (False,True):
+            colors=theme.apply(self.app,dark=dark)
+            page=own_widget(self,RfqPage(self.session));page.resize(1000,600);page.show()
+            self.assertTrue(wait_until(lambda page=page:page.model.rowCount()==1))
+            self.app.processEvents()
+            index=page.model.index(0,0)
+            option=QStyleOptionViewItem();option.initFrom(page.view)
+            page.view.itemDelegate().initStyleOption(option,index)
+            option.rect=page.view.visualRect(index)
+            rect=page.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,page.view)
+            images=[]
+            for state in (Qt.CheckState.Unchecked,Qt.CheckState.Checked):
+                page.model.setData(index,state,Qt.ItemDataRole.CheckStateRole)
+                self.app.processEvents()
+                images.append(page.view.viewport().grab().toImage().copy(rect))
+            self.assertNotEqual(images[0],images[1])
+            border=images[0].pixelColor(0,images[0].height()//2).name()
+            self.assertGreaterEqual(contrast(border,colors['surface']),3)
+
+    def test_permission_revoked_after_entry_prevents_save_without_losing_draft(self):
+        from morv.infra import users
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.session import Session
+        for perm in ('purchases.rfq.view','purchases.rfq.quotes'):
+            users.set_permission(self.f.con,self.f.by,self.f.f.cashier.id,perm,True)
+        self.session=Session(self.f.con,self.f.f.cashier)
+        window=self.dialog();window.pick_supplier((self.f.f.suppliers[0],'Supplier 0'))
+        self.fill(window);window.add_line()
+        users.set_permission(self.f.con,self.f.by,self.f.f.cashier.id,'purchases.rfq.quotes',False)
+        window.save()
+        self.assertIsNone(window.saved)
+        self.assertEqual(len(window.lines),1)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0],0)
+        page=own_widget(self,RfqPage(self.session))
+        self.assertFalse(page.add_btn.isEnabled())
+
+    def test_checking_small_screen_rows_does_not_open_preview_or_hide_the_list(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QStyle,QStyleOptionViewItem
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        for _ in range(6):rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session));page.resize(1053,554);page.show()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==6))
+        for row in range(5):
+            index=page.model.index(row,0)
+            option=QStyleOptionViewItem();option.initFrom(page.view)
+            page.view.itemDelegate().initStyleOption(option,index)
+            option.rect=page.view.visualRect(index)
+            rect=page.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,page.view)
+            QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=rect.center())
+            self.assertEqual(len(page.selected_quotes),row+1)
+            self.assertTrue(page.view.isVisibleTo(page))
+            self.assertTrue(page.preview.isHidden())
+        index=page.model.index(5,1)
+        QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=page.view.visualRect(index).center())
+        self.assertFalse(page.preview.isHidden())
+        self.assertEqual(len(page.selected_quotes),5)
+
+    def test_transient_availability_exec_releases_widgets_while_page_stays_alive(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from shiboken6 import isValid
+        from morv.infra import rfq
+        from morv.ui.supplier_availability import AvailabilityDialog
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        parent=own_widget(self,QWidget())
+        dialog=own_widget(self,AvailabilityDialog(self.session,saved.offer_id,parent))
+        close=QTimer(parent,singleShot=True,interval=0)
+        close.timeout.connect(dialog.reject)
+        close.start();dialog.exec()
+        self.assertTrue(isValid(parent))
+        self.assertTrue(wait_until(lambda:not isValid(dialog)))
+
+    def test_transient_quote_state_modal_releases_after_reject(self):
+        from PySide6.QtCore import QTimer
+        from shiboken6 import isValid
+        from morv.infra import rfq
+        from morv.ui.modal import Modal
+        from morv.ui.rfq_page import RfqPage
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session))
+        created=[]
+        def make(*args,**kwargs):
+            dialog=own_widget(self,Modal(*args,**kwargs));created.append(dialog)
+            timer=QTimer(dialog,singleShot=True,interval=0)
+            timer.timeout.connect(dialog.reject);timer.start()
+            return dialog
+        with patch('morv.ui.rfq_page.Modal',side_effect=make):
+            page.withdraw_offer(saved.offer_id,saved.revision_id)
+        self.assertTrue(wait_until(lambda:all(not isValid(dialog) for dialog in created)))
+        self.assertTrue(isValid(page))
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['state'],'offered')
