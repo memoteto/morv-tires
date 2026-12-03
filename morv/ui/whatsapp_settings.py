@@ -24,10 +24,10 @@ class WhatsAppSettings(FormBody):
         options, inner, _ = section_card("التفعيل ومواعيد التذكير", "settings", compact=True)
         self.enabled = QCheckBox("تفعيل إعدادات واتساب")
         inner.addWidget(self.enabled)
-        inner.addWidget(muted("فتح محادثة فاتورة البيع متاح يدويًا؛ لا يوجد إرسال تلقائي. بقية الأنواع للتجهيز فقط."))
+        inner.addWidget(muted("فتح واتساب يدوي فقط؛ لا يوجد إرسال تلقائي. طلب عرض السعر للنسخ فقط."))
         self.types = {kind: QCheckBox(label) for kind, label in KINDS.items()}
-        for widget in self.types.values():
-            inner.addWidget(widget)
+        self.type_fields = AdaptiveFields(list(self.types.values()))
+        inner.addWidget(self.type_fields)
         self.offsets = ltr_edit("-7, -3, 0, 3, 7")
         self.offsets.setMaxLength(256)
         inner.addWidget(field("أيام التذكير بالنسبة للاستحقاق", self.offsets))

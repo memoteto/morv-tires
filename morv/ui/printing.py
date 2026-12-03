@@ -5,6 +5,7 @@ from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea
 
 from morv.core.money import fmt
+from morv.infra.whatsapp_receipts import METHOD_LABELS
 from morv.ui import print_doc, report_export
 from morv.ui.modal import Modal
 
@@ -75,6 +76,18 @@ def sale_document(sale, shop) -> print_doc.Document:
     return print_doc.Document(title="فاتورة بيع", number=sale.number, date=date,
                               info=info, lines=lines, totals=totals, remarks=sale.notes,
                               payment_details=payment_details, contact_in_header=True)
+
+
+def receipt_document(receipt) -> print_doc.Document:
+    info = [("العميل", receipt.customer_name), ("طريقة الدفع", METHOD_LABELS[receipt.method])]
+    if receipt.contract_number:
+        info.append(("رقم العقد", receipt.contract_number))
+    return print_doc.Document(
+        title="سند قبض" if receipt.kind == "customer_receipt" else "إيصال تحصيل قسط",
+        number=receipt.number, date=receipt.day, info=info,
+        totals=[("المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
+        payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
+        note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
 
 
 def printer_for(shop) -> QPrinter:

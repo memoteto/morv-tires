@@ -12,7 +12,7 @@ from morv.core import installments as calc
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_reminders
+from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage, TupleModel
@@ -235,7 +235,35 @@ class ContractsPage(ListPage):
                                                              "fa6-whatsapp", beside=btn)
                 space_button_icon(reminder_button)
             statement_btn = deferred_button("كشف حساب العقد")
-            self.actions(statement_btn)
+            try:
+                receipts = whatsapp_receipts.installment_receipts(
+                    self.session.con, self.session.user, row_id, limit=1)
+            except WhatsAppError:
+                receipts = ()
+            if receipts:
+                receipt_button = self.record_feature_action(
+                    "installment.whatsapp.receipts", "إيصالات التحصيل",
+                    lambda: self.preview_receipts(row_id), "fa6-whatsapp", beside=statement_btn)
+                space_button_icon(receipt_button)
+            else:
+                self.actions(statement_btn)
+
+    def preview_receipts(self, contract_id):
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        from morv.ui.widgets import info
+
+        try:
+            if not whatsapp_receipts.installment_receipts(
+                    self.session.con, self.session.user, contract_id, limit=1):
+                raise WhatsAppError("لا توجد إيصالات تحصيل متاحة لهذا العقد")
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog = InstallmentReceiptsDialog(self.session, contract_id, self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def preview_whatsapp(self, contract_id):
         from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview

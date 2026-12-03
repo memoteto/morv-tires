@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
+from morv.infra import whatsapp_receipts
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
                                             sale_recipient, prepare_statement_preview, statement_recipient)
@@ -183,6 +184,49 @@ class SaleWhatsAppPreview(_AttachmentWhatsAppPreview):
         with sale_attachment(self.session.con, self.session.user, self.sale_id,
                              data.customer_id, data.phone) as (prepared, _doc, path):
             yield prepared, path
+
+
+class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, document_id, customer_id, parent=None):
+        self.kind, self.document_id = kind, document_id
+        recipient = whatsapp_receipts.receipt_recipient(session.con, session.user, kind, document_id)
+        if recipient.customer_id != customer_id:
+            raise WhatsAppError("الإيصال لا يخص العميل المحدد")
+        label = "سند القبض" if kind == "customer_receipt" else "إيصال التحصيل"
+        super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
+
+    def _prepare(self, selected):
+        return whatsapp_receipts.prepare_receipt_preview(
+            self.session.con, self.session.user, self.kind, self.document_id, self.recipient.customer_id, selected)
+
+    def _render_preview(self, data):
+        dlg = printing.PrintPreview(self, replace(data.shop, paper="a4", show_policy=False),
+                                    printing.receipt_document(data.document))
+        dlg.print_btn.hide()
+        return dlg
+
+    def _filename(self, data):
+        return data.document.number
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        doc = printing.receipt_document(prepared.document)
+        with temporary_pdf(doc.number, lambda path: print_doc.write_pdf(
+                replace(prepared.shop, show_policy=False), doc, path, "a4")) as path:
+            yield prepared, path
+
+
+def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
+    try:
+        dlg = ReceiptWhatsAppPreview(session, kind, document_id, customer_id, parent)
+    except WhatsAppError as error:
+        info(parent, "واتساب", str(error), error=True)
+        return
+    try:
+        dlg.exec()
+    finally:
+        dlg.deleteLater()
 
 
 class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):

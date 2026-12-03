@@ -11,11 +11,13 @@ class ConsentCheckBox(QCheckBox):
         self.snapshot = (whatsapp_consents.card_state(session.con, session.user, kind, party.id)
                          if party else None)
         self.intent = None
-        self.setToolTip("المستندات المتعلقة بالتعامل وتذكيرات الأقساط فقط، دون رسائل تسويقية.")
+        scope = ("الفواتير وكشوف الحساب وسندات القبض وإيصالات التحصيل وتذكيرات الأقساط"
+                 if kind == "customer" else "كشوف الحساب وطلبات عروض الأسعار")
+        self.setToolTip(f"{scope}، دون رسائل تسويقية.")
         if self.snapshot and self.snapshot.partial:
             self.setTristate(True)
             self.setCheckState(Qt.CheckState.PartiallyChecked)
-            self.setToolTip("موافقات سابقة لبعض الأرقام أو الأغراض. تحديد المربع يؤكد الموافقة للجميع.")
+            self.setToolTip(f"موافقات سابقة جزئية. تحديد المربع يؤكد الموافقة على {scope} لجميع الأرقام.")
         else:
             self.setChecked(bool(self.snapshot and self.snapshot.checked))
         self.setEnabled(party is None or party.active)
