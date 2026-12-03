@@ -88,20 +88,40 @@ def _summary(returncode, pid, entries, complete, manifest):
             "checkpoints_complete": valid, "manifest": manifest}
 
 
-def observe(command, evidence, manifest):
+def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None):
     evidence.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="shard-", dir=evidence))
     trace = folder / "checkpoints.jsonl"
     if manifest.exists():
         raise FileExistsError("Refusing to use an existing shard manifest")
     env = dict(os.environ, **{CHECKPOINT_ENV: str(trace.resolve())})
+    if stall_seconds is not None:
+        if stall_seconds <= 0 or timeout is None or timeout <= stall_seconds:
+            raise ValueError("Require 0 < stall_seconds < timeout")
+        env.update(MORV_TEST_WATCHDOG_DIR=str(folder.resolve()),
+                   MORV_TEST_STALL_SECONDS=str(stall_seconds))
+    else:
+        env.pop("MORV_TEST_WATCHDOG_DIR", None)
+        env.pop("MORV_TEST_STALL_SECONDS", None)
     started = time.monotonic_ns()
     (folder / "environment.json").write_text(json.dumps(_environment(), indent=2), encoding="utf-8")
+    timed_out = False
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL) as child:
-        returncode = child.wait()
         pid = child.pid
+        try:
+            returncode = child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            child.kill()
+            returncode = child.wait()
     entries, complete = _read_checkpoints(trace)
     summary = _summary(returncode, pid, entries, complete, _manifest_evidence(manifest))
+    if stall_seconds is not None:
+        from tools.ci_test_watchdog import collect_watchdog_evidence
+
+        summary["watchdog"] = collect_watchdog_evidence(folder, timed_out, returncode)
+    if timed_out:
+        summary.update(classification="observer-timeout", observer_exit=1)
     summary.update(schema_version=1, observer_pid=os.getpid(), elapsed_ns=time.monotonic_ns() - started)
     (folder / "process.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print("MORV_PROCESS " + json.dumps(summary), flush=True)
@@ -115,11 +135,15 @@ def main():
     parser.add_argument("--index", type=int, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--stall-seconds", type=int, default=120)
+    parser.add_argument("--timeout", type=int, default=1800)
     args = parser.parse_args()
+    sys.path.insert(0, str(ROOT))
     command = [sys.executable, str(ROOT / "tools" / "ci_shards.py"), "run",
                "--platform", args.platform, "--count", str(args.count), "--index", str(args.index),
                "--report", str(args.report.resolve())]
-    return observe(command, args.evidence, args.report)
+    return observe(command, args.evidence, args.report,
+                   stall_seconds=args.stall_seconds, timeout=args.timeout)
 
 
 if __name__ == "__main__":
