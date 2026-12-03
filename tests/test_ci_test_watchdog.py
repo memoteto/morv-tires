@@ -151,3 +151,69 @@ class ProgressContentionTest(unittest.TestCase):
             self.assertEqual(locked["completed"], 20, measurements)
             self.assertEqual(locked["errors"], [], measurements)
             self.assertEqual(locked["exit"], 0, measurements)
+
+    def test_append_journal_survives_live_reader_and_preserves_complete_records(self):
+        from tools.ci_resource_sampler import _last_progress
+        from tools.ci_test_watchdog import collect_watchdog_evidence, read_last_progress
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            journal = folder / "progress.jsonl"
+
+            def write(label):
+                result = subprocess.run([sys.executable, "-c", CONTENTION_CHILD, tmp, label],
+                                        capture_output=True, text=True, encoding="utf-8",
+                                        errors="replace", timeout=20, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["completed"], 20, data)
+                self.assertEqual(data["errors"], [], data)
+                return data
+
+            before = write("journal-before")
+            first = read_last_progress(folder)
+            self.assertEqual(first["test"], "synthetic.journal-before.19")
+            with journal.open("rb") as reader:
+                self.assertTrue(reader.read())
+                locked = write("journal-held")
+                last = read_last_progress(folder)
+                self.assertEqual(last["test"], "synthetic.journal-held.19")
+                self.assertEqual(_last_progress(folder, last["pid"])["test"], last["test"])
+                self.assertIsNone(_last_progress(folder, -1))
+            after = write("journal-after")
+            last = read_last_progress(folder)
+            self.assertEqual(last["test"], "synthetic.journal-after.19")
+            rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
+            expected = [f"synthetic.{label}.{i}" for label in
+                        ("journal-before", "journal-held", "journal-after") for i in range(20)]
+            self.assertEqual([row["test"] for row in rows], expected)
+            self.assertEqual(len(rows), 60)
+            with journal.open("ab") as stream:
+                stream.write(b'{"phase": "test", "test": "unfinished"')
+            self.assertEqual(read_last_progress(folder), last)
+            summary = collect_watchdog_evidence(folder, False, 0)
+            self.assertEqual(summary["last_progress"], last)
+            self.assertIsNone(summary["snapshot_error"])
+            self.assertEqual(json.loads((folder / "progress.json").read_text(encoding="utf-8")), last)
+            print("MORV_PROGRESS_JOURNAL " + json.dumps({
+                "measurements": [before, locked, after], "complete_records": len(rows),
+                "torn_tail_recovered": True, "last_test": last["test"],
+            }), flush=True)
+
+    def test_bounded_tail_reads_latest_matching_complete_event(self):
+        from tools.ci_test_watchdog import MAX_PROGRESS_TAIL, read_last_progress
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            event = {"phase": "test", "test": "synthetic.large", "pid": 101, "monotonic_ns": 1}
+            latest = dict(event, test="synthetic.latest", monotonic_ns=2)
+            other = dict(event, test="synthetic.other", pid=102, monotonic_ns=3)
+            with (folder / "progress.jsonl").open("wb") as stream:
+                row = (json.dumps(event) + "\n").encode("utf-8")
+                stream.write(row * (MAX_PROGRESS_TAIL // len(row) + 10))
+                for record in (latest, other):
+                    stream.write((json.dumps(record) + "\n").encode("utf-8"))
+                stream.write(b'{"incomplete": true}')
+            self.assertEqual(read_last_progress(folder), other)
+            self.assertEqual(read_last_progress(folder, 101), latest)
+            self.assertIsNone(read_last_progress(folder, 999))
