@@ -102,20 +102,71 @@ class TabAndHeaderIconsTest(unittest.TestCase):
         for _ in range(12):
             self.app.processEvents()
         table = tab.table
-        for col, (_, icon_name) in ItemFieldsTab.CONTROLS.items():
-            head = table.horizontalHeaderItem(col)
-            self.assertEqual("", head.text())
-            self.assertFalse(head.icon().isNull())
-            self.assertEqual(head.icon().pixmap(16, 16).toImage(),
-                             muted_icon(icon_name).pixmap(16, 16).toImage())
-            self.assertEqual(ItemFieldsTab.COLS[col], head.toolTip())
-            self.assertEqual(ItemFieldsTab.COLS[col], head.data(Qt.ItemDataRole.AccessibleTextRole))
-            self.assertGreaterEqual(table.columnWidth(col), table.sizeHintForColumn(col))
-            self.assertGreaterEqual(table.columnWidth(col), table.horizontalHeader().sectionSizeHint(col))
-        row = next(r for r in range(table.rowCount())
-                   if table.item(r, 0).data(Qt.ItemDataRole.UserRole) == key)
-        self.assertEqual(table.item(row, 0).text(), long_name)
-        self.assertEqual(table.item(row, 0).toolTip(), long_name)
-        self.assertFalse(table.horizontalScrollBar().isVisible())
-        self.assertGreater(table.rowHeight(row), 36)
-        self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        try:
+            for col, (_, icon_name) in ItemFieldsTab.CONTROLS.items():
+                head = table.horizontalHeaderItem(col)
+                self.assertEqual("", head.text())
+                self.assertFalse(head.icon().isNull())
+                self.assertEqual(head.icon().pixmap(16, 16).toImage(),
+                                 muted_icon(icon_name).pixmap(16, 16).toImage())
+                self.assertEqual(ItemFieldsTab.COLS[col], head.toolTip())
+                self.assertEqual(ItemFieldsTab.COLS[col], head.data(Qt.ItemDataRole.AccessibleTextRole))
+                self.assertGreaterEqual(table.columnWidth(col), table.sizeHintForColumn(col))
+                self.assertGreaterEqual(table.columnWidth(col), table.horizontalHeader().sectionSizeHint(col))
+            row = next(r for r in range(table.rowCount())
+                       if table.item(r, 0).data(Qt.ItemDataRole.UserRole) == key)
+            self.assertEqual(table.item(row, 0).text(), long_name)
+            self.assertEqual(table.item(row, 0).toolTip(), long_name)
+            self.assertFalse(table.horizontalScrollBar().isVisible())
+            self.assertGreater(table.rowHeight(row), 36)
+            self.assertGreaterEqual(table.rowHeight(row), table.sizeHintForRow(row))
+        except Exception as failure:
+            from tests.ui_failure_report import capture_inventory_field_failure
+
+            capture_inventory_field_failure(failure, tab, key, long_name, self.id())
+            raise
+
+    def test_diagnostics_capture_real_qt_evidence_without_suppressing_failure(self):
+        import json
+        from unittest.mock import patch
+
+        from morv.infra import items
+        from morv.ui import theme
+        from morv.ui.inventory_page import ItemFieldsTab
+        from morv.ui.widgets import dispose
+        from tests.ui_failure_report import capture_inventory_field_failure
+
+        theme.apply(self.app)
+        text = " ".join(["اسم حقل مخصص طويل"] * 20)
+        key = items.add_custom_field(self.con, self.session.user, "common", text, "text")
+        tab = ItemFieldsTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        tab.resize(620, 500)
+        tab.show()
+        for _ in range(12):
+            self.app.processEvents()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "evidence"
+            with patch.dict(os.environ, {"MORV_UI_FAILURE_DIR": ""}):
+                capture_inventory_field_failure(AssertionError("disabled"), tab, key, text, self.id())
+                self.assertFalse(folder.exists())
+            with patch.dict(os.environ, {"MORV_UI_FAILURE_DIR": str(folder)}):
+                with self.assertRaisesRegex(AssertionError, "synthetic diagnostic failure"):
+                    try:
+                        raise AssertionError("synthetic diagnostic failure")
+                    except AssertionError as failure:
+                        capture_inventory_field_failure(failure, tab, key, text, self.id())
+                        raise
+                data = json.loads((folder / "inventory-field.json").read_text(encoding="utf-8"))
+                self.assertEqual(data["schema_version"], 1)
+                self.assertEqual(data["test"], self.id())
+                self.assertEqual(data["field"]["synthetic_text"], text)
+                self.assertGreater(data["field"]["row_height"], 0)
+                self.assertGreater(data["viewport_width"], 0)
+                for name in (data["screenshot"], data["focused_screenshot"]):
+                    self.assertEqual((folder / name).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+                with patch("tests.ui_failure_report.Path.mkdir", side_effect=OSError("denied")):
+                    failure = AssertionError("original failure")
+                    capture_inventory_field_failure(failure, tab, key, text, self.id())
+                    self.assertEqual(str(failure), "original failure")
+                    self.assertTrue(any("denied" in note for note in failure.__notes__))

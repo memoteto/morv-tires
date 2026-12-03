@@ -62,7 +62,17 @@ jobs:
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
       - name: الاختبارات
+        env:
+          MORV_UI_FAILURE_DIR: ui-failures
         run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
+      - name: تقرير فشل الواجهة
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failure-${{ matrix.os }}-${{ matrix.shard }}
+          path: ui-failures/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: سجل الاختبارات المنفذة
         uses: actions/upload-artifact@v4
         if: always()
