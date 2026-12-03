@@ -291,6 +291,50 @@ class WhatsAppSettingsTest(unittest.TestCase):
         aggregates = [sql for sql in statements if sql.lstrip().startswith("WITH paid AS")]
         self.assertEqual(len(aggregates), 1, "empty reminder filter repeats KPI aggregation")
 
+    def test_alert_count_matches_filter_and_reuses_snapshot_without_list_kpis(self):
+        from morv.infra import business_alerts, whatsapp_reminders
+        from morv.infra.db.connection import read_snapshot
+
+        cid, contract, row, grant = self.reminder_fixture()
+        day = row.due_date
+        expected = reminder_list_view(self.con, self.admin, today=day).reminder_count
+        self.assertEqual(expected, 1)
+        before = tuple(self.con.iterdump())
+        with patch.object(installment_view, "list_view", side_effect=AssertionError("unexpected list KPIs")):
+            self.assertEqual(whatsapp_reminders.reminder_count(self.con, self.admin, today=day), expected)
+            with read_snapshot(self.con):
+                self.assertEqual(whatsapp_reminders.reminder_count(self.con, self.admin, today=day), expected)
+                self.assertTrue(self.con.in_transaction)
+        alerts = business_alerts.active(self.con, self.admin, day)
+        alert, = (a for a in alerts if a.kind == "whatsapp_reminders")
+        self.assertEqual((alert.count, alert.amount, alert.nav_key), (expected, 0, "installments"))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+        self.assertNotIn("whatsapp_reminders", {a.kind for a in business_alerts.get(self.con, day)})
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", False)
+        self.assertFalse(business_alerts.allowed(self.con, self.cashier, alert.kind))
+        self.assertFalse(business_alerts.can_open(self.con, self.cashier, "installments", kind=alert.kind))
+        self.assertEqual(business_alerts.visible(self.con, self.cashier, (alert,)), ())
+        with patch.object(whatsapp_reminders, "reminder_count", side_effect=AssertionError("denied count")):
+            self.assertNotIn(alert.kind, {a.kind for a in business_alerts.active(self.con, self.cashier, day)})
+        users.set_permission(self.con, self.admin, self.cashier.id, "whatsapp.communicate", True)
+        self.assertTrue(business_alerts.allowed(self.con, self.cashier, alert.kind))
+        users.set_permission(self.con, self.admin, self.cashier.id, "installments.manage", False)
+        self.assertFalse(business_alerts.allowed(self.con, self.cashier, alert.kind))
+        config = whatsapp.load(self.con)
+        whatsapp.save(self.con, self.admin, replace(config, enabled=False), expected=config)
+        self.assertEqual(business_alerts.visible(self.con, self.admin, (alert,)), ())
+        self.assertFalse(business_alerts.can_open(self.con, self.admin, "installments", kind=alert.kind))
+        whatsapp.save(self.con, self.admin, config, expected=whatsapp.load(self.con))
+        installments.collect_payment(self.con, self.admin, request_key="wa-alert-partial",
+                                     contract_id=contract, amount=100, method="cash",
+                                     payment_date=date.today().isoformat())
+        self.assertEqual(whatsapp_reminders.reminder_count(self.con, self.admin, today=day), 1)
+        whatsapp_consents.revoke(self.con, self.admin, "customer", cid, "installment_reminder",
+                                 "01100000011", expected=grant)
+        self.assertNotIn(alert.kind, {a.kind for a in business_alerts.active(self.con, self.admin, day)})
+
     def test_reminder_filter_offsets_and_permissions_match_single_recipient(self):
         _, contract, row, _ = self.reminder_fixture()
         current = whatsapp.load(self.con)

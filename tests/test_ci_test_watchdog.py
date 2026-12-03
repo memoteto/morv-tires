@@ -1,6 +1,7 @@
 """Verify real watchdog stack capture, fatal exit evidence and bounded parent timeout."""
 import json
 import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,3 +86,68 @@ class WatchdogTest(unittest.TestCase):
         self.assertEqual(summary["watchdog"]["status"], "fatal-or-signal-exit")
         self.assertTrue(summary["watchdog"]["fatal_marker"])
         self.assertIn('File "<string>"', stacks)
+
+
+CONTENTION_CHILD = r"""
+import json
+import sys
+import time
+from pathlib import Path
+from tools.ci_test_watchdog import TestWatchdog
+
+folder, label = sys.argv[1:]
+errors = []
+completed = 0
+watchdog = TestWatchdog(Path(folder), 60)
+started = time.perf_counter_ns()
+try:
+    for index in range(20):
+        try:
+            watchdog.progress("test", f"synthetic.{label}.{index}")
+            completed += 1
+        except OSError as error:
+            errors.append({"type": type(error).__name__, "errno": error.errno,
+                           "winerror": getattr(error, "winerror", None)})
+finally:
+    watchdog.close()
+print(json.dumps({"label": label, "attempts": 20, "completed": completed,
+                  "errors": errors, "elapsed_ns": time.perf_counter_ns() - started}), flush=True)
+sys.exit(int(bool(errors)))
+"""
+
+
+class ProgressContentionTest(unittest.TestCase):
+    def test_progress_survives_an_open_reader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            target = folder / "progress.json"
+
+            def measure(label):
+                result = subprocess.run([sys.executable, "-c", CONTENTION_CHILD, tmp, label],
+                                        capture_output=True, text=True, encoding="utf-8",
+                                        errors="replace", timeout=20, check=False)
+                self.assertTrue(result.stdout.strip(), result.stderr)
+                data = json.loads(result.stdout)
+                data["exit"] = result.returncode
+                return data
+
+            before = measure("unlocked-before")
+            self.assertEqual(before["completed"], 20, before)
+            self.assertEqual(before["exit"], 0, before)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["test"],
+                             "synthetic.unlocked-before.19")
+            # Hold the same ordinary read handle used by Path.read_text in the live sampler.
+            # The writer runs in an independent process; no simulated filesystem exception.
+            with target.open("r", encoding="utf-8") as reader:
+                self.assertEqual(json.load(reader)["test"], "synthetic.unlocked-before.19")
+                locked = measure("reader-held")
+            after = measure("unlocked-after")
+            measurements = [before, locked, after]
+            print("MORV_PROGRESS_CONTENTION " + json.dumps(measurements), flush=True)
+            self.assertEqual(after["completed"], 20, measurements)
+            self.assertEqual(after["exit"], 0, measurements)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["test"],
+                             "synthetic.unlocked-after.19")
+            self.assertEqual(locked["completed"], 20, measurements)
+            self.assertEqual(locked["errors"], [], measurements)
+            self.assertEqual(locked["exit"], 0, measurements)

@@ -6,6 +6,17 @@ on:
     branches: [main, "phase-*"]
   pull_request:
 
+# Preserve every main and diagnostic run, including queued runs and intentional reruns.
+# Ordinary push and PR checks keep distinct groups; newer arrivals supersede older ones.
+# Include 'preserve-ci' in a branch name to opt out before starting an investigation.
+concurrency:
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' || (github.head_ref || github.ref_name) == 'main' || contains(github.head_ref || github.ref_name, 'diag') || contains(github.head_ref || github.ref_name, 'preserve-ci') || (github.event_name != 'push' && github.event_name != 'pull_request'))
+      && format('morv-ci-preserved-{0}-{1}', github.run_id, github.run_attempt)
+      || format('morv-ci-latest-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: >-
+    ${{ !(github.ref == 'refs/heads/main' || (github.head_ref || github.ref_name) == 'main' || contains(github.head_ref || github.ref_name, 'diag') || contains(github.head_ref || github.ref_name, 'preserve-ci') || (github.event_name != 'push' && github.event_name != 'pull_request')) }}
+
 jobs:
   lint:
     # فحص Ruff فقط: يفشل عند أي خطأ، ولا يصلح الملفات تلقائيًا

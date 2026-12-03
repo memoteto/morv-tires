@@ -235,6 +235,28 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
     whatsapp.save(con, by, enabled, expected=original)
     previous_nav = win.nav.currentRow()
     try:
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.ui.alert_center import AlertCenter
+
+        center = AlertCenter(session, win)
+        try:
+            center.show()
+            settle(app)
+            actions = [b for b in center.rows.findChildren(QPushButton)
+                       if b.accessibleName().startswith("تذكيرات واتساب اليوم") and b.isVisible()]
+            if len(actions) != 1 or center.feed.error:
+                raise RuntimeError(f"audit: missing or duplicate WhatsApp notification at {tag}")
+            center.scroll.ensureWidgetVisible(actions[0])
+            settle(app)
+            if center.scroll.horizontalScrollBar().maximum():
+                raise RuntimeError(f"audit: WhatsApp notification center clipped at {tag}")
+            capture(center, app, out, f"dlg_whatsapp_reminder_alert_{tag}", report,
+                    dialog=True, screen_h=screen_h)
+        finally:
+            center.close()
+            center.deleteLater()
+            settle(app)
         win.go_key("installments")
         settle(app)
         page = win.pages["installments"]
