@@ -122,6 +122,15 @@ class TreasuryBalanceWarningTest(_Base):
                           ("العجز", "1,500.00 ج.م", True)])
         self.move(self.admin, confirmed=True)        # still a warning, never a refusal
 
+    def test_other_warnings_travel_with_the_short_cash_guidance(self):
+        self.move(self.admin, confirmed=True)
+        with self.assertRaises(NeedsConfirmation) as ctx:
+            self.move(self.admin)
+        self.assertEqual(len(ctx.exception.warnings), 2)
+        detail, = ctx.exception.guidances
+        self.assertEqual(detail.notes, (ctx.exception.warnings[1],))
+        self.assertIn("مماثلة", detail.notes[0])
+
     def test_a_user_without_treasury_view_gets_no_balance_figures(self):
         helper = users.create_user(self.con, self.admin, "helper", "مساعد", "Helper12345", "cashier")
         users.set_permission(self.con, self.admin, helper.id, "treasury.manage", True)

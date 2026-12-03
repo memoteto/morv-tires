@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from morv.core.guidance import Fact, Guidance
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, require_qt
 
 STOCK = Guidance("error", "تعذّر اعتماد الفاتورة", "الكمية المتاحة غير كافية", subject="بطارية تجريبية 70 أمبير",
                  facts=(Fact("المتاح", "2"), Fact("المطلوب", "3"), Fact("العجز", "1", True)),
@@ -22,7 +22,11 @@ CASH = Guidance("warning", "تأكيد حركة الخزينة", "رصيد ال�
 @require_qt()
 class GuidanceDialogTest(unittest.TestCase):
     def setUp(self):
+        from PySide6.QtCore import Qt
         self.app = get_app()
+        assert_no_widget_leaks(self)
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
     def dialog(self, detail):
         from morv.ui.guidance_dialog import GuidanceDialog
@@ -87,6 +91,26 @@ class GuidanceDialogTest(unittest.TestCase):
             for label in dlg.findChildren(QLabel):
                 if label.wordWrap() and label.isVisible() and label.width() > 0:
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.text())
+
+    def test_a_three_line_plain_confirmation_fits_without_a_scrollbar(self):
+        from morv.ui.modal import Confirm
+        from morv.ui.widgets import dispose
+        text = ("• رصيد الحساب الدافع لا يكفي: «الصندوق» رصيده 3,500.00 والمطلوب 5,000.00 والعجز 1,500.00؛ "
+                "ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو تابع ليصبح الرصيد سالبًا\n\nهل تريد المتابعة؟")
+        dlg = Confirm("تأكيد الحركة", text, None, danger=True)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.show()
+        self.app.processEvents()
+        self.assertFalse(dlg.scroll.verticalScrollBar().isVisible())
+
+    def test_tab_moves_from_the_safe_button_to_the_proceed_button(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        dlg = self.dialog(CASH)
+        QTest.keyClick(dlg, Qt.Key.Key_Tab)
+        self.assertTrue(dlg.proceed.hasFocus())
+        QTest.keyClick(dlg, Qt.Key.Key_Backtab)
+        self.assertTrue(dlg.primary.hasFocus())
 
     def test_a_long_item_name_and_large_amounts_keep_every_value_visible(self):
         from dataclasses import replace

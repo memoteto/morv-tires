@@ -300,6 +300,9 @@ class Confirm(Modal):
         super().__init__(title, parent, size="small")
         lbl = QLabel(text)
         lbl.setWordWrap(True)
+        # A wrapped label's sizeHint is shorter than the height it needs at the real width (measured 84 vs 105),
+        # so the scroll area sized from sizeHint showed a scrollbar for a three-line confirmation.
+        lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
         self.add_footer(yes_text, self.accept, "لا", danger=danger)
 

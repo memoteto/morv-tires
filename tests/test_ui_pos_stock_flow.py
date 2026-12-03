@@ -126,8 +126,12 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("7500.00")
         before = self.snapshot()
         key = form._request_key
+        layout = (form.size(), form.post_btn.geometry(), form.item_search.geometry(), form._rows[0]["widget"].geometry())
         with mock.patch("morv.ui.pos_page.show_guidance", return_value=False) as shown:
             form.post_btn.click()
+        self.app.processEvents()
+        self.assertEqual((form.size(), form.post_btn.geometry(), form.item_search.geometry(),
+                          form._rows[0]["widget"].geometry()), layout, "the refusal must not move the page")
         self.assertIsNone(form.posted)
         shown.assert_called_once()
         refusal = shown.call_args.args[1]
