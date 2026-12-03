@@ -279,3 +279,47 @@ class DecisionUiTest(unittest.TestCase):
         window.approve()
         self.assertIsNotNone(window.saved)
         self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_awards').fetchone()[0],1)
+
+    def test_real_comparison_reader_uses_private_connection_off_ui_thread(self):
+        import threading
+        from unittest.mock import patch
+        from morv.infra import rfq_comparison
+        from morv.ui import workers
+        window = self.dialog()
+        previous = workers.SYNC
+        self.addCleanup(setattr,workers,'SYNC',previous)
+        workers.SYNC = False
+        observed = []
+        original = rfq_comparison.load
+
+        def read(con, *args, **kwargs):
+            observed.append((threading.get_ident(),con is self.f.con))
+            return original(con,*args,**kwargs)
+
+        with patch('morv.ui.rfq_decision.rfq_comparison.load',side_effect=read):
+            self.quantity(window,4)
+        self.assertEqual(len(observed),1)
+        self.assertNotEqual(observed[0][0],threading.get_ident())
+        self.assertFalse(observed[0][1])
+
+    def test_coalesced_invalidations_discard_old_comparison_without_parallel_reader(self):
+        from unittest.mock import patch
+        window = self.dialog()
+        callbacks = []
+        with patch('morv.ui.rfq_decision.run_async',
+                   side_effect=lambda fn,done,owner,con:callbacks.append((fn,done))):
+            window.change_need(0,qty=4)
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),1)
+            window.change_need(0,qty=3)
+            window.change_need(0,qty=2)
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),1)
+            callbacks[0][1](callbacks[0][0](self.f.con),'')
+            self.assertFalse(window.approve_button.isEnabled())
+            self.app.processEvents()
+            self.assertEqual(len(callbacks),2)
+            callbacks[1][1](callbacks[1][0](self.f.con),'')
+        self.assertEqual(window.data.needs[0].qty,2)
+        self.assertEqual(window.ready_serial,window.serial)
+        self.assertFalse(window.running)
