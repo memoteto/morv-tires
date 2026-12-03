@@ -82,7 +82,8 @@ class ConsentTest(unittest.TestCase):
     def test_recipient_options_are_current_scoped_and_valid(self):
         options = consents.recipient_options(self.con, self.admin, "customer", self.customer)
         self.assertEqual(options.phones, ("+201000000011", "+201100000011"))
-        self.assertEqual(options.purposes, ("sale", "customer_statement", "installment_reminder"))
+        self.assertEqual(options.purposes, ("sale", "customer_statement", "installment_reminder",
+                                            "customer_receipt", "installment_receipt"))
         supplier = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
         self.assertEqual(supplier.purposes, ("supplier_statement", "supplier_rfq"))
         with self.assertRaises(WhatsAppError):
@@ -256,7 +257,10 @@ class ConsentTest(unittest.TestCase):
         saved = customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
         state = consents.card_state(self.con, self.admin, "customer", c.id)
         self.assertTrue(state.checked)
-        self.assertEqual(len(state.grants), 6)
+        self.assertEqual(len(state.grants), 10)
+        self.assertEqual({purpose for _, _, purpose in state.grants},
+                         {"sale", "customer_statement", "installment_reminder",
+                          "customer_receipt", "installment_receipt"})
         self.assertTrue(saved.whatsapp_ok)
         self.assertEqual(self.status(), first)
         with self.assertRaises(WhatsAppError):
