@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
 
@@ -74,8 +75,8 @@ class ResourceSamplerTest(unittest.TestCase):
         self.assertTrue(any(x["last_progress"] and x["last_progress"]["test"] == "synthetic.resources"
                             for x in samples))
         self.assertGreater(samples[-1]["cpu_time_ns"], 0)
-        self.assertTrue(all(a["cpu_time_ns"] <= b["cpu_time_ns"] for a, b in zip(samples, samples[1:])))
-        self.assertTrue(all(a["monotonic_ns"] < b["monotonic_ns"] for a, b in zip(samples, samples[1:])))
+        self.assertTrue(all(a["cpu_time_ns"] <= b["cpu_time_ns"] for a, b in pairwise(samples)))
+        self.assertTrue(all(a["monotonic_ns"] < b["monotonic_ns"] for a, b in pairwise(samples)))
 
     def test_optional_measurement_failure_does_not_hide_child_failure(self):
         with patch("tools.ci_resource_sampler.read_process_metrics", side_effect=OSError("unavailable")):
