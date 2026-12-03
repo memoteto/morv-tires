@@ -13,6 +13,19 @@ from morv.infra.sales import SaleError, SaleLineIn
 from morv.infra.treasury import NeedsConfirmation
 
 
+class GuidanceDataTest(unittest.TestCase):
+    def test_kind_and_layout_are_validated(self):
+        with self.assertRaises(ValueError):
+            guidance.Guidance("fatal", "ن", "ع")
+        with self.assertRaises(ValueError):
+            guidance.Guidance("error", "ن", "ع", facts_layout="grid")
+
+    def test_text_keeps_headline_subject_facts_and_action(self):
+        g = guidance.Guidance("error", "ن", "العنوان", subject="صنف", facts=(guidance.Fact("أ", "1"),),
+                              action="افعل")
+        self.assertEqual(g.text(), "العنوان — صنف\nأ: 1\nالإجراء: افعل")
+
+
 class GuidanceFormatTest(unittest.TestCase):
     def test_title_facts_and_action_are_one_line_each(self):
         text = guidance.guidance("العنوان", ["أ: 1", "ب: 2"], "افعل كذا")
@@ -67,9 +80,16 @@ class StockShortageMessageTest(_Base):
                             lines=[SaleLineIn(self.tire, 99, 20000)],
                             payments=[Payment("cash", 99 * 20000, received=99 * 20000)], sale_date="2026-11-10")
         text = str(ctx.exception)
-        for part in ("السطر 1", "الرصيد غير كافٍ", "إطار اختبار", "المتاح: 4", "المطلوب: 99", "العجز: 95", "الإجراء:"):
+        for part in ("السطر 1", "الكمية المتاحة غير كافية", "إطار اختبار", "المتاح: 4", "المطلوب: 99", "العجز: 95", "الإجراء:"):
             self.assertIn(part, text)
         self.assertEqual(self.counts(), before, "the refusal must still write nothing")
+        detail = ctx.exception.guidance
+        self.assertEqual((detail.kind, detail.window_title, detail.line, detail.item_id),
+                         ("error", "تعذّر اعتماد الفاتورة", 1, self.tire))
+        self.assertEqual([(f.label, f.value, f.emphasis) for f in detail.facts],
+                         [("المتاح", "4", False), ("المطلوب", "99", False), ("العجز", "95", True)])
+        self.assertEqual((detail.subject, detail.primary_label), ("إطار اختبار", "مراجعة الكمية"))
+        self.assertIn("خفّض الكمية إلى 4", detail.action)
 
 
 class TreasuryBalanceWarningTest(_Base):
@@ -94,6 +114,12 @@ class TreasuryBalanceWarningTest(_Base):
         for part in ("3,500.00", "5,000.00", "1,500.00"):
             self.assertIn(part, warning)
         self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+        detail, = ctx.exception.guidances
+        self.assertEqual((detail.kind, detail.headline, detail.proceed_label),
+                         ("warning", "رصيد الصندوق غير كافٍ", "متابعة رغم العجز"))
+        self.assertEqual([(f.label, f.value, f.emphasis) for f in detail.facts],
+                         [("الرصيد المتاح", "3,500.00 ج.م", False), ("المبلغ المطلوب", "5,000.00 ج.م", False),
+                          ("العجز", "1,500.00 ج.م", True)])
         self.move(self.admin, confirmed=True)        # still a warning, never a refusal
 
     def test_a_user_without_treasury_view_gets_no_balance_figures(self):
@@ -105,6 +131,9 @@ class TreasuryBalanceWarningTest(_Base):
         self.assertIn("رصيد الحساب الدافع لا يكفي", warning)
         for figure in ("3,500.00", "1,500.00"):
             self.assertNotIn(figure, warning)
+        detail, = ctx.exception.guidances
+        self.assertEqual(detail.facts, ())
+        self.assertNotIn("3,500.00", detail.text())
 
 
 if __name__ == "__main__":

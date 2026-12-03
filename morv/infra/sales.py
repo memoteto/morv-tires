@@ -2,10 +2,11 @@
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from morv.core import sales_rules as rules, tax
+from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
 from morv.infra import customer_receipts, defective_disposals, inventory, ledger, lot_prices, settings
@@ -15,7 +16,11 @@ from morv.infra.users import audit, has_permission, permission_limit
 STOCK_KINDS = ("tire", "battery")
 
 
-class SaleError(ValueError):
+def _for_sale_line(detail: Guidance | None, no: int) -> Guidance | None:
+    return replace(detail, window_title="تعذّر اعتماد الفاتورة", line=no) if detail else None
+
+
+class SaleError(GuidedError):
     """Sale invoice refused, with a message fit to show."""
 
 
@@ -331,7 +336,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                                           source_line_id=cur.lastrowid, picks=ln.picks,
                                           reason=ln.pick_reason, issue_date=day)
                 except inventory.StockError as e:
-                    raise SaleError(f"السطر {no}: {e}") from e
+                    raise SaleError(f"السطر {no}: {e}", _for_sale_line(e.guidance, no)) from e
                 if amounts.revenue < issued.cost_total - issued.released:
                     if not has_permission(con, by, "sales.below_cost"):
                         raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")

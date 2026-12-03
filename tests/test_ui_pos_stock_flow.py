@@ -118,17 +118,26 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(form.pay1_method.currentData(), "cash")
 
     def test_short_stock_rolls_back_prior_line_then_retry_posts_once(self):
+        from unittest import mock
+
         form = self.page()
         self.add_item(form, "tire", "TR-FLOW", 1)
         battery = self.add_item(form, "battery", "BT-FLOW", 3)
         form.pay1_received.setText("7500.00")
         before = self.snapshot()
         key = form._request_key
-        form.post_btn.click()
+        with mock.patch("morv.ui.pos_page.show_guidance", return_value=False) as shown:
+            form.post_btn.click()
         self.assertIsNone(form.posted)
-        self.assertIn("الرصيد غير كاف", form.notice.text())
-        for part in ("بطارية تجريبية 70 أمبير", "المتاح: 2", "المطلوب: 3", "العجز: 1", "الإجراء:"):
-            self.assertIn(part, form.notice.text())
+        shown.assert_called_once()
+        refusal = shown.call_args.args[1]
+        self.assertEqual((refusal.kind, refusal.window_title, refusal.headline, refusal.subject),
+                         ("error", "تعذّر اعتماد الفاتورة", "الكمية المتاحة غير كافية", "بطارية تجريبية 70 أمبير"))
+        self.assertEqual([(f.label, f.value, f.emphasis) for f in refusal.facts],
+                         [("المتاح", "2", False), ("المطلوب", "3", False), ("العجز", "1", True)])
+        self.assertIn("خفّض الكمية إلى 2", refusal.action)
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
+        self.assertTrue(battery["qty_spin"].hasFocus())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(form._request_key, key)
         self.assertEqual(len(form._rows), 2)

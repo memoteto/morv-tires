@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import costing, inventory_nrv
-from morv.core.guidance import guidance
+from morv.core.guidance import Fact, GuidedError, Guidance
 from morv.infra import ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -14,7 +14,7 @@ INVENTORY_ACCOUNT = "1410"
 ALLOWANCE_ACCOUNT = "1490"
 
 
-class StockError(ValueError):
+class StockError(GuidedError):
     """Issue refused: short balance, invalid lot, or a missing reason."""
 
 
@@ -47,20 +47,26 @@ def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     return _check_picks(con, item_id, qty, picks)
 
 
-def _shortage_text(con, item_id: int, e: costing.InsufficientStock) -> str:
+def _shortage(con, item_id: int, e: costing.InsufficientStock) -> StockError:
     if e.requested is None or e.available is None:
-        return str(e)
+        return StockError(str(e))
     name = con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
-    return guidance(f"الرصيد غير كافٍ لـ«{name}»",
-                    [f"المتاح: {e.available} · المطلوب: {e.requested} · العجز: {e.requested - e.available}"],
-                    "قلّل الكمية أو استلم رصيدًا إضافيًا")
+    short = e.requested - e.available
+    action = (f"خفّض الكمية إلى {e.available} أو استلم مخزونًا إضافيًا." if e.available > 0
+              else "لا يوجد رصيد من هذا الصنف؛ استلم مخزونًا أو احذف السطر.")
+    detail = Guidance(
+        "error", "تعذّر صرف المخزون", "الكمية المتاحة غير كافية", subject=name,
+        facts=(Fact("المتاح", str(e.available)), Fact("المطلوب", str(e.requested)),
+               Fact("العجز", str(short), True)),
+        action=action, primary_label="مراجعة الكمية", item_id=item_id)
+    return StockError(detail.text(), detail)
 
 
 def suggest_lots(con, item_id: int, qty: int) -> dict:
     try:
         return costing.plan_lots(_lots(con, item_id), qty)
     except costing.InsufficientStock as e:
-        raise StockError(_shortage_text(con, item_id, e)) from e
+        raise _shortage(con, item_id, e) from e
 
 
 def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -151,7 +157,7 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
     try:
         alloc = costing.plan_fifo([row[:3] for row in layers], qty)
     except costing.InsufficientStock as e:
-        raise StockError(_shortage_text(con, item_id, e)) from e
+        raise _shortage(con, item_id, e) from e
     cost_total = sum(c for _, _, c in alloc)
     released = plan_release(layers, alloc)
     issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]

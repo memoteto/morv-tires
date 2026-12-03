@@ -29,6 +29,9 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         patcher = mock.patch("morv.ui.treasury_dialogs.ask", side_effect=AssertionError("unexpected confirmation"))
         patcher.start()
         self.addCleanup(patcher.stop)
+        shown = mock.patch("morv.ui.guidance_dialog.show_guidance", side_effect=AssertionError("unexpected dialog"))
+        shown.start()
+        self.addCleanup(shown.stop)
         # Seed cash so no insufficient-balance warning opens a blocking confirmation dialog in tests
         from morv.infra import ledger
         from morv.infra.db.connection import transaction

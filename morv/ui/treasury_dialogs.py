@@ -9,6 +9,7 @@ from morv.core.text import ltr
 from morv.infra import cash_closing, ledger, safe_count, suppliers, treasury, treasury_view
 from morv.infra.cash_closing import ClosingError
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
+from morv.ui.guidance_dialog import confirm_warnings
 from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted
 
@@ -228,8 +229,7 @@ class MovementDialog(Modal):
             try:
                 self.saved = post(self.session.con, self.session.user, **args)
             except NeedsConfirmation as e:
-                if not ask(self, "تأكيد الحركة", "\n".join(f"• {w}" for w in e.warnings) + "\n\nهل تريد المتابعة؟",
-                           danger=True):
+                if not confirm_warnings(self, e, "تأكيد حركة الخزينة", ask):
                     return
                 self.saved = post(self.session.con, self.session.user, confirmed=True, **args)
         except (TreasuryError, ledger.LedgerError) as e:
@@ -369,8 +369,7 @@ class CloseDialog(Modal):
         try:
             return treasury.close_and_hand_over(self.session.con, self.session.user, **args, **extra)
         except NeedsConfirmation as e:
-            if not ask(self, "تأكيد التسليم", "\n".join(f"• {w}" for w in e.warnings) + "\n\nهل تريد المتابعة؟",
-                       danger=True):
+            if not confirm_warnings(self, e, "تأكيد التسليم", ask):
                 return None
             return treasury.close_and_hand_over(self.session.con, self.session.user, confirmed=True, **args, **extra)
 

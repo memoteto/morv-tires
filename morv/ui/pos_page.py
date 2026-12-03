@@ -20,6 +20,7 @@ from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui import dot_pick_dialog
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
+from morv.ui.guidance_dialog import show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
@@ -1045,6 +1046,7 @@ class PosPage(QWidget):
             self._fail(f"تحقق من المدخلات: {e}")
             return
         customer = self._customer
+        refusal = None
         self._busy = True
         self.post_btn.setEnabled(False)
         try:
@@ -1057,7 +1059,9 @@ class PosPage(QWidget):
                 prices_tax_inclusive=basis, expected_totals=quote)
         except (SaleError, sales_rules.SaleRuleError) as e:
             self._refresh_total()
-            self._fail(f"لم تُرحَّل الفاتورة: {e}")
+            refusal = getattr(e, "guidance", None)
+            if refusal is None:
+                self._fail(f"لم تُرحَّل الفاتورة: {e}")
         except Exception:      # Any unexpected failure: the engine is atomic, so nothing half-written remains
             log.exception("POS sale posting failed unexpectedly")
             self._fail(UNEXPECTED_POST_FAILURE)
@@ -1074,6 +1078,20 @@ class PosPage(QWidget):
         finally:
             self._busy = False
             self.post_btn.setEnabled(True)
+        if refusal is not None:
+            self._explain(refusal)
+
+    def _explain(self, refusal) -> None:
+        """Refusal goes to the central dialog only; focus then returns to the quantity at fault."""
+        self.notice.show_message("")
+        show_guidance(self, refusal)
+        same = [row for row in self._rows if row["item_id"] == refusal.item_id]
+        at_line = self._rows[refusal.line - 1] if refusal.line and refusal.line <= len(self._rows) else None
+        row = at_line if at_line is not None and at_line["item_id"] == refusal.item_id else (
+            same[0] if len(same) == 1 else None)
+        if row is not None:
+            row["qty_spin"].setFocus()
+            row["qty_spin"].selectAll()
 
     def _print_posted(self, sale_id: int) -> None:
         """A failed print never undoes a posted invoice; it is reprinted from the sales screen."""
