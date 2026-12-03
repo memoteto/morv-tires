@@ -181,7 +181,17 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             if expected:
                 labels.add("إيصالات التحصيل")
             self.assertEqual(set(actions()), labels)
-            self.assertTrue(wait_until(lambda: visible_labels() == labels))
+            statement = actions()["كشف حساب العقد"]
+            self.assertTrue(statement.isHidden())
+            self.assertFalse(statement.isEnabled())
+            expected_visible = labels - {"كشف حساب العقد"}
+            self.assertTrue(wait_until(lambda: visible_labels() == expected_visible),
+                            f"Expected visible actions {expected_visible}; got {visible_labels()}")
+            self.assertEqual(visible_labels(), expected_visible)
+            self.assertTrue(actions()["تحصيل قسط"].isEnabled())
+            print(f"WA13 contract actions: expected_receipt={expected}; registered={sorted(labels)}; "
+                  f"visible={sorted(visible_labels())}; statement_hidden={statement.isHidden()}; "
+                  f"statement_enabled={statement.isEnabled()}", flush=True)
             if expected:
                 button = actions()["إيصالات التحصيل"]
                 self.assertTrue(button.isEnabled())
