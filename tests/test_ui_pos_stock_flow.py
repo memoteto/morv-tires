@@ -332,10 +332,13 @@ class PosStockFlowTest(PosFixture):
                 self.assertLogs("morv", level="ERROR"):
             form.post_btn.click()
         self.assertIsNone(form.posted)
-        self.assertIn("حدث خطأ غير متوقع", form.notice.text())
-        self.assertIn("الإجراء:", form.notice.text())
-        self.assertNotIn("RuntimeError", form.notice.text())
-        self.assertNotIn("secret-detail", form.notice.text())
+        self.guidance_shown.assert_called_once()
+        shown = self.guidance_shown.call_args.args[1]
+        self.assertEqual(form.notice.text(), "", "the failure belongs to the dialog, not to the page")
+        self.assertIn("حدث خطأ غير متوقع", shown.headline)
+        self.assertTrue(shown.action)
+        self.assertNotIn("RuntimeError", shown.text())
+        self.assertNotIn("secret-detail", shown.text())
         self.assertEqual(self.snapshot(), before)
         self.assertTrue(form.post_btn.isEnabled())
 

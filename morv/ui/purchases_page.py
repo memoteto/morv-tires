@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
+from morv.ui.guidance_dialog import refuse
 from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
@@ -1033,10 +1034,10 @@ class PurchaseForm(QWidget):
                 done = post_invoice_with_payment(self.session.con, self.session.user, request, confirmed=True, **pay)
             self.posted = done.invoice
         except PurchaseError as e:
-            self._fail(f"لم تُرحَّل الفاتورة: {e}")
+            refuse(self, f"لم تُرحَّل الفاتورة: {e}", "تعذّر اعتماد الفاتورة")
         except Exception:
             log.exception("Purchase posting failed unexpectedly")
-            self._fail(UNEXPECTED_POST_FAILURE)
+            refuse(self, UNEXPECTED_POST_FAILURE, "تعذّر اعتماد الفاتورة")
         else:
             self.stack.back_to_list(keep_id=self.posted.id)
             notify(self.stack, "تم تسجيل فاتورة المشتريات بنجاح")

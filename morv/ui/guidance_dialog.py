@@ -153,6 +153,14 @@ def show_guidance(parent, guidance: Guidance) -> bool:
         dialog.deleteLater()
 
 
+def refuse(parent, text: str, title: str) -> None:
+    """Show a plain refusal text (headline, optional detail, optional action line) in the central dialog."""
+    lines = [x for x in text.split("\n") if x.strip()]
+    action = next((x.split(":", 1)[1].strip() for x in lines if x.startswith("الإجراء:")), "")
+    body = [x for x in lines if not x.startswith("الإجراء:")]
+    show_guidance(parent, Guidance("error", title, body[0], summary="\n".join(body[1:]), action=action))
+
+
 def confirm_warnings(parent, needs, title: str, plain_ask=ask) -> bool:
     """Guidance dialog if the engine supplied one, else the caller's own ask (keeps its test seam)."""
     if needs.guidances:

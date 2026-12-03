@@ -20,7 +20,7 @@ from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui import dot_pick_dialog
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
-from morv.ui.guidance_dialog import show_guidance
+from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
@@ -1061,10 +1061,10 @@ class PosPage(QWidget):
             self._refresh_total()
             refusal = getattr(e, "guidance", None)
             if refusal is None:
-                self._fail(f"لم تُرحَّل الفاتورة: {e}")
+                refuse(self, f"لم تُرحَّل الفاتورة: {e}", "تعذّر اعتماد الفاتورة")
         except Exception:      # Any unexpected failure: the engine is atomic, so nothing half-written remains
             log.exception("POS sale posting failed unexpectedly")
-            self._fail(UNEXPECTED_POST_FAILURE)
+            refuse(self, UNEXPECTED_POST_FAILURE, "تعذّر اعتماد الفاتورة")
         else:
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id

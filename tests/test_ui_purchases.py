@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
+from tests.qt_app import assert_no_widget_leaks, capture_refusals, get_app, own_widget, refusal_text, require_qt
 
 
 @require_qt()
@@ -24,6 +24,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.session = Session(self.con, self.admin)
         self.cashier_session = Session(self.con, self.cashier)
+        self.shown = capture_refusals(self)
         self.app = get_app()
         assert_no_widget_leaks(self)
         self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
@@ -148,7 +149,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_date.setText("2026-13-45")
         dlg.post()
-        self.assertIn("لم تُرحَّل", dlg.notice.text())
+        self.assertIn("لم تُرحَّل", refusal_text(dlg, self.shown))
         self.assertIsNone(dlg.posted)
         self.assertEqual(self.invoices(), 0)
 
@@ -174,7 +175,7 @@ class PurchasesUiTest(unittest.TestCase):
         second.inv_no.setText("s-1")
         second.post()
         self.assertIsNone(second.posted)
-        self.assertIn("نفس رقم فاتورة المورد", second.notice.text())
+        self.assertIn("نفس رقم فاتورة المورد", refusal_text(second, self.shown))
         self.assertEqual(self.invoices(), 1)
         self.assertEqual(len(second._rows), 1)
         self.assertTrue(second.post_btn.isEnabled())
@@ -221,7 +222,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_no.setText("S-1")
         dlg.post()
-        self.assertIn("صلاحية", dlg.notice.text())
+        self.assertIn("صلاحية", refusal_text(dlg, self.shown))
         self.assertEqual(self.invoices(), 0)
 
     def _draft_back_button(self, form):
@@ -502,7 +503,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIn("5,700.00", dlg._total_lbl.text())
         dlg.post()
         self.assertIsNone(dlg.posted)
-        self.assertIn("قابلية خصم", dlg.notice.text())
+        self.assertIn("قابلية خصم", refusal_text(dlg, self.shown))
         self._confirm_vat(dlg)
         dlg.post()
         self.assertIsNotNone(dlg.posted)
@@ -541,7 +542,7 @@ class PurchasesUiTest(unittest.TestCase):
         dlg.post()
         self.assertIsNone(dlg.posted)
         self.assertEqual(self.invoices(), 0)
-        self.assertIn("حدد حالة ضريبة المورد", dlg.notice.text())
+        self.assertIn("حدد حالة ضريبة المورد", refusal_text(dlg, self.shown))
 
     def test_supplier_switch_resets_tax_exceptions(self):
         from morv.infra import suppliers
@@ -769,7 +770,7 @@ class PurchasesUiTest(unittest.TestCase):
                 dlg = self.payment_dialog(paid)
                 dlg.post()
                 self.assertIsNone(dlg.posted)
-                self.assertIn(expected, dlg.notice.text())
+                self.assertIn(expected, refusal_text(dlg, self.shown))
                 self.assertEqual((self.invoices(), self.movements()), (0, []))
 
     def test_unfunded_account_asks_for_confirmation_before_anything_is_posted(self):

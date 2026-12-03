@@ -85,3 +85,18 @@ def get_app():
         import atexit
         atexit.register(_shutdown)
     return _app
+
+
+def capture_refusals(case) -> list:
+    """Replace the blocking guidance dialog with a recorder so tests read what it was asked to show."""
+    from unittest import mock
+    shown: list = []
+    for target in ("morv.ui.guidance_dialog.show_guidance", "morv.ui.pos_page.show_guidance"):
+        patcher = mock.patch(target, side_effect=lambda parent, g: shown.append(g) or False)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+    return shown
+
+
+def refusal_text(page, shown: list) -> str:
+    return "\n".join([page.notice.text(), *(g.text() for g in shown)])

@@ -2,12 +2,16 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import require_qt
+from tests.qt_app import capture_refusals, refusal_text, require_qt
 from tests.test_ui_sales import _Fixture
 
 
 @require_qt()
 class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.shown = capture_refusals(self)
+
     def page(self, customer=None):
         from morv.ui.pos_page import PosPage
         p = self.destroy_on_cleanup(PosPage(self.session))
@@ -187,7 +191,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("عميل", p.notice.text())
+        self.assertIn("عميل", refusal_text(p, self.shown))
         self.assertEqual(len(p._rows), 1)
 
     def test_credit_rejects_limit_overrun_without_writes(self):
@@ -198,7 +202,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("ائتمان", p.notice.text())
+        self.assertIn("ائتمان", refusal_text(p, self.shown))
         self.assertEqual(len(p._rows), 1)
 
     def test_credit_rejects_inactive_customer_without_writes(self):
@@ -210,7 +214,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("عميل", p.notice.text())
+        self.assertIn("عميل", refusal_text(p, self.shown))
 
     def test_cash_shortage_still_refused_without_writes(self):
         p = self.page()
