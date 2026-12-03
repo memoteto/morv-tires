@@ -247,9 +247,10 @@ class MainWindow(QMainWindow):
             return
         self.go_key(alert.nav_key)
         page = self.pages[alert.nav_key]
-        if alert.kind in ('late', 'due_today'):
+        if alert.kind in ('late', 'due_today', 'whatsapp_reminders'):
             page.setCurrentWidget(page.list_page)
-            page.list_page.open_filter('late' if alert.kind == 'late' else 'today')
+            page.list_page.open_filter({'late': 'late', 'due_today': 'today',
+                                        'whatsapp_reminders': 'reminders'}[alert.kind])
         elif alert.kind == 'interest':
             page.setCurrentWidget(page.list_page)
             page.list_page.recognise_interest()

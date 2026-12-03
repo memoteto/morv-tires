@@ -1,4 +1,5 @@
 """Read-only, recipient-bound installment reminders from the current collection view."""
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -128,19 +129,38 @@ def _eligible_ids(con, config, day, query):
     return tuple(sorted(eligible))
 
 
+def _enabled_config(con, by):
+    try:
+        whatsapp.require_communication(con, by, "installments.manage")
+        config = whatsapp.load(con)
+        require_enabled(config, "installment_reminder")
+    except WhatsAppError:
+        return None
+    return config
+
+
+def reminders_enabled(con, by):
+    return _enabled_config(con, by) is not None
+
+
+def _authorized_ids(con, by, day, query):
+    config = _enabled_config(con, by)
+    return _eligible_ids(con, config, day, query) if config is not None else ()
+
+
+def reminder_count(con, by, *, today=None):
+    """Count eligible contracts without loading list KPIs; reuse the caller's read snapshot."""
+    day = _day(today)
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        return len(_authorized_ids(con, by, day, ""))
+
+
 def reminder_list_view(con, by, query="", *, today=None, limit=None, offset=0):
     """Filter authorized reminder candidates before paging; preserve the ordinary search KPIs."""
     day = _day(today)
     with read_snapshot(con):
         require(con, by, "installments.manage", WhatsAppError)
-        try:
-            whatsapp.require_communication(con, by, "installments.manage")
-            config = whatsapp.load(con)
-            require_enabled(config, "installment_reminder")
-        except WhatsAppError:
-            ids = ()
-        else:
-            ids = _eligible_ids(con, config, day, query)
+        ids = _authorized_ids(con, by, day, query)
         view = installment_view.list_view(con, query=query, filter_key="reminders",
                                           today=day.isoformat(), limit=limit, offset=offset,
                                           reminder_ids=ids)
