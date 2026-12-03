@@ -202,7 +202,7 @@ class Modal(QDialog):
         self.resize(self.width(), min(self.sizeHint().height(), self.maximumHeight()))
 
     def fit_wrapped_text(self) -> None:
-        """Size the body for its wrapped text at the real width; sizeHint alone under-reports it (84 vs 105 px)."""
+        """Size the body to its wrapped text at the real width; sizeHint under-reports it."""
         if self.table_mode:
             return
         self.scroll.widget().setMinimumHeight(self.body.totalHeightForWidth(self.scroll.viewport().width()))
