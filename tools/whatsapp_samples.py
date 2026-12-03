@@ -434,7 +434,24 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
     whatsapp.save(con, by, enabled, expected=original)
     saved_identity = con.execute(
         "SELECT key,value,updated_at FROM settings WHERE key LIKE 'shop.%'").fetchall()
+    previous_nav = win.nav.currentRow()
     try:
+        win.go_key("installments")
+        settle(app)
+        listing = win.pages["installments"].list_page
+        listing.show_preview_id(contract_id)
+        settle(app)
+        actions = [b for _, buttons in listing._action_groups for b in buttons]
+        action = next((b for b in actions if b.text() == "إيصالات التحصيل"), None)
+        if action is None or not action.isEnabled() or not action.isVisible():
+            raise RuntimeError(f"audit: receipt contract entry point missing at {tag}")
+        if not listing.preview_footer.rect().contains(
+                QRect(action.mapTo(listing.preview_footer, QPoint()), action.size())):
+            raise RuntimeError(f"audit: receipt contract entry point clipped at {tag}")
+        capture(win, app, out, f"page_installments_receipt_action_{tag}", report)
+        listing.hide_preview()
+        win.nav.setCurrentRow(previous_nav)
+        settle(app)
         identity = shop.load(con)
         print(f"audit: receipt shop identity before {tag}: name_present={bool(identity.name.strip())}; "
               f"phone_present={bool(identity.phone.strip())}", flush=True)
@@ -509,3 +526,5 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
             con.execute("DELETE FROM settings WHERE key LIKE 'shop.%'")
             con.executemany("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)", saved_identity)
         whatsapp.save(con, by, original, expected=enabled)
+        win.nav.setCurrentRow(previous_nav)
+        settle(app)
