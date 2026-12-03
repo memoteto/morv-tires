@@ -99,6 +99,40 @@ class ReminderWhatsAppTest(unittest.TestCase):
             self.assertEqual(dlg.message.toPlainText(), "")
             self.assertEqual(tuple(f.con.iterdump()), before)
 
+    def test_notification_center_opens_reminders_without_posting(self):
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.ui import workers
+        from morv.ui.alert_center import AlertCenter
+        from morv.ui.shell import MainWindow
+
+        f = self.fixture
+        with patch.object(workers, "SYNC", True):
+            win = own_widget(self, MainWindow(self.session, self.app))
+            win.alert_feed.timer.stop()
+            win.health_timer.stop()
+            win.show()
+            before = tuple(f.con.iterdump())
+            dlg = own_widget(self, AlertCenter(self.session, win))
+            dlg.show()
+            actions = [b for b in dlg.rows.findChildren(QPushButton)
+                       if b.accessibleName().startswith("تذكيرات واتساب اليوم")]
+            self.assertEqual(len(actions), 1)
+            self.assertIn("عقد واحد مؤهل للتذكير", actions[0].accessibleName())
+            actions[0].click()
+            self.assertEqual(dlg.selected_alert.kind, "whatsapp_reminders")
+            self.assertEqual(dlg.selected_key, "installments")
+            win.go_key("installments")
+            listing = win.pages["installments"].list_page
+            listing.search.setText("بحث قديم")
+            win.open_business_alert(dlg.selected_alert)
+            self.assertEqual(listing.filter_key, "reminders")
+            self.assertEqual(listing.search.text(), "")
+            self.assertFalse(listing._debounce.isActive())
+            self.assertEqual([r[0] for r in listing.model.rows], [self.contract])
+            self.assertEqual(listing._reminder_count, 1)
+            self.assertEqual(tuple(f.con.iterdump()), before)
+
     def test_filter_and_selected_contract_action_follow_current_eligibility(self):
         from morv.infra import whatsapp_consents
         from morv.ui.installments_page import InstallmentsPage

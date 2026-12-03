@@ -16,6 +16,8 @@ ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
 
 
 def alert_text(a) -> str:
+    if a.kind == "whatsapp_reminders":
+        return "عقد واحد مؤهل للتذكير" if a.count == 1 else f"{ltr(str(a.count))} عقود مؤهلة للتذكير"
     if a.kind == "late":
         return f"{a.count} عقود متأخرة · {ltr(fmt(a.amount))} — {a.detail}"
     if a.kind == "due_today":
@@ -61,11 +63,11 @@ class NotificationBell(QToolButton):
         self.setAccessibleName("تعذر تحميل الإشعارات" if error else f"مركز الإشعارات · {count}")
 
 
-_TITLES = {"late": "أقساط متأخرة", "due_today": "أقساط اليوم", "old_dot": "إطارات قديمة",
+_TITLES = {"whatsapp_reminders": "تذكيرات واتساب اليوم", "late": "أقساط متأخرة", "due_today": "أقساط اليوم", "old_dot": "إطارات قديمة",
            "safe_count": "جرد الخزنة", "backup": "النسخ الاحتياطي", "cash_close": "الإقفال اليومي",
            "period_lock": "قفل الفترة المالية", "interest": "مراجعة فوائد التقسيط",
            "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء"}
-_ICONS = {"late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
+_ICONS = {"whatsapp_reminders": "whatsapp", "late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
           "backup": "shield-halved", "cash_close": "cash-register", "period_lock": "lock", "interest": "percent",
           "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users"}
 

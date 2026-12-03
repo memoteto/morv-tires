@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.infra import (backup, cash_closing, installment_view, interest_review, ledger,
-                        period_lock, reports, safe_count, stock_view, users)
+                        period_lock, reports, safe_count, stock_view, users, whatsapp_reminders)
 
 OLD_DOT_YEARS = 3
 
@@ -75,6 +75,10 @@ def get(con: sqlite3.Connection, today: str | None = None, *, by=None, cache=Non
     permissions = users.permissions(con, by) if by is not None else set(_PERMISSIONS.values())
     permitted = lambda kind: _PERMISSIONS[kind] in permissions
     alerts = _due_alerts(con, today_s) if permitted('late') else []
+    if by is not None and permitted("whatsapp_reminders") and "whatsapp.communicate" in permissions:
+        count = whatsapp_reminders.reminder_count(con, by, today=today_s)
+        if count:
+            alerts.append(Alert("warn", "whatsapp_reminders", count, 0, "", "installments"))
     old_dot = _old_dot_alert(con, today_d) if permitted('old_dot') else None
     if old_dot:
         alerts.append(old_dot)
@@ -90,6 +94,8 @@ def get(con: sqlite3.Connection, today: str | None = None, *, by=None, cache=Non
 
 
 def can_open(con, by, nav_key: str, *, kind=None) -> bool:
+    if kind == "whatsapp_reminders":
+        return nav_key == "installments" and allowed(con, by, kind)
     if nav_key == "treasury":
         if kind in ('cash_close', 'period_lock'):
             return allowed(con, by, kind)
@@ -101,6 +107,7 @@ def can_open(con, by, nav_key: str, *, kind=None) -> bool:
 
 _PERMISSIONS = {
     "late": "installments.manage", "due_today": "installments.manage",
+    "whatsapp_reminders": "installments.manage",
     "old_dot": "stock.pick_lot", "safe_count": "treasury.view",
     "backup": "settings.edit", "cash_close": "treasury.close",
     "period_lock": "period.lock", "interest": "installments.manage",
@@ -109,6 +116,8 @@ _PERMISSIONS = {
 
 
 def allowed(con, by, kind):
+    if kind == "whatsapp_reminders":
+        return whatsapp_reminders.reminders_enabled(con, by)
     return kind in _PERMISSIONS and users.has_permission(con, by, _PERMISSIONS[kind])
 
 
@@ -121,7 +130,8 @@ def active(con, by, today=None, *, cache=None):
 def visible(con, by, alerts):
     """Recheck current permissions before publishing a potentially older worker snapshot."""
     permissions = users.permissions(con, by)
-    filtered = tuple(a for a in alerts if a.tone != 'ok' and _PERMISSIONS.get(a.kind) in permissions)
+    filtered = tuple(a for a in alerts if a.tone != 'ok' and _PERMISSIONS.get(a.kind) in permissions
+                     and (a.kind != "whatsapp_reminders" or allowed(con, by, a.kind)))
     return alerts if filtered == alerts else filtered
 
 
