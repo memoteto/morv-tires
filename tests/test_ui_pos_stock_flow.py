@@ -9,7 +9,12 @@ from tests.test_ui_pos_customer_lookup import PosFixture
 @require_qt()
 class PosStockFlowTest(PosFixture):
     def setUp(self):
+        from unittest import mock
         super().setUp()
+        # A real refusal dialog would block the test run in exec(); tests read what it was asked to show.
+        shown = mock.patch("morv.ui.pos_page.show_guidance", return_value=False)
+        self.guidance_shown = shown.start()
+        self.addCleanup(shown.stop)
         self.ids = {}
         for kind, code, name, barcode, price in (
             ("tire", "TR-FLOW", "إطار تجريبي 205/60R16", "12345678", 150000),
@@ -118,8 +123,6 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(form.pay1_method.currentData(), "cash")
 
     def test_short_stock_rolls_back_prior_line_then_retry_posts_once(self):
-        from unittest import mock
-
         form = self.page()
         self.add_item(form, "tire", "TR-FLOW", 1)
         battery = self.add_item(form, "battery", "BT-FLOW", 3)
@@ -127,8 +130,8 @@ class PosStockFlowTest(PosFixture):
         before = self.snapshot()
         key = form._request_key
         layout = (form.size(), form.post_btn.geometry(), form.item_search.geometry(), form._rows[0]["widget"].geometry())
-        with mock.patch("morv.ui.pos_page.show_guidance", return_value=False) as shown:
-            form.post_btn.click()
+        shown = self.guidance_shown
+        form.post_btn.click()
         self.app.processEvents()
         self.assertEqual((form.size(), form.post_btn.geometry(), form.item_search.geometry(),
                           form._rows[0]["widget"].geometry()), layout, "the refusal must not move the page")
@@ -277,6 +280,7 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
         form.post_btn.click()
         self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
+        self.guidance_shown.assert_called_once()
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
 
@@ -342,6 +346,8 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("13500.00")
         form.post_btn.click()
         self.assertIsNone(form.posted)
+        self.guidance_shown.assert_called_once()
+        self.assertEqual(self.guidance_shown.call_args.args[1].facts[1].value, "9")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
 
     def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):

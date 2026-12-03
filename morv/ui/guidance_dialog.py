@@ -139,6 +139,7 @@ class GuidanceDialog(Modal):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self.fit_wrapped_text()
         self.primary.setFocus()
 
 
