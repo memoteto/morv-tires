@@ -10,6 +10,7 @@ FORBIDDEN_NAMES = {"tire_shop_live.db"}
 
 # sqlite3 raises this on a closed connection; renamed here so the UI need not import sqlite3
 ClosedDatabase = sqlite3.ProgrammingError
+DatabaseFailure = sqlite3.Error
 
 
 class UnsafeDatabase(RuntimeError):

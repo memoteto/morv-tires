@@ -1,5 +1,4 @@
 """Independent need entry and supplier decision matrix with centrally priced purchase plans."""
-import sqlite3
 import uuid
 
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
@@ -9,6 +8,7 @@ from morv.core.money import fmt
 from morv.core.rfq_compare import Pick, build_plan, compare_offers, line_issues, offer_issues, search
 from morv.core.text import ltr
 from morv.infra import rfq_comparison
+from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_pricing import price_basket
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentTableDialog
@@ -435,7 +435,7 @@ class DecisionDialog(DocumentTableDialog):
                 expected_token=self.data.token,
                 request_key=self._key[1],method=self.method,picks=tuple((lid,q) for lid,q in self.picks.items() if q),
                 reason=self.reason.text())
-        except (ValueError, sqlite3.Error) as error:
+        except (ValueError, DatabaseFailure) as error:
             self.plan = None
             self.ready_serial = -1
             self.approve_button.setEnabled(False)

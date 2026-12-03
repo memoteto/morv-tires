@@ -255,3 +255,27 @@ class DecisionUiTest(unittest.TestCase):
             QItemSelectionModel.SelectionFlag.Rows)
         dialog.accept()
         self.assertEqual(dialog.selected_request,(saved.request_id,saved.revision_id))
+
+
+    def test_write_failure_retains_draft_and_retry_creates_one_award(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.approve_button.isEnabled()))
+        chosen = dict(window.picks)
+        self.f.con.execute("CREATE TEMP TRIGGER fail_decision_write BEFORE INSERT ON rfq_award_lines "
+                           "BEGIN SELECT RAISE(ABORT,'simulated write failure'); END")
+        window.approve()
+        self.assertIsNone(window.saved)
+        self.assertEqual(window.picks,chosen)
+        self.assertEqual(window.entries[0]['qty'],4)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM comparison_cycles').fetchone()[0],0)
+        self.assertFalse(window.approve_button.isEnabled())
+        self.f.con.execute('DROP TRIGGER fail_decision_write')
+        window.invalidate('manual')
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.reason.setText('retry the reviewed plan')
+        self.assertTrue(window.approve_button.isEnabled())
+        window.approve()
+        self.assertIsNotNone(window.saved)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_awards').fetchone()[0],1)

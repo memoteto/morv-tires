@@ -1,10 +1,10 @@
 """Offer-linked approval history and explicit cancellation of unreceived plan quantities."""
-import sqlite3
 import uuid
 
 from PySide6.QtWidgets import QLineEdit
 
 from morv.infra import rfq_awards
+from morv.infra.db.connection import DatabaseFailure
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
 from morv.ui.widgets import field, muted
@@ -28,7 +28,7 @@ class CancelPlanDialog(Modal):
         try:
             rfq_awards.cancel_award(self.session.con,self.session.user,award_id=self.award_id,
                 request_key=self.key,reason=self.reason.text())
-        except (ValueError,sqlite3.Error) as error:
+        except (ValueError,DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         self.saved = True
