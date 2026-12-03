@@ -125,7 +125,7 @@ def _purchase_document(con, document_id):
         raise WhatsAppError("مرتجع المشتريات غير موجود أو معكوس أو المورد موقوف")
     identity, number, party_id, name, day, amount, tax, credit_note = row
     lines = tuple(ReturnItem(*r) for r in con.execute(
-        "SELECT i.name,l.qty,p.supplier_invoice_no,l.tax_amount,NULL,coalesce(pl.dot,'') "
+        "SELECT i.name,l.qty,coalesce(nullif(p.supplier_invoice_no,''),p.number),l.tax_amount,NULL,coalesce(pl.dot,'') "
         "FROM purchase_return_lines l JOIN purchase_lines pl ON pl.id=l.purchase_line_id "
         "JOIN purchase_invoices p ON p.id=pl.invoice_id JOIN items i ON i.id=pl.item_id "
         "WHERE l.return_id=? ORDER BY l.line_no", (document_id,)))
@@ -176,15 +176,16 @@ def prepare_return_preview(con, by, kind, document_id, party_id, selected_phone)
             raise WhatsAppError("المرتجع لا يخص المستلم المحدد")
         phone = whatsapp_consents.require_current(con, KINDS[kind][0], party_id, kind, selected_phone)
         identity = shop.load(con)
-        values = {"رقم_المرتجع": doc.number, "التاريخ": doc.day, "مبلغ_التسوية": fmt(doc.amount),
+        values = {"رقم_المرتجع": doc.number, "التاريخ": doc.day,
                   "ضريبة_المرتجع": fmt(doc.tax), "اسم_المحل": identity.name,
                   "رقم_التواصل": identity.whatsapp or identity.phone}
         if kind == "sale_return":
             values.update({"اسم_العميل": doc.party_name, "رقم_الفاتورة": doc.invoice,
+                           "إجمالي_المرتجع": fmt(doc.amount),
                            "تفاصيل_التسوية": "\n".join(f"{label}: {fmt(amount)} جنيه"
                                                         for label, amount in settlement_details(doc))})
         else:
-            values["اسم_المورد"] = doc.party_name
+            values.update({"اسم_المورد": doc.party_name, "مبلغ_التسوية": fmt(doc.amount)})
         return ReturnPreview(doc, phone, identity, configured_message(config, kind, values))
 
 
