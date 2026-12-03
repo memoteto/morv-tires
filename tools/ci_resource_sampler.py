@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+from tools.ci_test_watchdog import read_last_progress
+
 MAX_SAMPLES = 400
 
 
@@ -69,13 +71,10 @@ def read_process_metrics(pid):
 
 
 def _last_progress(folder, pid):
-    try:
-        progress = json.loads((folder / "progress.json").read_text(encoding="utf-8"))
-        if isinstance(progress, dict) and progress.get("pid") == pid:
-            return {k: progress.get(k) for k in ("phase", "test", "monotonic_ns")}
-    except (OSError, ValueError):
-        pass
-    return None
+    progress = read_last_progress(folder, pid)
+    if progress is None:
+        return None
+    return {k: progress.get(k) for k in ("phase", "test", "monotonic_ns")}
 
 
 class ResourceSampler:
