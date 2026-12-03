@@ -28,6 +28,7 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
     _capture_quick(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
+    _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
@@ -193,3 +194,116 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 dlg.deleteLater()
     finally:
         whatsapp.save(con, by, original, expected=enabled)
+
+def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, settle):
+    from dataclasses import replace
+    from datetime import date, timedelta
+
+    from morv.core.sales_rules import Payment
+    from morv.infra import installment_view, installments, sales, whatsapp
+    from morv.infra.sales import SaleLineIn
+    from morv.ui import tokens
+    from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
+
+    con, by = session.con, session.user
+    party = _party(session, "customer", "عميل تذكير تجريبي", "01099997777", "01199997777")
+    grant = whatsapp_consents.status(con, by, "customer", party.id, "installment_reminder", party.mobile)
+    if grant is None or not grant.active:
+        whatsapp_consents.grant(con, by, "customer", party.id, "installment_reminder", party.mobile,
+                                confirmed=True, expected=grant)
+    existing = con.execute("SELECT id FROM installment_contracts WHERE request_key=?",
+                           ("audit-wa-reminder-contract",)).fetchone()
+    today = date.today()
+    if existing is None:
+        item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
+        sale = sales.post_sale(con, by, request_key="audit-wa-reminder-sale", customer_id=party.id,
+                              lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("installment", 20000)],
+                              sale_date=today.isoformat())
+        contract_id = installments.post_contract(
+            con, by, request_key="audit-wa-reminder-contract", sale_id=sale.id, down=5000, rate_bp=1500,
+            months=2, first_due=(today + timedelta(days=30)).isoformat(), national_id="29001011201234",
+            down_method="cash", contract_date=today.isoformat(), whatsapp_ok=True).id
+    else:
+        contract_id = existing[0]
+    row = installment_view.collection_view(con, contract_id).rows[0]
+    original = whatsapp.load(con)
+    templates = dict(original.templates, installment_reminder=(
+        "مرحبًا {اسم_العميل}،\nتذكير بالقسط {رقم_القسط} من العقد {رقم_العقد}.\n"
+        "الاستحقاق: {تاريخ_الاستحقاق}، المتبقي: {المبلغ_المستحق} جنيه."))
+    enabled = replace(original, enabled=True, enabled_types=("installment_reminder",), templates=templates,
+                      reminder_offsets=((today - date.fromisoformat(row.due_date)).days,))
+    whatsapp.save(con, by, enabled, expected=original)
+    previous_nav = win.nav.currentRow()
+    try:
+        win.go_key("installments")
+        settle(app)
+        page = win.pages["installments"]
+        listing = page.list_page
+        listing.hide_preview()
+        listing.open_filter("reminders")
+        settle(app)
+        if not any(r[0] == contract_id for r in listing.model.rows):
+            raise RuntimeError(f"audit: reminder filter missed eligible contract at {tag}")
+        capture(win, app, out, f"page_installments_reminders_{tag}", report)
+        listing.show_preview_id(contract_id)
+        settle(app)
+        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
+        reminder = next((b for b in actions if b.text() == "تذكير عبر واتساب"), None)
+        if reminder is None or not reminder.isVisible() or not reminder.isEnabled():
+            raise RuntimeError(f"audit: reminder action missing at {tag}")
+        collect = next(b for b in actions if b.text() == "تحصيل قسط")
+        available = max(0, listing.preview.width() - 2 * tokens.LAYOUT["preview_padding"])
+        needed = collect.sizeHint().width() + reminder.sizeHint().width() + 8
+        grid = next(grid for grid, buttons in listing._action_groups if collect in buttons)
+        print(f"audit: reminder row {tag}: available={available} needed={needed} "
+              f"preview={listing.preview.geometry().getRect()} footer={listing.preview_footer.geometry().getRect()} "
+              f"group={collect.parentWidget().geometry().getRect()} "
+              f"grid={grid.geometry().getRect()} direction={collect.parentWidget().layoutDirection()} "
+              f"origin={grid.originCorner()} spacing={grid.spacing()}", flush=True)
+        for action in (collect, reminder):
+            print(f"audit: action {action.text()}: rect={action.geometry().getRect()} "
+                  f"hint={action.sizeHint().toTuple()} min_hint={action.minimumSizeHint().toTuple()} "
+                  f"min={action.minimumSize().toTuple()} max={action.maximumSize().toTuple()} "
+                  f"visible={action.isVisible()} slot={grid.getItemPosition(grid.indexOf(action))}", flush=True)
+        capture(win, app, out, f"page_installments_reminder_action_diagnostic_{tag}", report)
+        if collect.parentWidget() is not reminder.parentWidget():
+            raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
+        if available >= needed and (collect.geometry().top() != reminder.geometry().top()
+                                    or collect.height() != reminder.height()
+                                    or collect.geometry().left() <= reminder.geometry().right()):
+            raise RuntimeError(f"audit: reminder and collect actions are not side by side in RTL at {tag}")
+        header = listing.view.horizontalHeader()
+        print(f"audit: reminder table {tag}: viewport={listing.view.viewport().width()} "
+              f"header={header.length()} horizontal_max={listing.view.horizontalScrollBar().maximum()}", flush=True)
+        capture(win, app, out, f"page_installments_reminder_action_{tag}", report)
+        dlg = ReminderWhatsAppPreview(session, contract_id, win)
+        try:
+            dlg.show()
+            for state in ("choose", "message"):
+                if state == "message":
+                    dlg.row.setCurrentIndex(1)
+                    dlg.phone.setCurrentIndex(1)
+                    if dlg.prepared is None or not dlg.message.toPlainText():
+                        raise RuntimeError(f"audit: reminder preview missing at {tag}")
+                settle(app)
+                if (dlg.open_button.isEnabled() != (state == "message")
+                        or not dlg.open_button.isVisibleTo(dlg)
+                        or not dlg.footer.rect().contains(
+                            QRect(dlg.open_button.mapTo(dlg.footer, QPoint()), dlg.open_button.size()))
+                        or dlg.scroll.horizontalScrollBar().maximum()
+                        or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
+                    raise RuntimeError(f"audit: reminder preview clipped or invalid at {tag}")
+                print(f"audit: reminder dialog {tag} {state}: window={dlg.width()}x{dlg.height()} "
+                      f"message={dlg.message.width()}x{dlg.message.height()}", flush=True)
+                capture(dlg, app, out, f"dlg_whatsapp_reminder_{state}_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+        listing.hide_preview()
+        listing.set_filter("all")
+        settle(app)
+    finally:
+        whatsapp.save(con, by, original, expected=enabled)
+        win.nav.setCurrentRow(previous_nav)
+        settle(app)
