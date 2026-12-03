@@ -394,6 +394,7 @@ class PosPage(QWidget):
         self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.post_print_btn = QPushButton("اعتماد وطباعة")
         self.post_print_btn.setIcon(icons.icon("printer", tokens.ICON_MUTED, 16))
+        self.post_print_btn.setToolTip("اعتماد وطباعة (F10)")
         self.post_print_btn.clicked.connect(lambda: self.post(and_print=True))
         self.summary_footer.add_action(self.post_print_btn)
         self._on_method_changed()
@@ -435,10 +436,16 @@ class PosPage(QWidget):
         # and a children-only context then ignored every key until the user clicked inside
         ctx = Qt.ShortcutContext.WindowShortcut
         for key, slot in (("F2", self.item_search.setFocus), ("F4", self._focus_customer),
-                          ("F8", self.pay1_method.setFocus), ("F9", self.post)):
+                          ("F6", self._focus_last_quantity), ("F8", self.pay1_method.setFocus),
+                          ("F9", self.post), ("F10", lambda: self.post(and_print=True))):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(ctx)
             sc.activated.connect(slot)
+
+    def _focus_last_quantity(self) -> None:
+        if self._rows:
+            self._rows[-1]["qty_spin"].setFocus()
+            self._rows[-1]["qty_spin"].selectAll()
 
     def _focus_customer(self) -> None:
         self.customer.open_search()
@@ -1131,6 +1138,7 @@ class PosPage(QWidget):
         self.number_edit.setText(sales.next_number_preview(self.session.con))
         self._stamp()
         self._on_row_changed()
+        self.item_search.setFocus()
 
     def has_draft(self) -> bool:
         return bool(
