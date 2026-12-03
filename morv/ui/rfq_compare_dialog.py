@@ -212,7 +212,8 @@ class ComparisonActions:
             self.saved = rfq_awards.approve(
                 self.session.con, self.session.user, request_id=self.request_id,
                 expected_revision=self.data["revision_id"], expected_award=self.data["last_award_id"],
-                request_key=self._key[1], method=self.method, picks=picks, reason=self.reason.text())
+                request_key=self._key[1], method=self.method, picks=picks, reason=self.reason.text(),
+                expected_quotes=getattr(self, "expected_quotes", None))
         except ValueError as error:
             self.notice.show_message(str(error))
             return

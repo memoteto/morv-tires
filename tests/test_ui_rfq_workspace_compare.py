@@ -207,6 +207,23 @@ class WorkspaceCompareTest(unittest.TestCase):
         self.assertTrue(c.panel.isVisible())
         self.assertEqual(c.plan, plan)
 
+    def test_quote_changed_between_precheck_and_atomic_approval_is_rejected(self):
+        from morv.infra import rfq_awards
+        w = self.window()
+        c = w.comparison
+        c.run_best()
+        original = rfq_awards.approve
+
+        def change_then_approve(*args, **kwargs):
+            self.f.quote(self.f.sup[0], 11000, 22000, previous=self.f.a)
+            return original(*args, **kwargs)
+
+        with patch('morv.infra.rfq_awards.approve', side_effect=change_then_approve):
+            c.approve()
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM rfq_awards').fetchone()[0], 0)
+        self.assertFalse(w.approve_button.isEnabled())
+        self.assertIn('أعد المقارنة', w.notice.text())
+
     def test_cached_matrix_reads_do_not_query_database(self):
         w = self.window()
         w.comparison.run_best()

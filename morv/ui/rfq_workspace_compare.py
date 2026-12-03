@@ -111,6 +111,7 @@ class WorkspaceComparison(ComparisonActions, QObject):
     def loaded(self, data, awards):
         self.invalidate()
         self.data, self.request_id = data, self.w.request_id
+        self.expected_quotes = tuple(o.quote_id for o in data['offers'])
         self.saved, self._key = None, None
         self.today = date.today().isoformat()
         self.can_view = self.session.can('purchases.rfq.view')

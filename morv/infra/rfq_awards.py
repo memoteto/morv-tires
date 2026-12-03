@@ -76,7 +76,7 @@ def _search_note(method, needs, offers, plan, today):
 
 
 def approve(con, by, *, request_id, expected_revision, expected_award, request_key, method, picks,
-            reason="", today=None):
+            reason="", today=None, expected_quotes=None):
     """Approve a plan priced here from stored quotes; picks are (quote_line_id, qty) pairs."""
     _require(con, by, "purchases.rfq.approve")
     integer(request_id, "الطلب", 1)
@@ -90,6 +90,8 @@ def approve(con, by, *, request_id, expected_revision, expected_award, request_k
     picks = tuple((integer(a, "سطر العرض", 1), integer(b, "الكمية", 1)) for a, b in picks)
     digest = _hash("approve", request_id, expected_revision, expected_award, method, sorted(picks), reason)
     today = today or date.today().isoformat()
+    if expected_quotes is not None:
+        expected_quotes = tuple(sorted(integer(q, "إصدار العرض المتوقع", 1) for q in expected_quotes))
     with transaction(con):
         old = _replay(con, "rfq_awards", key, digest)
         if old:
@@ -102,6 +104,8 @@ def approve(con, by, *, request_id, expected_revision, expected_award, request_k
         if _effective(con, request_id):
             raise RfqError("يوجد اعتماد ساري لهذا الطلب؛ ألغه أولًا")
         offers = data["offers"]
+        if expected_quotes is not None and tuple(sorted(o.quote_id for o in offers)) != expected_quotes:
+            raise RfqError("تغيرت عروض الموردين؛ أعد المقارنة")
         where = {lid: (oi, li) for oi, o in enumerate(offers) for li, lid in enumerate(o.line_ids)}
         chosen = []
         for lid, qty in picks:
