@@ -1,5 +1,6 @@
 """Verify real watchdog stack capture, fatal exit evidence and bounded parent timeout."""
 import json
+import signal
 import sys
 import tempfile
 import unittest
@@ -53,7 +54,9 @@ class WatchdogTest(unittest.TestCase):
             summary = json.loads(path.read_text(encoding="utf-8"))
             stacks = (path.parent / "thread-stacks.log").read_text(
                 encoding="utf-8", errors="replace")
-            self.assertEqual(code, 0 if mode == "slow" else 1)
+            expected = {"abort": 3 if sys.platform == "win32" else 1, "slow": 0, "timeout": 1}
+            self.assertEqual(code, expected[mode])
+            self.assertEqual(summary["observer_exit"], code)
             self.assertEqual(summary["watchdog"]["last_progress"]["test"], "synthetic.blocked")
             return summary, stacks
 
@@ -74,6 +77,11 @@ class WatchdogTest(unittest.TestCase):
 
     def test_aborted_child_retains_fatal_evidence(self):
         summary, stacks = self.run_child("abort")
+        # Windows CRT abort exits with 3; POSIX exposes the terminating signal.
+        self.assertEqual(summary["child_returncode"], 3 if sys.platform == "win32" else -signal.SIGABRT)
+        self.assertEqual(summary["classification"], "missing-or-invalid-checkpoints")
+        self.assertFalse(summary["checkpoints_complete"])
+        self.assertFalse(summary["manifest"]["present"])
         self.assertEqual(summary["watchdog"]["status"], "fatal-or-signal-exit")
         self.assertTrue(summary["watchdog"]["fatal_marker"])
         self.assertIn('File "<string>"', stacks)
