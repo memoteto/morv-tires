@@ -88,7 +88,7 @@ def _summary(returncode, pid, entries, complete, manifest):
             "checkpoints_complete": valid, "manifest": manifest}
 
 
-def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None):
+def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None, sample_seconds=None):
     evidence.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="shard-", dir=evidence))
     trace = folder / "checkpoints.jsonl"
@@ -103,13 +103,18 @@ def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None):
     else:
         env.pop("MORV_TEST_WATCHDOG_DIR", None)
         env.pop("MORV_TEST_STALL_SECONDS", None)
+    sampler = None
+    if sample_seconds is not None:
+        from tools.ci_resource_sampler import ResourceSampler
+
+        sampler = ResourceSampler(folder, sample_seconds, timeout)
     started = time.monotonic_ns()
     (folder / "environment.json").write_text(json.dumps(_environment(), indent=2), encoding="utf-8")
     timed_out = False
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL) as child:
         pid = child.pid
         try:
-            returncode = child.wait(timeout=timeout)
+            returncode = (child.wait(timeout=timeout) if sampler is None else sampler.wait(child))
         except subprocess.TimeoutExpired:
             timed_out = True
             child.kill()
@@ -120,6 +125,8 @@ def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None):
         from tools.ci_test_watchdog import collect_watchdog_evidence
 
         summary["watchdog"] = collect_watchdog_evidence(folder, timed_out, returncode)
+    if sampler is not None:
+        summary["resources"] = sampler.summary()
     if timed_out:
         summary.update(classification="observer-timeout", observer_exit=1)
     summary.update(schema_version=1, observer_pid=os.getpid(), elapsed_ns=time.monotonic_ns() - started)
@@ -137,13 +144,15 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--stall-seconds", type=int, default=120)
     parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--sample-seconds", type=float, default=5)
     args = parser.parse_args()
     sys.path.insert(0, str(ROOT))
     command = [sys.executable, str(ROOT / "tools" / "ci_shards.py"), "run",
                "--platform", args.platform, "--count", str(args.count), "--index", str(args.index),
                "--report", str(args.report.resolve())]
     return observe(command, args.evidence, args.report,
-                   stall_seconds=args.stall_seconds, timeout=args.timeout)
+                   stall_seconds=args.stall_seconds, timeout=args.timeout,
+                   sample_seconds=args.sample_seconds)
 
 
 if __name__ == "__main__":
