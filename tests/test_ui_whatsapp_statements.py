@@ -122,13 +122,14 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 page.show()
                 page.show_preview_id(identity)
 
-                def groups():
+                def groups(page=page):
                     return [(grid, buttons) for grid, buttons in page._action_groups
                             if any(b.text() in labels for b in buttons)]
 
                 self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()], [labels])
                 grid, (history, statement) = groups()[0]
-                self.assertTrue(wait_until(lambda: history.isVisible() and statement.isVisible()))
+                self.assertTrue(wait_until(
+                    lambda history=history, statement=statement: history.isVisible() and statement.isVisible()))
                 self.assertEqual(history.geometry().top(), statement.geometry().top())
                 self.assertEqual(history.height(), statement.height())
                 self.assertGreater(history.geometry().left(), statement.geometry().left())
