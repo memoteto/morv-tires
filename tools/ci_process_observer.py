@@ -88,7 +88,8 @@ def _summary(returncode, pid, entries, complete, manifest):
             "checkpoints_complete": valid, "manifest": manifest}
 
 
-def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None, sample_seconds=None):
+def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None, sample_seconds=None,
+            shard=None, ui_root=None):
     evidence.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="shard-", dir=evidence))
     trace = folder / "checkpoints.jsonl"
@@ -109,7 +110,8 @@ def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None, sa
 
         sampler = ResourceSampler(folder, sample_seconds, timeout)
     started = time.monotonic_ns()
-    (folder / "environment.json").write_text(json.dumps(_environment(), indent=2), encoding="utf-8")
+    environment = _environment()
+    (folder / "environment.json").write_text(json.dumps(environment, indent=2), encoding="utf-8")
     timed_out = False
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL) as child:
         pid = child.pid
@@ -132,6 +134,14 @@ def observe(command, evidence, manifest, *, stall_seconds=None, timeout=None, sa
     summary.update(schema_version=1, observer_pid=os.getpid(), elapsed_ns=time.monotonic_ns() - started)
     (folder / "process.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print("MORV_PROCESS " + json.dumps(summary), flush=True)
+    if shard is not None:
+        try:
+            from tools.ci_diagnostic_report import write_report
+
+            write_report(folder, manifest, summary, environment, shard, ui_root)
+        except Exception as error:
+            # Report generation is separate from the existing fail-closed exit gate.
+            print("MORV_DIAGNOSTIC_UNAVAILABLE " + type(error).__name__, file=sys.stderr, flush=True)
     return summary["observer_exit"]
 
 
@@ -152,7 +162,9 @@ def main():
                "--report", str(args.report.resolve())]
     return observe(command, args.evidence, args.report,
                    stall_seconds=args.stall_seconds, timeout=args.timeout,
-                   sample_seconds=args.sample_seconds)
+                   sample_seconds=args.sample_seconds,
+                   shard={"platform": args.platform, "index": args.index, "count": args.count},
+                   ui_root=os.getenv("MORV_UI_FAILURE_DIR"))
 
 
 if __name__ == "__main__":
