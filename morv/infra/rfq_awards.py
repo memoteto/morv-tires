@@ -76,7 +76,7 @@ def _search_note(method, needs, offers, plan, today):
 
 
 def approve(con, by, *, request_id, expected_revision, expected_award, request_key, method, picks,
-            reason="", today=None):
+            reason="", today=None, expected_quotes=None):
     """Approve a plan priced here from stored quotes; picks are (quote_line_id, qty) pairs."""
     _require(con, by, "purchases.rfq.approve")
     integer(request_id, "الطلب", 1)
@@ -112,22 +112,28 @@ def approve(con, by, *, request_id, expected_revision, expected_award, request_k
         note = _search_note(method, data["needs"], offers, plan, today)
         if (method == "manual" or not plan.complete or plan.warnings) and len(reason) < 3:
             raise RfqError("اكتب سبب الاعتماد: اختيار يدوي أو نقص أو تنبيهات")
+        from morv.infra import rfq_identity
+        identity = rfq_identity.enabled(con)
+        if expected_quotes is not None and sorted(expected_quotes) != sorted(o.quote_id for o in offers):
+            raise RfqError('تغيرت عروض الموردين؛ أعد المقارنة')
+        cycle, matches = rfq_identity.context(con, request_id, expected_revision, offers) if identity else (None, {})
         number = con.execute("SELECT coalesce(max(award_no),0)+1 FROM rfq_awards WHERE request_id=?",
                              (request_id,)).fetchone()[0]
         award_id = con.execute(
             "INSERT INTO rfq_awards(request_id,rfq_revision_id,award_no,previous_award_id,request_key,payload_hash,"
-            "method,economic,payable,baskets_json,search_json,warnings_json,reason,user_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"method,economic,payable,baskets_json,search_json,warnings_json,reason,user_id{',cycle_id' if identity else ''}) "
+            f"VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?{',?' if identity else ''})",
             (request_id, expected_revision, number, expected_award, key, digest, method, plan.economic,
              plan.payable, _json(_basket_snapshot(offers, plan)), _json(note), _json(list(plan.warnings)),
-             reason, by.id)).lastrowid
+             reason, by.id, *((cycle,) if identity else ()))).lastrowid
         position = 0
         for _, basket in plan.baskets:
             for pick, values in zip(plan.picks[position:position + len(basket.line_values)], basket.line_values,
                                     strict=True):
                 con.execute("INSERT INTO rfq_award_lines(award_id,quote_line_id,qty,cost,payable,invoice_share,"
-                            "freight_share) VALUES(?,?,?,?,?,?,?)",
-                            (award_id, offers[pick.offer_index].line_ids[pick.line_index], pick.qty, *values))
+                            f"freight_share{',need_id' if identity else ''}) VALUES(?,?,?,?,?,?,?{',?' if identity else ''})",
+                            (award_id, offers[pick.offer_index].line_ids[pick.line_index], pick.qty, *values,
+                             *((matches[offers[pick.offer_index].line_ids[pick.line_index]],) if identity else ())))
             position += len(basket.line_values)
         con.execute("UPDATE rfq_awards SET sealed=1 WHERE id=?", (award_id,))
         audit(con, by, "rfq.award", "rfq_award", award_id, _json(dict(request=request_id, method=method,

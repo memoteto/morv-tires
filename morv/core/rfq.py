@@ -88,7 +88,7 @@ class RequestLine:
 
 @dataclass(frozen=True)
 class QuoteLine:
-    request_line_id: int
+    request_line_id: int | None
     lot_key: str
     available_qty: int
     unit_price: int | None = None
@@ -104,7 +104,10 @@ class QuoteLine:
     notes: str = ""
 
     def validate(self):
-        integer(self.request_line_id, "سطر الطلب", 1)
+        if self.request_line_id is not None:
+            integer(self.request_line_id, "سطر الطلب", 1)
+        else:
+            integer(self.offered_item_id, "الصنف في العرض الوارد", 1)
         text(self.lot_key, "هوية الدفعة", required=True, maximum=100)
         integer(self.available_qty, "الكمية المتاحة")
         if self.unit_price is not None:
