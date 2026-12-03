@@ -47,10 +47,18 @@ class TrackingResult(unittest.TextTestResult):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.started = []
+        self.watchdog = None
 
     def startTest(self, test):
         self.started.append(test.id())
+        if self.watchdog is not None:
+            self.watchdog.progress("test", test.id())
         super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        if self.watchdog is not None:
+            self.watchdog.progress("between-tests", test.id())
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
@@ -103,6 +111,11 @@ def run_shard(args):
     sys.path.insert(0, str(ROOT))
     from tools.ci_process_observer import checkpoint
 
+    from tools.ci_test_watchdog import TestWatchdog
+
+    watchdog = TestWatchdog.from_environment()
+    if watchdog is not None:
+        watchdog.progress("discovery")
     checkpoint("shard_started")
     discovered = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     tests = list(iter_tests(discovered))
@@ -113,8 +126,15 @@ def run_shard(args):
     all_ids = [test.id() for test in tests]
     print(f"Shard {args.index + 1}/{args.count}: {len(selected)} of {len(tests)} tests; "
           f"estimated module loads: {loads}", flush=True)
-    runner = unittest.TextTestRunner(verbosity=2, resultclass=TrackingResult)
+    def result_factory(*args, **kwargs):
+        result = TrackingResult(*args, **kwargs)
+        result.watchdog = watchdog
+        return result
+
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=result_factory)
     result = runner.run(unittest.TestSuite(selected))
+    if watchdog is not None:
+        watchdog.progress("finalizing")
     success = result.wasSuccessful() and Counter(result.started) == Counter(selected_ids)
     checkpoint("tests_finished", success=success, started=len(result.started))
     report = {"index": args.index, "count": args.count, "platform": args.platform,
