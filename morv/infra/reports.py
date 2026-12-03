@@ -21,7 +21,7 @@ GROUPS = (("المالية", ("income", "trial", "journal", "ledger", "partner",
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "suppliers", "supplier_aging")),
-          ("الخزينة", ("collections", "expenses")))
+          ("الخزينة", ("collections", "expenses", "cash_count_history")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
 TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
@@ -29,6 +29,7 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "aging": "أعمار ديون التقسيط", "credit_aging": "أعمار البيع الآجل",
           "suppliers": "أرصدة الموردين", "partner": "كشف حساب الشريك",
           "suspended": "الأرصدة المعلّقة", "stock_valuation": "تقييم المخزون", "expenses": "المصروفات حسب البند",
+          "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "returns": "مرتجعات البيع",
           "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف"}
 NEEDS_PARAM = {"ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
@@ -192,6 +193,73 @@ def suspended(con) -> Table:
         note = f" · تحذير: المستندات لا تطابق الدفتر (عجز {fmt(r.shortage_drift)}، زيادة {fmt(r.overage_drift)})"
     return Table("suspended", TITLES["suspended"], "للقراءة فقط" + note, ("التاريخ", "المصدر", "المرجع", "التفاصيل"),
                  (DATE, TEXT, CODE, TEXT), tuple(rows), 3)
+
+
+def _count_entry_matches(con, source, doc_id, entry_id, difference, accounts, cancelled):
+    cash, shortage, overage = accounts
+    if not difference:
+        return entry_id is None
+    amount = abs(difference)
+    expected = ([(shortage, amount, 0), (cash, 0, amount)] if difference < 0
+                else [(cash, amount, 0), (overage, 0, amount)])
+    if cancelled:
+        expected = [(account, credit, debit) for account, debit, credit in expected]
+    actual = con.execute(
+        "SELECT l.account_code, l.debit, l.credit FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id "
+        "WHERE e.id=? AND e.status='posted' AND e.source_type=? AND e.source_id=?",
+        (entry_id, source, doc_id)).fetchall()
+    return sorted(tuple(row) for row in actual) == sorted(expected)
+
+
+def cash_count_history(con, start: str, end: str) -> Table:
+    start, end = _range(start, end)
+    records = []
+    mismatches = 0
+    for table, day_col, source, action, label, accounts in (
+        ("cash_closings", "closing_date", "cash_closing", "cash.close", "إقفال الصندوق",
+         ("1110", "5291", "2320")),
+        ("safe_counts", "count_date", "safe_count", "safe.count", "جرد الخزنة",
+         ("1130", "5292", "2330")),
+    ):
+        data = con.execute(
+            f"SELECT c.id, c.{day_col}, c.number, c.kind, c.book_balance, c.counted, c.difference, "
+            "c.memo, c.at, c.journal_entry_id, original.number, reversal.number, c.request_key, "
+            "coalesce((SELECT a.username FROM audit_log a WHERE a.entity=? AND a.entity_id=c.id "
+            "AND a.action=CASE WHEN c.kind='cancel' THEN ? ELSE ? END ORDER BY a.id LIMIT 1), "
+            "u.username, '—') "
+            f"FROM {table} c LEFT JOIN {table} original ON original.id=c.cancels_id "
+            f"LEFT JOIN {table} reversal ON reversal.cancels_id=c.id "
+            "LEFT JOIN users u ON u.id=c.user_id "
+            f"WHERE c.{day_col} BETWEEN ? AND ? ORDER BY c.{day_col}, c.id",
+            (source, action + ".cancel", action, start, end))
+        for doc_id, day, number, kind, book, counted, diff, memo, at, entry, original, reversal, key, user in data:
+            cancelled = kind == "cancel"
+            matches = _count_entry_matches(con, source, doc_id, entry, diff, accounts, cancelled)
+            mismatches += not matches
+            state = "إلغاء" if cancelled else "ملغى" if reversal else "ساري"
+            details = [label, f"المستخدم: {user}", f"وقت التسجيل: {at}"]
+            if original:
+                details.append(f"يلغي: {original}")
+            if reversal:
+                details.append(f"أُلغي بالمستند: {reversal}")
+            if memo:
+                details.append(f"السبب: {memo}")
+            if source == "cash_closing" and not cancelled:
+                handover = con.execute(
+                    "SELECT number FROM treasury_movements WHERE request_key=?", (key + ":h",)).fetchone()
+                if handover:
+                    details.append(f"حركة تسليم مستقلة: {handover[0]}")
+            if not matches:
+                details.append("تحذير: قيد الفرق لا يطابق المستند")
+            amounts = (None, None, None) if cancelled else (book, counted, diff)
+            records.append((day, at, number, ("line", (day, number, state, *amounts, " · ".join(details)))))
+    rows = tuple(r[3] for r in sorted(records, key=lambda r: r[:3], reverse=True))
+    note = (f"تحذير: {mismatches} قيد فرق غير مطابق" if mismatches else "قيود الفروق تطابق المستندات")
+    subtitle = (f"من {start} إلى {end} · {note} · الحالة الحالية؛ التاريخ تاريخ الإقفال أو الجرد، "
+                "والفرق = العد − الرصيد الدفتري؛ الإلغاء لا يكرر مبالغ الأصل")
+    return Table("cash_count_history", TITLES["cash_count_history"], subtitle,
+                 ("التاريخ", "المستند", "الحالة", "الدفتري", "الفعلي", "الفرق", "التفاصيل"),
+                 (DATE, CODE, TEXT, MONEY, MONEY, MONEY, TEXT), rows, 6)
 
 
 def _bp_text(part: int, whole: int) -> str:
@@ -1007,6 +1075,8 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return supplier_balances(con, end)
     if key == "suspended":
         return suspended(con)
+    if key == "cash_count_history":
+        return cash_count_history(con, start, end)
     if key == "stock_valuation":
         return stock_valuation(con, end)
     if key == "expenses":
