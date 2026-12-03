@@ -29,6 +29,7 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
     _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
+    _capture_receipts(win, session, app, out, tag, report, screen_h, capture, _settle)
 
     for cls, kind, name, phone, alternate in (
             (CustomerDialog, "customer", "عميل تجريبي", "01099997771", "01199997771"),
@@ -354,3 +355,98 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         whatsapp.save(con, by, original, expected=enabled)
         win.nav.setCurrentRow(previous_nav)
         settle(app)
+
+
+
+def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, settle):
+    from dataclasses import replace
+    from datetime import date
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from morv.core.sales_rules import Payment
+    from morv.infra import customer_receipts, installments, sales, whatsapp
+    from morv.infra.sales import SaleLineIn
+    from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+    from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
+    from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+
+    con, by = session.con, session.user
+    party = _party(session, "customer", "عميل قبض تجريبي", "01099997778", "01199997778")
+    item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
+    receipt = con.execute("SELECT id FROM customer_receipts WHERE request_key='audit-wa-receipt'").fetchone()
+    if receipt is None:
+        con.execute("UPDATE customers SET credit_limit=100000 WHERE id=?", (party.id,))
+        sales.post_sale(con, by, request_key="audit-wa-credit", customer_id=party.id,
+                        lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("credit", 20000)],
+                        sale_date=date.today().isoformat())
+        receipt_id = customer_receipts.post_receipt(con, by, request_key="audit-wa-receipt", customer_id=party.id,
+                                                    amount=10000, method="transfer").id
+    else:
+        receipt_id = receipt[0]
+    contract_id, installment_customer = con.execute(
+        "SELECT id,customer_id FROM installment_contracts WHERE request_key='audit-wa-reminder-contract'").fetchone()
+    payment = con.execute("SELECT id FROM installment_payments WHERE request_key='audit-wa-payment'").fetchone()
+    if payment is None:
+        payment_id = installments.collect_payment(con, by, request_key="audit-wa-payment", contract_id=contract_id,
+                                                  amount=10000, method="cash").id
+    else:
+        payment_id = payment[0]
+    original = whatsapp.load(con)
+    enabled = replace(original, enabled=True, enabled_types=("customer_receipt", "installment_receipt"))
+    whatsapp.save(con, by, enabled, expected=original)
+    try:
+        for kind, identity, customer_id, history in (
+                ("customer_receipt", receipt_id, party.id, CustomerDocumentsDialog(session, party.id, party.name, win)),
+                ("installment_receipt", payment_id, installment_customer,
+                 InstallmentReceiptsDialog(session, contract_id, win))):
+            try:
+                history.show()
+                settle(app)
+                index = history.view.model().index(0, 0)
+                point = history.view.visualRect(index).center()
+                if not index.isValid() or history.view.indexAt(point) != index:
+                    raise RuntimeError(f"audit: receipt not selectable {kind} at {tag}")
+                QTest.mouseClick(history.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                settle(app)
+                selected = history.selected_record() if kind == "customer_receipt" else history.selected()
+                button = history.wa_btn if kind == "customer_receipt" else history.preview_button
+                actual = selected.key[1] if kind == "customer_receipt" and selected else (
+                    selected.id if selected else None)
+                if actual != identity or button is None or not button.isEnabled() or not button.isVisible():
+                    raise RuntimeError(f"audit: wrong receipt selection {kind} at {tag}")
+                capture(history, app, out, f"dlg_wa_{kind}_history_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+                dlg = ReceiptWhatsAppPreview(session, kind, identity, customer_id, win)
+                try:
+                    dlg.show()
+                    dlg.phone.setCurrentIndex(1)
+                    settle(app)
+                    if dlg.prepared is None or dlg.prepared.document.id != identity:
+                        raise RuntimeError(f"audit: receipt not prepared {kind} at {tag}")
+                    for action in (dlg.save_button, dlg.open_button):
+                        if (not action.isEnabled() or not action.isVisibleTo(dlg)
+                                or not dlg.footer.rect().contains(
+                                    QRect(action.mapTo(dlg.footer, QPoint()), action.size()))):
+                            raise RuntimeError(f"audit: receipt action clipped {kind} at {tag}")
+                    capture(dlg, app, out, f"dlg_wa_{kind}_message_{tag}", report,
+                            dialog=True, screen_h=screen_h)
+                    page = dlg._render_preview(dlg.prepared)
+                    try:
+                        page.show()
+                        settle(app)
+                        capture(page, app, out, f"dlg_wa_{kind}_pdf_{tag}", report,
+                                dialog=True, screen_h=screen_h)
+                    finally:
+                        page.close()
+                        page.deleteLater()
+                finally:
+                    dlg.close()
+                    dlg.deleteLater()
+            finally:
+                history.close()
+                history.deleteLater()
+                settle(app)
+    finally:
+        whatsapp.save(con, by, original, expected=enabled)

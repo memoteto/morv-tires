@@ -1,0 +1,147 @@
+"""Exercise posted receipt preview, PDF, current consent and explicit document selection."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from tests import test_whatsapp_receipts
+from tests.qt_app import get_app, own_widget, require_qt, wait_until
+from tests.whatsapp_history_checks import assert_contact_additions
+
+
+@require_qt()
+class ReceiptUiTest(unittest.TestCase):
+    def setUp(self):
+        from morv.ui import theme
+        from morv.ui.session import Session
+
+        self.app = get_app()
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        self.f = test_whatsapp_receipts.ReceiptPreviewTest()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.grant = self.f.grant()
+        self.session = Session(self.f.con, self.f.admin)
+
+    def test_customer_history_selects_only_the_exact_receipt(self):
+        from PySide6.QtCore import QItemSelectionModel
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+
+        f = self.f
+        dlg = own_widget(self, CustomerDocumentsDialog(self.session, f.f.cust, "Test"))
+        dlg.show()
+        self.assertTrue(wait_until(lambda: dlg.model.rowCount() == 1))
+        self.assertIsNone(dlg.selected_record())
+        self.assertIsNone(dlg.wa_btn)
+        dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        self.assertIsNotNone(dlg.wa_btn)
+        self.assertTrue(dlg.wa_btn.isEnabled())
+        with patch("morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
+            dlg.wa_btn.click()
+            opened.assert_called_once_with(dlg, self.session, "customer_receipt", f.doc.id, f.f.cust)
+        dlg.search.setText("no-match")
+        dlg.apply_search()
+        self.assertTrue(dlg.wa_btn.isHidden())
+        self.assertFalse(dlg.wa_btn.isEnabled())
+
+    def test_preview_and_pdf_read_only_then_explicit_audit_only_handoff(self):
+        from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
+
+        f = self.f
+        dlg = own_widget(self, ReceiptWhatsAppPreview(self.session, "customer_receipt", f.doc.id, f.f.cust))
+        dlg.show()
+        self.assertFalse(dlg.open_button.isEnabled())
+        self.assertFalse(dlg.save_button.isEnabled())
+        dlg.phone.setCurrentIndex(1)
+        self.assertTrue(dlg.invoice_button.isEnabled())
+        before = tuple(f.con.iterdump())
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "receipt.pdf"
+            with patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                    patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop:
+                picker.getSaveFileName.return_value = (str(destination), "PDF (*.pdf)")
+                dlg.save_button.click()
+                pdf = destination.read_bytes()
+                self.assertTrue(pdf.startswith(b"%PDF-"))
+                self.assertTrue(pdf.rstrip().endswith(b"%%EOF"))
+                desktop.openUrl.assert_not_called()
+                self.assertEqual(tuple(f.con.iterdump()), before)
+                desktop.openUrl.return_value = True
+                dlg.open_button.click()
+                desktop.openUrl.assert_called_once()
+                url = urlsplit(bytes(desktop.openUrl.call_args.args[0].toEncoded()).decode("ascii"))
+                self.assertEqual((url.scheme, url.netloc, url.path), ("https", "wa.me", "/201000000011"))
+                self.assertEqual(parse_qs(url.query), {"text": [dlg.message.toPlainText()]})
+        assert_contact_additions(self, f.con, before, ("customer_receipt", "opened"))
+
+    def test_revoked_consent_refuses_save_and_handoff_after_review(self):
+        from morv.infra import whatsapp_consents
+        from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
+
+        f = self.f
+        dlg = own_widget(self, ReceiptWhatsAppPreview(self.session, "customer_receipt", f.doc.id, f.f.cust))
+        dlg.phone.setCurrentIndex(1)
+        whatsapp_consents.revoke(f.con, f.admin, "customer", f.f.cust, "customer_receipt",
+                                 "01000000011", expected=self.grant)
+        before = tuple(f.con.iterdump())
+        with patch("morv.ui.whatsapp_documents.QFileDialog") as picker, \
+                patch("morv.ui.whatsapp_documents.QDesktopServices") as desktop:
+            dlg.save_invoice()
+            dlg.open_whatsapp()
+            picker.getSaveFileName.assert_not_called()
+            desktop.openUrl.assert_not_called()
+        self.assertEqual(tuple(f.con.iterdump()), before)
+
+
+@require_qt()
+class InstallmentReceiptUiTest(unittest.TestCase):
+    def setUp(self):
+        from morv.ui import theme
+        from morv.ui.session import Session
+
+        self.app = get_app()
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        self.f = test_whatsapp_receipts.InstallmentReceiptTest()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.session = Session(self.f.con, self.f.admin)
+
+    def test_real_rtl_click_selects_payment_and_pdf_has_exact_allocations(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.core.money import fmt
+        from morv.ui import printing
+        from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+
+        f = self.f
+        dlg = own_widget(self, InstallmentReceiptsDialog(self.session, f.contract))
+        dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        dlg.show()
+        self.assertTrue(wait_until(dlg.view.isVisible))
+        dlg.view.columns.reflow()
+        self.assertIsNone(dlg.selected())
+        self.assertFalse(dlg.preview_button.isEnabled())
+        index = dlg.model.index(0, 0)
+        point = dlg.view.visualRect(index).center()
+        self.assertEqual(dlg.view.indexAt(point), index)
+        QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        self.assertTrue(dlg.preview_button.isEnabled())
+        self.assertEqual(dlg.selected().id, f.payment.id)
+        with patch("morv.ui.whatsapp_receipt_dialogs.open_receipt_whatsapp") as opened:
+            dlg.preview_button.click()
+            opened.assert_called_once_with(dlg, self.session, "installment_receipt", f.payment.id, f.cid)
+        preview = own_widget(self, ReceiptWhatsAppPreview(
+            self.session, "installment_receipt", f.payment.id, f.cid))
+        preview.phone.setCurrentIndex(1)
+        data = preview.prepared
+        doc = printing.receipt_document(data.document)
+        self.assertEqual(doc.number, f.payment.number)
+        self.assertIn(("رقم العقد", data.document.contract_number), doc.info)
+        self.assertEqual(doc.totals, [("المبلغ المحصّل", f"{fmt(f.payment.amount)} ج.م")])
+        self.assertEqual(doc.payment_details, [(f"القسط {no} · {due}", fmt(amount))
+                                               for no, due, amount in data.document.allocations])
