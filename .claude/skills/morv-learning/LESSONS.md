@@ -43,6 +43,8 @@
 
 **المصدر:** [#231](https://github.com/memoteto/morv-tires/pull/231)؛ [CI 46420981912](https://github.com/memoteto/morv-tires/actions/runs/46420981912)؛ [morv-bugfix](../morv-bugfix/SKILL.md).
 
+R2: نجح تنظيف الاختبار بسبب own_widget، لكن نافذة Modal المؤقتة بقيت حية بعد exec طوال بقاء الصفحة. فعّل release_on_close المركزي للنافذة المؤقتة، واختبر بقاء الأب وتحرير الابن عبر الأحداث المؤجلة الطبيعية، دون تنظيف عام. [الاختبار](https://github.com/memoteto/morv-tires/blob/295acc943b869dc09f29c06298188282487e8df7/tests/test_ui_supplier_offers.py). لا يثبت هذا سبب أي انهيار Qt سابق.
+
 ### QT-04 — تمييز اكتمال القراءة عن تغيّر البيانات
 
 **الحالة:** مثبت.
