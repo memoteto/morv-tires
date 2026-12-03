@@ -246,19 +246,19 @@ QComboBox#statementFilter {{ padding-left:30px; padding-right:10px; }}
 QComboBox#statementFilter::drop-down {{ subcontrol-origin:border; subcontrol-position:top left;
                                        width:26px; border:0; background:transparent; }}
 QComboBox#statementFilter::down-arrow {{ image:none; width:10px; height:10px; }}
-QCheckBox::indicator {{ width:16px; height:16px; border:1px solid {t['muted']};
+QTableView#checkedList::indicator, QCheckBox::indicator {{ width:16px; height:16px; border:1px solid {t['muted']};
                        border-radius:4px; background:{t['surface']}; }}
-QCheckBox::indicator:unchecked:enabled:hover, QCheckBox::indicator:unchecked:enabled:focus {{
+QTableView#checkedList::indicator:unchecked:enabled:hover, QCheckBox::indicator:unchecked:enabled:hover, QTableView#checkedList::indicator:unchecked:enabled:focus, QCheckBox::indicator:unchecked:enabled:focus {{
     border-color:{t['primary']}; background:{t['surface2']}; }}
-QCheckBox::indicator:checked {{ background:{t['primary']}; border-color:{t['primary']};
+QTableView#checkedList::indicator:checked, QCheckBox::indicator:checked {{ background:{t['primary']}; border-color:{t['primary']};
                                image:url({t.get('checkmark', '')}); }}
-QCheckBox::indicator:indeterminate {{ background:{t['primary']}; border-color:{t['primary']};
+QTableView#checkedList::indicator:indeterminate, QCheckBox::indicator:indeterminate {{ background:{t['primary']}; border-color:{t['primary']};
                                      image:url({t.get('partial', '')}); }}
-QCheckBox::indicator:checked:enabled:hover, QCheckBox::indicator:indeterminate:enabled:hover {{
+QTableView#checkedList::indicator:checked:enabled:hover, QCheckBox::indicator:checked:enabled:hover, QTableView#checkedList::indicator:indeterminate:enabled:hover, QCheckBox::indicator:indeterminate:enabled:hover {{
     background:{t['primary_hover']}; border-color:{t['primary_hover']}; }}
-QCheckBox::indicator:disabled {{ background:{t['surface2']}; border-color:{t['border']}; }}
-QCheckBox::indicator:checked:disabled {{ image:url({t.get('checkmark_off', '')}); }}
-QCheckBox::indicator:indeterminate:disabled {{ image:url({t.get('partial_off', '')}); }}
+QTableView#checkedList::indicator:disabled, QCheckBox::indicator:disabled {{ background:{t['surface2']}; border-color:{t['border']}; }}
+QTableView#checkedList::indicator:checked:disabled, QCheckBox::indicator:checked:disabled {{ image:url({t.get('checkmark_off', '')}); }}
+QTableView#checkedList::indicator:indeterminate:disabled, QCheckBox::indicator:indeterminate:disabled {{ image:url({t.get('partial_off', '')}); }}
 QListWidget#userList {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:10px; }}
 QListWidget#userList::item {{ padding:10px; border-radius:8px; }}
 QListWidget#userList::item:selected {{ background:{t['primary_soft']}; color:{t['text']}; }}
