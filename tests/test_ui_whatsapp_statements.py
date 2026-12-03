@@ -109,6 +109,14 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         from morv.ui.customers_page import CustomersPage
         from morv.ui.suppliers_page import SuppliersPage
         from tests.qt_app import wait_until
+        from tools.ui_audit import _settle
+
+        def geometry(page, buttons):
+            footer = page.preview_footer
+            return (footer.rect().getRect(), tuple(
+                (button.text(), button.isVisible(),
+                 QRect(button.mapTo(footer, QPoint()), button.size()).getRect())
+                for button in buttons))
 
         f = self.fixture
         self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
@@ -130,6 +138,10 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 grid, (history, statement) = groups()[0]
                 self.assertTrue(wait_until(
                     lambda history=history, statement=statement: history.isVisible() and statement.isVisible()))
+                before = geometry(page, (history, statement))
+                _settle(self.app)
+                after = geometry(page, (history, statement))
+                print(f"WA14 {kind} geometry: before={before}; settled={after}", flush=True)
                 self.assertEqual(history.geometry().top(), statement.geometry().top())
                 self.assertEqual(history.height(), statement.height())
                 self.assertGreater(history.geometry().left(), statement.geometry().left())
