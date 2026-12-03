@@ -165,6 +165,8 @@
 
 **المصدر:** [83c4353](https://github.com/memoteto/morv-tires/commit/83c4353547ba04829e70cc964999f587d131724d)؛ [ae2ab45](https://github.com/memoteto/morv-tires/commit/ae2ab45b6ca5c1615b890e5eec168e582a356be0)؛ [#271](https://github.com/memoteto/morv-tires/pull/271#issuecomment-7333753202)؛ [CI 46801570198](https://github.com/memoteto/morv-tires/actions/runs/46801570198).
 
+R2: التحديد المباشر عبر setData نجح، لكن نقر العلامة أطلق معاينة الصف فأخفى القائمة على الشاشة الصغيرة. اختبر نقر مؤشر Qt الحقيقي وخمس اختيارات متتالية، مع بقاء نقر بيانات الصف مفعّلًا؛ عزل الحدث يخص نمط التحديد الاختياري فقط. [الدليل والاختبار](https://github.com/memoteto/morv-tires/blob/4e3b82af6f2858cc52986483a56db3f908e3be86/tests/test_ui_supplier_offers.py).
+
 ### QT-18 — تطابق معاينة الإدخال والترحيل وحالة الصف الجديد
 
 **الحالة:** مثبت في رسالة الالتزام.
