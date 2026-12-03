@@ -340,6 +340,28 @@ class IdentityMigrationTest(unittest.TestCase):
         rfq_purchase.convert(self.con,self.by,**{**self.convert_args,'request_key':'r1-legacy-rest','supplier_invoice_no':'legacy remainder','receipts':rest})
         self.assertEqual(self.con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0],15)
 
+    def test_legacy_cancellation_survives_upgrade_replay_and_remaining_receipt(self):
+        args=dict(award_id=self.award.award_id,request_key='r1-legacy-cancellation',
+            reason='supplier cannot deliver two',lines=[(self.lines[0]['id'],2)])
+        rfq_awards.cancel_award(self.con,self.by,**args)
+        rfq.withdraw_quote(self.con,self.by,quote_id=self.f.a,request_key='r1-legacy-withdrawn',reason='withdraw unused alternative')
+        before=self.snapshot()
+        migrate(self.con)
+        for table,(cols,rows) in before.items():
+            if table=='schema_migrations':continue
+            self.assertEqual(self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall(),rows,table)
+        self.assertTrue(rfq_awards.cancel_award(self.con,self.by,**args).replayed)
+        current=rfq_awards.get_awards(self.con,self.by,self.f.saved.request_id)[0]['lines']
+        self.assertEqual(sum(ln['remaining'] for ln in current),7)
+        with self.assertRaises(RfqError):
+            rfq_awards.cancel_award(self.con,self.by,**{**args,'request_key':'r1-reject-received','lines':[(current[0]['id'],7)]})
+        rfq_purchase.convert(self.con,self.by,**{**self.convert_args,'request_key':'r1-after-cancel-receipt',
+            'supplier_invoice_no':'after historic cancellation','receipts':[(ln['id'],ln['remaining']) for ln in current]})
+        self.assertEqual(self.con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0],13)
+        self.assertEqual(self.con.execute('SELECT sum(qty) FROM rfq_award_cancellations').fetchone()[0],2)
+        self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
+        self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
+
     def test_historical_overcommit_and_revisions_are_retained_and_quarantined(self):
         rest=[(ln['id'],ln['remaining']) for ln in rfq_awards.get_awards(self.con,self.by,self.f.saved.request_id)[0]['lines']]
         rfq_purchase.convert(self.con,self.by,**{**self.convert_args,'request_key':'r1-before-rest','supplier_invoice_no':'before remainder','receipts':rest})
