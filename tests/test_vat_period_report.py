@@ -114,6 +114,39 @@ class VatPeriodReportTest(_Fixture, unittest.TestCase):
         self.assertEqual(d["ضريبة المبيعات"], 42000)
         self.assertEqual(d["رصيد 2350 ضريبة القيمة المضافة - مخرجات مستحقة آخر الفترة (دائن)"], 21000)
 
+    def test_details_match_summary_without_writing_or_netting_accounts(self):
+        self.scenario(True)
+        self.con.execute("DROP TRIGGER sales_no_update")
+        self.con.execute("UPDATE sales SET tax_total=tax_total-1")
+        sale_number, sale_entry = self.con.execute("SELECT number,journal_entry_id FROM sales").fetchone()
+        with transaction(self.con):
+            entry = ledger.post_entry(self.con, self.admin, "2026-11-05", "treasury_movement", 987654,
+                                      "اختبار قيد غير مصنف", [("1520", 1000, 0), ("2350", 0, 1000)])
+        before = tuple(self.con.iterdump())
+        table = reports.build(self.con, "vat_differences", "2026-11-01", "2026-11-30")
+        self.assertEqual(table.key, "vat_differences")
+        self.assertIn("1 مستند غير مطابق و1 قيد غير مصنف", table.subtitle)
+        summary = reports.vat(self.con, "2026-11-01", "2026-11-30")
+        self.assertIn("1 مستند غير مطابق و1 قيد غير مصنف", summary.subtitle)
+        self.assertEqual(table.rows, (
+            ("line", ("2026-11-05", "treasury_movement#987654", str(entry), "1520", None, 1000, None)),
+            ("line", ("2026-11-05", "treasury_movement#987654", str(entry), "2350", None, 1000, None)),
+            ("line", ("2026-11-10", sale_number, str(sale_entry), "2350", 41999, 42000, 1)),
+        ))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        clean = reports.vat_differences(self.con, "2026-11-11", "2026-11-30")
+        self.assertEqual(clean.rows, ())
+        self.assertIn("لا توجد فروق", clean.subtitle)
+
+    def test_details_empty_and_matched_periods(self):
+        self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
+        self.scenario(False)
+        before = tuple(self.con.iterdump())
+        self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        with self.assertRaises(reports.ReportError):
+            reports.vat_differences(self.con, "2026-11-30", "2026-11-01")
+
     def test_reversed_date_range_refused(self):
         with self.assertRaises(reports.ReportError):
             reports.build(self.con, "vat", "2026-11-30", "2026-11-01")

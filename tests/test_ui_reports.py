@@ -121,6 +121,30 @@ class ReportsPageTest(unittest.TestCase):
                 finally:
                     workbook.close()
 
+    def test_vat_differences_picker_and_read_only_export(self):
+        from datetime import date
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reports_page import CUSTOM
+        day = date.today().isoformat()
+        with transaction(self.con):
+            entry = ledger.post_entry(self.con, self.session.user, day, "treasury_movement", 987654,
+                                      "اختبار قيد غير مصنف", [("1520", 1000, 0), ("1110", 0, 1000)])
+        page = self.page()
+        page.from_edit.setText(day)
+        page.to_edit.setText(day)
+        page.set_filter(CUSTOM)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat_differences"))
+        self.assertEqual(page.table.key, "vat_differences")
+        self.assertEqual(page.table.rows, (
+            ("line", (day, "treasury_movement#987654", str(entry), "1520", None, 1000, None)),))
+        self.assertFalse(page.can_edit())
+        before = tuple(self.con.iterdump())
+        path = self.tmp / "vat_differences.pdf"
+        page.export_pdf_to(str(path))
+        self.assertEqual(path.read_bytes()[:4], b"%PDF")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
         from decimal import Decimal
         from openpyxl import load_workbook
