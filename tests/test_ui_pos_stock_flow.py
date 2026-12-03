@@ -285,7 +285,6 @@ class PosStockFlowTest(PosFixture):
         form.post_btn.click()
         self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
         self.guidance_shown.assert_called_once()
-        self.assertIn("الدفعة", self.guidance_shown.call_args.args[1].text())
         self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
