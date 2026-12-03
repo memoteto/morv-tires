@@ -115,6 +115,10 @@ class FrozenDocumentTable(QWidget):
         hbar, vbar = self.view.horizontalScrollBar(), self.view.verticalScrollBar()
         self._bottom_gap.setFixedHeight(hbar.height() if hbar.isVisible() else 0)
         self._side_gap.setFixedWidth(vbar.width() if vbar.isVisible() else 0)
+        row = self.view.verticalHeader().defaultSectionSize()
+        self.setMinimumHeight(self.view.horizontalHeader().height() + row + self.summary.height()
+                              + self.view.frameWidth()*2 + self.layout().spacing()
+                              + (hbar.height() if hbar.isVisible() else 0))
         self.summary.horizontalScrollBar().setValue(hbar.value())
 
     def _leave_table(self, watched, backwards):
