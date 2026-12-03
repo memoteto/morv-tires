@@ -98,15 +98,16 @@ class CustomersPage(ListPage):
         else:
             self.actions(self.account_btn)
 
+        communication = []
         if can_view_history(self.session, "customer"):
-            self.record_feature_action("customer.whatsapp.history", "سجل التواصل",
-                                       lambda: open_history(self, self.session, "customer", c.id, c.name),
-                                       "fa6-clock-rotate-left")
-
+            communication.append(("customer.whatsapp.history", "سجل التواصل",
+                                  lambda: open_history(self, self.session, "customer", c.id, c.name),
+                                  "fa6-clock-rotate-left"))
         if can_preview_statement(self.session, "customer", c.id):
-            self.record_feature_action("customer.whatsapp.statement", "كشف حساب واتساب",
-                                       lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
-                                       "fa6-whatsapp")
+            communication.append(("customer.whatsapp.statement", "كشف حساب واتساب",
+                                  lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
+                                  "fa6-whatsapp"))
+        self.record_feature_actions(communication)
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con

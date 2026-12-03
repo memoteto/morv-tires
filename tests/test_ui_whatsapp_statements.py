@@ -101,6 +101,74 @@ class StatementWhatsAppUiTest(unittest.TestCase):
 
         assert_contact_additions(self, f.con, before, ("customer_statement", "opened", "supplier_statement", "opened"))
 
+    def test_party_actions_share_a_row_and_keep_independent_access(self):
+        from dataclasses import replace
+
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from morv.infra import users, whatsapp
+        from morv.ui.customers_page import CustomersPage
+        from morv.ui.suppliers_page import SuppliersPage
+        from tests.qt_app import wait_until
+
+        f = self.fixture
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        labels = ("سجل التواصل", "كشف حساب واتساب")
+        for kind, cls, identity in (("customer", CustomersPage, f.customer),
+                                    ("supplier", SuppliersPage, f.supplier)):
+            with self.subTest(kind=kind):
+                page = own_widget(self, cls(self.session))
+                page.resize(1366, 728)
+                page.show()
+                page.show_preview_id(identity)
+
+                def groups():
+                    return [(grid, buttons) for grid, buttons in page._action_groups
+                            if any(b.text() in labels for b in buttons)]
+
+                self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()], [labels])
+                grid, (history, statement) = groups()[0]
+                self.assertTrue(wait_until(lambda: history.isVisible() and statement.isVisible()))
+                self.assertEqual(history.geometry().top(), statement.geometry().top())
+                self.assertEqual(history.height(), statement.height())
+                self.assertGreater(history.geometry().left(), statement.geometry().left())
+                for button in (history, statement):
+                    self.assertTrue(button.isEnabled())
+                    self.assertFalse(button.icon().isNull())
+                    self.assertTrue(page.preview_footer.rect().contains(
+                        QRect(button.mapTo(page.preview_footer, QPoint()), button.size())))
+                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_history") as opened:
+                    history.click()
+                    opened.assert_called_once()
+                    self.assertEqual(opened.call_args.args[:4], (page, self.session, kind, identity))
+                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_statement_whatsapp") as opened:
+                    statement.click()
+                    opened.assert_called_once_with(page, self.session, kind, identity)
+
+                # Exercise the existing narrow-width fallback without changing its contract.
+                page._arrange_actions(max(history.sizeHint().width(), statement.sizeHint().width()))
+                self.assertEqual(grid.getItemPosition(grid.indexOf(history))[0], 0)
+                self.assertEqual(grid.getItemPosition(grid.indexOf(statement))[0], 1)
+                page._update_responsive_layout()
+
+                base = whatsapp.load(f.con)
+                disabled = replace(base, enabled_types=())
+                whatsapp.save(f.con, f.admin, disabled, expected=base)
+                try:
+                    page.show_preview_id(identity)
+                    self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()],
+                                     [(labels[0],)])
+                finally:
+                    whatsapp.save(f.con, f.admin, base, expected=disabled)
+
+                users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
+                try:
+                    page.show_preview_id(identity)
+                    self.assertEqual(groups(), [])
+                finally:
+                    users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
+                page.close()
+
     def test_revocation_during_picker_preserves_existing_pdf(self):
         from morv.infra import users
 

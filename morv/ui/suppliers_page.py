@@ -92,15 +92,16 @@ class SuppliersPage(ListPage):
             returns.clicked.connect(lambda: self.open_returns(s))
             self.actions(send_back, returns)
 
+        communication = []
         if can_view_history(self.session, "supplier"):
-            self.record_feature_action("supplier.whatsapp.history", "سجل التواصل",
-                                       lambda: open_history(self, self.session, "supplier", s.id, s.name),
-                                       "fa6-clock-rotate-left")
-
+            communication.append(("supplier.whatsapp.history", "سجل التواصل",
+                                  lambda: open_history(self, self.session, "supplier", s.id, s.name),
+                                  "fa6-clock-rotate-left"))
         if can_preview_statement(self.session, "supplier", s.id):
-            self.record_feature_action("supplier.whatsapp.statement", "كشف حساب واتساب",
-                                       lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
-                                       "fa6-whatsapp")
+            communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
+                                  lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
+                                  "fa6-whatsapp"))
+        self.record_feature_actions(communication)
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)
