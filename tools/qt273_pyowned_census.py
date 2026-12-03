@@ -17,7 +17,7 @@ TARGET = "tests.test_ui_shop_settings.ShopSettingsTest.test_geometry_and_fixed_s
 
 
 def emit(label, value):
-    print(label, json.dumps(value, ensure_ascii=False), flush=True)
+    print("\n" + label, json.dumps(value, ensure_ascii=False), flush=True)
 
 
 def census():
