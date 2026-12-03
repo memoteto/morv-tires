@@ -329,6 +329,7 @@ class RfqPage(ListPage):
         if quote_id is None:
             return
         dialog = Modal('سحب العرض' if quote_id else 'إلغاء طلب العرض', self)
+        dialog.release_on_close = True
         reason = QLineEdit()
         dialog.body.addWidget(field('السبب — إلزامي', reason))
         key = uuid.uuid4().hex

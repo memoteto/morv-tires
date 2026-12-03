@@ -9,6 +9,8 @@ from morv.ui.widgets import field, ltr_edit, muted
 
 
 class AvailabilityDialog(Modal):
+    release_on_close = True
+
     def __init__(self, session, offer_id, parent=None):
         super().__init__('تأكيد إتاحة المورد',parent)
         self.session = session

@@ -266,3 +266,38 @@ class IncomingUiTest(unittest.TestCase):
         QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=page.view.visualRect(index).center())
         self.assertFalse(page.preview.isHidden())
         self.assertEqual(len(page.selected_quotes),5)
+
+    def test_transient_availability_exec_releases_widgets_while_page_stays_alive(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from shiboken6 import isValid
+        from morv.infra import rfq
+        from morv.ui.supplier_availability import AvailabilityDialog
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        parent=own_widget(self,QWidget())
+        dialog=own_widget(self,AvailabilityDialog(self.session,saved.offer_id,parent))
+        close=QTimer(parent,singleShot=True,interval=0)
+        close.timeout.connect(dialog.reject)
+        close.start();dialog.exec()
+        self.assertTrue(isValid(parent))
+        self.assertTrue(wait_until(lambda:not isValid(dialog)))
+
+    def test_transient_quote_state_modal_releases_after_reject(self):
+        from PySide6.QtCore import QTimer
+        from shiboken6 import isValid
+        from morv.infra import rfq
+        from morv.ui.modal import Modal
+        from morv.ui.rfq_page import RfqPage
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session))
+        created=[]
+        def make(*args,**kwargs):
+            dialog=own_widget(self,Modal(*args,**kwargs));created.append(dialog)
+            timer=QTimer(dialog,singleShot=True,interval=0)
+            timer.timeout.connect(dialog.reject);timer.start()
+            return dialog
+        with patch('morv.ui.rfq_page.Modal',side_effect=make):
+            page.withdraw_offer(saved.offer_id,saved.revision_id)
+        self.assertTrue(wait_until(lambda:all(not isValid(dialog) for dialog in created)))
+        self.assertTrue(isValid(page))
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['state'],'offered')
