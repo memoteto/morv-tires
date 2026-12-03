@@ -22,6 +22,7 @@ def capture(out):
     from morv.ui.session import Session
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.rfq_decision import DecisionDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
     from morv.ui.rfq_price_dialog import PriceHistoryDialog
@@ -123,10 +124,20 @@ def capture(out):
                     supplier_id=sids[i%len(sids)],reference=f'IN-2026-{100+i}',issued=today,expires=expires,terms=terms,
                     lines=(QuoteLine(None,'incoming-extra',5,250000,offered_item_id=iids[0],dot='2324',
                                      tax_rate_bp=1400,deductible=True),))
+            decisions = []
+            for i,supplier in enumerate(sids+extra_sids[:1]):
+                saved = rfq.save_quote(con,user,request_key=f'decision-visual-{i}',rfq_revision_id=None,
+                    supplier_id=supplier,reference=f'DECISION-{i}',issued=today,expires=expires,
+                    terms=replace(terms,freight_amount=10000*i),
+                    lines=tuple(QuoteLine(None,f'decision-{j}',8 if j==0 else 3,320000+i*5000+j*50000,
+                        offered_item_id=iid,dot='2324' if j==0 else None,conformity='match',
+                        tax_rate_bp=1400,deductible=True) for j,iid in enumerate(iids)))
+                decisions.append((saved.offer_id,saved.revision_id))
             for dark in (False,True):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
-                for name,make in [('request_empty',lambda:RequestDialog(session)),
+                for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
+                                  for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
@@ -170,6 +181,29 @@ def capture(out):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
+                        if name.startswith('decision_'):
+                            if root.data is None or root.running:
+                                raise RuntimeError(f'{name}: comparison did not finish loading')
+                            if name!='decision_empty':
+                                for entry in root.entries:
+                                    entry['qty'] = 8 if entry['item_id']==iids[0] else 3
+                                root.invalidate('best_complete' if name=='decision_best' else 'suggestion')
+                                _settle(app)
+                                if root.plan is None:
+                                    raise RuntimeError(f'{name}: no calculated plan: {root.feedback}')
+                            if name in ('decision_partial','decision_details'):
+                                root.picks = {next(iter(root.picks)):1}
+                                if name=='decision_details':
+                                    root.entries[0]['notes']='ضمان ومواصفات تحتاج مراجعة يدوية'
+                                root.invalidate('manual')
+                                _settle(app)
+                                root.reason.setText('اختيار كمية جزئية للمراجعة')
+                                root.shortfall.setChecked(True)
+                            if name=='decision_details':
+                                root.details_button.setChecked(True)
+                            if name=='decision_search':
+                                root.search_button.setChecked(True)
+                            _settle(app)
                         if name.startswith('workbench'):
                             root.show_preview_id(request.request_id)
                         if name=='incoming_list':
@@ -274,6 +308,30 @@ def capture(out):
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
+                            if isinstance(root, DecisionDialog):
+                                if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
+                                    from morv.ui import rfq_decision_options as options
+                                    actions = {
+                                        'decision_lots':lambda root=root:options.choose_lots(root,root.matrix.index(0,3)),
+                                        'decision_terms':lambda root=root:options.show_offer_terms(root,0),
+                                        'decision_needs':lambda root=root:options.edit_need(root,0),
+                                        'decision_matches':lambda root=root:options.edit_matches(root)}
+                                    _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
+                                table=root.table
+                                info['matrix_viewport_height']=table.view.viewport().height()
+                                info['matrix_row_height']=table.view.rowHeight(0)
+                                if table.view.viewport().height()<table.view.rowHeight(0):
+                                    raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
+                                if not root.approve_button.visibleRegion():
+                                    raise RuntimeError(f'{tag}: approval footer hidden')
+                                for col in range(3,root.matrix.columnCount()):
+                                    if table.view.columnWidth(col)!=table.summary.columnWidth(col):
+                                        raise RuntimeError(f'{tag}: supplier totals lost column alignment')
+                                table.view.horizontalScrollBar().setValue(table.view.horizontalScrollBar().maximum())
+                                _settle(app)
+                                if table.view.horizontalScrollBar().value()!=table.summary.horizontalScrollBar().value():
+                                    raise RuntimeError(f'{tag}: supplier totals lost scroll alignment')
+                                _capture_checked(root,app,out,tag+'_scroll_end',report,dialog=True,screen_h=height)
                             if isinstance(root, QuoteDialog):
                                 info['header_scroll_max'] = root.form_scroll.verticalScrollBar().maximum()
                                 info['table_viewport_height'] = root.line_table.viewport().height()
@@ -320,7 +378,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if not name.startswith(('workbench','workspace','decision')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
@@ -364,6 +422,33 @@ def _capture_options(dialog, app, out, tag, report, height):
     _settle(app)
     _capture_checked(dialog, app, out, tag+'_scroll_end', report, dialog=True, screen_h=height)
     dialog.hide()
+
+
+def _capture_decision_option(owner, open_dialog, app, out, tag, report, height):
+    from PySide6.QtCore import QTimer
+    errors = []
+
+    def capture_modal():
+        dialog = app.activeModalWidget()
+        try:
+            if dialog is None:
+                raise RuntimeError(f'{tag}: expected contextual dialog')
+            from tools.ui_audit import _settle,_capture_checked
+            _settle(app)
+            _capture_checked(dialog,app,out,tag,report,dialog=True,screen_h=height)
+            info = report['dialogs'][tag]
+            if info['clipped_buttons'] or info['outside_screen']:
+                raise RuntimeError(f'{tag}: dialog actions clipped or outside screen')
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            if dialog is not None:
+                dialog.reject()
+
+    QTimer.singleShot(0,owner,capture_modal)
+    open_dialog()
+    if errors:
+        raise errors[0]
 
 
 def main():
