@@ -1,0 +1,5 @@
+source_ref=ux/ux01-guidance
+source_sha=1825f70fdaf2102750bfed157ac6bc029038d044
+checkout_sha=04e7c7927568c2e07cf72682501d6a4903286486
+run_id=47158819595
+run_attempt=1
