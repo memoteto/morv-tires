@@ -7,7 +7,7 @@ from morv.infra import rfq_awards
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, muted
+from morv.ui.widgets import field, icon_button, muted
 
 
 class CancelPlanDialog(Modal):
@@ -42,9 +42,18 @@ class OfferAwardsDialog(HistoryDialog):
             money_columns=(2,3),reverse_text='إلغاء متبقي الخطة')
         self.session, self.offer_id = session, offer_id
         self.changed = False
+        self.receive_button = icon_button('استلام وتحويل لفاتورة', 'fa6-boxes-stacked')
+        self.documents_button = icon_button('بيان اعتماد المورد', 'fa6-download')
+        self.receive_button.clicked.connect(self.receive_selected)
+        self.documents_button.clicked.connect(self.documents_selected)
+        self.add_footer_widget(self.receive_button)
+        self.add_footer_widget(self.documents_button)
         self._fill()
+        self._selected()
 
     def _fill(self):
+        self.receive_button.setEnabled(False)
+        self.documents_button.setEnabled(False)
         user, offer_id = self.session.user, self.offer_id
 
         def fetch(con):
@@ -60,3 +69,33 @@ class OfferAwardsDialog(HistoryDialog):
 
     def reverse_selected(self):
         self.reverse_with(lambda key:CancelPlanDialog(self.session,key,self),'أُلغي المتبقي دون تغيير المستلم')
+
+    def _selected(self):
+        super()._selected()
+        if hasattr(self, 'receive_button'):
+            record = self.selected_record()
+            self.receive_button.setEnabled(bool(record and not self._loading and int(record.cells[4]) > 0)
+                and self.session.can('purchases.post'))
+            self.documents_button.setEnabled(bool(record) and not self._loading)
+
+    def receive_selected(self):
+        from morv.ui.rfq_receive_dialog import ReceiveDialog
+        record = self.selected_record()
+        if not record or self._loading:
+            return
+        try:
+            dialog = ReceiveDialog(self.session, record.key, self)
+            if dialog.exec() and dialog.saved:
+                self.changed = True
+                self._fill()
+        except (ValueError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+
+    def documents_selected(self):
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        record = self.selected_record()
+        if record and not self._loading:
+            try:
+                SavedDocumentsDialog(self.session, self, award_id=record.key).exec()
+            except (ValueError, DatabaseFailure) as error:
+                self.notice.show_message(str(error))
