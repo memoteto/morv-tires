@@ -197,6 +197,18 @@ def cancel_request(con, by, *, request_id, expected_revision, request_key, reaso
                                suppliers, row[2], reason, "cancelled", snapshots)
 
 
+class QuoteRevisionReasonRequired(RfqError):
+    pass
+
+
+def _incoming_revision_requires_reason(con, offer_id, previous_id):
+    return con.execute(
+        "SELECT 1 FROM supplier_quote_revisions q WHERE q.id=? AND (q.state='withdrawn' OR EXISTS("
+        "SELECT 1 FROM supplier_quote_revisions h JOIN supplier_quote_lines l ON l.quote_revision_id=h.id "
+        "JOIN rfq_award_lines a ON a.quote_line_id=l.id JOIN rfq_awards w ON w.id=a.award_id "
+        "WHERE h.quote_id=? AND w.sealed=1))", (previous_id, offer_id)).fetchone() is not None
+
+
 def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference, issued, expires,
                terms: QuoteTerms, lines: tuple[QuoteLine, ...], expected_quote=None, reason="",
                offer_id=None, independence_reference=None):
@@ -263,7 +275,10 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         if (previous[0] if previous else None) != expected_quote:
             raise RfqError("تغير إصدار العرض؛ أعد تحميله")
         if previous and len(reason) < 3:
-            raise RfqError("اكتب سبب تعديل العرض")
+            if rfq_revision_id is not None:
+                raise RfqError("اكتب سبب تعديل العرض")
+            if _incoming_revision_requires_reason(con, offer_id, previous[0]):
+                raise QuoteRevisionReasonRequired("اكتب سبب تعديل العرض المرتبط باعتماد سابق أو إعادة إصدار عرض مسحوب")
         requests = dict(con.execute("SELECT id,item_id FROM rfq_lines WHERE revision_id=?", (rfq_revision_id,)))
         if rfq_revision_id is not None and any(ln.request_line_id not in requests for ln in lines):
             raise RfqError("سطر العرض لا ينتمي لإصدار الطلب")

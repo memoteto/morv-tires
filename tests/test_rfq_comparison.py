@@ -7,7 +7,7 @@ import unittest
 
 from morv.core.rfq import QuoteLine, RfqError
 from morv.core.rfq_compare import compare_offers
-from morv.infra import rfq, rfq_awards, rfq_comparison, rfq_identity
+from morv.infra import rfq, rfq_awards, rfq_comparison, rfq_identity, supplier_offers
 from morv.infra.rfq_pricing import price_basket
 from morv.infra.db.connection import open_db
 from tests import test_supplier_offers as fixtures
@@ -73,6 +73,33 @@ class ComparisonTest(unittest.TestCase):
             expected_quote=self.b.revision_id,reason='price revision',lines=(replace(original['lines'][0],unit_price=13000),)))
         with self.assertRaises(RfqError):
             self.load()
+
+    def test_revision_reason_required_across_approved_offer_history(self):
+        award = self.approve(self.load())
+        original = rfq.get_quote(self.con, self.by, self.a.revision_id)
+        source = supplier_offers.get_offer(self.con, self.by, self.a.offer_id)
+        lot = source['line_details'][0]['lot_id']
+        balance = rfq_identity.balance(self.con, self.by, lot)
+        awards = rfq_awards.get_awards(self.con, self.by, offer_id=self.a.offer_id)
+        args = self.f.args(offer_id=self.a.offer_id, expected_quote=self.a.revision_id,
+                           lines=(replace(original['lines'][0], unit_price=15000, available_qty=25),))
+        before = self.con.total_changes
+        with self.assertRaises(rfq.QuoteRevisionReasonRequired):
+            rfq.save_quote(self.con, self.by, **args)
+        self.assertEqual(self.con.total_changes, before)
+        revised = rfq.save_quote(self.con, self.by, **{**args, 'reason': 'supplier price revision'})
+        self.assertEqual(rfq_awards.get_awards(self.con, self.by, offer_id=self.a.offer_id), awards)
+        self.assertEqual(rfq_identity.balance(self.con, self.by, lot), balance)
+        self.assertEqual(rfq.get_quote(self.con, self.by, self.a.revision_id), original)
+        later = self.f.args(offer_id=self.a.offer_id, expected_quote=revised.revision_id,
+                            lines=(replace(original['lines'][0], unit_price=16000),))
+        with self.assertRaises(rfq.QuoteRevisionReasonRequired):
+            rfq.save_quote(self.con, self.by, **later)
+        rfq_awards.cancel_award(self.con, self.by, award_id=award.award_id,
+                               request_key=self.f.f.key(), reason='cancel remaining')
+        with self.assertRaises(rfq.QuoteRevisionReasonRequired):
+            rfq.save_quote(self.con, self.by, **later)
+        self.assertEqual(rfq.save_quote(self.con, self.by, **{**later, 'reason': 'new supplier price'}).revision_no, 3)
 
     def test_failure_inserting_award_lines_rolls_back_context_and_audit(self):
         data = self.load()

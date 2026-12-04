@@ -52,6 +52,37 @@ class SupplierOffersTest(unittest.TestCase):
         with self.assertRaises(RfqError):rfq.save_quote(self.con,self.by,**{**args,'request_key':self.f.key()})
         self.assertEqual(supplier_offers.history(self.con,self.by,first.offer_id)[0][0],revised.revision_id)
 
+    def test_ordinary_revision_allows_empty_reason_without_resetting_availability(self):
+        first = rfq.save_quote(self.con, self.by, **self.args())
+        original = supplier_offers.get_offer(self.con, self.by, first.offer_id)
+        lot = original['line_details'][0]['lot_id']
+        before = rfq_identity.balance(self.con, self.by, lot)
+        tables = ('journal_entries', 'journal_lines', 'stock_movements', 'purchase_invoices', 'purchase_lines')
+        snapshots = {t: self.con.execute(f'SELECT * FROM {t}').fetchall() for t in tables}
+        args = self.args(offer_id=first.offer_id, expected_quote=first.revision_id,
+                         lines=(replace(original['lines'][0], unit_price=15000, available_qty=25),))
+        saved = rfq.save_quote(self.con, self.by, **args)
+        self.assertEqual(saved.offer_id, first.offer_id)
+        self.assertEqual(rfq.get_quote(self.con, self.by, saved.revision_id)['reason'], '')
+        self.assertEqual(rfq.get_quote(self.con, self.by, first.revision_id)['lines'], original['lines'])
+        self.assertEqual(rfq_identity.balance(self.con, self.by, lot), before)
+        self.assertTrue(rfq.save_quote(self.con, self.by, **args).replayed)
+        self.assertEqual(snapshots, {t: self.con.execute(f'SELECT * FROM {t}').fetchall() for t in tables})
+        with self.assertRaises(RfqError):
+            rfq.save_quote(self.con, self.by, **{**args, 'request_key': self.f.key()})
+        self.assertEqual(len(supplier_offers.history(self.con, self.by, first.offer_id)), 2)
+
+    def test_reissue_withdrawn_offer_still_requires_reason(self):
+        first = rfq.save_quote(self.con, self.by, **self.args())
+        withdrawn = rfq.withdraw_quote(self.con, self.by, quote_id=first.revision_id,
+                                       request_key=self.f.key(), reason='supplier withdrew')
+        args = self.args(offer_id=first.offer_id, expected_quote=withdrawn.revision_id)
+        with self.assertRaises(rfq.QuoteRevisionReasonRequired):
+            rfq.save_quote(self.con, self.by, **args)
+        self.assertEqual(supplier_offers.get_offer(self.con, self.by, first.offer_id)['id'], withdrawn.revision_id)
+        saved = rfq.save_quote(self.con, self.by, **{**args, 'reason': 'supplier reissued'})
+        self.assertEqual(rfq.get_quote(self.con, self.by, saved.revision_id)['reason'], 'supplier reissued')
+
     def test_withdrawal_is_identity_scoped_and_replay_does_not_change_other_offers(self):
         first=rfq.save_quote(self.con,self.by,**self.args());second=rfq.save_quote(self.con,self.by,**self.args())
         args=dict(quote_id=first.revision_id,request_key=self.f.key(),reason='supplier withdrew')
