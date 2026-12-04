@@ -111,12 +111,14 @@ class ReceiveEditor(DocumentEditor):
 class ReceiveDialog(DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, award_id, parent=None):
+    def __init__(self, session, award_id, parent=None, *, offer_id=None):
         super().__init__("استلام بضاعة معتمدة وتحويلها لفاتورة شراء", parent)
         self.session, self.award_id, self.saved = session, award_id, None
         self._key = uuid.uuid4().hex
         self.preview = None
         self.baskets = rfq_purchase.receivable(session.con, session.user, award_id)
+        if offer_id is not None:
+            self.baskets = [basket for basket in self.baskets if basket['offer_id']==offer_id]
         self.supplier = QComboBox()
         self.supplier.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.supplier.setMinimumContentsLength(12)
@@ -128,7 +130,8 @@ class ReceiveDialog(DocumentTableDialog):
         self.invoice_date, self.received_date = DateEdit(), DateEdit()
         for edit in (self.invoice_date, self.received_date):
             edit.setText(date.today().isoformat())
-        self.body.addWidget(self.fields([("المورد", self.supplier), ("رقم فاتورة المورد *", self.invoice_no),
+        self.supplier.setEnabled(len(self.baskets)>1)
+        self.body.addWidget(self.fields([("المورد / العرض", self.supplier), ("رقم فاتورة المورد *", self.invoice_no),
                                          ("تاريخ الفاتورة *", self.invoice_date),
                                          ("تاريخ الاستلام *", self.received_date)]))
         self.terms = QLineEdit()

@@ -9,10 +9,11 @@ from morv.core.money import fmt
 from morv.core.rfq import RfqError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, shop, supplier_offers
+from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, rfq_purchase, shop, supplier_offers
+from morv.infra.db.connection import DatabaseFailure
 from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
-from morv.ui.modal import Modal
+from morv.ui.modal import Confirm, Modal
 from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
@@ -99,8 +100,13 @@ class RfqPage(ListPage):
 
     def sync_selection(self):
         if hasattr(self,'compare_button'):
-            self.compare_button.setText(f'مقارنة المحدد ({len(self.selected_quotes)})')
-            self.compare_button.setEnabled(not self.requests_mode and len(self.selected_quotes)>=2)
+            count = len(self.selected_quotes)
+            direct = count==1
+            self.compare_button.setText('شراء من المحدد (1)' if direct else f'مقارنة المحدد ({count})')
+            self.compare_button.setEnabled(not self.requests_mode and (count>=2 or
+                direct and self.session.can('purchases.rfq.approve')))
+            self.compare_button.setToolTip('حدد عرضين للمقارنة أو عرضًا واحدًا للشراء' if not count else
+                'الشراء من عرض واحد يحتاج صلاحية الاعتماد' if direct else 'مقارنة العروض المحددة فقط')
             space_button_icon(self.compare_button)
             hidden = self.hidden_selected()
             self.clear_hidden_button.setVisible(not self.requests_mode and bool(hidden))
@@ -119,13 +125,39 @@ class RfqPage(ListPage):
         self.sync_selection()
 
     def compare_selected(self):
-        if self.requests_mode or len(self.selected_quotes)<2:
+        if self.requests_mode or not self.selected_quotes:
+            return
+        selection = tuple(self.selected_quotes.items())
+        if len(selection)==1 and not self.session.can('purchases.rfq.approve'):
             return
         from morv.ui.rfq_decision import DecisionDialog
-        dialog = DecisionDialog(self.session,tuple(self.selected_quotes.items()),self)
-        if dialog.exec():
+        dialog = DecisionDialog(self.session,selection,self)
+        if dialog.exec() and dialog.saved:
+            award_id = dialog.saved.award_id
             self.clear_checked()
             self.reload()
+            self.after_approval(award_id)
+
+    def after_approval(self, award_id):
+        if not self.session.can('purchases.post'):
+            notify(self,'تم اعتماد الشراء','يمكن متابعة الاستلام من اعتمادات العرض.','success')
+            return
+        confirm = Confirm('تم اعتماد الشراء','تم حفظ الاعتماد دون ترحيل فاتورة. هل وصلت البضاعة وتريد تسجيل الاستلام الآن؟',
+                          self,yes_text='استلام الآن')
+        try:
+            receive = bool(confirm.exec())
+        finally:
+            confirm.deleteLater()
+        if receive:
+            self.receive_award(award_id)
+
+    def receive_award(self, award_id, *, offer_id=None):
+        try:
+            dialog = ReceiveDialog(self.session,award_id,self,offer_id=offer_id)
+            if dialog.exec() and dialog.saved:
+                self.reload(keep_id=offer_id)
+        except (ValueError,DatabaseFailure) as error:
+            notify(self,'تعذر فتح الاستلام',str(error),'warning')
 
     def clear_checked(self):
         self.selected_quotes.clear()
@@ -266,10 +298,11 @@ class RfqPage(ListPage):
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
-             lambda:self.offer_awards(offer_id),'fa6-check',True),
+             lambda:self.follow_offer(offer_id),'fa6-check',True),
             ('purchase.offers.availability','تحديث الكمية المتاحة',lambda:self.offer_availability(offer_id,quote['id']),
              'fa6-boxes-stacked',editable and bool(quote['lines']) and quote['state']=='offered')],
             more=('المزيد','fa6-chevron-left',[
+                ('purchase.offers.awards','سجل اعتمادات الشراء',lambda:self.offer_awards(offer_id),True),
                 ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
                 ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True),
                 ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
@@ -299,6 +332,20 @@ class RfqPage(ListPage):
 
     def withdraw_offer(self, offer_id, revision_id):
         self.change_state(offer_id,{},revision_id)
+
+    def follow_offer(self, offer_id):
+        if self.session.can('purchases.post'):
+            try:
+                awards = rfq_awards.get_awards(self.session.con,self.session.user,offer_id=offer_id)
+                pending = [award['id'] for award in awards if any(b['offer_id']==offer_id for b in
+                    rfq_purchase.receivable(self.session.con,self.session.user,award['id']))]
+            except (ValueError,DatabaseFailure) as error:
+                notify(self,'تعذر تحميل الاستلام',str(error),'warning')
+                return
+            if len(pending)==1:
+                self.receive_award(pending[0],offer_id=offer_id)
+                return
+        self.offer_awards(offer_id)
 
     def offer_awards(self, offer_id):
         from morv.ui.rfq_award_history import OfferAwardsDialog
