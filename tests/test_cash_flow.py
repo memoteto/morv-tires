@@ -242,6 +242,7 @@ class CashFlowTest(base._Base):
         self.assertEqual({u[0]: (u[1], u[2], u[3]) for u in s.unclassified},
                          {"test": (2, 10_000, 4_000), "profit_distribution": (1, 7_000, 0)})
         self.assertEqual(len(s.warnings), 3)
+        self.assertTrue(any("\u2066test\u2069" in w for w in s.warnings))
         self.assertTrue(any("1120" in w for w in s.warnings))
         self.assert_ties(s)
         table = reports.cash_flow(self.con, START, TODAY)

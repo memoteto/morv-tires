@@ -11,6 +11,13 @@ SOURCE_NAMES = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_
                 "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
                 "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
                 "opening_balance": "أرصدة افتتاحية", "profit_distribution": "توزيع أرباح"}
+
+
+def source_name(source: str) -> str:
+    """Unknown sources keep their Latin id inside bidi isolates so it cannot scramble the Arabic line."""
+    return SOURCE_NAMES.get(source) or f"مصدر غير معروف \u2066{source}\u2069"
+
+
 _MARKS = ",".join("?" * len(rules.CASH_ACCOUNTS))
 
 
@@ -93,7 +100,7 @@ def build(con: sqlite3.Connection, start: str, end: str) -> Statement:
     unclassified = tuple((s, *v) for s, v in sorted(odd.items()))
     opening, closing = _cash_balance(con, before), _cash_balance(con, end)
     shown = (sum(f.receipts - f.payments for f in flows) + sum(r - p for _s, _n, r, p in unclassified) + adjustment)
-    warnings = [f"{SOURCE_NAMES.get(s, s)}: {n} قيد نقدي غير مصنف بثقة (مقبوض {fmt(r)}، مدفوع {fmt(p)})؛ راجعه"
+    warnings = [f"{source_name(s)}: {n} قيد نقدي غير مصنف بثقة (مقبوض {fmt(r)}، مدفوع {fmt(p)})؛ راجعه"
                 for s, n, r, p in unclassified]
     if custody:
         warnings.append(f"حركة نقد مع العهد {rules.CUSTODY} وهي خارج تعريف النقد المعتمد؛ تحتاج قرار تصنيف")
@@ -123,7 +130,7 @@ def table_rows(s: Statement):
     if s.unclassified:
         rows.append(("head", "غير مصنف (يحتاج مراجعة)", None, None, None))
         for source, n, received, paid in s.unclassified:
-            rows.append(("line", f"{SOURCE_NAMES.get(source, source)} ({n})", received, paid, received - paid))
+            rows.append(("line", f"{source_name(source)} ({n})", received, paid, received - paid))
         total_net += sum(r - p for _s, _n, r, p in s.unclassified)
     rows.append(("grand", "صافي التدفق النقدي", None, None, total_net))
     if s.adjustment:
