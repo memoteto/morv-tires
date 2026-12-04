@@ -111,6 +111,114 @@ class PosStockFlowTest(PosFixture):
         self.assertIsNotNone(form.posted, form.notice.text())
         self.assertTrue(form.item_search.hasFocus())
 
+    def test_keyboard_row_navigation_delete_and_cancel_preserve_draft(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        first = self.add_item(form, "service", "SV-FLOW", 1)
+        second = self.add_item(form, "battery", "BT-FLOW", 1)
+        third = self.add_item(form, "tire", "TR-FLOW", 1)
+        before = self.snapshot()
+        request = form._request_key
+        second["price_edit"].setFocus()
+        QTest.keyClick(second["price_edit"], Qt.Key.Key_Up, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(first["qty_spin"].hasFocus())
+        QTest.keyClick(first["qty_spin"], Qt.Key.Key_Down, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(second["qty_spin"].hasFocus())
+        with patch("morv.ui.pos_page.ask", return_value=False) as ask:
+            QTest.keyClick(second["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            ask.assert_called_once()
+        self.assertEqual(len(form._rows), 3)
+        self.assertIs(form._rows[1], second)
+        with patch("morv.ui.pos_page.ask", return_value=True) as ask:
+            QTest.keyClick(second["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            ask.assert_called_once()
+        self.assertEqual(len(form._rows), 2)
+        self.assertIs(form._rows[0], first)
+        self.assertIs(form._rows[1], third)
+        self.assertTrue(third["qty_spin"].hasFocus())
+        self.assertEqual(form._request_key, request)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_keyboard_delete_ignores_non_row_and_busy_or_changed_row(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        row = self.add_item(form, "service", "SV-FLOW", 1)
+        before = self.snapshot()
+        form.item_search.setFocus()
+        with patch("morv.ui.pos_page.ask") as ask:
+            QTest.keyClick(form.item_search, Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            row["qty_spin"].setFocus()
+            form._busy = True
+            QTest.keyClick(row["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            form._busy = False
+            ask.assert_not_called()
+
+        def changed(*args, **kwargs):
+            row["qty_spin"].setValue(2)
+            return True
+
+        with patch("morv.ui.pos_page.ask", side_effect=changed):
+            QTest.keyClick(row["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+        self.assertIs(form._rows[0], row)
+        self.assertEqual(row["qty_spin"].value(), 2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cash_enter_only_moves_focus_then_f9_posts_once(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        self.assertTrue(form.item_search.hasFocus())
+        self.add_item(form, "service", "SV-FLOW", 1)
+        before = self.snapshot()
+        form.pay1_received.setFocus()
+        QTest.keyClicks(form.pay1_received, "250.00")
+        QTest.keyClick(form.pay1_received, Qt.Key.Key_Return)
+        self.assertTrue(form.post_btn.hasFocus())
+        self.assertEqual(self.snapshot(), before)
+        self.assertIsNone(form.posted)
+        QTest.keyClick(form.post_btn, Qt.Key.Key_F9)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 25000)
+        self.assertTrue(form.item_search.hasFocus())
+        QTest.keyClick(form.item_search, Qt.Key.Key_F9)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 1)
+        self.assert_balances({"1110": 25000, "4130": -25000, "1410": 670000})
+
+    def test_dot_picker_keyboard_selection_reason_and_approval(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import dot_pick_dialog
+        from tests.qt_app import own_widget
+
+        form = self.page()
+        row = self.add_item(form, "tire", "TR-FLOW", 1)
+        lots, free, auto = form._row_stock(row)
+        dlg = own_widget(self, dot_pick_dialog.DotPickDialog(
+            self.session, lots, free, None, auto, lambda _lot: 150000, parent=form))
+        dlg.show()
+        self.app.processEvents()
+        self.assertEqual(dlg._chosen(), auto)
+        dlg.view.setFocus()
+        QTest.keyClick(dlg.view, Qt.Key.Key_Down)
+        self.assertEqual(dlg._chosen(), self.lot_of("2424"))
+        QTest.keyClick(dlg.view, Qt.Key.Key_Return)
+        self.assertTrue(dlg.isVisible())
+        self.assertIsNone(dlg.result_lot)
+        QTest.keyClick(dlg.view, Qt.Key.Key_Tab)
+        self.assertTrue(dlg.reason.hasFocus())
+        QTest.keyClicks(dlg.reason, "DOT request")
+        QTest.keyClick(dlg.reason, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "DOT request"))
+        self.assertFalse(dlg.isVisible())
+
     def test_mixed_invoice_split_payment_discounts_dot_and_fifo(self):
         form = self.page()
         tire = self.add_item(form, "tire", "12345678", 3, barcode=True)

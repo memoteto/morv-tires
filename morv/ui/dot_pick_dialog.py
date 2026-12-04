@@ -53,6 +53,7 @@ class DotPickDialog(Modal):
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.view.setTabKeyNavigation(False)
         self.view.verticalHeader().hide()
         header = self.view.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -75,6 +76,8 @@ class DotPickDialog(Modal):
             self.body.addWidget(muted("لا تملك صلاحية اختيار دفعة غير الأقدم؛ العرض للاطلاع فقط."))
         self.save_btn: QPushButton = self.add_footer("اعتماد الدفعة", self.save, "إلغاء")
         self._refresh()
+        if self.allowed and self._chosen() is not None:
+            self.view.setFocus()
 
     def _on_selected(self) -> None:
         rows = self.view.selectionModel().selectedRows()
