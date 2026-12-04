@@ -305,7 +305,7 @@ class ListPage(QWidget):
                 grid.addWidget(b, row, col, height, width)
 
     # ---------- Behaviour ----------
-    def set_filter(self, key) -> None:
+    def set_filter(self, key, *, keep_id=None, guard=None) -> None:
         self.filter_key = key
         for k, b in self.filter_buttons.items():
             b.setChecked(k == key)
@@ -313,7 +313,10 @@ class ListPage(QWidget):
             self.filter_combo.blockSignals(True)
             self.filter_combo.setCurrentIndex(max(0, self.filter_combo.findData(key)))
             self.filter_combo.blockSignals(False)
-        self.reload()
+        if guard is None and keep_id is None:
+            self.reload()
+        else:
+            self.reload(keep_id=keep_id, guard=guard)
 
     def open_filter(self, key) -> None:
         """Open a direct destination without retaining an unrelated search or its pending reload."""
@@ -322,7 +325,14 @@ class ListPage(QWidget):
             self.search.clear()
         self.set_filter(key)
 
-    def reload(self, keep_id: int | None = None) -> None:
+    def open_search_record(self, row_id, guard):
+        self._debounce.stop()
+        self.hide_preview()
+        with QSignalBlocker(self.search):
+            self.search.clear()
+        self.set_filter(self.filters[0][0] if self.filters else None, keep_id=row_id, guard=guard)
+
+    def reload(self, keep_id: int | None = None, *, guard=None) -> None:
         self.offset = 0
         # A newer reload() makes older in-flight results stale; they are dropped on arrival.
         self._fetch_gen += 1
@@ -336,8 +346,20 @@ class ListPage(QWidget):
             except ClosedDatabase:
                 return None
 
-        run_async(fetch_rows, lambda rows, err: self._on_fetch_done(rows, err, keep_id, gen), self,
-                  getattr(self.session, "con", None))
+        def deliver(rows, err):
+            if gen != self._fetch_gen:
+                return
+            if guard is not None and not guard():
+                self.hide_preview()
+                self.model.reset_rows([])
+                self.more_btn.hide()
+                self.count_label.clear()
+                self.empty_label.setText("السجل غير متاح أو تغيرت صلاحية الاطلاع.")
+                self.empty_label.show()
+                return
+            self._on_fetch_done(rows, err, keep_id, gen)
+
+        run_async(fetch_rows, deliver, self, getattr(self.session, "con", None))
 
     def _on_fetch_done(self, rows: list | None, err: str, keep_id: int | None, gen: int) -> None:
         if gen != self._fetch_gen:
