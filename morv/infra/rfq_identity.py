@@ -80,7 +80,7 @@ def balance(con, by, lot_id):
                 group_ceiling=row[5], verified=bool(row[6] and row[7]), available=free, token=(latest,row[2],row[3]))
 
 
-def confirm(con, by, *, lot_id, mode, quantity, expected_token, request_key, reason):
+def confirm(con, by, *, lot_id, mode, quantity, expected_token, request_key, reason, expected_revision=None):
     """Balance means supplier-confirmed free units outside existing commitments; add means extra units."""
     _require(con, by, 'purchases.rfq.quotes')
     integer(lot_id, 'دفعة العرض', 1)
@@ -90,12 +90,23 @@ def confirm(con, by, *, lot_id, mode, quantity, expected_token, request_key, rea
         raise RfqError('حدد تأكيد الرصيد الحر أو إضافة كمية ومرجع تأكيد المورد')
     key = _key(request_key)
     digest = _hash('availability', lot_id, mode, quantity, expected_token, reason)
+    if expected_revision is not None:
+        integer(expected_revision, 'إصدار العرض', 1)
+        digest = _hash(digest, expected_revision)
     with transaction(con):
         old = con.execute('SELECT id,payload_hash FROM supplier_availability_changes WHERE request_key=?', (key,)).fetchone()
         if old:
             if old[1] != digest:
                 raise RfqError('مفتاح الطلب سبق استخدامه بمحتوى مختلف')
             return old[0]
+        if expected_revision is not None:
+            pinned = con.execute(
+                'SELECT 1 FROM supplier_quote_lines l JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id '
+                'WHERE l.lot_id=? AND q.id=? AND q.sealed=1 AND q.state=\'offered\' AND q.revision_no='
+                '(SELECT max(revision_no) FROM supplier_quote_revisions WHERE quote_id=q.quote_id AND sealed=1)',
+                (lot_id, expected_revision)).fetchone()
+            if pinned is None:
+                raise RfqError('تغير إصدار العرض أو سُحب؛ افتح العرض الحالي من جديد')
         current = balance(con, by, lot_id)
         if current['token'] != expected_token:
             raise RfqError('تغير رصيد المجموعة المشتركة؛ أعد تحميله')

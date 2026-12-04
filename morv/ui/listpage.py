@@ -15,7 +15,7 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, muted, primary_button
+from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -517,10 +517,17 @@ class ListPage(QWidget):
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs) -> None:
-        """Place registered record actions two per row: (feature, text, on_click, icon_name[, enabled])."""
+    def record_feature_actions(self, specs, *, more=None) -> None:
+        """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
+        if more is not None:
+            title, icon, entries = more
+            cls = type(self)
+            for feature, *_ in entries:
+                placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
+            buttons.append(menu_button(title, [(label, callback, enabled)
+                                              for _, label, callback, enabled in entries], icon))
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
 

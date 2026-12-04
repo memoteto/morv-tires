@@ -6,13 +6,23 @@ from morv.core.rfq import RfqError, integer, decode_line, decode_terms
 from morv.infra import rfq, rfq_identity
 
 
-def list_offers(con, by, *, query='', state='offered', limit=300, offset=0):
+def offer_total(lines, terms):
+    from morv.infra.rfq_pricing import price_basket
+    if terms.unmodeled_conditions.strip() or any(line.unit_price is None for line in lines):
+        return None
+    try:
+        return price_basket(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
+    except RfqError:
+        return None
+
+
+def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, include_totals=True):
     rfq._require(con, by, 'purchases.rfq.view')
     integer(limit, 'عدد النتائج', 1, 300)
     integer(offset, 'بداية النتائج')
     if state not in ('offered', 'withdrawn', 'expired', 'all'):
         raise RfqError('حالة العرض غير صالحة')
-    return con.execute("SELECT s.id,p.name,q.supplier_reference,q.issued_on,q.expires_on,q.state,q.id,"
+    rows = con.execute("SELECT s.id,p.name,q.supplier_reference,q.issued_on,q.expires_on,q.state,q.id,"
         "q.revision_no,r.request_id,(SELECT count(*) FROM supplier_quote_lines WHERE quote_revision_id=q.id),"
         "(SELECT coalesce(sum(available_qty),0) FROM supplier_quote_lines WHERE quote_revision_id=q.id) "
         "FROM supplier_quotes s JOIN suppliers p ON p.id=s.supplier_id JOIN supplier_quote_revisions q ON q.quote_id=s.id "
@@ -26,6 +36,35 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0):
         "ORDER BY s.id DESC LIMIT ? OFFSET ?",
         (state,state,date.today().isoformat(),state,date.today().isoformat(),state,
          f'%{query.strip()}%',f'%{query.strip()}%',query.strip(),f'%{query.strip()}%',f'%{query.strip()}%',limit,offset)).fetchall()
+    if not rows or not include_totals:
+        return rows
+    revisions = tuple(row[6] for row in rows)
+    slots = ','.join('?' for _ in revisions)
+    lines = {revision: [] for revision in revisions}
+    for revision, raw in con.execute(
+            f'SELECT quote_revision_id,data_json FROM supplier_quote_lines WHERE quote_revision_id IN ({slots}) '
+            'ORDER BY quote_revision_id,line_no', revisions):
+        lines[revision].append(decode_line(raw))
+    terms = {revision: decode_terms(raw) for revision, raw in con.execute(
+        f'SELECT id,terms_json FROM supplier_quote_revisions WHERE id IN ({slots})', revisions)}
+    return [(*row, len({line.offered_item_id for line in lines[row[6]]}),
+             offer_total(lines[row[6]], terms[row[6]])) for row in rows]
+
+
+def commitment_totals(con, by, offer_id):
+    rfq._require(con, by, 'purchases.rfq.view')
+    integer(offer_id, 'هوية العرض', 1)
+    approved, cancelled, received = con.execute(
+        'SELECT coalesce(sum(a.qty),0),'
+        'coalesce(sum((SELECT coalesce(sum(c.qty),0) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id)),0),'
+        'coalesce(sum((SELECT coalesce(sum(p.qty),0) FROM purchase_rfq_links k JOIN purchase_lines p '
+        'ON p.id=k.purchase_line_id WHERE k.award_line_id=a.id)),0) '
+        'FROM rfq_award_lines a JOIN rfq_awards w ON w.id=a.award_id '
+        'JOIN supplier_quote_lines l ON l.id=a.quote_line_id '
+        'JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id WHERE q.quote_id=? AND w.sealed=1',
+        (offer_id,)).fetchone()
+    return dict(approved=approved, cancelled=cancelled, received=received,
+                remaining=approved-cancelled-received)
 
 
 def get_offer(con, by, offer_id, *, revision_id=None):
