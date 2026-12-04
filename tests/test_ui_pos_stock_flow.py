@@ -218,6 +218,12 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(dlg.isVisible())
         self.assertIsNone(dlg.result_lot)
         QTest.keyClick(dlg.view, Qt.Key.Key_Tab)
+        from PySide6.QtWidgets import QApplication as _A
+        info = (f"active={dlg.isActiveWindow()} appfocus={_A.focusWidget()!r} dlgfocus={dlg.focusWidget()!r} "
+                f"reason_vis={dlg.reason.isVisible()} en={dlg.reason.isEnabled()} policy={dlg.reason.focusPolicy()} "
+                f"viewprox={dlg.view.focusProxy()!r}")
+        waited = wait_until(dlg.reason.hasFocus, 2000)
+        self.fail("DIAG " + info + f" waited={waited} after_appfocus={_A.focusWidget()!r}") if not waited else None
         self.assertTrue(dlg.reason.hasFocus())
         QTest.keyClicks(dlg.reason, "DOT request")
         QTest.keyClick(dlg.reason, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
