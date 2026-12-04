@@ -234,6 +234,7 @@ class RfqPage(ListPage):
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),'fa6-clock',True),
             ('purchase.offers.awards','اعتمادات الشراء',lambda:self.offer_awards(offer_id),'fa6-check',True),
+            ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),'fa6-download',True),
             ('purchase.offers.availability','تأكيد إتاحة المورد',lambda:self.offer_availability(offer_id),'fa6-boxes-stacked',editable and bool(quote['lines'])),
             ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),'fa6-lock',editable and quote['state']=='offered')])
 
@@ -268,6 +269,10 @@ class RfqPage(ListPage):
         dialog.exec()
         if dialog.changed:
             self.reload(keep_id=offer_id)
+
+    def offer_documents(self, offer_id, revision_id):
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        SavedDocumentsDialog(self.session, self, offer_id=offer_id, revision_id=revision_id).exec()
 
     def offer_availability(self, offer_id):
         from morv.ui.supplier_availability import AvailabilityDialog

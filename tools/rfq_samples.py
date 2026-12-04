@@ -111,6 +111,60 @@ def capture(out):
                 dispose(award_view(),app)
                 return ReceiveDialog(session,rfq_awards.get_awards(con,user,request.request_id)[-1]['id'])
 
+            r4_seq = 0
+
+            def r4_view(kind):
+                nonlocal r4_seq
+                from morv.infra import rfq_comparison, rfq_purchase
+                from morv.ui.rfq_award_history import OfferAwardsDialog
+                from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+                from PySide6.QtCore import QItemSelectionModel
+                r4_seq += 1
+                sources = []
+                for index in range(2):
+                    q = rfq.save_quote(con,user,request_key=f'r4-visual-{r4_seq}-{index}',
+                        rfq_revision_id=None,supplier_id=sids[0],reference=f'R4-{r4_seq}-{index}',
+                        independence_reference=f'physical stock {r4_seq}-{index}',issued=today,expires=expires,
+                        terms=QuoteTerms(price_mode='none',freight_amount=1001,
+                            invoice_discount=Discount('amount',1003),payment_days=30,payment_from='received_date'),
+                        lines=tuple(QuoteLine(None,f'r4-{j}',8 if j==0 else 3,325000+j*50000,
+                            offered_item_id=iid,dot='2324' if j==0 else None,conformity='match')
+                            for j,iid in enumerate(iids)))
+                    sources.append((q.offer_id,q.revision_id))
+                needs=tuple((iid,8 if j==0 else 3,None) for j,iid in enumerate(iids))
+                data=rfq_comparison.load(con,user,sources,needs)
+                first=next(o for o in data.offers if o.quote_id==sources[0][1])
+                saved=rfq_comparison.approve(con,user,selection=sources,needs=needs,
+                    expected_token=data.token,request_key=f'r4-approval-{r4_seq}',method='manual',
+                    picks=tuple(zip(first.line_ids,(8,3),strict=True)),reason='visual sample')
+                if kind=='documents':
+                    from morv.infra import rfq_documents
+                    from morv.ui import report_export
+                    table=rfq_documents.award_table(con,user,award_id=saved.award_id,quote_id=sources[0][1])
+                    page=report_export.preview_image(table,shop=shop.load(con),printed_at=today)
+                    if not page.save(str(out/f'rfq_r4_award_report_{width}x{height}.png')):
+                        raise RuntimeError('Could not capture the supplier award report')
+                    return SavedDocumentsDialog(session,award_id=saved.award_id)
+                if kind=='offer':
+                    return SavedDocumentsDialog(session,offer_id=sources[0][0],revision_id=sources[0][1])
+                if kind=='history':
+                    dialog=OfferAwardsDialog(session,sources[0][0])
+                    dialog.view.selectionModel().select(dialog.proxy.index(0,0),
+                        QItemSelectionModel.SelectionFlag.ClearAndSelect|QItemSelectionModel.SelectionFlag.Rows)
+                    return dialog
+                if kind=='partial':
+                    line=rfq_purchase.receivable(con,user,saved.award_id)[0]['lines'][0]['id']
+                    rfq_purchase.convert(con,user,award_id=saved.award_id,quote_id=sources[0][1],
+                        request_key=f'r4-receipt-{r4_seq}',supplier_invoice_no=f'R4-IN-{r4_seq}',
+                        invoice_date=today,received_date=today,receipts=((line,3),))
+                dialog=ReceiveDialog(session,saved.award_id)
+                if kind=='blocked':
+                    from morv.infra import settings
+                    settings.put(con,'tax.enabled','1')
+                    dialog.refresh_preview()
+                    settings.put(con,'tax.enabled','0')
+                return dialog
+
             def workbench_award():
                 dispose(award_view(),app)
                 return RfqPage(session,requests=True)
@@ -167,6 +221,8 @@ def capture(out):
                                   ('compare',lambda:CompareDialog(session,request.request_id)),
                                   ('compare_award',award_view),
                                   ('receive',receive_view),
+                                  *[(f'r4_{state}',lambda state=state:r4_view(state))
+                                    for state in ('receive','partial','blocked','history','documents','offer')],
                                   ('prices',lambda:PriceHistoryDialog(session)),
                                   ('whatsapp',whatsapp_view),
                                   ('documents',lambda:SupplierDocumentsDialog(True)),
@@ -308,6 +364,14 @@ def capture(out):
                             tag=f'rfq_{name}_{state}_{width}x{height}_{mode}'
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
+                            if name.startswith('r4_') and isinstance(root,ReceiveDialog):
+                                for widget in (root.post_button,root.reviewed,root.summary):
+                                    bounds=QRect(widget.mapTo(root,QPoint()),widget.size())
+                                    if not root.rect().contains(bounds) or not widget.visibleRegion():
+                                        raise RuntimeError(f'{tag}: receipt review action is clipped')
+                                info['receipt_viewport_height']=root.view.viewport().height()
+                                if root.view.viewport().height()<root.view.rowHeight(0):
+                                    raise RuntimeError(f'{tag}: receipt cannot show one complete row')
                             if isinstance(root, DecisionDialog):
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
@@ -378,7 +442,7 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace','decision')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')

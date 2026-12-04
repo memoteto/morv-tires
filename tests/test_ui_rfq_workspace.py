@@ -280,6 +280,8 @@ class WorkspaceTest(unittest.TestCase):
             if i == 1:
                 for row, qty in enumerate((4, 2)):
                     self.assertTrue(receive.model.setData(receive.model.index(row, ReceiveModel.QTY), qty))
+            self.assertFalse(receive.post_button.isEnabled())
+            receive.reviewed.setChecked(True)
             receive.save()
             self.assertIsNotNone(receive.saved, receive.notice.text())
         self.assertEqual(con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0], 15)

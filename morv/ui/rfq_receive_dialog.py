@@ -3,12 +3,15 @@ from datetime import date
 import uuid
 
 from PySide6.QtCore import QAbstractTableModel, Qt
-from PySide6.QtWidgets import QComboBox, QLineEdit, QSpinBox
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QSpinBox
 
 from morv.core.text import ltr
+from morv.core.money import fmt
 from morv.infra import rfq_purchase
+from morv.infra.db.connection import DatabaseFailure
+from morv.infra.rfq_prices import BASIS
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
-from morv.ui.widgets import DateEdit, ltr_edit
+from morv.ui.widgets import DateEdit, ltr_edit, muted
 
 
 class ReceiveModel(QAbstractTableModel):
@@ -19,11 +22,13 @@ class ReceiveModel(QAbstractTableModel):
         super().__init__(parent)
         self.load(lines)
 
-    def load(self, lines):
+    def load(self, lines, *, keep_values=False):
+        old = {line['id']:(qty,dot) for line,qty,dot in
+            zip(self.lines,self.quantities,self.dots,strict=True)} if keep_values else {}
         self.beginResetModel()
         self.lines = tuple(lines)
-        self.quantities = [x["remaining"] for x in self.lines]
-        self.dots = [x["dot"] or "" for x in self.lines]
+        self.quantities = [old.get(x['id'],(x['remaining'],''))[0] for x in self.lines]
+        self.dots = [old.get(x['id'],(0,x['dot'] or ''))[1] for x in self.lines]
         self.endResetModel()
 
     def rowCount(self, parent=None):
@@ -104,14 +109,18 @@ class ReceiveEditor(DocumentEditor):
 
 
 class ReceiveDialog(DocumentTableDialog):
+    release_on_close = True
+
     def __init__(self, session, award_id, parent=None):
         super().__init__("استلام بضاعة معتمدة وتحويلها لفاتورة شراء", parent)
         self.session, self.award_id, self.saved = session, award_id, None
         self._key = uuid.uuid4().hex
+        self.preview = None
         self.baskets = rfq_purchase.receivable(session.con, session.user, award_id)
         self.supplier = QComboBox()
         for basket in self.baskets:
-            self.supplier.addItem(basket["supplier"], basket["quote_id"])
+            self.supplier.addItem(f"{basket['supplier']} · عرض {basket['offer_id']} · "
+                f"{basket['reference'] or 'بلا مرجع'} · إصدار {basket['revision_no']}", basket["quote_id"])
         self.invoice_no = QLineEdit()
         self.invoice_date, self.received_date = DateEdit(), DateEdit()
         for edit in (self.invoice_date, self.received_date):
@@ -121,11 +130,20 @@ class ReceiveDialog(DocumentTableDialog):
                                          ("تاريخ الاستلام *", self.received_date)]))
         self.terms = QLineEdit()
         self.terms.setReadOnly(True)
-        self.body.addWidget(self.fields([("أجل السداد من تاريخ الاستلام", self.terms)]))
+        self.body.addWidget(self.fields([("أجل السداد", self.terms)]))
         self.model = ReceiveModel(self.baskets[0]["lines"] if self.baskets else [], self)
         self.view = self.add_document_table(self.model, ReceiveEditor, stretch_column=ReceiveModel.ITEM)
+        self.editor.consume_return = True
+        self.summary = muted('')
+        self.body.addWidget(self.summary)
+        self.reviewed = QCheckBox('راجعت مبالغ وأساس الفاتورة وشروط العرض؛ الفاتورة الفعلية مطابقة')
+        self.body.addWidget(self.reviewed)
         self.post_button = self.add_footer("استلام وترحيل الفاتورة", self.save)
-        self.post_button.setEnabled(bool(self.baskets) and session.can("purchases.post"))
+        self.post_button.setEnabled(False)
+        self.reviewed.toggled.connect(self._enable_post)
+        self.model.dataChanged.connect(self.refresh_preview)
+        self.invoice_date.textChanged.connect(self.refresh_preview)
+        self.received_date.textChanged.connect(self.refresh_preview)
         self.supplier.currentIndexChanged.connect(self._basket_changed)
         self._basket_changed()
         if not self.baskets:
@@ -137,19 +155,62 @@ class ReceiveDialog(DocumentTableDialog):
         if not self.baskets:
             return
         basket = self.baskets[max(self.supplier.currentIndex(), 0)]
-        self.terms.setText(f"{basket['payment_days']} يومًا" if basket["payment_days"] else "فوري")
+        base = 'الفاتورة' if basket['payment_from'] == 'invoice_date' else 'الاستلام'
+        self.terms.setText(f"{basket['payment_days']} يومًا من {base}")
         self.model.load(basket["lines"])
+        self.refresh_preview()
+
+    def _enable_post(self):
+        self.post_button.setEnabled(bool(self.preview) and self.reviewed.isChecked()
+                                    and self.session.can('purchases.post'))
+
+    def refresh_preview(self, *_):
+        self.reviewed.setChecked(False)
+        self.preview = None
+        if not self.baskets:
+            self._enable_post()
+            return
+        try:
+            self.preview = rfq_purchase.preview(self.session.con, self.session.user,
+                award_id=self.award_id, quote_id=self.supplier.currentData(),
+                receipts=self.model.receipts(), dots=self.model.typed_dots(),
+                invoice_date=self.invoice_date.text().strip(), received_date=self.received_date.text().strip())
+            p = self.preview
+            difference = (f" · حصة الاعتماد {ltr(fmt(p['approved_delivery']))} ج.م · "
+                f"فرق توزيع/تقريب {ltr(fmt(p['difference']))} ج.م" if p['difference'] else '')
+            self.summary.setText(f"هذه الدفعة: المستحق {ltr(fmt(p['payable']))} ج.م · "
+                f"التكلفة الاقتصادية {ltr(fmt(p['economic']))} ج.م{difference}\n"
+                f"حصة الخصم {ltr(fmt(p['discount']))} ج.م · حصة الشحن {ltr(fmt(p['freight']))} ج.م · "
+                f"الضريبة {ltr(fmt(p['tax']))} ج.م · {BASIS[p['price_mode']]}\n"
+                'تُوزّع حصص الاعتماد على الدفعات؛ اختلاف الفاتورة الفعلية يحتاج مراجعة ولا يُعدّل العرض تلقائيًا.')
+            self.notice.show_message('')
+        except (ValueError, DatabaseFailure) as error:
+            self.summary.setText('تعذرت معاينة الفاتورة؛ لم تُرحّل أي حركة.')
+            self.notice.show_message(str(error))
+        self._enable_post()
 
     def save(self):
         self.editor.finish()
+        if not self.baskets or not self.preview or not self.reviewed.isChecked():
+            return
         basket = self.baskets[max(self.supplier.currentIndex(), 0)]
         try:
             self.saved = rfq_purchase.convert(
                 self.session.con, self.session.user, award_id=self.award_id, quote_id=basket["quote_id"],
                 request_key=self._key, supplier_invoice_no=self.invoice_no.text(),
                 invoice_date=self.invoice_date.text().strip(), received_date=self.received_date.text().strip(),
-                receipts=self.model.receipts(), dots=self.model.typed_dots())
-        except ValueError as error:
+                receipts=self.model.receipts(), dots=self.model.typed_dots(),
+                expected_preview=self.preview['token'])
+        except (ValueError, DatabaseFailure) as error:
+            try:
+                current = {b['quote_id']:b['lines'] for b in rfq_purchase.receivable(
+                    self.session.con,self.session.user,self.award_id)}
+                for item in self.baskets:
+                    item['lines'] = current.get(item['quote_id'],[{**line,'remaining':0} for line in item['lines']])
+                self.model.load(basket['lines'],keep_values=True)
+            except (ValueError, DatabaseFailure):
+                pass
+            self.refresh_preview()
             self.notice.show_message(str(error))
             return
         self.accept()
