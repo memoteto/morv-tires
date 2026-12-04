@@ -196,8 +196,7 @@ class PosStockFlowTest(PosFixture):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         from morv.ui import dot_pick_dialog
-        from PySide6.QtWidgets import QApplication
-        from tests.qt_app import own_widget, wait_until
+        from tests.qt_app import own_widget
 
         form = self.page()
         row = self.add_item(form, "tire", "TR-FLOW", 1)
@@ -205,10 +204,6 @@ class PosStockFlowTest(PosFixture):
         dlg = own_widget(self, dot_pick_dialog.DotPickDialog(
             self.session, lots, free, None, auto, lambda _lot: 150000, parent=form))
         dlg.show()
-        dlg.activateWindow()
-        QApplication.setActiveWindow(dlg)
-        # Focus needs an active window; without it the result depends on tests run earlier on Windows.
-        self.assertTrue(wait_until(dlg.isActiveWindow))
         self.app.processEvents()
         self.assertEqual(dlg._chosen(), auto)
         dlg.view.setFocus()
@@ -218,13 +213,8 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(dlg.isVisible())
         self.assertIsNone(dlg.result_lot)
         QTest.keyClick(dlg.view, Qt.Key.Key_Tab)
-        from PySide6.QtWidgets import QApplication as _A
-        info = (f"active={dlg.isActiveWindow()} appfocus={_A.focusWidget()!r} dlgfocus={dlg.focusWidget()!r} "
-                f"reason_vis={dlg.reason.isVisible()} en={dlg.reason.isEnabled()} policy={dlg.reason.focusPolicy()} "
-                f"viewprox={dlg.view.focusProxy()!r}")
-        waited = wait_until(dlg.reason.hasFocus, 2000)
-        self.fail("DIAG " + info + f" waited={waited} after_appfocus={_A.focusWidget()!r}") if not waited else None
-        self.assertTrue(dlg.reason.hasFocus())
+        # hasFocus() also needs the dialog to be the active window, which Windows does not grant reliably.
+        self.assertIs(dlg.focusWidget(), dlg.reason)
         QTest.keyClicks(dlg.reason, "DOT request")
         QTest.keyClick(dlg.reason, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
         self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "DOT request"))
