@@ -23,7 +23,7 @@ class GlobalSearchDialog(Modal):
     release_on_close = True
 
     def __init__(self, session, parent, *, blocked=None):
-        super().__init__("البحث العام", parent, size="medium", table_mode=True, height=460)
+        super().__init__("البحث العام", parent, size="medium", table_mode=True)
         self.session = session
         self.blocked = blocked
         self.hit = None
