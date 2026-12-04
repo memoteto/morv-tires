@@ -167,7 +167,14 @@ class DashboardPage(QWidget):
         lay.addLayout(self.top_col)
         return box
 
+    def _hide_treasury(self) -> None:
+        value, sub = self.kpi_values["cash"]
+        value.setText("—")
+        sub.setText("غير مصرح بالعرض")
+
     def reload(self) -> None:
+        if not self.session.can("treasury.view"):
+            self._hide_treasury()
         self._fetch_gen += 1
         gen = self._fetch_gen
         period = self.period
@@ -181,6 +188,9 @@ class DashboardPage(QWidget):
                   on_done, self, self.session.con)
 
     def _on_data(self, v) -> None:
+        can_view_treasury = self.session.can("treasury.view")
+        if not can_view_treasury:
+            self._hide_treasury()
         if v is None:
             return
         period_label = dict(PERIODS)[self.period]
@@ -190,8 +200,11 @@ class DashboardPage(QWidget):
         self.kpi_values["coll"][1].setText(period_label)
         self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
         self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
-        self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
-        self.kpi_values["cash"][1].setText(self._closing_text(v))
+        if can_view_treasury and v.cash_balance is not None:
+            self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
+            self.kpi_values["cash"][1].setText(self._closing_text(v))
+        else:
+            self._hide_treasury()
         self._fill_chart(v)
         self._fill_recent(v.recent)
         self._fill_breakdown(v.pay_today, v.top_month)

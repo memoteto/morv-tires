@@ -72,6 +72,27 @@ class DashboardViewTest(unittest.TestCase):
         self.assertEqual(manager.cash_balance, 500000)
         self.assertFalse(restricted.account_balances, "Treasury account balances disclosed without treasury.view")
         self.assertIsNone(restricted.cash_balance)
+        self.assertIsNone(restricted.last_closing)
+        self.assertEqual(restricted.unclosed_days, 0)
+
+    def test_treasury_permission_grant_and_revocation_at_source(self):
+        from unittest.mock import patch
+
+        self._sale("2026-11-16")
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", True)
+        self.assertEqual(dashboard_view.get(self.con, by=cashier, include_alerts=False).cash_balance, 500000)
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", False)
+        with (patch.object(dashboard_view.ledger, "account_balance") as balance,
+              patch.object(dashboard_view.cash_closing, "latest_closing") as closing,
+              patch.object(dashboard_view.cash_closing, "unclosed_days") as unclosed):
+            view = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+            self.assertIsNone(view.cash_balance)
+            self.assertEqual(view.account_balances, ())
+            self.assertIsNone(view.last_closing)
+            balance.assert_not_called()
+            closing.assert_not_called()
+            unclosed.assert_not_called()
 
     def test_diagnostic_customer_receipt_gap(self):
         from morv.infra import customer_receipts, reports, treasury_view
