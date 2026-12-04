@@ -155,13 +155,18 @@ class ShellSessionTest(unittest.TestCase):
         self.app.processEvents()
         return win
 
-    def test_topbar_keeps_title_and_bell_only_with_the_bell_at_the_far_left(self):
+    def test_topbar_keeps_title_search_and_bell_with_the_bell_at_the_far_left(self):
         from PySide6.QtWidgets import QToolButton
         win = self.window()
         bar = win._topbar
         self.assertEqual(bar.height(), 60)
-        self.assertEqual([b for b in bar.findChildren(QToolButton) if b is not win.alert_button], [])
-        self.assertTrue(win.alert_button.x() < win.title.x())
+        self.assertCountEqual(bar.findChildren(QToolButton), [win.search_button, win.alert_button])
+        self.assertTrue(win.alert_button.x() + win.alert_button.width() <= win.search_button.x())
+        self.assertTrue(win.search_button.x() + win.search_button.width() <= win.title.x())
+        self.assertTrue(win.search_button.isVisible())
+        self.assertTrue(win.search_button.isEnabled())
+        self.assertFalse(win.search_button.icon().isNull())
+        self.assertEqual(win.search_button.toolTip(), "البحث العام (Ctrl+K)")
         self.assertLessEqual(win.alert_button.x(), bar.layout().contentsMargins().left() + 1)
         self.assertGreater(win.title.x() + win.title.width(), bar.width() - 60)
         for moved in (win.session_panel.logout_button, win.session_panel.theme_button, win.backup_led):

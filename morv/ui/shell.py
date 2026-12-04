@@ -7,12 +7,14 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, backup_status, business_alerts, settings
+from morv.infra import backup, backup_status, business_alerts, global_search, settings
 from morv.ui import icons, theme
 from morv.ui.alert_center import AlertCenter, NotificationBell
 from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
 from morv.ui.dashboard_page import DashboardPage
+from morv.ui.global_search import GlobalSearchDialog
+from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
@@ -192,6 +194,13 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.title, 1)
         lay.addWidget(self._detail_host, 1)
         self._detail_host.hide()
+        self.search_button = QToolButton(bar)
+        self.search_button.setObjectName("topButton")
+        self.search_button.setIconSize(QSize(18, 18))
+        self.search_button.setToolTip("البحث العام (Ctrl+K)")
+        self.search_button.setAccessibleName("البحث العام")
+        self.search_button.clicked.connect(self.open_global_search)
+        lay.addWidget(self.search_button)
         lay.addWidget(self.alert_button)
         return bar
 
@@ -200,6 +209,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+D"), self, activated=self.toggle_theme)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.logout)
         QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_global_search)
 
     def refresh_health(self) -> None:
         status = backup_status.snapshot(self.con)
@@ -236,6 +246,50 @@ class MainWindow(QMainWindow):
             self.open_backup()
         else:
             self.go_key(key)
+
+    def open_global_search(self):
+        if QApplication.activeModalWidget() is not None:
+            return
+        dialog = GlobalSearchDialog(self.session, self, blocked=self._search_block_reason)
+        if dialog.exec() and not self._open_search_hit(dialog.hit):
+            info(self, "البحث العام", "تعذّر فتح السجل أو تغيرت صلاحية الاطلاع.", error=True)
+
+    def _search_block_reason(self, kind):
+        current = self.stack.currentWidget()
+        pos = self.pages.get("pos")
+        if isinstance(pos, PosPage) and current is pos and (pos._busy or pos.has_draft()):
+            return "أكمل فاتورة البيع الحالية أو ألغها قبل الانتقال."
+        purchases = self.pages.get("purchases")
+        if isinstance(purchases, PurchasesPage) and (current is purchases or kind == "purchases"):
+            form = purchases.form_page
+            if form is not None and (form._busy or form.has_draft()):
+                return "أكمل فاتورة الشراء الحالية أو ارجع إليها وألغها قبل الانتقال."
+        installments = self.pages.get("installments")
+        if (isinstance(installments, InstallmentsPage) and (current is installments or kind == "installments")
+                and installments.currentWidget() is not installments.list_page):
+            return "أكمل إجراء التقسيط أو ارجع إلى قائمة العقود قبل الانتقال."
+        return ""
+
+    def _open_search_hit(self, hit):
+        if hit is None or self._search_block_reason(hit.kind):
+            return False
+        session = self.session
+
+        def allowed():
+            return global_search.resolve(session.con, session.user, hit.kind, hit.record_id) is not None
+
+        if not allowed():
+            return False
+        self.go_key(hit.kind)
+        page = self.pages[hit.kind]
+        if isinstance(page, InventoryPage):
+            page.tabs.setCurrentWidget(page.items_tab)
+            page = page.items_tab
+        elif isinstance(page, (PurchasesPage, InstallmentsPage)):
+            page.setCurrentWidget(page.list_page)
+            page = page.list_page
+        page.open_search_record(hit.record_id, allowed)
+        return True
 
     def open_business_alert(self, alert):
         """Navigate to an existing view or open a review dialog; never post an operation."""
@@ -338,7 +392,7 @@ class MainWindow(QMainWindow):
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
         available = layout.contentsRect().size()
-        widgets = (self.title, self.alert_button)
+        widgets = (self.title, self.search_button, self.alert_button)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -432,4 +486,5 @@ class MainWindow(QMainWindow):
         self.session_panel.set_icons(self.dark, c)
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
         self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
+        self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
         self.backup_led.recolor(c)
