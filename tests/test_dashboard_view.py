@@ -135,6 +135,44 @@ class DashboardViewTest(unittest.TestCase):
         self.assertEqual(view.account_balances, treasury_view.balances(self.con))
         self.assertEqual(view.cash_balance, 500000)
 
+    def test_diagnostic_dashboard_kpi_permission_matrix(self):
+        self._contract()
+        day = "2026-11-16"
+        self._sale(day)
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        manager = dashboard_view.get(self.con, today=day, by=self.admin, include_alerts=False)
+        self.assertEqual(manager.sales_total, 500000)
+        self.assertEqual(manager.collected_total, 500000)
+        self.assertEqual(manager.due_amount, 200000)
+        self.assertEqual(manager.top_month, (("خدمة", 1),))
+        self.assertTrue(manager.recent)
+        groups = {
+            "sales": ("sales_total", "sales_count", "chart_days", "chart_counts", "chart_total"),
+            "reports": ("collected_total", "pay_today", "top_month"),
+            "installments": ("due_count", "due_amount"),
+            "recent": ("recent",),
+        }
+        hidden = {
+            "sales_total": None, "sales_count": None, "chart_days": (), "chart_counts": (),
+            "chart_total": None, "collected_total": None, "pay_today": (), "top_month": (),
+            "due_count": None, "due_amount": None, "recent": (),
+        }
+        for sales_ok, reports_ok, installments_ok in (
+                (True, False, False), (False, False, False), (False, True, False),
+                (False, False, True), (True, True, True)):
+            for permission, allowed in (("sales.post", sales_ok), ("reports.view", reports_ok),
+                                        ("installments.manage", installments_ok)):
+                users.set_permission(self.con, self.admin, cashier.id, permission, allowed)
+                self.assertEqual(users.has_permission(self.con, cashier, permission), allowed)
+            view = dashboard_view.get(self.con, today=day, by=cashier, include_alerts=False)
+            allowed_groups = {"sales": sales_ok or reports_ok, "reports": reports_ok,
+                              "installments": installments_ok, "recent": sales_ok}
+            for group, fields in groups.items():
+                for field in fields:
+                    with self.subTest(sales=sales_ok, reports=reports_ok, installments=installments_ok, field=field):
+                        expected = getattr(manager, field) if allowed_groups[group] else hidden[field]
+                        self.assertEqual(getattr(view, field), expected)
+
     def test_sales_kpi_counts_only_the_selected_period(self):
         self._sale("2026-11-16")      # today
         self._sale("2026-11-10")      # earlier this month, outside "today"/"week"
