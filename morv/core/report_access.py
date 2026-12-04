@@ -3,12 +3,19 @@
 COST_PERMISSION = "items.cost_view"
 VIEW_PERMISSION = "reports.view"
 # These reports cannot be shown without exposing cost or book value, so they are refused whole.
-DENIED_WITHOUT_COST = frozenset({"stock_valuation", "purchases", "item_card"})
+DENIED_WITHOUT_COST = frozenset({
+    "income", "trial", "journal", "ledger", "partner", "stock_valuation", "purchases", "item_card",
+})
 # Margin and profit let a reader derive cost from sales, so they hide together with the cost column.
 HIDDEN_WITHOUT_COST = {
     "sales_profit": ("التكلفة", "الربح", "الهامش"),
     "slow_moving": ("القيمة الدفترية",),
 }
+# New reports must be classified explicitly rather than silently exposing their values.
+SAFE_WITHOUT_COST = frozenset({
+    "daily_sales", "top_items", "returns", "aging", "credit_aging", "supplier_aging",
+    "suppliers", "collections", "expenses", "cash_count_history", "suspended", "vat", "vat_differences",
+})
 # A subtitle part naming any of these would describe or total the hidden figures.
 _COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120")
 
@@ -17,11 +24,15 @@ def hidden_columns(key: str) -> tuple[str, ...]:
     return HIDDEN_WITHOUT_COST.get(key, ())
 
 
+def requires_cost(key: str) -> bool:
+    return key not in SAFE_WITHOUT_COST and key not in HIDDEN_WITHOUT_COST
+
+
 def leaks(key: str, headers, can_cost: bool) -> bool:
     """True when a table built for this report would show cost to a reader without the cost permission."""
     if can_cost:
         return False
-    return key in DENIED_WITHOUT_COST or any(h in headers for h in hidden_columns(key))
+    return requires_cost(key) or any(h in headers for h in hidden_columns(key))
 
 
 def clean_subtitle(subtitle: str) -> str:

@@ -2,9 +2,9 @@
 import csv
 import os
 import sqlite3
+import tempfile
 import threading
 import time
-import uuid
 from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -486,10 +486,12 @@ _PUBLISH_LOCK = threading.Lock()
 _PUBLISH_TRIES, _PUBLISH_WAIT = 20, 0.05
 
 
-def _publish(part: str, path: str) -> None:
+def _publish(part: str, path: str, *, authorize=None) -> None:
     """Replace path with part; Windows refuses overlapping or shared replaces, so serialize and retry."""
     with _PUBLISH_LOCK:
         for attempt in range(1, _PUBLISH_TRIES + 1):
+            if authorize is not None:
+                authorize()
             try:
                 os.replace(part, path)
                 return
@@ -499,13 +501,15 @@ def _publish(part: str, path: str) -> None:
                 time.sleep(_PUBLISH_WAIT)
 
 
-def journal_csv(con, start: str, end: str, path: str) -> None:
+def journal_csv(con, start: str, end: str, path: str, *, authorize=None) -> None:
     """Stream the whole journal to CSV in one read snapshot; same bytes as to_csv of journal(full=True)."""
     start, end = _range(start, end)
     kinds = (DATE, CODE, TEXT, TEXT, MONEY, MONEY)
-    part = f"{path}.{uuid.uuid4().hex}.part"     # unique per export; a failure never touches an older file or another export
+    if authorize is not None:
+        authorize()
+    fd, part = tempfile.mkstemp(prefix=Path(path).name + ".", suffix=".part", dir=Path(path).parent)
     try:
-        with read_snapshot(con), open(part, "x", newline="", encoding="utf-8-sig") as f:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8-sig") as f, read_snapshot(con):
             w = csv.writer(f)
             _csv_head(w, TITLES["journal"], f"من {start} إلى {end} · {_journal_count(con, start, end)} قيدًا",
                       ("التاريخ", "المستند", "البيان", "الحساب", "مدين", "دائن"))
@@ -516,10 +520,14 @@ def journal_csv(con, start: str, end: str, path: str) -> None:
                     w.writerow(_csv_row(("", "", "", f"{code} {name}", debit, credit), kinds))
                     debit_total, credit_total = debit_total + debit, credit_total + credit
             w.writerow(_csv_row(("", "", "الإجمالي", "", debit_total, credit_total), kinds))
-        _publish(part, path)
+        _publish(part, path, authorize=authorize)
     except BaseException:
         Path(part).unlink(missing_ok=True)
         raise
+
+
+def journal_csv_for(con, actor, start: str, end: str, path: str) -> None:
+    journal_csv(con, start, end, path, authorize=lambda: _cost_access(con, actor, "journal"))
 
 
 def daily_sales(con, start: str, end: str) -> Table:
@@ -1107,15 +1115,40 @@ def restrict(table: Table, can_cost: bool) -> Table:
                    rows=tuple((kind, tuple(cells[i] for i in keep)) for kind, cells in table.rows), stretch=stretch)
 
 
+def _cost_access(con, actor, key: str) -> bool:
+    rights = users.permissions(con, actor) if actor is not None else set()
+    if report_access.VIEW_PERMISSION not in rights:
+        raise ReportError("لا تملك صلاحية الاطلاع على التقارير")
+    can_cost = report_access.COST_PERMISSION in rights
+    if report_access.requires_cost(key) and not can_cost:
+        raise ReportError("هذا التقرير يعرض التكلفة؛ يلزم صلاحية رؤية التكلفة والهامش")
+    return can_cost
+
+
+def require_table(con, actor, table: Table) -> None:
+    if report_access.leaks(table.key, table.headers, _cost_access(con, actor, table.key)):
+        raise ReportError("لم تعد تملك صلاحية رؤية التكلفة والهامش")
+
+
 def build_for(con, actor, key: str, start: str, end: str, account: str = "", compare: bool = False,
               full: bool = False) -> Table:
-    """The only entry for screens and exports: checks the actor's live rights before and after building."""
-    if actor is None or not users.has_permission(con, actor, report_access.VIEW_PERMISSION):
-        raise ReportError("لا تملك صلاحية الاطلاع على التقارير")
-    can_cost = users.has_permission(con, actor, report_access.COST_PERMISSION)
-    if key in report_access.DENIED_WITHOUT_COST and not can_cost:
-        raise ReportError("هذا التقرير يعرض التكلفة؛ يلزم صلاحية رؤية التكلفة والهامش")
-    return restrict(build(con, key, start, end, account, compare, full), can_cost)
+    """Check live rights before and after building, never widening the initial access."""
+    can_cost = _cost_access(con, actor, key)
+    table = build(con, key, start, end, account, compare, full)
+    current_cost = _cost_access(con, actor, key)
+    return restrict(table, can_cost and current_cost)
+
+
+def export_for(con, actor, table: Table, path: str, render) -> None:
+    """Render to a private sibling file; check live rights again at each publication attempt."""
+    require_table(con, actor, table)
+    fd, part = tempfile.mkstemp(prefix=Path(path).name + ".", suffix=".part", dir=Path(path).parent)
+    os.close(fd)
+    try:
+        render(table, part)
+        _publish(part, path, authorize=lambda: require_table(con, actor, table))
+    finally:
+        Path(part).unlink(missing_ok=True)
 
 
 def _cell(value, kind: str) -> str:

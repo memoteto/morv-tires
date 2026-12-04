@@ -1,15 +1,15 @@
 """Reports screen: a report picker, period and account controls, and CSV or PDF export."""
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QPushButton,
                                QWidget)
 
-from morv.core import report_access
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import income_statement, ledger, reports, shop
+from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import report_export, tokens
 from morv.ui.guidance_dialog import refuse
@@ -24,6 +24,7 @@ CUSTOM = "custom"
 class _Rows(list):
     table = None
     error = ""
+    period = None
 
 
 def _cell_text(value, kind: str) -> str:
@@ -67,9 +68,21 @@ class ReportsPage(ListPage):
     def __init__(self, session):
         super().__init__(session)
         self._sync_controls()
+        self._access_timer = QTimer(self, interval=500)
+        self._access_timer.timeout.connect(self._check_access)
+
+    def showEvent(self, event):
+        self._check_access()
+        super().showEvent(event)
+        self._access_timer.start()
+
+    def hideEvent(self, event):
+        self._access_timer.stop()
+        super().hideEvent(event)
 
     def extra_header(self) -> QWidget:
         self.table = None
+        self._loaded_period = None
         self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
@@ -157,6 +170,7 @@ class ReportsPage(ListPage):
         super().set_filter(key)
 
     def reload(self, keep_id: int | None = None) -> None:
+        self._check_access()
         # Read the controls on the UI thread: fetch runs on a worker.
         self._params = (self._key(), self.account_combo.currentData() or "", self.from_edit.text(), self.to_edit.text(),
                         self.compare_box.isChecked() and self._key() == "income")
@@ -175,29 +189,57 @@ class ReportsPage(ListPage):
         return income_statement.period_range(filter_key)
 
     def _covers(self, table) -> bool:
-        """Live rights still cover this table: the view right, and the cost right if it shows cost."""
-        return self.can_view() and not report_access.leaks(table.key, table.headers, self.session.can("items.cost_view"))
+        if table is None:
+            return False
+        try:
+            reports.require_table(self.session.con, self.session.user, table)
+        except (ReportError, ClosedDatabase):
+            return False
+        return True
+
+    def _drop_table(self, message):
+        self.table = None
+        self._loaded_period = None
+        self.model.beginResetModel()
+        self.model.columns = self.columns[:]
+        self.model.rows = []
+        self.model.endResetModel()
+        self.hide_preview()
+        for layout in (self.preview_layout, self.preview_footer_layout):
+            while layout.count():
+                item = layout.takeAt(0)
+                if item.widget():
+                    item.widget().hide()
+                    item.widget().deleteLater()
+        self._action_groups.clear()
+        self.preview_title.setText("المعاينة")
+        self.preview_subtitle.clear()
+        self.preview_subtitle.hide()
+        self.preview_footer.hide()
+        self.more_btn.hide()
+        self.export_csv_btn.setEnabled(False)
+        self.export_pdf_btn.setEnabled(False)
+        self.count_label.setText(message)
+        self.empty_label.setText(message)
+        self.empty_label.show()
+
+    def _check_access(self):
+        if self.table is not None and not self._covers(self.table):
+            self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
 
     def _guarded(self, table) -> bool:
-        """False after dropping a table whose rights were withdrawn while it was open or loading."""
-        if table is not None and self._covers(table):
+        if self._covers(table):
             return True
-        if self.table is not None:
-            self.table = None
-            self.model.beginResetModel()
-            self.model.rows = []
-            self.model.endResetModel()
-            self.hide_preview()
-            self.export_csv_btn.setEnabled(False)
-            self.export_pdf_btn.setEnabled(False)
-        self.empty_label.setText("لم تعد تملك صلاحية عرض هذا التقرير")
-        self.empty_label.setVisible(True)
+        self._check_access()
         refuse(self, "لم تعد تملك صلاحية عرض هذا التقرير أو تصديره.", "التقارير")
         return False
 
     def fetch(self, con, query, filter_key, offset):
         rows = _Rows()
-        if offset or not self.can_view(con):
+        if offset:
+            return rows
+        if not self.can_view(con):
+            rows.error = "لا تملك صلاحية الاطلاع على التقارير"
             return rows
         key, account, from_text, to_text, compare = self._params
         try:
@@ -212,6 +254,7 @@ class ReportsPage(ListPage):
             data = [r for r in data if r[1] != "line" or any(text in str(c) for c in r[2])]
         rows.extend(data)
         rows.table = table
+        rows.period = (start, end)
         return rows
 
     def _apply_columns(self, table) -> None:
@@ -229,28 +272,23 @@ class ReportsPage(ListPage):
         header.setSectionResizeMode(table.stretch, QHeaderView.ResizeMode.Stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:
-        if rows is not None and rows.table is not None and not self._covers(rows.table):
-            rows = _Rows()
-            rows.error = "لم تعد تملك صلاحية عرض هذا التقرير"
-        if rows is not None and not err and gen == self._fetch_gen:
-            # Row IDs are local to each report, not shared between report types.
-            if self.table is not None and rows.table is not None and self.table.key != rows.table.key:
-                if self.current_id is not None:
-                    self.hide_preview()
-                keep_id = None
-            # The base handler reads total() and may build a preview using this table.
-            self.table = rows.table
-            if self.table is not None:
-                self._apply_columns(self.table)
-        super()._on_fetch_done(rows, err, keep_id, gen)
-        if rows is None or err or gen != self._fetch_gen:
+        if gen != self._fetch_gen:
             return
+        if rows is None or err or rows.table is None:
+            self._drop_table((rows.error if rows is not None else "") or "تعذّر تحميل البيانات")
+            return
+        if not self._covers(rows.table):
+            self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
+            return
+        if self.table is not None and self.table.key != rows.table.key:
+            self.hide_preview()
+            keep_id = None
+        self.table = rows.table
+        self._loaded_period = rows.period
+        self._apply_columns(self.table)
+        super()._on_fetch_done(rows, err, keep_id, gen)
         self.export_csv_btn.setEnabled(self.table is not None and not self._exporting)
         self.export_pdf_btn.setEnabled(self.table is not None and not self._exporting)
-        if rows.error:
-            self.empty_label.setText(rows.error)
-            self.empty_label.setVisible(True)
-            self.count_label.setText(rows.error)
 
     def total(self) -> str:
         if not self.can_view():
@@ -260,7 +298,16 @@ class ReportsPage(ListPage):
         head = f"{self.table.title} · {self.table.subtitle} · " if self.table else ""
         return f"{head}{note} · من القيود المرحّلة فقط"
 
+    def show_preview_id(self, row_id: int) -> None:
+        if not self._covers(self.table):
+            self._check_access()
+            return
+        super().show_preview_id(row_id)
+        self._check_access()
+
     def build_preview(self, row_id: int) -> None:
+        if not self._covers(self.table):
+            return
         row = next((r for r in self.model.rows if r[0] == row_id), None)
         if row is None or self.table is None:
             return
@@ -278,6 +325,7 @@ class ReportsPage(ListPage):
         self._set_exporting(True)
 
         def done(result, err):
+            self._check_access()
             self._set_exporting(False)
             try:
                 if not err and on_ok is not None:
@@ -294,34 +342,41 @@ class ReportsPage(ListPage):
         self.export_csv_btn.setEnabled(not busy and self.table is not None)
         self.export_pdf_btn.setEnabled(not busy and self.table is not None)
 
-    def _export_with(self, render) -> None:
-        """render(table) runs here; the journal's full table (the screen is cut) is fetched off-thread first."""
+    def _export_with(self, path, render) -> None:
         if not self._guarded(self.table):
             return
+        actor = self.session.user
+
+        def publish(table):
+            try:
+                reports.export_for(self.session.con, actor, table, path, render)
+            except ReportError as exc:
+                self._check_access()
+                refuse(self, str(exc), "التقارير")
+
         if self.table.key != "journal":
-            render(self.table)
+            publish(self.table)
             return
-        key, account, from_text, to_text, compare = self._params
-        start, end = self._range(self.filter_key, from_text, to_text)
-        self._run_export(lambda con: reports.build_for(con, self.session.user, key, start, end, account, compare, True),
-                         lambda table: self._guarded(table) and render(table))
+        start, end = self._loaded_period
+        self._run_export(lambda con: reports.build_for(con, actor, "journal", start, end, full=True), publish)
 
     def export_csv_to(self, path: str) -> None:
         if not self._guarded(self.table):
             return
         if self.table.key != "journal":
-            reports.to_csv(self.table, path)
+            self._export_with(path, reports.to_csv)
             return
-        start, end = self._range(self.filter_key, self._params[2], self._params[3])
-        self._run_export(lambda con: reports.journal_csv(con, start, end, path))
+        start, end = self._loaded_period
+        actor = self.session.user
+        self._run_export(lambda con: reports.journal_csv_for(con, actor, start, end, path))
 
     def export_pdf_to(self, path: str) -> None:
-        self._export_with(lambda table: report_export.export_pdf(
-            table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name))
+        self._export_with(path, lambda table, target: report_export.export_pdf(
+            table, target, shop=shop.load(self.session.con), operator=self.session.user.display_name))
 
     def export_xlsx_to(self, path: str) -> None:
-        self._export_with(lambda table: report_export.export_xlsx(
-            table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name))
+        self._export_with(path, lambda table, target: report_export.export_xlsx(
+            table, target, shop=shop.load(self.session.con), operator=self.session.user.display_name))
 
     def export_csv(self) -> None:
         if not self._guarded(self.table):
