@@ -15,7 +15,7 @@ class StockValuationTest(_Shop):
     def test_values_come_from_layers_with_oldest_dot_and_tie_to_1410(self):
         t = reports.stock_valuation(self.con, "2026-11-30")
         rows = {c[0]: c for c in lines(t)}
-        self.assertEqual(rows["TR-1"][2:], ("1", 120000, 120000, "2124", "2"))   # 3 of 4 sold, oldest layer first
+        self.assertEqual(rows["TR-1"][2:], ("1", 120000, 120000, "2124", "2 سنة و27 أسبوع"))   # 3 of 4 sold; week 21 of 2024 starts May 26
         self.assertEqual(rows["TR-2"][2:5], ("1", 90000, 90000))
         self.assertEqual(t.rows[-1][1][3], 210000)
         self.assertIn("يطابق الدفتر", t.subtitle)
