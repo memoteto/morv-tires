@@ -52,6 +52,35 @@ class DecisionMatrix(QAbstractTableModel):
         need = self.need(index.row())
         return self.w.eligible_cells.get((need.request_line_id,index.column()-3),()) if need else ()
 
+    def quoted_cell(self, entry, offer, role):
+        sources = self.w.raw_cells.get((offer.quote_id,entry['item_id']),())
+        if not sources:
+            return 'لا يوجد عرض للصنف' if role==Qt.ItemDataRole.DisplayRole else None
+        if role==Qt.ItemDataRole.ToolTipRole:
+            notes = [issue.reason for issue in offer_issues(offer,self.w.data.today)]
+            for source in sources:
+                line = source['line']
+                price = fmt(line.unit_price)+' ج.م' if line.unit_price is not None else 'سعر غير مقدم'
+                free = ('تحتاج تأكيد المورد' if not source['verified'] else
+                        'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
+                notes.append(f'{price} · DOT {line.dot or "غير محدد"} · متاح {free}')
+            notes.append('أسعار العرض الأساسية فقط؛ حدد المطلوب لحساب التغطية والتكلفة.')
+            return '\n'.join(notes)
+        if role!=Qt.ItemDataRole.DisplayRole:
+            return None
+        prices = [s['line'].unit_price for s in sources if s['line'].unit_price is not None]
+        unit = ('من ' if len(set(prices))>1 else '')+ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
+        hard = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
+        if hard:
+            return f'{unit}\n{hard[0]}\nلم تحدد كمية الشراء'
+        if len(sources)>1:
+            return f'{unit}\n{len(sources)} دفعات — التفاصيل بالتلميح\nلم تحدد كمية الشراء'
+        source = sources[0]
+        line = source['line']
+        free = ('تحتاج تأكيد المورد' if not source['verified'] else
+                'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
+        return f'{unit}\nمتاح: {ltr(free)}\nDOT {ltr(line.dot or "غير محدد")}'
+
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
@@ -62,6 +91,8 @@ class DecisionMatrix(QAbstractTableModel):
             if col < 3 or role != Qt.ItemDataRole.DisplayRole:
                 return None
             result = self.w.ranking.get(col-3)
+            if not self.w.data.needs:
+                return 'حدد المطلوب لحساب الإجمالي'
             if result is None or result.plan is None:
                 return 'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م'
             return f'المستحق: {ltr(fmt(result.plan.payable))} ج.م\nالاقتصادي: {ltr(fmt(result.plan.economic))} ج.م'
@@ -79,8 +110,10 @@ class DecisionMatrix(QAbstractTableModel):
         if col == 2:
             return self.references.data(entry['item_id'],role) if self.references else None
         offer = self.w.data.offers[col-3]
+        if not entry['qty']:
+            return self.quoted_cell(entry,offer,role)
         lines = self.lines(index)
-        if role == Qt.ItemDataRole.BackgroundRole and self.eligible(index):
+        if role == Qt.ItemDataRole.BackgroundRole and not self.w.single_offer and self.eligible(index):
             bases = {self.w.data.offers[c-3].terms.price_mode for c in range(3,self.columnCount())
                      if self.eligible(self.index(row,c))}
             if len(bases)!=1:
@@ -101,8 +134,6 @@ class DecisionMatrix(QAbstractTableModel):
             return selected
         if role != Qt.ItemDataRole.DisplayRole:
             return None
-        if not entry['qty']:
-            return 'حدد الكمية المطلوبة\nلم تحسب مقارنة بعد'
         if not lines:
             return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
         prices = [line.unit_price for _,line in lines if line.unit_price is not None]

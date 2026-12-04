@@ -99,6 +99,17 @@ class ReceiptUiTest(unittest.TestCase):
         self.assertFalse(dialog.receive_button.isEnabled())
         self.assertTrue(dialog.documents_button.isEnabled())
 
+    def test_receipt_opened_from_offer_does_not_include_other_supplier_baskets(self):
+        from morv.ui.rfq_receive_dialog import ReceiveDialog
+        data = self.f.f.load()
+        saved = self.f.f.approve(data,picks=((data.offers[0].line_ids[0],2),
+                                            (data.offers[1].line_ids[0],2)))
+        dialog = own_widget(self,ReceiveDialog(self.session,saved.award_id,offer_id=self.f.f.b.offer_id))
+        self.assertEqual([b['offer_id'] for b in dialog.baskets],[self.f.f.b.offer_id])
+        self.assertEqual(dialog.model.quantities,[2])
+        self.assertEqual(dialog.supplier.currentData(),self.f.f.b.revision_id)
+        self.assertFalse(dialog.supplier.isEnabled())
+
     def test_documents_export_real_pdf_and_safe_excel_without_writes(self):
         from openpyxl import load_workbook
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
