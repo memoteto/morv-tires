@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -540,7 +541,7 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
-def _capture_whole_report(win, app, out, tag, report, key, seed):
+def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01"):
     """One report on its own fake ledger: top/mid/end scroll and the print preview."""
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db
@@ -563,7 +564,7 @@ def _capture_whole_report(win, app, out, tag, report, key, seed):
         page.resize(size)
         page.show()
         page.from_edit.setText("2026-01-01")
-        page.to_edit.setText("2026-12-01")
+        page.to_edit.setText(end)
         page.set_filter(CUSTOM)
         page.report_combo.setCurrentIndex(page.report_combo.findData(key))
         _settle(app)
@@ -619,12 +620,77 @@ def _seed_cash_flow(con, admin):
     _post_audit_entries(con, admin, (("1120", "1110", 4_000),))     # an unclassified custody movement
 
 
+def _seed_deposits(con, admin):
+    from morv.infra import customer_deposits
+    docs = []
+    for n in range(10):
+        name = f"عميل عربون {n + 1}"
+        cid = con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?,?,?,0) RETURNING id",
+                          (name, name, f"01000001{n:03d}")).fetchone()[0]
+        for kind, amount, day, method in (("deposit", 90_000 + n * 7_000, "2026-11-02", "cash"),
+                                          ("deposit", 25_000, "2026-11-09", "transfer"),
+                                          ("refund", 15_000 + n * 1_000, "2026-11-15", "cash")):
+            docs.append(customer_deposits.post_document(con, admin, request_key=f"audit-dep-{n}-{kind}-{amount}",
+                                                         customer_id=cid, kind=kind, amount=amount, method=method,
+                                                         doc_date=day))
+    customer_deposits.reverse_document(con, admin, request_key="audit-dep-rev-01", document_id=docs[2].id,
+                                       reason="خطأ إدخال")
+
+
+def _seed_bank(con, admin):
+    from morv.infra import bank_reconciliation as br
+    _post_audit_entries(con, admin, (("1210", "3250", 500_000), ("1220", "3250", 90_000), ("1230", "3250", 40_000)))
+    first = br.reconcile(con, admin, request_key="audit-br-key-01", account="1210", statement_date="2026-11-21",
+                         statement_balance=500_000, expected_program=br.program_balance(con, "1210", "2026-11-21"),
+                         reference="كشف البنك رقم 2026-11")
+    br.cancel(con, admin, request_key="audit-br-cancel1", reconciliation_id=first.id, memo="أُدخل الكشف بتاريخ خاطئ")
+    br.reconcile(con, admin, request_key="audit-br-key-02", account="1210", statement_date="2026-11-25",
+                 statement_balance=497_500, expected_program=br.program_balance(con, "1210", "2026-11-25"),
+                 memo="رسوم بنكية وعمولات خدمات لم تُسجَّل بعد في دفاتر المحل وتحتاج متابعة")
+    br.reconcile(con, admin, request_key="audit-br-key-03", account="1220", statement_date="2026-11-25",
+                 statement_balance=90_000, expected_program=br.program_balance(con, "1220", "2026-11-25"))
+    br.reconcile(con, admin, request_key="audit-br-key-04", account="1230", statement_date="2026-11-26",
+                 statement_balance=40_000, expected_program=br.program_balance(con, "1230", "2026-11-26"))
+
+
+def _seed_distributions(con, admin):
+    from morv.infra import cash_closing, period_lock, profit, treasury
+    a = treasury.add_partner(con, admin, "أحمد")
+    b = treasury.add_partner(con, admin, "بهاء")
+    _post_audit_entries(con, admin, (("1110", "4110", 400_000),))
+    book = cash_closing.book_snapshot(con)[1]
+    cash_closing.close_day(con, admin, request_key="audit-close-0001", closing_date="2026-11-20", counted=book,
+                           expected_book=book)
+    period_lock.lock_period(con, admin, request_key="audit-lock-0001", through_date="2026-11-20")
+    profit.set_shares(con, admin, request_key="audit-shares-001", effective_from="2026-01-01",
+                      shares=[(a.id, 6000), (b.id, 4000)], memo="محضر حصص وهمي")
+    profit.set_reserve_bp(con, admin, 1000)
+    first = profit.distribute(con, admin, request_key="audit-dist-0001", through_date="2026-11-20", amount=90_000,
+                              memo="توزيع")
+    profit.reverse_distribution(con, admin, request_key="audit-rev-00001", distribution_id=first.id, memo="تصحيح")
+    profit.distribute(con, admin, request_key="audit-dist-0002", through_date="2026-11-20", amount=60_000,
+                      memo="توزيع ثانٍ")
+
+
 def _capture_balance_sheet(win, app, out, tag, report):
     _capture_whole_report(win, app, out, tag, report, "balance_sheet", _seed_balance_sheet)
 
 
 def _capture_cash_flow(win, app, out, tag, report):
     _capture_whole_report(win, app, out, tag, report, "cash_flow", _seed_cash_flow)
+
+
+def _capture_deposit_balances(win, app, out, tag, report):
+    _capture_whole_report(win, app, out, tag, report, "deposit_balances", _seed_deposits, date.today().isoformat())
+
+
+def _capture_bank_reconciliations(win, app, out, tag, report):
+    _capture_whole_report(win, app, out, tag, report, "bank_reconciliations", _seed_bank, date.today().isoformat())
+
+
+def _capture_partner_distributions(win, app, out, tag, report):
+    _capture_whole_report(win, app, out, tag, report, "partner_distributions", _seed_distributions,
+                          date.today().isoformat())
 
 
 def _capture_vat_print_preview(win, app, out, tag, report, screen_h):
@@ -1342,6 +1408,9 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_deposit_balances(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
