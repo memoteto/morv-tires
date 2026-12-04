@@ -595,20 +595,22 @@ def slow_moving(con, end: str, days: str) -> Table:
     except (TypeError, ValueError) as e:
         raise ReportError("اختر عدد الأيام") from e
     today, rows, total = date.fromisoformat(end), [], 0
+    # One grouped pass instead of a per-item subquery: sale_lines has no item index, so the subquery rescanned it.
+    last_sale_of = dict(con.execute(
+        "SELECT sl.item_id, max(s.sale_date) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
+        "WHERE s.sale_date <= ? GROUP BY sl.item_id", (end,)))
     if stock_asof.is_current(end):
-        data = con.execute(
-            "SELECT i.code, i.name, sum(l.qty_on_hand), min(l.received_date), "
-            "(SELECT max(s.sale_date) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id WHERE sl.item_id = i.id "
-            "AND s.sale_date <= ?), coalesce((SELECT sum(c.cost_remaining) FROM cost_layers c WHERE c.item_id = i.id), 0) "
-            "FROM items i JOIN stock_lots l ON l.item_id = i.id WHERE i.kind <> 'service' AND l.received_date <= ? "
-            "GROUP BY i.id HAVING sum(l.qty_on_hand) > 0", (end, end)).fetchall()
+        value_of = dict(con.execute("SELECT item_id, sum(cost_remaining) FROM cost_layers GROUP BY item_id"))
+        data = [(code, name, qty, first_in, last_sale_of.get(item_id), value_of.get(item_id, 0))
+                for item_id, code, name, qty, first_in in con.execute(
+                    "SELECT i.id, i.code, i.name, sum(l.qty_on_hand), min(l.received_date) "
+                    "FROM items i JOIN stock_lots l ON l.item_id = i.id WHERE i.kind <> 'service' "
+                    "AND l.received_date <= ? GROUP BY i.id HAVING sum(l.qty_on_hand) > 0", (end,)).fetchall()]
     else:
         held, first_in = stock_asof.per_item(con, end), stock_asof.lot_facts(con, end)[1]
-        data = [(code, name, held[item_id][0], first_in.get(item_id, end), last_sale, held[item_id][1])
-                for item_id, code, name, last_sale in con.execute(
-                    "SELECT i.id, i.code, i.name, (SELECT max(s.sale_date) FROM sale_lines sl JOIN sales s "
-                    "ON s.id = sl.sale_id WHERE sl.item_id = i.id AND s.sale_date <= ?) FROM items i "
-                    "WHERE i.kind <> 'service' ORDER BY i.id", (end,)) if item_id in held]
+        data = [(code, name, held[item_id][0], first_in.get(item_id, end), last_sale_of.get(item_id), held[item_id][1])
+                for item_id, code, name in con.execute(
+                    "SELECT id, code, name FROM items WHERE kind <> 'service' ORDER BY id") if item_id in held]
     for code, name, qty, first_in, last_sale, value in data:
         basis = last_sale or first_in
         idle = (today - date.fromisoformat(basis)).days
@@ -687,7 +689,7 @@ def stock_valuation(con, end: str) -> Table:
             "GROUP BY item_id")}
     else:
         per_item = stock_asof.per_item(con, end)
-    oldest = stock_asof.lot_facts(con, end)[0]
+    oldest = stock_asof.live_oldest_dot(con) if stock_asof.is_current(end) else stock_asof.lot_facts(con, end)[0]
     for item_id, code, name in con.execute("SELECT id, code, name FROM items ORDER BY code"):
         if item_id not in per_item:
             continue
