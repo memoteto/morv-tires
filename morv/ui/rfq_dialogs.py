@@ -282,8 +282,9 @@ class QuoteDialog(DocumentDraftDialog):
         self.lot_key = QLineEdit()
         self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
         self.qty = ltr_edit()
-        self.price = ltr_edit("فارغ = سعر غير مقدم",submit=True)
-        self.dot = ltr_edit("WWYY اختياري في العرض",submit=True)
+        self.price = ltr_edit(submit=True)
+        self.price.setToolTip("اترك السعر فارغًا إذا لم يقدمه المورد")
+        self.dot = ltr_edit("WWYY",submit=True)
         self.pin_entry([("الصنف المطلوب" if self.request else "الصنف المعروض", self.request_line), ("الكمية المتاحة", self.qty),
                            ("سعر الوحدة", self.price), ("DOT", self.dot)], column_weights=(4,1,2,1))
         self.line_discount = ltr_edit()
@@ -555,6 +556,7 @@ class QuoteDialog(DocumentDraftDialog):
     def edit_line(self, index):
         from morv.core.money import fmt
         self.editing = index.row()
+        self.add_button.setText("تطبيق التعديل")
         ln = self.lines[self.editing]
         self.line_tiers, self.line_tier_mode = ln.tiers, ln.tier_mode
         self.offered_item_id = ln.offered_item_id
@@ -589,6 +591,7 @@ class QuoteDialog(DocumentDraftDialog):
 
     def refresh_lines(self):
         from morv.core.money import fmt
+        self.add_button.setText("إضافة" if self.editing is None else "تطبيق التعديل")
         names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']} if self.request else self.item_names
         self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],str(ln.available_qty),
                                     fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم', ln.dot or 'غير محدد')

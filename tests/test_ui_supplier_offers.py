@@ -276,6 +276,51 @@ class IncomingUiTest(unittest.TestCase):
         window.price.setText(price)
         window.dot.setText('2324')
 
+    def test_blank_price_dot_hint_and_edit_action_follow_draft(self):
+        from PySide6.QtCore import Qt, QPoint, QRect
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from tools.ui_audit import _settle
+        window = self.dialog()
+        self.assertEqual(window.price.text(), '')
+        self.assertEqual(window.price.placeholderText(), '')
+        self.assertEqual(window.dot.placeholderText(), 'WWYY')
+        self.assertEqual(window.add_button.text(), 'إضافة')
+        self.fill(window, price='')
+        QTest.keyClick(window.price, Qt.Key.Key_Return)
+        self.assertIsNone(window.lines[0].unit_price)
+        self.assertEqual(window.price.text(), '')
+        window.edit_line(window.line_model.index(0, 0))
+        self.assertEqual(window.price.text(), '')
+        self.assertEqual(window.add_button.text(), 'تطبيق التعديل')
+        window.qty.setText('')
+        window.add_line()
+        self.assertEqual(window.editing, 0)
+        self.assertEqual(window.add_button.text(), 'تطبيق التعديل')
+        self.assertIsNone(window.lines[0].unit_price)
+        window.qty.setText('3')
+        window.price.setText('150')
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width, height in ((1053, 554), (1120, 700)):
+                window.setFixedSize(width, height)
+                _settle(self.app)
+                for editor in (window.price, window.dot, window.add_button):
+                    self.assertTrue(editor.isVisibleTo(window))
+                    self.assertTrue(window.rect().contains(QRect(editor.mapTo(window, QPoint()), editor.size())))
+                    self.assertTrue(editor.visibleRegion().contains(editor.rect()))
+        QTest.keyClick(window.price, Qt.Key.Key_Return)
+        self.assertEqual(len(window.lines), 1)
+        self.assertEqual((window.lines[0].available_qty, window.lines[0].unit_price), (3, 15000))
+        self.assertIsNone(window.editing)
+        self.assertEqual(window.add_button.text(), 'إضافة')
+        self.assertEqual(window.price.text(), '')
+        window.edit_line(window.line_model.index(0, 0))
+        window.line_table.setCurrentIndex(window.line_model.index(0, 0))
+        window.remove_line()
+        self.assertEqual(window.lines, [])
+        self.assertEqual(window.add_button.text(), 'إضافة')
+
     def test_search_enter_repeat_unknown_price_and_save_closes_without_request(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
