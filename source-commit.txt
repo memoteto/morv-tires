@@ -1,0 +1,5 @@
+source_ref=diag/rfq-u00-usage
+source_sha=bd8f6353e7a9ecbb05f803ae97bfe4c59f196d5f
+checkout_sha=4c5ec2e311f8c1952b6f8d9037afc8c8db115d5d
+run_id=47277315920
+run_attempt=1
