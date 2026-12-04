@@ -56,19 +56,31 @@ def _period_start(period: str, today: date) -> str:
     return today.isoformat()
 
 
-def _sales_in(con: sqlite3.Connection, start: str, end: str) -> tuple[int, int]:
-    return con.execute("SELECT coalesce(sum(total), 0), count(*) FROM sales WHERE sale_date BETWEEN ? AND ?",
-                       (start, end)).fetchone()
+def period_range(period: str, today: date | None = None) -> tuple[str, str]:
+    today = today or date.today()
+    return _period_start(period, today), today.isoformat()
+
+
+def _sales_days(con: sqlite3.Connection, start: str, end: str) -> dict:
+    return {day: (total, count) for day, total, count in con.execute(
+        "SELECT day, sum(amount), sum(n) FROM ("
+        "SELECT sale_date day, sum(total) amount, count(*) n FROM sales "
+        "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date "
+        "UNION ALL SELECT return_date, -sum(total), 0 FROM sale_returns "
+        "WHERE return_date BETWEEN ? AND ? GROUP BY return_date) GROUP BY day",
+        (start, end, start, end))}
 
 
 def _collections_in(con: sqlite3.Connection, start: str, end: str) -> tuple:
     rows = con.execute(
-        "SELECT l.account_code, sum(l.debit) FROM journal_lines l "
+        "SELECT l.account_code, sum(l.debit - l.credit) FROM journal_lines l "
         "JOIN journal_entries e ON e.id = l.entry_id "
         "WHERE e.status = 'posted' AND e.entry_date BETWEEN ? AND ? "
-        "AND e.source_type IN ('sale', 'installment_contract', 'installment_payment') "
-        "AND l.account_code IN ('1110', '1210', '1220', '1230') AND l.debit > 0 "
-        "GROUP BY l.account_code ORDER BY sum(l.debit) DESC, l.account_code", (start, end)).fetchall()
+        "AND e.source_type IN ('sale', 'sale_return', 'installment_contract', 'installment_payment', "
+        "'customer_receipt', 'customer_deposit') "
+        "AND l.account_code IN ('1110', '1210', '1220', '1230') "
+        "GROUP BY l.account_code HAVING sum(l.debit - l.credit) <> 0 "
+        "ORDER BY sum(l.debit - l.credit) DESC, l.account_code", (start, end)).fetchall()
     methods = {code: method for method, code in PAYMENT_ACCOUNT.items()}
     return tuple((methods[code], amount) for code, amount in rows)
 
@@ -77,11 +89,24 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
         include_alerts: bool = True) -> DashboardView:
     today_d = date.fromisoformat(today) if today else date.today()
     today_s = today_d.isoformat()
-    start = _period_start(period, today_d)
+    start, _ = period_range(period, today_d)
     allowed = visible_groups(con, by)
-    sales_total, sales_count = _sales_in(con, start, today_s) if "sales" in allowed else (None, None)
-    collected_total = (sum(amount for _, amount in _collections_in(con, start, today_s))
-                       if "coll" in allowed else None)
+    sales_total = sales_count = None
+    chart_days, chart_counts = (), ()
+    if "sales" in allowed:
+        days = [(today_d - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+        per_day = _sales_days(con, min(start, days[0]), today_s)
+        sales_total = sum(total for day, (total, _) in per_day.items() if day >= start)
+        sales_count = sum(count for day, (_, count) in per_day.items() if day >= start)
+        chart_days = tuple((d, per_day.get(d, (0, 0))[0]) for d in days)
+        chart_counts = tuple(per_day.get(d, (0, 0))[1] for d in days)
+
+    collected_total = None
+    pay_today = ()
+    if "coll" in allowed:
+        period_pay = _collections_in(con, start, today_s)
+        collected_total = sum(amount for _, amount in period_pay)
+        pay_today = period_pay if start == today_s else _collections_in(con, today_s, today_s)
 
     due_count = due_amount = None
     if "due" in allowed:
@@ -99,15 +124,6 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
         last_closing = (latest[2], latest[3], latest[4]) if latest else None
         unclosed_days = cash_closing.unclosed_days(con, today_s)
 
-    chart_days, chart_counts = (), ()
-    if "sales" in allowed:
-        days = [(today_d - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
-        per_day = {d: (total, n) for d, total, n in con.execute(
-            "SELECT sale_date, coalesce(sum(total), 0), count(*) FROM sales WHERE sale_date BETWEEN ? AND ? "
-            "GROUP BY sale_date", (days[0], today_s))}
-        chart_days = [(d, per_day.get(d, (0, 0))[0]) for d in days]
-        chart_counts = tuple(per_day.get(d, (0, 0))[1] for d in days)
-
     alerts = business_alerts.get(con, today_s, by=by) if include_alerts else ()
 
     recent = ()
@@ -117,15 +133,18 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
             "(SELECT group_concat(DISTINCT p.method) FROM sale_payments p WHERE p.sale_id = s.id), s.total, s.sale_date "
             "FROM sales s LEFT JOIN customers c ON c.id = s.customer_id ORDER BY s.id DESC LIMIT 5").fetchall()
 
-    pay_today, top_month = (), ()
+    top_month = ()
     if "coll" in allowed:
-        pay_today = _collections_in(con, today_s, today_s)
-
         month_start = today_d.replace(day=1).isoformat()
         top_month = con.execute(
-            "SELECT i.name, sum(sl.qty) q FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
-            "JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
-            "GROUP BY sl.item_id ORDER BY q DESC LIMIT 5", (month_start, today_s)).fetchall()
+            "WITH changes AS (SELECT sl.item_id, sum(sl.qty) qty FROM sale_lines sl "
+            "JOIN sales s ON s.id = sl.sale_id WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id "
+            "UNION ALL SELECT sl.item_id, -sum(rl.qty) FROM sale_return_lines rl "
+            "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
+            "WHERE r.return_date BETWEEN ? AND ? GROUP BY sl.item_id) "
+            "SELECT i.name, sum(changes.qty) q FROM changes JOIN items i ON i.id = changes.item_id "
+            "GROUP BY i.id HAVING sum(changes.qty) > 0 ORDER BY q DESC, i.id LIMIT 5",
+            (month_start, today_s, month_start, today_s)).fetchall()
 
     return DashboardView(period, sales_total, sales_count, collected_total, due_count, due_amount, cash_balance,
                          tuple(chart_days), tuple(alerts), tuple(recent), tuple(pay_today), tuple(top_month), account_balances,

@@ -28,6 +28,8 @@ class LineChart(QWidget):
         self.setMouseTracking(True)
 
     def set_points(self, points) -> None:
+        if self.hover >= 0:
+            QToolTip.hideText()
         self.points = tuple(points)
         self.hover = -1
         self.setAccessibleName("؛ ".join(p.tip.replace("\n", " ") for p in self.points))
@@ -43,9 +45,9 @@ class LineChart(QWidget):
             return plot.center().x()
         return plot.left() + plot.width() * index / (len(self.points) - 1)
 
-    def y_at(self, value: int, top: int) -> float:
+    def y_at(self, value: int, top: int, bottom: int = 0) -> float:
         plot = self.plot_rect()
-        return plot.bottom() - plot.height() * (value / top if top else 0)
+        return plot.bottom() - plot.height() * ((value - bottom) / (top - bottom) if top != bottom else 0)
 
     def index_at(self, x: float) -> int:
         if not self.points:
@@ -76,17 +78,21 @@ class LineChart(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         plot = self.plot_rect()
-        for k in range(GUIDES + 1):
+        top = max(0, max((pt.value for pt in self.points), default=0))
+        bottom = min(0, min((pt.value for pt in self.points), default=0))
+        zero = self.y_at(0, top, bottom)
+        p.setPen(QPen(grid, 1, Qt.PenStyle.DotLine))
+        for k in range(1, GUIDES + 1):
             y = plot.bottom() - plot.height() * k / (GUIDES + 1)
-            p.setPen(QPen(grid if k else muted, 1, Qt.PenStyle.SolidLine if k == 0 else Qt.PenStyle.DotLine))
             p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+        p.setPen(QPen(muted, 1))
+        p.drawLine(QPointF(plot.left(), zero), QPointF(plot.right(), zero))
         if not self.points:
             return
-        top = max(pt.value for pt in self.points)
-        coords = [QPointF(self.x_at(i), self.y_at(pt.value, top)) for i, pt in enumerate(self.points)]
+        coords = [QPointF(self.x_at(i), self.y_at(pt.value, top, bottom)) for i, pt in enumerate(self.points)]
         fill = QColor(line)
         fill.setAlpha(46)
-        area = QPolygonF([QPointF(coords[0].x(), plot.bottom()), *coords, QPointF(coords[-1].x(), plot.bottom())])
+        area = QPolygonF([QPointF(coords[0].x(), zero), *coords, QPointF(coords[-1].x(), zero)])
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(fill)
         p.drawPolygon(area)

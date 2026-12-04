@@ -7,12 +7,12 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, backup_status, business_alerts, global_search, settings
+from morv.infra import backup, backup_status, business_alerts, dashboard_view, global_search, settings
 from morv.ui import icons, theme
 from morv.ui.alert_center import AlertCenter, NotificationBell
 from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
-from morv.ui.dashboard_page import DashboardPage
+from morv.ui.dashboard_page import DashboardPage, kpi_destination
 from morv.ui.global_search import GlobalSearchDialog
 from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
@@ -25,7 +25,7 @@ from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
 from morv.ui.backup_runner import BackupRunner
-from morv.ui.reports_page import ReportsPage
+from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 
 SIDE_WIDE = 244     # sidebar width when open
@@ -431,6 +431,28 @@ class MainWindow(QMainWindow):
         raise KeyError(key)
 
     def dashboard_navigate(self, key: str) -> None:
+        if key.startswith("kpi:"):
+            destination = kpi_destination(self.session, key[4:])
+            if destination is None:
+                return
+            if destination in ("daily_sales", "collections"):
+                start, end = dashboard_view.period_range(self.pages["home"].period)
+                self.go_key("reports")
+                page = self.pages["reports"]
+                with QSignalBlocker(page.report_combo):
+                    page.report_combo.setCurrentIndex(page.report_combo.findData(destination))
+                page.from_edit.setText(start)
+                page.to_edit.setText(end)
+                page.open_filter(CUSTOM)
+            else:
+                self.go_key(destination)
+                page = self.pages[destination]
+                if destination == "installments":
+                    page.setCurrentWidget(page.list_page)
+                    page.list_page.open_filter("all")
+                else:
+                    page.open_filter("all")
+            return
         self.go_key(key)
         if key == "purchases":
             self.pages["purchases"].open_form()
