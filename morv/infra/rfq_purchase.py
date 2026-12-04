@@ -5,10 +5,11 @@ import json
 from morv.core.rfq import RfqError, decode_line, decode_terms, integer, text
 from morv.infra import settings
 from morv.infra.db.connection import transaction
-from morv.infra.purchasing import PostedInvoice, PurchaseLine, PurchaseRequest, post_invoice_in_transaction
+from morv.infra.purchasing import (PostedInvoice, PurchaseError, PurchaseLine, PurchaseRequest, compute_allocations,
+                                  compute_line_taxes, post_invoice_in_transaction)
 from morv.infra.rfq import _hash, _key, _require
 from morv.infra.rfq_pricing import price_basket
-from morv.infra.users import audit
+from morv.infra.users import audit, require
 
 
 @dataclass(frozen=True)
@@ -18,7 +19,7 @@ class Converted:
 
 
 def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, invoice_date, received_date,
-            receipts, dots=None, notes=None):
+            receipts, dots=None, notes=None, expected_preview=None):
     """Post one delivery of an approved basket re-priced here; receipts are (award_line_id, qty)."""
     _require(con, by, "purchases.rfq.view")
     integer(award_id, "الاعتماد", 1)
@@ -32,6 +33,8 @@ def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, in
     digest = _hash("convert", award_id, quote_id, sorted(receipts), invoice_no, invoice_date, received_date,
                    sorted(dots.items()), notes)
     with transaction(con):
+        _require(con, by, 'purchases.rfq.view')
+        require(con, by, 'purchases.post', PurchaseError)
         old = con.execute("SELECT id, number, total FROM purchase_invoices WHERE request_key=?", (key,)).fetchone()
         if old:
             hashes = {r[0] for r in con.execute(
@@ -41,6 +44,11 @@ def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, in
                 raise RfqError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
             return Converted(PostedInvoice(old[0], old[1], old[2], True), 0)
         basket = _basket(con, award_id, quote_id)
+        _check_due_basis(basket, invoice_date, received_date)
+        if expected_preview is not None:
+            current = preview(con, by, award_id=award_id, quote_id=quote_id, receipts=receipts, dots=dots)
+            if current['token'] != expected_preview:
+                raise RfqError('تغير الاستلام أو الإلغاء أو أساس الفاتورة؛ راجع المعاينة مجددًا')
         terms = basket["terms"]
         if basket["price"].freight > 0 and (terms.freight_basis == "manual" or terms.freight_scope != "per_order"):
             raise RfqError("شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا")
@@ -64,8 +72,56 @@ def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, in
         return Converted(posted, len(pieces))
 
 
+def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=None, received_date=None):
+    """Use the posting calculators; the token guards consumption and settings inside conversion."""
+    _require(con, by, 'purchases.rfq.view')
+    integer(award_id, 'الاعتماد', 1)
+    integer(quote_id, 'عرض المورد', 1)
+    receipts = tuple((integer(a, 'سطر الاعتماد', 1), integer(q, 'الكمية', 1)) for a, q in receipts)
+    if not receipts or len({a for a, _ in receipts}) != len(receipts):
+        raise RfqError('اختر كمية مستلمة واحدة على الأقل لكل سطر مرة واحدة')
+    basket = _basket(con, award_id, quote_id)
+    _check_due_basis(basket, invoice_date, received_date)
+    terms = basket['terms']
+    if basket['price'].freight > 0 and (terms.freight_basis == 'manual' or terms.freight_scope != 'per_order'):
+        raise RfqError('شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا')
+    enabled = settings.get(con, 'tax.enabled', '0') == '1'
+    if enabled != (terms.price_mode != 'none'):
+        raise RfqError('أساس ضريبة العرض لا يطابق إعداد الضريبة الحالي؛ لا تحويل صامت')
+    dots = dict(dots or {})
+    pieces, discount, freight = _pieces(con, basket, receipts, dots)
+    lines = [piece for _, piece in pieces]
+    allocations = compute_allocations(lines, freight, terms.freight_basis, discount)
+    taxes = compute_line_taxes(lines, allocations, tax_enabled=enabled,
+        prices_tax_inclusive=terms.price_mode == 'inclusive', freight_taxable=terms.freight_taxable)
+    balances = [(b['quote_id'], b['lines']) for b in receivable(con, by, award_id)]
+    approved = 0
+    for line_id, qty in receipts:
+        total, units, done = con.execute('SELECT a.payable,a.qty,coalesce((SELECT sum(p.qty) '
+            'FROM purchase_rfq_links k JOIN purchase_lines p ON p.id=k.purchase_line_id '
+            'WHERE k.award_line_id=a.id),0) FROM rfq_award_lines a WHERE a.id=?', (line_id,)).fetchone()
+        approved += _share(total, units, done, done + qty)
+    economic = sum(t.cost_amount for t in taxes)
+    deductible = sum(t.deductible_amount for t in taxes)
+    token = _hash('receipt-preview', award_id, quote_id, sorted(receipts), sorted(dots.items()),
+                  balances, enabled, economic, deductible, discount, freight)
+    return dict(token=token, economic=economic, payable=economic + deductible,
+                deductible_tax=deductible, tax=sum(t.tax_amount for t in taxes),
+                discount=discount, freight=freight, price_mode=terms.price_mode,
+                approved_payable=basket['price'].payable, approved_delivery=approved,
+                difference=economic + deductible - approved)
+
+
+def _check_due_basis(basket, invoice_date, received_date):
+    terms = basket['terms']
+    if (basket['independent'] and terms.payment_from == 'invoice_date'
+            and invoice_date and received_date and invoice_date != received_date):
+        raise RfqError('أجل العرض من تاريخ الفاتورة، ومحرك الشراء يثبته من الاستلام؛ '
+                       'اختلاف التاريخين غير مدعوم في التحويل ولا يُغيّر الأجل تلقائيًا')
+
+
 def _basket(con, award_id, quote_id):
-    award = con.execute("SELECT id FROM rfq_awards WHERE id=? AND sealed=1", (award_id,)).fetchone()
+    award = con.execute("SELECT id,request_id FROM rfq_awards WHERE id=? AND sealed=1", (award_id,)).fetchone()
     if award is None:
         raise RfqError("الاعتماد غير موجود")
     quote = con.execute("SELECT supplier_id, terms_json FROM supplier_quote_revisions WHERE id=?",
@@ -80,7 +136,8 @@ def _basket(con, award_id, quote_id):
     price = price_basket(tuple(decode_line(r[6]) for r in rows), terms, tuple(r[1] for r in rows))
     if tuple(tuple(r[2:6]) for r in rows) != price.line_values:
         raise RfqError("تسعير الاعتماد المحفوظ لا يطابق إعادة الحساب؛ لا يمكن التحويل")
-    return dict(supplier_id=quote[0], terms=terms, price=price, lines=[(r[0], r[1]) for r in rows])
+    return dict(supplier_id=quote[0], terms=terms, price=price, lines=[(r[0], r[1]) for r in rows],
+                independent=award[1] is None)
 
 
 def _share(total, units, lo, hi):
@@ -132,12 +189,14 @@ def receivable(con, by, award_id):
             "SELECT q.id, s.name, q.terms_json, a.id, i.name, ql.data_json, a.qty - "
             "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) - "
             "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p ON p.id=k.purchase_line_id "
-            "WHERE k.award_line_id=a.id),0) "
+            "WHERE k.award_line_id=a.id),0), q.quote_id, q.revision_no, q.supplier_reference, w.request_id "
             "FROM rfq_award_lines a JOIN rfq_awards w ON w.id=a.award_id AND w.sealed=1 "
             "JOIN supplier_quote_lines ql ON ql.id=a.quote_line_id "
             "JOIN supplier_quote_revisions q ON q.id=ql.quote_revision_id JOIN suppliers s ON s.id=q.supplier_id "
             "JOIN items i ON i.id=ql.offered_item_id WHERE a.award_id=? ORDER BY q.id, a.id", (award_id,)):
         basket = baskets.setdefault(row[0], dict(quote_id=row[0], supplier=row[1],
-                                                 payment_days=decode_terms(row[2]).payment_days, lines=[]))
+            offer_id=row[7], revision_no=row[8], reference=row[9],
+            payment_days=decode_terms(row[2]).payment_days,
+            payment_from=decode_terms(row[2]).payment_from if row[10] is None else 'received_date', lines=[]))
         basket["lines"].append(dict(id=row[3], item=row[4], dot=decode_line(row[5]).dot, remaining=row[6]))
     return [b for b in baskets.values() if any(x["remaining"] > 0 for x in b["lines"])]

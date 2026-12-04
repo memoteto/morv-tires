@@ -354,10 +354,13 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertEqual(dlg.model.quantities, [10, 5])
         self.assertFalse(dlg.model.flags(dlg.model.index(0, dlg.model.DOT)) & Qt.ItemFlag.ItemIsEditable)
         dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 4)
+        self.assertFalse(dlg.post_button.isEnabled())
+        dlg.reviewed.setChecked(True)
         dlg.save()
         self.assertIsNone(dlg.saved)
         self.assertTrue(dlg.notice.text())
         dlg.invoice_no.setText('S-100')
+        dlg.reviewed.setChecked(True)
         dlg.save()
         self.assertIsNotNone(dlg.saved, dlg.notice.text())
         con = self.session.con
