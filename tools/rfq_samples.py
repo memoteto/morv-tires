@@ -123,7 +123,8 @@ def capture(out):
                 sources = []
                 for index in range(2):
                     q = rfq.save_quote(con,user,request_key=f'r4-visual-{r4_seq}-{index}',
-                        rfq_revision_id=None,supplier_id=sids[0],reference=f'R4-{r4_seq}-{index}',
+                        rfq_revision_id=None,supplier_id=sids[0],
+                        reference='مرجع-'+('R'*90)+str(index) if kind=='long_documents' else f'R4-{r4_seq}-{index}',
                         independence_reference=f'physical stock {r4_seq}-{index}',issued=today,expires=expires,
                         terms=QuoteTerms(price_mode='none',freight_amount=1001,
                             invoice_discount=Discount('amount',1003),payment_days=30,payment_from='received_date'),
@@ -137,7 +138,7 @@ def capture(out):
                 saved=rfq_comparison.approve(con,user,selection=sources,needs=needs,
                     expected_token=data.token,request_key=f'r4-approval-{r4_seq}',method='manual',
                     picks=tuple(zip(first.line_ids,(8,3),strict=True)),reason='visual sample')
-                if kind=='documents':
+                if kind in ('documents','long_documents'):
                     from morv.infra import rfq_documents
                     from morv.ui import report_export
                     table=rfq_documents.award_table(con,user,award_id=saved.award_id,quote_id=sources[0][1])
@@ -222,7 +223,7 @@ def capture(out):
                                   ('compare_award',award_view),
                                   ('receive',receive_view),
                                   *[(f'r4_{state}',lambda state=state:r4_view(state))
-                                    for state in ('receive','partial','blocked','history','documents','offer')],
+                                    for state in ('receive','partial','blocked','history','documents','long_documents','offer')],
                                   ('prices',lambda:PriceHistoryDialog(session)),
                                   ('whatsapp',whatsapp_view),
                                   ('documents',lambda:SupplierDocumentsDialog(True)),
@@ -372,6 +373,10 @@ def capture(out):
                                 info['receipt_viewport_height']=root.view.viewport().height()
                                 if root.view.viewport().height()<root.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: receipt cannot show one complete row')
+                            if name in ('r4_documents','r4_long_documents'):
+                                bounds=QRect(root.source.mapTo(root,QPoint()),root.source.size())
+                                if not root.rect().contains(bounds):
+                                    raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options

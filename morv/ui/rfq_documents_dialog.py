@@ -41,6 +41,9 @@ class SavedDocumentsDialog(Modal):
         self.session = session
         self.offer_id, self.revision_id, self.award_id = offer_id, revision_id, award_id
         self.source = QComboBox(self)
+        self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.source.setMinimumContentsLength(12)
+        self.source.currentTextChanged.connect(self.source.setToolTip)
         if award_id is not None:
             for qid, supplier, identity, revision, reference in rfq_documents.award_sources(
                     session.con, session.user, award_id):

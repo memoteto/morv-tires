@@ -118,6 +118,9 @@ class ReceiveDialog(DocumentTableDialog):
         self.preview = None
         self.baskets = rfq_purchase.receivable(session.con, session.user, award_id)
         self.supplier = QComboBox()
+        self.supplier.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.supplier.setMinimumContentsLength(12)
+        self.supplier.currentTextChanged.connect(self.supplier.setToolTip)
         for basket in self.baskets:
             self.supplier.addItem(f"{basket['supplier']} · عرض {basket['offer_id']} · "
                 f"{basket['reference'] or 'بلا مرجع'} · إصدار {basket['revision_no']}", basket["quote_id"])

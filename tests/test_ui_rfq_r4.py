@@ -135,3 +135,14 @@ class ReceiptUiTest(unittest.TestCase):
                 dialog.export('pdf')
             self.assertFalse(path.exists())
             self.assertTrue(dialog.notice.text())
+
+    def test_long_supplier_and_reference_stay_inside_the_document_chooser(self):
+        from PySide6.QtCore import QPoint, QRect
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        sources = [(self.f.quote,'مورد الإطارات والبطاريات '*8,1,1,'R'*100)]
+        with patch('morv.ui.rfq_documents_dialog.rfq_documents.award_sources',return_value=sources):
+            dialog = own_widget(self,SavedDocumentsDialog(self.session,award_id=self.f.award))
+        dialog.show()
+        self.app.processEvents()
+        bounds = QRect(dialog.source.mapTo(dialog,QPoint()),dialog.source.size())
+        self.assertTrue(dialog.rect().contains(bounds),(dialog.size(),bounds))
