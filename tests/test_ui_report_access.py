@@ -254,6 +254,69 @@ class ReportAccessScreenTest(unittest.TestCase):
         page.export_pdf_to(str(self.tmp / "cf.pdf"))
         self.assertEqual((self.tmp / "cf.pdf").read_bytes()[:4], b"%PDF")
 
+    def _seed_rep02cd(self):
+        from morv.infra import bank_reconciliation, customer_deposits, ledger
+        from morv.infra.db.connection import transaction
+        cust = self.con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES "
+                                "('ع','ع','01000000099',0) RETURNING id").fetchone()[0]
+        customer_deposits.post_document(self.con, self.admin, request_key="ui-dep-key-01", customer_id=cust,
+                                        kind="deposit", amount=50_000, method="cash", doc_date="2026-11-02")
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-03", "test", 981, "x",
+                              [("1210", 70_000, 0), ("3250", 0, 70_000)])
+        bank_reconciliation.reconcile(self.con, self.admin, request_key="ui-br-key-001", account="1210",
+                                      statement_date="2026-11-10", statement_balance=70_000, expected_program=70_000)
+
+    def test_deposit_balances_need_only_the_view_right_and_withdrawal_blocks_every_export(self):
+        self._seed_rep02cd()
+        page = self.page(self.user_session("depnone", []), "deposit_balances")
+        self.assertIsNone(page.table)
+        page = self.page(self.user_session("depview", ["reports.view"]), "deposit_balances")
+        self.assertEqual(page.table.key, "deposit_balances")
+        self.assertEqual(page.table.rows[-1][1][-1], 50_000)
+        self.users.set_permission(self.con, self.admin, self.uid, "reports.view", False)
+        for name, export in (("dep.csv", page.export_csv_to), ("dep.xlsx", page.export_xlsx_to),
+                             ("dep.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_bank_reconciliations_need_view_and_treasury_view_and_default_to_all_accounts(self):
+        self._seed_rep02cd()
+        for index, perms in enumerate((["reports.view"], ["treasury.view"], ["reports.view", "items.cost_view"])):
+            page = self.page(self.user_session(f"bankrefused{index}", perms), "bank_reconciliations")
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+        page = self.page(self.user_session("bankok", ["reports.view", "treasury.view"]), "bank_reconciliations")
+        self.assertEqual(page.table.key, "bank_reconciliations")
+        self.assertEqual(page.account_combo.currentData(), "all")
+        self.assertEqual([page.account_combo.itemData(i) for i in range(page.account_combo.count())],
+                         ["all", "1210", "1220", "1230"])
+        self.assertEqual(len(page.table.rows), 1)
+        page.account_combo.setCurrentIndex(page.account_combo.findData("1220"))
+        wait_until(lambda: page.table is not None and not page.table.rows)
+        self.assertEqual(page.table.rows, ())
+        self.users.set_permission(self.con, self.admin, self.uid, "treasury.view", False)
+        for name, export in (("br.csv", page.export_csv_to), ("br.xlsx", page.export_xlsx_to),
+                             ("br.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_partner_distributions_need_both_rights_and_withdrawal_blocks_every_export(self):
+        for index, perms in enumerate((["reports.view"], ["items.cost_view"])):
+            page = self.page(self.user_session(f"pdrefused{index}", perms), "partner_distributions")
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+        page = self.page(self.user_session("pdboth", ["reports.view", "items.cost_view"]), "partner_distributions")
+        self.assertEqual(page.table.key, "partner_distributions")
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("pd.csv", page.export_csv_to), ("pd.xlsx", page.export_xlsx_to),
+                             ("pd.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
 
 if __name__ == "__main__":
     unittest.main()
