@@ -756,6 +756,63 @@ class IncomingUiTest(unittest.TestCase):
         self.assertFalse(page.preview.isHidden())
         self.assertEqual(len(page.selected_quotes),5)
 
+    def test_two_real_checkbox_clicks_open_actual_comparison_with_prices(self):
+        from PySide6.QtCore import Qt, QTimer
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui import theme
+        self.addCleanup(theme.apply,self.app)
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args(supplier_id=self.f.f.suppliers[1],reference='B'))
+        original_exec = DecisionDialog.exec
+        for dark in (False,True):
+            theme.apply(self.app,dark=dark)
+            page=own_widget(self,RfqPage(self.session))
+            page.resize(1053,554)
+            page.show()
+            self.assertTrue(wait_until(lambda:page.model.rowCount()==2))
+            for row in range(2):
+                index=page.model.index(row,0)
+                option=QStyleOptionViewItem()
+                option.initFrom(page.view)
+                page.view.itemDelegate().initStyleOption(option,index)
+                option.rect=page.view.visualRect(index)
+                rect=page.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,page.view)
+                QTest.mouseClick(page.view.viewport(),Qt.MouseButton.LeftButton,pos=rect.center())
+                self.assertEqual(len(page.selected_quotes),row+1)
+                self.assertTrue(page.preview.isHidden())
+            self.assertTrue(page.compare_button.isEnabled())
+            self.assertTrue(page.compare_button.isVisibleTo(page))
+            observed=[]
+            errors=[]
+
+            def observe(dialog):
+                def inspect():
+                    try:
+                        self.assertTrue(wait_until(lambda:dialog.ready_serial==dialog.serial and dialog.data is not None))
+                        observed.append((dialog.selection,dialog.matrix.index(0,3).data(),
+                                         dialog.matrix.index(0,4).data(),dialog.entries[0]['qty']))
+                    except BaseException as error:
+                        errors.append(error)
+                    finally:
+                        dialog.reject()
+                QTimer.singleShot(0,dialog,inspect)
+                return original_exec(dialog)
+
+            with patch.object(DecisionDialog,'exec',observe):
+                QTest.mouseClick(page.compare_button,Qt.MouseButton.LeftButton)
+            if errors:
+                raise errors[0]
+            self.assertEqual(len(observed),1)
+            selection, first, second, need = observed[0]
+            self.assertEqual(selection,tuple(sorted(page.selected_quotes.items())))
+            self.assertIn('125.00',first)
+            self.assertIn('125.00',second)
+            self.assertEqual(need,0)
+
     def test_transient_availability_exec_releases_widgets_while_page_stays_alive(self):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QWidget
