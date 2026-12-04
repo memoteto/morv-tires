@@ -349,6 +349,11 @@ class QuoteDialog(DocumentDraftDialog):
         self.import_button.setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
         self.import_button.setVisible(self.request is not None)
         self.line_actions.addWidget(self.import_button,0, Qt.AlignmentFlag.AlignLeading)
+        self.reuse_button = icon_button("استدعاء أصناف", "fa6-boxes-stacked")
+        self.reuse_button.clicked.connect(self.reuse_offer_items)
+        self.reuse_button.setVisible(self.request is None and self.original is None)
+        self.reuse_button.setEnabled(session.can('purchases.rfq.view') and session.can('purchases.rfq.quotes'))
+        self.line_actions.addWidget(self.reuse_button, 0, Qt.AlignmentFlag.AlignLeading)
         if self.request is not None:
             self.line_actions.removeWidget(self.remove_button)
             self.line_actions.removeWidget(self.import_button)
@@ -464,6 +469,32 @@ class QuoteDialog(DocumentDraftDialog):
             self.item_search.setText(name)
         self.item_search.close_results()
         self.qty.setFocus()
+
+    def reuse_offer_items(self):
+        if self.request is not None or self.original is not None:
+            return
+        if self.has_pending_line():
+            self.notice.show_message("أضف السطر الجاري أو طبّق تعديله أولًا")
+            return
+        from morv.core.rfq import QuoteLine
+        from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
+        existing = {line.offered_item_id for line in self.lines}
+        dialog = ReuseOfferItemsDialog(self.session, existing, self,
+                                       allow_quantities=self.supplier_id is not None and not self.supplier.pending)
+        if not dialog.exec():
+            return
+        try:
+            additions = [QuoteLine(None, uuid.uuid4().hex, qty, offered_item_id=iid)
+                         for iid, _, qty in dialog.result_items]
+            for line in additions:
+                line.validate()
+        except RfqError as error:
+            self.notice.show_message(str(error))
+            return
+        self.item_names.update({iid: name for iid, name, _ in dialog.result_items})
+        self.lines.extend(additions)
+        self.refresh_lines()
+        self.notice.show_message(f"تم استدعاء {len(additions)} أصناف؛ راجع الكميات والأسعار قبل الحفظ", "success")
 
     def import_excel(self):
         from morv.core.money import fmt
@@ -684,12 +715,15 @@ class QuoteDialog(DocumentDraftDialog):
             messages.append('الأسعار المدخلة شاملة الضريبة')
         self.summary.setText('\n'.join([*messages, *result.warnings]))
 
-    def save(self):
+    def has_pending_line(self):
         requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData()) if self.request else 1
-        if (self.editing is not None or self.line_tiers or self.offered_item_id is not None or self.selected_item is not None or
-                self.conformity.currentData()!='unknown' or self.deductible.currentData() is not None or
-                self.qty.text().strip()!=str(requested) or any(editor.text().strip() for editor in (
-                self.price,self.dot,self.lot_key,self.line_discount,self.tax_rate,self.freight_share,self.line_notes))):
+        return bool(self.editing is not None or self.line_tiers or self.offered_item_id is not None or self.selected_item is not None or
+                    self.conformity.currentData()!='unknown' or self.deductible.currentData() is not None or
+                    self.qty.text().strip()!=str(requested) or any(editor.text().strip() for editor in (
+                    self.price,self.dot,self.lot_key,self.line_discount,self.tax_rate,self.freight_share,self.line_notes)))
+
+    def save(self):
+        if self.has_pending_line():
             self.notice.show_message("اضغط تطبيق التعديل أولًا، ثم احفظ العرض" if self.editing is not None
                                      else "أضف السطر الجاري أولًا ثم احفظ العرض")
             return
