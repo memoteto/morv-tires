@@ -121,6 +121,29 @@ class ReportsPageTest(unittest.TestCase):
                 finally:
                     workbook.close()
 
+    def test_cash_count_history_picker_and_read_only_pdf(self):
+        from datetime import date
+        from morv.infra import cash_closing
+        from morv.ui.reports_page import CUSTOM
+
+        day = date.today().isoformat()
+        closing = cash_closing.close_day(self.con, self.session.user, request_key="ui-closing-key",
+                                         closing_date=day, counted=99_000, expected_book=100_000, memo="عجز")
+        page = self.page()
+        page.from_edit.setText(day)
+        page.to_edit.setText(day)
+        page.set_filter(CUSTOM)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("cash_count_history"))
+        self.assertEqual(page.table.key, "cash_count_history")
+        self.assertEqual(page.table.rows[0][1][:6], (day, closing.number, "ساري", 100_000, 99_000, -1000))
+        self.assertFalse(page.can_edit())
+        self.assertTrue(page.account_combo.isHidden())
+        before = tuple(self.con.iterdump())
+        path = self.tmp / "cash_count_history.pdf"
+        page.export_pdf_to(str(path))
+        self.assertEqual(path.read_bytes()[:4], b"%PDF")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_vat_differences_picker_and_read_only_export(self):
         from datetime import date
         from morv.infra import ledger
