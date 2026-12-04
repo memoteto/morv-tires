@@ -30,7 +30,7 @@ SCENARIOS = {
     "bank_reconciliations": lambda r, c: r.bank_reconciliations(c, "all", "2000-01-01", END),
     "bank_reconciliations_one": lambda r, c: r.bank_reconciliations(c, "1210", "2000-01-01", END),
     "partner_distributions": lambda r, c: r.partner_distributions(c, START, END),
-    "partner_distributions_month": lambda r, c: r.partner_distributions(c, "2026-06-01", "2026-06-30"),
+    "partner_distributions_month": lambda r, c: r.partner_distributions(c, "2026-01-01", "2026-01-31"),
 }
 
 

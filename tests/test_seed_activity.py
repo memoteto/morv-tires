@@ -10,7 +10,7 @@ from morv.infra import reports, users
 from morv.infra.db.bootstrap import open_main_db
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools.bench_reports import SCENARIOS, measure  # noqa: E402
+from tools.bench_reports import SCENARIOS, measure, seed_documents  # noqa: E402
 from tools.seed_fake import seed_activity  # noqa: E402
 
 
@@ -43,7 +43,9 @@ class SeedActivityTest(unittest.TestCase):
 
     def test_benchmark_measures_every_scenario_with_sql_inside_total(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with closing(_seeded(tmp, "d.db")[0]) as con:
+            con, admin = _seeded(tmp, "d.db")
+            with closing(con):
+                seed_documents(con, admin, 12)
                 for name in SCENARIOS:
                     m = measure(con, name, 3)
                     self.assertLessEqual(m["sql_median_ms"], m["total_median_ms"] + 1, name)
