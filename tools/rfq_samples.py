@@ -406,8 +406,6 @@ def capture(out):
                                 info['table_viewport_height'] = root.line_table.viewport().height()
                                 info['pinned_entry'] = list(root.pinned_entry.geometry().getRect())
                                 if name!='incoming_search' and info['header_scroll_max']:
-                                    if name=='quote_partial':
-                                        _diagnose_quote_header(root, app, tag)
                                     raise RuntimeError(f'{tag}: compact quote header needs scrolling')
                                 for action in (root.terms_button, root.details_button, root.add_button):
                                     if not action.visibleRegion().contains(action.rect()):
@@ -462,56 +460,6 @@ def capture(out):
                                 con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{name}-{mode}',
                                 reason='visual sample')
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
-
-
-def _diagnose_quote_header(root, app, tag):
-    from PySide6.QtCore import QSignalBlocker
-    from tools.ui_audit import _settle
-
-    def measure(label):
-        _settle(app)
-        widgets = {
-            'dialog': root, 'form': root.form_scroll.widget(), 'scroll': root.form_scroll,
-            'viewport': root.form_scroll.viewport(), 'pinned': root.pinned_entry,
-            'workspace': root.workspace, 'lines': root.lines_panel, 'summary_panel': root.summary_panel,
-            'summary': root.summary, 'totals': root.totals, 'tax_fields': root.tax_fields,
-            'terms_summary': root.terms_summary, 'table': root.line_table.viewport(),
-        }
-        dimensions = {name: {
-            'size': w.size().toTuple(), 'hint': w.sizeHint().toTuple(),
-            'min_hint': w.minimumSizeHint().toTuple(), 'minimum': w.minimumSize().toTuple(),
-            'hfw': w.heightForWidth(w.width()) if w.hasHeightForWidth() else None,
-        } for name, w in widgets.items()}
-        print('RFQ_U01_GEOMETRY ' + json.dumps({
-            'tag': tag, 'variant': label, 'scroll_max': root.form_scroll.verticalScrollBar().maximum(),
-            'workspace_columns': root.workspace.columns, 'summary_text': root.summary.text(),
-            'tax_inline': root.tax_row.indexOf(root.tax_fields) >= 0,
-            'terms_text': root.terms_summary.text(), 'widgets': dimensions,
-        }, ensure_ascii=True), flush=True)
-
-    original = root.summary.text()
-    mode = root.price_mode.currentIndex()
-    try:
-        measure('original')
-        root.summary.setText(original.rstrip())
-        measure('remove_trailing_whitespace_only')
-        root.summary.setText(original)
-        measure('restored_summary')
-        with QSignalBlocker(root.price_mode):
-            root.price_mode.setCurrentIndex(root.price_mode.findData('none'))
-            root.sync_tax_fields()
-            root.price_mode.setCurrentIndex(mode)
-        measure('tax_fields_in_details_only')
-        root.summary.setText(original.rstrip())
-        measure('both')
-    except Exception as error:
-        print('RFQ_U01_DIAGNOSTIC_ERROR ' + repr(error), flush=True)
-    finally:
-        root.summary.setText(original)
-        with QSignalBlocker(root.price_mode):
-            root.price_mode.setCurrentIndex(mode)
-            root.sync_tax_fields()
-        measure('restored_original')
 
 
 def _capture_options(dialog, app, out, tag, report, height):

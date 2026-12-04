@@ -646,10 +646,13 @@ class QuoteDialog(DocumentDraftDialog):
         for line in self.lines:
             supplied[line.request_line_id] = supplied.get(line.request_line_id,0)+line.available_qty
         partial = bool(self.request) and any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
-        self.summary.setText(('عرض جزئي — إجمالي الأسطر المعروضة فقط\n' if partial else '') +
-                             f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م\n"
-                             + ('الأسعار المدخلة شاملة الضريبة\n' if self.price_mode.currentData()=='inclusive' else '')
-                             + '\n'.join(result.warnings))
+        messages = []
+        if partial:
+            messages.append('عرض جزئي — إجمالي الأسطر المعروضة فقط')
+        messages.append(f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م")
+        if terms.price_mode == 'inclusive':
+            messages.append('الأسعار المدخلة شاملة الضريبة')
+        self.summary.setText('\n'.join([*messages, *result.warnings]))
 
     def save(self):
         requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData()) if self.request else 1

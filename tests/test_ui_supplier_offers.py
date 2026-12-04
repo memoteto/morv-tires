@@ -129,6 +129,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not window.totals.isHidden()
                                    and fmt(22800) in window.summary_labels[5].text()))
         self.assertEqual(window.summary.toolTip(), '')
+        self.assertEqual(window.summary.text().split('\n')[-1], 'الأسعار المدخلة شاملة الضريبة')
         self.fill(window, item=1, price='57.00')
         self.assertEqual(window.tax_rate.text(), '')
         self.assertIsNone(window.deductible.currentData())
@@ -141,6 +142,12 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: fmt(35200) in window.summary_labels[5].text()))
         window.price_mode.setCurrentIndex(window.price_mode.findData('exclusive'))
         self.assertTrue(wait_until(lambda: fmt(39988) in window.summary_labels[5].text()))
+        self.assertFalse(window.summary.text().endswith('\n'))
+        window.term_editors['freight_scope'][0].setCurrentIndex(
+            window.term_editors['freight_scope'][0].findData('per_delivery'))
+        warning = 'التقدير لتسليم واحد؛ تكلفة الاستلامات المتعددة غير مثبتة'
+        self.assertTrue(wait_until(lambda: window.summary.text().endswith(warning)))
+        self.assertEqual(len(window.summary.text().split('\n')), 2)
         window.edit_line(window.line_model.index(0, 0))
         window.price_mode.setCurrentIndex(window.price_mode.findData('none'))
         self.assertTrue(window.details_dialog.isAncestorOf(window.tax_rate))
