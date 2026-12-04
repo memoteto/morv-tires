@@ -21,6 +21,8 @@ SCENARIOS = {
     "stock_valuation_past": lambda r, c: r.stock_valuation(c, "2026-11-30"),
     "returns": lambda r, c: r.returns(c, START, END),
     "journal": lambda r, c: r.journal(c, START, END),
+    "cash_flow": lambda r, c: r.cash_flow(c, START, END),
+    "cash_flow_month": lambda r, c: r.cash_flow(c, "2026-06-01", "2026-06-30"),
     "balance_sheet": lambda r, c: r.balance_sheet(c, END),
     "balance_sheet_past": lambda r, c: r.balance_sheet(c, "2026-06-30"),
 }
