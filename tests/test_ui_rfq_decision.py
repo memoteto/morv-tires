@@ -46,6 +46,38 @@ class DecisionUiTest(unittest.TestCase):
         self.assertFalse(window.matrix.setData(window.matrix.index(0,3),'12.00',Qt.ItemDataRole.EditRole))
         self.assertIsNone(window.saved)
 
+    def test_update_supplier_quantity_from_comparison_invalidates_old_plan(self):
+        from PySide6.QtCore import QTimer
+        from morv.ui.supplier_availability import AvailabilityDialog
+        window = self.dialog()
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.approve_button.isEnabled()))
+        previous = window.data.token
+        window.table.view.setCurrentIndex(window.proxy.index(0,3))
+        outcomes = []
+
+        def confirm():
+            modal = self.app.activeModalWidget()
+            try:
+                if isinstance(modal,AvailabilityDialog):
+                    outcomes.append(modal.source['id'])
+                    modal.quantity.setText('2')
+                    modal.confirmed.setChecked(True)
+                    modal.save()
+            finally:
+                if modal is not None and modal.isVisible():
+                    modal.reject()
+
+        QTimer.singleShot(0,confirm)
+        window.update_supplier_quantity()
+        self.assertEqual(outcomes,[self.a.revision_id])
+        self.assertFalse(window.approve_button.isEnabled())
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertNotEqual(window.data.token,previous)
+        self.assertEqual(window.data.offers[0].lines[0].available_qty,2)
+        self.assertIsNone(window.saved)
+
     def test_best_plan_has_visible_supplier_item_quantity_and_no_preapproval_posting(self):
         window = self.dialog()
         self.quantity(window,4)
