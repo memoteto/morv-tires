@@ -268,6 +268,7 @@ class QuoteDialog(DocumentDraftDialog):
         row = action_row(self.terms_button)
         row.insertWidget(1, self.terms_summary, 1)
         self.form.addLayout(row)
+        self.tax_row = row
         self.line_tiers = ()
         self.line_tier_mode = 'all_units'
         self.offered_item_id = None
@@ -296,13 +297,18 @@ class QuoteDialog(DocumentDraftDialog):
         self.line_tiers_button = icon_button("شرائح أسعار الكمية", "fa6-percent")
         self.line_tiers_button.clicked.connect(self.edit_line_tiers)
         detail_entries = [('هوية الدفعة', self.lot_key),
-            ('الخصم', self.line_discount),('نوع الخصم', self.discount_kind),('معدل الضريبة %', self.tax_rate),
-            ('خصم الضريبة', self.deductible),('المطابقة', self.conformity),('نصيب الشحن اليدوي', self.freight_share),
+            ('الخصم', self.line_discount),('نوع الخصم', self.discount_kind),
+            ('المطابقة', self.conformity),('نصيب الشحن اليدوي', self.freight_share),
             ('ملاحظات', self.line_notes),('صنف بديل اختياري',self.offered_item),
             ('أسعار الكميات',self.line_tiers_button)]
         self.details_dialog = QuoteOptionsDialog("تفاصيل الضريبة والخصم", [
-            ("الضريبة والخصم", detail_entries[1:5]),
-            ("الدفعة والمطابقة والتفاصيل", [detail_entries[0], *detail_entries[5:]])], self)
+            ("الخصم", detail_entries[1:3]),
+            ("الدفعة والمطابقة والتفاصيل", [detail_entries[0], *detail_entries[3:]])], self)
+        self.tax_fields = AdaptiveFields([field('نسبة الضريبة %', self.tax_rate),
+                                          field('قابلية خصم الضريبة', self.deductible)], max_columns=2)
+        self.details_dialog.body.insertWidget(0, self.tax_fields)
+        self.details_dialog.editors.extend((self.tax_rate, self.deductible))
+        self.sync_tax_fields()
         self.details_button = icon_button("تفاصيل الضريبة والخصم", "fa6-percent")
         self.details_button.clicked.connect(self.edit_details)
         self.line_actions.addWidget(self.details_button, 0, Qt.AlignmentFlag.AlignLeading)
@@ -324,7 +330,7 @@ class QuoteDialog(DocumentDraftDialog):
                               ('السعر',lambda r:r[2]),('DOT',lambda r:r[3])],
                              remove_row=self.remove_line if self.request is None else None)
         self.line_table.doubleClicked.connect(self.edit_line)
-        self.preview_button.setText("حساب العرض")
+        self.preview_button.hide()
         self.add_footer("حفظ إصدار العرض", self.save).setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
         if not candidates:
             self.notice.show_message('لكل مورد مدعو عرض مسجل؛ اختر العرض الموجود من قائمة الإصدارات لتعديله')
@@ -333,7 +339,6 @@ class QuoteDialog(DocumentDraftDialog):
         if self.request is not None:
             self.request_line.currentIndexChanged.connect(self.suggest_qty)
         self.add_button.setText("إضافة")
-        self.line_actions.insertWidget(1,self.preview_button,0,Qt.AlignmentFlag.AlignLeading)
         self.summary_labels = self.add_totals(['الإجمالي قبل الخصومات','الخصومات','الشحن',
             'الإجمالي قبل الضريبة','ضريبة القيمة المضافة','الإجمالي شامل الضريبة'])
         self._price_timer = QTimer(self, singleShot=True, interval=0)
@@ -341,12 +346,31 @@ class QuoteDialog(DocumentDraftDialog):
         for editor, kind in self.term_editors.values():
             signal = editor.currentIndexChanged if kind=='combo' else editor.textChanged
             signal.connect(self.schedule_price)
+        self.price_mode.currentIndexChanged.connect(self.sync_tax_fields)
         self.price_mode.currentIndexChanged.connect(self.schedule_price)
         self.update_terms_summary()
         self.suggest_qty()
         self.refresh_lines()
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
+
+    def sync_tax_fields(self, *_args):
+        taxable = self.price_mode.currentData() in ('inclusive', 'exclusive')
+        inline = self.tax_row.indexOf(self.tax_fields) >= 0
+        if taxable == inline:
+            return
+        tax_editors = (self.tax_rate, self.deductible)
+        if taxable:
+            self.details_dialog.body.removeWidget(self.tax_fields)
+            self.tax_row.insertWidget(2, self.tax_fields, 2)
+            for editor in tax_editors:
+                self.details_dialog.editors.remove(editor)
+        else:
+            self.tax_row.removeWidget(self.tax_fields)
+            self.details_dialog.body.insertWidget(0, self.tax_fields)
+            self.details_dialog.editors.extend(tax_editors)
+        self.tax_fields.show()
+        self._form_fit.start()
 
     def edit_terms(self):
         previous = self.terms
@@ -573,18 +597,44 @@ class QuoteDialog(DocumentDraftDialog):
         self.summary.setText(f"{len(self.lines)} أسطر · عرض تجاري بلا قيد محاسبي")
         self.schedule_price()
 
+    def missing_tax_fields(self):
+        names = ({ln['id']: ln['item_snapshot']['name'] for ln in self.request['lines']}
+                 if self.request else self.item_names)
+        missing = []
+        for index, line in enumerate(self.lines, 1):
+            if not line.available_qty:
+                continue
+            fields = []
+            if line.tax_rate_bp is None:
+                fields.append('نسبة الضريبة')
+            if line.deductible is None:
+                fields.append('قابلية خصم الضريبة')
+            if fields:
+                item_id = line.request_line_id if self.request else line.offered_item_id
+                name = names.get(item_id, '')
+                missing.append(f'السطر {ltr(str(index))} {name}: مطلوب ' + ' و'.join(fields))
+        return missing
+
     def review(self):
         from morv.infra.rfq_pricing import price_basket
         from morv.core.money import fmt
+        self.summary.setToolTip('')
         try:
             if any(ln.unit_price is None for ln in self.lines):
                 raise RfqError("سعر غير مقدم؛ لا يعامل كصفر")
-            result = price_basket(tuple(self.lines), self.read_terms(), tuple(ln.available_qty for ln in self.lines))
+            terms = self.read_terms()
+            if terms.price_mode in ('inclusive', 'exclusive'):
+                missing = self.missing_tax_fields()
+                if missing:
+                    self.summary.setToolTip('\n'.join(missing))
+                    extra = f' (+{ltr(str(len(missing) - 1))})' if len(missing) > 1 else ''
+                    raise RfqError(missing[0] + extra + '\nانقر مرتين على السطر وأكمل بيانات الضريبة ثم طبّق التعديل.')
+            result = price_basket(tuple(self.lines), terms, tuple(ln.available_qty for ln in self.lines))
         except ValueError as error:
             self.totals.hide()
             self.summary.setText("الحساب غير مكتمل: " + str(error))
             return
-        if self.read_terms().unmodeled_conditions.strip():
+        if terms.unmodeled_conditions.strip():
             self.totals.hide()
             self.summary.setText("الحساب غير مكتمل: توجد شروط تحتاج مراجعة منفصلة")
             return
@@ -596,10 +646,13 @@ class QuoteDialog(DocumentDraftDialog):
         for line in self.lines:
             supplied[line.request_line_id] = supplied.get(line.request_line_id,0)+line.available_qty
         partial = bool(self.request) and any(supplied.get(line['id'],0)<line['qty'] for line in self.request['lines'])
-        self.summary.setText(('عرض جزئي — إجمالي الأسطر المعروضة فقط\n' if partial else '') +
-                             f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م\n"
-                             + ('الأسعار المدخلة شاملة الضريبة\n' if self.price_mode.currentData()=='inclusive' else '')
-                             + '\n'.join(result.warnings))
+        messages = []
+        if partial:
+            messages.append('عرض جزئي — إجمالي الأسطر المعروضة فقط')
+        messages.append(f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م")
+        if terms.price_mode == 'inclusive':
+            messages.append('الأسعار المدخلة شاملة الضريبة')
+        self.summary.setText('\n'.join([*messages, *result.warnings]))
 
     def save(self):
         requested = next(ln['qty'] for ln in self.request['lines'] if ln['id']==self.request_line.currentData()) if self.request else 1
