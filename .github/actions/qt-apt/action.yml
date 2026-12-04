@@ -1,0 +1,28 @@
+name: Qt system libraries (cached)
+description: Installs the Qt runtime packages from cached .deb files; falls back to apt-get update plus install.
+inputs:
+  packages:
+    description: Space separated apt package names
+    required: true
+runs:
+  using: composite
+  steps:
+    # Hosted runners sometimes download from the mirror at about 24 kB/s (one job lost 18 minutes), so debs are cached per runner image.
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: echo "value=apt-debs-${ImageVersion:-none}-$(echo $PACKAGES | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ~/apt-debs
+        key: ${{ steps.key.outputs.value }}
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        mkdir -p ~/apt-debs
+        sudo cp -n ~/apt-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+        # The image package lists are usually fresh enough; update only when a candidate has left the mirror.
+        sudo apt-get install -y $PACKAGES || { sudo apt-get update && sudo apt-get install -y $PACKAGES; }
+        cp -n /var/cache/apt/archives/*.deb ~/apt-debs/ 2>/dev/null || true
