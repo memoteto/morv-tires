@@ -550,6 +550,25 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
         page.clear_checked();self.assertEqual(page.selected_quotes,{})
 
+    def test_one_selected_offer_has_purchase_action_and_receipt_is_optional(self):
+        from PySide6.QtCore import Qt
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page = own_widget(self,RfqPage(self.session))
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        self.assertFalse(page.compare_button.isEnabled())
+        page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        self.assertTrue(page.compare_button.isEnabled())
+        self.assertIn('شراء',page.compare_button.text())
+        self.assertEqual(page.selected_quotes,{saved.offer_id:saved.revision_id})
+        with patch('morv.ui.rfq_page.Confirm.exec',return_value=0),patch.object(page,'receive_award') as receive:
+            page.after_approval(1)
+            receive.assert_not_called()
+        with patch('morv.ui.rfq_page.Confirm.exec',return_value=1),patch.object(page,'receive_award') as receive:
+            page.after_approval(1)
+            receive.assert_called_once_with(1)
+
     def test_stale_selected_revision_is_removed_with_explanation(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq

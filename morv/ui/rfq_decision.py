@@ -27,9 +27,12 @@ class DecisionDialog(DocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, selection, parent=None):
-        super().__init__('مقارنة عروض الموردين وقرار الشراء',parent)
-        self.session, self.selection, self.saved = session, tuple(sorted(selection)), None
+        selection = tuple(sorted(selection))
+        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين وقرار الشراء',parent)
+        self.single_offer = len(selection)==1
+        self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
+        self.raw_cells = {}
         self.cells, self.eligible_cells, self.ranking = {}, {}, {}
         self.plan, self.method, self.operation = None, 'manual', 'manual'
         self.serial, self.ready_serial, self.running = 0, -1, False
@@ -40,7 +43,7 @@ class DecisionDialog(DocumentTableDialog):
         row = QHBoxLayout()
         self.search_button = icon_button('إضافة صنف','fa6-plus')
         self.search_button.setCheckable(True)
-        self.best_button = icon_button('أفضل عرض كامل','fa6-check')
+        self.best_button = icon_button('حساب المطلوب' if self.single_offer else 'أفضل عرض كامل','fa6-check')
         self.suggest_button = icon_button('اقتراح الشراء','fa6-truck')
         self.details_button = icon_button('تفاصيل خطة الشراء','fa6-eye')
         self.details_button.setCheckable(True)
@@ -61,6 +64,8 @@ class DecisionDialog(DocumentTableDialog):
             row.addWidget(button)
         row.addStretch(1)
         self.body.addLayout(row)
+        if self.single_offer:
+            self.suggest_button.hide()
         self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.add_need)
         self.search_field = field('بحث الصنف لإضافته إلى الاحتياج',self.item_search)
         self.search_field.hide()
@@ -108,7 +113,8 @@ class DecisionDialog(DocumentTableDialog):
             self.plan_view.verticalHeader().defaultSectionSize()*LAYOUT['document_detail_rows']+2*self.plan_view.frameWidth())
         self.plan_view.hide()
         self.details_button.toggled.connect(self.show_plan_details)
-        self.legend = muted('الأخضر: أقل سعر وحدة أساسي قبل الخصومات وشرائح الكميات، لعروض متكافئة تغطي المطلوب؛ ليس الأقل تكلفة نهائية.')
+        self.legend = muted('الأخضر: أقل سعر وحدة مؤهل، لا أقل تكلفة نهائية.' if not self.single_offer
+                            else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
         self.total = muted('أدخل الاحتياج الفعلي ثم اختر طريقة الشراء.')
@@ -219,8 +225,12 @@ class DecisionDialog(DocumentTableDialog):
                     full = [r for r in ranked if r.plan and r.plan.complete]
                     if full:
                         proven = all(r.proven for r in ranked)
-                        plan, method = full[0].plan, 'best_complete' if proven else 'manual'
-                        note = 'أفضل عرض كامل بالتكلفة الاقتصادية' if proven else 'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب'
+                        plan, method = full[0].plan, 'best_complete' if proven and len(selection)>1 else 'manual'
+                        if len(selection)==1:
+                            note = 'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.'
+                        else:
+                            note = ('أفضل عرض كامل بالتكلفة الاقتصادية' if proven else
+                                    'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب')
                     else:
                         note = 'لا يوجد عرض كامل متحقق آليًا؛ راجع الاشتراطات أو اختر يدويًا.'
                 elif operation=='suggestion':
@@ -270,6 +280,9 @@ class DecisionDialog(DocumentTableDialog):
         self.matrix.beginResetModel()
         self.totals.beginResetModel()
         self.data, self.plan = data, plan
+        self.raw_cells = {}
+        for source in data.sources.values():
+            self.raw_cells.setdefault((source['revision_id'],source['item']['id']),[]).append(source)
         if not self.entries:
             catalog = {v['item']['id']:v['item'] for v in data.sources.values()}
             self.entries = [dict(item_id=i,item=item,qty=0,year=None) for i,item in catalog.items()]
@@ -287,7 +300,9 @@ class DecisionDialog(DocumentTableDialog):
         self.totals.endResetModel()
         self.ready_serial = serial
         self.references.ensure([r['item_id'] for r in self.entries])
-        message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else 'اختر عرضًا كاملًا أو اقتراحًا أو أدخل كميات الشراء يدويًا.')
+        message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
+                           'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else
+                           'اختر عرضًا كاملًا أو اقتراحًا أو أدخل كميات الشراء يدويًا.')
         self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else ''))
         self.reason_field.setVisible(bool(plan) and (self.method=='manual' or bool(plan.warnings) or not plan.complete))
         self.shortfall_field.setVisible(bool(plan) and (not plan.complete or bool(plan.warnings)))
@@ -320,7 +335,23 @@ class DecisionDialog(DocumentTableDialog):
         allowed = allowed and (not reason_required or len(self.reason.text().strip())>=3)
         if plan and any(self.data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
             allowed = False
-        self.approve_button.setEnabled(bool(allowed) and self.session.can('purchases.rfq.approve'))
+        permitted = self.session.can('purchases.rfq.approve')
+        self.approve_button.setEnabled(bool(allowed) and permitted)
+        if not permitted:
+            hint = 'لا تملك صلاحية اعتماد الشراء'
+        elif self.ready_serial!=self.serial or self.running:
+            hint = 'انتظر اكتمال الحساب أو حدّث المقارنة'
+        elif not plan:
+            hint = 'حدد الاحتياج وكميات الشراء واحسب خطة صالحة'
+        elif any(self.data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
+            hint = 'راجع شروط العرض غير الممثلة حسابيًا'
+        elif (not plan.complete or plan.warnings) and not self.shortfall.isChecked():
+            hint = 'راجع النقص والتنبيهات وأكد الاختيار'
+        elif reason_required and len(self.reason.text().strip())<3:
+            hint = 'اكتب سبب القرار'
+        else:
+            hint = 'اعتماد الكميات المختارة فقط؛ لا يرحّل فاتورة أو حركة مخزون'
+        self.approve_button.setToolTip(hint)
 
     def prepare_items(self, *, common):
         if not self.data:

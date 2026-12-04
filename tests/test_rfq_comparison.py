@@ -33,6 +33,31 @@ class ComparisonTest(unittest.TestCase):
         args.update(changes)
         return rfq_comparison.approve(self.con,self.by,**args)
 
+    def test_single_offer_direct_approval_receipt_and_replay_preserve_accounting(self):
+        from datetime import date
+        from morv.infra import rfq_purchase
+        selection = self.selection[:1]
+        data = rfq_comparison.load(self.con,self.by,selection,self.needs)
+        self.assertEqual(len(data.offers),1)
+        self.assertEqual(data.needs[0].qty,4)
+        before = self.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0]
+        key = self.f.f.key()
+        saved = self.approve(data,selection=selection,request_key=key)
+        self.assertTrue(self.approve(data,selection=selection,request_key=key).replayed)
+        self.assertEqual(self.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0],before)
+        baskets = rfq_purchase.receivable(self.con,self.by,saved.award_id)
+        self.assertEqual([(b['offer_id'],b['lines'][0]['remaining']) for b in baskets],[(self.a.offer_id,4)])
+        line = baskets[0]['lines'][0]['id']
+        today = date.today().isoformat()
+        for qty in (1,3):
+            receipt = rfq_purchase.convert(self.con,self.by,award_id=saved.award_id,quote_id=self.a.revision_id,
+                request_key=self.f.f.key(),supplier_invoice_no=self.f.f.key(),invoice_date=today,received_date=today,
+                receipts=((line,qty),))
+            self.assertEqual(receipt.invoice.total,qty*12500)
+        self.assertEqual(rfq_purchase.receivable(self.con,self.by,saved.award_id),[])
+        self.assertEqual(self.con.execute('SELECT sum(debit)-sum(credit) FROM journal_lines').fetchone()[0],0)
+        self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
+
     def test_no_fake_request_no_financial_writes_and_exact_replay(self):
         tables = ('rfq_requests','rfq_revisions','rfq_lines','journal_entries','journal_lines',
                   'stock_lots','cost_layers','stock_movements','purchase_invoices','purchase_lines')

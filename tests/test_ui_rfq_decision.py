@@ -46,6 +46,39 @@ class DecisionUiTest(unittest.TestCase):
         self.assertFalse(window.matrix.setData(window.matrix.index(0,3),'12.00',Qt.ItemDataRole.EditRole))
         self.assertIsNone(window.saved)
 
+    def test_prices_visible_without_need_but_no_ranking_or_editing(self):
+        from PySide6.QtCore import Qt
+        window = self.dialog()
+        index = window.matrix.index(0,3)
+        self.assertIn('125.00',index.data())
+        self.assertIn('10',index.data())
+        self.assertIsNone(index.data(Qt.ItemDataRole.BackgroundRole))
+        self.assertFalse(window.matrix.flags(index) & Qt.ItemFlag.ItemIsEditable)
+        self.assertEqual(window.picks,{})
+        self.assertFalse(window.approve_button.isEnabled())
+        self.assertEqual(window.entries[0]['qty'],0)
+
+    def test_single_offer_uses_explicit_need_and_manual_approval(self):
+        from morv.ui.rfq_decision import DecisionDialog
+        window = own_widget(self,DecisionDialog(self.session,self.selection[:1]))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None))
+        self.assertEqual(window.entries[0]['qty'],0)
+        self.assertTrue(window.suggest_button.isHidden())
+        self.assertFalse(window.approve_button.isEnabled())
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
+        self.assertEqual(window.method,'manual')
+        self.assertEqual(window.plan.payable,50000)
+        self.assertFalse(window.approve_button.isEnabled())
+        window.reason.setText('شراء مباشر من المورد')
+        self.assertTrue(window.approve_button.isEnabled())
+        before = self.f.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0]
+        window.approve()
+        self.assertIsNotNone(window.saved)
+        self.assertEqual(self.f.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0],before)
+
     def test_update_supplier_quantity_from_comparison_invalidates_old_plan(self):
         from PySide6.QtCore import QTimer
         from morv.ui.supplier_availability import AvailabilityDialog

@@ -27,8 +27,8 @@ class Comparison:
 
 def _arguments(selection, needs, matches):
     selection = tuple(sorted((integer(a, 'العرض', 1), integer(b, 'الإصدار', 1)) for a, b in selection))
-    if len(selection) < 2 or len(dict(selection)) != len(selection):
-        raise RfqError('حدد عرضين مختلفين على الأقل')
+    if not selection or len(dict(selection)) != len(selection):
+        raise RfqError('حدد عرضًا واحدًا على الأقل دون تكرار')
     wanted = []
     for i, spec in enumerate(needs,1):
         if not isinstance(spec,(tuple,list)) or len(spec) not in (3,4):

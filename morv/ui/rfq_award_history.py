@@ -3,7 +3,7 @@ import uuid
 
 from PySide6.QtWidgets import QLineEdit
 
-from morv.infra import rfq_awards
+from morv.infra import rfq_awards, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
@@ -38,7 +38,7 @@ class CancelPlanDialog(Modal):
 class OfferAwardsDialog(HistoryDialog):
     def __init__(self, session, offer_id, parent=None):
         super().__init__('اعتمادات خطط الشراء المرتبطة بالعرض',parent,
-            headings=['الاعتماد','التاريخ','الاقتصادي (ج.م)','المستحق (ج.م)','غير المستلم'],
+            headings=['الاعتماد','التاريخ','اقتصادي الخطة','مستحق الخطة','متبقي العرض'],
             money_columns=(2,3),reverse_text='إلغاء متبقي الخطة')
         self.session, self.offer_id = session, offer_id
         self.changed = False
@@ -59,7 +59,8 @@ class OfferAwardsDialog(HistoryDialog):
         def fetch(con):
             awards = rfq_awards.get_awards(con,user,offer_id=offer_id)
             return [HistoryRecord(a['id'],[str(a['id']),a['created_at'],a['economic'],a['payable'],
-                str(sum(line['remaining'] for line in a['lines']))],
+                str(sum(line['remaining'] for basket in rfq_purchase.receivable(con,user,a['id'])
+                        if basket['offer_id']==offer_id for line in basket['lines']))],
                 a['effective'] and self.session.can('purchases.rfq.cancel',con),
                 '\n'.join([f'سبب القرار: {a["reason"]}',
                     *[f'{line["supplier"]} · كمية {line["qty"]} · مستلم {line["received"]} · ملغى {line["cancelled"]} · متبقٍ {line["remaining"]}'
@@ -84,7 +85,7 @@ class OfferAwardsDialog(HistoryDialog):
         if not record or self._loading:
             return
         try:
-            dialog = ReceiveDialog(self.session, record.key, self)
+            dialog = ReceiveDialog(self.session, record.key, self, offer_id=self.offer_id)
             if dialog.exec() and dialog.saved:
                 self.changed = True
                 self._fill()
