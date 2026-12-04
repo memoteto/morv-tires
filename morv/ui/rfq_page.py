@@ -37,8 +37,9 @@ class RfqPage(ListPage):
 
     filters_as_dropdown = True
     offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','المسحوبة'),('all','كل العروض')]
-    offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:r[2] or str(r[0])),
-                     ('التاريخ',lambda r:r[3]),('الصلاحية',lambda r:r[4]),('الإصدار',lambda r:str(r[7])),
+    offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
+                     ('التاريخ',lambda r:r[3]),('الأصناف',lambda r:str(r[11])),
+                     ('المستحق (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
                      ('الحالة',lambda r:'مسحوب' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
 
     def __init__(self, session, *, requests=False):
@@ -88,18 +89,34 @@ class RfqPage(ListPage):
             return []
         button = self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
                                             lambda: PriceHistoryDialog(self.session, self).exec(), 'fa6-clock')
-        clear = self.header_feature_action('purchase.offers.clear','مسح التحديد',self.clear_checked,'fa6-trash-can')
+        self.clear_hidden_button = self.header_feature_action('purchase.offers.clear','إلغاء تحديد المخفية',
+                                                              self.clear_hidden,'fa6-trash-can')
         self.compare_button = self.header_feature_action('purchase.offers.compare','مقارنة المحدد (0)',
             self.compare_selected,'fa6-eye')
         self.sync_selection()
-        for b in (button,clear,self.compare_button):space_button_icon(b)
-        return [button,clear,self.compare_button]
+        for b in (button,self.clear_hidden_button,self.compare_button):space_button_icon(b)
+        return [button,self.clear_hidden_button,self.compare_button]
 
     def sync_selection(self):
         if hasattr(self,'compare_button'):
             self.compare_button.setText(f'مقارنة المحدد ({len(self.selected_quotes)})')
             self.compare_button.setEnabled(not self.requests_mode and len(self.selected_quotes)>=2)
             space_button_icon(self.compare_button)
+            hidden = self.hidden_selected()
+            self.clear_hidden_button.setVisible(not self.requests_mode and bool(hidden))
+            self.clear_hidden_button.setToolTip(f'إلغاء تحديد {len(hidden)} عروض خارج النتائج الحالية فقط')
+
+    def hidden_selected(self):
+        if self.requests_mode or not hasattr(self,'model'):
+            return set()
+        return set(self.selected_quotes) - {r[0] for r in self.model.rows}
+
+    def clear_hidden(self):
+        for identity in self.hidden_selected():
+            self.selected_quotes.pop(identity)
+            self.model.checked_ids.discard(identity)
+        self.count_label.setText(self.total())
+        self.sync_selection()
 
     def compare_selected(self):
         if self.requests_mode or len(self.selected_quotes)<2:
@@ -148,7 +165,11 @@ class RfqPage(ListPage):
         self.sync_selection()
 
     def total(self):
-        return f"{len(self.model.rows)} طلبًا" if self.requests_mode else f"{len(self.model.rows)} عرضًا · المحدد {len(self.selected_quotes)}"
+        if self.requests_mode:
+            return f"{len(self.model.rows)} طلبًا"
+        hidden = len(self.hidden_selected())
+        return (f"{len(self.model.rows)} عرضًا · المحدد {len(self.selected_quotes)}"
+                + (f" ({hidden} مخفية)" if hidden else ''))
 
     def open_dialog(self, row_id):
         if not self.requests_mode:
@@ -217,26 +238,42 @@ class RfqPage(ListPage):
 
     def offer_preview(self, offer_id):
         quote = supplier_offers.get_offer(self.session.con,self.session.user,offer_id)
-        self.preview_title.setText(f"{quote['supplier_name']} — عرض {offer_id} — إصدار {quote['revision_no']} — " +
-                                   ('مسحوب' if quote['state']=='withdrawn' else 'محفوظ'))
+        state = ('مسحوب' if quote['state']=='withdrawn' else
+                 'منتهي' if quote['expires']<date.today().isoformat() else 'قائم')
+        self.preview_title.setText(f"{quote['supplier_name']} — عرض {offer_id} — إصدار {quote['revision_no']} — {state}")
         for caption,value in (('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
                               ('الصلاحية',quote['expires'])):
             self.preview_layout.addWidget(muted(f'{caption}: {ltr(value)}'))
-        self.preview_layout.addWidget(muted(f"{len(quote['lines'])} أصناف/دفعات · مجموع الكميات {sum(ln.available_qty for ln in quote['lines'])}"))
+        total = supplier_offers.offer_total(quote['lines'], quote['terms'])
+        count = len({line.offered_item_id for line in quote['lines']})
+        amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
+        self.preview_layout.addWidget(muted(f"{count} أصناف · المستحق وفق العرض: {amount}"))
+        progress = supplier_offers.commitment_totals(self.session.con,self.session.user,offer_id)
+        if progress['approved']:
+            self.preview_layout.addWidget(muted(
+                f"المعتمد: {progress['approved']} · المستلم: {progress['received']} · "
+                f"الملغى: {progress['cancelled']} · المتبقي للاستلام: {progress['remaining']}"))
+        else:
+            self.preview_layout.addWidget(muted('لم يُعتمد شراء من هذا العرض بعد.'))
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
-            price = 'غير مقدم' if line.unit_price is None else fmt(line.unit_price)+' ج.م'
+            price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))+' ج.م'
             balance = detail['balance']['available']
-            self.preview_layout.addWidget(muted(f"{detail['item']['name']} · {line.available_qty} × {price}\nDOT {ltr(line.dot or '—')} · المتاح للحجز: {balance if balance is not None else 'يحتاج تأكيد المورد'}"))
+            available = min(balance,line.available_qty) if balance is not None else 'يحتاج تأكيد المورد'
+            self.preview_layout.addWidget(muted(f"{detail['item']['name']} · {line.available_qty} × {price}\nDOT {ltr(line.dot or '—')} · المتاح للحجز: {available}"))
         terms=quote['terms']
         self.preview_layout.addWidget(muted(f"الشحن {fmt(terms.freight_amount)} ج.م · الأجل {terms.payment_days} يومًا\n{terms.warranty}\n{terms.notes}"))
         editable=self.session.can('purchases.rfq.quotes')
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
-            ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),'fa6-clock',True),
-            ('purchase.offers.awards','اعتمادات الشراء',lambda:self.offer_awards(offer_id),'fa6-check',True),
-            ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),'fa6-download',True),
-            ('purchase.offers.availability','تأكيد إتاحة المورد',lambda:self.offer_availability(offer_id),'fa6-boxes-stacked',editable and bool(quote['lines'])),
-            ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),'fa6-lock',editable and quote['state']=='offered')])
+            ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
+             lambda:self.offer_awards(offer_id),'fa6-check',True),
+            ('purchase.offers.availability','تحديث الكمية المتاحة',lambda:self.offer_availability(offer_id,quote['id']),
+             'fa6-boxes-stacked',editable and bool(quote['lines']) and quote['state']=='offered')],
+            more=('المزيد','fa6-chevron-left',[
+                ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
+                ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True),
+                ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
+                 editable and quote['state']=='offered')]))
 
         for button in self.preview_footer.findChildren(QPushButton):
             space_button_icon(button)
@@ -274,10 +311,13 @@ class RfqPage(ListPage):
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         SavedDocumentsDialog(self.session, self, offer_id=offer_id, revision_id=revision_id).exec()
 
-    def offer_availability(self, offer_id):
+    def offer_availability(self, offer_id, revision_id=None):
         from morv.ui.supplier_availability import AvailabilityDialog
-        dialog=AvailabilityDialog(self.session,offer_id,self)
-        if dialog.exec():self.reload(keep_id=offer_id)
+        try:
+            dialog=AvailabilityDialog(self.session,offer_id,self,revision_id=revision_id)
+            if dialog.exec():self.reload(keep_id=offer_id)
+        except ValueError as error:
+            notify(self,'تعذر تحديث الكمية',str(error),'warning')
 
     def open_compare(self, request_id):
         dialog = CompareDialog(self.session, request_id, self)

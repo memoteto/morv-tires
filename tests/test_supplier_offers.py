@@ -52,6 +52,38 @@ class SupplierOffersTest(unittest.TestCase):
         with self.assertRaises(RfqError):rfq.save_quote(self.con,self.by,**{**args,'request_key':self.f.key()})
         self.assertEqual(supplier_offers.history(self.con,self.by,first.offer_id)[0][0],revised.revision_id)
 
+    def test_offer_list_uses_full_basket_total_and_distinct_item_count(self):
+        first = rfq.save_quote(self.con,self.by,**self.args(
+            lines=(QuoteLine(None,'a',2,10000,offered_item_id=self.f.items[0]),
+                   QuoteLine(None,'b',3,10000,offered_item_id=self.f.items[0])),
+            terms=QuoteTerms(price_mode='none',freight_amount=2500)))
+        second = rfq.save_quote(self.con,self.by,**self.args(
+            lines=(QuoteLine(None,'unknown',5,None,offered_item_id=self.f.items[1]),)))
+        before = self.con.total_changes
+        rows = {r[0]:r for r in supplier_offers.list_offers(self.con,self.by)}
+        self.assertEqual(rows[first.offer_id][11:],(1,52500))
+        self.assertEqual(rows[second.offer_id][11:],(1,None))
+        self.assertEqual(self.con.total_changes,before)
+        self.assertEqual(supplier_offers.commitment_totals(self.con,self.by,first.offer_id),
+                         dict(approved=0,cancelled=0,received=0,remaining=0))
+
+    def test_availability_pin_refuses_old_revision_and_preserves_current_balance(self):
+        first = rfq.save_quote(self.con,self.by,**self.args())
+        source = supplier_offers.get_offer(self.con,self.by,first.offer_id)
+        lot = source['line_details'][0]['lot_id']
+        before = rfq_identity.balance(self.con,self.by,lot)
+        revised = rfq.save_quote(self.con,self.by,**self.args(offer_id=first.offer_id,
+            expected_quote=first.revision_id,lines=(replace(source['lines'][0],unit_price=15000),)))
+        args = dict(lot_id=lot,mode='balance',quantity=5,expected_token=before['token'],
+                    request_key=self.f.key(),reason='supplier confirmed',expected_revision=first.revision_id)
+        with self.assertRaises(RfqError):
+            rfq_identity.confirm(self.con,self.by,**args)
+        self.assertEqual(rfq_identity.balance(self.con,self.by,lot),before)
+        args['expected_revision'] = revised.revision_id
+        saved = rfq_identity.confirm(self.con,self.by,**args)
+        self.assertEqual(rfq_identity.confirm(self.con,self.by,**args),saved)
+        self.assertEqual(rfq_identity.balance(self.con,self.by,lot)['available'],5)
+
     def test_reuse_items_groups_lots_and_exposes_only_catalog_and_past_quantity(self):
         lines = (QuoteLine(None, 'a', 2, 15000, offered_item_id=self.f.items[0], dot='2324'),
                  QuoteLine(None, 'b', 3, 20000, offered_item_id=self.f.items[0], dot='2424'),

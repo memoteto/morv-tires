@@ -64,7 +64,8 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.notice.show_message('')
         try:
             rows = supplier_offers.list_offers(self.session.con, self.session.user, query=self.query,
-                                               state='all', limit=self.PAGE + 1, offset=self.offset)
+                                               state='all', limit=self.PAGE + 1, offset=self.offset,
+                                               include_totals=False)
         except (ValueError, DatabaseFailure) as error:
             rows = []
             self.notice.show_message(str(error))
