@@ -48,7 +48,7 @@ class ReportAccessScreenTest(unittest.TestCase):
         return page
 
     def test_view_only_user_sees_and_exports_sales_without_cost_columns(self):
-        page = self.page(self.user_session("v1", ["reports.view"]), "sales_profit")
+        page = self.page(self.user_session("viewer1", ["reports.view"]), "sales_profit")
         self.assertNotIn("الربح", page.table.headers)
         for name, export in (("a.csv", page.export_csv_to), ("a.xlsx", page.export_xlsx_to), ("a.pdf", page.export_pdf_to)):
             path = self.tmp / name
@@ -60,14 +60,14 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertEqual(self.shown, [])
 
     def test_stock_valuation_is_refused_without_cost_right_and_exports_stay_off(self):
-        page = self.page(self.user_session("v2", ["reports.view"]), "stock_valuation")
+        page = self.page(self.user_session("viewer2", ["reports.view"]), "stock_valuation")
         self.assertIsNone(page.table)
         self.assertFalse(page.export_csv_btn.isEnabled())
         self.assertFalse(page.export_pdf_btn.isEnabled())
         self.assertIn("التكلفة", page.empty_label.text())
 
     def test_cost_right_withdrawn_while_open_blocks_every_export_and_clears_the_table(self):
-        page = self.page(self.user_session("v3", ["reports.view", "items.cost_view"]), "sales_profit")
+        page = self.page(self.user_session("viewer3", ["reports.view", "items.cost_view"]), "sales_profit")
         self.assertIn("الربح", page.table.headers)
         self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
         for name, export in (("b.csv", page.export_csv_to), ("b.xlsx", page.export_xlsx_to), ("b.pdf", page.export_pdf_to)):
@@ -78,7 +78,7 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertGreaterEqual(len(self.shown), 1)
 
     def test_view_right_withdrawn_while_open_blocks_export(self):
-        page = self.page(self.user_session("v4", ["reports.view"]), "daily_sales")
+        page = self.page(self.user_session("viewer4", ["reports.view"]), "daily_sales")
         self.assertIsNotNone(page.table)
         self.users.set_permission(self.con, self.admin, self.uid, "reports.view", False)
         page.export_csv_to(str(self.tmp / "c.csv"))
@@ -88,7 +88,7 @@ class ReportAccessScreenTest(unittest.TestCase):
     def test_result_loaded_before_a_revocation_is_dropped_when_it_arrives(self):
         from morv.infra import reports
         from morv.ui.reports_page import _Rows
-        page = self.page(self.user_session("v5", ["reports.view", "items.cost_view"]), "sales_profit")
+        page = self.page(self.user_session("viewer5", ["reports.view", "items.cost_view"]), "sales_profit")
         full = reports.build(self.con, "sales_profit", "2026-01-01", "2026-12-31")
         self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
         rows = _Rows(enumerate(full.rows, start=1))
