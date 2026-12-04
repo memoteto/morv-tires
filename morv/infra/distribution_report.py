@@ -113,5 +113,5 @@ def table_rows(s: Statement) -> list[tuple]:
         for d in s.docs:
             for sh in d.shares:
                 names[sh.partner] = names.get(sh.partner, 0) + sh.amount
-        rows += [("total", ("", "", "", "", None, name, "", total)) for name, total in sorted(names.items())]
+        rows += [("total", ("", "", "", "", None, f"صافي حصة {name}", "", total)) for name, total in sorted(names.items())]
     return rows

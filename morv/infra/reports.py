@@ -185,9 +185,9 @@ def bank_reconciliations(con, account: str, start: str, end: str) -> Table:
     return Table("bank_reconciliations", TITLES["bank_reconciliations"],
                  f"من {start} إلى {end} · {len(rows)} سجل · الأرصدة كما حُفظت وقت المطابقة",
                  ("المستند", "الحساب", "النوع", "تاريخ الكشف", "تاريخ التسجيل", "رصيد الكشف", "رصيد البرنامج",
-                  "الفرق", "المرجع", "يلغي", "البيان"),
-                 (CODE, TEXT, TEXT, DATE, DATE, MONEY, MONEY, MONEY, CODE, CODE, TEXT),
-                 tuple(("line", tuple(r)) for r in rows), 10)
+                  "الفرق", "يلغي", "المرجع والبيان"),
+                 (CODE, TEXT, TEXT, DATE, DATE, MONEY, MONEY, MONEY, CODE, TEXT),
+                 tuple(("line", tuple(r)) for r in rows), 9)
 
 
 def partner_distributions(con, start: str, end: str) -> Table:

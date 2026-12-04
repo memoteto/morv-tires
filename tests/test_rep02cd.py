@@ -131,18 +131,18 @@ class BankReconciliationReportTest(_Rep):
                           (first.number, "2026-10-31", 500_000, 500_000, 0)])
         self.assertEqual(br.program_balance(self.con, "1210", TODAY), 600_000)      # the current balance differs
         self.assertEqual([k for k, _ in table.rows], ["line", "line"])               # no total row of balances
-        self.assertEqual(rows[1][8], "كشف أكتوبر")
+        self.assertEqual((rows[1][9], rows[0][9]), ("كشف أكتوبر", "رسوم لم تُسجَّل"))
 
     def test_all_three_accounts_by_default_and_each_can_be_filtered_alone(self):
         self.entry("1230", "3250", 40_000, "2026-10-07", source_id=4)
         for account in ("1210", "1220", "1230"):
             self.rec(account, "2026-10-31", br.program_balance(self.con, account, "2026-10-31"))
         everything = reports.build(self.con, "bank_reconciliations", "2026-10-01", "2026-10-31", account="")
-        self.assertEqual(sorted(r[1][:4] for r in self.line_rows(everything)), ["1210", "1220", "1230"])
+        self.assertEqual(sorted(r[1] for r in self.line_rows(everything)), sorted(["بنك التحويلات", "بنك البطاقات", "المحافظ الإلكترونية"]))
         self.assertEqual(self.line_rows(reports.build(self.con, "bank_reconciliations", "2026-10-01",
                                                       "2026-10-31", account="all")), self.line_rows(everything))
         only = reports.build(self.con, "bank_reconciliations", "2026-10-01", "2026-10-31", account="1220")
-        self.assertEqual([(r[1][:4], r[5]) for r in self.line_rows(only)], [("1220", 90_000)])
+        self.assertEqual([(r[1], r[5]) for r in self.line_rows(only)], [("بنك البطاقات", 90_000)])
         with self.assertRaises(ReportError):
             reports.build(self.con, "bank_reconciliations", "2026-10-01", "2026-10-31", account="1110")
         self.assertEqual([c for c, _l in reports.param_choices(self.con, "bank_reconciliations")],
@@ -154,8 +154,9 @@ class BankReconciliationReportTest(_Rep):
         rows = {r[0]: r for r in self.line_rows(
             reports.build(self.con, "bank_reconciliations", "2026-10-01", "2026-10-31", account="1210"))}
         original, undo = rows[record.number], rows[cancel.number]
-        self.assertEqual((original[2], original[3], original[4], original[9]), ("مطابقة (ملغاة)", "2026-10-31", TODAY, ""))
-        self.assertEqual((undo[2], undo[3], undo[4], undo[9], undo[10]), ("إلغاء", "2026-10-31", TODAY, record.number, "خطأ"))
+        self.assertEqual((original[2], original[3], original[4], original[8], original[9]),
+                         ("مطابقة (ملغاة)", "2026-10-31", TODAY, "", "مرجع 9"))
+        self.assertEqual((undo[2], undo[3], undo[4], undo[8], undo[9]), ("إلغاء", "2026-10-31", TODAY, record.number, "خطأ"))
         self.assertEqual((undo[5], undo[6], undo[7]), (original[5], original[6], original[7]))
 
     def test_the_period_filters_by_statement_date(self):
@@ -247,7 +248,7 @@ class PartnerDistributionsReportTest(_Rep):
         self.assertEqual(sum(d.period_net or 0 for d in s.docs), first.period_net)      # counted once
         rows = distribution_report.table_rows(s)
         nets = {cells[5]: cells[7] for kind, cells in rows if kind == "total"}
-        self.assertEqual(nets, {"صافي الاحتياطي": 0, "أحمد": 0, "بسمة": 0})
+        self.assertEqual(nets, {"صافي الاحتياطي": 0, "صافي حصة أحمد": 0, "صافي حصة بسمة": 0})
 
     def test_the_actual_entry_is_checked_line_by_line_not_just_by_totals(self):
         doc = self.distribute(60_000)

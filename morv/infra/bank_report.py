@@ -15,11 +15,12 @@ def rows(con: sqlite3.Connection, account: str, start: str, end: str) -> list[tu
     """Balances come from the saved columns; the cancelled original number is joined, not recomputed."""
     wanted = ACCOUNTS if account in ("", ALL) else (account,)
     marks = ",".join("?" * len(wanted))
-    return [(number, f"{code} {name}", KIND_TEXT[kind] + (" (ملغاة)" if kind == "reconciliation" and cancelled else ""),
-             day, (at or "")[:10], statement, program, difference, reference or "", original or "", memo or "")
-            for number, code, name, kind, day, at, statement, program, difference, reference, original, memo, cancelled
+    return [(number, name, KIND_TEXT[kind] + (" (ملغاة)" if kind == "reconciliation" and cancelled else ""),
+             day, (at or "")[:10], statement, program, difference, original or "",
+             " · ".join(part for part in (reference, memo) if part))
+            for number, name, kind, day, at, statement, program, difference, reference, original, memo, cancelled
             in con.execute(
-                "SELECT r.number, r.account_code, a.name, r.kind, r.statement_date, r.at, r.statement_balance, "
+                "SELECT r.number, a.name, r.kind, r.statement_date, r.at, r.statement_balance, "
                 "r.program_balance, r.difference, r.reference, o.number, r.memo, "
                 "EXISTS (SELECT 1 FROM bank_reconciliations x WHERE x.cancels_id = r.id) "
                 "FROM bank_reconciliations r JOIN accounts a ON a.code = r.account_code "
