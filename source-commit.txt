@@ -1,0 +1,5 @@
+source_ref=feat/rep01c-asof-stock
+source_sha=01a5995c154575d1838fc66b088047886eb6dc27
+checkout_sha=8307280b96581a8759211352a6511a6173742a3f
+run_id=47290721465
+run_attempt=1
