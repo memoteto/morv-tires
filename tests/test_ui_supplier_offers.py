@@ -773,7 +773,7 @@ class IncomingUiTest(unittest.TestCase):
             page=own_widget(self,RfqPage(self.session))
             page.resize(1053,554)
             page.show()
-            self.assertTrue(wait_until(lambda:page.model.rowCount()==2))
+            self.assertTrue(wait_until(lambda page=page:page.model.rowCount()==2))
             for row in range(2):
                 index=page.model.index(row,0)
                 option=QStyleOptionViewItem()
@@ -789,7 +789,7 @@ class IncomingUiTest(unittest.TestCase):
             observed=[]
             errors=[]
 
-            def observe(dialog):
+            def observe(dialog, observed=observed, errors=errors):
                 def inspect():
                     try:
                         self.assertTrue(wait_until(lambda:dialog.ready_serial==dialog.serial and dialog.data is not None))
