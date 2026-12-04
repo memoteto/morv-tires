@@ -1,0 +1,5 @@
+source_ref=diag-ux04a-dashboard-contract
+source_sha=a9844b93322d93e649a942edcf45b30517e12017
+checkout_sha=68035fe6445627f7335f87de53c0cafd2d30a9bd
+run_id=47309631709
+run_attempt=1
