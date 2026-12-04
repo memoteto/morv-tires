@@ -540,6 +540,61 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
+def _capture_balance_sheet(win, app, out, tag, report):
+    """The whole sheet on its own fake ledger: 3500 balance, abnormal account, partner currents."""
+    from morv.infra import ledger, treasury, users
+    from morv.infra.db.bootstrap import open_main_db
+    from morv.infra.db.connection import transaction
+    from morv.ui.reports_page import CUSTOM, ReportsPage
+    from morv.ui.session import Session
+    from morv.ui.widgets import dispose
+    from tools.seed_fake import seed_activity
+
+    win.go_key("reports")
+    _settle(app)
+    size = win.stack.currentWidget().size()
+    path = Path(os.environ["MORV_DATA_DIR"]) / "balance_sheet_audit.db"
+    con = open_main_db(path)
+    page = None
+    try:
+        admin = users.create_user(con, None, "sheetadmin", "المدير", "Admin12345", "manager")
+        seed_activity(con, admin, 12, 15)
+        a = treasury.add_partner(con, admin, "أحمد")
+        b = treasury.add_partner(con, admin, "بهاء")
+        entries = (("1110", a.capital_account, 300_000), ("1110", b.capital_account, 200_000),
+                   ("1110", "3200", 80_000), ("1110", "3250", 20_000), ("1110", "3500", 25_000),
+                   ("2310", "1110", 3_000), (a.account, "1110", 40_000), ("1110", b.account, 25_000))
+        for n, (debit, credit, amount) in enumerate(entries, start=1):
+            with transaction(con):
+                ledger.post_entry(con, admin, "2026-11-20", "audit", 9000 + n, "قيد تدقيق وهمي",
+                                  [(debit, amount, 0), (credit, 0, amount)])
+        page = ReportsPage(Session(con, users.get_user(con, admin.id)))
+        page.resize(size)
+        page.show()
+        page.to_edit.setText("2026-12-01")
+        page.set_filter(CUSTOM)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("balance_sheet"))
+        _settle(app)
+        if page.table is None or page.table.key != "balance_sheet":
+            raise RuntimeError("audit: balance sheet unavailable")
+        bar = page.view.verticalScrollBar()
+        for part, value in (("top", 0), ("mid", bar.maximum() // 2), ("end", bar.maximum())):
+            bar.setValue(value)
+            _capture_checked(page, app, out, f"page_reports_balance_sheet_{part}_{tag}", report)
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+        sample = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+        image = report_export.preview_image(page.table, shop=sample, printed_at="2026-12-01 19:45", operator="المدير")
+        if not image.save(str(out / f"print_report_balance_sheet_{tag}.png")):
+            raise RuntimeError("audit: could not save balance sheet print preview")
+    finally:
+        if page is not None:
+            dispose(page, app)
+        con.close()
+        for suffix in ("", "-wal", "-shm"):
+            Path(str(path) + suffix).unlink(missing_ok=True)
+
+
 def _capture_vat_print_preview(win, app, out, tag, report, screen_h):
     from morv.ui.printing import PrintPreview
     from tools.print_samples import _shop, _vat_sale
@@ -1253,6 +1308,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
