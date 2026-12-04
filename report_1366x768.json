@@ -1,0 +1,12048 @@
+{
+ "source_sha256": "24e96c6ab129419c6863dca86179d6fb24c00b1b376a71a70182cbb486944734",
+ "platform": "offscreen",
+ "screen": [
+  1366,
+  768
+ ],
+ "pages": {
+  "page_home_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "popup_pos_search_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    646,
+    266
+   ],
+   "frame": [
+    426,
+    411,
+    650,
+    270
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "search_width": 391,
+   "minimum_popup_width": 391,
+   "fits_screen": true,
+   "search_labels": [
+    {
+     "row": 0,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Bridgestone Turanza",
+     "width": 337,
+     "height": 33,
+     "needed_width": 154,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "muted",
+     "text": "⁦225/45R17⁩",
+     "width": 70,
+     "height": 21,
+     "needed_width": 70,
+     "needed_height": 21,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "pillDanger",
+     "text": "متوفر: ⁦0⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 71,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "chip",
+     "text": "⁦9,900.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Continental PremiumContact 6 215/60R16 95V",
+     "width": 413,
+     "height": 33,
+     "needed_width": 373,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "pillWarn",
+     "text": "متوفر: ⁦2⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 66,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "chip",
+     "text": "⁦8,750.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Michelin Primacy 205/55R16",
+     "width": 413,
+     "height": 32,
+     "needed_width": 191,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "pillOk",
+     "text": "متوفر: ⁦12⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 74,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "chip",
+     "text": "⁦12,500.50⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 93,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "cardTitle",
+     "text": "بطارية تجريبية Varta 70 أمبير",
+     "width": 413,
+     "height": 33,
+     "needed_width": 180,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "pillOk",
+     "text": "متوفر: ⁦8⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 66,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "chip",
+     "text": "⁦4,650.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 4,
+     "role": "cardTitle",
+     "text": "خدمة تجريبية ترصيص العجلات",
+     "width": 413,
+     "height": 33,
+     "needed_width": 186,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 4,
+     "role": "chip",
+     "text": "⁦150.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 76,
+     "needed_height": 24,
+     "clipped": false
+    }
+   ]
+  },
+  "page_pos_vat_inclusive_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_vat_exclusive_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_lots_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 4
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 360,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_purchases_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1072,
+     "columns_w": 1072,
+     "h_scroll": false,
+     "rows": 6
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "popup_purchase_search_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    587,
+    224
+   ],
+   "frame": [
+    493,
+    434,
+    591,
+    228
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "search_width": 587,
+   "minimum_popup_width": 587,
+   "fits_screen": true,
+   "search_labels": [
+    {
+     "row": 0,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Bridgestone Turanza",
+     "width": 457,
+     "height": 33,
+     "needed_width": 154,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "muted",
+     "text": "⁦225/45R17⁩",
+     "width": 70,
+     "height": 21,
+     "needed_width": 70,
+     "needed_height": 21,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Continental PremiumContact 6 215/60R16 95V",
+     "width": 533,
+     "height": 33,
+     "needed_width": 373,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Michelin Primacy 205/55R16",
+     "width": 533,
+     "height": 33,
+     "needed_width": 191,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "cardTitle",
+     "text": "بطارية تجريبية Varta 70 أمبير",
+     "width": 533,
+     "height": 33,
+     "needed_width": 180,
+     "needed_height": 22,
+     "clipped": false
+    }
+   ]
+  },
+  "form_purchase_vat_exclusive_no_freight_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_no_freight_summary_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_freight_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_freight_summary_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_no_freight_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_no_freight_summary_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_freight_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_freight_summary_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1016,
+     "columns_w": 1016,
+     "h_scroll": false,
+     "rows": 88
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_lots_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1024,
+     "columns_w": 1024,
+     "h_scroll": false,
+     "rows": 5
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_stock_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1016,
+     "columns_w": 1016,
+     "h_scroll": false,
+     "rows": 79
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_defective_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1024,
+     "columns_w": 1024,
+     "h_scroll": false,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_defective_1366x768_light_preview": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_customers_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 60
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_customers_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 60
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_suppliers_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 13
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_suppliers_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 13
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_treasury_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 8
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_treasury_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 696,
+     "h_scroll": true,
+     "rows": 8
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 360,
+     "h_scroll": false,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 9
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 9
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_sidebar_collapsed_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_shop_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_printing_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_whatsapp_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_item_fields_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableWidget",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 14
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_partners_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 642,
+     "columns_w": 642,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_opening_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_tax_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_users_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "تسجيل وسحب عروض أسعار الموردين",
+     "x": 75,
+     "y": 725,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إلغاء طلبات عروض الأسعار",
+     "x": 75,
+     "y": 752,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "مقارنة عروض الموردين واعتماد خطة الشراء",
+     "x": 75,
+     "y": 779,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "ترحيل فواتير الشراء واستلام البضاعة",
+     "x": 75,
+     "y": 806,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "اختيار دفعة DOT غير الأقدم عند الصرف",
+     "x": 75,
+     "y": 833,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تسوية الجرد (زيادة وعجز) وعكسها",
+     "x": 75,
+     "y": 860,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاطلاع على الخزينة وحركة الأموال",
+     "x": 75,
+     "y": 943,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تسجيل حركات الخزينة وإدارة الشركاء",
+     "x": 75,
+     "y": 970,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاطلاع على التقارير المالية",
+     "x": 75,
+     "y": 997,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "حصص الشركاء وتوزيع الأرباح",
+     "x": 75,
+     "y": 1024,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "قفل الفترة المالية وفتحها",
+     "x": 75,
+     "y": 1051,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إقفال الصندوق اليومي وإلغاء الإقفال",
+     "x": 75,
+     "y": 1078,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إدخال الأرصدة الافتتاحية وعكسها",
+     "x": 75,
+     "y": 1105,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إعداد مستند تقييم المخزون بصافي القيمة البيعية",
+     "x": 75,
+     "y": 1188,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "اعتماد مستند تقييم المخزون أو رفضه",
+     "x": 75,
+     "y": 1215,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إبطال مستند تقييم مخزون مرحّل",
+     "x": 75,
+     "y": 1242,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تصرفات المخزون المعيب: هبوط واسترداد وغيرها",
+     "x": 75,
+     "y": 1269,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)",
+     "x": 75,
+     "y": 1296,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "عكس تصرف في المخزون المعيب",
+     "x": 75,
+     "y": 1323,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع",
+     "x": 75,
+     "y": 1350,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "المستخدمون والصلاحيات",
+     "x": 75,
+     "y": 1377,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الإعدادات العامة",
+     "x": 75,
+     "y": 1404,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "التواصل عبر واتساب",
+     "x": 75,
+     "y": 1431,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تعديل الإعدادات الضريبية (للمدير فقط)",
+     "x": 75,
+     "y": 1458,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاستعادة من نسخة احتياطية",
+     "x": 75,
+     "y": 1485,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_audit_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1036,
+     "columns_w": 1036,
+     "h_scroll": false,
+     "rows": 200
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_backup_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1044,
+     "columns_w": 1044,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_appearance_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 607,
+     "columns_w": 607,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_shortcuts_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_vat_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 20
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "w4_toast_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 10
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "w67_pos_success_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_defective_empty_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1318,
+     "columns_w": 1318,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_defective_error_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1318,
+     "columns_w": 1318,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_dashboard_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_dashboard_sidebar_collapsed_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_chart_hover_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_ok_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_warn_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_danger_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_unknown_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_wa_party_actions_customer_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 62
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_wa_party_actions_supplier_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 16
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminders_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminder_action_diagnostic_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminder_action_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_receipt_action_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 2
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_return_action_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 12
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 360,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_home_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "popup_pos_search_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    646,
+    266
+   ],
+   "frame": [
+    426,
+    411,
+    650,
+    270
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "search_width": 391,
+   "minimum_popup_width": 391,
+   "fits_screen": true,
+   "search_labels": [
+    {
+     "row": 0,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Bridgestone Turanza",
+     "width": 337,
+     "height": 33,
+     "needed_width": 154,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "muted",
+     "text": "⁦225/45R17⁩",
+     "width": 70,
+     "height": 21,
+     "needed_width": 70,
+     "needed_height": 21,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "pillDanger",
+     "text": "متوفر: ⁦0⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 71,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "chip",
+     "text": "⁦9,900.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Continental PremiumContact 6 215/60R16 95V",
+     "width": 413,
+     "height": 33,
+     "needed_width": 373,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "pillWarn",
+     "text": "متوفر: ⁦2⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 66,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "chip",
+     "text": "⁦8,750.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Michelin Primacy 205/55R16",
+     "width": 413,
+     "height": 32,
+     "needed_width": 191,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "pillOk",
+     "text": "متوفر: ⁦20⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 74,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "chip",
+     "text": "⁦12,500.50⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 93,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "cardTitle",
+     "text": "بطارية تجريبية Varta 70 أمبير",
+     "width": 413,
+     "height": 33,
+     "needed_width": 180,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "pillOk",
+     "text": "متوفر: ⁦8⁩",
+     "width": 74,
+     "height": 29,
+     "needed_width": 66,
+     "needed_height": 29,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "chip",
+     "text": "⁦4,650.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 86,
+     "needed_height": 24,
+     "clipped": false
+    },
+    {
+     "row": 4,
+     "role": "cardTitle",
+     "text": "خدمة تجريبية ترصيص العجلات",
+     "width": 413,
+     "height": 33,
+     "needed_width": 186,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 4,
+     "role": "chip",
+     "text": "⁦150.00⁩ ج.م",
+     "width": 93,
+     "height": 24,
+     "needed_width": 76,
+     "needed_height": 24,
+     "clipped": false
+    }
+   ]
+  },
+  "page_pos_vat_inclusive_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_vat_exclusive_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_pos_lots_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 12
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 12
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 360,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_purchases_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1072,
+     "columns_w": 1072,
+     "h_scroll": false,
+     "rows": 9
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "popup_purchase_search_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    587,
+    224
+   ],
+   "frame": [
+    493,
+    434,
+    591,
+    228
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "search_width": 587,
+   "minimum_popup_width": 587,
+   "fits_screen": true,
+   "search_labels": [
+    {
+     "row": 0,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Bridgestone Turanza",
+     "width": 457,
+     "height": 33,
+     "needed_width": 154,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 0,
+     "role": "muted",
+     "text": "⁦225/45R17⁩",
+     "width": 70,
+     "height": 21,
+     "needed_width": 70,
+     "needed_height": 21,
+     "clipped": false
+    },
+    {
+     "row": 1,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Continental PremiumContact 6 215/60R16 95V",
+     "width": 533,
+     "height": 33,
+     "needed_width": 373,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 2,
+     "role": "cardTitle",
+     "text": "إطار تجريبي Michelin Primacy 205/55R16",
+     "width": 533,
+     "height": 33,
+     "needed_width": 191,
+     "needed_height": 22,
+     "clipped": false
+    },
+    {
+     "row": 3,
+     "role": "cardTitle",
+     "text": "بطارية تجريبية Varta 70 أمبير",
+     "width": 533,
+     "height": 33,
+     "needed_width": 180,
+     "needed_height": 22,
+     "clipped": false
+    }
+   ]
+  },
+  "form_purchase_vat_exclusive_no_freight_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_no_freight_summary_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_freight_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_exclusive_freight_summary_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "%",
+     "x": 909,
+     "y": 748,
+     "w": 30,
+     "h": 30,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_no_freight_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_no_freight_summary_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_freight_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "form_purchase_vat_inclusive_freight_summary_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1016,
+     "columns_w": 1016,
+     "h_scroll": false,
+     "rows": 90
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_lots_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1016,
+     "columns_w": 1016,
+     "h_scroll": false,
+     "rows": 16
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_stock_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1016,
+     "columns_w": 1016,
+     "h_scroll": false,
+     "rows": 80
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_defective_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1024,
+     "columns_w": 1024,
+     "h_scroll": false,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_inventory_tab_defective_1366x768_dark_preview": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_customers_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 66
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_customers_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 66
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_suppliers_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 18
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_suppliers_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 18
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_treasury_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 18
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_treasury_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 1066,
+     "h_scroll": true,
+     "rows": 18
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 368,
+     "columns_w": 368,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 11
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 11
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_sidebar_collapsed_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_shop_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_printing_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_whatsapp_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_item_fields_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableWidget",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 14
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_partners_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 642,
+     "columns_w": 642,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_opening_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_tax_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_users_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "تسجيل وسحب عروض أسعار الموردين",
+     "x": 75,
+     "y": 725,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إلغاء طلبات عروض الأسعار",
+     "x": 75,
+     "y": 752,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "مقارنة عروض الموردين واعتماد خطة الشراء",
+     "x": 75,
+     "y": 779,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "ترحيل فواتير الشراء واستلام البضاعة",
+     "x": 75,
+     "y": 806,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "اختيار دفعة DOT غير الأقدم عند الصرف",
+     "x": 75,
+     "y": 833,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تسوية الجرد (زيادة وعجز) وعكسها",
+     "x": 75,
+     "y": 860,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاطلاع على الخزينة وحركة الأموال",
+     "x": 75,
+     "y": 943,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تسجيل حركات الخزينة وإدارة الشركاء",
+     "x": 75,
+     "y": 970,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاطلاع على التقارير المالية",
+     "x": 75,
+     "y": 997,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "حصص الشركاء وتوزيع الأرباح",
+     "x": 75,
+     "y": 1024,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "قفل الفترة المالية وفتحها",
+     "x": 75,
+     "y": 1051,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إقفال الصندوق اليومي وإلغاء الإقفال",
+     "x": 75,
+     "y": 1078,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إدخال الأرصدة الافتتاحية وعكسها",
+     "x": 75,
+     "y": 1105,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إعداد مستند تقييم المخزون بصافي القيمة البيعية",
+     "x": 75,
+     "y": 1188,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "اعتماد مستند تقييم المخزون أو رفضه",
+     "x": 75,
+     "y": 1215,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "إبطال مستند تقييم مخزون مرحّل",
+     "x": 75,
+     "y": 1242,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تصرفات المخزون المعيب: هبوط واسترداد وغيرها",
+     "x": 75,
+     "y": 1269,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)",
+     "x": 75,
+     "y": 1296,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "عكس تصرف في المخزون المعيب",
+     "x": 75,
+     "y": 1323,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع",
+     "x": 75,
+     "y": 1350,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "المستخدمون والصلاحيات",
+     "x": 75,
+     "y": 1377,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الإعدادات العامة",
+     "x": 75,
+     "y": 1404,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "التواصل عبر واتساب",
+     "x": 75,
+     "y": 1431,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "تعديل الإعدادات الضريبية (للمدير فقط)",
+     "x": 75,
+     "y": 1458,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "الاستعادة من نسخة احتياطية",
+     "x": 75,
+     "y": 1485,
+     "w": 648,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_audit_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1036,
+     "columns_w": 1036,
+     "h_scroll": false,
+     "rows": 200
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_backup_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1044,
+     "columns_w": 1044,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_appearance_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 607,
+     "columns_w": 607,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_settings_tab_shortcuts_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_reports_vat_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1066,
+     "columns_w": 1066,
+     "h_scroll": false,
+     "rows": 20
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "w4_toast_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 11
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "w67_pos_success_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_defective_empty_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1318,
+     "columns_w": 1318,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_defective_error_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1318,
+     "columns_w": 1318,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_dashboard_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_dashboard_sidebar_collapsed_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_chart_hover_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_ok_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_warn_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_danger_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "shell_led_unknown_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_wa_party_actions_customer_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 66
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_wa_party_actions_supplier_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 632,
+     "columns_w": 632,
+     "h_scroll": false,
+     "rows": 20
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminders_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1074,
+     "columns_w": 1074,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminder_action_diagnostic_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_reminder_action_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_installments_receipt_action_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 1074,
+     "h_scroll": true,
+     "rows": 2
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 391,
+     "h_scroll": true,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  },
+  "page_sales_return_action_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 640,
+     "columns_w": 640,
+     "h_scroll": false,
+     "rows": 15
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 360,
+     "columns_w": 360,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1366,
+    728
+   ],
+   "frame": [
+    0,
+    0,
+    1370,
+    732
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true
+  }
+ },
+ "dialogs": {
+  "dialog_pos_dot_menu_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 414,
+     "columns_w": 414,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    460,
+    350
+   ],
+   "frame": [
+    455,
+    190,
+    460,
+    350
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    350
+   ],
+   "screen_h": 768
+  },
+  "dialog_pos_dot_override_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 414,
+     "columns_w": 414,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    460,
+    429
+   ],
+   "frame": [
+    455,
+    150,
+    460,
+    429
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    429
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_vat_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    385,
+    9,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_vat_lines_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    385,
+    9,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_expanded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_vat_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_empty_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_results_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_no_match_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_tire_standard_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -83,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -4,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_tire_exempt_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -83,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -4,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_battery_standard_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_battery_exempt_1366x768_light": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_service_standard_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_service_exempt_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_print_preview_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_sale_return_legacy_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_sale_return_vat_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_return_legacy_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 5
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_return_vat_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 5
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_w4_validation_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    389
+   ],
+   "frame": [
+    385,
+    171,
+    600,
+    389
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    389
+   ],
+   "screen_h": 768
+  },
+  "dlg_w4_confirm_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    179
+   ],
+   "frame": [
+    455,
+    276,
+    460,
+    179
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    179
+   ],
+   "screen_h": 768
+  },
+  "dlg_guidance_stock_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    357
+   ],
+   "frame": [
+    455,
+    187,
+    460,
+    357
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    357
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 233,
+    "body_h": 233,
+    "body_hint_h": 233,
+    "body_min_hint_h": 212,
+    "dialog_h": 357,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "الكمية المتاحة غير كافية",
+      "width": 360,
+      "height": 26,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "بطارية تجريبية 70 أمبير",
+      "width": 360,
+      "height": 26,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المتاح",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المطلوب",
+      "width": 110,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "خفّض الكمية إلى 2 أو استلم مخزونًا إضافي",
+      "width": 362,
+      "height": 36,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     }
+    ]
+   }
+  },
+  "dlg_guidance_stock_long_name_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    357
+   ],
+   "frame": [
+    455,
+    187,
+    460,
+    357
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    357
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 233,
+    "body_h": 233,
+    "body_hint_h": 233,
+    "body_min_hint_h": 233,
+    "dialog_h": 357,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "الكمية المتاحة غير كافية",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "إطار سيارة ملاكي راديال بدون كاميرا 205/",
+      "width": 360,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     },
+     {
+      "text": "المتاح",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المطلوب",
+      "width": 110,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "خفّض الكمية إلى 2 أو استلم مخزونًا إضافي",
+      "width": 362,
+      "height": 21,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     }
+    ]
+   }
+  },
+  "dlg_guidance_cash_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    403
+   ],
+   "frame": [
+    455,
+    164,
+    460,
+    403
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    403
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 277,
+    "body_h": 277,
+    "body_hint_h": 277,
+    "body_min_hint_h": 277,
+    "dialog_h": 403,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "رصيد الصندوق غير كافٍ",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "تحويل داخلي إلى «بنك التحويلات»",
+      "width": 360,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "الرصيد المتاح",
+      "width": 68,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المبلغ المطلوب",
+      "width": 79,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 28,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "إذا تابعت سيصبح رصيد الصندوق سالبًا. يمك",
+      "width": 362,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     }
+    ]
+   }
+  },
+  "dlg_guidance_cash_notes_big_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    502
+   ],
+   "frame": [
+    455,
+    113,
+    460,
+    502
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    502
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 376,
+    "body_h": 376,
+    "body_hint_h": 376,
+    "body_min_hint_h": 376,
+    "dialog_h": 502,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "رصيد الصندوق غير كافٍ",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "تحويل داخلي إلى «بنك التحويلات»",
+      "width": 360,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "الرصيد المتاح",
+      "width": 68,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المبلغ المطلوب",
+      "width": 79,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 28,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "تنبيهات أخرى على هذه العملية",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "• التاريخ يقع في فترة مُقفلة (آخر إقفال ",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     },
+     {
+      "text": "• سُجّلت حركة مماثلة من قبل",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "إذا تابعت سيصبح رصيد الصندوق سالبًا. يمك",
+      "width": 362,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     }
+    ]
+   }
+  },
+  "dlg_guidance_old_confirm_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    263
+   ],
+   "frame": [
+    455,
+    234,
+    460,
+    263
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    263
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 137,
+    "body_h": 137,
+    "body_hint_h": 137,
+    "body_min_hint_h": 137,
+    "dialog_h": 263,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "• رصيد الحساب الدافع لا يكفي: «الصندوق» ",
+      "width": 414,
+      "height": 105,
+      "size_hint_h": 105,
+      "for_width_h": 105
+     }
+    ]
+   }
+  },
+  "dlg_w66_receipt_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    526
+   ],
+   "frame": [
+    385,
+    101,
+    600,
+    526
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    526
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_deposit_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    526
+   ],
+   "frame": [
+    385,
+    101,
+    600,
+    526
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    526
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_customer_documents_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_interest_recognition_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    371
+   ],
+   "frame": [
+    235,
+    180,
+    900,
+    371
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    371
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_interest_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    207
+   ],
+   "frame": [
+    385,
+    262,
+    600,
+    207
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    207
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_empty_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_populated_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_disabled_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_empty_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_populated_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_disabled_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_empty_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_populated_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_disabled_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_classify_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    573
+   ],
+   "frame": [
+    455,
+    79,
+    460,
+    573
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    573
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_impair_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    585
+   ],
+   "frame": [
+    385,
+    73,
+    600,
+    585
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    585
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_recover_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    585
+   ],
+   "frame": [
+    385,
+    73,
+    600,
+    585
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    585
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_repair_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 3
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_sell_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    552
+   ],
+   "frame": [
+    385,
+    89,
+    600,
+    552
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    552
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_supplier_return_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    606
+   ],
+   "frame": [
+    385,
+    62,
+    600,
+    606
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    606
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 7
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    455,
+    226,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_loss_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_gain_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_review_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 2
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 398,
+     "columns_w": 398,
+     "h_scroll": false,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_entry_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_inventory_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_review_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_many_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 612,
+     "columns_w": 612,
+     "h_scroll": false,
+     "rows": 31
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_interest_populated_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_customer_unchecked_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    337
+   ],
+   "frame": [
+    385,
+    197,
+    600,
+    337
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    337
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_customer_checked_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    337
+   ],
+   "frame": [
+    385,
+    197,
+    600,
+    337
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    337
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_supplier_unchecked_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    385,
+    12,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_supplier_checked_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    385,
+    12,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_sale_choose_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_sale_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_customer_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    677
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    677
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    677
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_pdf_customer_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_supplier_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    677
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    677
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    677
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_pdf_supplier_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_alert_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    653
+   ],
+   "frame": [
+    22,
+    54,
+    460,
+    653
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    653
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_choose_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    655
+   ],
+   "frame": [
+    385,
+    38,
+    600,
+    655
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    655
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    676
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    676
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    676
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_pdf_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_pdf_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_pdf_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_message_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_pdf_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_customer_folded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    384,
+    10,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_customer_expanded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    8,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_supplier_folded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    590
+   ],
+   "frame": [
+    384,
+    69,
+    600,
+    590
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    590
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_supplier_expanded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_startup_error_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    235
+   ],
+   "frame": [
+    453,
+    266,
+    460,
+    235
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    235
+   ],
+   "screen_h": 768
+  },
+  "dlg_alert_center_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    653
+   ],
+   "frame": [
+    453,
+    288,
+    460,
+    653
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true,
+   "size": [
+    460,
+    653
+   ],
+   "screen_h": 768
+  },
+  "dlg_opening_balances_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_adjustment_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_history_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    453,
+    244,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_lot_price_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    437
+   ],
+   "frame": [
+    453,
+    165,
+    460,
+    437
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    437
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    28,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    383,
+    28,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_expanded_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    28,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_vehicle_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    462
+   ],
+   "frame": [
+    453,
+    151,
+    460,
+    462
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    462
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    590
+   ],
+   "frame": [
+    383,
+    87,
+    600,
+    590
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    590
+   ],
+   "screen_h": 768
+  },
+  "dlg_new_user_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    381
+   ],
+   "frame": [
+    453,
+    193,
+    460,
+    381
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    381
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_movement_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    501
+   ],
+   "frame": [
+    383,
+    133,
+    600,
+    501
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    501
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_close_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    483
+   ],
+   "frame": [
+    383,
+    142,
+    600,
+    483
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    483
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_settlement_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    558
+   ],
+   "frame": [
+    383,
+    104,
+    600,
+    558
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    558
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_payment_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    587
+   ],
+   "frame": [
+    383,
+    90,
+    600,
+    587
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    587
+   ],
+   "screen_h": 768
+  },
+  "dlg_safe_count_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    450
+   ],
+   "frame": [
+    383,
+    158,
+    600,
+    450
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    450
+   ],
+   "screen_h": 768
+  },
+  "dlg_reconciliation_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    550
+   ],
+   "frame": [
+    383,
+    108,
+    600,
+    550
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    550
+   ],
+   "screen_h": 768
+  },
+  "dlg_profit_distribution_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    440
+   ],
+   "frame": [
+    383,
+    163,
+    600,
+    440
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    440
+   ],
+   "screen_h": 768
+  },
+  "dlg_period_lock_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    433
+   ],
+   "frame": [
+    383,
+    167,
+    600,
+    433
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    433
+   ],
+   "screen_h": 768
+  },
+  "dlg_partner_new_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    225
+   ],
+   "frame": [
+    453,
+    271,
+    460,
+    225
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    225
+   ],
+   "screen_h": 768
+  },
+  "dlg_partner_shares_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    336
+   ],
+   "frame": [
+    383,
+    215,
+    600,
+    336
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    336
+   ],
+   "screen_h": 768
+  },
+  "dlg_profit_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_period_unlock_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_close_cancel_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_count_cancel_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_reconciliation_cancel_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_return_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_opening_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    453,
+    244,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_interest_reverse_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    207
+   ],
+   "frame": [
+    383,
+    280,
+    600,
+    207
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    207
+   ],
+   "screen_h": 768
+  },
+  "dlg_quick_party_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    383,
+    30,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_password_change_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    331
+   ],
+   "frame": [
+    453,
+    218,
+    460,
+    331
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    331
+   ],
+   "screen_h": 768
+  },
+  "dlg_password_temporary_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    198
+   ],
+   "frame": [
+    453,
+    284,
+    460,
+    198
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    198
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_secret_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    383
+   ],
+   "frame": [
+    453,
+    192,
+    460,
+    383
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    383
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_key_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    319
+   ],
+   "frame": [
+    383,
+    224,
+    600,
+    319
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    319
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_restore_1366x768_light": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    395
+   ],
+   "frame": [
+    383,
+    186,
+    600,
+    395
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    395
+   ],
+   "screen_h": 768
+  },
+  "dialog_pos_dot_menu_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 414,
+     "columns_w": 414,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    460,
+    350
+   ],
+   "frame": [
+    455,
+    190,
+    460,
+    350
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    350
+   ],
+   "screen_h": 768
+  },
+  "dialog_pos_dot_override_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 414,
+     "columns_w": 414,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    460,
+    429
+   ],
+   "frame": [
+    455,
+    150,
+    460,
+    429
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    429
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_vat_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    385,
+    9,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_vat_lines_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    385,
+    9,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_expanded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_vat_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_empty_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_results_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_global_search_no_match_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    700
+   ],
+   "frame": [
+    385,
+    16,
+    600,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_tire_standard_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -83,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -4,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_tire_exempt_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -83,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    },
+    {
+     "text": "نعم",
+     "x": 31,
+     "y": -4,
+     "w": 417,
+     "h": 21,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_battery_standard_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_battery_exempt_1366x768_dark": {
+   "clipped_buttons": [
+    {
+     "text": "إطار",
+     "x": 760,
+     "y": -335,
+     "w": 47,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "بطارية",
+     "x": 688,
+     "y": -335,
+     "w": 60,
+     "h": 36,
+     "in_scroll": true
+    },
+    {
+     "text": "خدمة",
+     "x": 620,
+     "y": -335,
+     "w": 56,
+     "h": 36,
+     "in_scroll": true
+    }
+   ],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_service_standard_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    10,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_vat_service_exempt_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    235,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_print_preview_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_sale_return_legacy_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_sale_return_vat_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_return_legacy_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 5
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_purchase_return_vat_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "QTableView",
+     "viewport_w": 1086,
+     "columns_w": 1086,
+     "h_scroll": false,
+     "rows": 5
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_w4_validation_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    389
+   ],
+   "frame": [
+    385,
+    171,
+    600,
+    389
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    389
+   ],
+   "screen_h": 768
+  },
+  "dlg_w4_confirm_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    179
+   ],
+   "frame": [
+    455,
+    276,
+    460,
+    179
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    179
+   ],
+   "screen_h": 768
+  },
+  "dlg_guidance_stock_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    357
+   ],
+   "frame": [
+    455,
+    187,
+    460,
+    357
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    357
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 233,
+    "body_h": 233,
+    "body_hint_h": 233,
+    "body_min_hint_h": 212,
+    "dialog_h": 357,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "الكمية المتاحة غير كافية",
+      "width": 360,
+      "height": 26,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "بطارية تجريبية 70 أمبير",
+      "width": 360,
+      "height": 26,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المتاح",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المطلوب",
+      "width": 110,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "خفّض الكمية إلى 2 أو استلم مخزونًا إضافي",
+      "width": 362,
+      "height": 36,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     }
+    ]
+   }
+  },
+  "dlg_guidance_stock_long_name_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    357
+   ],
+   "frame": [
+    455,
+    187,
+    460,
+    357
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    357
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 233,
+    "body_h": 233,
+    "body_hint_h": 233,
+    "body_min_hint_h": 233,
+    "dialog_h": 357,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "الكمية المتاحة غير كافية",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "إطار سيارة ملاكي راديال بدون كاميرا 205/",
+      "width": 360,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     },
+     {
+      "text": "المتاح",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المطلوب",
+      "width": 110,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 111,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "خفّض الكمية إلى 2 أو استلم مخزونًا إضافي",
+      "width": 362,
+      "height": 21,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     }
+    ]
+   }
+  },
+  "dlg_guidance_cash_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    403
+   ],
+   "frame": [
+    455,
+    164,
+    460,
+    403
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    403
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 277,
+    "body_h": 277,
+    "body_hint_h": 277,
+    "body_min_hint_h": 277,
+    "dialog_h": 403,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "رصيد الصندوق غير كافٍ",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "تحويل داخلي إلى «بنك التحويلات»",
+      "width": 360,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "الرصيد المتاح",
+      "width": 68,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المبلغ المطلوب",
+      "width": 79,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 28,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "إذا تابعت سيصبح رصيد الصندوق سالبًا. يمك",
+      "width": 362,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     }
+    ]
+   }
+  },
+  "dlg_guidance_cash_notes_big_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    502
+   ],
+   "frame": [
+    455,
+    113,
+    460,
+    502
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    502
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 376,
+    "body_h": 376,
+    "body_hint_h": 376,
+    "body_min_hint_h": 376,
+    "dialog_h": 502,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "رصيد الصندوق غير كافٍ",
+      "width": 360,
+      "height": 25,
+      "size_hint_h": 25,
+      "for_width_h": 25
+     },
+     {
+      "text": "تحويل داخلي إلى «بنك التحويلات»",
+      "width": 360,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "الرصيد المتاح",
+      "width": 68,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "المبلغ المطلوب",
+      "width": 79,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "العجز",
+      "width": 28,
+      "height": 24,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "تنبيهات أخرى على هذه العملية",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "• التاريخ يقع في فترة مُقفلة (آخر إقفال ",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 42,
+      "for_width_h": 21
+     },
+     {
+      "text": "• سُجّلت حركة مماثلة من قبل",
+      "width": 386,
+      "height": 21,
+      "size_hint_h": 21,
+      "for_width_h": 21
+     },
+     {
+      "text": "إذا تابعت سيصبح رصيد الصندوق سالبًا. يمك",
+      "width": 362,
+      "height": 42,
+      "size_hint_h": 42,
+      "for_width_h": 42
+     }
+    ]
+   }
+  },
+  "dlg_guidance_old_confirm_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    263
+   ],
+   "frame": [
+    455,
+    234,
+    460,
+    263
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    263
+   ],
+   "screen_h": 768,
+   "scroll": {
+    "vbar_visible": false,
+    "viewport_h": 137,
+    "body_h": 137,
+    "body_hint_h": 137,
+    "body_min_hint_h": 137,
+    "dialog_h": 263,
+    "dialog_max_h": 708,
+    "labels": [
+     {
+      "text": "• رصيد الحساب الدافع لا يكفي: «الصندوق» ",
+      "width": 414,
+      "height": 105,
+      "size_hint_h": 105,
+      "for_width_h": 105
+     }
+    ]
+   }
+  },
+  "dlg_w66_receipt_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    526
+   ],
+   "frame": [
+    385,
+    101,
+    600,
+    526
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    526
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_deposit_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    526
+   ],
+   "frame": [
+    385,
+    101,
+    600,
+    526
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    526
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_customer_documents_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_interest_recognition_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    371
+   ],
+   "frame": [
+    235,
+    180,
+    900,
+    371
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    371
+   ],
+   "screen_h": 768
+  },
+  "dlg_w66_interest_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    207
+   ],
+   "frame": [
+    385,
+    262,
+    600,
+    207
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    207
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_empty_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_populated_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_stock_disabled_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_empty_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_populated_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_supplier_disabled_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_empty_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    161
+   ],
+   "frame": [
+    385,
+    285,
+    600,
+    161
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    161
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_populated_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_customer_disabled_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_classify_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    573
+   ],
+   "frame": [
+    455,
+    79,
+    460,
+    573
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    573
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_impair_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    585
+   ],
+   "frame": [
+    385,
+    73,
+    600,
+    585
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    585
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_recover_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    585
+   ],
+   "frame": [
+    385,
+    73,
+    600,
+    585
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    585
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_repair_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 1
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 3
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_sell_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    552
+   ],
+   "frame": [
+    385,
+    89,
+    600,
+    552
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    552
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_supplier_return_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    606
+   ],
+   "frame": [
+    385,
+    62,
+    600,
+    606
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    606
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 7
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_defective_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    455,
+    226,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_loss_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_gain_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_stock_review_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 2
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 398,
+     "columns_w": 398,
+     "h_scroll": true,
+     "rows": 4
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_entry_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_inventory_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_review_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_draft_opening_many_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 612,
+     "columns_w": 612,
+     "h_scroll": false,
+     "rows": 31
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_history_interest_populated_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_customer_unchecked_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    337
+   ],
+   "frame": [
+    385,
+    197,
+    600,
+    337
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    337
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_customer_checked_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    337
+   ],
+   "frame": [
+    385,
+    197,
+    600,
+    337
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    337
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_supplier_unchecked_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    385,
+    12,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_quick_supplier_checked_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    385,
+    12,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_sale_choose_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_sale_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_customer_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    677
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    677
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    677
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_pdf_customer_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_supplier_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    677
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    677
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    677
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_statement_pdf_supplier_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_alert_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    716
+   ],
+   "frame": [
+    22,
+    52,
+    460,
+    716
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    716
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 2
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_choose_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    655
+   ],
+   "frame": [
+    385,
+    38,
+    600,
+    655
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    655
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_reminder_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    676
+   ],
+   "frame": [
+    385,
+    27,
+    600,
+    676
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    676
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_customer_receipt_pdf_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_installment_receipt_pdf_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_sale_return_pdf_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    125,
+    16,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_message_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    595
+   ],
+   "frame": [
+    385,
+    68,
+    600,
+    595
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    595
+   ],
+   "screen_h": 768
+  },
+  "dlg_wa_purchase_return_pdf_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    1100,
+    708
+   ],
+   "frame": [
+    135,
+    12,
+    1100,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1100,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_customer_folded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    384,
+    10,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_customer_expanded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    8,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_supplier_folded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    590
+   ],
+   "frame": [
+    384,
+    69,
+    600,
+    590
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    590
+   ],
+   "screen_h": 768
+  },
+  "dlg_whatsapp_card_supplier_expanded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    7,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_startup_error_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    235
+   ],
+   "frame": [
+    453,
+    266,
+    460,
+    235
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    235
+   ],
+   "screen_h": 768
+  },
+  "dlg_alert_center_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    653
+   ],
+   "frame": [
+    453,
+    288,
+    460,
+    653
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": true,
+   "size": [
+    460,
+    653
+   ],
+   "screen_h": 768
+  },
+  "dlg_opening_balances_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_adjustment_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 620,
+     "columns_w": 620,
+     "h_scroll": false,
+     "rows": 0
+    },
+    {
+     "name": "summaryTable",
+     "viewport_w": 406,
+     "columns_w": 406,
+     "h_scroll": false,
+     "rows": 0
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_history_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [
+    {
+     "name": "summaryTable",
+     "viewport_w": 1084,
+     "columns_w": 1084,
+     "h_scroll": false,
+     "rows": 1
+    }
+   ],
+   "window": [
+    1120,
+    700
+   ],
+   "frame": [
+    123,
+    34,
+    1120,
+    700
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    1120,
+    700
+   ],
+   "screen_h": 768
+  },
+  "dlg_stock_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    453,
+    244,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_lot_price_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    437
+   ],
+   "frame": [
+    453,
+    165,
+    460,
+    437
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    437
+   ],
+   "screen_h": 768
+  },
+  "dlg_item_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    28,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    708
+   ],
+   "frame": [
+    383,
+    28,
+    600,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_expanded_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    900,
+    708
+   ],
+   "frame": [
+    233,
+    28,
+    900,
+    708
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    900,
+    708
+   ],
+   "screen_h": 768
+  },
+  "dlg_customer_vehicle_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    462
+   ],
+   "frame": [
+    453,
+    151,
+    460,
+    462
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    462
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    590
+   ],
+   "frame": [
+    383,
+    87,
+    600,
+    590
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    590
+   ],
+   "screen_h": 768
+  },
+  "dlg_new_user_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    381
+   ],
+   "frame": [
+    453,
+    193,
+    460,
+    381
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    381
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_movement_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    501
+   ],
+   "frame": [
+    383,
+    133,
+    600,
+    501
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    501
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_close_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    483
+   ],
+   "frame": [
+    383,
+    142,
+    600,
+    483
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    483
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_settlement_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    558
+   ],
+   "frame": [
+    383,
+    104,
+    600,
+    558
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    558
+   ],
+   "screen_h": 768
+  },
+  "dlg_vat_payment_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    587
+   ],
+   "frame": [
+    383,
+    90,
+    600,
+    587
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    587
+   ],
+   "screen_h": 768
+  },
+  "dlg_safe_count_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    450
+   ],
+   "frame": [
+    383,
+    158,
+    600,
+    450
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    450
+   ],
+   "screen_h": 768
+  },
+  "dlg_reconciliation_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    550
+   ],
+   "frame": [
+    383,
+    108,
+    600,
+    550
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    550
+   ],
+   "screen_h": 768
+  },
+  "dlg_profit_distribution_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    440
+   ],
+   "frame": [
+    383,
+    163,
+    600,
+    440
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    440
+   ],
+   "screen_h": 768
+  },
+  "dlg_period_lock_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    433
+   ],
+   "frame": [
+    383,
+    167,
+    600,
+    433
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    433
+   ],
+   "screen_h": 768
+  },
+  "dlg_partner_new_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    225
+   ],
+   "frame": [
+    453,
+    271,
+    460,
+    225
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    225
+   ],
+   "screen_h": 768
+  },
+  "dlg_partner_shares_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    336
+   ],
+   "frame": [
+    383,
+    215,
+    600,
+    336
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    336
+   ],
+   "screen_h": 768
+  },
+  "dlg_profit_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_period_unlock_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_treasury_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_close_cancel_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_count_cancel_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_reconciliation_cancel_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_supplier_return_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    252
+   ],
+   "frame": [
+    453,
+    257,
+    460,
+    252
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    252
+   ],
+   "screen_h": 768
+  },
+  "dlg_opening_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    279
+   ],
+   "frame": [
+    453,
+    244,
+    460,
+    279
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    279
+   ],
+   "screen_h": 768
+  },
+  "dlg_interest_reverse_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    207
+   ],
+   "frame": [
+    383,
+    280,
+    600,
+    207
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    207
+   ],
+   "screen_h": 768
+  },
+  "dlg_quick_party_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    707
+   ],
+   "frame": [
+    383,
+    30,
+    600,
+    707
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    707
+   ],
+   "screen_h": 768
+  },
+  "dlg_password_change_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    331
+   ],
+   "frame": [
+    453,
+    218,
+    460,
+    331
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    331
+   ],
+   "screen_h": 768
+  },
+  "dlg_password_temporary_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    198
+   ],
+   "frame": [
+    453,
+    284,
+    460,
+    198
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    198
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_secret_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    460,
+    383
+   ],
+   "frame": [
+    453,
+    192,
+    460,
+    383
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    460,
+    383
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_key_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    319
+   ],
+   "frame": [
+    383,
+    224,
+    600,
+    319
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    319
+   ],
+   "screen_h": 768
+  },
+  "dlg_backup_restore_1366x768_dark": {
+   "clipped_buttons": [],
+   "tables": [],
+   "window": [
+    600,
+    395
+   ],
+   "frame": [
+    383,
+    186,
+    600,
+    395
+   ],
+   "available": [
+    0,
+    0,
+    1366,
+    768
+   ],
+   "outside_screen": false,
+   "size": [
+    600,
+    395
+   ],
+   "screen_h": 768
+  }
+ }
+}
