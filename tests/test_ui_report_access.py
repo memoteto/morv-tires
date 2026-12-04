@@ -170,7 +170,7 @@ class ReportAccessScreenTest(unittest.TestCase):
                 target.write_bytes(b"previous")
                 original = getattr(report_export, name)
 
-                def render(*args, **kwargs):
+                def render(*args, original=original, **kwargs):
                     original(*args, **kwargs)
                     self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
 

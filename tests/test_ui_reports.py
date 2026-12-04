@@ -334,11 +334,25 @@ class ReportsPageTest(unittest.TestCase):
         from morv.infra import settings
         settings.put(self.con, "shop.name", "محل اختبار")
         page = self.page()
-        with patch("morv.ui.report_export.export_pdf") as export:
-            page.export_pdf_to("unused.pdf")
+        target = self.tmp / "configured-shop.pdf"
+        target.write_bytes(b"previous")
+        rendered = b"%PDF-test"
+
+        def render(table, path, **kwargs):
+            self.assertEqual(target.read_bytes(), b"previous")
+            self.assertNotEqual(Path(path), target)
+            self.assertEqual(Path(path).parent, target.parent)
+            self.assertEqual(Path(path).suffix, ".part")
+            Path(path).write_bytes(rendered)
+
+        with patch("morv.ui.report_export.export_pdf", side_effect=render) as export:
+            page.export_pdf_to(str(target))
         from morv.infra import shop
-        export.assert_called_once_with(page.table, "unused.pdf", shop=shop.load(self.con),
+        part = export.call_args.args[1]
+        export.assert_called_once_with(page.table, part, shop=shop.load(self.con),
                                        operator=self.session.user.display_name)
+        self.assertEqual(target.read_bytes(), rendered)
+        self.assertFalse(Path(part).exists())
 
     def test_pdf_compact_identity_and_fixed_footer_on_every_page(self):
         from dataclasses import replace
