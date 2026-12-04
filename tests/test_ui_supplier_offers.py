@@ -149,6 +149,23 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.tax_rate.text(), fmt(1400))
         self.assertIs(window.deductible.currentData(), True)
 
+    def test_tax_editor_registry_tracks_actual_dialog_ownership(self):
+        window = self.dialog()
+        dialog = window.details_dialog
+        window.tax_rate.setText('14')
+        window.deductible.setCurrentIndex(window.deductible.findData(True))
+        for mode in ('unknown', 'inclusive', 'exclusive', 'none', 'inclusive', 'unknown'):
+            with self.subTest(mode=mode):
+                window.price_mode.setCurrentIndex(window.price_mode.findData(mode))
+                taxable = mode in ('inclusive', 'exclusive')
+                for editor in (window.tax_rate, window.deductible):
+                    self.assertEqual(dialog.editors.count(editor), 0 if taxable else 1)
+                    self.assertEqual(dialog.isAncestorOf(editor), not taxable)
+                for editor in dialog.editors:
+                    self.assertTrue(dialog.scroll.widget().isAncestorOf(editor))
+                self.assertEqual(window.tax_rate.text(), '14')
+                self.assertIs(window.deductible.currentData(), True)
+
     def test_tax_fields_and_daily_actions_fit_compact_header(self):
         from PySide6.QtCore import QPoint, QRect
         from morv.ui import theme

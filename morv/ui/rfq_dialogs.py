@@ -359,12 +359,16 @@ class QuoteDialog(DocumentDraftDialog):
         inline = self.tax_row.indexOf(self.tax_fields) >= 0
         if taxable == inline:
             return
+        tax_editors = (self.tax_rate, self.deductible)
         if taxable:
             self.details_dialog.body.removeWidget(self.tax_fields)
             self.tax_row.insertWidget(2, self.tax_fields, 2)
+            for editor in tax_editors:
+                self.details_dialog.editors.remove(editor)
         else:
             self.tax_row.removeWidget(self.tax_fields)
             self.details_dialog.body.insertWidget(0, self.tax_fields)
+            self.details_dialog.editors.extend(tax_editors)
         self.tax_fields.show()
         self._form_fit.start()
 
