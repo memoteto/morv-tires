@@ -107,6 +107,93 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(window.totals.isHidden())
         self.assertIn('مراجعة', window.summary.text())
 
+    def test_tax_fields_follow_price_mode_and_identify_incomplete_line(self):
+        from morv.core.money import fmt
+        window = self.dialog()
+        self.assertTrue(window.details_dialog.isAncestorOf(window.tax_rate))
+        window.price_mode.setCurrentIndex(window.price_mode.findData('inclusive'))
+        self.assertTrue(wait_until(lambda: window.tax_rate.isVisibleTo(window)))
+        self.assertTrue(window.deductible.isVisibleTo(window))
+        self.assertFalse(window.details_dialog.isAncestorOf(window.tax_rate))
+        self.assertTrue(window.preview_button.isHidden())
+        self.fill(window, price='114.00')
+        window.add_line()
+        self.assertTrue(wait_until(lambda: 'قابلية خصم الضريبة' in window.summary.text()))
+        self.assertTrue(window.totals.isHidden())
+        self.assertIn('Tire 0', window.summary.text())
+        self.assertIn('نسبة الضريبة', window.summary.toolTip())
+        window.edit_line(window.line_model.index(0, 0))
+        window.tax_rate.setText('14')
+        window.deductible.setCurrentIndex(window.deductible.findData(True))
+        window.add_line()
+        self.assertTrue(wait_until(lambda: not window.totals.isHidden()
+                                   and fmt(22800) in window.summary_labels[5].text()))
+        self.assertEqual(window.summary.toolTip(), '')
+        self.assertEqual(window.summary.text().split('\n')[-1], 'الأسعار المدخلة شاملة الضريبة')
+        self.fill(window, item=1, price='57.00')
+        self.assertEqual(window.tax_rate.text(), '')
+        self.assertIsNone(window.deductible.currentData())
+        window.tax_rate.setText('14')
+        window.deductible.setCurrentIndex(window.deductible.findData(False))
+        window.add_line()
+        self.assertTrue(wait_until(lambda: fmt(34200) in window.summary_labels[5].text()))
+        self.assertEqual([line.deductible for line in window.lines], [True, False])
+        window.term_editors['freight_amount'][0].setText('10')
+        self.assertTrue(wait_until(lambda: fmt(35200) in window.summary_labels[5].text()))
+        window.price_mode.setCurrentIndex(window.price_mode.findData('exclusive'))
+        self.assertTrue(wait_until(lambda: fmt(39988) in window.summary_labels[5].text()))
+        self.assertFalse(window.summary.text().endswith('\n'))
+        window.term_editors['freight_scope'][0].setCurrentIndex(
+            window.term_editors['freight_scope'][0].findData('per_delivery'))
+        warning = 'التقدير لتسليم واحد؛ تكلفة الاستلامات المتعددة غير مثبتة'
+        self.assertTrue(wait_until(lambda: window.summary.text().endswith(warning)))
+        self.assertEqual(len(window.summary.text().split('\n')), 2)
+        window.edit_line(window.line_model.index(0, 0))
+        window.price_mode.setCurrentIndex(window.price_mode.findData('none'))
+        self.assertTrue(window.details_dialog.isAncestorOf(window.tax_rate))
+        window.price_mode.setCurrentIndex(window.price_mode.findData('inclusive'))
+        self.assertTrue(wait_until(lambda: window.tax_rate.isVisibleTo(window)))
+        self.assertEqual(window.tax_rate.text(), fmt(1400))
+        self.assertIs(window.deductible.currentData(), True)
+
+    def test_tax_editor_registry_tracks_actual_dialog_ownership(self):
+        window = self.dialog()
+        dialog = window.details_dialog
+        window.tax_rate.setText('14')
+        window.deductible.setCurrentIndex(window.deductible.findData(True))
+        for mode in ('unknown', 'inclusive', 'exclusive', 'none', 'inclusive', 'unknown'):
+            with self.subTest(mode=mode):
+                window.price_mode.setCurrentIndex(window.price_mode.findData(mode))
+                taxable = mode in ('inclusive', 'exclusive')
+                for editor in (window.tax_rate, window.deductible):
+                    self.assertEqual(dialog.editors.count(editor), 0 if taxable else 1)
+                    self.assertEqual(dialog.isAncestorOf(editor), not taxable)
+                for editor in dialog.editors:
+                    self.assertTrue(dialog.scroll.widget().isAncestorOf(editor))
+                self.assertEqual(window.tax_rate.text(), '14')
+                self.assertIs(window.deductible.currentData(), True)
+
+    def test_tax_fields_and_daily_actions_fit_compact_header(self):
+        from PySide6.QtCore import QPoint, QRect
+        from morv.ui import theme
+        from tools.ui_audit import _settle
+        window = self.dialog()
+        window.price_mode.setCurrentIndex(window.price_mode.findData('inclusive'))
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width, height in ((1053, 554), (1120, 700)):
+                window.setFixedSize(width, height)
+                _settle(self.app)
+                self.assertEqual(window.form_scroll.verticalScrollBar().maximum(), 0)
+                for editor in (window.tax_rate, window.deductible, window.terms_button,
+                               window.details_button, window.add_button):
+                    self.assertTrue(editor.isVisibleTo(window))
+                    bounds = QRect(editor.mapTo(window, QPoint()), editor.size())
+                    self.assertTrue(window.rect().contains(bounds))
+                    self.assertTrue(editor.visibleRegion().contains(editor.rect()))
+                self.assertGreaterEqual(window.line_table.viewport().height(),
+                                        window.line_table.verticalHeader().defaultSectionSize())
+
     def test_option_dialogs_apply_cancel_and_keep_details_per_item(self):
         from PySide6.QtCore import QTimer
         from morv.core.rfq import QuantityPrice
