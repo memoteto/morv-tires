@@ -393,47 +393,40 @@ class IncomingUiTest(unittest.TestCase):
             modal = self.app.activeModalWidget()
             try:
                 if isinstance(modal, ReuseOfferItemsDialog):
+                    # QVariant lookup does not compare Python tuple identities reliably.
                     expected = (source.offer_id, source.revision_id)
-                    found = modal.offer.findData(expected)
-                    candidates = [(i, repr(modal.offer.itemData(i)), modal.offer.itemData(i) == expected)
-                                  for i in range(modal.offer.count())]
-                    modal.offer.setCurrentIndex(found)
-                    print('RFQ_U02C_SELECTION', repr(dict(expected=expected, found=found,
-                          candidates=candidates, actual=repr(modal.offer.currentData()),
-                          rows=modal.model.rows, notice=modal.notice.text(),
-                          checked=sorted(modal.model.checked_ids))), flush=True)
-                    exact = [i for i, _, equal in candidates if equal]
-                    if exact and exact[0] != found:
-                        modal.offer.setCurrentIndex(exact[0])
-                        print('RFQ_U02C_ALTERNATIVE_SELECTION', repr(dict(index=exact[0],
-                              actual=repr(modal.offer.currentData()), rows=modal.model.rows,
-                              notice=modal.notice.text(), checked=sorted(modal.model.checked_ids))), flush=True)
-                        modal.offer.setCurrentIndex(found)
-                    outcomes.append((len(modal.model.rows), modal.copy_quantities.isChecked()))
+                    matches = [i for i in range(modal.offer.count())
+                               if modal.offer.itemData(i) == expected]
+                    if len(matches) != 1:
+                        outcomes.append(('source identity not unique', matches))
+                        return
+                    modal.offer.setCurrentIndex(matches[0])
+                    outcomes.append((modal.offer.currentData(), len(modal.model.rows),
+                                     modal.copy_quantities.isChecked()))
                     if not accept:
                         return
                     if not copy_qty:
                         modal.model.setData(modal.model.index(1, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
                     modal.copy_quantities.setChecked(copy_qty)
                     modal.apply_selection()
-                    print('RFQ_U02C_APPLY', repr(dict(result=modal.result_items,
-                          visible=modal.isVisible(), notice=modal.notice.text(),
-                          checked=sorted(modal.model.checked_ids))), flush=True)
             finally:
                 if modal is not None and modal.isVisible():
                     modal.reject()
 
+        identity = (source.offer_id, source.revision_id)
         QTimer.singleShot(0, lambda: choose(False, False))
         window.reuse_offer_items()
+        self.assertEqual(outcomes, [(identity, 2, False)])
         self.assertEqual(window.lines, [])
         QTimer.singleShot(0, lambda: choose(False))
         window.reuse_offer_items()
+        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False)])
         self.assertEqual(len(window.lines), 1)
         self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 0,
                                                    offered_item_id=self.f.f.items[0]))
         QTimer.singleShot(0, lambda: choose(True))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(2, False), (2, False), (1, False)])
+        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False), (identity, 1, False)])
         self.assertEqual(len(window.lines), 2)
         self.assertEqual(window.lines[1], QuoteLine(None, window.lines[1].lot_key, 3,
                                                    offered_item_id=self.f.f.items[1]))
