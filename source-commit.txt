@@ -1,0 +1,5 @@
+source_ref=docs/rep00-reports-study
+source_sha=6e4ef127bbd2cc5380190d890ed0cc431caf4979
+checkout_sha=bff0a089625d9dabc288913d7b68ca59cf890d2c
+run_id=47262364893
+run_attempt=1
