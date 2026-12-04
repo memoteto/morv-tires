@@ -63,6 +63,78 @@ class DashboardViewTest(unittest.TestCase):
         self.assertTrue(business_alerts.can_open(self.con, self.admin, "treasury"))
         self.assertTrue(business_alerts.can_open(self.con, cashier, "inventory"))
 
+    def test_restricted_dashboard_does_not_disclose_treasury(self):
+        self._sale("2026-11-16")
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        self.assertFalse(users.has_permission(self.con, cashier, "treasury.view"))
+        manager = dashboard_view.get(self.con, today="2026-11-16", by=self.admin)
+        restricted = dashboard_view.get(self.con, today="2026-11-16", by=cashier)
+        self.assertEqual(manager.cash_balance, 500000)
+        self.assertFalse(restricted.account_balances, "Treasury account balances disclosed without treasury.view")
+        self.assertIsNone(restricted.cash_balance)
+        self.assertIsNone(restricted.last_closing)
+        self.assertEqual(restricted.unclosed_days, 0)
+
+    def test_treasury_permission_grant_and_revocation_at_source(self):
+        from unittest.mock import patch
+
+        self._sale("2026-11-16")
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", True)
+        self.assertEqual(dashboard_view.get(self.con, by=cashier, include_alerts=False).cash_balance, 500000)
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", False)
+        with (patch.object(dashboard_view.ledger, "account_balance") as balance,
+              patch.object(dashboard_view.cash_closing, "latest_closing") as closing,
+              patch.object(dashboard_view.cash_closing, "unclosed_days") as unclosed):
+            view = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+            self.assertIsNone(view.cash_balance)
+            self.assertEqual(view.account_balances, ())
+            self.assertIsNone(view.last_closing)
+            balance.assert_not_called()
+            closing.assert_not_called()
+            unclosed.assert_not_called()
+
+    def test_diagnostic_customer_receipt_gap(self):
+        from morv.infra import customer_receipts, reports, treasury_view
+
+        self.con.execute("UPDATE customers SET credit_limit=1000000 WHERE id=?", (self.cust,))
+        self._sale("2026-11-15", [Payment("credit", 500000)])
+        day = "2026-11-16"
+        customer_receipts.post_receipt(self.con, self.admin, request_key="diag-receipt-01",
+                                       customer_id=self.cust, amount=200000, method="cash", receipt_date=day)
+        view = dashboard_view.get(self.con, today=day, by=self.admin)
+        report = reports.collections(self.con, day, day)
+        self.assertEqual(report.rows[-1][1][1], 200000)
+        self.assertEqual(dict(treasury_view.balances(self.con))["1110"], 200000)
+        self.assertEqual(view.collected_total, 0)
+        self.assertEqual(view.pay_today, ())
+
+    def test_diagnostic_gross_sales_and_returns(self):
+        from morv.infra import reports, sale_returns, treasury_view
+        from morv.infra.sale_returns import ReturnLineIn
+
+        purchasing.post_invoice(self.con, self.admin, request_key="diag-purchase-01",
+                                supplier_id=self.supplier, supplier_invoice_no="DIAG-01",
+                                invoice_date="2026-11-10",
+                                lines=[PurchaseLine(self.tire, 3, 200000, dot="2024")])
+        day = "2026-11-16"
+        sale = sales.post_sale(self.con, self.admin, request_key="diag-sale-01", customer_id=self.cust,
+                               lines=[SaleLineIn(self.tire, 2, 500000)],
+                               payments=[Payment("cash", 1000000, 1000000)], sale_date=day)
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key="diag-return-01", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="مرتجع وهمي",
+                                 refund_method="cash", return_date=day)
+        view = dashboard_view.get(self.con, today=day, by=self.admin)
+        total = reports.daily_sales(self.con, day, day).rows[-1][1]
+        self.assertEqual(total[2:5], (1000000, 500000, 500000))
+        self.assertEqual(view.sales_total, total[2])
+        self.assertEqual(view.chart_days[-1][1], total[2])
+        self.assertEqual(view.top_month, (("إطار", 2),))
+        self.assertEqual(reports.top_items(self.con, day, day).rows[0][1][3], "1")
+        self.assertEqual(view.account_balances, treasury_view.balances(self.con))
+        self.assertEqual(view.cash_balance, 500000)
+
     def test_sales_kpi_counts_only_the_selected_period(self):
         self._sale("2026-11-16")      # today
         self._sale("2026-11-10")      # earlier this month, outside "today"/"week"
