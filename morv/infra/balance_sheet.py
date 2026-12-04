@@ -8,7 +8,9 @@ RESULT_LABEL = "نتيجة الأعمال المتراكمة غير المقفل
 CLEARING = "3500"
 CARD_BANK = "1220"
 KIND_OF_PREFIX = {"1": "asset", "2": "liability", "3": "equity", "4": "revenue", "5": "expense"}
-CARD_NOTE = "رصيد بنكي؛ لا يوجد حساب لمستحقات البطاقات غير المسوّاة، فإن وُجدت فهي ضمن هذا الرصيد"
+CARD_NOTE = "قد يشمل بطاقات غير مسوّاة"
+CARD_FOOTNOTE = ("ملاحظة بنك البطاقات (1220): رصيد بنكي؛ لا يوجد حساب لمستحقات البطاقات غير المسوّاة، "
+                 "فإن وُجدت فهي ضمن هذا الرصيد")
 
 
 @dataclass(frozen=True)
@@ -67,12 +69,12 @@ def build(con: sqlite3.Connection, end: str) -> Statement:
             note = "يخصم من حقوق الملكية" if amount < 0 else ""
         elif (amount > 0) != ((side == "debit") == (kind == "asset")):
             note = "رصيد على غير طبيعته"
-            warnings.append(f"الحساب {code} {name}: رصيد على غير طبيعته ({fmt(amount)})")
+            warnings.append(f"الحساب {code} {name}: رصيد على غير طبيعته")
         if code == CARD_BANK:
             note = CARD_NOTE
         if code == CLEARING:
             note = "تحذير: يجب أن يكون صفرًا"
-            warnings.append(f"الحساب الانتقالي {CLEARING} رصيده {fmt(amount)} ويجب أن يكون صفرًا؛ "
+            warnings.append(f"الحساب الانتقالي {CLEARING} رصيده {fmt(abs(amount))} ويجب أن يكون صفرًا؛ "
                             "لا تُعتمد القائمة قبل تسويته")
         title = parent_name or name
         names[title] = parent or code
@@ -84,7 +86,7 @@ def build(con: sqlite3.Connection, end: str) -> Statement:
 
     assets, liabilities = sections("asset"), sections("liability")
     equity_lines = tuple(line for _t, lines in groups["equity"].items() for line in lines)
-    equity_lines += (Line("", RESULT_LABEL, result, "تراكمية من بداية التشغيل وليست نتيجة الفترة المعروضة"),)
+    equity_lines += (Line("", RESULT_LABEL, result, "تراكمية منذ بداية التشغيل"),)
     equity = Section("حقوق الملكية", equity_lines, sum(x.amount for x in equity_lines))
     assets_total = sum(s.total for s in assets)
     liabilities_total = sum(s.total for s in liabilities)
@@ -96,7 +98,7 @@ def table_rows(s: Statement):
     """Rows of (kind, code, name, amount, note) in reading order; warnings come first."""
     rows = []
     if s.difference:
-        rows.append(("head", "", f"المعادلة غير متحققة: الأصول − (الالتزامات + حقوق الملكية) = {fmt(s.difference)}",
+        rows.append(("head", "", f"المعادلة غير متحققة؛ الفرق {fmt(abs(s.difference))}",
                      None, ""))
     rows += [("head", "", f"تنبيه: {w}", None, "") for w in s.warnings]
     for title, sections, total_label, total in (("الأصول", s.assets, "إجمالي الأصول", s.assets_total),
@@ -112,4 +114,6 @@ def table_rows(s: Statement):
     rows += [("line", x.code, x.name, x.amount, x.note) for x in s.equity.lines]
     rows.append(("grand", "", "إجمالي حقوق الملكية", s.equity.total, ""))
     rows.append(("grand", "", "إجمالي الالتزامات وحقوق الملكية", s.liabilities_total + s.equity.total, ""))
+    if any(x.code == CARD_BANK for sec in s.assets for x in sec.lines):
+        rows.append(("line", "", CARD_FOOTNOTE, None, ""))
     return rows

@@ -140,7 +140,7 @@ def balance_sheet(con, end: str) -> Table:
     _s, end = _range("0001-01-01", end)
     s = balance_sheet_report.build(con, end)
     if s.difference:
-        note = f"غير متوازنة: الفرق {fmt(s.difference)}"
+        note = f"غير متوازنة: الفرق {fmt(abs(s.difference))}"
     else:
         note = "متوازنة حسابيًا: الأصول = الالتزامات + حقوق الملكية"
     if s.warnings:

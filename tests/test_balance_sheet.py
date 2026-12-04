@@ -151,6 +151,8 @@ class BalanceSheetTest(SheetChecks, base._Base):
         shown = self.lines(self.assert_sound())
         self.assertEqual((shown["1220"].name, shown["1220"].note), ("بنك البطاقات", balance_sheet.CARD_NOTE))
         self.assertNotIn("1120", shown)
+        rows = reports.balance_sheet(self.con, END).rows
+        self.assertEqual(rows[-1], ("line", ("", balance_sheet.CARD_FOOTNOTE, None, "")))
 
     def test_sales_purchases_returns_vat_and_deposits_keep_the_sheet_sound(self):
         sup = self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('م','م','01000000002') "
@@ -233,3 +235,19 @@ class BalanceSheetTest(SheetChecks, base._Base):
                         reports.build_for(self.con, actor, "balance_sheet", "2026-01-01", END)
                     build.assert_not_called()
         self.assertEqual(reports.build_for(self.con, self.admin, "balance_sheet", "2026-01-01", END), expected)
+
+    def test_an_equation_difference_and_warnings_are_distinguished_in_the_table(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        self.post(DAY, "1110", "4110", 1_000)
+        clean = reports.balance_sheet(self.con, END)
+        self.assertIn("متوازنة حسابيًا", clean.subtitle)
+        self.assertNotIn("تنبيه", clean.subtitle)
+        broken = replace(self.sheet(), difference=-500)
+        with patch.object(balance_sheet, "build", return_value=broken):
+            table = reports.balance_sheet(self.con, END)
+        self.assertIn("غير متوازنة: الفرق 5.00", table.subtitle)
+        self.assertEqual(table.rows[0][0], "head")
+        self.assertIn("المعادلة غير متحققة؛ الفرق 5.00", table.rows[0][1][1])
+        self.post(DAY, "1110", "3500", 2_000)
+        self.assertIn("1 تنبيه محاسبي", reports.balance_sheet(self.con, END).subtitle)
