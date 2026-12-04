@@ -3,7 +3,7 @@ from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+                               QToolTip, QWidget)
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -15,6 +15,7 @@ from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
 
 PERIODS = dashboard_view.PERIODS
+DENIED = "غير مصرح بالعرض"
 # Collect.dc.html/Purchase.dc.html/Statement.dc.html have no standalone search-first entry point yet,
 # so these route to the nearest existing screen instead of a deep link; see design_decisions.md #15.
 # The icon name is one of morv.ui.icons.PATHS, matching the sidebar icon for that same screen.
@@ -140,7 +141,8 @@ class DashboardPage(QWidget):
         self.chart_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
         side.addWidget(title)
         side.addWidget(self.chart_total)
-        side.addWidget(muted("إجمالي الأيام السبعة"))
+        self.chart_hint = muted("إجمالي الأيام السبعة")
+        side.addWidget(self.chart_hint)
         side.addStretch(1)
         row.addLayout(side)
         self.chart = LineChart()
@@ -167,14 +169,24 @@ class DashboardPage(QWidget):
         lay.addLayout(self.top_col)
         return box
 
-    def _hide_treasury(self) -> None:
-        value, sub = self.kpi_values["cash"]
-        value.setText("—")
-        sub.setText("غير مصرح بالعرض")
+    def _mask_denied(self, allowed) -> None:
+        for key, (value, sub) in self.kpi_values.items():
+            if key not in allowed:
+                value.setText("—")
+                sub.setText(DENIED)
+        if "sales" not in allowed:
+            if self.chart.hover >= 0:
+                QToolTip.hideText()
+            self.chart.set_points(())
+            self.chart_total.setText("—")
+            self.chart_hint.setText(DENIED)
+        for key, layout in (("recent", self.recent_col), ("coll", self.pay_col), ("coll", self.top_col)):
+            if key not in allowed:
+                self._clear(layout)
+                layout.addWidget(muted(DENIED))
 
     def reload(self) -> None:
-        if not self.session.can("treasury.view"):
-            self._hide_treasury()
+        self._mask_denied(dashboard_view.visible_groups(self.session.con, self.session.user))
         self._fetch_gen += 1
         gen = self._fetch_gen
         period = self.period
@@ -188,26 +200,30 @@ class DashboardPage(QWidget):
                   on_done, self, self.session.con)
 
     def _on_data(self, v) -> None:
-        can_view_treasury = self.session.can("treasury.view")
-        if not can_view_treasury:
-            self._hide_treasury()
+        allowed = dashboard_view.visible_groups(self.session.con, self.session.user)
+        if v is not None:
+            allowed &= v.allowed
+        self._mask_denied(allowed)
         if v is None:
             return
         period_label = dict(PERIODS)[self.period]
-        self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
-        self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
-        self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
-        self.kpi_values["coll"][1].setText(period_label)
-        self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
-        self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
-        if can_view_treasury and v.cash_balance is not None:
+        if "sales" in allowed:
+            self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
+            self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
+            self.chart_hint.setText("إجمالي الأيام السبعة")
+            self._fill_chart(v)
+        if "coll" in allowed:
+            self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
+            self.kpi_values["coll"][1].setText(period_label)
+            self._fill_breakdown(v.pay_today, v.top_month)
+        if "due" in allowed:
+            self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
+            self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
+        if "cash" in allowed:
             self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
             self.kpi_values["cash"][1].setText(self._closing_text(v))
-        else:
-            self._hide_treasury()
-        self._fill_chart(v)
-        self._fill_recent(v.recent)
-        self._fill_breakdown(v.pay_today, v.top_month)
+        if "recent" in allowed:
+            self._fill_recent(v.recent)
 
     @staticmethod
     def _closing_text(v) -> str:
@@ -286,4 +302,5 @@ class DashboardPage(QWidget):
         while layout.count():
             item = layout.takeAt(0)
             if item.widget():
+                item.widget().hide()
                 item.widget().deleteLater()

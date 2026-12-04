@@ -17,6 +17,8 @@ SCENARIOS = {
     "daily_sales": lambda r, c: r.daily_sales(c, START, END),
     "stock_valuation": lambda r, c: r.stock_valuation(c, END),
     "slow_moving": lambda r, c: r.slow_moving(c, END, "30"),
+    "slow_moving_past": lambda r, c: r.slow_moving(c, "2026-11-30", "30"),
+    "stock_valuation_past": lambda r, c: r.stock_valuation(c, "2026-11-30"),
     "returns": lambda r, c: r.returns(c, START, END),
     "journal": lambda r, c: r.journal(c, START, END),
 }

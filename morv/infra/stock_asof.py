@@ -61,5 +61,14 @@ def lot_facts(con, end: str) -> tuple[dict[int, str], dict[int, str]]:
     return {i: d for i, (_k, d) in oldest.items()}, first
 
 
+def live_oldest_dot(con) -> dict[int, str]:
+    """Oldest DOT per item among lots holding stock now, straight from the lots table."""
+    oldest: dict[int, str] = {}
+    for item_id, dot in con.execute("SELECT item_id, dot FROM stock_lots WHERE qty_on_hand > 0 AND mfg_key IS NOT NULL "
+                                    "ORDER BY mfg_key, id"):
+        oldest.setdefault(item_id, dot)
+    return oldest
+
+
 def is_current(end: str) -> bool:
     return end >= date.today().isoformat()

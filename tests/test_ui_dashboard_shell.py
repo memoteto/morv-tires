@@ -83,10 +83,10 @@ class DashboardTest(unittest.TestCase):
     setUp = test_ui_w6_customer_dialogs.CustomerCentralDialogTest.setUp
 
     def view(self, totals=(0, 0, 0, 0, 0, 0, 125000)):
-        from morv.infra.dashboard_view import DashboardView
+        from morv.infra.dashboard_view import DashboardView, KPI_PERMISSIONS
         days = tuple((f"2026-11-{10 + i}", t) for i, t in enumerate(totals))
         return DashboardView("today", 125000, 2, 125000, 0, 0, 90000, days, (), (), (), (), (("1110", 90000),),
-                             None, 0, (0, 0, 0, 0, 0, 0, 2), sum(totals))
+                             None, 0, (0, 0, 0, 0, 0, 0, 2), sum(totals), frozenset(KPI_PERMISSIONS))
 
     def page(self):
         from morv.ui.dashboard_page import DashboardPage
@@ -124,6 +124,53 @@ class DashboardTest(unittest.TestCase):
                     if f.objectName() == "card" and f.isAncestorOf(page.chart))
         self.assertTrue(140 <= card.height() <= 160, card.height())
         self.assertGreaterEqual(page.chart.width(), 300)
+
+    def test_revocation_clears_all_denied_values_and_rejects_stale_results(self):
+        from dataclasses import replace
+
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.infra import dashboard_view, users
+
+        admin = self.session.user
+        cashier = users.create_user(self.con, admin, "dashcash", "كاشير", "Cashier123", "cashier")
+        permissions = ("sales.post", "reports.view", "installments.manage", "treasury.view")
+        for perm in permissions:
+            users.set_permission(self.con, admin, cashier.id, perm, True)
+        self.session.user = cashier
+        page = self.page()
+        view = replace(self.view(), due_amount=200000, due_count=1,
+                       recent=(("SI-1", "عميل وهمي", "cash", 125000, "2026-11-16"),),
+                       pay_today=(("cash", 125000),), top_month=(("خدمة", 1),))
+        page._on_data(view)
+        self.assertEqual(page.kpi_values["due"][0].text(), ltr(fmt(200000)))
+        self.assertEqual(len(page.chart.points), 7)
+        layouts = (page.recent_col, page.pay_col, page.top_col)
+        old_rows = tuple(layout.itemAt(0).widget() for layout in layouts)
+        self.assertTrue(all(not row.isHidden() for row in old_rows))
+        for perm in permissions:
+            users.set_permission(self.con, admin, cashier.id, perm, False)
+        for result in (None, view):
+            page._on_data(result)
+            for value, sub in page.kpi_values.values():
+                self.assertEqual((value.text(), sub.text()), ("—", "غير مصرح بالعرض"))
+            self.assertEqual(page.chart.points, ())
+            self.assertEqual(page.chart.accessibleName(), "")
+            self.assertEqual(page.chart_total.text(), "—")
+            self.assertEqual(page.chart_hint.text(), "غير مصرح بالعرض")
+            for layout in layouts:
+                self.assertEqual(layout.count(), 1)
+                self.assertEqual(layout.itemAt(0).widget().text(), "غير مصرح بالعرض")
+            self.assertTrue(all(row.isHidden() for row in old_rows))
+        denied = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+        users.set_permission(self.con, admin, cashier.id, "reports.view", True)
+        page._on_data(denied)
+        self.assertEqual(page.kpi_values["coll"][0].text(), "—")
+        fresh = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+        page._on_data(fresh)
+        self.assertEqual(page.kpi_values["coll"][0].text(), ltr(fmt(0)))
+        self.assertEqual(page.kpi_values["due"][0].text(), "—")
+        self.assertEqual(page.recent_col.itemAt(0).widget().text(), "غير مصرح بالعرض")
 
     def test_dashboard_fits_without_vertical_scroll_at_1366_by_768(self):
         from PySide6.QtWidgets import QScrollArea
