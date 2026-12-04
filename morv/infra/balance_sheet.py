@@ -7,6 +7,7 @@ from morv.core.money import fmt
 RESULT_LABEL = "نتيجة الأعمال المتراكمة غير المقفلة"
 CLEARING = "3500"
 CARD_BANK = "1220"
+KIND_OF_PREFIX = {"1": "asset", "2": "liability", "3": "equity", "4": "revenue", "5": "expense"}
 CARD_NOTE = "رصيد بنكي؛ لا يوجد حساب لمستحقات البطاقات غير المسوّاة، فإن وُجدت فهي ضمن هذا الرصيد"
 
 
@@ -40,7 +41,7 @@ class Statement:
 
 def _rows(con: sqlite3.Connection, end: str):
     return con.execute(
-        "SELECT a.code, a.name, a.kind, a.normal_side, a.parent_code, p.name, p.kind, "
+        "SELECT a.code, a.name, a.kind, a.normal_side, a.parent_code, p.name, "
         "coalesce(sum(l.debit), 0), coalesce(sum(l.credit), 0) FROM journal_lines l "
         "JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.code = l.account_code "
         "LEFT JOIN accounts p ON p.code = a.parent_code "
@@ -52,8 +53,8 @@ def build(con: sqlite3.Connection, end: str) -> Statement:
     groups: dict[str, dict[str, list[Line]]] = {"asset": {}, "liability": {}, "equity": {}}
     names: dict[str, str] = {}
     result, warnings = 0, []
-    for code, name, kind, side, parent, parent_name, parent_kind, debit, credit in _rows(con, end):
-        if parent_kind is not None and parent_kind != kind:
+    for code, name, kind, side, parent, parent_name, debit, credit in _rows(con, end):
+        if KIND_OF_PREFIX.get(code[:1]) != kind:
             warnings.append(f"الحساب {code} مصنف خلافًا لمجموعته؛ راجع دليل الحسابات")
         if kind in ("revenue", "expense"):
             result += credit - debit      # revenue adds, expense subtracts
@@ -93,14 +94,19 @@ def build(con: sqlite3.Connection, end: str) -> Statement:
 
 def table_rows(s: Statement):
     """Rows of (kind, code, name, amount, note) in reading order; warnings come first."""
-    rows = [("head", "", f"تنبيه: {w}", None, "") for w in s.warnings]
+    rows = []
+    if s.difference:
+        rows.append(("head", "", f"المعادلة غير متحققة: الأصول − (الالتزامات + حقوق الملكية) = {fmt(s.difference)}",
+                     None, ""))
+    rows += [("head", "", f"تنبيه: {w}", None, "") for w in s.warnings]
     for title, sections, total_label, total in (("الأصول", s.assets, "إجمالي الأصول", s.assets_total),
                                                 ("الالتزامات", s.liabilities, "إجمالي الالتزامات", s.liabilities_total)):
         rows.append(("head", "", title, None, ""))
         for section in sections:
             rows.append(("head", "", section.title, None, ""))
             rows += [("line", x.code, x.name, x.amount, x.note) for x in section.lines]
-            rows.append(("total", "", f"إجمالي {section.title}", section.total, ""))
+            if len(section.lines) > 1:
+                rows.append(("total", "", f"إجمالي {section.title}", section.total, ""))
         rows.append(("grand", "", total_label, total, ""))
     rows.append(("head", "", s.equity.title, None, ""))
     rows += [("line", x.code, x.name, x.amount, x.note) for x in s.equity.lines]

@@ -139,7 +139,12 @@ def income(con, start: str, end: str, compare: bool = False) -> Table:
 def balance_sheet(con, end: str) -> Table:
     _s, end = _range("0001-01-01", end)
     s = balance_sheet_report.build(con, end)
-    note = "الأصول = الالتزامات + حقوق الملكية" if s.difference == 0 else f"غير متوازنة: الفرق {fmt(s.difference)}"
+    if s.difference:
+        note = f"غير متوازنة: الفرق {fmt(s.difference)}"
+    else:
+        note = "متوازنة حسابيًا: الأصول = الالتزامات + حقوق الملكية"
+    if s.warnings:
+        note += f" · فيها {len(s.warnings)} تنبيه محاسبي؛ لا تُعتمد قبل مراجعته"
     rows = tuple((kind, (code, name, amount, text)) for kind, code, name, amount, text
                  in balance_sheet_report.table_rows(s))
     return Table("balance_sheet", TITLES["balance_sheet"], f"حتى {end} · {note}",

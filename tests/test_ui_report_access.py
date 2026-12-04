@@ -180,6 +180,46 @@ class ReportAccessScreenTest(unittest.TestCase):
                 self.assertFalse(list(self.tmp.glob("*.part")))
                 self.assertIsNone(page.table)
 
+    def test_balance_sheet_needs_both_rights_and_withdrawal_blocks_every_export(self):
+        for index, perms in enumerate((["reports.view"], ["items.cost_view"])):
+            page = self.page(self.user_session(f"bsrefused{index}", perms), "balance_sheet")
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+            self.assertFalse(page.export_pdf_btn.isEnabled())
+        for right in ("items.cost_view", "reports.view"):
+            page = self.page(self.user_session("bsboth_" + right[:5], ["reports.view", "items.cost_view"]),
+                             "balance_sheet")
+            self.assertEqual(page.table.key, "balance_sheet")
+            self.users.set_permission(self.con, self.admin, self.uid, right, False)
+            for name, export in ((f"{right}.csv", page.export_csv_to), (f"{right}.xlsx", page.export_xlsx_to),
+                                 (f"{right}.pdf", page.export_pdf_to)):
+                export(str(self.tmp / name))
+                self.assertFalse((self.tmp / name).exists(), name)
+            self.assertIsNone(page.table)
+            self.assertEqual(page.model.rows, [])
+
+    def test_balance_sheet_exports_keep_every_row_and_warning(self):
+        import csv
+
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-10", "test", 991, "x",
+                              [("1110", 25_000, 0), ("3500", 0, 25_000)])
+        page = self.page(self.user_session("bsexport", ["reports.view", "items.cost_view"]), "balance_sheet")
+        page.export_csv_to(str(self.tmp / "bs.csv"))
+        with (self.tmp / "bs.csv").open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(tuple(rows[2]), page.table.headers)
+        body = rows[3:]
+        self.assertEqual(len(body), len(page.table.rows))
+        text = " ".join(" ".join(r) for r in body)
+        self.assertIn("3500", text)
+        self.assertIn("تنبيه", text)
+        self.assertIn("نتيجة الأعمال المتراكمة غير المقفلة", text)
+        page.export_pdf_to(str(self.tmp / "bs.pdf"))
+        self.assertEqual((self.tmp / "bs.pdf").read_bytes()[:4], b"%PDF")
+
 
 if __name__ == "__main__":
     unittest.main()

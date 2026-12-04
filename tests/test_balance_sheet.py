@@ -2,7 +2,7 @@
 from datetime import date
 
 from morv.core.sales_rules import Payment
-from morv.infra import (balance_sheet, cash_closing, customer_deposits, income_statement, ledger, opening_balances,
+from morv.infra import (income_statement, users, balance_sheet, cash_closing, customer_deposits, ledger, opening_balances,
                         period_lock, profit, purchasing, reports, sale_returns, sales, treasury)
 from morv.infra.db.connection import transaction
 from morv.infra.opening_balances import OpeningLine
@@ -10,12 +10,13 @@ from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
 from tests import test_reports_batch2 as base
+from tests.balance_sheet_check import SheetChecks
 
 DAY = "2026-11-10"
 END = "2026-11-30"
 
 
-class BalanceSheetTest(base._Base):
+class BalanceSheetTest(SheetChecks, base._Base):
     def setUp(self):
         super().setUp()
         self.entries = 0
@@ -25,40 +26,6 @@ class BalanceSheetTest(base._Base):
         with transaction(self.con):
             ledger.post_entry(self.con, self.admin, day, "test", 900 + self.entries, "قيد وهمي",
                               [(debit, amount, 0), (credit, 0, amount)])
-
-    def sheet(self, day=END):
-        return balance_sheet.build(self.con, day)
-
-    def lines(self, s):
-        every = [line for sec in (*s.assets, *s.liabilities) for line in sec.lines] + list(s.equity.lines)
-        return {line.code: line for line in every if line.code}
-
-    def natural(self, code, day):
-        debit, credit = self.con.execute(
-            "SELECT coalesce(sum(l.debit),0), coalesce(sum(l.credit),0) FROM journal_lines l JOIN journal_entries e "
-            "ON e.id = l.entry_id WHERE e.status='posted' AND l.account_code=? AND e.entry_date<=?",
-            (code, day)).fetchone()
-        kind = self.con.execute("SELECT kind FROM accounts WHERE code=?", (code,)).fetchone()[0]
-        return debit - credit if kind == "asset" else credit - debit
-
-    def assert_sound(self, day=END):
-        """Equation, per-line tie to the ledger and the result against the income statement."""
-        s = self.sheet(day)
-        self.assertEqual(s.difference, 0)
-        self.assertEqual(s.assets_total, s.liabilities_total + s.equity.total)
-        shown = self.lines(s)
-        for code, line in shown.items():
-            self.assertEqual(line.amount, self.natural(code, day), code)
-        used = {r[0] for r in self.con.execute(
-            "SELECT DISTINCT l.account_code FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
-            "JOIN accounts a ON a.code = l.account_code WHERE e.status='posted' AND e.entry_date<=? "
-            "AND a.kind IN ('asset','liability','equity')", (day,))}
-        for code in used - set(shown):
-            self.assertEqual(self.natural(code, day), 0, code)
-        self.assertEqual(s.result, income_statement.build(self.con, "0001-01-01", day).net_result)
-        table = reports.balance_sheet(self.con, day)
-        self.assertIn("الأصول = الالتزامات + حقوق الملكية", table.subtitle)
-        return s
 
     def test_a_new_shop_has_an_empty_balanced_sheet_with_the_result_line(self):
         s = self.assert_sound()
@@ -218,3 +185,51 @@ class BalanceSheetTest(base._Base):
         self.assertIn("balance_sheet", report_access.DENIED_WITHOUT_COST)
         self.assertIn("balance_sheet", reports.KEYS)
         self.assertEqual(reports.build(self.con, "balance_sheet", "2026-01-01", END).key, "balance_sheet")
+
+    def test_accounts_whose_code_prefix_and_kind_disagree_diverge_from_the_income_statement_and_are_flagged(self):
+        for code, name, kind, side in (("3980", "مصروف شاذ", "expense", "debit"), ("5995", "أصل شاذ", "asset", "debit")):
+            self.con.execute("INSERT INTO accounts (code, name, parent_code, kind, normal_side, postable, system, active) "
+                             "VALUES (?, ?, NULL, ?, ?, 1, 0, 1)", (code, name, kind, side))
+        self.post(DAY, "1110", "4110", 50_000)
+        self.post(DAY, "3980", "1110", 7_000)                  # an expense by kind, outside 4xxx/5xxx by code
+        self.post(DAY, "5995", "1110", 4_000)                  # an asset by kind, inside 5xxx by code
+        s = self.sheet()
+        self.assertEqual(s.difference, 0)
+        self.assertEqual(s.result, 50_000 - 7_000)             # by kind
+        self.assertEqual(self.lines(s)["5995"].amount, 4_000)
+        income = income_statement.build(self.con, "0001-01-01", END).net_result
+        self.assertEqual(income, 50_000)                       # it reads only its own groups: the reports disagree
+        self.assertNotEqual(s.result, income)
+        flagged = [w for w in s.warnings if "مجموعته" in w]
+        self.assertEqual(sorted(w.split()[1] for w in flagged), ["3980", "5995"])
+
+    def test_every_standard_account_agrees_between_the_two_statements(self):
+        for code in [r[0] for r in self.con.execute("SELECT code FROM accounts")]:
+            kind = self.con.execute("SELECT kind FROM accounts WHERE code=?", (code,)).fetchone()[0]
+            self.assertEqual(balance_sheet.KIND_OF_PREFIX[code[0]], kind, code)
+
+    def cashier(self, name, perms):
+        user = users.create_user(self.con, self.admin, name, name, "Karim12345", "cashier")
+        for perm in perms:
+            users.set_permission(self.con, self.admin, user.id, perm, True)
+        return users.get_user(self.con, user.id)
+
+    def test_access_needs_both_rights_and_is_enforced_before_building(self):
+        from unittest.mock import patch
+
+        from morv.infra.reports import ReportError
+        self.post(DAY, "1110", "4110", 1_000)
+        expected = reports.build(self.con, "balance_sheet", "2026-01-01", END)
+        cases = {"view-only": (["reports.view"], False), "cost-only": (["items.cost_view"], False),
+                 "none": ([], False), "both": (["reports.view", "items.cost_view"], True)}
+        for name, (perms, allowed) in cases.items():
+            actor = self.cashier("u_" + name.replace("-", "_"), perms)
+            with self.subTest(name):
+                if allowed:
+                    self.assertEqual(reports.build_for(self.con, actor, "balance_sheet", "2026-01-01", END), expected)
+                    continue
+                with patch.object(reports, "build", wraps=reports.build) as build:
+                    with self.assertRaises(ReportError):
+                        reports.build_for(self.con, actor, "balance_sheet", "2026-01-01", END)
+                    build.assert_not_called()
+        self.assertEqual(reports.build_for(self.con, self.admin, "balance_sheet", "2026-01-01", END), expected)
