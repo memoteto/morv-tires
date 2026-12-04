@@ -6,12 +6,29 @@ from morv.infra.opening_balances import OpeningLine
 from morv.infra.purchase_returns import ReturnLine
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.stock_adjustments import AdjustLine
-from tests.test_reports_batch2 import SalesProfitTest
+from morv.core.sales_rules import Payment
+from morv.infra import purchasing, sales
+from morv.infra.purchasing import PurchaseLine
+from morv.infra.sales import SaleLineIn
+from tests import test_reports_batch2 as base
 
 DAYS = [(date(2026, 10, 30) + timedelta(days=n)).isoformat() for n in range(33)]
 
 
-class StockAsOfTest(SalesProfitTest):
+class StockAsOfTest(base._Base):
+    def setUp(self):
+        super().setUp()
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        self.tire = self.item("tire", "TR-1")
+        for qty, cost, dot in ((2, 100000, "2024"), (2, 120000, "2124")):
+            purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=sup,
+                                    supplier_invoice_no=self.key("S"), invoice_date="2026-11-01",
+                                    lines=[PurchaseLine(self.tire, qty, cost, dot)])
+        self.sale = sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                                    lines=[SaleLineIn(self.tire, 3, 200000)],
+                                    payments=[Payment("cash", 600000, received=600000)], sale_date="2026-11-10")
+
     def ledger_1410(self, day):
         return self.con.execute(
             "SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e "
