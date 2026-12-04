@@ -2,9 +2,9 @@
 import uuid
 from datetime import date, datetime
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
@@ -25,7 +25,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, party_field, phone_query)
 from morv.ui.notifications import notify
-from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 TIER_ATTR = {"retail": "price_retail", "wholesale": "price_wholesale", "super": "price_super"}
 TIER_LABELS = {"retail": "قطاعي (تجزئة)", "wholesale": "جملة", "super": "جملة الجملة"}
@@ -326,6 +326,8 @@ class PosPage(QWidget):
         rec = QHBoxLayout()
         self.pay1_received = ltr_edit("0.00")
         self.pay1_received.textChanged.connect(self._refresh_change)
+        self.pay1_received.installEventFilter(self)
+        self.pay1_received.setToolTip("Enter: الانتقال إلى زر الاعتماد دون ترحيل")
         rec.addWidget(muted("المبلغ المستلم"))
         rec.addStretch(1)
         rec.addWidget(self.pay1_received, 2)
@@ -383,6 +385,8 @@ class PosPage(QWidget):
 
         self.post_btn = QPushButton("اعتماد وتحصيل")
         self.post_btn.setObjectName("primary")
+        self.post_btn.setAutoDefault(False)
+        self.post_btn.setDefault(False)
         self.post_btn.setIcon(icons.icon("check", tokens.ICON_ON_PRIMARY, 18))
         self.post_btn.setProperty("shortcutBadge", True)
         inner = QHBoxLayout(self.post_btn)
@@ -393,6 +397,8 @@ class PosPage(QWidget):
         self.summary_footer.add_action(self.post_btn)
         self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.post_print_btn = QPushButton("اعتماد وطباعة")
+        self.post_print_btn.setAutoDefault(False)
+        self.post_print_btn.setDefault(False)
         self.post_print_btn.setIcon(icons.icon("printer", tokens.ICON_MUTED, 16))
         self.post_print_btn.setToolTip("اعتماد وطباعة (F10)")
         self.post_print_btn.clicked.connect(lambda: self.post(and_print=True))
@@ -440,12 +446,81 @@ class PosPage(QWidget):
                           ("F9", self.post), ("F10", lambda: self.post(and_print=True))):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(ctx)
+            if key in ("F9", "F10"):
+                sc.setAutoRepeat(False)
             sc.activated.connect(slot)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.item_search.setFocus()
 
     def _focus_last_quantity(self) -> None:
         if self._rows:
             self._rows[-1]["qty_spin"].setFocus()
             self._rows[-1]["qty_spin"].selectAll()
+
+    def _keyboard_row(self, widget):
+        return next((row for row in self._rows
+                     if widget is row["widget"] or row["widget"].isAncestorOf(widget)), None)
+
+    @staticmethod
+    def _row_snapshot(row):
+        return (row["qty_spin"].value(), row["price_edit"].text(), row["disc_edit"].text(),
+                row["lot"], row["lot_id"], row["reason"])
+
+    def _row_is_live(self, row) -> bool:
+        return any(current is row for current in self._rows)
+
+    def _focus_row_quantity(self, row) -> None:
+        if self._row_is_live(row):
+            row["qty_spin"].setFocus()
+            if self._row_is_live(row):
+                row["qty_spin"].selectAll()
+
+    def _row_key(self, row, key) -> None:
+        if self._busy or QApplication.activeModalWidget() is not None:
+            return
+        index = next((i for i, current in enumerate(self._rows) if current is row), None)
+        if index is None:
+            return
+        if key != Qt.Key.Key_Delete:
+            target = index + (-1 if key == Qt.Key.Key_Up else 1)
+            if 0 <= target < len(self._rows):
+                self._focus_row_quantity(self._rows[target])
+            return
+        # Committing the focused editor may merge DOT rows. Never delete a changed or replaced row.
+        row["qty_spin"].interpretText()
+        before = self._row_snapshot(row)
+        if not ask(self, "حذف سطر الفاتورة", f"هل تريد حذف سطر «{row['name']}» من المسودة؟", danger=True):
+            return
+        if self._busy or not self._row_is_live(row) or self._row_snapshot(row) != before:
+            self.notice.show_message("تغيّر السطر؛ راجع الأصناف قبل الحذف.", "warn")
+            return
+        self._remove_row(row)
+        if self._rows:
+            self._focus_row_quantity(self._rows[min(index, len(self._rows) - 1)])
+        else:
+            self.item_search.setFocus()
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            key, mods = event.key(), event.modifiers()
+            cash_enter = (watched is getattr(self, "pay1_received", None)
+                          and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                          and mods in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier))
+            row_key = (mods == Qt.KeyboardModifier.ControlModifier
+                       and key in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Delete))
+            row = self._keyboard_row(watched) if row_key else None
+            if cash_enter or row is not None:
+                event.accept()
+                if event.type() == QEvent.Type.KeyPress and self.isVisible():
+                    if cash_enter:
+                        if not self._busy and self.post_btn.isVisible() and self.post_btn.isEnabled():
+                            self.post_btn.setFocus()
+                    elif key != Qt.Key.Key_Delete or not event.isAutoRepeat():
+                        self._row_key(row, key)
+                return True
+        return super().eventFilter(watched, event)
 
     def _focus_customer(self) -> None:
         self.customer.open_search()
@@ -618,7 +693,8 @@ class PosPage(QWidget):
         del_btn.setFlat(True)
         del_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         del_btn.setFixedSize(30, 30)
-        del_btn.setToolTip("حذف السطر")
+        del_btn.setToolTip("حذف السطر · Ctrl+Delete")
+        qty_spin.setToolTip("Ctrl+↑ / Ctrl+↓: التنقل بين السطور · Ctrl+Delete: حذف السطر")
         h.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
@@ -637,6 +713,8 @@ class PosPage(QWidget):
         self._line_table.register_sale_row(row_w, tax_lbl)
         position = len(self._rows) if index is None else index
         self._rows.insert(position, row)
+        for control in (qty_spin, qty_spin.lineEdit(), price_edit, disc_edit, dot_btn, minus_btn, plus_btn, del_btn):
+            control.installEventFilter(self)
         self.empty_label.hide()
         # Rows sit before the trailing stretch (always the layout's last item) so they stay stacked at the top.
         self._rows_container.insertWidget(position + 1, row_w)       # Index 0 is the empty-invoice hint
