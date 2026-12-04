@@ -38,6 +38,19 @@ class LineChartTest(unittest.TestCase):
                     self.assertEqual(y == baseline, v == 0)
                 self.assertFalse(chart.grab().isNull())
 
+    def test_negative_and_mixed_days_fit_around_the_zero_baseline(self):
+        for values in ([-900, 0, 450, -100, 0, 1, 8], [-1, -2, -900, -3, -2, -7, -8]):
+            with self.subTest(values=values):
+                chart = self.chart(values)
+                top, bottom = max(0, max(values)), min(0, min(values))
+                zero = chart.y_at(0, top, bottom)
+                for value in values:
+                    y = chart.y_at(value, top, bottom)
+                    self.assertTrue(chart.plot_rect().top() - 0.01 <= y <= chart.plot_rect().bottom() + 0.01)
+                    self.assertEqual(y > zero, value < 0)
+                    self.assertEqual(y < zero, value > 0)
+                self.assertFalse(chart.grab().isNull())
+
     def test_days_run_oldest_left_to_newest_right_and_follow_the_width(self):
         for width in (320, 520, 1100):
             with self.subTest(width=width):
@@ -119,7 +132,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([p.value for p in page.chart.points], [100, 0, 250, 0, 0, 30, 400])
         self.assertEqual(page.chart.points[-1].label, "11-16")
         self.assertIn("عدد الفواتير: " + ltr("2"), page.chart.points[-1].tip)
-        self.assertIn("المبيعات: " + ltr(fmt(400)), page.chart.points[-1].tip)
+        self.assertIn("صافي المبيعات: " + ltr(fmt(400)), page.chart.points[-1].tip)
         card = next(f for f in page.chart.window().findChildren(QFrame)
                     if f.objectName() == "card" and f.isAncestorOf(page.chart))
         self.assertTrue(140 <= card.height() <= 160, card.height())
@@ -179,6 +192,31 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(page.kpi_values["due"][0].text(), "—")
         self.assertEqual(page.recent_col.itemAt(0).widget().text(), "غير مصرح بالعرض")
 
+    def test_loading_failure_and_retry_clear_values_and_ignore_old_results(self):
+        from dataclasses import replace
+
+        from morv.ui.dashboard_page import LOAD_FAILED, LOADING
+        page = self.page()
+        page._on_data(self.view())
+        callbacks = []
+        with patch("morv.ui.dashboard_page.run_async", side_effect=lambda _f, done, *_args: callbacks.append(done)):
+            page.reload()
+            self.assertEqual(page.kpi_values["sales"][0].text(), "—")
+            self.assertEqual(page.kpi_values["sales"][1].text(), LOADING)
+            self.assertEqual(page.chart.points, ())
+            page._pick_period("week")
+            callbacks[0](self.view(), "")
+            self.assertEqual(page.kpi_values["sales"][1].text(), LOADING)
+            callbacks[1](None, "private database failure")
+            for value, sub in page.kpi_values.values():
+                self.assertEqual((value.text(), sub.text()), ("—", LOAD_FAILED))
+            self.assertEqual(page.chart_hint.text(), LOAD_FAILED)
+            self.assertEqual(page.chart.accessibleName(), "")
+            page.period_buttons["week"].click()
+            self.assertEqual(len(callbacks), 3)
+            callbacks[2](replace(self.view(), period="week"), "")
+            self.assertNotEqual(page.kpi_values["sales"][0].text(), "—")
+
     def test_dashboard_fits_without_vertical_scroll_at_1366_by_768(self):
         from PySide6.QtWidgets import QScrollArea
         page = self.page()
@@ -208,6 +246,40 @@ class ShellSessionTest(unittest.TestCase):
         win.show()
         self.app.processEvents()
         return win
+
+    def test_dashboard_kpi_navigation_uses_existing_destinations_and_live_rights(self):
+        from morv.infra import dashboard_view, users
+        from morv.ui.dashboard_page import kpi_destination
+
+        win = self.window()
+        home = win.pages["home"]
+        home._pick_period("week")
+        home.kpi_buttons["sales"].click()
+        report = win.pages["reports"]
+        self.assertIs(win.stack.currentWidget(), report)
+        self.assertEqual(report.report_combo.currentData(), "daily_sales")
+        self.assertEqual((report.from_edit.text(), report.to_edit.text()), dashboard_view.period_range("week"))
+        win.go_key("home")
+        home.kpi_buttons["due"].click()
+        contracts = win.pages["installments"]
+        self.assertIs(win.stack.currentWidget(), contracts)
+        self.assertIs(contracts.currentWidget(), contracts.list_page)
+        self.assertEqual(contracts.list_page.filter_key, "all")
+        win.go_key("home")
+        home.kpi_buttons["cash"].click()
+        self.assertIs(win.stack.currentWidget(), win.pages["treasury"])
+        cashier = users.create_user(self.con, self.session.user, "dashroute", "كاشير", "Cash12345", "cashier")
+        users.set_permission(self.con, self.session.user, cashier.id, "reports.view", True)
+        users.set_permission(self.con, self.session.user, cashier.id, "treasury.view", False)
+        admin = self.session.user
+        self.session.user = cashier
+        self.assertEqual(kpi_destination(self.session, "coll"), "collections")
+        self.assertIsNone(kpi_destination(self.session, "cash"))
+        users.set_permission(self.con, admin, cashier.id, "reports.view", False)
+        with patch.object(win, "go_key") as navigate:
+            win.dashboard_navigate("kpi:coll")
+            win.dashboard_navigate("kpi:cash")
+            navigate.assert_not_called()
 
     def test_topbar_keeps_title_search_and_bell_with_the_bell_at_the_far_left(self):
         from PySide6.QtWidgets import QToolButton
