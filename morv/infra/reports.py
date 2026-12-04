@@ -13,19 +13,19 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
+from morv.infra import balance_sheet as balance_sheet_report, customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
-GROUPS = (("المالية", ("income", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
+GROUPS = (("المالية", ("income", "balance_sheet", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
-TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
+TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
           "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "كشف حساب",
           "aging": "أعمار ديون التقسيط", "credit_aging": "أعمار البيع الآجل",
@@ -134,6 +134,16 @@ def income(con, start: str, end: str, compare: bool = False) -> Table:
     return Table("income", TITLES["income"], f"من {start} إلى {end} مقارنة بـ {p_start} إلى {p_end}",
                  ("الحساب", "البند", "الفترة", "الفترة السابقة", "التغيّر", "النسبة"),
                  (CODE, TEXT, MONEY, MONEY, MONEY, CODE), tuple(rows), 1)
+
+
+def balance_sheet(con, end: str) -> Table:
+    _s, end = _range("0001-01-01", end)
+    s = balance_sheet_report.build(con, end)
+    note = "الأصول = الالتزامات + حقوق الملكية" if s.difference == 0 else f"غير متوازنة: الفرق {fmt(s.difference)}"
+    rows = tuple((kind, (code, name, amount, text)) for kind, code, name, amount, text
+                 in balance_sheet_report.table_rows(s))
+    return Table("balance_sheet", TITLES["balance_sheet"], f"حتى {end} · {note}",
+                 ("الحساب", "البند", "المبلغ", "ملاحظة"), (CODE, TEXT, MONEY, TEXT), rows, 3)
 
 
 def trial_balance(con, end: str) -> Table:
@@ -1085,6 +1095,8 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return income(con, start, end, compare)
     if key == "trial":
         return trial_balance(con, end)
+    if key == "balance_sheet":
+        return balance_sheet(con, end)
     if key == "ledger":
         return account_statement(con, account, start, end)
     if key == "sales_profit":

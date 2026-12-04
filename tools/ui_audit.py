@@ -540,6 +540,22 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
+def _capture_balance_sheet(win, app, out, tag, report):
+    win.go_key("reports")
+    _settle(app)
+    page = win.stack.currentWidget()
+    previous = page.report_combo.currentIndex()
+    try:
+        page.report_combo.setCurrentIndex(page.report_combo.findData("balance_sheet"))
+        _settle(app)
+        if page.table is None or page.table.key != "balance_sheet":
+            raise RuntimeError("audit: balance sheet unavailable")
+        _capture_checked(win, app, out, f"page_reports_balance_sheet_{tag}", report)
+    finally:
+        page.report_combo.setCurrentIndex(previous)
+        _settle(app)
+
+
 def _capture_vat_print_preview(win, app, out, tag, report, screen_h):
     from morv.ui.printing import PrintPreview
     from tools.print_samples import _shop, _vat_sale
@@ -1253,6 +1269,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
