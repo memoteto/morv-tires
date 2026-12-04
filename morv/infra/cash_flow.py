@@ -41,10 +41,12 @@ class Statement:
     warnings: tuple[str, ...]
 
 
-def _cash_balance(con: sqlite3.Connection, day: str) -> int:
+def _cash_balance(con: sqlite3.Connection, day: str, before: bool = False) -> int:
+    """Cash balance up to day inclusive, or strictly before it; no date arithmetic so 0001-01-01 is safe."""
     return con.execute(
         "SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e "
-        f"ON e.id = l.entry_id WHERE e.status = 'posted' AND e.entry_date <= ? AND l.account_code IN ({_MARKS})",
+        f"ON e.id = l.entry_id WHERE e.status = 'posted' AND e.entry_date {'<' if before else '<='} ? "
+        f"AND l.account_code IN ({_MARKS})",
         (day, *rules.CASH_ACCOUNTS)).fetchone()[0]
 
 
@@ -72,8 +74,6 @@ def _entries(con: sqlite3.Connection, start: str, end: str):
 
 def build(con: sqlite3.Connection, start: str, end: str) -> Statement:
     """Receipts and payments are the real cash lines of each entry; nothing is derived from counter lines."""
-    from datetime import date, timedelta
-    before = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
     kinds = _effective_kinds(con)
     totals: dict[str, list[int]] = {}
     odd: dict[str, list[int]] = {}
@@ -98,7 +98,7 @@ def build(con: sqlite3.Connection, start: str, end: str) -> Statement:
         bucket[1] += paid
     flows = tuple(Flow(k, *totals[k]) for k in rules.CATEGORIES if k in totals)
     unclassified = tuple((s, *v) for s, v in sorted(odd.items()))
-    opening, closing = _cash_balance(con, before), _cash_balance(con, end)
+    opening, closing = _cash_balance(con, start, before=True), _cash_balance(con, end)
     shown = (sum(f.receipts - f.payments for f in flows) + sum(r - p for _s, _n, r, p in unclassified) + adjustment)
     warnings = [f"{source_name(s)}: {n} قيد نقدي غير مصنف بثقة (مقبوض {fmt(r)}، مدفوع {fmt(p)})؛ راجعه"
                 for s, n, r, p in unclassified]

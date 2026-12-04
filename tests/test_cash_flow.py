@@ -62,6 +62,14 @@ class CashFlowTest(base._Base):
         self.assertEqual(s.opening + sum(f.receipts - f.payments for f in s.flows)
                          + sum(r - p for _s, _n, r, p in s.unclassified) + s.adjustment, s.closing)
 
+    def test_all_periods_from_year_one_does_not_overflow_and_ties(self):
+        self.buy()
+        self.sell(1, [("cash", 200_000, 200_000)])
+        s = cash_flow.build(self.con, "0001-01-01", date.today().isoformat())
+        self.assertEqual(s.opening, 0)
+        self.assertEqual(self.flows(s), {"sales": (200_000, 0)})
+        self.assert_ties(s)
+
     # ---- sales and customers ----
     def test_cash_card_and_wallet_sales_are_receipts_and_credit_sales_are_not(self):
         self.buy()
