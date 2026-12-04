@@ -1,0 +1,5 @@
+source_ref=phase-rep02a-balance-sheet
+source_sha=5974267a4039d9e0bf017e3709e9f7fc2073851b
+checkout_sha=fce03abe43e95ac88396120b26ec861f295a6632
+run_id=47346530869
+run_attempt=1
