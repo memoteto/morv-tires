@@ -220,6 +220,40 @@ class ReportAccessScreenTest(unittest.TestCase):
         page.export_pdf_to(str(self.tmp / "bs.pdf"))
         self.assertEqual((self.tmp / "bs.pdf").read_bytes()[:4], b"%PDF")
 
+    def test_cash_flow_needs_both_rights_and_withdrawal_blocks_every_export(self):
+        for index, perms in enumerate((["reports.view"], ["items.cost_view"])):
+            page = self.page(self.user_session(f"cfrefused{index}", perms), "cash_flow")
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+        page = self.page(self.user_session("cfboth", ["reports.view", "items.cost_view"]), "cash_flow")
+        self.assertEqual(page.table.key, "cash_flow")
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("cf.csv", page.export_csv_to), ("cf.xlsx", page.export_xlsx_to),
+                             ("cf.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_cash_flow_exports_keep_every_row_and_warning(self):
+        import csv
+
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-10", "test", 992, "x",
+                              [("1120", 4_000, 0), ("1110", 0, 4_000)])
+        page = self.page(self.user_session("cfexport", ["reports.view", "items.cost_view"]), "cash_flow")
+        page.export_csv_to(str(self.tmp / "cf.csv"))
+        with (self.tmp / "cf.csv").open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(tuple(rows[2]), page.table.headers)
+        self.assertEqual(len(rows[3:]), len(page.table.rows))
+        text = " ".join(" ".join(r) for r in rows[3:])
+        self.assertIn("تنبيه", text)
+        self.assertIn("1120", text)
+        page.export_pdf_to(str(self.tmp / "cf.pdf"))
+        self.assertEqual((self.tmp / "cf.pdf").read_bytes()[:4], b"%PDF")
+
 
 if __name__ == "__main__":
     unittest.main()
