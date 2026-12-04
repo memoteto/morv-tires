@@ -196,7 +196,7 @@ class PosStockFlowTest(PosFixture):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         from morv.ui import dot_pick_dialog
-        from tests.qt_app import own_widget
+        from tests.qt_app import own_widget, wait_until
 
         form = self.page()
         row = self.add_item(form, "tire", "TR-FLOW", 1)
@@ -204,6 +204,9 @@ class PosStockFlowTest(PosFixture):
         dlg = own_widget(self, dot_pick_dialog.DotPickDialog(
             self.session, lots, free, None, auto, lambda _lot: 150000, parent=form))
         dlg.show()
+        dlg.activateWindow()
+        # Focus needs an active window; without it the result depends on tests run earlier on Windows.
+        self.assertTrue(wait_until(dlg.isActiveWindow))
         self.app.processEvents()
         self.assertEqual(dlg._chosen(), auto)
         dlg.view.setFocus()
