@@ -1104,6 +1104,33 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
         toast.dismiss()
 
 
+def _capture_global_search(win, app, out, tag, report, height):
+    from morv.ui.global_search import GlobalSearchDialog
+    from morv.ui.widgets import dispose
+
+    dlg = GlobalSearchDialog(win.session, win)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_global_search_empty_{tag}", report, dialog=True, screen_h=height)
+        dlg.search.setText("AUDIT-SEARCH")
+        dlg._timer.stop()
+        dlg._launch()
+        _settle(app)
+        if dlg.results.currentItem() is None:
+            raise RuntimeError("global search did not return a selectable record")
+        _capture_checked(dlg, app, out, f"dlg_global_search_results_{tag}", report, dialog=True, screen_h=height)
+        dlg.search.setText("NO-SUCH-AUDIT-RECORD")
+        dlg._timer.stop()
+        dlg._launch()
+        _settle(app)
+        if dlg.results.count() or dlg._running:
+            raise RuntimeError("global search empty result did not settle")
+        _capture_checked(dlg, app, out, f"dlg_global_search_no_match_{tag}", report, dialog=True, screen_h=height)
+    finally:
+        dlg.reject()
+        dispose(dlg, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1220,6 +1247,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     tabs.setCurrentIndex(0)
                     _settle(app)
             if not documents_only:
+                _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -1278,6 +1306,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             for state in ("folded", "expanded"):
                 required.add(f"dlg_whatsapp_card_{kind}_{state}_{tag}")
         if not documents_only:
+            for state in ("empty", "results", "no_match"):
+                required.add(f"dlg_global_search_{state}_{tag}")
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")

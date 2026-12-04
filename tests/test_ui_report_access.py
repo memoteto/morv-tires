@@ -5,8 +5,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from tests.qt_app import capture_refusals, get_app, require_qt
+from tests.qt_app import capture_refusals, get_app, require_qt, wait_until
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -54,9 +55,24 @@ class ReportAccessScreenTest(unittest.TestCase):
             path = self.tmp / name
             export(str(path))
             self.assertTrue(path.exists(), name)
-        text = (self.tmp / "a.csv").read_text(encoding="utf-8-sig")
+        import csv
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_from_string
+        with (self.tmp / "a.csv").open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(tuple(rows[2]), page.table.headers)
+        self.assertEqual(len(rows[3:]), len(page.table.rows))
         for word in ("الربح", "الهامش", "التكلفة"):
-            self.assertNotIn(word, text)
+            self.assertNotIn(word, (self.tmp / "a.csv").read_text(encoding="utf-8-sig"))
+        workbook = load_workbook(self.tmp / "a.xlsx")
+        try:
+            sheet = workbook.active
+            header = coordinate_from_string(sheet.freeze_panes)[1] - 1
+            self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
+            self.assertEqual(sheet.max_row, header + len(page.table.rows))
+        finally:
+            workbook.close()
+        self.assertEqual((self.tmp / "a.pdf").read_bytes()[:4], b"%PDF")
         self.assertEqual(self.shown, [])
 
     def test_stock_valuation_is_refused_without_cost_right_and_exports_stay_off(self):
@@ -96,6 +112,73 @@ class ReportAccessScreenTest(unittest.TestCase):
         page._on_fetch_done(rows, None, None, page._fetch_gen)
         self.assertIsNone(page.table)
         self.assertEqual(page.model.rows, [])
+
+    def test_preview_after_revocation_cannot_reopen_cached_cost(self):
+        page = self.page(self.user_session("preview", ["reports.view", "items.cost_view"]), "sales_profit")
+        row_id = page.model.rows[0][0]
+        page.show_preview_id(row_id)
+        self.assertFalse(page.preview.isHidden())
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        page.show_preview_id(row_id)
+        self.assertIsNone(page.table)
+        self.assertTrue(page.preview.isHidden())
+        self.assertEqual(page.model.rows, [])
+
+    def test_visible_cached_report_is_cleared_without_user_action(self):
+        page = self.page(self.user_session("visible", ["reports.view", "items.cost_view"]), "sales_profit")
+        page.show()
+        page.show_preview_id(page.model.rows[0][0])
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        self.assertTrue(wait_until(lambda: page.table is None))
+        self.assertTrue(page.preview.isHidden())
+        self.assertEqual(page.model.rows, [])
+        self.assertNotIn("تخصيص طبقات", page.count_label.text())
+        self.assertEqual(self.shown, [])
+
+    def test_journal_csv_refuses_revocation_inside_the_read_snapshot(self):
+        from morv.infra import reports
+        from morv.infra.db.connection import open_db
+        page = self.page(self.user_session("stream", ["reports.view", "items.cost_view"]), "journal")
+        target = self.tmp / "journal.csv"
+        target.write_bytes(b"previous")
+        writer = open_db(self.tmp / "morv_tires.db")
+        self.addCleanup(writer.close)
+        original = reports._journal_groups
+        revoked = []
+
+        def groups(con, start, end):
+            for group in original(con, start, end):
+                if not revoked:
+                    self.users.set_permission(writer, self.admin, self.uid, "items.cost_view", False)
+                    revoked.append(True)
+                yield group
+
+        with patch.object(reports, "_journal_groups", groups):
+            page.export_csv_to(str(target))
+        self.assertEqual(revoked, [True])
+        self.assertEqual(target.read_bytes(), b"previous")
+        self.assertFalse(list(self.tmp.glob("*.part")))
+        self.assertIsNone(page.table)
+
+    def test_pdf_and_xlsx_recheck_before_publication_and_keep_previous_file(self):
+        from morv.ui import report_export
+        for kind, name in (("pdf", "export_pdf"), ("xlsx", "export_xlsx")):
+            with self.subTest(kind=kind):
+                page = self.page(self.user_session("revoke_" + kind,
+                                 ["reports.view", "items.cost_view"]), "sales_profit")
+                target = self.tmp / ("protected." + kind)
+                target.write_bytes(b"previous")
+                original = getattr(report_export, name)
+
+                def render(*args, **kwargs):
+                    original(*args, **kwargs)
+                    self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+
+                with patch.object(report_export, name, side_effect=render):
+                    getattr(page, name + "_to")(str(target))
+                self.assertEqual(target.read_bytes(), b"previous")
+                self.assertFalse(list(self.tmp.glob("*.part")))
+                self.assertIsNone(page.table)
 
 
 if __name__ == "__main__":

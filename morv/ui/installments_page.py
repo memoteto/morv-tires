@@ -145,10 +145,10 @@ class ContractsPage(ListPage):
     def _pick_kpi(self, key: str) -> None:
         self.set_filter("all" if self.filter_key == key else key)
 
-    def set_filter(self, key) -> None:
+    def set_filter(self, key, **kwargs) -> None:
         for k, b in self._kpi_buttons.items():
             b.setChecked(k == key)
-        super().set_filter(key)
+        super().set_filter(key, **kwargs)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_edit(con):

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from morv.core import report_access
 from morv.infra import reports, users
@@ -71,10 +72,21 @@ class ReportAccessTest(unittest.TestCase):
         self.assertGreater(len(table.rows), 1)
 
     def test_reports_that_cannot_hide_cost_are_refused_before_building(self):
-        for key in sorted(report_access.DENIED_WITHOUT_COST):
-            with self.assertRaises(ReportError, msg=key):
-                self.build(self.viewer, key)
-            self.build(self.admin, key, "1" if key == "item_card" else "")
+        from morv.infra import treasury
+        treasury.add_partner(self.con, self.admin, "شريك تجريبي")
+        account = self.con.execute("SELECT current_account FROM partners LIMIT 1").fetchone()[0]
+        required = {"income", "trial", "journal", "ledger", "partner",
+                    "stock_valuation", "purchases", "item_card"}
+        self.assertTrue(required <= report_access.DENIED_WITHOUT_COST)
+        for key in sorted(required):
+            arg = {"item_card": "1", "ledger": "5110", "partner": account}.get(key, "")
+            with self.subTest(key=key):
+                with patch.object(reports, "build", wraps=reports.build) as build:
+                    with self.assertRaises(ReportError):
+                        self.build(self.viewer, key, arg)
+                    build.assert_not_called()
+                self.assertEqual(self.build(self.admin, key, arg),
+                                 reports.build(self.con, key, *PERIOD, arg))
 
     def test_user_without_view_right_gets_nothing_and_none_actor_too(self):
         for key in ("income", "sales_profit", "top_items"):
@@ -83,9 +95,51 @@ class ReportAccessTest(unittest.TestCase):
             with self.assertRaises(ReportError, msg=key):
                 self.build(None, key)
 
-    def test_unlisted_reports_stay_open_to_the_view_right(self):
-        for key in ("income", "trial", "daily_sales", "top_items", "returns"):
-            self.assertEqual(self.build(self.viewer, key).key, key)
+    def test_sales_and_operational_reports_stay_open_to_the_view_right(self):
+        for key in ("daily_sales", "top_items", "returns", "aging", "credit_aging",
+                    "supplier_aging", "suppliers", "collections", "expenses",
+                    "cash_count_history", "suspended", "vat", "vat_differences"):
+            with self.subTest(key=key):
+                self.assertEqual(self.build(self.viewer, key), self.build(self.admin, key))
+
+    def test_permission_revoked_during_build_is_rechecked(self):
+        holder = self._cashier("midbuild", ["reports.view", "items.cost_view"])
+        original = reports.build
+
+        def revoke_cost(*args, **kwargs):
+            table = original(*args, **kwargs)
+            users.set_permission(self.con, self.admin, holder.id, "items.cost_view", False)
+            return table
+
+        with patch.object(reports, "build", side_effect=revoke_cost):
+            table = self.build(holder, "sales_profit")
+        self.assertNotIn("الربح", table.headers)
+        users.set_permission(self.con, self.admin, holder.id, "items.cost_view", True)
+        with patch.object(reports, "build", side_effect=revoke_cost):
+            with self.assertRaises(ReportError):
+                self.build(holder, "journal")
+
+    def test_view_permission_revoked_during_build_refuses_result(self):
+        original = reports.build
+
+        def revoke_view(*args, **kwargs):
+            table = original(*args, **kwargs)
+            users.set_permission(self.con, self.admin, self.viewer.id, "reports.view", False)
+            return table
+
+        with patch.object(reports, "build", side_effect=revoke_view):
+            with self.assertRaises(ReportError):
+                self.build(self.viewer, "daily_sales")
+
+    def test_safe_rows_match_the_original_projection_and_do_not_write(self):
+        before = tuple(self.con.iterdump())
+        for key, account in (("sales_profit", ""), ("slow_moving", "30")):
+            full = self.build(self.admin, key, account)
+            safe = self.build(self.viewer, key, account)
+            keep = [full.headers.index(h) for h in safe.headers]
+            self.assertEqual(safe.rows, tuple((kind, tuple(row[i] for i in keep))
+                                              for kind, row in full.rows))
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_rights_are_read_live_so_revoking_cost_hides_it_on_the_next_build(self):
         holder = self._cashier("holder", ["reports.view", "items.cost_view"])
