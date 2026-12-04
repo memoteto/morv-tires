@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        variant: [after_pos_compact, main_shard_prefix]
+        variant: [alone, after_customer_lookup, shard_prefix]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -34,8 +34,9 @@ jobs:
         run: |
           S=tests.test_ui_pos_stock_flow
           case "$VARIANT" in
-            after_pos_compact) M="tests.test_ui_pos_compact $S";;
-            main_shard_prefix) M="tests.test_ci_diagnostics_e2e tests.test_ci_image_retention tests.test_customer_receipts tests.test_defective_stage2b tests.test_inventory_nrv_accounts_migration tests.test_money tests.test_purchase_input_vat tests.test_rfq_draft_state tests.test_rfq_pricing tests.test_safe_count tests.test_shop_sections tests.test_supplier_offers tests.test_tax tests.test_ui_audit_log tests.test_ui_audit_wait tests.test_ui_opening_balances tests.test_ui_phase2 tests.test_ui_placement tests.test_ui_pos_compact $S";;
+            alone) M="$S";;
+            after_customer_lookup) M="tests.test_ui_pos_customer_lookup $S";;
+            shard_prefix) M="tests.test_balance_sheet_documents tests.test_bank_reconciliation tests.test_customer_receipts tests.test_eir tests.test_global_search tests.test_journal_csv tests.test_lot_prices tests.test_pos_design tests.test_purchase_returns tests.test_purchase_view_returns tests.test_reports_batch4 tests.test_reports_vat tests.test_rfq_compare tests.test_ui_central_controls tests.test_ui_invoice_header tests.test_ui_party_search tests.test_ui_pos_customer_lookup $S";;
           esac
           python -m unittest $M 2>&1 | tail -25
           exit ${PIPESTATUS[0]}
