@@ -196,7 +196,8 @@ class PosStockFlowTest(PosFixture):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         from morv.ui import dot_pick_dialog
-        from tests.qt_app import own_widget
+        from PySide6.QtWidgets import QApplication
+        from tests.qt_app import own_widget, wait_until
 
         form = self.page()
         row = self.add_item(form, "tire", "TR-FLOW", 1)
@@ -213,6 +214,9 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(dlg.isVisible())
         self.assertIsNone(dlg.result_lot)
         QTest.keyClick(dlg.view, Qt.Key.Key_Tab)
+        # hasFocus() and the Ctrl+S window shortcut need the active window, which Windows only grants explicitly.
+        QApplication.setActiveWindow(dlg)
+        self.assertTrue(wait_until(dlg.isActiveWindow))
         self.assertTrue(dlg.reason.hasFocus())
         QTest.keyClicks(dlg.reason, "DOT request")
         QTest.keyClick(dlg.reason, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)

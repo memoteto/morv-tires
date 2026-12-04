@@ -4,7 +4,7 @@ COST_PERMISSION = "items.cost_view"
 VIEW_PERMISSION = "reports.view"
 # These reports cannot be shown without exposing cost or book value, so they are refused whole.
 DENIED_WITHOUT_COST = frozenset({
-    "income", "balance_sheet", "trial", "journal", "ledger", "partner", "stock_valuation", "purchases", "item_card",
+    "income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "stock_valuation", "purchases", "item_card",
 })
 # Margin and profit let a reader derive cost from sales, so they hide together with the cost column.
 HIDDEN_WITHOUT_COST = {

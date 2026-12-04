@@ -13,19 +13,19 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import balance_sheet as balance_sheet_report, customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
+from morv.infra import balance_sheet as balance_sheet_report, cash_flow as cash_flow_report, customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
-GROUPS = (("المالية", ("income", "balance_sheet", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
+GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
-TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
+TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "cash_flow": "قائمة التدفقات النقدية", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
           "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "كشف حساب",
           "aging": "أعمار ديون التقسيط", "credit_aging": "أعمار البيع الآجل",
@@ -149,6 +149,18 @@ def balance_sheet(con, end: str) -> Table:
                  in balance_sheet_report.table_rows(s))
     return Table("balance_sheet", TITLES["balance_sheet"], f"حتى {end} · {note}",
                  ("الحساب", "البند", "المبلغ", "ملاحظة"), (CODE, TEXT, MONEY, TEXT), rows, 3)
+
+
+def cash_flow(con, start: str, end: str) -> Table:
+    start, end = _range(start, end)
+    s = cash_flow_report.build(con, start, end)
+    note = "يطابق الدفتر" if s.difference == 0 else f"لا يطابق الدفتر: الفرق {fmt(abs(s.difference))}"
+    if s.warnings:
+        note += f" · فيه {len(s.warnings)} تنبيه؛ لا يُعتمد قبل مراجعته"
+    rows = tuple((kind, cells) for kind, *cells in cash_flow_report.table_rows(s))
+    return Table("cash_flow", TITLES["cash_flow"], f"من {start} إلى {end} · {note}",
+                 ("البند", "مقبوضات", "مدفوعات", "الصافي"), (TEXT, MONEY, MONEY, MONEY),
+                 tuple((k, tuple(c)) for k, c in rows), 0)
 
 
 def trial_balance(con, end: str) -> Table:
@@ -1102,6 +1114,8 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return trial_balance(con, end)
     if key == "balance_sheet":
         return balance_sheet(con, end)
+    if key == "cash_flow":
+        return cash_flow(con, start, end)
     if key == "ledger":
         return account_statement(con, account, start, end)
     if key == "sales_profit":
