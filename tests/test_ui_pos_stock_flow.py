@@ -196,6 +196,7 @@ class PosStockFlowTest(PosFixture):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         from morv.ui import dot_pick_dialog
+        from PySide6.QtWidgets import QApplication
         from tests.qt_app import own_widget, wait_until
 
         form = self.page()
@@ -205,6 +206,7 @@ class PosStockFlowTest(PosFixture):
             self.session, lots, free, None, auto, lambda _lot: 150000, parent=form))
         dlg.show()
         dlg.activateWindow()
+        QApplication.setActiveWindow(dlg)
         # Focus needs an active window; without it the result depends on tests run earlier on Windows.
         self.assertTrue(wait_until(dlg.isActiveWindow))
         self.app.processEvents()

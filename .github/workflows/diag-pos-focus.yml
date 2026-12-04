@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        variant: [alone, after_customer_lookup, shard_prefix]
+        variant: [alone, after_customer_lookup]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
