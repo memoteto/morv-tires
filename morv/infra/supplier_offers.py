@@ -64,6 +64,27 @@ def history(con, by, offer_id, *, limit=300, offset=0):
     return [(*r[:5],decode_terms(r[5]),tuple(lines[r[0]])) for r in rows]
 
 
+def reuse_items(con, by, offer_id, revision_id):
+    """Read current catalog identities and past quantities, never commercial or availability data."""
+    rfq._require(con, by, 'purchases.rfq.view')
+    rfq._require(con, by, 'purchases.rfq.quotes')
+    integer(offer_id, 'هوية العرض', 1)
+    integer(revision_id, 'إصدار العرض', 1)
+    row = con.execute('SELECT id FROM supplier_quote_revisions WHERE quote_id=? AND sealed=1 '
+                      'ORDER BY revision_no DESC LIMIT 1', (offer_id,)).fetchone()
+    if not row or row[0] != revision_id:
+        raise RfqError('تغير إصدار العرض؛ أعد البحث واختره من جديد')
+    grouped = {}
+    for iid, name, qty, active, kind in con.execute(
+            'SELECT i.id,i.name,l.available_qty,i.active,i.kind FROM supplier_quote_lines l '
+            'JOIN items i ON i.id=l.offered_item_id WHERE l.quote_revision_id=? ORDER BY l.line_no',
+            (revision_id,)):
+        previous = grouped.get(iid)
+        grouped[iid] = (iid, name, qty + (previous[2] if previous else 0),
+                        bool(active) and kind in ('tire', 'battery'))
+    return tuple(grouped.values())
+
+
 def identity_for_revision(con, by, revision_id):
     rfq._require(con, by, 'purchases.rfq.view')
     integer(revision_id, 'إصدار العرض', 1)

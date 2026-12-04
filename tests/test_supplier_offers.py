@@ -52,6 +52,24 @@ class SupplierOffersTest(unittest.TestCase):
         with self.assertRaises(RfqError):rfq.save_quote(self.con,self.by,**{**args,'request_key':self.f.key()})
         self.assertEqual(supplier_offers.history(self.con,self.by,first.offer_id)[0][0],revised.revision_id)
 
+    def test_reuse_items_groups_lots_and_exposes_only_catalog_and_past_quantity(self):
+        lines = (QuoteLine(None, 'a', 2, 15000, offered_item_id=self.f.items[0], dot='2324'),
+                 QuoteLine(None, 'b', 3, 20000, offered_item_id=self.f.items[0], dot='2424'),
+                 QuoteLine(None, 'c', 4, 12000, offered_item_id=self.f.items[1]))
+        saved = rfq.save_quote(self.con, self.by, **self.args(lines=lines))
+        self.con.execute('UPDATE items SET active=0 WHERE id=?', (self.f.items[1],))
+        before = self.con.total_changes
+        rows = supplier_offers.reuse_items(self.con, self.by, saved.offer_id, saved.revision_id)
+        self.assertEqual(rows, ((self.f.items[0], 'Tire 0', 5, True), (self.f.items[1], 'Tire 1', 4, False)))
+        self.assertEqual(self.con.total_changes, before)
+        with self.assertRaises(RfqError):
+            supplier_offers.reuse_items(self.con, self.f.cashier, saved.offer_id, saved.revision_id)
+        revised = rfq.save_quote(self.con, self.by, **self.args(offer_id=saved.offer_id,
+            expected_quote=saved.revision_id, lines=lines[:2]))
+        with self.assertRaises(RfqError):
+            supplier_offers.reuse_items(self.con, self.by, saved.offer_id, saved.revision_id)
+        self.assertEqual(len(supplier_offers.reuse_items(self.con, self.by, saved.offer_id, revised.revision_id)), 1)
+
     def test_ordinary_revision_allows_empty_reason_without_resetting_availability(self):
         first = rfq.save_quote(self.con, self.by, **self.args())
         original = supplier_offers.get_offer(self.con, self.by, first.offer_id)

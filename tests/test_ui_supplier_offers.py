@@ -373,6 +373,89 @@ class IncomingUiTest(unittest.TestCase):
         other.line_table.setCurrentIndex(other.line_model.index(0,0));other.remove_line()
         self.assertEqual(other.lines,[])
 
+    def test_reuse_selected_items_without_copying_supplier_data(self):
+        from PySide6.QtCore import QTimer, Qt
+        from morv.core.rfq import Discount, QuoteLine, QuoteTerms
+        from morv.infra import rfq, rfq_identity, supplier_offers
+        from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
+        source_lines = (QuoteLine(None, 'a', 4, 15000, offered_item_id=self.f.f.items[0], dot='2324',
+                                  discount=Discount('percent', 500), tax_rate_bp=1400, deductible=True),
+                        QuoteLine(None, 'b', 3, 20000, offered_item_id=self.f.f.items[1]))
+        source = rfq.save_quote(self.f.con, self.f.by, **self.f.args(lines=source_lines,
+            terms=QuoteTerms(price_mode='inclusive', freight_amount=2500, payment_days=30)))
+        old = supplier_offers.get_offer(self.f.con, self.f.by, source.offer_id)
+        window = self.dialog()
+        window.pick_supplier((self.f.f.suppliers[1], 'Supplier 1'))
+        self.assertTrue(window.reuse_button.isVisibleTo(window))
+        outcomes = []
+
+        def choose(copy_qty, accept=True):
+            modal = self.app.activeModalWidget()
+            try:
+                if isinstance(modal, ReuseOfferItemsDialog):
+                    # QVariant lookup does not compare Python tuple identities reliably.
+                    expected = (source.offer_id, source.revision_id)
+                    matches = [i for i in range(modal.offer.count())
+                               if modal.offer.itemData(i) == expected]
+                    if len(matches) != 1:
+                        outcomes.append(('source identity not unique', matches))
+                        return
+                    modal.offer.setCurrentIndex(matches[0])
+                    outcomes.append((modal.offer.currentData(), len(modal.model.rows),
+                                     modal.copy_quantities.isChecked()))
+                    if not accept:
+                        return
+                    if not copy_qty:
+                        modal.model.setData(modal.model.index(1, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
+                    modal.copy_quantities.setChecked(copy_qty)
+                    modal.apply_selection()
+            finally:
+                if modal is not None and modal.isVisible():
+                    modal.reject()
+
+        identity = (source.offer_id, source.revision_id)
+        QTimer.singleShot(0, lambda: choose(False, False))
+        window.reuse_offer_items()
+        self.assertEqual(outcomes, [(identity, 2, False)])
+        self.assertEqual(window.lines, [])
+        QTimer.singleShot(0, lambda: choose(False))
+        window.reuse_offer_items()
+        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False)])
+        self.assertEqual(len(window.lines), 1)
+        self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 0,
+                                                   offered_item_id=self.f.f.items[0]))
+        QTimer.singleShot(0, lambda: choose(True))
+        window.reuse_offer_items()
+        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False), (identity, 1, False)])
+        self.assertEqual(len(window.lines), 2)
+        self.assertEqual(window.lines[1], QuoteLine(None, window.lines[1].lot_key, 3,
+                                                   offered_item_id=self.f.f.items[1]))
+        self.assertEqual(window.read_terms(), QuoteTerms())
+        self.assertEqual(window.reference.text(), '')
+        self.assertNotIn(window.lines[0].lot_key, {line.lot_key for line in source_lines})
+        window.save()
+        self.assertIsNotNone(window.saved)
+        self.assertNotEqual(window.saved.offer_id, source.offer_id)
+        self.assertEqual(supplier_offers.get_offer(self.f.con, self.f.by, source.offer_id), old)
+        saved = supplier_offers.get_offer(self.f.con, self.f.by, window.saved.offer_id)
+        self.assertEqual(saved['supplier_id'], self.f.f.suppliers[1])
+        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, saved['line_details'][0]['lot_id'])['available'], 0)
+
+    def test_reuse_does_not_overwrite_pending_line_or_saved_offer(self):
+        from morv.infra import rfq
+        window = self.dialog()
+        self.fill(window)
+        window.reuse_offer_items()
+        self.assertEqual(window.price.text(), '125.00')
+        self.assertEqual(window.lines, [])
+        self.assertIn('السطر الجاري', window.notice.text())
+        saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args())
+        other = self.dialog(saved.revision_id)
+        self.assertTrue(other.reuse_button.isHidden())
+        before = list(other.lines)
+        other.reuse_offer_items()
+        self.assertEqual(other.lines, before)
+
     def test_saved_offer_edit_without_reason_keeps_previous_revision(self):
         from morv.infra import rfq, supplier_offers
         first = rfq.save_quote(self.f.con, self.f.by, **self.f.args())
