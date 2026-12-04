@@ -541,7 +541,7 @@ def _capture_vat_report(win, app, out, tag, report):
 
 
 def _capture_balance_sheet(win, app, out, tag, report):
-    """The whole sheet on its own fake ledger with a 3500 balance, an abnormal account and partner currents."""
+    """The whole sheet on its own fake ledger: 3500 balance, abnormal account, partner currents."""
     from morv.infra import ledger, treasury, users
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import transaction
