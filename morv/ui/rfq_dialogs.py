@@ -191,6 +191,31 @@ class QuoteOptionsDialog(Modal):
         return False
 
 
+class QuoteRevisionReasonDialog(Modal):
+    release_on_close = True
+
+    def __init__(self, parent, message, initial):
+        super().__init__("سبب تعديل العرض", parent, size="small")
+        self.value = None
+        self.body.addWidget(QLabel(message, wordWrap=True))
+        self.reason = QLineEdit(initial)
+        self.body.addWidget(field("السبب — إلزامي", self.reason))
+        self.add_footer("متابعة الحفظ", self.apply_reason)
+        self.reason.setFocus()
+
+    def apply_reason(self):
+        from morv.core.rfq import text
+        try:
+            value = text(self.reason.text(), "سبب تعديل العرض", required=True)
+            if len(value) < 3:
+                raise RfqError("اكتب سببًا من ثلاثة أحرف على الأقل")
+        except RfqError as error:
+            self.notice.show_message(str(error))
+            return
+        self.value = value
+        self.accept()
+
+
 class QuoteDialog(DocumentDraftDialog):
     def __init__(self, session, request_id=None, quote_id=None, parent=None):
         from morv.core.rfq import QuoteTerms
@@ -244,7 +269,9 @@ class QuoteDialog(DocumentDraftDialog):
         self.term_editors, term_entries = term_fields(self.terms)
         entries = [("رقم عرض المورد", self.reference)]
         if self.original:
-            entries.append(("سبب تعديل العرض", self.reason))
+            if self.request is None:
+                self.reason.setToolTip("اختياري قبل الاعتماد، وإلزامي عند وجود اعتماد سابق أو إعادة إصدار عرض مسحوب")
+            entries.append(("سبب تعديل العرض — عند الحاجة" if self.request is None else "سبب تعديل العرض", self.reason))
         if self.request is None:
             self.independence = QLineEdit(detail['independence_reference'] or '' if self.original else '')
             self.independence.setEnabled(self.original is None)
@@ -663,7 +690,8 @@ class QuoteDialog(DocumentDraftDialog):
                 self.conformity.currentData()!='unknown' or self.deductible.currentData() is not None or
                 self.qty.text().strip()!=str(requested) or any(editor.text().strip() for editor in (
                 self.price,self.dot,self.lot_key,self.line_discount,self.tax_rate,self.freight_share,self.line_notes))):
-            self.notice.show_message("أضف السطر الجاري أو تعديله أولًا")
+            self.notice.show_message("اضغط تطبيق التعديل أولًا، ثم احفظ العرض" if self.editing is not None
+                                     else "أضف السطر الجاري أولًا ثم احفظ العرض")
             return
         try:
             if self.request is None and (self.supplier_id is None or self.supplier.pending):
@@ -676,6 +704,12 @@ class QuoteDialog(DocumentDraftDialog):
                 reference=self.reference.text(), issued=self.issued.text(), expires=self.expires.text(),
                 terms=self.read_terms(), lines=tuple(self.lines),
                 expected_quote=self.original['id'] if self.original else None, reason=self.reason.text())
+        except rfq.QuoteRevisionReasonRequired as error:
+            dialog = QuoteRevisionReasonDialog(self, str(error), self.reason.text())
+            if dialog.exec():
+                self.reason.setText(dialog.value)
+                self.save()
+            return
         except ValueError as error:
             self.notice.show_message(str(error))
             return

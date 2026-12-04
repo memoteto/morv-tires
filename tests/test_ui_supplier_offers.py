@@ -373,6 +373,71 @@ class IncomingUiTest(unittest.TestCase):
         other.line_table.setCurrentIndex(other.line_model.index(0,0));other.remove_line()
         self.assertEqual(other.lines,[])
 
+    def test_saved_offer_edit_without_reason_keeps_previous_revision(self):
+        from morv.infra import rfq, supplier_offers
+        first = rfq.save_quote(self.f.con, self.f.by, **self.f.args())
+        window = self.dialog(first.revision_id)
+        window.edit_line(window.line_model.index(0, 0))
+        window.qty.setText('8')
+        window.price.setText('150')
+        window.save()
+        self.assertIsNone(window.saved)
+        self.assertIn('تطبيق التعديل', window.notice.text())
+        window.add_button.click()
+        self.assertEqual(window.reason.text(), '')
+        window.save()
+        self.assertIsNotNone(window.saved)
+        old = rfq.get_quote(self.f.con, self.f.by, first.revision_id)
+        new = supplier_offers.get_offer(self.f.con, self.f.by, first.offer_id)
+        self.assertEqual((old['lines'][0].available_qty, old['lines'][0].unit_price), (10, 12500))
+        self.assertEqual((new['lines'][0].available_qty, new['lines'][0].unit_price, new['reason']), (8, 15000, ''))
+
+    def test_approved_offer_reason_prompt_cancel_then_save(self):
+        from PySide6.QtCore import QTimer
+        from morv.infra import rfq, rfq_comparison, supplier_offers
+        from morv.ui.rfq_dialogs import QuoteRevisionReasonDialog
+        first = rfq.save_quote(self.f.con, self.f.by, **self.f.args())
+        second = rfq.save_quote(self.f.con, self.f.by, **self.f.args(supplier_id=self.f.f.suppliers[1]))
+        selection = ((first.offer_id, first.revision_id), (second.offer_id, second.revision_id))
+        needs = ((self.f.f.items[0], 4, None),)
+        data = rfq_comparison.load(self.f.con, self.f.by, selection, needs)
+        line = next(o.line_ids[0] for o in data.offers if o.quote_id == first.revision_id)
+        rfq_comparison.approve(self.f.con, self.f.by, selection=selection, needs=needs,
+            expected_token=data.token, request_key=self.f.f.key(), method='manual',
+            picks=((line, 4),), reason='manual selection')
+        window = self.dialog(first.revision_id)
+        window.edit_line(window.line_model.index(0, 0))
+        window.price.setText('150')
+        window.add_button.click()
+        outcomes = []
+
+        def respond(accept):
+            modal = self.app.activeModalWidget()
+            try:
+                if isinstance(modal, QuoteRevisionReasonDialog):
+                    outcomes.append((modal.reason.isVisibleTo(modal), modal.reason.text()))
+                    if accept:
+                        modal.reason.setText('supplier confirmed new price')
+                        modal.apply_reason()
+                        return
+            finally:
+                if modal is not None and modal.isVisible():
+                    modal.reject()
+
+        QTimer.singleShot(0, lambda: respond(False))
+        window.save()
+        self.assertIsNone(window.saved)
+        self.assertEqual(window.lines[0].unit_price, 15000)
+        self.assertEqual(window.reason.text(), '')
+        self.assertEqual(supplier_offers.get_offer(self.f.con, self.f.by, first.offer_id)['id'], first.revision_id)
+        QTimer.singleShot(0, lambda: respond(True))
+        window.save()
+        self.assertEqual(outcomes, [(True, ''), (True, '')])
+        self.assertIsNotNone(window.saved)
+        new = supplier_offers.get_offer(self.f.con, self.f.by, first.offer_id)
+        self.assertEqual(new['reason'], 'supplier confirmed new price')
+        self.assertEqual(new['lines'][0].unit_price, 15000)
+
     def test_page_selects_five_of_ten_across_paging_filters_and_keeps_rfqs_optional(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq,supplier_offers
