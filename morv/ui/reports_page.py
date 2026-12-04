@@ -6,11 +6,13 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QPushButton,
                                QWidget)
 
+from morv.core import report_access
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import income_statement, ledger, reports, shop
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import report_export, tokens
+from morv.ui.guidance_dialog import refuse
 from morv.ui.listpage import ListPage, TupleModel
 from morv.ui.widgets import DateEdit, muted
 from morv.ui.workers import run_async
@@ -172,6 +174,27 @@ class ReportsPage(ListPage):
             return from_text, to_text
         return income_statement.period_range(filter_key)
 
+    def _covers(self, table) -> bool:
+        """Live rights still cover this table: the view right, and the cost right if it shows cost."""
+        return self.can_view() and not report_access.leaks(table.key, table.headers, self.session.can("items.cost_view"))
+
+    def _guarded(self, table) -> bool:
+        """False after dropping a table whose rights were withdrawn while it was open or loading."""
+        if table is not None and self._covers(table):
+            return True
+        if self.table is not None:
+            self.table = None
+            self.model.beginResetModel()
+            self.model.rows = []
+            self.model.endResetModel()
+            self.hide_preview()
+            self.export_csv_btn.setEnabled(False)
+            self.export_pdf_btn.setEnabled(False)
+        self.empty_label.setText("لم تعد تملك صلاحية عرض هذا التقرير")
+        self.empty_label.setVisible(True)
+        refuse(self, "لم تعد تملك صلاحية عرض هذا التقرير أو تصديره.", "التقارير")
+        return False
+
     def fetch(self, con, query, filter_key, offset):
         rows = _Rows()
         if offset or not self.can_view(con):
@@ -179,7 +202,7 @@ class ReportsPage(ListPage):
         key, account, from_text, to_text, compare = self._params
         try:
             start, end = self._range(filter_key, from_text, to_text)
-            table = reports.build(con, key, start, end, account, compare)
+            table = reports.build_for(con, self.session.user, key, start, end, account, compare)
         except ReportError as e:
             rows.error = str(e)
             return rows
@@ -206,6 +229,9 @@ class ReportsPage(ListPage):
         header.setSectionResizeMode(table.stretch, QHeaderView.ResizeMode.Stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:
+        if rows is not None and rows.table is not None and not self._covers(rows.table):
+            rows = _Rows()
+            rows.error = "لم تعد تملك صلاحية عرض هذا التقرير"
         if rows is not None and not err and gen == self._fetch_gen:
             # Row IDs are local to each report, not shared between report types.
             if self.table is not None and rows.table is not None and self.table.key != rows.table.key:
@@ -270,14 +296,19 @@ class ReportsPage(ListPage):
 
     def _export_with(self, render) -> None:
         """render(table) runs here; the journal's full table (the screen is cut) is fetched off-thread first."""
+        if not self._guarded(self.table):
+            return
         if self.table.key != "journal":
             render(self.table)
             return
         key, account, from_text, to_text, compare = self._params
         start, end = self._range(self.filter_key, from_text, to_text)
-        self._run_export(lambda con: reports.build(con, key, start, end, account, compare, full=True), render)
+        self._run_export(lambda con: reports.build_for(con, self.session.user, key, start, end, account, compare, True),
+                         lambda table: self._guarded(table) and render(table))
 
     def export_csv_to(self, path: str) -> None:
+        if not self._guarded(self.table):
+            return
         if self.table.key != "journal":
             reports.to_csv(self.table, path)
             return
@@ -293,6 +324,8 @@ class ReportsPage(ListPage):
             table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name))
 
     def export_csv(self) -> None:
+        if not self._guarded(self.table):
+            return
         path, selected = QFileDialog.getSaveFileName(self, "تصدير التقرير", f"{self.table.title}.xlsx",
                                                       "Excel (*.xlsx);;CSV (*.csv)")
         if not path:
@@ -307,6 +340,8 @@ class ReportsPage(ListPage):
             self.export_xlsx_to(path)
 
     def export_pdf(self) -> None:
+        if not self._guarded(self.table):
+            return
         path, _ = QFileDialog.getSaveFileName(self, "حفظ التقرير", f"{self.table.title}.pdf", "PDF (*.pdf)")
         if path:
             self.export_pdf_to(path)

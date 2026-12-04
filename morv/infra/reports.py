@@ -10,8 +10,9 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
+from morv.core import report_access
 from morv.core.money import fmt
-from morv.infra import customer_receipts, income_statement, inventory, ledger, suspended_balances
+from morv.infra import customer_receipts, income_statement, inventory, ledger, suspended_balances, users
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
@@ -1092,6 +1093,29 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
     if key == "item_card":
         return item_card(con, account, start, end)
     raise ReportError("تقرير غير معروف")
+
+
+def restrict(table: Table, can_cost: bool) -> Table:
+    """Drop the columns, and subtitle parts naming them, that reveal cost without cost rights."""
+    hidden = report_access.hidden_columns(table.key)
+    if can_cost or not hidden:
+        return table
+    keep = [i for i, h in enumerate(table.headers) if h not in hidden]
+    stretch = sum(1 for i in keep if i < table.stretch)
+    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle),
+                   headers=tuple(table.headers[i] for i in keep), kinds=tuple(table.kinds[i] for i in keep),
+                   rows=tuple((kind, tuple(cells[i] for i in keep)) for kind, cells in table.rows), stretch=stretch)
+
+
+def build_for(con, actor, key: str, start: str, end: str, account: str = "", compare: bool = False,
+              full: bool = False) -> Table:
+    """The only entry for screens and exports: checks the actor's live rights before and after building."""
+    if actor is None or not users.has_permission(con, actor, report_access.VIEW_PERMISSION):
+        raise ReportError("لا تملك صلاحية الاطلاع على التقارير")
+    can_cost = users.has_permission(con, actor, report_access.COST_PERMISSION)
+    if key in report_access.DENIED_WITHOUT_COST and not can_cost:
+        raise ReportError("هذا التقرير يعرض التكلفة؛ يلزم صلاحية رؤية التكلفة والهامش")
+    return restrict(build(con, key, start, end, account, compare, full), can_cost)
 
 
 def _cell(value, kind: str) -> str:
