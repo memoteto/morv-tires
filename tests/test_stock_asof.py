@@ -1,0 +1,114 @@
+"""Past stock quantity and cost rebuilt from events must tie to ledger 1410 on every day, per stock path."""
+from datetime import date, timedelta
+
+from morv.infra import opening_balances, purchase_returns, reports, sale_returns, stock_adjustments, stock_asof
+from morv.infra.opening_balances import OpeningLine
+from morv.infra.purchase_returns import ReturnLine
+from morv.infra.sale_returns import ReturnLineIn
+from morv.infra.stock_adjustments import AdjustLine
+from tests.test_reports_batch2 import SalesProfitTest
+
+DAYS = [(date(2026, 10, 30) + timedelta(days=n)).isoformat() for n in range(33)]
+
+
+class StockAsOfTest(SalesProfitTest):
+    def ledger_1410(self, day):
+        return self.con.execute(
+            "SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e "
+            "ON e.id = l.entry_id WHERE e.status = 'posted' AND l.account_code = '1410' AND e.entry_date <= ?",
+            (day,)).fetchone()[0]
+
+    def tied(self, day):
+        return sum(c for _q, c in stock_asof.per_item(self.con, day).values())
+
+    def assert_every_day_ties(self):
+        for day in DAYS:
+            self.assertEqual(self.tied(day), self.ledger_1410(day), day)
+
+    def assert_moves_on(self, day):
+        before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        self.assertNotEqual(self.tied(before), self.tied(day), day)
+
+    def sale_line(self):
+        return self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (self.sale.id,)).fetchone()[0]
+
+    def test_purchase_and_sale_tie_on_every_day(self):
+        self.assert_every_day_ties()
+        self.assertEqual(stock_asof.per_item(self.con, "2026-11-09")[self.tire], (4, 440000))
+        self.assertEqual(stock_asof.per_item(self.con, "2026-11-10")[self.tire], (1, 120000))
+        self.assertEqual(stock_asof.per_item(self.con, "2026-10-31"), {})
+
+    def test_sound_and_defective_sale_returns_tie(self):
+        for key, condition, day in (("r1", "sound", "2026-11-12"), ("r2", "defective", "2026-11-15")):
+            sale_returns.post_return(self.con, self.admin, request_key=self.key(key), sale_id=self.sale.id,
+                                     lines=[ReturnLineIn(self.sale_line(), 1, condition)], reason="سبب وهمي",
+                                     return_date=day)
+        self.assert_every_day_ties()
+
+    def test_purchase_return_ties(self):
+        line = self.con.execute("SELECT id FROM purchase_lines ORDER BY id DESC LIMIT 1").fetchone()[0]
+        purchase_returns.post_return(self.con, self.admin, request_key=self.key("pr"), supplier_id=1,
+                                     lines=[ReturnLine(line, 1)], reason="سبب وهمي", return_date="2026-11-20")
+        self.assert_every_day_ties()
+
+    def test_adjustment_gain_and_loss_tie(self):
+        stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("ag"), adjust_date="2026-11-22",
+                                          reason="سبب وهمي", lines=[AdjustLine(self.tire, "gain", 1, dot="2224",
+                                                                                source_lot_id=1)])
+        stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("al"), adjust_date="2026-11-23",
+                                          reason="سبب وهمي", lines=[AdjustLine(self.tire, "loss", 1)])
+        self.assert_every_day_ties()
+        self.assert_moves_on("2026-11-22")
+        self.assert_moves_on("2026-11-23")
+
+    def test_reversed_purchase_return_ties_with_the_reversal_on_its_own_day(self):
+        line = self.con.execute("SELECT id FROM purchase_lines ORDER BY id DESC LIMIT 1").fetchone()[0]
+        back = purchase_returns.post_return(self.con, self.admin, request_key=self.key("pr"), supplier_id=1,
+                                            lines=[ReturnLine(line, 1)], reason="سبب وهمي", return_date="2026-11-20")
+        purchase_returns.reverse_return(self.con, self.admin, request_key=self.key("rv"), return_id=back.id,
+                                        reason="سبب وهمي")
+        self.assert_every_day_ties()
+        self.assertEqual(self.tied("2026-11-21"), 0)
+        self.assertEqual(self.tied(date.today().isoformat()), 120000)
+
+    def test_reversed_adjustment_ties(self):
+        adj = stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("al"),
+                                                adjust_date="2026-11-23", reason="سبب وهمي",
+                                                lines=[AdjustLine(self.tire, "loss", 1)])
+        stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("ra"), adjustment_id=adj.id,
+                                             reason="سبب وهمي")
+        self.assert_every_day_ties()
+        self.assertEqual(self.tied("2026-11-24"), 0)
+
+    def test_opening_inventory_ties(self):
+        opening_balances.post_opening(self.con, self.admin, request_key=self.key("op"), opening_date="2026-10-15",
+                                      lines=[OpeningLine("inventory", item_id=self.tire, qty=2, unit_cost=90000,
+                                                         dot="2224"),
+                                             OpeningLine("retained", amount=180000)])
+        self.assert_every_day_ties()
+        self.assert_moves_on("2026-10-15")
+
+    def test_reports_follow_the_requested_date(self):
+        past = reports.stock_valuation(self.con, "2026-11-05")
+        self.assertEqual(past.rows[-1][1][2:4], ("4", 440000))
+        self.assertIn("يطابق", past.subtitle)
+        self.assertIn("الرصيد في 2026-11-05", past.subtitle)
+        now = reports.stock_valuation(self.con, date.today().isoformat())
+        self.assertEqual(now.rows[-1][1][2:4], ("1", 120000))
+        self.assertIn("الرصيد الحالي", now.subtitle)
+
+    def test_rebuilt_stock_equals_the_live_layers_today(self):
+        live = {i: (q, v) for i, q, v in self.con.execute(
+            "SELECT item_id, sum(qty_remaining), sum(cost_remaining) FROM cost_layers WHERE qty_remaining > 0 "
+            "GROUP BY item_id")}
+        self.assertEqual(stock_asof.per_item(self.con, date.today().isoformat()), live)
+
+    def test_slow_moving_uses_stock_and_value_of_the_report_date(self):
+        past = reports.slow_moving(self.con, "2026-11-05", "0")
+        self.assertEqual([c for k, c in past.rows if k == "line"], [("TR-1", "صنف TR-1", "4", 440000, "لم يُبع", "4")])
+        later = reports.slow_moving(self.con, "2026-11-30", "0")
+        self.assertEqual([c for k, c in later.rows if k == "line"], [("TR-1", "صنف TR-1", "1", 120000, "2026-11-10", "20")])
+
+    def test_oldest_dot_follows_the_lots_still_held_on_the_date(self):
+        self.assertEqual(stock_asof.lot_facts(self.con, "2026-11-05")[0][self.tire], "2024")
+        self.assertEqual(stock_asof.lot_facts(self.con, "2026-11-30")[0][self.tire], "2124")

@@ -12,7 +12,8 @@ from pathlib import Path
 
 from morv.core import report_access
 from morv.core.money import fmt
-from morv.infra import customer_receipts, income_statement, inventory, ledger, suspended_balances, users
+from morv.core import dot as dot_rules
+from morv.infra import customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
@@ -594,12 +595,20 @@ def slow_moving(con, end: str, days: str) -> Table:
     except (TypeError, ValueError) as e:
         raise ReportError("اختر عدد الأيام") from e
     today, rows, total = date.fromisoformat(end), [], 0
-    data = con.execute(
-        "SELECT i.code, i.name, sum(l.qty_on_hand), min(l.received_date), "
-        "(SELECT max(s.sale_date) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id WHERE sl.item_id = i.id "
-        "AND s.sale_date <= ?), coalesce((SELECT sum(c.cost_remaining) FROM cost_layers c WHERE c.item_id = i.id), 0) "
-        "FROM items i JOIN stock_lots l ON l.item_id = i.id WHERE i.kind <> 'service' AND l.received_date <= ? "
-        "GROUP BY i.id HAVING sum(l.qty_on_hand) > 0", (end, end)).fetchall()
+    if stock_asof.is_current(end):
+        data = con.execute(
+            "SELECT i.code, i.name, sum(l.qty_on_hand), min(l.received_date), "
+            "(SELECT max(s.sale_date) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id WHERE sl.item_id = i.id "
+            "AND s.sale_date <= ?), coalesce((SELECT sum(c.cost_remaining) FROM cost_layers c WHERE c.item_id = i.id), 0) "
+            "FROM items i JOIN stock_lots l ON l.item_id = i.id WHERE i.kind <> 'service' AND l.received_date <= ? "
+            "GROUP BY i.id HAVING sum(l.qty_on_hand) > 0", (end, end)).fetchall()
+    else:
+        held, first_in = stock_asof.per_item(con, end), stock_asof.lot_facts(con, end)[1]
+        data = [(code, name, held[item_id][0], first_in.get(item_id, end), last_sale, held[item_id][1])
+                for item_id, code, name, last_sale in con.execute(
+                    "SELECT i.id, i.code, i.name, (SELECT max(s.sale_date) FROM sale_lines sl JOIN sales s "
+                    "ON s.id = sl.sale_id WHERE sl.item_id = i.id AND s.sale_date <= ?) FROM items i "
+                    "WHERE i.kind <> 'service' ORDER BY i.id", (end,)) if item_id in held]
     for code, name, qty, first_in, last_sale, value in data:
         basis = last_sale or first_in
         idle = (today - date.fromisoformat(basis)).days
@@ -609,7 +618,8 @@ def slow_moving(con, end: str, days: str) -> Table:
     out = [r for _idle, r in sorted(rows, key=lambda x: (-x[0], x[1][1][0]))]
     out.append(("grand", ("", "الإجمالي", "", total, "", "")))
     return Table("slow_moving", TITLES["slow_moving"],
-                 f"حتى {end} · بلا بيع منذ {limit} يومًا فأكثر · الرصيد والقيمة حاليان",
+                 f"حتى {end} · بلا بيع منذ {limit} يومًا فأكثر · الرصيد والقيمة "
+                 + ("حاليان" if stock_asof.is_current(end) else f"في {end}"),
                  ("الكود", "الصنف", "الرصيد", "القيمة الدفترية", "آخر بيع", "أيام بلا بيع"),
                  (CODE, TEXT, CODE, MONEY, DATE, CODE), tuple(out), 1)
 
@@ -667,29 +677,40 @@ def _ledger_net(con, account: str, start: str, end: str, source: str | None = No
 
 
 def stock_valuation(con, end: str) -> Table:
-    """Current stock per item at book cost from the FIFO layers, with the oldest DOT, tied to account 1410."""
+    """Stock per item at book cost from the FIFO layers as of the end date, with oldest DOT and its age."""
     _s, end = _range("0001-01-01", end)
-    year = date.fromisoformat(end).year
+    on = date.fromisoformat(end)
     rows, qty_total, value_total = [], 0, 0
-    for item_id, code, name, qty, value in con.execute(
-            "SELECT i.id, i.code, i.name, sum(c.qty_remaining), sum(c.cost_remaining) FROM items i "
-            "JOIN cost_layers c ON c.item_id = i.id WHERE c.qty_remaining > 0 GROUP BY i.id ORDER BY i.code"):
-        dot = con.execute("SELECT dot FROM stock_lots WHERE item_id = ? AND qty_on_hand > 0 AND mfg_key IS NOT NULL "
-                          "ORDER BY mfg_key, id LIMIT 1", (item_id,)).fetchone()
-        age = str(year - 2000 - int(dot[0][2:])) if dot else ""
-        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, dot[0] if dot else "", age)))
+    if stock_asof.is_current(end):
+        per_item = {i: (q, v) for i, q, v in con.execute(
+            "SELECT item_id, sum(qty_remaining), sum(cost_remaining) FROM cost_layers WHERE qty_remaining > 0 "
+            "GROUP BY item_id")}
+    else:
+        per_item = stock_asof.per_item(con, end)
+    oldest = stock_asof.lot_facts(con, end)[0]
+    for item_id, code, name in con.execute("SELECT id, code, name FROM items ORDER BY code"):
+        if item_id not in per_item:
+            continue
+        qty, value = per_item[item_id]
+        dot = oldest.get(item_id, "")
+        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, dot,
+                              dot_rules.format_age(dot_rules.age_weeks(dot, on)))))
         qty_total, value_total = qty_total + qty, value_total + value
     rows.append(("grand", ("", "الإجمالي", str(qty_total), value_total, "", "", "")))
-    ledger_1410 = con.execute("SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN "
-                              "journal_entries e ON e.id = l.entry_id WHERE e.status = 'posted' "
-                              "AND l.account_code = '1410'").fetchone()[0]
-    other = {code: ledger.account_balance(con, code) for code in ("1420", "1430")}
-    note = f" · معيب بانتظار المورد 1430: {fmt(other['1430'])}" if other["1430"] else ""
-    note += f" · بطاريات قديمة 1420: {fmt(other['1420'])}" if other["1420"] else ""
+    balance = {code: _balance_to(con, code, end) for code in ("1410", "1420", "1430")}
+    note = f" · معيب بانتظار المورد 1430: {fmt(balance['1430'])}" if balance["1430"] else ""
+    note += f" · بطاريات قديمة 1420: {fmt(balance['1420'])}" if balance["1420"] else ""
+    label = "الرصيد الحالي" if stock_asof.is_current(end) else f"الرصيد في {end}"
     return Table("stock_valuation", TITLES["stock_valuation"],
-                 f"الرصيد الحالي بتكلفة طبقات FIFO · {_tie(ledger_1410, value_total, '1410')}{note}",
-                 ("الكود", "الصنف", "الكمية", "القيمة الدفترية", "متوسط التكلفة", "أقدم DOT", "عمره بالسنوات"),
+                 f"{label} بتكلفة طبقات FIFO · {_tie(balance['1410'], value_total, '1410')}{note}",
+                 ("الكود", "الصنف", "الكمية", "القيمة الدفترية", "متوسط التكلفة", "أقدم DOT", "عمر الدفعة"),
                  (CODE, TEXT, CODE, MONEY, MONEY, CODE, CODE), tuple(rows), 1)
+
+
+def _balance_to(con, code: str, end: str) -> int:
+    return con.execute("SELECT coalesce(sum(l.debit) - sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e "
+                       "ON e.id = l.entry_id WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date <= ?",
+                       (code, end)).fetchone()[0]
 
 
 def expenses(con, start: str, end: str) -> Table:
