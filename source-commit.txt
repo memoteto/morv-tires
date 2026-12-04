@@ -1,0 +1,5 @@
+source_ref=phase-ux05-integrated
+source_sha=fe29680b7c5e468c1d794ed5ae3b436bdf2d3232
+checkout_sha=197975290103d45d5744554f2047caaa1c90d5c7
+run_id=47405658066
+run_attempt=1
