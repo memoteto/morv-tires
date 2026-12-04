@@ -1,0 +1,5 @@
+source_ref=diag-ux04a2-kpi-permissions
+source_sha=88d77304165ee0236201ecb6f6e3c8bacb3464e0
+checkout_sha=2e0be20ec1fc5ba07d52d34ecbecb65ae12d5a39
+run_id=47335844586
+run_attempt=1
