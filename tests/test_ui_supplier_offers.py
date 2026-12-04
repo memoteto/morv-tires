@@ -393,7 +393,22 @@ class IncomingUiTest(unittest.TestCase):
             modal = self.app.activeModalWidget()
             try:
                 if isinstance(modal, ReuseOfferItemsDialog):
-                    modal.offer.setCurrentIndex(modal.offer.findData((source.offer_id, source.revision_id)))
+                    expected = (source.offer_id, source.revision_id)
+                    found = modal.offer.findData(expected)
+                    candidates = [(i, repr(modal.offer.itemData(i)), modal.offer.itemData(i) == expected)
+                                  for i in range(modal.offer.count())]
+                    modal.offer.setCurrentIndex(found)
+                    print('RFQ_U02C_SELECTION', repr(dict(expected=expected, found=found,
+                          candidates=candidates, actual=repr(modal.offer.currentData()),
+                          rows=modal.model.rows, notice=modal.notice.text(),
+                          checked=sorted(modal.model.checked_ids))), flush=True)
+                    exact = [i for i, _, equal in candidates if equal]
+                    if exact and exact[0] != found:
+                        modal.offer.setCurrentIndex(exact[0])
+                        print('RFQ_U02C_ALTERNATIVE_SELECTION', repr(dict(index=exact[0],
+                              actual=repr(modal.offer.currentData()), rows=modal.model.rows,
+                              notice=modal.notice.text(), checked=sorted(modal.model.checked_ids))), flush=True)
+                        modal.offer.setCurrentIndex(found)
                     outcomes.append((len(modal.model.rows), modal.copy_quantities.isChecked()))
                     if not accept:
                         return
@@ -401,6 +416,9 @@ class IncomingUiTest(unittest.TestCase):
                         modal.model.setData(modal.model.index(1, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
                     modal.copy_quantities.setChecked(copy_qty)
                     modal.apply_selection()
+                    print('RFQ_U02C_APPLY', repr(dict(result=modal.result_items,
+                          visible=modal.isVisible(), notice=modal.notice.text(),
+                          checked=sorted(modal.model.checked_ids))), flush=True)
             finally:
                 if modal is not None and modal.isVisible():
                     modal.reject()
