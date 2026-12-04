@@ -564,6 +564,42 @@ class IncomingUiTest(unittest.TestCase):
             page.reload();self.assertTrue(wait_until(lambda:not page.selected_quotes))
             notify.assert_called_once()
 
+    def test_hidden_selection_clear_keeps_visible_selection_and_hides_redundant_action(self):
+        from PySide6.QtCore import Qt
+        from morv.infra import rfq
+        from morv.ui.rfq_page import RfqPage
+        first = rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='visible offer'))
+        second = rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='hidden offer'))
+        page = own_widget(self,RfqPage(self.session))
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==2))
+        self.assertTrue(page.clear_hidden_button.isHidden())
+        for i in range(2):
+            page.model.setData(page.model.index(i,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        page.search.setText('visible offer')
+        page.reload()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        self.assertEqual(page.hidden_selected(),{second.offer_id})
+        self.assertFalse(page.clear_hidden_button.isHidden())
+        page.clear_hidden_button.click()
+        self.assertEqual(page.selected_quotes,{first.offer_id:first.revision_id})
+        self.assertTrue(page.clear_hidden_button.isHidden())
+
+    def test_availability_optional_note_requires_confirmation(self):
+        from morv.infra import rfq,rfq_identity,supplier_offers
+        from morv.ui.supplier_availability import AvailabilityDialog
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        source=supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        lot=source['line_details'][0]['lot_id']
+        window=own_widget(self,AvailabilityDialog(self.session,saved.offer_id,lot_id=lot))
+        before=rfq_identity.balance(self.f.con,self.f.by,lot)
+        window.quantity.setText('5')
+        window.save()
+        self.assertEqual(rfq_identity.balance(self.f.con,self.f.by,lot),before)
+        window.confirmed.setChecked(True)
+        window.save()
+        self.assertEqual(rfq_identity.balance(self.f.con,self.f.by,lot)['available'],5)
+        self.assertEqual(supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)['lines'],source['lines'])
+
     def test_availability_requires_explicit_confirmation_and_rejects_a_stale_snapshot(self):
         from morv.infra import rfq,rfq_identity,supplier_offers
         from morv.ui.supplier_availability import AvailabilityDialog

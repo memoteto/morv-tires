@@ -49,6 +49,7 @@ class DecisionDialog(DocumentTableDialog):
             ('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
             ('شروط العرض المحدد',self.show_offer_terms,True),
+            ('تحديث الكمية المتاحة لدى المورد',self.update_supplier_quantity,session.can('purchases.rfq.quotes')),
             ('مراجعة كاختيار يدوي',lambda:self.invalidate('manual'),True),
             ('تصفير كميات الشراء',self.clear_picks,True),
             ('تفاصيل التنبيهات',self.show_feedback,True),
@@ -357,6 +358,31 @@ class DecisionDialog(DocumentTableDialog):
             show_offer_terms(self,index.column()-3)
         else:
             self.notice.show_message('حدد خلية في عرض المورد أولًا')
+
+    def update_supplier_quantity(self):
+        self.finish_editors()
+        index = self.table.view.currentIndex()
+        if not self.data or self.ready_serial!=self.serial or not index.isValid() or index.column()<3:
+            self.notice.show_message('حدد خلية عرض مورد بعد اكتمال تحديث المقارنة')
+            return
+        if not self.session.can('purchases.rfq.quotes'):
+            self.notice.show_message('لا تملك صلاحية تعديل عروض الموردين')
+            return
+        from morv.ui.supplier_availability import AvailabilityDialog
+        offer = self.data.offers[index.column()-3]
+        identity = self.data.metadata[offer.quote_id]['offer_id']
+        row = self.proxy.mapToSource(index).row()
+        item_id = self.entries[row]['item_id']
+        lots = {source['lot'] for source in self.data.sources.values()
+                if source['revision_id']==offer.quote_id and source['item']['id']==item_id}
+        try:
+            dialog = AvailabilityDialog(self.session,identity,self,revision_id=offer.quote_id,
+                                        lot_id=next(iter(lots)) if len(lots)==1 else None)
+            if dialog.exec():
+                self.invalidate('manual')
+        except ValueError as error:
+            self.notice.show_message(str(error))
+            self.invalidate('manual')
 
     def show_feedback(self):
         from morv.ui.rfq_decision_options import show_feedback
