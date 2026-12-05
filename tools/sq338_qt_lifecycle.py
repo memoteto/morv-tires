@@ -60,6 +60,7 @@ def main():
     previous = {}
     origins = {}
     peak = 0
+    phase1_leaks = []
 
     original_sheet = QApplication.setStyleSheet
     original_filter = ControlFeedback.eventFilter
@@ -148,6 +149,9 @@ def main():
             emit("CENSUS", test=test_id, phase=phase, total=len(now),
                  added=len(added), removed=len(removed),
                  added_types=dict(by_type.most_common(12)), roots=dict(roots.most_common(12)))
+        if phase == "after" and test_id.startswith("tests.test_ui_phase1.") and added:
+            phase1_leaks.append((test_id, len(added)))
+            emit("PHASE1_LEAK", test=test_id, count=len(added))
         if test_id == TARGET:
             survivors = Counter(origins[key] for key in now if origins.get(key) != TARGET)
             roots = Counter((origins.get(key, "unknown"), now[key][0], now[key][2], now[key][3])
@@ -163,6 +167,8 @@ def main():
             current = test.id()
             faulthandler.dump_traceback_later(120, repeat=False)
             super().startTest(test)
+            if current.startswith("tests.test_ui_phase1."):
+                census(current, "before")
             if current == TARGET:
                 census(current, "before")
                 emit("TARGET_BEGIN", gc_counts=gc.get_count())
@@ -187,7 +193,10 @@ def main():
                    and not result.skipped and target_sheets > 0)
         emit("SUMMARY", mode=args.mode, tests=result.testsRun, expected=len(selected), success=success,
              sheets=sheets, target_sheets=target_sheets, gc_total=gc_total,
-             gc_in_style=gc_in_style, created_in_style=created_in_style, peak_widgets=peak)
+             gc_in_style=gc_in_style, created_in_style=created_in_style, peak_widgets=peak,
+             phase1_leaking_tests=len(phase1_leaks), phase1_new_widgets=sum(n for _, n in phase1_leaks))
+        # Same observational invariant on both arms. A leak is a failing diagnostic.
+        success = success and not phase1_leaks
     finally:
         faulthandler.cancel_dump_traceback_later()
         gc.callbacks.remove(gc_callback)

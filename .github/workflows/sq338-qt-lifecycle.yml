@@ -11,13 +11,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [prefix]
+        variant: [baseline, explicit-ownership]
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore unchanged historical fixture for baseline
+        if: matrix.variant == 'baseline'
+        run: git checkout 1906ab869d87fc181165bff2f7307b5fb15c795d -- tests/test_ui_phase1.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -26,9 +31,9 @@ jobs:
       - name: Verify diagnostic and replay
         shell: pwsh
         env:
-          MORV_DATA_DIR: ${{ runner.temp }}/sq338-qt-${{ matrix.mode }}
+          MORV_DATA_DIR: ${{ runner.temp }}/sq338-qt-${{ matrix.variant }}
         run: |
           python -m py_compile tools/sq338_qt_lifecycle.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m tools.sq338_qt_lifecycle --mode ${{ matrix.mode }}
+          python -m tools.sq338_qt_lifecycle --mode prefix
           exit $LASTEXITCODE
