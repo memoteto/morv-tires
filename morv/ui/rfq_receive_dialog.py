@@ -13,7 +13,7 @@ from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_prices import BASIS
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui import theme
-from morv.ui.widgets import DateEdit, ltr_edit, muted
+from morv.ui.widgets import DateEdit, icon_button, ltr_edit, muted
 
 
 class ReceiveModel(QAbstractTableModel):
@@ -153,6 +153,10 @@ class ReceiveDialog(DocumentTableDialog):
         self.body.addWidget(self.reviewed)
         self.post_button = self.add_footer("استلام وترحيل الفاتورة", self.save)
         self.post_button.setEnabled(False)
+        self.financial_button = icon_button('التفاصيل المالية','fa6-eye')
+        self.financial_button.setEnabled(False)
+        self.financial_button.clicked.connect(self.show_financial_details)
+        self.add_footer_widget(self.financial_button)
         self.reviewed.toggled.connect(self._enable_post)
         self.invoice_no.textChanged.connect(self._invoice_changed)
         self.model.dataChanged.connect(self.refresh_preview)
@@ -179,6 +183,7 @@ class ReceiveDialog(DocumentTableDialog):
         self._enable_post()
 
     def _enable_post(self):
+        self.financial_button.setEnabled(bool(self.preview))
         self.post_button.setEnabled(bool(self.preview) and self.reviewed.isChecked()
                                     and bool(self.invoice_no.text().strip())
                                     and self.session.can('purchases.post'))
@@ -214,6 +219,26 @@ class ReceiveDialog(DocumentTableDialog):
             self.summary.setText('تعذرت معاينة الفاتورة؛ لم تُرحّل أي حركة.')
             self.notice.show_message(str(error))
         self._enable_post()
+
+    def financial_rows(self):
+        if not self.preview:
+            return ()
+        names = {line['id']:line['item'] for line in self.model.lines}
+        return tuple((self.supplier.currentText(), names[line.owner], BASIS[self.preview['price_mode']], line)
+                     for line in self.preview['financial_lines'])
+
+    def show_financial_details(self, *_):
+        from morv.ui.rfq_financial_details import FinancialDetailsDialog
+        self.editor.finish()
+        if not self.session.can('purchases.rfq.view'):
+            self.notice.show_message('لا تملك صلاحية عرض التفاصيل المالية')
+            return
+        rows = self.financial_rows()
+        if not rows:
+            self.notice.show_message('أدخل الكميات المستلمة واحسب المعاينة أولًا')
+            return
+        FinancialDetailsDialog('التفاصيل المالية للاستلام الحالي', rows, self.preview['economic'],
+                               self.preview['payable'], self).exec()
 
     def save(self):
         self.editor.finish()

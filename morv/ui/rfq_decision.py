@@ -10,6 +10,7 @@ from morv.core.text import ltr
 from morv.infra import rfq_comparison, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_pricing import price_basket
+from morv.infra.rfq_prices import BASIS
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.frozen_table import FrozenDocumentTable
@@ -57,6 +58,7 @@ class DecisionDialog(DocumentTableDialog):
             ('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
             ('شروط العرض المحدد',self.show_offer_terms,True),
+            ('التفاصيل المالية للخطة',self.show_financial_details,True),
             ('تعديل عرض المورد المحدد',self.edit_supplier_offer,session.can('purchases.rfq.quotes')),
             ('مراجعة كاختيار يدوي',lambda:self.invalidate('manual'),True),
             ('تصفير كميات الشراء',self.clear_picks,True),
@@ -117,6 +119,8 @@ class DecisionDialog(DocumentTableDialog):
         self.plan_view.setMaximumHeight(self.plan_view.horizontalHeader().height()+
             self.plan_view.verticalHeader().defaultSectionSize()*LAYOUT['document_detail_rows']+2*self.plan_view.frameWidth())
         self.plan_view.hide()
+        self.plan_view.setToolTip('انقر مرتين لعرض التفاصيل المالية للخطة')
+        self.plan_view.doubleClicked.connect(self.show_financial_details)
         self.details_button.toggled.connect(self.show_plan_details)
         self.legend = muted('الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
@@ -471,6 +475,33 @@ class DecisionDialog(DocumentTableDialog):
         self.plan_view.setVisible(shown)
         self.table.set_summary_visible(not self.search_button.isChecked() and
             (not shown or self.height()>=LAYOUT['document_dialog_height']))
+
+    def financial_rows(self):
+        if not self.plan or self.ready_serial != self.serial or self.running:
+            return ()
+        if any(self.data.offers[index].terms.unmodeled_conditions.strip() for index, _ in self.plan.baskets):
+            return ()
+        rows = []
+        for index, price in self.plan.baskets:
+            offer = self.data.offers[index]
+            chosen = [p for p in self.plan.picks if p.offer_index == index]
+            for line in price.financial_lines:
+                source = self.data.sources[offer.line_ids[chosen[line.owner].line_index]]
+                rows.append((offer.name, source['item']['name'], BASIS[offer.terms.price_mode], line))
+        return tuple(rows)
+
+    def show_financial_details(self, *_):
+        from morv.ui.rfq_financial_details import FinancialDetailsDialog
+        self.finish_editors()
+        if not self.session.can('purchases.rfq.view'):
+            self.notice.show_message('لا تملك صلاحية عرض التفاصيل المالية')
+            return
+        rows = self.financial_rows()
+        if not rows:
+            self.notice.show_message('احسب خطة شراء محدثة أولًا وراجع شروطها')
+            return
+        FinancialDetailsDialog('التفاصيل المالية لخطة الشراء', rows, self.plan.economic,
+                               self.plan.payable, self).exec()
 
     def edit_need(self, index):
         if index.isValid() and index.column()==0:

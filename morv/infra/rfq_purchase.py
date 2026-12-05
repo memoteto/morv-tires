@@ -8,7 +8,7 @@ from morv.infra.db.connection import transaction
 from morv.infra.purchasing import (PostedInvoice, PurchaseError, PurchaseLine, PurchaseRequest, compute_allocations,
                                   compute_line_taxes, post_invoice_in_transaction)
 from morv.infra.rfq import _hash, _key, _require
-from morv.infra.rfq_pricing import price_basket
+from morv.infra.rfq_pricing import financial_segments, price_basket
 from morv.infra.users import audit, require
 
 
@@ -102,7 +102,8 @@ def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=No
                 deductible_tax=deductible, tax=sum(t.tax_amount for t in taxes),
                 discount=discount, freight=freight, price_mode=terms.price_mode,
                 approved_payable=basket['price'].payable, approved_delivery=approved,
-                difference=economic + deductible - approved)
+                difference=economic + deductible - approved,
+                financial_lines=financial_segments((key for key, _ in pieces), lines, allocations, taxes))
 
 
 def check_receipt_terms(con, terms, price):

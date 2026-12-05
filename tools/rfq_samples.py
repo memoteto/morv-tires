@@ -365,18 +365,24 @@ def capture(out):
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
                             if name.startswith('r4_') and isinstance(root,ReceiveDialog):
-                                for widget in (root.post_button,root.reviewed,root.summary):
+                                for widget in (root.post_button,root.reviewed,root.summary,root.financial_button):
                                     bounds=QRect(widget.mapTo(root,QPoint()),widget.size())
                                     if not root.rect().contains(bounds) or not widget.visibleRegion():
                                         raise RuntimeError(f'{tag}: receipt review action is clipped')
                                 info['receipt_viewport_height']=root.view.viewport().height()
                                 if root.view.viewport().height()<root.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: receipt cannot show one complete row')
+                                if name=='r4_receive':
+                                    _capture_decision_option(root,root.show_financial_details,app,out,
+                                        tag+'_financial',report,height)
                             if name in ('r4_documents','r4_long_documents'):
                                 bounds=QRect(root.source.mapTo(root,QPoint()),root.source.size())
                                 if not root.rect().contains(bounds):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
+                                if name=='decision_best':
+                                    _capture_decision_option(root,root.show_financial_details,app,out,
+                                        tag+'_financial',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {

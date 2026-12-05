@@ -38,6 +38,22 @@ class ReceiptTest(unittest.TestCase):
                   'journal_lines','stock_lots','cost_layers','stock_movements','audit_log')
         return {t:self.con.execute(f'SELECT * FROM {t}').fetchall() for t in tables}
 
+    def assert_financial_lines_match_invoice(self, preview, invoice_id):
+        lines = self.con.execute(
+            'SELECT k.award_line_id,p.qty,p.dot,p.unit_cost,p.line_discount,p.invoice_share,p.freight_share,'
+            'p.tax_amount,p.deductible_tax_amount,c.cost_total FROM purchase_lines p '
+            'JOIN purchase_rfq_links k ON k.purchase_line_id=p.id '
+            'JOIN cost_layers c ON c.purchase_line_id=p.id WHERE p.invoice_id=? ORDER BY p.line_no',
+            (invoice_id,)).fetchall()
+        details = preview['financial_lines']
+        self.assertEqual([tuple(row) for row in lines],
+                         [(r.owner,r.qty,r.dot,r.unit_price,r.line_discount,r.invoice_share,r.freight_share,
+                           r.tax,r.deductible_tax,r.economic) for r in details])
+        for key in ('economic','payable','tax','deductible_tax'):
+            self.assertEqual(sum(getattr(r,key) for r in details), preview[key])
+        self.assertEqual(sum(r.invoice_share for r in details), preview['discount'])
+        self.assertEqual(sum(r.freight_share for r in details), preview['freight'])
+
     def test_preview_is_read_only_matches_invoice_and_replay_survives_new_consumption(self):
         before = self.snapshot()
         p = self.preview()
@@ -45,6 +61,7 @@ class ReceiptTest(unittest.TestCase):
         args = self.args(expected_preview=p['token'])
         posted = rfq_purchase.convert(self.con, self.by, **args)
         self.assertEqual(posted.invoice.total, p['payable'])
+        self.assert_financial_lines_match_invoice(p, posted.invoice.id)
         rfq_purchase.convert(self.con, self.by, **self.args())
         again = rfq_purchase.convert(self.con, self.by, **args)
         self.assertTrue(again.invoice.replayed)
@@ -200,6 +217,7 @@ class ReceiptTest(unittest.TestCase):
             p = self.preview(qty)
             result = rfq_purchase.convert(self.con,self.by,**self.args(qty=qty,
                 expected_preview=p['token']))
+            self.assert_financial_lines_match_invoice(p, result.invoice.id)
             totals.append(result.invoice.total)
         self.assertEqual(sum(totals), rfq_purchase._basket(self.con,self.award,self.quote)['price'].payable)
         rows = self.con.execute('SELECT due_date,payment_days_snapshot FROM purchase_invoices').fetchall()
@@ -284,6 +302,7 @@ class ReceiptTest(unittest.TestCase):
                 p=self.preview(1)
                 posted=rfq_purchase.convert(self.con,self.by,**self.args(qty=1,expected_preview=p['token']))
                 self.assertEqual(posted.invoice.total,p['payable'])
+                self.assert_financial_lines_match_invoice(p, posted.invoice.id)
                 self.assertEqual(p['payable']-p['approved_delivery'],p['difference'])
                 self.assertGreater(p['tax'],0)
                 self.assertEqual(self.con.execute('SELECT sum(debit)-sum(credit) FROM journal_lines').fetchone()[0],0)
