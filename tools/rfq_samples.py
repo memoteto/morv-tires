@@ -381,7 +381,7 @@ def capture(out):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
                                 if name=='decision_best':
-                                    _capture_decision_option(root,root.show_financial_details,app,out,
+                                    _capture_decision_option(root,root.financial_button.click,app,out,
                                         tag+'_financial',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
@@ -564,16 +564,23 @@ def _capture_options(dialog, app, out, tag, report, height, *, expect_folded=Fal
 def _measure_decision_text(root, tag, info):
     """Measure current native style contents, actual checked fonts and fixed header section widths."""
     from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QFont, QFontMetrics
     from PySide6.QtWidgets import QStyle, QStyleOptionButton, QStyleOptionHeader
 
     buttons = []
     for button in (root.search_button, root.best_button, root.suggest_button,
-                   root.details_button, root.options_button, root.reload_button):
+                   root.details_button, root.financial_button, root.options_button, root.reload_button):
         if not button.isVisible():
             continue
         option = QStyleOptionButton()
         button.initStyleOption(option)
         contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)
+        if button.objectName() == 'choice':
+            font = QFont(button.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            required = QFontMetrics(font).horizontalAdvance(button.text()) + button.iconSize().width() + 4
+            if contents.width() < required:
+                raise RuntimeError(f'{tag}: choice text/icon content {contents.width()} < {required}: {button.text()}')
         buttons.append(dict(text=button.text(), checked=button.isChecked(),
             width=button.width(), hint=button.sizeHint().width(), contents=contents.width(),
             text_width=button.fontMetrics().horizontalAdvance(button.text()),
@@ -587,9 +594,14 @@ def _measure_decision_text(root, tag, info):
         option.rect = QRect(0, 0, header.sectionSize(col), header.height())
         option.text = title
         label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel, option, header)
+        font = QFont(header.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        required = max(QFontMetrics(font).horizontalAdvance(line) for line in title.splitlines())
+        if label.width() < required:
+            raise RuntimeError(f'{tag}: fixed header text {label.width()} < {required}: {title}')
         sections.append(dict(text=title, width=header.sectionSize(col),
             hint=header.sectionSizeHint(col), label_width=label.width(),
-            text_width=header.fontMetrics().horizontalAdvance(title), bold=header.font().bold()))
+            text_width=required, bold=header.font().bold()))
     info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
     print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 

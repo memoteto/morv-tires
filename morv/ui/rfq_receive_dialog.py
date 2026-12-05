@@ -11,6 +11,7 @@ from morv.core.money import fmt
 from morv.infra import rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_prices import BASIS
+from morv.ui.adaptive_layout import AdaptiveTableColumns
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui import theme
 from morv.ui.widgets import DateEdit, icon_button, ltr_edit, muted
@@ -145,8 +146,10 @@ class ReceiveDialog(DocumentTableDialog):
         self.body.addWidget(self.fields([("أجل السداد", self.terms)]))
         self.model = ReceiveModel(self.baskets[0]["lines"] if self.baskets else [], self)
         self.view = self.add_document_table(self.model, ReceiveEditor, stretch_column=ReceiveModel.ITEM)
+        self.view.columns = AdaptiveTableColumns(self.view, {0:5,1:2,2:2,3:2}, {}, multiline_rows=False)
         self.editor.consume_return = True
         self.summary = muted('')
+        self.summary.setWordWrap(True)
         self.body.addWidget(self.summary)
         self.reviewed = QCheckBox('راجعت الفاتورة الفعلية وهي مطابقة للمعاينة')
         self.reviewed.setToolTip('راجع المبالغ والضريبة وشروط العرض قبل الترحيل')
@@ -217,7 +220,7 @@ class ReceiveDialog(DocumentTableDialog):
                 f"التكلفة الاقتصادية {ltr(fmt(p['economic']))} ج.م{difference}\n"
                 f"حصة الخصم {ltr(fmt(p['discount']))} ج.م · حصة الشحن {ltr(fmt(p['freight']))} ج.م · "
                 f"الضريبة {ltr(fmt(p['tax']))} ج.م · {BASIS[p['price_mode']]}\n"
-                'تُحسب الدفعة بشرائحها الفعلية؛ راجع مطابقة الفاتورة قبل الترحيل.')
+                'راجع مطابقة الفاتورة قبل الترحيل.')
             self.notice.show_message('')
         except (ValueError, DatabaseFailure) as error:
             self.summary.setText('تعذرت معاينة الفاتورة؛ لم تُرحّل أي حركة.')
