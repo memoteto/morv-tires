@@ -1,4 +1,5 @@
 """Check consent isolation, migration preservation and quotation handoff without posting."""
+from contextlib import closing
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -161,11 +162,13 @@ class QuoteConsentMigrationTest(unittest.TestCase):
                     backups.append(result)
                     after_backup.append(business())
                     self.assertEqual(without_backup_metadata(after_backup[0]), without_backup_metadata(before))
-                    with sqlite3.connect(result.path) as snapshot:
+                    with closing(sqlite3.connect(result.path)) as snapshot:
                         self.assertEqual(snapshot.execute("PRAGMA integrity_check").fetchone(), ("ok",))
                         self.assertEqual(snapshot.execute(
                             "SELECT * FROM whatsapp_consents ORDER BY id").fetchall(), grants)
                         self.assertEqual(applied(snapshot), {m.version: m.checksum for m in migrations[:62]})
+                    with self.assertRaises(sqlite3.ProgrammingError):
+                        snapshot.execute("SELECT 1")
 
                 self.assertEqual(migrate(con, migrations[:63], before_apply=before_apply), [63])
                 self.assertEqual(len(backups), 1)
