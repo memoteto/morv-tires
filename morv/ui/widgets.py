@@ -566,11 +566,15 @@ def activate_button(button: QPushButton | None) -> None:
         button.click()
 
 
-def primary_button(text: str, icon_name: str | None = None) -> QPushButton:
+def primary_button(text: str, icon_name: str | None = None, *, readable_disabled_icon=False) -> QPushButton:
     b = QPushButton(text)
     b.setObjectName("primary")
     if icon_name:
-        b.setIcon(icons.icon(icon_name, tokens.ICON_ON_PRIMARY, 18))
+        icon = icons.icon(icon_name, tokens.ICON_ON_PRIMARY, 18)
+        if readable_disabled_icon:
+            icon.addPixmap(icons.icon(icon_name, tokens.ICON_MUTED, 18).pixmap(18, 18),
+                           QIcon.Mode.Disabled, QIcon.State.Off)
+        b.setIcon(icon)
     return b
 
 
