@@ -96,6 +96,7 @@ QToolButton#sessionButton:focus {{ border:1px solid {t['side_text']}; }}
 QWidget#topbar {{ background:{t['surface']}; border-bottom:1px solid {t['border']}; }}
 QLabel#pageTitle {{ font-size:{t['fs']+6}px; font-weight:700; }}
 QLabel#muted {{ color:{t['muted']}; }}
+QLabel#invoiceColumnHeading {{ color:{t['text']}; font-weight:600; }}
 QLabel#loginLogo {{ background:{t['primary']}; color:{t['on_primary']}; border-radius:14px;
                    font-size:24px; font-weight:700; }}
 QFrame#card {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:12px; }}
