@@ -148,6 +148,18 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIsNotNone(window.saved)
         self.assertIsNone(self.f.con.execute('SELECT request_id FROM rfq_awards WHERE id=?',(window.saved.award_id,)).fetchone()[0])
 
+    def test_dot_age_warning_is_relative_and_does_not_change_plan(self):
+        from morv.infra import rfq
+        quote=rfq.get_quote(self.f.con,self.f.by,self.a.revision_id)
+        changed=rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+            offer_id=self.a.offer_id,expected_quote=self.a.revision_id,
+            reason='older lot',lines=(replace(quote['lines'][0],dot='2323'),)))
+        self.selection=((changed.offer_id,changed.revision_id),self.selection[1])
+        window=self.dialog()
+        self.assertIn('أقدم',window.matrix.index(0,3).data())
+        self.assertNotIn('أقدم',window.matrix.index(0,4).data())
+        self.assertIsNone(window.plan)
+
     def test_pending_need_edit_and_external_revision_prevent_approval(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq

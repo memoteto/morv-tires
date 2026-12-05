@@ -92,6 +92,44 @@ class ReceiptTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rfq_purchase.convert(self.con, cashier, **args)
 
+    def test_mixed_supplier_plan_receives_both_bases_without_settings_change(self):
+        from morv.infra import rfq_comparison
+        settings.put(self.con,'tax.enabled','1')
+        sources = [rfq.save_quote(self.con,self.by,**self.f.f.args(
+            supplier_id=self.f.f.f.suppliers[index],independence_reference=f'mixed confirmed stock {index}',
+            reference=f'MIXED-{index}',terms=QuoteTerms(price_mode=mode),
+            lines=(replace(rfq.get_quote(self.con,self.by,self.quote)['lines'][0],
+                unit_price=10000,tax_rate_bp=1400 if index==0 else None,
+                deductible=True if index==0 else None),)))
+            for index,mode in enumerate(('exclusive','none'))]
+        selection=tuple((q.offer_id,q.revision_id) for q in sources)
+        data=rfq_comparison.load(self.con,self.by,selection,self.f.needs)
+        before=self.snapshot()
+        award=rfq_comparison.approve(self.con,self.by,selection=selection,needs=self.f.needs,
+            expected_token=data.token,request_key=self.f.f.f.key(),method='manual',
+            picks=tuple((offer.line_ids[0],2) for offer in data.offers),reason='mixed suppliers')
+        for table in ('purchase_invoices','purchase_lines','stock_lots','journal_entries','journal_lines'):
+            self.assertEqual(before[table],self.snapshot()[table])
+        total=0
+        for basket in rfq_purchase.receivable(self.con,self.by,award.award_id):
+            line=basket['lines'][0]['id']
+            for qty in (1,1):
+                receipt=((line,qty),)
+                preview=rfq_purchase.preview(self.con,self.by,award_id=award.award_id,
+                    quote_id=basket['quote_id'],receipts=receipt)
+                invoice=rfq_purchase.convert(self.con,self.by,**self.args(award_id=award.award_id,
+                    quote_id=basket['quote_id'],receipts=receipt,expected_preview=preview['token'])).invoice
+                self.assertEqual(invoice.total,preview['payable'])
+                total+=invoice.total
+        self.assertEqual(total,42800)
+        self.assertEqual(rfq_purchase.receivable(self.con,self.by,award.award_id),[])
+        self.assertEqual(self.con.execute('SELECT sum(tax_total),sum(total) FROM purchase_invoices').fetchone(),
+                         (2800,42800))
+        self.assertEqual(self.con.execute('SELECT sum(qty_received) FROM stock_lots').fetchone()[0],4)
+        self.assertEqual(self.con.execute('SELECT sum(debit)-sum(credit) FROM journal_lines').fetchone()[0],0)
+        self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
+        self.assertEqual(settings.get(self.con,'tax.enabled','0'),'1')
+
     def test_non_taxed_receipt_with_vat_enabled_posts_zero_vat_and_keeps_setting(self):
         settings.put(self.con, 'tax.enabled', '1')
         before = self.snapshot()
