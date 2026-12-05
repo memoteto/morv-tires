@@ -34,7 +34,9 @@ class Figures:
 
 def _labeler(con: sqlite3.Connection, group: str):
     if group == "customer":
-        names = dict(con.execute("SELECT id, name FROM customers"))
+        rows = con.execute("SELECT id, name, mobile FROM customers").fetchall()
+        taken = [name for _i, name, _m in rows]
+        names = {i: name if taken.count(name) == 1 else f"{name} · {mobile or f'#{i}'}" for i, name, mobile in rows}
         return lambda raw: (names.get(raw, NO_CUSTOMER) if raw is not None else NO_CUSTOMER,)
     info = {i: (code, name, brand, kind) for i, code, name, brand, kind in con.execute(
         "SELECT id, code, name, brand, kind FROM items")}
@@ -54,10 +56,11 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
     key_sale = "s.customer_id" if by_customer else "sl.item_id"
     key_issue = "s.customer_id" if by_customer else "si.item_id"
     label = _labeler(con, group)
-    out: dict[tuple, Figures] = {}
+    out: dict = {}
 
     def slot(raw) -> Figures:
-        return out.setdefault(label(raw), Figures())
+        # Customers are keyed by id because names are not unique; other groups merge by label.
+        return out.setdefault(raw if by_customer else label(raw), Figures())
 
     # Discounts come only from the sold lines: the invoice discount is already split into each line's share.
     for raw, qty, net, discount in con.execute(
@@ -85,4 +88,4 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         f.qty -= qty
         f.returns += value
         f.returned_cost += cost
-    return out
+    return {label(raw): f for raw, f in out.items()} if by_customer else out

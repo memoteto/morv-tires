@@ -102,6 +102,20 @@ class GroupingTest(_Profit):
         self.assertEqual(rows["TR-1"][2:], ("2", 600000, 200000, 220000, 180000, "45.0%", 0))
 
 
+class SameNameCustomersTest(_Profit):
+    def test_two_customers_with_one_name_stay_separate_and_are_told_apart_by_phone(self):
+        twin = self.con.execute("INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES "
+                                "('عميل وهمي','عميل وهمي','01000000022',500000) RETURNING id").fetchone()[0]
+        for cust, qty in ((self.cust, 1), (twin, 2)):
+            sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=cust,
+                            lines=[SaleLineIn(self.service, qty, 150000)], payments=[Payment("credit", 150000 * qty)],
+                            sale_date="2026-11-15")
+        rows = {c[0]: c for k, c in self.table("customer").rows if k == "line"}
+        self.assertEqual(sorted(r for r in rows if r.startswith("عميل")), ["عميل وهمي · 01000000011", "عميل وهمي · 01000000022"])
+        self.assertEqual((rows["عميل وهمي · 01000000011"][2], rows["عميل وهمي · 01000000022"][2]), ("1", "2"))
+        self.assertEqual((rows["عميل وهمي · 01000000011"][3], rows["عميل وهمي · 01000000022"][3]), (150000, 300000))
+
+
 class CompareTest(_Profit):
     def setUp(self):
         super().setUp()
