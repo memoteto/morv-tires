@@ -50,11 +50,11 @@ class ReportAccessTest(unittest.TestCase):
     def test_view_only_user_gets_sales_without_any_cost_derivable_column(self):
         full = self.build(self.admin, "sales_profit")
         table = self.build(self.viewer, "sales_profit")
-        self.assertEqual(table.headers, ("الكود", "الصنف", "الكمية الصافية", "المبيعات", "المرتجعات"))
+        self.assertEqual(table.headers, ("الكود", "الصنف", "الكمية الصافية", "المبيعات", "المرتجعات", "الخصومات"))
         self.assertEqual(len(table.rows), len(full.rows))
         for _kind, cells in table.rows:
             self.assertEqual(len(cells), len(table.headers))
-        self.assertEqual(table.kinds, full.kinds[:5])
+        self.assertEqual(table.kinds, full.kinds[:5] + full.kinds[-1:])
         self.assertEqual(table.stretch, 1)
         self.assertNotIn("التكلفة", table.subtitle)
         costs = {c for _k, cells in full.rows for c in cells[5:7] if isinstance(c, int) and c}

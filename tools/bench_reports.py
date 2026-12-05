@@ -13,6 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 START, END = "2026-01-01", "2026-12-31"
 SCENARIOS = {
     "sales_profit": lambda r, c: r.sales_profit(c, START, END),
+    "sales_profit_brand": lambda r, c: r.sales_profit(c, START, END, "brand"),
+    "sales_profit_kind": lambda r, c: r.sales_profit(c, START, END, "kind"),
+    "sales_profit_size": lambda r, c: r.sales_profit(c, START, END, "size"),
+    "sales_profit_customer": lambda r, c: r.sales_profit(c, START, END, "customer"),
+    "sales_profit_compare": lambda r, c: r.sales_profit(c, START, END, "item", True),
+    "sales_profit_customer_compare": lambda r, c: r.sales_profit(c, START, END, "customer", True),
     "top_items": lambda r, c: r.top_items(c, START, END),
     "daily_sales": lambda r, c: r.daily_sales(c, START, END),
     "stock_valuation": lambda r, c: r.stock_valuation(c, END),

@@ -62,7 +62,7 @@ class ReportsTest(unittest.TestCase):
 
     def test_every_table_row_matches_its_columns(self):
         for key in (k for k in reports.KEYS if k not in ("partner", "item_card")):   # these need a chosen partner or item
-            t = reports.build(self.con, key, "2026-10-01", "2026-11-30", "all" if key == "bank_reconciliations" else "1110")
+            t = reports.build(self.con, key, "2026-10-01", "2026-11-30", {"bank_reconciliations": "all", "sales_profit": "item"}.get(key, "1110"))
             for _kind, cells in t.rows:
                 self.assertEqual(len(cells), len(t.headers), key)
 

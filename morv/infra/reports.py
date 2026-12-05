@@ -13,8 +13,8 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import (inventory_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
-                        deposit_report, distribution_report, income_statement, inventory, ledger, stock_asof, suspended_balances, users)
+from morv.infra import (inventory_report, profit_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+                        deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
@@ -38,7 +38,7 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
-NEEDS_PARAM = {"bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
+NEEDS_PARAM = {"sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
 IDLE_DAYS = (30, 60, 90, 180, 365)
 DEFAULT_IDLE_DAYS = 90
 JOURNAL_LIMIT = 3000
@@ -68,6 +68,8 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return list(con.execute("SELECT current_account, name FROM partners ORDER BY name"))
     if key == "bank_reconciliations":
         return bank_report.choices(con)
+    if key == "sales_profit":
+        return list(profit_report.CHOICES)
     if key == "slow_moving":
         return [(str(d), f"{d} يومًا") for d in IDLE_DAYS]
     if key == "item_card":
@@ -337,50 +339,54 @@ def _bp_text(part: int, whole: int) -> str:
     return f"{'-' if part < 0 else ''}{tenths // 10}.{tenths % 10}%"
 
 
-def sales_profit(con, start: str, end: str) -> Table:
-    """Per item: sales and returns against the real stock cost; services carry no cost."""
+def _change(current: int, previous: int) -> str:
+    if previous > 0:
+        return _bp_text(current - previous, previous) or "0.0%"
+    return "جديد" if previous == 0 and current > 0 else ""
+
+
+def sales_profit(con, start: str, end: str, group: str = "item", compare: bool = False) -> Table:
+    """Sales and returns against real stock cost, grouped by item, brand, kind, size or customer."""
     start, end = _range(start, end)
-    items: dict[int, list] = {}
-
-    def slot(item_id, code, name):
-        return items.setdefault(item_id, [code, name, 0, 0, 0, 0, 0])      # qty, sales, returns, cost, returned cost
-
-    for item_id, code, name, qty, net in con.execute(
-            "SELECT i.id, i.code, i.name, sum(sl.qty), sum(sl.net_total - sl.tax_amount) FROM sale_lines sl JOIN sales s "
-            "ON s.id = sl.sale_id JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
-            "GROUP BY i.id", (start, end)):
-        row = slot(item_id, code, name)
-        row[2], row[3] = qty, net
-    released = (" - coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.issue_id = si.id), 0)"
-                if inventory.has_release(con) else "")
-    for item_id, cost in con.execute(
-            f"SELECT si.item_id, sum(si.cost_total{released}) FROM stock_issues si JOIN sales s ON s.id = si.source_id "
-            "WHERE si.source_type = 'sale' AND s.sale_date BETWEEN ? AND ? GROUP BY si.item_id", (start, end)):
-        if item_id in items:
-            items[item_id][5] = cost
-    returned_release = " - rl.writedown_released" if inventory.has_column(con, "sale_return_lines",
-                                                                          "writedown_released") else ""
-    for item_id, code, name, qty, value, cost in con.execute(
-            f"SELECT i.id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount), sum(rl.cost{returned_release}) "
-            "FROM sale_return_lines rl "
-            "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
-            "JOIN items i ON i.id = sl.item_id WHERE r.return_date BETWEEN ? AND ? GROUP BY i.id", (start, end)):
-        row = slot(item_id, code, name)
-        row[2] -= qty
-        row[4] += value
-        row[6] += cost
-    rows, totals = [], [0, 0, 0, 0]
-    for code, name, qty, sales, returns, cost, returned_cost in sorted(items.values()):
-        net_sales, net_cost = sales - returns, cost - returned_cost
-        profit = net_sales - net_cost
-        rows.append(("line", (code, name, str(qty), sales, returns, net_cost, profit, _bp_text(profit, net_sales))))
-        totals = [totals[0] + sales, totals[1] + returns, totals[2] + net_cost, totals[3] + profit]
-    rows.append(("grand", ("", "الإجمالي", "", totals[0], totals[1], totals[2], totals[3],
-                           _bp_text(totals[3], totals[0] - totals[1]))))
-    return Table("sales_profit", TITLES["sales_profit"],
-                 f"من {start} إلى {end} · المبيعات والمرتجعات دون الضريبة · التكلفة من تخصيص طبقات المخزون الفعلية",
-                 ("الكود", "الصنف", "الكمية الصافية", "المبيعات", "المرتجعات", "التكلفة", "الربح", "الهامش"),
-                 (CODE, TEXT, CODE, MONEY, MONEY, MONEY, MONEY, CODE), tuple(rows), 1)
+    group = group or "item"
+    if group not in profit_report.LEAD:
+        raise ReportError("اختر طريقة التجميع")
+    lead = profit_report.LEAD[group]
+    lead_kinds = (CODE, TEXT) if group == "item" else (TEXT,)
+    now = profit_report.collect(con, start, end, group)
+    notes = [f"من {start} إلى {end}", "المبيعات والمرتجعات والخصومات دون الضريبة", "التكلفة من تخصيص طبقات المخزون الفعلية"]
+    if group in profit_report.CURRENT_CARD:
+        notes.append("التجميع بحسب بيانات الصنف الحالية لا وقت البيع")
+    if group == "customer":
+        notes.append("مجمل الربح قبل المصروفات")
+    if not compare:
+        rows, total = [], profit_report.Figures()
+        for label, f in sorted(now.items()):
+            rows.append(("line", (*label, str(f.qty), f.sales, f.returns, f.net_cost, f.profit, _bp_text(f.profit, f.net_sales), f.discount)))
+            for name in total.__slots__:
+                setattr(total, name, getattr(total, name) + getattr(f, name))
+        rows.append(("grand", (*([""] * (len(lead) - 1)), "الإجمالي", "", total.sales, total.returns, total.net_cost, total.profit,
+                               _bp_text(total.profit, total.net_sales), total.discount)))
+        return Table("sales_profit", TITLES["sales_profit"], " · ".join(notes),
+                     (*lead, "الكمية الصافية", "المبيعات", "المرتجعات", "التكلفة", "الربح", "الهامش", "الخصومات"),
+                     (*lead_kinds, CODE, MONEY, MONEY, MONEY, MONEY, CODE, MONEY), tuple(rows), len(lead) - 1)
+    p_start, p_end = previous_range(start, end)
+    before = profit_report.collect(con, p_start, p_end, group)
+    zero = profit_report.Figures()
+    rows, sums = [], [0, 0, 0, 0]
+    for label in sorted(set(now) | set(before)):
+        cur, prev = now.get(label, zero), before.get(label, zero)
+        rows.append(("line", (*label, str(cur.qty), cur.net_sales, prev.net_sales, cur.net_sales - prev.net_sales,
+                              _change(cur.net_sales, prev.net_sales), cur.profit, prev.profit, cur.profit - prev.profit,
+                              _change(cur.profit, prev.profit))))
+        sums = [sums[0] + cur.net_sales, sums[1] + prev.net_sales, sums[2] + cur.profit, sums[3] + prev.profit]
+    rows.append(("grand", (*([""] * (len(lead) - 1)), "الإجمالي", "", sums[0], sums[1], sums[0] - sums[1], _change(sums[0], sums[1]),
+                           sums[2], sums[3], sums[2] - sums[3], _change(sums[2], sums[3]))))
+    notes.append(f"مقارنة بـ {p_start} إلى {p_end}")
+    return Table("sales_profit", TITLES["sales_profit"], " · ".join(notes),
+                 (*lead, "الكمية الصافية", "صافي المبيعات", "صافي المبيعات السابق", "فرق المبيعات", "تغير المبيعات",
+                  "الربح", "الربح السابق", "فرق الربح", "تغير الربح"),
+                 (*lead_kinds, CODE, MONEY, MONEY, MONEY, CODE, MONEY, MONEY, MONEY, CODE), tuple(rows), len(lead) - 1)
 
 
 BUCKETS = ((0, "لم يحل"), (30, "1-30 يومًا"), (60, "31-60 يومًا"), (90, "61-90 يومًا"), (None, "أكثر من 90"))
@@ -975,6 +981,17 @@ def returns(con, start: str, end: str) -> Table:
         rows += [("line", (name, str(n), str(sound), str(bad), value)) for name, n, sound, bad, value in data]
         rows.append(("total", ("المجموع", "", str(sum(d[2] for d in data)), str(sum(d[3] for d in data)), section)))
         total = section
+    docs = con.execute(
+        "SELECT r.number, r.return_date, coalesce(c.name, 'بيع بلا عميل'), s.number, r.reason, "
+        "coalesce(sum(CASE rl.condition WHEN 'sound' THEN rl.qty END), 0), "
+        "coalesce(sum(CASE rl.condition WHEN 'defective' THEN rl.qty END), 0), sum(rl.value - rl.tax_amount) "
+        "FROM sale_returns r JOIN sales s ON s.id = r.sale_id LEFT JOIN customers c ON c.id = s.customer_id "
+        "JOIN sale_return_lines rl ON rl.return_id = r.id WHERE r.return_date BETWEEN ? AND ? "
+        "GROUP BY r.id ORDER BY r.return_date, r.id", (start, end)).fetchall()
+    rows.append(("head", ("قائمة المستندات", "", "", "", "")))
+    rows += [("line", (f"{no} · {day} · {customer} · فاتورة {sale} · {reason}", "1", str(sound), str(bad), value))
+             for no, day, customer, sale, reason, sound, bad, value in docs]
+    rows.append(("total", ("المجموع", "", str(sum(d[5] for d in docs)), str(sum(d[6] for d in docs)), sum(d[7] for d in docs))))
     tie = _tie(_ledger_net(con, "4190", start, end), total, "4190")
     return Table("returns", TITLES["returns"], f"من {start} إلى {end} · القيمة دون الضريبة · {tie}",
                  ("البيان", "المرتجعات", "سليم", "معيب", "القيمة"),
@@ -1258,7 +1275,7 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
     if key == "ledger":
         return account_statement(con, account, start, end)
     if key == "sales_profit":
-        return sales_profit(con, start, end)
+        return sales_profit(con, start, end, account, compare)
     if key == "aging":
         return installment_aging(con, end)
     if key == "credit_aging":
