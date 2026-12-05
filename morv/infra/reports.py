@@ -13,7 +13,7 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import (inventory_report, profit_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+from morv.infra import (installment_report, inventory_report, profit_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 
@@ -23,13 +23,15 @@ TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "partner_distributions")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "reorder_level", "slow_moving", "dot_ages", "inventory_turnover", "count_variances", "item_card")),
-          ("ذمم العملاء والموردين", ("credit_aging", "aging", "deposit_balances", "suppliers", "supplier_aging")),
+          ("ذمم العملاء والموردين", ("credit_aging", "aging", "installment_expected", "installment_efficiency", "installment_late", "installment_interest", "deposit_balances", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history", "bank_reconciliations")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
 TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "cash_flow": "قائمة التدفقات النقدية", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
           "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "كشف حساب",
-          "aging": "أعمار ديون التقسيط", "credit_aging": "أعمار البيع الآجل",
+          "aging": "أعمار ديون التقسيط", "installment_expected": "التحصيل المتوقع للأقساط",
+          "installment_efficiency": "كفاءة تحصيل الأقساط", "installment_late": "العقود المتأخرة",
+          "installment_interest": "الفوائد غير المعترف بها", "credit_aging": "أعمار البيع الآجل",
           "suppliers": "أرصدة الموردين", "partner": "كشف حساب الشريك",
           "suspended": "الأرصدة المعلّقة", "stock_valuation": "تقييم المخزون", "expenses": "المصروفات حسب البند",
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
@@ -420,6 +422,81 @@ def installment_aging(con, end: str) -> Table:
     return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
+
+
+def installment_expected(con, start: str, end: str) -> Table:
+    """Instalments falling due in the range by month and contract, with what is still open at the end date."""
+    start, end = _range(start, end)
+    rows: list[tuple[str, tuple]] = []
+    month, grand = None, [0, 0, 0, 0]
+    for m, number, customer, count, due, collected, remaining in installment_report.expected(con, start, end):
+        if m != month:
+            month = m
+            rows.append(("head", (f"استحقاق {m}", "", "", "", "", "")))
+        rows.append(("line", (number, customer, count, due, collected, remaining)))
+        for i, v in enumerate((count, due, collected, remaining)):
+            grand[i] += v
+    rows.append(("grand", ("", "الإجمالي", *grand)))
+    return Table("installment_expected", TITLES["installment_expected"],
+                 f"أقساط تستحق من {start} إلى {end} · المحصَّل والمتبقي محسوبان حتى {end} بعد المرتجعات",
+                 ("العقد", "العميل", "الأقساط", "المستحق", "المحصَّل", "المتبقي"),
+                 (CODE, TEXT, CODE, MONEY, MONEY, MONEY), tuple(rows), 1)
+
+
+def installment_efficiency(con, start: str, end: str) -> Table:
+    """Share of the range's own dues collected inside it; arrears and early payments are shown apart."""
+    start, end = _range(start, end)
+    e = installment_report.efficiency(con, start, end)
+    ratio = _bp_text(e.collected, e.required) if e.required > 0 else "غير منطبقة"
+    lines = (("مستحقات الفترة بعد المرتجعات", e.due, ""), ("مسدّد قبل بداية الفترة", e.prepaid, ""),
+             ("المطلوب تحصيله في الفترة", e.required, ""), ("محصَّل من مستحقات الفترة", e.collected, ratio),
+             ("متبقٍ من مستحقات الفترة", e.remaining, ""), ("تحصيل متأخرات من فترات سابقة", e.arrears, ""),
+             ("سداد مبكر لأقساط لاحقة", e.early, ""))
+    rows = [("line", line) for line in lines]
+    ledger = _ledger_net(con, "1320", start, end, "installment_payment", credit=True)
+    note = "يطابق الدفتر" if e.all_paid == ledger else f"لا يطابق الدفتر 1320: {fmt(ledger)}"
+    rows.append(("total", ("إجمالي التحصيل في الفترة", e.all_paid, "")))
+    return Table("installment_efficiency", TITLES["installment_efficiency"],
+                 f"من {start} إلى {end} · الأرصدة حتى {end} · الكفاءة = المحصَّل ÷ المطلوب تحصيله · {note}",
+                 ("البند", "المبلغ", "الكفاءة"), (TEXT, MONEY, CODE), tuple(rows), 0)
+
+
+def installment_late(con, end: str) -> Table:
+    """Contracts with instalments due before the end date and still open, oldest arrears first."""
+    _s, end = _range("0001-01-01", end)
+    today = date.fromisoformat(end)
+    rows = [("line", (number, customer, count, amount, oldest, str((today - date.fromisoformat(oldest)).days), last))
+            for number, customer, count, amount, oldest, last in installment_report.late_contracts(con, end)]
+    rows.append(("grand", ("", "الإجمالي", sum(r[1][2] for r in rows), sum(r[1][3] for r in rows), "", "", "")))
+    return Table("installment_late", TITLES["installment_late"],
+                 f"الأرصدة حتى {end} · أقساط استحقت قبل هذا التاريخ ولم تُسدَّد بعد المرتجعات",
+                 ("العقد", "العميل", "الأقساط المتأخرة", "المبلغ المتأخر", "أقدم استحقاق", "أيام التأخر", "آخر سداد"),
+                 (CODE, TEXT, CODE, MONEY, DATE, CODE, DATE), tuple(rows), 1)
+
+
+def installment_interest(con, end: str) -> Table:
+    """Interest of ended months not yet in the ledger, tied to the deferred-interest account 2410."""
+    _s, end = _range("0001-01-01", end)
+    items = installment_report.unrecognised(con, end)
+    pending = sum(i[3] or 0 for i in items)
+    unknown = sum(1 for i in items if i[3] is None)
+    rows = [("line", (number, customer, period, amount if amount is not None else 0, status, reason))
+            for number, customer, period, amount, status, reason in items]
+    rows.append(("total", ("", "إجمالي غير المعترف به", "", pending, "", "")))
+    reg = installment_report.interest_register(con, end)
+    rows.append(("head", ("مطابقة الحساب 2410", "", "", "", "", "")))
+    rows.append(("line", ("", "من سجلات العقود (فوائد العقود − المعترف به)", "", reg.register, "", "")))
+    rows.append(("line", ("", "من قيود الدفتر لتلك العقود نفسها", "", reg.scoped_ledger, "", "")))
+    rows.append(("total", ("", "فرق المطابقة", "", reg.difference,
+                           "يطابق" if reg.difference == 0 else "لا يطابق", "")))
+    rows.append(("line", ("", f"خارج المطابقة المستقلة ({reg.adjusted} عقدًا بمرتجع أو تعديل، وأي قيد آخر)", "", reg.outside,
+                           "من الدفتر فقط", "")))
+    rows.append(("grand", ("", "رصيد الحساب 2410 في الدفتر", "", reg.ledger, "", "")))
+    tail = f" · {unknown} شهرًا لم يُحسب مبلغه" if unknown else ""
+    return Table("installment_interest", TITLES["installment_interest"],
+                 f"حتى {end} · أشهر انتهت ولم تُرحَّل فوائدها{tail} · مطابقة 2410 جزئية: القسم الأخير يبيّن ما لا يطابَق مستقلًا",
+                 ("العقد", "العميل", "الشهر", "الفائدة", "الحالة", "السبب"),
+                 (CODE, TEXT, CODE, MONEY, TEXT, TEXT), tuple(rows), 5)
 
 
 def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
@@ -1280,6 +1357,14 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return sales_profit(con, start, end, account, compare)
     if key == "aging":
         return installment_aging(con, end)
+    if key == "installment_expected":
+        return installment_expected(con, start, end)
+    if key == "installment_efficiency":
+        return installment_efficiency(con, start, end)
+    if key == "installment_late":
+        return installment_late(con, end)
+    if key == "installment_interest":
+        return installment_interest(con, end)
     if key == "credit_aging":
         return credit_aging(con, end)
     if key == "partner":

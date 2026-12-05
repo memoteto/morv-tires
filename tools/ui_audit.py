@@ -720,6 +720,17 @@ def _seed_profit(con, admin):
                              return_date="2026-11-25")
 
 
+def _seed_installments(con, admin):
+    from tools.bench_reports import seed_installments
+    seed_installments(con, 40)
+
+
+def _capture_installment_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_installments, end)
+
+
 def _capture_profit_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for group in ("item", "brand", "size", "customer"):
@@ -1482,6 +1493,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
