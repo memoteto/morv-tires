@@ -353,6 +353,14 @@ class ReportAccessScreenTest(unittest.TestCase):
             self.assertFalse((self.tmp / name).exists(), name)
         self.assertIsNone(page.table)
 
+    def test_installment_reports_open_for_a_view_only_reader_and_export_after_loading(self):
+        page = self.page(self.user_session("inst_view", ["reports.view"]), "installment_late")
+        for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
+            page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+            self.assertEqual(page.table.key, key)
+            page.export_csv_to(str(self.tmp / f"{key}.csv"))
+            self.assertTrue((self.tmp / f"{key}.csv").exists(), key)
+
 
 if __name__ == "__main__":
     unittest.main()

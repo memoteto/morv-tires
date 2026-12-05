@@ -19,6 +19,10 @@ SCENARIOS = {
     "sales_profit_customer": lambda r, c: r.sales_profit(c, START, END, "customer"),
     "sales_profit_compare": lambda r, c: r.sales_profit(c, START, END, "item", True),
     "sales_profit_customer_compare": lambda r, c: r.sales_profit(c, START, END, "customer", True),
+    "installment_expected": lambda r, c: r.installment_expected(c, START, END),
+    "installment_efficiency": lambda r, c: r.installment_efficiency(c, "2026-11-01", "2026-11-30"),
+    "installment_late": lambda r, c: r.installment_late(c, "2026-12-05"),
+    "installment_interest": lambda r, c: r.installment_interest(c, "2026-12-05"),
     "top_items": lambda r, c: r.top_items(c, START, END),
     "daily_sales": lambda r, c: r.daily_sales(c, START, END),
     "stock_valuation": lambda r, c: r.stock_valuation(c, END),
@@ -65,6 +69,41 @@ def seed_adjustments(con, admin, count):
             sa.reverse_adjustment(con, admin, request_key=f"bench-sar-{i:07d}", adjustment_id=adj_id, reason="عكس وهمي")
         except sa.StockAdjustError:
             pass
+
+
+def seed_installments(con, count):
+    """Insert synthetic contracts directly: a third paid on time, a third late, a third partly paid."""
+    from datetime import date, timedelta
+    sales = [r[0] for r in con.execute("SELECT id FROM sales ORDER BY id LIMIT ?", (count,))]
+    entries = [r[0] for r in con.execute("SELECT id FROM journal_entries ORDER BY id DESC")]
+    for n in range(50):
+        con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 0)",
+                    (f"عميل تقسيط {n}", f"عميل تقسيط {n}", f"0100000{n:04d}"))
+    customers = [r[0] for r in con.execute("SELECT id FROM customers ORDER BY id")]
+    used = 0
+    for i, sale_id in enumerate(sales):
+        start = date(2026, 1, 10) + timedelta(days=i % 200)
+        amount = 9000 + i % 997                     # distinct schedules, as real contracts have
+        cur = con.execute(
+            "INSERT INTO installment_contracts (number, request_key, payload_hash, sale_id, customer_id, contract_date, cash_price, "
+            "down, financed, rate_bp, markup, months, instalments_total, contract_total, first_due, national_id) "
+            "VALUES (?, ?, 'x', ?, ?, ?, 100000, 0, 100000, 2400, ?, 12, ?, ?, ?, '29001011201234')",
+            (f"BN-{i:07d}", f"bench-ic-{i:07d}", sale_id, customers[i % len(customers)], start.isoformat(),
+             12 * amount - 100000, 12 * amount, 12 * amount, (start + timedelta(days=30)).isoformat()))
+        cid, kind = cur.lastrowid, i % 3
+        for no in range(1, 13):
+            due = (start + timedelta(days=30 * no)).isoformat()
+            row = con.execute("INSERT INTO installment_rows (contract_id, no, due_date, principal, markup, amount, balance_after) "
+                              "VALUES (?, ?, ?, 8333, ?, ?, 0) RETURNING id", (cid, no, due, amount - 8333, amount)).fetchone()[0]
+            paid = amount if kind == 0 and due <= "2026-12-05" else amount if kind == 1 and no <= 2 else 4000 if kind == 2 and no == 1 else 0
+            if paid and used < len(entries):
+                pay = con.execute(
+                    "INSERT INTO installment_payments (number, request_key, payload_hash, contract_id, payment_date, method, amount, "
+                    "journal_entry_id) VALUES (?, ?, 'x', ?, ?, 'cash', ?, ?) RETURNING id",
+                    (f"BP-{i:07d}-{no}", f"bench-ip-{i:07d}-{no}", cid, min(due, "2026-12-05"), paid, entries[used])).fetchone()[0]
+                used += 1
+                con.execute("INSERT INTO installment_payment_lines (payment_id, row_id, amount) VALUES (?, ?, ?)", (pay, row, paid))
+    con.commit()
 
 
 def seed_documents(con, admin, count):
@@ -205,6 +244,7 @@ def main() -> int:
     ap.add_argument("--sales", type=int, default=10000)
     ap.add_argument("--documents", type=int, default=0, help="fake deposits, reconciliations and distributions each")
     ap.add_argument("--adjustments", type=int, default=0, help="fake count adjustments")
+    ap.add_argument("--installments", type=int, default=0, help="synthetic installment contracts")
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--only", nargs="*", default=list(SCENARIOS))
     ap.add_argument("--out", default="")
@@ -220,6 +260,8 @@ def main() -> int:
             seed_activity(con, admin, args.items, args.sales)
             if args.adjustments:
                 seed_adjustments(con, admin, args.adjustments)
+            if args.installments:
+                seed_installments(con, args.installments)
             if args.documents:
                 seed_documents(con, admin, args.documents)
             result = {"items": args.items, "sales": args.sales, "repeat": args.repeat,
