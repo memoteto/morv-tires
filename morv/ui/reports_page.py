@@ -19,7 +19,7 @@ from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
 CUSTOM = "custom"
-COMPARABLE = ("income", "sales_profit")
+COMPARABLE = ("income", "sales_profit", "purchases")
 
 
 class _Rows(list):
@@ -145,7 +145,7 @@ class ReportsPage(ListPage):
         self.account_combo.clear()
         for value, label in reports.param_choices(self.session.con, key):
             self.account_combo.addItem(label, value)
-        default = {"account": "1110", "group": "item", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
+        default = {"account": "1110", "group": "item", "purchase_group": "supplier", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
         self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
         self.account_combo.blockSignals(False)
 

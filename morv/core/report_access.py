@@ -13,6 +13,9 @@ EXTRA_PERMISSION = {"bank_reconciliations": "treasury.view"}
 HIDDEN_WITHOUT_COST = {
     "sales_profit": ("التكلفة", "الربح", "الهامش", "الربح السابق", "فرق الربح", "تغير الربح"),
     "slow_moving": ("القيمة الدفترية",),
+    # Units beside a settlement would give a unit price, so quantities hide with the book value and the gap.
+    "purchase_returns": ("الكمية", "قيمة المخزون", "فرق التسوية"),
+    "supplier_performance": ("كمية مرتجعة", "منها لفواتير قبل الفترة"),
 }
 # New reports must be classified explicitly rather than silently exposing their values.
 SAFE_WITHOUT_COST = frozenset({

@@ -725,6 +725,24 @@ def _seed_installments(con, admin):
     seed_installments(con, 40)
 
 
+def _seed_purchases(con, admin):
+    """Thirty invoices over fifty fake suppliers with returns, and one reversal dated today."""
+    from morv.infra import purchase_returns
+    from tools.bench_reports import seed_purchases
+    seed_purchases(con, admin, 30)
+    first = con.execute("SELECT id FROM purchase_returns ORDER BY id LIMIT 1").fetchone()[0]
+    purchase_returns.reverse_return(con, admin, request_key="audit-pret-rev1", return_id=first, reason="رفض المورد")
+
+
+def _capture_purchase_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for group in ("supplier", "item", "brand"):
+        _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, group)
+    _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, "item", True)
+    for key in ("purchase_returns", "supplier_performance"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_purchases, end)
+
+
 def _capture_installment_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
@@ -1494,6 +1512,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
