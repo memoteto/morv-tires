@@ -705,12 +705,19 @@ def _seed_profit(con, admin):
         con.execute("UPDATE items SET brand = ? WHERE id = ?", (("Michelin", "Pirelli", "Bridgestone")[n % 3], item))
         con.execute("INSERT OR REPLACE INTO item_attrs (item_id, field_key, value) VALUES (?, 'size', ?)",
                     (item, ("205/55R16", "195/65R15")[n % 2]))
-    sale = con.execute("SELECT id FROM sales WHERE customer_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
-    if sale:
-        line = con.execute("SELECT id FROM sale_lines WHERE sale_id = ? ORDER BY id", (sale[0],)).fetchone()[0]
-        sale_returns.post_return(con, admin, request_key="audit-prof-ret1", sale_id=sale[0],
-                                 lines=[sale_returns.ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
-                                 return_date=date.today().isoformat())
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales
+    from morv.infra.sales import SaleLineIn
+    cust = con.execute("INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES "
+                       "('عميل وهمي','عميل وهمي','01000000011',50000000) RETURNING id").fetchone()[0]
+    item, price = con.execute("SELECT i.id, i.price_retail FROM items i JOIN stock_lots l ON l.item_id = i.id "
+                              "WHERE i.kind = 'tire' AND l.qty_on_hand >= 3 ORDER BY i.id LIMIT 1").fetchone()
+    sale = sales.post_sale(con, admin, request_key="audit-prof-sale1", customer_id=cust, lines=[SaleLineIn(item, 3, price)],
+                           payments=[Payment("credit", 3 * price)], sale_date="2026-11-20")
+    line = con.execute("SELECT id FROM sale_lines WHERE sale_id = ?", (sale.id,)).fetchone()[0]
+    sale_returns.post_return(con, admin, request_key="audit-prof-ret1", sale_id=sale.id,
+                             lines=[sale_returns.ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
+                             return_date="2026-11-25")
 
 
 def _capture_profit_reports(win, app, out, tag, report):
