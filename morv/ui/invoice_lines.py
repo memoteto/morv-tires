@@ -61,9 +61,7 @@ class InvoiceLineTable(QWidget):
             self.rows_area.setFrameShape(QFrame.Shape.NoFrame)
             self.rows_area.setWidgetResizable(True)
             self.rows_area.setWidget(content)
-            # Keep a constant gutter so the fixed headings and scrolling cells
-            # share the same horizontal geometry, even for an empty draft.
-            self.rows_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            self.rows_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             self.rows_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             self.rows_area.setMinimumHeight(LAYOUT["adaptive_table_row_min"])
             outer.addWidget(self.rows_area, 1)
@@ -71,7 +69,12 @@ class InvoiceLineTable(QWidget):
             outer.addLayout(self.rows, 1)
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self.sync_columns)
+        if self.rows_area is not None:
+            self.rows_area.verticalScrollBar().rangeChanged.connect(self._queue_column_sync)
         self.sync_columns()
+
+    def _queue_column_sync(self, *_):
+        self._timer.start(0)
 
     @staticmethod
     def row_layout(widget, *, header=False):
@@ -147,10 +150,21 @@ class InvoiceLineTable(QWidget):
         secondary.hide()
         return widget._invoice_primary
 
-    def register_sale_row(self, widget, tax_cell):
+    def register_sale_row(self, widget, tax_cell, *, details=None):
         primary = widget._invoice_primary
         widget._invoice_cells = tuple(primary.itemAt(i).widget() for i in range(primary.count()))
         widget._invoice_tax_cell = tax_cell
+        widget._invoice_details = details
+        if details is not None:
+            for cell in widget._invoice_cells:
+                primary.setAlignment(cell, Qt.AlignmentFlag.AlignVCenter)
+            secondary = widget._invoice_secondary
+            secondary.takeAt(secondary.count() - 1)
+            secondary.insertWidget(0, details, 1)
+            separator = QFrame()
+            separator.setObjectName("invoiceLineDivider")
+            separator.setFixedHeight(1)
+            widget.layout().addWidget(separator)
 
     @staticmethod
     def _primary_index(widget, cell):
@@ -173,11 +187,15 @@ class InvoiceLineTable(QWidget):
                 secondary.insertWidget(secondary.indexOf(label) + 1, cell, 0, Qt.AlignmentFlag.AlignTop)
             else:
                 secondary.removeWidget(cell)
-                primary.insertWidget(self._primary_index(widget, cell), cell, 0, Qt.AlignmentFlag.AlignTop)
+                align = (Qt.AlignmentFlag.AlignVCenter if widget._invoice_details is not None
+                         else Qt.AlignmentFlag.AlignTop)
+                primary.insertWidget(self._primary_index(widget, cell), cell, 0, align)
             cell.show()
             if restore_focus:
                 cell.setFocus()
-        secondary.parentWidget().setVisible(self.compact_sale_discount or self.compact_sale_dot)
+        details = widget._invoice_details
+        secondary.parentWidget().setVisible(self.compact_sale_discount or self.compact_sale_dot
+                                            or (details is not None and not details.isHidden()))
 
     def set_sale_tax_visible(self, enabled, rows):
         """Insert or remove the optional read-only sale VAT column in shared geometry."""
@@ -205,7 +223,9 @@ class InvoiceLineTable(QWidget):
             layout = row._invoice_primary
             if enabled and layout.indexOf(cell) < 0:
                 total = row._invoice_cells[-2]
-                layout.insertWidget(layout.indexOf(total), cell, 0, Qt.AlignmentFlag.AlignTop)
+                align = (Qt.AlignmentFlag.AlignVCenter if row._invoice_details is not None
+                         else Qt.AlignmentFlag.AlignTop)
+                layout.insertWidget(layout.indexOf(total), cell, 0, align)
                 cell.show()
             elif not enabled and layout.indexOf(cell) >= 0:
                 layout.removeWidget(cell)
@@ -219,7 +239,8 @@ class InvoiceLineTable(QWidget):
     def _sync_header_gutter(self):
         if self.rows_area is None:
             return
-        gutter = self.rows_area.verticalScrollBar().sizeHint().width()
+        bar = self.rows_area.verticalScrollBar()
+        gutter = bar.sizeHint().width() if bar.maximum() > 0 else 0
         margin = LAYOUT["invoice_line_margin"]
         rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
         head = self.headers[0].parentWidget().layout()

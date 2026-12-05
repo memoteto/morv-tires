@@ -3,7 +3,8 @@ from datetime import date, timedelta
 from uuid import uuid4
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
+                               QSpinBox, QVBoxLayout, QWidget)
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
@@ -191,32 +192,39 @@ class SaleQuoteDialog(Modal):
         for row in self._rows:
             row["spec"].setVisible(shown or bool(row["spec"].text()))
             row["lot"].setVisible(row["lot"].count() > 1)
+            row["details"].setVisible(any(not row[key].isHidden() for key in ("spec", "lot", "stock")))
+        self.line_table.sync_columns()
 
     def _add_row(self, item_id, kind, name, saved=None):
         widget = QWidget()
         layout = self.line_table.sale_row_layout(widget)
         number = muted(str(len(self._rows) + 1))
+        number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(number)
-        name_box = QWidget()
-        name_layout = QVBoxLayout(name_box)
-        name_layout.setContentsMargins(0, 0, 0, 0)
-        name_layout.setSpacing(LAYOUT["compact_card_spacing"])
-        name_layout.addWidget(wrapping_line_label(name))
+        layout.addWidget(wrapping_line_label(name), 1)
+        details = QWidget()
+        detail_layout = QHBoxLayout(details)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        detail_layout.setSpacing(LAYOUT["invoice_line_column_gap"])
         stock = muted("")
-        name_layout.addWidget(stock)
+        stock.setWordWrap(False)
         spec = QLineEdit()
         spec.setPlaceholderText("مواصفات اختيارية")
-        name_layout.addWidget(spec)
+        spec.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         lot = QComboBox()
+        lot.setObjectName("invoicePriceReference")
         lot.setToolTip("مرجع السعر فقط؛ لا يحجز دفعة أو مخزونًا")
         lot.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         lot.setMinimumContentsLength(8)
         lot.addItem("سعر الصنف", None)
         if kind in ("tire", "battery"):
             for lot_id, ref, dot, _received, _available in inventory.available_lots(self.session.con, item_id):
-                lot.addItem("DOT: " + ltr(dot) if dot else ltr(ref), lot_id)
-        name_layout.addWidget(lot)
-        layout.addWidget(name_box, 1)
+                lot.addItem(ltr(f"DOT: {dot}") if dot else ltr(ref), lot_id)
+        detail_layout.addWidget(lot)
+        detail_layout.addWidget(stock)
+        stock.setVisible(kind in ("tire", "battery"))
+        detail_layout.addWidget(spec, 1)
+        detail_layout.addStretch(1)
         qty = QSpinBox()
         qty.setRange(1, 100000)
         qty.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
@@ -229,14 +237,16 @@ class SaleQuoteDialog(Modal):
         disc.setReadOnly(not self.session.can("sales.discount"))
         layout.addWidget(disc)
         tax = QLabel("—", widget)
+        tax.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tax.hide()
         total = QLabel("—")
+        total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(total)
         remove = icon_button("", "fa6-trash-can")
         remove.setToolTip("حذف السطر")
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, item_id=item_id, kind=kind, stock=stock, spec=spec,
-                   lot=lot, qty=qty, price=price, disc=disc, tax=tax, total=total, auto_price="")
+                   details=details, lot=lot, qty=qty, price=price, disc=disc, tax=tax, total=total, auto_price="")
         if saved:
             entry = saved["input"]
             ref = entry.get("price_lot_id")
@@ -254,7 +264,7 @@ class SaleQuoteDialog(Modal):
         else:
             self._auto_price(row, explicit=True)
         self._rows.append(row)
-        self.line_table.register_sale_row(widget, tax)
+        self.line_table.register_sale_row(widget, tax, details=details)
         self.line_table.rows.insertWidget(self.line_table.rows.count() - 1, widget)
         for control in (price, disc, spec):
             control.textChanged.connect(self._changed)

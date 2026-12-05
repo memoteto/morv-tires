@@ -365,18 +365,24 @@ def capture(out):
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
                             if name.startswith('r4_') and isinstance(root,ReceiveDialog):
-                                for widget in (root.post_button,root.reviewed,root.summary):
+                                for widget in (root.post_button,root.reviewed,root.summary,root.financial_button):
                                     bounds=QRect(widget.mapTo(root,QPoint()),widget.size())
                                     if not root.rect().contains(bounds) or not widget.visibleRegion():
                                         raise RuntimeError(f'{tag}: receipt review action is clipped')
                                 info['receipt_viewport_height']=root.view.viewport().height()
                                 if root.view.viewport().height()<root.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: receipt cannot show one complete row')
+                                if name=='r4_receive':
+                                    _capture_decision_option(root,root.show_financial_details,app,out,
+                                        tag+'_financial',report,height)
                             if name in ('r4_documents','r4_long_documents'):
                                 bounds=QRect(root.source.mapTo(root,QPoint()),root.source.size())
                                 if not root.rect().contains(bounds):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
+                                if name=='decision_best':
+                                    _capture_decision_option(root,root.financial_button.click,app,out,
+                                        tag+'_financial',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
@@ -386,6 +392,8 @@ def capture(out):
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
                                     _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
                                 table=root.table
+                                if name in ('decision_best','decision_details'):
+                                    _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
                                 if table.view.viewport().height()<table.view.rowHeight(0):
@@ -551,6 +559,51 @@ def _capture_options(dialog, app, out, tag, report, height, *, expect_folded=Fal
             raise RuntimeError(f'{tag}: advanced options did not return to their folded state')
         _check_option_editors(dialog, app, tag, folded)
     dialog.hide()
+
+
+def _measure_decision_text(root, tag, info):
+    """Measure current native style contents, actual checked fonts and fixed header section widths."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QFont, QFontMetrics
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton, QStyleOptionHeader
+
+    buttons = []
+    for button in (root.search_button, root.best_button, root.suggest_button,
+                   root.details_button, root.financial_button, root.options_button, root.reload_button):
+        if not button.isVisible():
+            continue
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)
+        if button.objectName() == 'choice':
+            font = QFont(button.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            required = QFontMetrics(font).horizontalAdvance(button.text()) + button.iconSize().width() + 4
+            if contents.width() < required:
+                raise RuntimeError(f'{tag}: choice text/icon content {contents.width()} < {required}: {button.text()}')
+        buttons.append(dict(text=button.text(), checked=button.isChecked(),
+            width=button.width(), hint=button.sizeHint().width(), contents=contents.width(),
+            text_width=button.fontMetrics().horizontalAdvance(button.text()),
+            icon_width=button.iconSize().width(), bold=button.font().bold()))
+    header = root.table.fixed.horizontalHeader()
+    sections = []
+    for col in range(3):
+        title = root.matrix.headerData(col, Qt.Orientation.Horizontal)
+        option = QStyleOptionHeader()
+        option.initFrom(header)
+        option.rect = QRect(0, 0, header.sectionSize(col), header.height())
+        option.text = title
+        label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel, option, header)
+        font = QFont(header.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        required = max(QFontMetrics(font).horizontalAdvance(line) for line in title.splitlines())
+        if label.width() < required:
+            raise RuntimeError(f'{tag}: fixed header text {label.width()} < {required}: {title}')
+        sections.append(dict(text=title, width=header.sectionSize(col),
+            hint=header.sectionSizeHint(col), label_width=label.width(),
+            text_width=required, bold=header.font().bold()))
+    info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
+    print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 
 
 def _capture_decision_option(owner, open_dialog, app, out, tag, report, height):

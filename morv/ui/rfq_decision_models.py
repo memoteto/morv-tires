@@ -33,6 +33,8 @@ class DecisionMatrix(QAbstractTableModel):
         if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if section < 3:
+            if section == 2 and role == Qt.ItemDataRole.DisplayRole:
+                return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
         offer = self.w.data.offers[section-3]
         return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
@@ -92,6 +94,8 @@ class DecisionMatrix(QAbstractTableModel):
             return None
         prices = [s['line'].unit_price for s in sources if s['line'].unit_price is not None]
         unit = ('من ' if len(set(prices))>1 else '')+ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
+        if any(s['line'].tiers for s in sources):
+            unit += ' · شرائح'
         hard = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if hard:
             return f'{unit}\n{hard[0]}\nلم تحدد كمية الشراء'
@@ -147,6 +151,8 @@ class DecisionMatrix(QAbstractTableModel):
             notes.append('الأخضر يحدد الكميات المختارة في الخطة الحالية؛ لا يعني أن الدفعة أحدث أو أن السعر الأقل هو الأفضل.')
             notes.append(f'التوريد: {offer.terms.lead_days if offer.terms.lead_days is not None else "غير محدد"} يوم · '
                          f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
+            if any(line.tiers for _,line in lines):
+                notes.append('المبلغ الظاهر هو السعر الأساسي؛ الأسعار الفعلية حسب الشرائح في التفاصيل المالية.')
             notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
             return '\n'.join(notes)
         if role == Qt.ItemDataRole.EditRole:
@@ -157,6 +163,8 @@ class DecisionMatrix(QAbstractTableModel):
             return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
         prices = [line.unit_price for _,line in lines if line.unit_price is not None]
         unit = ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
+        if any(line.tiers for _,line in lines):
+            unit += ' · شرائح'
         dot = self.dot_label(entry,lines[0][1].dot) if len(lines)==1 else f'DOT: {len(lines)} دفعات'
         groups = {}
         for li,line in lines:

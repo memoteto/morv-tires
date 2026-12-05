@@ -23,6 +23,12 @@ SCENARIOS = {
     "installment_efficiency": lambda r, c: r.installment_efficiency(c, "2026-11-01", "2026-11-30"),
     "installment_late": lambda r, c: r.installment_late(c, "2026-12-05"),
     "installment_interest": lambda r, c: r.installment_interest(c, "2026-12-05"),
+    "purchases": lambda r, c: r.purchases(c, START, END),
+    "purchases_item": lambda r, c: r.purchases(c, START, END, "item"),
+    "purchases_brand": lambda r, c: r.purchases(c, START, END, "brand"),
+    "purchases_compare": lambda r, c: r.purchases(c, "2026-07-01", "2026-12-31", "item", True),
+    "purchase_returns": lambda r, c: r.purchase_returns(c, START, END),
+    "supplier_performance": lambda r, c: r.supplier_performance(c, START, END),
     "top_items": lambda r, c: r.top_items(c, START, END),
     "daily_sales": lambda r, c: r.daily_sales(c, START, END),
     "stock_valuation": lambda r, c: r.stock_valuation(c, END),
@@ -104,6 +110,27 @@ def seed_installments(con, count):
                 used += 1
                 con.execute("INSERT INTO installment_payment_lines (payment_id, row_id, amount) VALUES (?, ?, ?)", (pay, row, paid))
     con.commit()
+
+
+def seed_purchases(con, admin, count):
+    """Post `count` invoices over 50 suppliers and the seeded items, and return one unit from every tenth."""
+    from datetime import date, timedelta
+    from morv.infra import purchase_returns, purchasing
+    from morv.infra.purchase_returns import ReturnLine
+    from morv.infra.purchasing import PurchaseLine
+    suppliers = [con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?, ?, ?) RETURNING id",
+                             (f"مورد قياس {n}", f"مورد قياس {n}", f"0111{n:07d}")).fetchone()[0] for n in range(50)]
+    items = [r[0] for r in con.execute("SELECT id FROM items ORDER BY id")]
+    con.execute("PRAGMA synchronous=OFF")
+    for i in range(count):
+        day = (date(2026, 1, 2) + timedelta(days=i % 330)).isoformat()
+        lines = [PurchaseLine(items[(i * 7 + k) % len(items)], 5, 90000 + (i % 40) * 500, "2325") for k in range(2)]
+        inv = purchasing.post_invoice(con, admin, request_key=f"bench-buy-{i:07d}", supplier_id=suppliers[i % 50],
+                                      supplier_invoice_no=f"B{i:07d}", invoice_date=day, lines=lines)
+        if i % 10 == 0:
+            line = con.execute("SELECT id FROM purchase_lines WHERE invoice_id = ? ORDER BY id", (inv.id,)).fetchone()[0]
+            purchase_returns.post_return(con, admin, request_key=f"bench-ret-{i:07d}", supplier_id=suppliers[i % 50],
+                                         lines=[ReturnLine(line, 1)], reason="عيب تصنيع", return_date=day)
 
 
 def seed_documents(con, admin, count):
@@ -245,6 +272,7 @@ def main() -> int:
     ap.add_argument("--documents", type=int, default=0, help="fake deposits, reconciliations and distributions each")
     ap.add_argument("--adjustments", type=int, default=0, help="fake count adjustments")
     ap.add_argument("--installments", type=int, default=0, help="synthetic installment contracts")
+    ap.add_argument("--purchases", type=int, default=0, help="fake supplier invoices, a tenth with a return")
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--only", nargs="*", default=list(SCENARIOS))
     ap.add_argument("--out", default="")
@@ -260,6 +288,8 @@ def main() -> int:
             seed_activity(con, admin, args.items, args.sales)
             if args.adjustments:
                 seed_adjustments(con, admin, args.adjustments)
+            if args.purchases:
+                seed_purchases(con, admin, args.purchases)
             if args.installments:
                 seed_installments(con, args.installments)
             if args.documents:

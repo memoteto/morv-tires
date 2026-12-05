@@ -142,11 +142,32 @@ class DecisionUiTest(unittest.TestCase):
         self.assertEqual(window.plan_model.rowCount(),1)
         self.assertIn('Supplier',window.plan_model.rows[0][0])
         self.assertEqual(window.plan_model.rows[0][2],'4')
+        self.assertEqual(sum(r[4] for r in window.plan_model.rows), window.plan.economic)
+        self.assertEqual(sum(r[5] for r in window.plan_model.rows), window.plan.payable)
+        self.assertTrue(window.financial_button.isEnabled())
+        self.assertIn('توفير اقتصادي', window.legend.text())
+        rows = window.financial_rows()
+        self.assertEqual(sum(r[3].qty for r in rows), 4)
+        self.assertEqual(sum(r[3].economic for r in rows), window.plan.economic)
+        self.assertEqual(sum(r[3].payable for r in rows), window.plan.payable)
         self.assertEqual(self.f.con.total_changes,before)
         self.assertTrue(window.approve_button.isEnabled())
         window.approve()
         self.assertIsNotNone(window.saved)
         self.assertIsNone(self.f.con.execute('SELECT request_id FROM rfq_awards WHERE id=?',(window.saved.award_id,)).fetchone()[0])
+
+    def test_savings_and_financial_details_clear_when_plan_is_invalidated(self):
+        window = self.dialog()
+        self.quantity(window,4)
+        window.best_button.click()
+        self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
+        self.assertTrue(window.financial_button.isEnabled())
+        self.assertIn('توفير اقتصادي', window.legend.text())
+        window.invalidate('manual')
+        self.assertFalse(window.financial_button.isEnabled())
+        self.assertEqual(window.plan_model.rowCount(),0)
+        self.assertNotIn('توفير اقتصادي', window.legend.text())
+        self.assertEqual(window.financial_rows(), ())
 
     def test_dot_age_warning_is_relative_and_does_not_change_plan(self):
         from morv.infra import rfq

@@ -412,6 +412,48 @@ def _capture_pos_vat(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
+    from morv.infra import settings
+    from morv.ui.sale_quote_dialog import SaleQuoteDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    previous = settings.get(con, "tax.enabled", "0")
+    rate = settings.get(con, "tax.rate", "1400")
+    settings.put(con, "tax.enabled", "1")
+    settings.put(con, "tax.rate", "1400")
+    dlg = None
+    try:
+        tire = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-SEARCH-0'").fetchone()
+        service = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-SEARCH-4'").fetchone()
+        dlg = SaleQuoteDialog(session, parent=win)
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_empty_{tag}", report, dialog=True, screen_h=screen_h)
+        dlg._add_row(*tire)
+        dlg.details.setChecked(True)
+        row = dlg._rows[0]
+        if row["lot"].count() < 2:
+            raise RuntimeError("audit: quote requires a DOT reference")
+        row["lot"].setCurrentIndex(1)
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_one_{tag}", report, dialog=True, screen_h=screen_h)
+        if dlg._totals is None:
+            raise RuntimeError("audit: quote totals unavailable")
+        dlg.details.setChecked(False)
+        for _ in range(11):
+            dlg._add_row(*service)
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_many_{tag}", report, dialog=True, screen_h=screen_h)
+        bar = dlg.line_table.rows_area.verticalScrollBar()
+        if bar.maximum() <= 0:
+            raise RuntimeError("audit: quote rows did not overflow")
+        bar.setValue(bar.maximum())
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_end_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        if dlg is not None:
+            dispose(dlg, app)
+        settings.put(con, "tax.enabled", previous)
+        settings.put(con, "tax.rate", rate)
+
+
 def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
     from morv.core.sales_rules import Payment
     from morv.infra import sale_view, sales, settings
@@ -723,6 +765,24 @@ def _seed_profit(con, admin):
 def _seed_installments(con, admin):
     from tools.bench_reports import seed_installments
     seed_installments(con, 40)
+
+
+def _seed_purchases(con, admin):
+    """Thirty invoices over fifty fake suppliers with returns, and one reversal dated today."""
+    from morv.infra import purchase_returns
+    from tools.bench_reports import seed_purchases
+    seed_purchases(con, admin, 30)
+    first = con.execute("SELECT id FROM purchase_returns ORDER BY id LIMIT 1").fetchone()[0]
+    purchase_returns.reverse_return(con, admin, request_key="audit-pret-rev1", return_id=first, reason="رفض المورد")
+
+
+def _capture_purchase_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for group in ("supplier", "item", "brand"):
+        _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, group)
+    _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, "item", True)
+    for key in ("purchase_returns", "supplier_performance"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_purchases, end)
 
 
 def _capture_installment_reports(win, app, out, tag, report):
@@ -1483,6 +1543,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
@@ -1494,6 +1555,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -1551,6 +1613,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
                 required.add(f"dlg_login_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
+            for state in ("empty", "one", "many", "end"):
+                required.add(f"dlg_sale_quote_{state}_{tag}")
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")

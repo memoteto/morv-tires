@@ -13,7 +13,7 @@ from tests.qt_app import get_app, own_widget, require_qt
 class SaleQuoteLayoutTest(unittest.TestCase):
     def test_normal_quote_keeps_header_fixed_and_scrolls_only_rows(self):
         from PySide6.QtCore import QPoint, QRect
-        from PySide6.QtWidgets import QScrollArea
+        from PySide6.QtWidgets import QLabel, QScrollArea
         from morv.infra import settings, users
         from morv.infra.db.bootstrap import open_main_db
         from morv.ui import theme
@@ -114,6 +114,32 @@ class SaleQuoteLayoutTest(unittest.TestCase):
                 problems.append(tag + ": save action clipped")
             if count == 2 and not all(info["rows_visible"]):
                 problems.append(tag + ": two normal rows are not fully visible")
+            row = dialog._rows[0]
+            primary = row["widget"]._invoice_primary
+            cells = row["widget"]._invoice_cells
+            name = cells[1]
+            if not isinstance(name, QLabel):
+                name = name.layout().itemAt(0).widget()
+            visible_cells = list(cells[:5]) + [row["tax"], *cells[5:]]
+            centers = [rect(name).center().y() if cell is cells[1] else rect(cell).center().y()
+                       for cell in visible_cells if primary.indexOf(cell) >= 0 and not cell.isHidden()]
+            info["primary_centers_y"] = centers
+            if max(centers) - min(centers) > 2:
+                problems.append(tag + ": primary row centers differ")
+            for cell, heading in zip(visible_cells, dialog.line_table.headers, strict=True):
+                if primary.indexOf(cell) >= 0 and not cell.isHidden() and not heading.isHidden():
+                    if abs(rect(cell).center().x() - rect(heading).center().x()) > 2:
+                        problems.append(tag + ": row cell not aligned with heading " + heading.text())
+            if count == 1:
+                # The user's screenshot had one row, VAT, visible DOT and expanded specifications.
+                if not all(info["rows_visible"]):
+                    problems.append(tag + ": one row is clipped")
+                if any(a.verticalScrollBar().isVisible() for a in inner_areas):
+                    problems.append(tag + ": unnecessary scrollbar")
+                detail_centers = [rect(row[key]).center().y() for key in ("stock", "lot", "spec")]
+                info["details_centers_y"] = detail_centers
+                if max(detail_centers) - min(detail_centers) > 2 or min(detail_centers) <= max(centers):
+                    problems.append(tag + ": details not aligned on one secondary line")
             if count > 2:
                 if row_area is None or not info["scroll_value"]:
                     problems.append(tag + ": no independent rows scrolling")
@@ -129,6 +155,22 @@ class SaleQuoteLayoutTest(unittest.TestCase):
         for dark in (False, True):
             for width, height in ((1120, 700), (1053, 554)):
                 measure(12, dark, width, height)
+
+        for row in dialog._rows[1:]:
+            dialog._remove_row(row)
+        dialog.details.setChecked(True)
+        row = dialog._rows[0]
+        self.assertGreater(row["lot"].count(), 1)
+        row["lot"].setCurrentIndex(1)
+        row["spec"].setText("تجربة")
+        expected_lines = dialog._lines()
+        expected_totals = dialog._totals
+        self.assertIsNotNone(expected_totals)
+        for dark in (False, True):
+            measure(1, dark, 1120, 700)
+        dialog.details.setChecked(False)
+        self.assertEqual(dialog._lines(), expected_lines)
+        self.assertEqual(dialog._totals, expected_totals)
 
         if problems and failure_dir:
             out = Path(failure_dir) / "sale-quote-layout"
