@@ -393,8 +393,7 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertTrue(dlg.note.text())
         dlg.source.setCurrentIndex(dlg.source.findData('quote'))
         dlg.item.setText('Tire 0')
-        dlg.load(0)
-        self.assertTrue(dlg.model.rows and all(p.item == 'Tire 0' for p in dlg.model.rows))
+        self.assertTrue(wait_until(lambda:bool(dlg.model.rows) and all(p.item == 'Tire 0' for p in dlg.model.rows)))
         page = own_widget(self, RfqPage(self.session,requests=True))
         self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))
 

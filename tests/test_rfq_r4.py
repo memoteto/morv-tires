@@ -92,12 +92,20 @@ class ReceiptTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rfq_purchase.convert(self.con, cashier, **args)
 
-    def test_tax_setting_mismatch_blocks_preview_without_writes(self):
+    def test_non_taxed_receipt_with_vat_enabled_posts_zero_vat_and_keeps_setting(self):
         settings.put(self.con, 'tax.enabled', '1')
         before = self.snapshot()
-        with self.assertRaisesRegex(RfqError, 'أساس ضريبة'):
-            self.preview()
+        p = self.preview()
         self.assertEqual(before, self.snapshot())
+        self.assertEqual((p['payable'],p['tax'],p['deductible_tax']),(25000,0,0))
+        posted = rfq_purchase.convert(self.con,self.by,**self.args(expected_preview=p['token']))
+        self.assertEqual(posted.invoice.total,25000)
+        self.assertEqual(self.con.execute('SELECT tax_total FROM purchase_invoices WHERE id=?',
+                                        (posted.invoice.id,)).fetchone()[0],0)
+        self.assertEqual(settings.get(self.con,'tax.enabled','0'),'1')
+        self.assertEqual(self.con.execute('SELECT sum(debit)-sum(credit) FROM journal_lines').fetchone()[0],0)
+        self.assertEqual(rfq_prices.history(self.con,self.by,source='invoice')[0].basis,'بلا ضريبة')
+        self.assertEqual(rfq_purchase.receivable(self.con,self.by,self.award)[0]['lines'][0]['remaining'],2)
 
     def test_revision_and_withdrawal_do_not_reprice_an_approved_receipt_or_document(self):
         original = rfq.get_quote(self.con, self.by, self.quote)
@@ -227,6 +235,14 @@ class ReceiptTest(unittest.TestCase):
                     picks=((chosen.line_ids[0],4),),reason='taxed partial receipt')
                 self.award,self.quote=award.award_id,chosen.quote_id
                 self.line=self.con.execute('SELECT id FROM rfq_award_lines WHERE award_id=?',(self.award,)).fetchone()[0]
+                settings.put(self.con,'tax.enabled','0')
+                before=self.snapshot()
+                with self.assertRaisesRegex(RfqError,'أساس ضريبة'):
+                    self.preview(1)
+                with self.assertRaisesRegex(RfqError,'أساس ضريبة'):
+                    rfq_purchase.convert(self.con,self.by,**self.args(qty=1))
+                self.assertEqual(self.snapshot(),before)
+                settings.put(self.con,'tax.enabled','1')
                 p=self.preview(1)
                 posted=rfq_purchase.convert(self.con,self.by,**self.args(qty=1,expected_preview=p['token']))
                 self.assertEqual(posted.invoice.total,p['payable'])

@@ -28,7 +28,7 @@ class DecisionDialog(DocumentTableDialog):
 
     def __init__(self, session, selection, parent=None):
         selection = tuple(sorted(selection))
-        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين وقرار الشراء',parent)
+        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self.single_offer = len(selection)==1
         self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
@@ -43,10 +43,14 @@ class DecisionDialog(DocumentTableDialog):
         row = QHBoxLayout()
         self.search_button = icon_button('إضافة صنف','fa6-plus')
         self.search_button.setCheckable(True)
-        self.best_button = icon_button('حساب المطلوب' if self.single_offer else 'أفضل عرض كامل','fa6-check')
-        self.suggest_button = icon_button('اقتراح الشراء','fa6-truck')
+        self.best_button = icon_button('حساب المطلوب' if self.single_offer else 'أفضل مورد واحد','fa6-check')
+        self.suggest_button = icon_button('أفضل توزيع للشراء','fa6-truck')
+        for button in (self.best_button,self.suggest_button):
+            button.setObjectName('choice')
+            button.setCheckable(True)
         self.details_button = icon_button('تفاصيل خطة الشراء','fa6-eye')
         self.details_button.setCheckable(True)
+        self.details_button.setObjectName('choice')
         self.options_button = menu_button('خيارات',[('اختيار الدفعات والكميات',
             lambda:self.open_lots(self.table.view.currentIndex()),True),
             ('ربط الأصناف والبدائل',self.edit_matches,True),
@@ -78,9 +82,9 @@ class DecisionDialog(DocumentTableDialog):
         self.proxy.setFilterRole(Qt.ItemDataRole.UserRole)
         fm = self.fontMetrics()
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
-                  fm.horizontalAdvance('المطلوب')+24,fm.horizontalAdvance('آخر شراء | المخزون')+20)
+                  fm.horizontalAdvance('المطلوب')+24,fm.horizontalAdvance('آخر شراء / المخزون')+36)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
-            summary_caption='تكلفة تغطية الاحتياج لكل عرض\nالمستحق والاقتصادي مستقلان — ج.م')
+            summary_caption='إجمالي المطلوب من كل مورد')
         self.editor = DecisionEditor(self.table.view,self)
         self.table.view.setItemDelegate(self.editor)
         self.need_editor = DecisionEditor(self.table.fixed,self)
@@ -113,7 +117,7 @@ class DecisionDialog(DocumentTableDialog):
             self.plan_view.verticalHeader().defaultSectionSize()*LAYOUT['document_detail_rows']+2*self.plan_view.frameWidth())
         self.plan_view.hide()
         self.details_button.toggled.connect(self.show_plan_details)
-        self.legend = muted('الأخضر: أقل سعر وحدة مؤهل، لا أقل تكلفة نهائية.' if not self.single_offer
+        self.legend = muted('الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
@@ -189,6 +193,8 @@ class DecisionDialog(DocumentTableDialog):
         self.serial += 1
         self.ready_serial = -1
         self.operation = operation
+        self.best_button.setChecked(False)
+        self.suggest_button.setChecked(False)
         self.approve_button.setEnabled(False)
         self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
         self.timer.start()
@@ -229,14 +235,14 @@ class DecisionDialog(DocumentTableDialog):
                         if len(selection)==1:
                             note = 'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.'
                         else:
-                            note = ('أفضل عرض كامل بالتكلفة الاقتصادية' if proven else
+                            note = ('أفضل مورد واحد بالتكلفة الاقتصادية' if proven else
                                     'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب')
                     else:
                         note = 'لا يوجد عرض كامل متحقق آليًا؛ راجع الاشتراطات أو اختر يدويًا.'
                 elif operation=='suggestion':
                     found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                     plan, method = found.plan, 'suggestion'
-                    note = ('اقتراح شراء مثبت ضمن جميع التوزيعات الممكنة' if found.proven else
+                    note = ('أفضل توزيع للشراء' if found.proven else
                             'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد خطة كاملة: '+' · '.join(found.reasons)
                 elif any(picks.values()):
                     chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
@@ -299,6 +305,8 @@ class DecisionDialog(DocumentTableDialog):
         self.matrix.endResetModel()
         self.totals.endResetModel()
         self.ready_serial = serial
+        self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
+        self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
         self.references.ensure([r['item_id'] for r in self.entries])
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
                            'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else

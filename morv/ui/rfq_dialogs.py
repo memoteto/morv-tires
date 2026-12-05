@@ -168,13 +168,20 @@ def _combo(entries):
 class QuoteOptionsDialog(Modal):
     """Own draft editors for the quote lifetime; cancel restores their pre-open state."""
 
-    def __init__(self, title, groups, parent):
+    def __init__(self, title, groups, parent, *, collapse_extra=False):
         super().__init__(title, parent, size="large")
         self.editors = []
-        for caption, entries in groups:
+        for index,(caption, entries) in enumerate(groups):
             card, body, _ = section_card(caption, "fa6-percent", compact=True)
             body.addWidget(AdaptiveFields([field(label, editor) for label, editor in entries],
                                           max_columns=2))
+            if collapse_extra and index:
+                more = icon_button('خيارات متقدمة','fa6-chevron-left')
+                more.setObjectName('choice')
+                more.setCheckable(True)
+                self.body.addWidget(more)
+                card.hide()
+                more.toggled.connect(card.setVisible)
             self.body.addWidget(card)
             self.editors.extend(editor for _, editor in entries)
         self.add_footer("تطبيق", self.accept)
@@ -300,10 +307,13 @@ class QuoteDialog(DocumentDraftDialog):
         financial = {'freight_amount', 'invoice_discount', 'payment_method', 'payment_days',
                      'invoice_discount_kind'}
         financial_editors = {self.term_editors[name][0] for name in financial}
+        if self.bulk_deduction is not None:
+            financial_editors.add(self.bulk_deduction)
         financial_entries = [entry for entry in entries if entry[1] in financial_editors]
         other_entries = [entry for entry in entries if entry[1] not in financial_editors]
         self.terms_dialog = QuoteOptionsDialog("شروط العرض", [
-            ("الشروط المالية", financial_entries), ("التوريد والشروط الإضافية", other_entries)], self)
+            ("الشروط المالية", financial_entries), ("التوريد والشروط الإضافية", other_entries)], self,
+            collapse_extra=self.request is None)
         self.terms_button = icon_button("شروط العرض", "fa6-truck")
         self.terms_button.clicked.connect(self.edit_terms)
         self.terms_summary = QLabel()
@@ -403,7 +413,7 @@ class QuoteDialog(DocumentDraftDialog):
             self.add_draft_table(columns)
             self.line_table.doubleClicked.connect(self.edit_line)
         self.preview_button.hide()
-        self.add_footer("حفظ إصدار العرض", self.save).setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
+        self.add_footer("حفظ العرض" if self.request is None else "حفظ إصدار العرض", self.save).setEnabled(session.can('purchases.rfq.quotes') and bool(candidates))
         if not candidates:
             self.notice.show_message('لكل مورد مدعو عرض مسجل؛ اختر العرض الموجود من قائمة الإصدارات لتعديله')
         self.price.returnPressed.connect(self.add_line)

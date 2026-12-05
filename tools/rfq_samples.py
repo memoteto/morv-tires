@@ -160,10 +160,11 @@ def capture(out):
                         invoice_date=today,received_date=today,receipts=((line,3),))
                 dialog=ReceiveDialog(session,saved.award_id)
                 if kind=='blocked':
-                    from morv.infra import settings
-                    settings.put(con,'tax.enabled','1')
-                    dialog.refresh_preview()
-                    settings.put(con,'tax.enabled','0')
+                    dialog.model.setData(dialog.model.index(0,dialog.model.QTY),1)
+                    dialog.notice.show_message('راجع الفاتورة الفعلية قبل الترحيل')
+                else:
+                    for index,line in enumerate(dialog.model.lines):
+                        dialog.model.setData(dialog.model.index(index,dialog.model.QTY),line['remaining'])
                 return dialog
 
             def workbench_award():

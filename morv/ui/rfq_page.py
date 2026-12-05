@@ -40,7 +40,7 @@ class RfqPage(ListPage):
     offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','العروض الملغاة'),('all','كل العروض')]
     offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
                      ('التاريخ',lambda r:r[3]),('الأصناف',lambda r:str(r[11])),
-                     ('المستحق (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
+                     ('قيمة العرض (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
                      ('الحالة',lambda r:'ملغى' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
 
     def __init__(self, session, *, requests=False):
@@ -316,28 +316,41 @@ class RfqPage(ListPage):
         quote = supplier_offers.get_offer(self.session.con,self.session.user,offer_id)
         state = ('ملغى' if quote['state']=='withdrawn' else
                  'منتهي' if quote['expires']<date.today().isoformat() else 'قائم')
-        self.preview_title.setText(f"{quote['supplier_name']} — عرض {offer_id} — إصدار {quote['revision_no']} — {state}")
-        for caption,value in (('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
-                              ('الصلاحية',quote['expires'])):
-            self.preview_layout.addWidget(muted(f'{caption}: {ltr(value)}'))
+        self.heading(f"{quote['supplier_name']} — عرض {offer_id}",state)
+        self.summary_details([(caption,ltr(value)) for caption,value in (
+            ('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
+            ('الصلاحية',quote['expires'])) if value])
+        self.summary_details([('أساس الضريبة',dict(PRICE_MODES)[quote['terms'].price_mode])])
         total = supplier_offers.offer_total(quote['lines'], quote['terms'])
         count = len({line.offered_item_id for line in quote['lines']})
         amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
-        self.preview_layout.addWidget(muted(f"{count} أصناف · المستحق وفق العرض: {amount}"))
+        self.summary_metrics([('قيمة العرض',amount),('عدد الأصناف',str(count))])
+        self.summary_section('حالة الشراء')
         progress = supplier_offers.commitment_totals(self.session.con,self.session.user,offer_id)
         if progress['approved']:
-            self.preview_layout.addWidget(muted(
-                f"المعتمد: {progress['approved']} · المستلم: {progress['received']} · "
-                f"الملغى: {progress['cancelled']} · المتبقي للاستلام: {progress['remaining']}"))
+            self.summary_details([('المعتمد',str(progress['approved'])),('المستلم',str(progress['received'])),
+                ('الملغى',str(progress['cancelled'])),('متبقي الاستلام',str(progress['remaining']))])
         else:
             self.preview_layout.addWidget(muted('لم يُعتمد شراء من هذا العرض بعد.'))
+        self.summary_section('الأصناف')
+        rows = []
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
-            price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))+' ج.م'
+            price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
             balance = detail['balance']['available']
-            available = min(balance,line.available_qty) if balance is not None else 'يحتاج تأكيد المورد'
-            self.preview_layout.addWidget(muted(f"{detail['item']['name']} · {line.available_qty} × {price}\nDOT {ltr(line.dot or '—')} · المتاح للحجز: {available}"))
+            available = min(balance,line.available_qty) if balance is not None else 'غير مؤكد'
+            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—'),str(available)))
+        self.summary_table(['الصنف','الكمية','السعر','DOT','المتاح'],rows,multiline_rows=True)
         terms=quote['terms']
-        self.preview_layout.addWidget(muted(f"الشحن {fmt(terms.freight_amount)} ج.م · الأجل {terms.payment_days} يومًا\n{terms.warranty}\n{terms.notes}"))
+        details = []
+        if terms.freight_amount:
+            details.append(('الشحن',fmt(terms.freight_amount)+' ج.م'))
+        if terms.payment_days:
+            details.append(('الأجل',str(terms.payment_days)+' يوم'))
+        if terms.warranty:
+            details.append(('الضمان',terms.warranty))
+        if terms.notes:
+            details.append(('الملاحظات',terms.notes))
+        self.summary_details(details)
         editable=self.session.can('purchases.rfq.quotes')
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
@@ -497,6 +510,10 @@ class RfqPage(ListPage):
         dialog = Modal('إلغاء العرض' if independent else 'سحب العرض' if quote_id else 'إلغاء طلب العرض', self)
         dialog.release_on_close = True
         if independent:
+            quote = supplier_offers.get_offer(self.session.con,self.session.user,request_id)
+            total = supplier_offers.offer_total(quote['lines'],quote['terms'])
+            amount = fmt(total)+' ج.م' if total is not None else 'غير مكتمل'
+            dialog.body.addWidget(muted(f"عرض {request_id} · {quote['supplier_name']} · {amount}"))
             dialog.body.addWidget(muted('سيختفي العرض من العروض القائمة ويظل محفوظًا في العروض الملغاة. '
                                          'لن تتغير اعتمادات الشراء أو الفواتير السابقة.'))
         reason = QLineEdit()
@@ -518,7 +535,11 @@ class RfqPage(ListPage):
                 return
             dialog.accept()
 
-        dialog.add_footer('إلغاء العرض' if independent else 'تأكيد', save, danger=True)
+        button = dialog.add_footer('إلغاء العرض' if independent else 'تأكيد', save,
+                                   secondary_text='رجوع' if independent else 'إلغاء',danger=True)
+        if independent:
+            button.setEnabled(False)
+            reason.textChanged.connect(lambda value:button.setEnabled(len(value.strip())>=3))
         if dialog.exec():
             if independent:
                 self.drop_selected({request_id})

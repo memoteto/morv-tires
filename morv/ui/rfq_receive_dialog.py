@@ -3,6 +3,7 @@ from datetime import date
 import uuid
 
 from PySide6.QtCore import QAbstractTableModel, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QSpinBox
 
 from morv.core.text import ltr
@@ -11,6 +12,7 @@ from morv.infra import rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_prices import BASIS
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
+from morv.ui import theme
 from morv.ui.widgets import DateEdit, ltr_edit, muted
 
 
@@ -27,7 +29,7 @@ class ReceiveModel(QAbstractTableModel):
             zip(self.lines,self.quantities,self.dots,strict=True)} if keep_values else {}
         self.beginResetModel()
         self.lines = tuple(lines)
-        self.quantities = [old.get(x['id'],(x['remaining'],''))[0] for x in self.lines]
+        self.quantities = [min(old.get(x['id'],(0,''))[0],x['remaining']) for x in self.lines]
         self.dots = [old.get(x['id'],(0,x['dot'] or ''))[1] for x in self.lines]
         self.endResetModel()
 
@@ -50,6 +52,10 @@ class ReceiveModel(QAbstractTableModel):
             return self.quantities[row] if col == self.QTY else self.dots[row]
         if role == Qt.ItemDataRole.TextAlignmentRole and col != self.ITEM:
             return int(Qt.AlignmentFlag.AlignCenter)
+        if role == Qt.ItemDataRole.BackgroundRole and col == self.QTY and self.lines[row]['remaining']:
+            return QColor(theme.current_colors()['primary_soft'])
+        if role == Qt.ItemDataRole.ToolTipRole and col == self.QTY:
+            return 'أدخل الكمية التي وصلت فعليًا؛ صفر يعني عدم استلام هذا الصنف'
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         line = self.lines[row]
@@ -112,7 +118,7 @@ class ReceiveDialog(DocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, award_id, parent=None, *, offer_id=None):
-        super().__init__("استلام بضاعة معتمدة وتحويلها لفاتورة شراء", parent)
+        super().__init__("استلام البضاعة", parent)
         self.session, self.award_id, self.saved = session, award_id, None
         self._key = uuid.uuid4().hex
         self.preview = None
@@ -124,8 +130,8 @@ class ReceiveDialog(DocumentTableDialog):
         self.supplier.setMinimumContentsLength(12)
         self.supplier.currentTextChanged.connect(self.supplier.setToolTip)
         for basket in self.baskets:
-            self.supplier.addItem(f"{basket['supplier']} · عرض {basket['offer_id']} · "
-                f"{basket['reference'] or 'بلا مرجع'} · إصدار {basket['revision_no']}", basket["quote_id"])
+            reference = f" · {basket['reference']}" if basket['reference'] else ''
+            self.supplier.addItem(f"{basket['supplier']} · عرض {basket['offer_id']}{reference}", basket["quote_id"])
         self.invoice_no = QLineEdit()
         self.invoice_date, self.received_date = DateEdit(), DateEdit()
         for edit in (self.invoice_date, self.received_date):
@@ -142,11 +148,13 @@ class ReceiveDialog(DocumentTableDialog):
         self.editor.consume_return = True
         self.summary = muted('')
         self.body.addWidget(self.summary)
-        self.reviewed = QCheckBox('راجعت مبالغ وأساس الفاتورة وشروط العرض؛ الفاتورة الفعلية مطابقة')
+        self.reviewed = QCheckBox('راجعت الفاتورة الفعلية وهي مطابقة للمعاينة')
+        self.reviewed.setToolTip('راجع المبالغ والضريبة وشروط العرض قبل الترحيل')
         self.body.addWidget(self.reviewed)
         self.post_button = self.add_footer("استلام وترحيل الفاتورة", self.save)
         self.post_button.setEnabled(False)
         self.reviewed.toggled.connect(self._enable_post)
+        self.invoice_no.textChanged.connect(self._invoice_changed)
         self.model.dataChanged.connect(self.refresh_preview)
         self.invoice_date.textChanged.connect(self.refresh_preview)
         self.received_date.textChanged.connect(self.refresh_preview)
@@ -162,18 +170,30 @@ class ReceiveDialog(DocumentTableDialog):
             return
         basket = self.baskets[max(self.supplier.currentIndex(), 0)]
         base = 'الفاتورة' if basket['payment_from'] == 'invoice_date' else 'الاستلام'
-        self.terms.setText(f"{basket['payment_days']} يومًا من {base}")
+        self.terms.setText(f"{basket['payment_days']} يومًا من {base}" if basket['payment_days'] else 'مستحق فورًا')
         self.model.load(basket["lines"])
         self.refresh_preview()
 
+    def _invoice_changed(self, *_):
+        self.reviewed.setChecked(False)
+        self._enable_post()
+
     def _enable_post(self):
         self.post_button.setEnabled(bool(self.preview) and self.reviewed.isChecked()
+                                    and bool(self.invoice_no.text().strip())
                                     and self.session.can('purchases.post'))
+        self.post_button.setToolTip('راجع المعاينة وأدخل رقم الفاتورة وكمية الاستلام الفعلية'
+                                    if not self.post_button.isEnabled() else 'ترحيل فاتورة الاستلام')
 
     def refresh_preview(self, *_):
         self.reviewed.setChecked(False)
         self.preview = None
         if not self.baskets:
+            self._enable_post()
+            return
+        if not self.model.receipts():
+            self.summary.setText('أدخل كمية البضاعة التي وصلت فعليًا.')
+            self.notice.show_message('')
             self._enable_post()
             return
         try:
@@ -197,7 +217,8 @@ class ReceiveDialog(DocumentTableDialog):
 
     def save(self):
         self.editor.finish()
-        if not self.baskets or not self.preview or not self.reviewed.isChecked():
+        self._enable_post()
+        if not self.baskets or not self.post_button.isEnabled():
             return
         basket = self.baskets[max(self.supplier.currentIndex(), 0)]
         try:

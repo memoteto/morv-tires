@@ -128,6 +128,17 @@ class DecisionUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
         self.assertTrue(window.plan.complete)
         self.assertEqual(window.plan.economic,50000)
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from morv.ui import theme
+        self.assertTrue(window.best_button.isChecked())
+        self.assertFalse(window.suggest_button.isChecked())
+        for col in (3,4):
+            index = window.matrix.index(0,col)
+            chosen = 'شراء: ' in index.data()
+            self.assertEqual(index.data(Qt.ItemDataRole.BackgroundRole),
+                             QColor(theme.current_colors()['success_soft']) if chosen else None)
+        self.assertEqual(sum('شراء: ' in window.matrix.index(0,col).data() for col in (3,4)),1)
         self.assertEqual(window.plan_model.rowCount(),1)
         self.assertIn('Supplier',window.plan_model.rows[0][0])
         self.assertEqual(window.plan_model.rows[0][2],'4')

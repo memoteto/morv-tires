@@ -1,5 +1,5 @@
 """Receive an approved RFQ basket as a purchase invoice, in full or in partial deliveries."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 
 from morv.core.rfq import RfqError, decode_line, decode_terms, integer, text
@@ -52,9 +52,8 @@ def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, in
         terms = basket["terms"]
         if basket["price"].freight > 0 and (terms.freight_basis == "manual" or terms.freight_scope != "per_order"):
             raise RfqError("شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا")
-        if (settings.get(con, "tax.enabled", "0") == "1") != (terms.price_mode != "none"):
-            raise RfqError("أساس ضريبة العرض لا يطابق إعداد الضريبة الحالي")
-        pieces, discount, freight = _pieces(con, basket, receipts, dots)
+        enabled = receipt_tax_enabled(con, terms)
+        pieces, discount, freight = _receipt_pieces(con, basket, receipts, dots, enabled)
         request = PurchaseRequest(
             key, basket["supplier_id"], invoice_no, invoice_date, [p[1] for p in pieces], received_date,
             freight, terms.freight_basis, discount, terms.price_mode == "inclusive", terms.freight_taxable,
@@ -85,11 +84,9 @@ def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=No
     terms = basket['terms']
     if basket['price'].freight > 0 and (terms.freight_basis == 'manual' or terms.freight_scope != 'per_order'):
         raise RfqError('شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا')
-    enabled = settings.get(con, 'tax.enabled', '0') == '1'
-    if enabled != (terms.price_mode != 'none'):
-        raise RfqError('أساس ضريبة العرض لا يطابق إعداد الضريبة الحالي؛ لا تحويل صامت')
+    enabled = receipt_tax_enabled(con, terms)
     dots = dict(dots or {})
-    pieces, discount, freight = _pieces(con, basket, receipts, dots)
+    pieces, discount, freight = _receipt_pieces(con, basket, receipts, dots, enabled)
     lines = [piece for _, piece in pieces]
     allocations = compute_allocations(lines, freight, terms.freight_basis, discount)
     taxes = compute_line_taxes(lines, allocations, tax_enabled=enabled,
@@ -110,6 +107,21 @@ def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=No
                 discount=discount, freight=freight, price_mode=terms.price_mode,
                 approved_payable=basket['price'].payable, approved_delivery=approved,
                 difference=economic + deductible - approved)
+
+
+def receipt_tax_enabled(con, terms):
+    enabled = settings.get(con, 'tax.enabled', '0') == '1'
+    if not enabled and terms.price_mode != 'none':
+        raise RfqError('أساس ضريبة العرض يتطلب تفعيل الضريبة من إعدادات البرنامج؛ لا ترحيل صامت')
+    return enabled
+
+
+def _receipt_pieces(con, basket, receipts, dots, enabled):
+    pieces, discount, freight = _pieces(con, basket, receipts, dots)
+    # A non-taxed offer in a VAT-enabled shop is an explicit zero-rate purchase, not a settings change.
+    if enabled and basket['terms'].price_mode == 'none':
+        pieces = [(key, replace(line, input_tax_rate=0, input_tax_deductible=False)) for key,line in pieces]
+    return pieces, discount, freight
 
 
 def _check_due_basis(basket, invoice_date, received_date):

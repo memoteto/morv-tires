@@ -1,5 +1,5 @@
 """Read-only supplier price history: quotes and actual purchases side by side, never averaged."""
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
@@ -8,7 +8,7 @@ from morv.core.text import ltr
 from morv.infra import rfq_prices, suppliers
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, muted
+from morv.ui.widgets import DateEdit, muted, muted_icon
 from morv.ui.workers import run_async
 
 PAGE = 100
@@ -17,11 +17,15 @@ SOURCES = (("الكل", None), ("عروض الموردين", "quote"), ("فوا�
 
 class PriceHistoryDialog(DocumentTableDialog):
     def __init__(self, session, parent=None, *, item_id=None, item_name='', source=None):
-        super().__init__("تاريخ أسعار الموردين — للقراءة", parent)
+        super().__init__("تاريخ أسعار الموردين", parent)
         self.session, self.page, self._serial = session, 0, 0
         self.item_id = item_id
         self.item = QLineEdit()
         self.item.setPlaceholderText("اسم الصنف أو كوده")
+        self.item.setClearButtonEnabled(item_id is None)
+        self.item.addAction(muted_icon('search'),QLineEdit.ActionPosition.LeadingPosition)
+        self.search_timer = QTimer(self,singleShot=True,interval=200)
+        self.search_timer.timeout.connect(lambda:self.load(0))
         if item_id is not None:
             self.item.setText(item_name)
             self.item.setReadOnly(True)
@@ -61,7 +65,8 @@ class PriceHistoryDialog(DocumentTableDialog):
         self.add_close_footer()
         self.previous.clicked.connect(lambda: self.load(self.page - 1))
         self.next.clicked.connect(lambda: self.load(self.page + 1))
-        self.item.editingFinished.connect(lambda: self.load(0))
+        self.item.textChanged.connect(lambda *_:self.search_timer.start())
+        self.item.returnPressed.connect(lambda:self.load(0))
         for combo in (self.supplier, self.source):
             combo.currentIndexChanged.connect(lambda *_: self.load(0))
         for edit in (self.start, self.end):
@@ -69,6 +74,7 @@ class PriceHistoryDialog(DocumentTableDialog):
         self.load(0)
 
     def load(self, page):
+        self.search_timer.stop()
         self.page, self._serial = max(page, 0), self._serial + 1
         serial, user, offset = self._serial, self.session.user, self.page * PAGE
         filters = dict(item_id=self.item_id, item_text=self.item.text() if self.item_id is None else None,
@@ -94,6 +100,9 @@ class PriceHistoryDialog(DocumentTableDialog):
         self.model.reset_rows(rows[:PAGE])
         self.previous.setEnabled(self.page > 0)
         self.next.setEnabled(more)
+        paged = self.page > 0 or more
+        for widget in (self.previous,self.next,self.label):
+            widget.setVisible(paged)
         self.label.setText(f"الصفحة {self.page + 1}")
         self.note.setText("" if rows else "لا توجد أسعار مطابقة.")
         if not self.session.can("purchases.rfq.view"):
