@@ -6,11 +6,13 @@ from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders, whatsapp_returns
+from morv.infra import whatsapp_quote
 from morv.infra.db.connection import read_snapshot, transaction
 
 _PREFIX = "whatsapp.contact."
 _KINDS = {
     "sale": ("customer", "sales.post"),
+    "sale_quote": ("customer", "sales.quote.view"),
     "customer_statement": ("customer", "reports.view"),
     "supplier_statement": ("supplier", "reports.view"),
     "installment_reminder": ("customer", "installments.manage"),
@@ -38,6 +40,10 @@ class Contact:
 
 
 def _fresh(con, by, data):
+    if isinstance(data, whatsapp_quote.QuotePreview):
+        quote = data.quote
+        fresh = whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], data.phone)
+        return fresh, "sale_quote", data.customer_id, quote["quote_id"], f"{quote['number']} / {quote['revision_no']}", None
     if isinstance(data, whatsapp_documents.SalePreview):
         fresh = whatsapp_documents.prepare_sale_preview(con, by, data.sale.id, data.customer_id, data.phone)
         return fresh, "sale", data.customer_id, data.sale.id, data.sale.number, None
