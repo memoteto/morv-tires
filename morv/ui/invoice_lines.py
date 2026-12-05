@@ -1,6 +1,6 @@
 """Shared invoice line columns with aligned cells and flexible item names."""
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -21,7 +21,7 @@ def wrapping_line_label(text=""):
 class InvoiceLineTable(QWidget):
     """Only the name column stretches; all other columns share measured widths."""
 
-    def __init__(self, headings, *, purchase=False, dot_column=False):
+    def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False):
         super().__init__()
         self.purchase = purchase
         # A sale may carry one fixed-width DOT column right after the name; indexes below shift by it.
@@ -34,6 +34,7 @@ class InvoiceLineTable(QWidget):
         self.sale_min_width = 0
         self.compact_freight = purchase
         self._discount_budget = 0
+        self.rows_area = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(LAYOUT["invoice_line_header_gap"])
@@ -42,6 +43,8 @@ class InvoiceLineTable(QWidget):
         self.headers = []
         for column, title in enumerate(headings):
             label = muted(title)
+            if scroll_rows:
+                label.setObjectName("invoiceColumnHeading")
             label.setWordWrap(False)
             if column != 1:
                 label.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
@@ -50,10 +53,28 @@ class InvoiceLineTable(QWidget):
         outer.addWidget(header)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(LAYOUT["invoice_line_row_gap"])
-        outer.addLayout(self.rows, 1)
+        if scroll_rows:
+            content = QWidget()
+            content.setLayout(self.rows)
+            self.rows.setContentsMargins(0, 0, 0, 0)
+            self.rows_area = QScrollArea(self)
+            self.rows_area.setFrameShape(QFrame.Shape.NoFrame)
+            self.rows_area.setWidgetResizable(True)
+            self.rows_area.setWidget(content)
+            self.rows_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.rows_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.rows_area.setMinimumHeight(LAYOUT["adaptive_table_row_min"])
+            outer.addWidget(self.rows_area, 1)
+        else:
+            outer.addLayout(self.rows, 1)
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self.sync_columns)
+        if self.rows_area is not None:
+            self.rows_area.verticalScrollBar().rangeChanged.connect(self._queue_column_sync)
         self.sync_columns()
+
+    def _queue_column_sync(self, *_):
+        self._timer.start(0)
 
     @staticmethod
     def row_layout(widget, *, header=False):
@@ -129,10 +150,21 @@ class InvoiceLineTable(QWidget):
         secondary.hide()
         return widget._invoice_primary
 
-    def register_sale_row(self, widget, tax_cell):
+    def register_sale_row(self, widget, tax_cell, *, details=None):
         primary = widget._invoice_primary
         widget._invoice_cells = tuple(primary.itemAt(i).widget() for i in range(primary.count()))
         widget._invoice_tax_cell = tax_cell
+        widget._invoice_details = details
+        if details is not None:
+            for cell in widget._invoice_cells:
+                primary.setAlignment(cell, Qt.AlignmentFlag.AlignVCenter)
+            secondary = widget._invoice_secondary
+            secondary.takeAt(secondary.count() - 1)
+            secondary.insertWidget(0, details, 1)
+            separator = QFrame()
+            separator.setObjectName("invoiceLineDivider")
+            separator.setFixedHeight(1)
+            widget.layout().addWidget(separator)
 
     @staticmethod
     def _primary_index(widget, cell):
@@ -155,11 +187,15 @@ class InvoiceLineTable(QWidget):
                 secondary.insertWidget(secondary.indexOf(label) + 1, cell, 0, Qt.AlignmentFlag.AlignTop)
             else:
                 secondary.removeWidget(cell)
-                primary.insertWidget(self._primary_index(widget, cell), cell, 0, Qt.AlignmentFlag.AlignTop)
+                align = (Qt.AlignmentFlag.AlignVCenter if widget._invoice_details is not None
+                         else Qt.AlignmentFlag.AlignTop)
+                primary.insertWidget(self._primary_index(widget, cell), cell, 0, align)
             cell.show()
             if restore_focus:
                 cell.setFocus()
-        secondary.parentWidget().setVisible(self.compact_sale_discount or self.compact_sale_dot)
+        details = widget._invoice_details
+        secondary.parentWidget().setVisible(self.compact_sale_discount or self.compact_sale_dot
+                                            or (details is not None and not details.isHidden()))
 
     def set_sale_tax_visible(self, enabled, rows):
         """Insert or remove the optional read-only sale VAT column in shared geometry."""
@@ -169,6 +205,8 @@ class InvoiceLineTable(QWidget):
             return
         if self._sale_tax_header is None:
             self._sale_tax_header = muted("الضريبة")
+            if self.rows_area is not None:
+                self._sale_tax_header.setObjectName("invoiceColumnHeading")
             self._sale_tax_header.setWordWrap(False)
             self._sale_tax_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header = self._sale_tax_header
@@ -185,7 +223,9 @@ class InvoiceLineTable(QWidget):
             layout = row._invoice_primary
             if enabled and layout.indexOf(cell) < 0:
                 total = row._invoice_cells[-2]
-                layout.insertWidget(layout.indexOf(total), cell, 0, Qt.AlignmentFlag.AlignTop)
+                align = (Qt.AlignmentFlag.AlignVCenter if row._invoice_details is not None
+                         else Qt.AlignmentFlag.AlignTop)
+                layout.insertWidget(layout.indexOf(total), cell, 0, align)
                 cell.show()
             elif not enabled and layout.indexOf(cell) >= 0:
                 layout.removeWidget(cell)
@@ -196,7 +236,23 @@ class InvoiceLineTable(QWidget):
     def sale_tax_visible(self):
         return self._sale_tax_header is not None and self._sale_tax_header in self.headers
 
+    def _sync_header_gutter(self):
+        if self.rows_area is None:
+            return
+        bar = self.rows_area.verticalScrollBar()
+        gutter = bar.sizeHint().width() if bar.maximum() > 0 else 0
+        margin = LAYOUT["invoice_line_margin"]
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        head = self.headers[0].parentWidget().layout()
+        wanted = (margin + gutter if rtl else margin, 0,
+                  margin if rtl else margin + gutter, 0)
+        margins = head.contentsMargins()
+        if (margins.left(), margins.top(), margins.right(), margins.bottom()) != wanted:
+            head.setContentsMargins(*wanted)
+
     def set_discount_budget(self, width):
+        if self.rows_area is not None:
+            width = max(0, width - self.rows_area.verticalScrollBar().sizeHint().width())
         if width != self._discount_budget:
             self._discount_budget = width
             self.sync_columns()
@@ -226,6 +282,7 @@ class InvoiceLineTable(QWidget):
             cells[1].setMinimumHeight(height)
 
     def sync_columns(self):
+        self._sync_header_gutter()
         cells_by_row = [self.headers]
         purchase_rows = []
         sale_rows = []
@@ -334,5 +391,5 @@ class InvoiceLineTable(QWidget):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and hasattr(self, "_timer"):
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.LayoutDirectionChange) and hasattr(self, "_timer"):
             self._timer.start(0)

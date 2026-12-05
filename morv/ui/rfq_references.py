@@ -79,7 +79,8 @@ class RfqReferences(QObject):
     def changed(self):
         model = self.w.matrix
         if model.rowCount():
-            model.dataChanged.emit(model.index(0,2), model.index(model.rowCount()-1,2), [])
+            first = 0 if getattr(self.w,'advisory',False) else 2
+            model.dataChanged.emit(model.index(0,first), model.index(model.rowCount()-1,2), [])
 
     def data(self, item_id, role):
         value = self.values.get(item_id)

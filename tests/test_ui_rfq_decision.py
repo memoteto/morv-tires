@@ -53,6 +53,44 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIsNone(window.saved)
         self.assertEqual(self.f.con.total_changes,before)
 
+    def test_advisory_automatic_side_by_side_owner_example(self):
+        from PySide6.QtCore import Qt
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        selection = []
+        for i, prices in enumerate(((340000,240000),(290000,330000))):
+            result = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i+2],reference=f'owner-comparison-{i}',
+                terms=QuoteTerms(price_mode='none',freight_amount=(i+1)*5000),
+                lines=tuple(QuoteLine(None,str(j),qty,price,offered_item_id=self.f.f.items[j],
+                                      dot='2324' if j==0 else '2424',conformity='match')
+                            for j,(qty,price) in enumerate(zip((10,8),prices,strict=True)))))
+            selection.append((result.offer_id,result.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertFalse(window.result_card.isVisible())
+        before = self.f.con.total_changes
+        for row,entry in enumerate(window.entries):
+            value = 10 if entry['item_id']==self.f.f.items[0] else 5
+            self.assertTrue(window.matrix.setData(window.matrix.index(row,1),value,Qt.ItemDataRole.EditRole))
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertTrue(window.best_button.isHidden())
+        self.assertTrue(window.suggest_button.isHidden())
+        self.assertTrue(window.table.fixed.isColumnHidden(2))
+        self.assertTrue(window.result_card.isVisible())
+        self.assertEqual(window.plan.payable,4115000)
+        self.assertEqual(min(r.plan.payable for r in window.ranking.values() if r.plan),4560000)
+        self.assertIn('45,600.00',window.single_total.value.text())
+        self.assertIn('41,150.00',window.distributed_total.value.text())
+        self.assertIn('4,450.00',window.saving_total.value.text())
+        self.assertTrue(window.saving_total.isVisible())
+        self.assertEqual(self.f.con.total_changes,before)
+        window.invalidate('suggestion')
+        self.assertTrue(window.result_card.isHidden())
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
     def test_need_is_not_supplier_availability_and_prices_are_read_only(self):
         from PySide6.QtCore import Qt
         window = self.dialog()

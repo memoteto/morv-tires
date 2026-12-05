@@ -403,6 +403,22 @@ def capture(out):
                                 if table.view.viewport().height()<table.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
                                 if root.advisory:
+                                    rows_height = table.view.verticalHeader().length()
+                                    empty_height = max(0, table.view.viewport().height()-rows_height)
+                                    gap = root.result_card.geometry().top()-table.geometry().bottom()-1
+                                    info['advisory_layout'] = dict(rows_height=rows_height,
+                                        viewport_height=table.view.viewport().height(), empty_height=empty_height,
+                                        table_height=table.height(), result_height=root.result_card.height(),
+                                        result_gap=gap, single=root.single_total.value.text(),
+                                        distribution=root.distributed_total.value.text(), saving=root.saving_total.value.text())
+                                    print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if empty_height > table.view.horizontalScrollBar().sizeHint().height()+2*table.view.frameWidth()+table.layout().spacing():
+                                        raise RuntimeError(f'{tag}: unused comparison viewport height {empty_height}')
+                                    if not root.result_card.isVisibleTo(root) or not root.rect().contains(QRect(
+                                            root.result_card.mapTo(root,QPoint()),root.result_card.size())):
+                                        raise RuntimeError(f'{tag}: comparison result not visible inside window')
+                                    if not root.best_button.isHidden() or not root.suggest_button.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant manual calculation buttons exposed')
                                     if not root.approve_button.isHidden() or not root.conditions.isHidden() or not root.close_button.visibleRegion():
                                         raise RuntimeError(f'{tag}: advisory comparison exposes approval controls or hides close')
                                 elif not root.approve_button.visibleRegion():
@@ -599,6 +615,8 @@ def _measure_decision_text(root, tag, info):
     header = root.table.fixed.horizontalHeader()
     sections = []
     for col in range(3):
+        if header.isSectionHidden(col):
+            continue
         title = root.matrix.headerData(col, Qt.Orientation.Horizontal)
         option = QStyleOptionHeader()
         option.initFrom(header)

@@ -4,10 +4,11 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QTableView
 
 
 class FrozenDocumentTable(QWidget):
-    def __init__(self, model, summary_model, widths, parent=None, *, summary_caption=''):
+    def __init__(self, model, summary_model, widths, parent=None, *, summary_caption='', hidden_prefix_columns=()):
         super().__init__(parent)
         self.model, self.prefix = model, len(widths)
         self.widths = tuple(widths)
+        self.hidden_prefix_columns = frozenset(hidden_prefix_columns)
         self.fixed = self._view(model)
         self.view = self._view(model)
         self.summary = self._view(summary_model)
@@ -81,12 +82,12 @@ class FrozenDocumentTable(QWidget):
 
     def _columns(self):
         for col in range(self.model.columnCount()):
-            self.fixed.setColumnHidden(col, col >= self.prefix)
+            self.fixed.setColumnHidden(col, col >= self.prefix or col in self.hidden_prefix_columns)
             for view in (self.view, self.summary):
                 view.setColumnHidden(col, col < self.prefix)
         for col, width in enumerate(self.widths):
             self.fixed.setColumnWidth(col, width)
-        width = sum(self.widths) + self.fixed.frameWidth()*2
+        width = sum(w for col,w in enumerate(self.widths) if col not in self.hidden_prefix_columns) + self.fixed.frameWidth()*2
         self._fixed_box.setFixedWidth(width)
         self.caption.setFixedWidth(width)
         self.set_row_height(self.fontMetrics().lineSpacing()*3+18)

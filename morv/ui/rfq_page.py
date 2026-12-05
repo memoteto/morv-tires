@@ -89,6 +89,8 @@ class RfqPage(ListPage):
         self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض سعر جديد')
         self.add_btn.setVisible(not (self.advisory and self.requests_mode))
         self.add_btn.setEnabled(self.can_edit())
+        if hasattr(self,'history_button'):
+            self.history_button.setText('عروض الموردين' if self.requests_mode else 'الطلبات السابقة')
         self.reload()
 
     def extra_actions(self):
@@ -103,10 +105,10 @@ class RfqPage(ListPage):
         self.sync_selection()
         for b in (button,self.clear_hidden_button,self.compare_button):space_button_icon(b)
         if self.advisory:
-            from morv.ui.widgets import menu_button
-            history = menu_button('المزيد', [('الطلبات السابقة', lambda:self.mode.setCurrentIndex(1),True),
-                ('عروض الموردين',lambda:self.mode.setCurrentIndex(0),True)], 'fa6-clock')
-            return [history,button,self.clear_hidden_button,self.compare_button]
+            self.history_button = self.header_feature_action('purchase.offers.legacy', 'الطلبات السابقة',
+                lambda:self.mode.setCurrentIndex(0 if self.requests_mode else 1), 'fa6-clock')
+            space_button_icon(self.history_button)
+            return [self.history_button,button,self.clear_hidden_button,self.compare_button]
         return [button,self.clear_hidden_button,self.compare_button]
 
     def sync_selection(self):

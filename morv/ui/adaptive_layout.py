@@ -107,8 +107,9 @@ class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None):
+                 line_table=None, fill_summary=False):
         super().__init__()
+        self.fill_summary = fill_summary
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -128,6 +129,8 @@ class InvoiceWorkspace(QWidget):
         self._summary_layout = QVBoxLayout(self._summary_host)
         self._summary_layout.setContentsMargins(0, 0, 0, 0)
         self._summary_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        if fill_summary:
+            self._summary_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.primary_area = scroll_content(self._main_host)
         self.summary_area = scroll_content(self._summary_host)
         self.areas = (self.primary_area, self.summary_area)
@@ -233,7 +236,7 @@ class InvoiceWorkspace(QWidget):
             natural = (self._summary_host.sizeHint().height() + footer_height
                        + self._panel_layout.spacing() + frame_height)
             target = max(footer_height + self._panel_layout.spacing() + frame_height,
-                         min(height, natural))
+                         height if self.fill_summary else min(height, natural))
             if self._summary_panel.minimumHeight() != target:
                 self._summary_panel.setFixedHeight(target)
         self.grid.setColumnMinimumWidth(0, left if columns == 2 else 0)
