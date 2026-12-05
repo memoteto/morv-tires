@@ -9,7 +9,7 @@ from morv.infra.treasury import LABELS as MOVEMENT_LABELS
 
 
 ENTITIES = {
-    "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+    "sale_quote": "عرض سعر", "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
     "purchase_return": "مرتجع شراء", "journal_entry": "قيد محاسبي", "stock_issue": "صرف مخزون",
     "stock_lot": "دفعة مخزون", "stock_adjustment": "تسوية مخزون", "item": "صنف",
     "customer": "عميل", "supplier": "مورد", "user": "مستخدم", "partner": "شريك",
@@ -24,12 +24,16 @@ ENTITIES = {
     "rfq_award": "اعتماد عرض مورد", "whatsapp.contact": "محاولة تواصل واتساب",
 }
 PURPOSES = {
+    "sale_quote": "عرض سعر للعميل",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",
     "installment_receipt": "إيصال قسط", "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع شراء", "supplier_rfq": "طلب عروض أسعار",
 }
 EXTRA_ACTIONS = {
+    "sale.quote.save": "حفظ عرض سعر", "sale.quote.sent": "تسجيل إرسال العرض",
+    "sale.quote.accepted": "قبول العرض", "sale.quote.rejected": "رفض العرض",
+    "sale.quote.cancelled": "إلغاء العرض",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
     "inventory.writedown.prepare": "إعداد تخفيض قيمة المخزون",

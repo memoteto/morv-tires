@@ -104,8 +104,48 @@ class SaleQuotesPage(ListPage):
                         ("ضريبة القيمة المضافة", ltr(fmt(totals["tax_total"])))]
         details.append(("الإجمالي النهائي", ltr(fmt(totals["total"]))))
         self.summary_details(details)
+        from morv.ui.sale_quote_actions import STATE_ACTIONS, QuoteHistoryDialog, QuoteStateDialog
+        from morv.ui.sale_quote_documents import open_document
+
+        revision = quote["revision_id"]
+        menu = [("sale.quote.history", "سجل العرض",
+                 lambda: self._show_history(QuoteHistoryDialog, row_id), True)]
         if self.can_edit() and quote["state"] != "cancelled":
-            self.record_feature_action("sale.quote.edit", "إصدار معدل", lambda: self.open_dialog(row_id), "sales")
+            label = "تجديد العرض" if quote["expired"] else "تعديل العرض"
+            menu.insert(0, ("sale.quote.edit", label, lambda: self.open_dialog(row_id), True))
+            for target in sale_quotes.allowed_states(quote["state"]):
+                if target == "cancelled" and not self.session.can("sales.quote.cancel"):
+                    continue
+                menu.append(("sale.quote." + target, STATE_ACTIONS[target],
+                             lambda state=target: self._change_state(QuoteStateDialog, quote, state), True))
+        self.record_feature_actions(
+            [("sale.quote.document", "معاينة العرض",
+              lambda: open_document(self, self.session, row_id, revision), "fa6-eye")],
+            more=("إجراءات العرض", "fa6-chevron-left", menu))
+
+    def _show_history(self, dialog_class, row_id):
+        from morv.ui.modal import info
+        try:
+            dlg = dialog_class(self.session, row_id, self)
+        except sale_quotes.QuoteError as error:
+            info(self, "عرض السعر", str(error), error=True)
+            return
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
+
+    def _change_state(self, dialog_class, quote, state):
+        if not self.can_edit():
+            return
+        dlg = dialog_class(self.session, quote, state, self)
+        try:
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self.open_filter("all")
+                self.reload(keep_id=quote["quote_id"])
+                notify(self, "تم تحديث حالة العرض")
+        finally:
+            dlg.deleteLater()
 
     def open_dialog(self, row_id):
         if not self.can_edit():
