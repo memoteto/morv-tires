@@ -96,32 +96,48 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         from pathlib import Path
         from morv.infra import sale_quotes, whatsapp_consents, whatsapp_history
         from morv.ui.sale_quote_documents import QuoteShareDialog
+        from morv.ui.whatsapp_documents import _AttachmentWhatsAppPreview
 
         quote = self.saved_quote(registered=True)
         cid = quote["customer_id"]
         grant = whatsapp_consents.grant(self.con, self.admin, "customer", cid, "sale_quote", "01000000011",
                                          confirmed=True, expected=None)
         dlg = self.destroy_on_cleanup(QuoteShareDialog(self.session, quote))
+        self.assertIsInstance(dlg, _AttachmentWhatsAppPreview)
+        self.assertTrue(dlg.message.isReadOnly())
+        self.assertFalse(dlg.open_button.isEnabled())
         dlg.phone.setCurrentIndex(1)
-        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertTrue(dlg.save_button.isEnabled())
+        self.assertTrue(dlg.open_button.isEnabled())
+        self.assertTrue(dlg.image_button.isEnabled())
         path = Path(self.tmp) / "shared.png"
+
         def revoke(*_args, **_kw):
             whatsapp_consents.revoke(self.con, self.admin, "customer", cid, "sale_quote",
                                      "01000000011", expected=grant)
             return str(path), ""
-        with patch("morv.ui.sale_quote_documents.QFileDialog.getSaveFileName", side_effect=revoke), patch(
-                "morv.ui.sale_quote_documents.QDesktopServices.openUrl") as open_url:
-            dlg.share()
+
+        with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName", side_effect=revoke), patch(
+                "morv.ui.whatsapp_documents.QDesktopServices.openUrl") as open_url:
+            dlg.save_image()
+            dlg.open_whatsapp()
             open_url.assert_not_called()
         self.assertFalse(path.exists())
         renewed = whatsapp_consents.status(self.con, self.admin, "customer", cid, "sale_quote", "01000000011")
         whatsapp_consents.grant(self.con, self.admin, "customer", cid, "sale_quote", "01000000011",
                                 confirmed=True, expected=renewed)
-        dlg.refresh()
-        with patch("morv.ui.sale_quote_documents.QFileDialog.getSaveFileName", return_value=(str(path), "")), patch(
-                "morv.ui.sale_quote_documents.QDesktopServices.openUrl", return_value=True) as open_url:
-            dlg.share()
+        dlg.refresh_preview()
+        pdf = Path(self.tmp) / "shared.pdf"
+        with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName", side_effect=[
+                (str(path), ""), (str(pdf), "")]), patch(
+                "morv.ui.whatsapp_documents.QDesktopServices.openUrl", return_value=True) as open_url:
+            dlg.save_image()
+            dlg.save_invoice()
+            open_url.assert_not_called()
+            self.assertFalse(whatsapp_history.history(self.con, self.admin, "customer", cid))
+            self.assertEqual(path.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+            dlg.open_whatsapp()
             open_url.assert_called_once()
-        self.assertTrue(path.exists())
         self.assertEqual(whatsapp_history.history(self.con, self.admin, "customer", cid)[0].status, "opened")
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, quote["quote_id"])["state"], "draft")

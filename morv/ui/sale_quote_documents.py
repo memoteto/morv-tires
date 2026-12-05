@@ -1,21 +1,19 @@
 """Branded saved quote preview and explicit, consent-checked image sharing."""
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QComboBox
+from PySide6.QtCore import QIODevice, QSaveFile
+from PySide6.QtWidgets import QFileDialog
 
 from morv.core.money import fmt
-from morv.core.text import ltr
-from morv.core.whatsapp import WhatsAppError, chat_url
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import sale_quotes, shop, whatsapp_quote
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.ui import print_doc, printing
-from morv.ui.modal import Modal, info
-from morv.ui.whatsapp_documents import _save_pdf
-from morv.ui.whatsapp_history import handoff
-from morv.ui.widgets import document_detail, field, icon_button, muted
+from morv.ui.modal import info
+from morv.ui.whatsapp_documents import _AttachmentWhatsAppPreview, _save_pdf
+from morv.ui.widgets import icon_button
 
 
 def quote_document(quote, *, historical=False):
@@ -153,74 +151,58 @@ class QuoteDocumentPreview(printing._PagedPreview):
             dlg.deleteLater()
 
 
-class QuoteShareDialog(Modal):
+class QuoteShareDialog(_AttachmentWhatsAppPreview):
+    """Use the shared WhatsApp workflow; adapt only the quotation document."""
     def __init__(self, session, quote, parent=None, *, identity=None):
-        super().__init__("مشاركة العرض عبر واتساب", parent, size="small")
-        self.session, self.quote = session, quote
+        self.quote = quote
         self.identity = identity if identity is not None else _identity(session.con)
         recipient = whatsapp_quote.recipient(session.con, session.user, quote["quote_id"], quote["revision_id"])
-        self.prepared = None
-        self.phone = QComboBox()
-        self.phone.addItem("اختر رقم العميل", None)
-        for number in recipient.phones:
-            self.phone.addItem(ltr(number), number)
-        self.body.addWidget(field("رقم واتساب", self.phone))
-        self.message = document_detail()
-        option = self.message.document().defaultTextOption()
-        option.setTextDirection(Qt.LayoutDirection.RightToLeft)
-        self.message.document().setDefaultTextOption(option)
-        self.body.addWidget(field("الرسالة", self.message))
-        self.body.addWidget(muted("أرفق الملف المحفوظ في المحادثة، ثم أرسله من واتساب."))
-        self.save_btn = self.add_footer("حفظ وفتح واتساب", self.share)
-        self.phone.currentIndexChanged.connect(self.refresh)
-        self.refresh()
+        super().__init__(session, recipient, "معاينة واتساب — عرض سعر", "عرض السعر", parent)
 
-    def refresh(self, *_):
-        self.prepared = None
-        self.message.clear()
-        self.save_btn.setEnabled(False)
-        self.notice.show_message("")
-        if self.phone.currentData() is None:
-            return
-        try:
-            data = whatsapp_quote.prepare(self.session.con, self.session.user, self.quote["quote_id"],
-                                          self.quote["revision_id"], self.phone.currentData())
-        except WhatsAppError as error:
-            self.notice.show_message(str(error))
-            return
+    def _extra_attachment_actions(self):
+        self.image_button = icon_button("حفظ صورة", "fa6-download")
+        self.image_button.clicked.connect(self.save_image)
+        return (self.image_button,)
+
+    def _prepare(self, selected):
+        data = whatsapp_quote.prepare(self.session.con, self.session.user, self.quote["quote_id"],
+                                      self.quote["revision_id"], selected)
         if data.quote != self.quote or replace(data.shop, paper="a4", show_policy=False) != self.identity:
-            self.notice.show_message("تغير العرض أو بيانات المحل؛ أعد فتح المعاينة")
-            return
-        self.prepared = data
-        self.message.setPlainText(data.message)
-        self.save_btn.setEnabled(True)
+            raise WhatsAppError("تغير العرض أو بيانات المحل؛ أعد فتح المعاينة")
+        return data
 
-    def share(self):
-        expected = self.prepared
-        self.refresh()
-        if self.prepared is None:
-            return
-        if self.prepared != expected:
-            self.notice.show_message("تغيرت بيانات المشاركة؛ راجع الرسالة ثم أعد المحاولة")
-            return
-        data = self.prepared
-        identity = replace(data.shop, paper="a4", show_policy=False)
-        doc = quote_document(data.quote)
+    def _render_preview(self, data):
+        dlg = printing.PrintPreview(self, self.identity, quote_document(data.quote))
+        dlg.print_btn.hide()
+        return dlg
+
+    def _filename(self, data):
+        return _filename(data.quote)
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        doc = quote_document(prepared.quote)
         try:
-            image = printing.compact_document_image(identity, doc)
-            path = _destination(self, data.quote, ".png" if image is not None else ".pdf")
-            if not path:
-                return
-            self.refresh()
-            if self.prepared != data:
-                raise WhatsAppError("تغيرت بيانات المشاركة؛ راجع الرسالة ثم أعد المحاولة")
-            _export(identity, doc, image, path)
-            url = QUrl.fromEncoded(chat_url(data.phone, data.message).encode("ascii"))
-        except (WhatsAppError, printing.PrintError, OSError) as error:
-            self.notice.show_message(str(error))
-            return
-        handoff(self.session, data, lambda: QDesktopServices.openUrl(url), self.notice,
-                "تم حفظ الملف وطلب فتح المحادثة. أرفقه وأرسله يدويًا.")
+            with temporary_pdf(doc.number, lambda path: print_doc.write_pdf(self.identity, doc, path, "a4")) as path:
+                yield prepared, path
+        except (printing.PrintError, OSError) as error:
+            raise WhatsAppError(str(error)) from error
+
+    def save_image(self):
+        self._save_document(".png", self._write_image_attachment)
+
+    def _write_image_attachment(self, data, destination):
+        try:
+            image = printing.compact_document_image(self.identity, quote_document(data.quote))
+            if image is None:
+                raise WhatsAppError("العرض طويل؛ احفظ PDF بدلًا من الصورة.")
+            if self._reviewed_preview(data) is None:
+                return False
+            _write_image(image, destination)
+        except (printing.PrintError, OSError) as error:
+            raise WhatsAppError(str(error)) from error
+        return True
 
 
 def open_document(parent, session, quote_id, revision_id, *, historical=False):
