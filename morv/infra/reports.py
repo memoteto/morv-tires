@@ -354,6 +354,7 @@ def sales_profit(con, start: str, end: str, group: str = "item", compare: bool =
     lead = profit_report.LEAD[group]
     lead_kinds = (CODE, TEXT) if group == "item" else (TEXT,)
     now = profit_report.collect(con, start, end, group)
+    display = profit_report.display_labeler(con, group)
     notes = [f"من {start} إلى {end}", "المبيعات والمرتجعات والخصومات دون الضريبة", "التكلفة من تخصيص طبقات المخزون الفعلية"]
     if group in profit_report.CURRENT_CARD:
         notes.append("التجميع بحسب بيانات الصنف الحالية لا وقت البيع")
@@ -361,8 +362,9 @@ def sales_profit(con, start: str, end: str, group: str = "item", compare: bool =
         notes.append("مجمل الربح قبل المصروفات")
     if not compare:
         rows, total = [], profit_report.Figures()
-        for label, f in sorted(now.items()):
-            rows.append(("line", (*label, str(f.qty), f.sales, f.returns, f.net_cost, f.profit, _bp_text(f.profit, f.net_sales), f.discount)))
+        for key in sorted(now, key=display):
+            f = now[key]
+            rows.append(("line", (*display(key), str(f.qty), f.sales, f.returns, f.net_cost, f.profit, _bp_text(f.profit, f.net_sales), f.discount)))
             for name in total.__slots__:
                 setattr(total, name, getattr(total, name) + getattr(f, name))
         rows.append(("grand", (*([""] * (len(lead) - 1)), "الإجمالي", "", total.sales, total.returns, total.net_cost, total.profit,
@@ -374,9 +376,9 @@ def sales_profit(con, start: str, end: str, group: str = "item", compare: bool =
     before = profit_report.collect(con, p_start, p_end, group)
     zero = profit_report.Figures()
     rows, sums = [], [0, 0, 0, 0]
-    for label in sorted(set(now) | set(before)):
-        cur, prev = now.get(label, zero), before.get(label, zero)
-        rows.append(("line", (*label, str(cur.qty), cur.net_sales, prev.net_sales, cur.net_sales - prev.net_sales,
+    for key in sorted(set(now) | set(before), key=display):
+        cur, prev = now.get(key, zero), before.get(key, zero)
+        rows.append(("line", (*display(key), str(cur.qty), cur.net_sales, prev.net_sales, cur.net_sales - prev.net_sales,
                               _change(cur.net_sales, prev.net_sales), cur.profit, prev.profit, cur.profit - prev.profit,
                               _change(cur.profit, prev.profit))))
         sums = [sums[0] + cur.net_sales, sums[1] + prev.net_sales, sums[2] + cur.profit, sums[3] + prev.profit]

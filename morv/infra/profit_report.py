@@ -1,5 +1,6 @@
 """Sales profit per item, brand, kind, size or customer from sales, returns and FIFO issues."""
 import sqlite3
+from collections import Counter
 
 from morv.infra import inventory
 
@@ -32,12 +33,25 @@ class Figures:
         return self.net_sales - self.net_cost
 
 
+def display_labeler(con: sqlite3.Connection, group: str):
+    if group != "customer":
+        return lambda key: key
+    rows = con.execute("SELECT id, name, mobile FROM customers ORDER BY id").fetchall()
+    taken = Counter(name for _i, name, _m in rows)
+    names = {i: name if taken[name] == 1 else f"{name} · {mobile or f'#{i}'}" for i, name, mobile in rows}
+    counts = Counter(names.values())
+    used = set(names.values()) | {NO_CUSTOMER}
+    for i, name in names.items():
+        if counts[name] > 1 or name == NO_CUSTOMER:
+            label = f"{name} · #{i}"
+            while label in used:
+                label += f" · #{i}"
+            names[i] = label
+            used.add(label)
+    return lambda raw: (NO_CUSTOMER if raw is None else names.get(raw, f"#{raw}"),)
+
+
 def _labeler(con: sqlite3.Connection, group: str):
-    if group == "customer":
-        rows = con.execute("SELECT id, name, mobile FROM customers").fetchall()
-        taken = [name for _i, name, _m in rows]
-        names = {i: name if taken.count(name) == 1 else f"{name} · {mobile or f'#{i}'}" for i, name, mobile in rows}
-        return lambda raw: (names.get(raw, NO_CUSTOMER) if raw is not None else NO_CUSTOMER,)
     info = {i: (code, name, brand, kind) for i, code, name, brand, kind in con.execute(
         "SELECT id, code, name, brand, kind FROM items")}
     sizes = dict(con.execute("SELECT item_id, value FROM item_attrs WHERE field_key = 'size'")) if group == "size" else {}
@@ -50,12 +64,12 @@ def _labeler(con: sqlite3.Connection, group: str):
     return lambda raw: ((sizes.get(raw) or "").strip() or "بلا مقاس",)
 
 
-def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[tuple, Figures]:
-    """Figures per group label; a return counts in its own period even when its sale was earlier."""
+def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[tuple | int | None, Figures]:
+    """Figures by stable customer ID or group label, with returns in their own period."""
     by_customer = group == "customer"
     key_sale = "s.customer_id" if by_customer else "sl.item_id"
     key_issue = "s.customer_id" if by_customer else "si.item_id"
-    label = _labeler(con, group)
+    label = None if by_customer else _labeler(con, group)
     out: dict = {}
 
     def slot(raw) -> Figures:
@@ -88,4 +102,4 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         f.qty -= qty
         f.returns += value
         f.returned_cost += cost
-    return {label(raw): f for raw, f in out.items()} if by_customer else out
+    return out

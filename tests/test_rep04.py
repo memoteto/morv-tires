@@ -116,6 +116,58 @@ class SameNameCustomersTest(_Profit):
         self.assertEqual((rows["عميل وهمي · 01000000011"][2], rows["عميل وهمي · 01000000022"][2]), (150000, 300000))
 
 
+    def assert_customer_totals(self, period, sales_total, gross):
+        customer = self.table("customer", period=period)
+        item = self.table("item", period=period)
+        self.assertEqual(customer.rows[-1][1][2:], item.rows[-1][1][3:])
+        self.assertEqual(customer.rows[-1][1][2], sales_total)
+        self.assertEqual(customer.rows[-1][1][5], gross)
+        self.assertEqual(gross, income_statement.build(self.con, *period).gross_profit)
+
+    def test_named_customer_does_not_overwrite_anonymous_sales(self):
+        self.con.execute("UPDATE customers SET name=?, name_norm=? WHERE id=?",
+                         (profit_report.NO_CUSTOMER, profit_report.NO_CUSTOMER, self.cust))
+        self.discounted_sale()
+        self.sell("2026-11-16", [SaleLineIn(self.service, 1, 50000)], [Payment("cash", 50000, received=50000)])
+        for customer, amount in ((None, 100000), (self.cust, 200000)):
+            self.sell("2026-12-10", [SaleLineIn(self.service, 1, amount)],
+                      [Payment("cash", amount, received=amount)], customer=customer)
+        self.assert_customer_totals(NOV, 785000, 375000)
+        self.assert_customer_totals(DEC, 300000, 300000)
+        t = self.table("customer", True, DEC)
+        rows = {c[0]: c for k, c in t.rows if k == "line"}
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[profit_report.NO_CUSTOMER][2:4], (100000, 650000))
+        self.assertEqual(rows[f"{profit_report.NO_CUSTOMER} · #{self.cust}"][2:4], (200000, 135000))
+        grand = t.rows[-1][1]
+        self.assertEqual((grand[2], grand[3], grand[6], grand[7]), (300000, 785000, 300000, 375000))
+
+    def test_generated_customer_labels_do_not_merge_distinct_ids_across_periods(self):
+        base = "عميل وهمي"
+        composite = f"{base} · 01000000011"
+        ids = [self.cust]
+        for name, phone in ((base, "01000000022"), (composite, "01000000033"),
+                            (f"{composite} · #{self.cust}", "01000000044")):
+            ids.append(self.con.execute(
+                "INSERT INTO customers(name,name_norm,mobile,credit_limit) VALUES (?,?,?,500000) RETURNING id",
+                (name, name, phone)).fetchone()[0])
+        for customer, amount, day in ((ids[0], 100000, "2026-11-12"), (ids[1], 200000, "2026-11-13"),
+                                      (ids[2], 300000, "2026-11-14"), (ids[3], 400000, "2026-12-14"),
+                                      (ids[2], 500000, "2026-12-15")):
+            self.sell(day, [SaleLineIn(self.service, 1, amount)], [Payment("cash", amount, received=amount)],
+                      customer=customer)
+        self.assert_customer_totals(NOV, 1200000, 880000)
+        self.assert_customer_totals(DEC, 900000, 900000)
+        t = self.table("customer", True, DEC)
+        rows = [c for k, c in t.rows if k == "line"]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(len({c[0] for c in rows}), 5)
+        self.assertEqual(sorted((c[2], c[3]) for c in rows),
+                         [(0, 100000), (0, 200000), (0, 600000), (400000, 0), (500000, 300000)])
+        grand = t.rows[-1][1]
+        self.assertEqual((grand[2], grand[3], grand[6], grand[7]), (900000, 1200000, 900000, 880000))
+
+
 class CompareTest(_Profit):
     def setUp(self):
         super().setUp()
