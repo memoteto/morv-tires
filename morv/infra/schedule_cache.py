@@ -13,8 +13,9 @@ _MISSING = object()
 class ScheduleCache:
     """Thread-safe LRU keyed by a digest of the full EIR inputs; a hit never skips ledger validation."""
 
-    def __init__(self, limit: int = DEFAULT_LIMIT) -> None:
+    def __init__(self, limit: int = DEFAULT_LIMIT, store=None) -> None:
         self.limit = limit
+        self.store = store      # optional persistent second level with a get(key) method; never written here
         self._items: OrderedDict[bytes, object] = OrderedDict()
         self._lock = threading.Lock()
         self.hits = self.misses = 0
@@ -30,10 +31,20 @@ class ScheduleCache:
             try:
                 self._items.move_to_end(digest)
             except KeyError:
+                found = None
+            else:
+                self.hits += 1
+                return self._items[digest]
+        if self.store is not None:
+            found = self.store.get(key)         # outside the lock: it may touch the disk
+        if found is None:
+            with self._lock:
                 self.misses += 1
-                return default
+            return default
+        self[key] = found
+        with self._lock:
             self.hits += 1
-            return self._items[digest]
+        return found
 
     def __contains__(self, key) -> bool:
         with self._lock:

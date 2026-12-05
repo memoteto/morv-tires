@@ -7,6 +7,7 @@ T_START = time.perf_counter()
 
 
 SELFCHECK = "--selfcheck"
+EIR_PREPARE = "--eir-prepare"
 # --smoke was removed: a shipped build must never create a known administrator, whatever it is passed
 
 
@@ -67,6 +68,9 @@ def _mark(log, label: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    if EIR_PREPARE in argv[1:]:     # background helper: no instance lock, no migrations, no Qt
+        from morv.infra import eir_worker
+        return eir_worker.main(argv)
     unknown = [a for a in argv[1:] if a.startswith("-") and a != SELFCHECK]
     if unknown:
         if sys.stderr is not None:      # A windowed build has no streams; writing to one would hang it
@@ -114,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication, QDialog
 
     from morv import APP_NAME
-    from morv.infra import backup, keystore, setup, users, vault
+    from morv.infra import backup, eir_cache, eir_worker, keystore, setup, users, vault
     from morv.ui import theme
     from morv.ui.login import LoginDialog
     from morv.ui.session import Session
@@ -161,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"استعادة على جهاز جديد من {wiz.restore_path}" + (f" (نسخة أمان: {safety.name})" if safety else ""))
             log.info("استعادة على جهاز جديد من %s", wiz.restore_path)
 
-    state = {"con": con, "window": None, "code": 0}
+    state = {"con": con, "window": None, "code": 0, "eir": eir_worker.Preparer()}
 
     def do_restore(path: str, secret: str | None) -> None:
         dek = keystore.load_dek() if secret is None else None
@@ -172,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         win = state["window"]
         win.health_timer.stop()
         win.hide()
+        state["eir"].stop()
         state["con"].close()
         try:
             backup.restore_file(paths.db_path(), path, secret=secret, dek=dek)
@@ -185,12 +190,14 @@ def main(argv: list[str] | None = None) -> int:
             info(None, "الاستعادة", f"لم تتم الاستعادة، والبيانات الحالية كما هي: {e}", error=True)
             win.show()
             win.health_timer.start()
+            state["eir"].start()
             return
         _relaunch()
         app.quit()
 
     def do_logout() -> None:
         win = state["window"]
+        state["eir"].stop()
         win.health_timer.stop()
         win.close()
         state["window"] = None
@@ -211,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         window.showMaximized()
         _mark(log, "window_shown")
         QTimer.singleShot(1500, lambda: _scheduled(window, session))
+        eir_cache.enable()
+        QTimer.singleShot(10_000, lambda: state["window"] is window and state["eir"].start())
 
     def _scheduled(window, session) -> None:
         from morv.ui.backup_runner import BackupRunner
@@ -230,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     from morv.ui.widgets import dispose
     dispose(state.get("window"), app)
     state["window"] = None
+    state["eir"].stop()
     if state["con"]:
         try:
             state["con"].close()
