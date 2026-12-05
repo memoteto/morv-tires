@@ -361,6 +361,19 @@ class ReportAccessScreenTest(unittest.TestCase):
             page.export_csv_to(str(self.tmp / f"{key}.csv"))
             self.assertTrue((self.tmp / f"{key}.csv").exists(), key)
 
+    def test_purchase_reports_hide_units_for_view_only_and_refuse_purchases_without_cost(self):
+        page = self.page(self.user_session("pur_view", ["reports.view"]), "supplier_performance")
+        self.assertNotIn("كمية مرتجعة", page.table.headers)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("purchase_returns"))
+        self.assertEqual(page.table.headers, ("البيان", "مرتجعات", "عكوس", "قيمة التسوية"))
+        page.export_csv_to(str(self.tmp / "pr.csv"))
+        self.assertTrue((self.tmp / "pr.csv").exists())
+        page.report_combo.setCurrentIndex(page.report_combo.findData("purchases"))
+        self.assertIsNone(page.table)
+        page = self.page(self.user_session("pur_cost", ["reports.view", "items.cost_view"]), "purchases")
+        page.compare_box.setChecked(True)
+        self.assertIn("تغير السعر", page.table.headers)
+
 
 if __name__ == "__main__":
     unittest.main()
