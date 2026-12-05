@@ -1,6 +1,7 @@
 """State confirmation and revision history for saved sales quotations."""
 from uuid import uuid4
 
+from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtWidgets import QLineEdit
 
 from morv.core.money import fmt
@@ -73,7 +74,9 @@ class QuoteHistoryDialog(DocumentTableDialog):
         self.add_close_footer()
         self.view.selectionModel().selectionChanged.connect(self.select)
         if self.model.rows:
-            self.view.selectRow(0)
+            self.view.selectionModel().select(
+                self.model.index(0, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+                QItemSelectionModel.SelectionFlag.Rows)
 
     def selected(self):
         rows = self.view.selectionModel().selectedRows()

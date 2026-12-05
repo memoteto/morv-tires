@@ -148,11 +148,38 @@ class QuoteConsentMigrationTest(unittest.TestCase):
                 grants = con.execute("SELECT * FROM whatsapp_consents ORDER BY id").fetchall()
                 quote = sale_quotes.get_quote(con, by, saved.quote_id)
                 backups = []
-                self.assertEqual(migrate(con, migrations[:63], before_apply=lambda: backups.append(
-                    backup.create_backup(con, "pre_migration", root / "backups", plain=True))), [63])
+                after_backup = []
+                old_runs = con.execute("SELECT * FROM backup_runs ORDER BY id").fetchall()
+
+                def without_backup_metadata(dump):
+                    return tuple(line for line in dump if not (
+                        line.startswith('INSERT INTO "backup_runs" ') or
+                        line.startswith('INSERT INTO "settings" VALUES(\'backup.last_ok_at\',')))
+
+                def before_apply():
+                    result = backup.create_backup(con, "pre_migration", root / "backups", plain=True)
+                    backups.append(result)
+                    after_backup.append(business())
+                    self.assertEqual(without_backup_metadata(after_backup[0]), without_backup_metadata(before))
+                    with sqlite3.connect(result.path) as snapshot:
+                        self.assertEqual(snapshot.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                        self.assertEqual(snapshot.execute(
+                            "SELECT * FROM whatsapp_consents ORDER BY id").fetchall(), grants)
+                        self.assertEqual(applied(snapshot), {m.version: m.checksum for m in migrations[:62]})
+
+                self.assertEqual(migrate(con, migrations[:63], before_apply=before_apply), [63])
+                self.assertEqual(len(backups), 1)
                 self.assertTrue(backups[0].ok)
                 self.assertEqual(con.execute("SELECT * FROM whatsapp_consents ORDER BY id").fetchall(), grants)
-                self.assertEqual(business(), before)
+                self.assertEqual(business(), after_backup[0])
+                new_runs = con.execute("SELECT * FROM backup_runs ORDER BY id").fetchall()
+                self.assertEqual(new_runs[:-1], old_runs)
+                self.assertEqual(len(new_runs), len(old_runs) + 1)
+                self.assertEqual(con.execute(
+                    "SELECT action,kind,status,file_name,sha256 FROM backup_runs ORDER BY id DESC LIMIT 1"
+                ).fetchone(), ("backup", "pre_migration", "ok", backups[0].path.name, backups[0].sha256))
+                self.assertTrue(con.execute(
+                    "SELECT value FROM settings WHERE key='backup.last_ok_at'").fetchone()[0])
                 self.assertEqual(sale_quotes.get_quote(con, by, saved.quote_id), quote)
                 self.assertIsNone(whatsapp_consents.status(con, by, "customer", cid, "sale_quote", "01000000011"))
                 new = whatsapp_consents.grant(con, by, "customer", cid, "sale_quote", "01000000011",

@@ -83,9 +83,19 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         stale.save()
         self.assertIn("تغيرت حالة العرض", stale.notice.text())
         history = self.destroy_on_cleanup(QuoteHistoryDialog(self.session, quote["quote_id"]))
-        history.view.selectRow(0)
-        history.select()
-        self.assertEqual(history.events.rows[0][0], "sent")
+        self.assertEqual(history.model.rowCount(), 1)
+        self.assertIsNotNone(history.selected(), "Latest revision must be selected")
+        self.assertEqual(history.selected()[0], quote["revision_id"])
+        self.assertTrue(history.preview_btn.isEnabled(), history.notice.text())
+        self.assertEqual([r[0] for r in history.events.rows], ["sent"])
+        history.view.clearSelection()
+        self.assertFalse(history.preview_btn.isEnabled())
+        self.assertEqual(history.events.rows, [])
+        from PySide6.QtCore import QItemSelectionModel
+        history.view.selectionModel().select(
+            history.model.index(0, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect |
+            QItemSelectionModel.SelectionFlag.Rows)
+        self.assertEqual([r[0] for r in history.events.rows], ["sent"])
         cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cash12345", "cashier")
         restricted = self.destroy_on_cleanup(SaleQuotesPage(Session(self.con, cashier)))
         restricted.show_preview_id(quote["quote_id"])
