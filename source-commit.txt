@@ -1,0 +1,5 @@
+source_ref=fix-compact-login
+source_sha=cfe8d8579d84f4d3cea26aee1aebc072f9c2a9d8
+checkout_sha=2f3c41910ce3fda12bd176f8e24923f39bcfa80d
+run_id=47469062376
+run_attempt=1
