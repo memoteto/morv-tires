@@ -664,7 +664,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIn(hidden.offer_id,page.selected_quotes)
         with self.assertRaisesRegex(RfqError,'تغير إصدار عرض محدد'):
             rfq_comparison.load(self.f.con,self.f.by,tuple(page.selected_quotes.items()))
-        with patch('morv.ui.rfq_decision.DecisionDialog') as dialog,patch('morv.ui.rfq_page.notify') as notice:
+        with patch('morv.ui.rfq_decision.DecisionDialog') as dialog,patch('morv.ui.rfq_page.info') as notice:
             dialog.return_value.exec.return_value=0
             dialog.return_value.selection=tuple(page.selected_quotes.items())
             page.compare_selected()

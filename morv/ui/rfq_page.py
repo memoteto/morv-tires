@@ -13,7 +13,7 @@ from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, rfq_purchase, 
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
-from morv.ui.modal import Confirm, Modal
+from morv.ui.modal import Confirm, Modal, info
 from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
@@ -130,7 +130,7 @@ class RfqPage(ListPage):
         try:
             current = supplier_offers.current_revisions(self.session.con,self.session.user,self.selected_quotes)
         except (ValueError,DatabaseFailure) as error:
-            notify(self,'تعذر التحقق من العروض',str(error),'warning')
+            info(self,'تعذر التحقق من العروض',str(error),error=True)
             return
         stale = {identity for identity,revision in self.selected_quotes.items()
                  if current.get(identity) != revision}
@@ -138,7 +138,7 @@ class RfqPage(ListPage):
             self.drop_selected(stale)
             self.reload()
             numbers = '، '.join(ltr(str(identity)) for identity in sorted(stale))
-            notify(self,'تغيرت عروض محددة',f'أزيلت العروض التي تغيرت أو اختفت: {numbers}. راجع التحديد ثم اضغط المقارنة مجددًا.','warning')
+            info(self,'تغيرت عروض محددة',f'أزيلت العروض التي تغيرت أو اختفت: {numbers}. راجع التحديد ثم اضغط المقارنة مجددًا.',error=True)
             return
         hidden = self.hidden_selected()
         if hidden:
@@ -221,7 +221,7 @@ class RfqPage(ListPage):
             self.model.checked_ids.discard(identity)
         self.sync_selection()
         if stale:
-            notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','warning')
+            notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','info')
 
     def can_edit(self):
         return self.session.can('purchases.rfq.manage' if self.requests_mode else 'purchases.rfq.quotes')

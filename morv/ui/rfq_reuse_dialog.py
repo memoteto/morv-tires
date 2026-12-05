@@ -47,7 +47,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.quantity_hint = muted('')
         self.body.addWidget(self.quantity_hint)
         self.apply_button = self.add_footer('استدعاء المحدد', self.apply_selection)
-        self.source_table.selectionModel().currentChanged.connect(self.load_items)
+        self.source_table.selectionModel().currentRowChanged.connect(self.load_items)
         self.model.checkedChanged.connect(lambda *_: self.update_actions())
         space_button_icon(self.more_button)
         self.reload_offers()
