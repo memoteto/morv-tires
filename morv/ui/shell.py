@@ -19,7 +19,7 @@ from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
 from morv.ui.pos_page import PosPage
-from morv.ui.sales_page import SalesPage
+from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         self.pages = {}
         # Pages built on first navigation, not at startup. Only "home" is built immediately.
         self._builders = {"settings": SettingsPage, "customers": CustomersPage, "suppliers": SuppliersPage,
-                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesPage,
+                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesWorkspace,
                           "pos": PosPage, "installments": InstallmentsPage,
                           "treasury": TreasuryPage, "reports": ReportsPage}
         for key, _title, _icon, phase in NAV:

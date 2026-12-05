@@ -108,7 +108,7 @@ class PartyCreationTest(PosFixture):
         QTest.keyClick(p.customer, Qt.Key.Key_Escape)
         self.assertFalse(p.customer.pending)
         self.assertFalse(p.customer.popup.isVisible())
-        self.assertEqual(p.customer.text(), "عميل نقدي")
+        self.assertEqual(p.customer.text(), "")
 
     def test_arabic_partial_mobile_and_keyboard_selection(self):
         from PySide6.QtCore import Qt

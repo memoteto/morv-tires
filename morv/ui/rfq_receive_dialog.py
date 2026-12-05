@@ -193,6 +193,7 @@ class ReceiveDialog(DocumentTableDialog):
     def refresh_preview(self, *_):
         self.reviewed.setChecked(False)
         self.preview = None
+        self.summary.setToolTip('')
         if not self.baskets:
             self._enable_post()
             return
@@ -207,13 +208,16 @@ class ReceiveDialog(DocumentTableDialog):
                 receipts=self.model.receipts(), dots=self.model.typed_dots(),
                 invoice_date=self.invoice_date.text().strip(), received_date=self.received_date.text().strip())
             p = self.preview
-            difference = (f" · حصة الاعتماد {ltr(fmt(p['approved_delivery']))} ج.م · "
-                f"فرق توزيع/تقريب {ltr(fmt(p['difference']))} ج.م" if p['difference'] else '')
+            difference = (f"\nالحصة النسبية من الاعتماد: {ltr(fmt(p['approved_delivery']))} ج.م · "
+                f"الفرق عنها: {ltr(fmt(p['difference']))} ج.م" if p['difference'] else '')
+            self.summary.setToolTip('الحصة النسبية مرجع يقسم إجمالي السطر المعتمد على كميته؛ '
+                'المستحق يحسب شرائح الأسعار الفعلية للدفعة مع الخصم والشحن والضريبة. '
+                'قد يختلف المبلغان بسبب الشرائح وتوزيع الحصص والتقريب، وليس الفرق كله تقريبًا.')
             self.summary.setText(f"هذه الدفعة: المستحق {ltr(fmt(p['payable']))} ج.م · "
                 f"التكلفة الاقتصادية {ltr(fmt(p['economic']))} ج.م{difference}\n"
                 f"حصة الخصم {ltr(fmt(p['discount']))} ج.م · حصة الشحن {ltr(fmt(p['freight']))} ج.م · "
                 f"الضريبة {ltr(fmt(p['tax']))} ج.م · {BASIS[p['price_mode']]}\n"
-                'تُوزّع حصص الاعتماد على الدفعات؛ اختلاف الفاتورة الفعلية يحتاج مراجعة ولا يُعدّل العرض تلقائيًا.')
+                'تُحسب الدفعة بشرائحها الفعلية؛ راجع مطابقة الفاتورة قبل الترحيل.')
             self.notice.show_message('')
         except (ValueError, DatabaseFailure) as error:
             self.summary.setText('تعذرت معاينة الفاتورة؛ لم تُرحّل أي حركة.')

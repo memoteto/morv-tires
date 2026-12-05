@@ -19,6 +19,31 @@ class RfqUiTest(unittest.TestCase):
     def own(self, widget):
         return own_widget(self, widget)
 
+    def test_request_registers_supplier_and_preserves_selection(self):
+        from unittest.mock import patch
+        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.rfq_dialogs import RequestDialog
+        from morv.infra import suppliers
+
+        dlg = self.own(RequestDialog(self.session))
+        old = suppliers.get(self.session.con, self.fixture.suppliers[0])
+        dlg.parties.add_party((old.id, old.name, old.mobile))
+        dlg.parties.search.setText("01099998888")
+
+        def register(form):
+            self.assertEqual(form.mobile_edit.text(), "01099998888")
+            form.name_edit.setText("مورد طلب جديد")
+            form.save()
+            self.assertIsNotNone(form.created)
+            return form.result()
+
+        with patch.object(_NewSupplierDialog, "exec", register):
+            dlg.parties.search._new()
+        rows = suppliers.search(self.session.con, "01099998888", limit=8)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(set(dlg.parties.selected_ids()), {old.id, rows[0][0]})
+        self.assertFalse(dlg.parties.search.pending)
+
     def test_request_multiselect_add_edit_and_save(self):
         from morv.ui.rfq_dialogs import RequestDialog
         from morv.infra import rfq, suppliers

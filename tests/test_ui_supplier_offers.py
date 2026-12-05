@@ -27,6 +27,30 @@ class IncomingUiTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def test_new_supplier_registration_preserves_offer_editor(self):
+        from morv.ui.purchases_page import _NewSupplierDialog
+
+        window = self.dialog()
+        self.assertEqual(window.supplier.text(), "")
+        window.reference.setText("REF-TEST")
+        window.supplier.setText("01099998888")
+        window.supplier.search()
+
+        def register(form):
+            self.assertEqual(form.mobile_edit.text(), "01099998888")
+            form.name_edit.setText("مورد عرض جديد")
+            form.save()
+            self.assertIsNotNone(form.created)
+            return form.result()
+
+        with patch.object(_NewSupplierDialog, "exec", register):
+            next(b for b in window.supplier.popup.buttons if "إضافة" in b.text()).click()
+        self.assertIsNotNone(window.supplier_id)
+        self.assertEqual(window.supplier.text(), "مورد عرض جديد")
+        self.assertFalse(window.supplier.pending)
+        self.assertEqual(window.reference.text(), "REF-TEST")
+        self.assertIsNone(window.saved)
+
     def test_compact_header_and_fixed_actions_are_not_clipped(self):
         from PySide6.QtCore import QPoint, QRect
         from PySide6.QtWidgets import QAbstractButton

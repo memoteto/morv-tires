@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import unittest
 
-from morv.core.rfq import Discount, QuantityPrice, QuoteTerms, RfqError
+from morv.core.rfq import Discount, QuantityPrice, QuoteLine, QuoteTerms, RfqError
 from morv.infra import rfq, rfq_awards, rfq_documents, rfq_prices, rfq_purchase, settings, users
 from tests import test_rfq_comparison as fixtures
 
@@ -272,6 +272,61 @@ class ReceiptTest(unittest.TestCase):
                 quote_id=basket['quote_id'],receipts=((basket['lines'][0]['id'],2),)))
         self.assertEqual(self.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0],2)
         self.assertEqual(self.con.execute('SELECT sum(freight_amount) FROM purchase_invoices').fetchone()[0],302)
+
+    def graduated_demo_award(self):
+        """The two-item, mixed-deductibility owner-device example, with real approval."""
+        from morv.infra import rfq_comparison
+        settings.put(self.con, 'tax.enabled', '1')
+        item_a, item_b = self.f.f.f.items[:2]
+        quote = rfq.save_quote(self.con, self.by, **self.f.f.args(
+            supplier_id=self.f.f.f.suppliers[2], reference='F1-GRADUATED',
+            independence_reference='F1 owner sample separate physical stock',
+            terms=QuoteTerms(price_mode='exclusive', freight_amount=15000, freight_taxable=True,
+                             invoice_discount=Discount('percent', 500), payment_days=30),
+            lines=(QuoteLine(None, 'tier-a', 10, 320000, offered_item_id=item_a, dot='2324',
+                             conformity='match', tax_rate_bp=1400, deductible=True,
+                             discount=Discount('amount', 10000), tier_mode='graduated',
+                             tiers=(QuantityPrice(5, 300000),)),
+                   QuoteLine(None, 'tier-b', 6, 280000, offered_item_id=item_b, dot='2424',
+                             conformity='match', tax_rate_bp=1400, deductible=False))))
+        selection = ((quote.offer_id, quote.revision_id),)
+        needs = ((item_a, 8, None), (item_b, 4, None))
+        data = rfq_comparison.load(self.con, self.by, selection, needs)
+        chosen = data.offers[0]
+        award = rfq_comparison.approve(self.con, self.by, selection=selection, needs=needs,
+            expected_token=data.token, request_key=self.f.f.f.key(), method='manual',
+            picks=tuple(zip(chosen.line_ids, (8, 4), strict=True)), reason='owner sample')
+        self.award, self.quote = award.award_id, quote.revision_id
+        basket, = rfq_purchase.receivable(self.con, self.by, self.award)
+        return tuple(line['id'] for line in basket['lines'])
+
+    def test_graduated_partial_receipts_reconcile_owner_sample(self):
+        first, second = self.graduated_demo_award()
+        totals = []
+        for receipts, expected in (
+                (((first, 3), (second, 3)), (1953759, 1826069, 239935, 89806, 7500, 1921398, 32361)),
+                (((first, 5), (second, 1)), (1951310, 1749091, 239634, 89694, 7500, 1983672, -32362))):
+            before = self.snapshot()
+            p = rfq_purchase.preview(self.con, self.by, award_id=self.award,
+                                     quote_id=self.quote, receipts=receipts)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(p['approved_payable'], 3905070)
+            self.assertEqual(tuple(p[key] for key in ('payable', 'economic', 'tax', 'discount',
+                                                       'freight', 'approved_delivery', 'difference')), expected)
+            posted = rfq_purchase.convert(self.con, self.by, **self.args(
+                receipts=receipts, expected_preview=p['token']))
+            self.assertEqual(posted.invoice.total, p['payable'])
+            self.assert_financial_lines_match_invoice(p, posted.invoice.id)
+            totals.append(posted.invoice.total)
+        self.assertEqual(totals, [1953759, 1951310])
+        self.assertEqual(sum(totals), 3905069)
+        self.assertEqual(rfq_purchase.receivable(self.con, self.by, self.award), [])
+        self.assertEqual(self.con.execute(
+            'SELECT sum(qty),sum(line_discount),sum(invoice_share),sum(freight_share) FROM purchase_lines'
+        ).fetchone(), (12, 10000, 179500, 15000))
+        self.assertEqual(self.con.execute(
+            'SELECT sum(debit)-sum(credit) FROM journal_lines').fetchone()[0], 0)
+        self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(), [])
 
     def test_vat_preview_matches_actual_partial_invoice_with_explicit_rounding_difference(self):
         from morv.infra import rfq_comparison

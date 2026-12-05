@@ -392,6 +392,8 @@ def capture(out):
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
                                     _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
                                 table=root.table
+                                if name in ('decision_best','decision_details'):
+                                    _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
                                 if table.view.viewport().height()<table.view.rowHeight(0):
@@ -557,6 +559,39 @@ def _capture_options(dialog, app, out, tag, report, height, *, expect_folded=Fal
             raise RuntimeError(f'{tag}: advanced options did not return to their folded state')
         _check_option_editors(dialog, app, tag, folded)
     dialog.hide()
+
+
+def _measure_decision_text(root, tag, info):
+    """Measure current native style contents, actual checked fonts and fixed header section widths."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton, QStyleOptionHeader
+
+    buttons = []
+    for button in (root.search_button, root.best_button, root.suggest_button,
+                   root.details_button, root.options_button, root.reload_button):
+        if not button.isVisible():
+            continue
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)
+        buttons.append(dict(text=button.text(), checked=button.isChecked(),
+            width=button.width(), hint=button.sizeHint().width(), contents=contents.width(),
+            text_width=button.fontMetrics().horizontalAdvance(button.text()),
+            icon_width=button.iconSize().width(), bold=button.font().bold()))
+    header = root.table.fixed.horizontalHeader()
+    sections = []
+    for col in range(3):
+        title = root.matrix.headerData(col, Qt.Orientation.Horizontal)
+        option = QStyleOptionHeader()
+        option.initFrom(header)
+        option.rect = QRect(0, 0, header.sectionSize(col), header.height())
+        option.text = title
+        label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel, option, header)
+        sections.append(dict(text=title, width=header.sectionSize(col),
+            hint=header.sectionSizeHint(col), label_width=label.width(),
+            text_width=header.fontMetrics().horizontalAdvance(title), bold=header.font().bold()))
+    info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
+    print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 
 
 def _capture_decision_option(owner, open_dialog, app, out, tag, report, height):
