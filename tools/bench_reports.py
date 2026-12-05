@@ -42,7 +42,7 @@ SCENARIOS = {
 
 
 def seed_adjustments(con, admin, count):
-    """Seed `count` fake count gains (a fifth reversed when untouched) and a minimum above the stock on a quarter of the items."""
+    """Seed fake count gains, a fifth reversed, and minimums above stock on a quarter of the items."""
     from datetime import date, timedelta
     from morv.infra import stock_adjustments as sa
     con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + 3 "
