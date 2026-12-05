@@ -55,7 +55,7 @@ class SalesProfitTest(_Base):
 
     def test_profit_uses_the_real_cost_layers_and_matches_the_income_statement(self):
         t = reports.sales_profit(self.con, "2026-11-01", "2026-11-30")
-        code, _name, qty, sales_, returns, cost, profit, margin = self.row(t)
+        code, _name, qty, sales_, returns, cost, profit, margin, _discount = self.row(t)
         self.assertEqual((code, qty, sales_, returns, cost, profit), ("TR-1", "3", 600000, 0, 320000, 280000))
         self.assertEqual(margin, "46.7%")
         gross = income_statement.build(self.con, "2026-11-01", "2026-11-30").gross_profit
@@ -67,7 +67,7 @@ class SalesProfitTest(_Base):
                                  lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
                                  return_date="2026-11-12")
         t = reports.sales_profit(self.con, "2026-11-01", "2026-11-30")
-        _c, _n, qty, sales_, returns, cost, profit, _m = self.row(t)
+        _c, _n, qty, sales_, returns, cost, profit, _m, _d = self.row(t)
         self.assertEqual((qty, sales_, returns, cost, profit), ("2", 600000, 200000, 220000, 180000))
         gross = income_statement.build(self.con, "2026-11-01", "2026-11-30").gross_profit
         self.assertEqual(t.rows[-1][1][6], gross)

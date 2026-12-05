@@ -318,5 +318,41 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertIsNone(page.table)
 
 
+    def test_inventory_reports_follow_their_rights_and_withdrawal_blocks_every_export(self):
+        for key in ("reorder_level", "dot_ages"):
+            page = self.page(self.user_session(f"inv_none_{key}", []), key)
+            self.assertIsNone(page.table)
+        for key in ("inventory_turnover", "count_variances"):
+            page = self.page(self.user_session(f"inv_view_{key}", ["reports.view"]), key)
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+        page = self.page(self.user_session("inv_view_ok", ["reports.view"]), "dot_ages")
+        self.assertEqual(page.table.key, "dot_ages")
+        page = self.page(self.user_session("inv_cost_ok", ["reports.view", "items.cost_view"]), "inventory_turnover")
+        self.assertEqual(page.table.key, "inventory_turnover")
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("it.csv", page.export_csv_to), ("it.xlsx", page.export_xlsx_to), ("it.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_profit_grouping_hides_cost_for_view_only_and_withdrawal_blocks_every_export(self):
+        page = self.page(self.user_session("prof_view", ["reports.view"]), "sales_profit")
+        for index in range(page.account_combo.count()):
+            page.account_combo.setCurrentIndex(index)
+            for word in ("التكلفة", "الربح", "الهامش"):
+                self.assertFalse([h for h in page.table.headers if word in h], page.table.headers)
+        page.compare_box.setChecked(True)
+        self.assertFalse([h for h in page.table.headers if "الربح" in h])
+        page = self.page(self.user_session("prof_cost", ["reports.view", "items.cost_view"]), "sales_profit")
+        page.compare_box.setChecked(True)
+        self.assertIn("فرق الربح", page.table.headers)
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("pf.csv", page.export_csv_to), ("pf.xlsx", page.export_xlsx_to), ("pf.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+
 if __name__ == "__main__":
     unittest.main()

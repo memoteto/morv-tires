@@ -21,6 +21,9 @@ PERMISSIONS = {
     "purchases.rfq.approve": "مقارنة عروض الموردين واعتماد خطة الشراء",
     "purchases.post": "ترحيل فواتير الشراء واستلام البضاعة",
     "sales.post": "ترحيل فواتير البيع",
+    "sales.quote.view": "عرض عروض أسعار المبيعات",
+    "sales.quote.manage": "إنشاء وتعديل عروض أسعار المبيعات",
+    "sales.quote.cancel": "إلغاء عروض أسعار المبيعات",
     "sales.return": "ترحيل مرتجعات البيع",
     "sales.price_override": "البيع بسعر غير أسعار الفئات",
     "sales.discount": "منح خصم على الفاتورة (بحد أقصى نسبة)",
@@ -53,7 +56,8 @@ PERMISSIONS = {
 # Default permissions per role: a template applied at creation, editable after
 ROLE_DEFAULTS = {
     "manager": set(PERMISSIONS),
-    "cashier": {"customers.manage", "sales.post", "purchases.rfq.view", "purchases.rfq.approve"},
+    "cashier": {"customers.manage", "sales.post", "purchases.rfq.view", "purchases.rfq.approve",
+                "sales.quote.view", "sales.quote.manage"},
 }
 
 

@@ -46,6 +46,11 @@ def _held_lots(con, end: str) -> dict[int, int]:
     return held
 
 
+def held_lots(con, end: str) -> dict[int, int]:
+    """Lot id -> physical quantity still held on the date, rebuilt from the recorded movements."""
+    return _held_lots(con, end)
+
+
 def lot_facts(con, end: str) -> tuple[dict[int, str], dict[int, str]]:
     """Oldest DOT and first receipt date per item over lots still holding stock on the date."""
     held = _held_lots(con, end)

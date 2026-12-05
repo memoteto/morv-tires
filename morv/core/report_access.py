@@ -5,19 +5,20 @@ VIEW_PERMISSION = "reports.view"
 # These reports cannot be shown without exposing cost or book value, so they are refused whole.
 DENIED_WITHOUT_COST = frozenset({
     "income", "balance_sheet", "cash_flow", "partner_distributions", "trial", "journal", "ledger", "partner", "stock_valuation", "purchases", "item_card",
+    "inventory_turnover", "count_variances",
 })
 # Reports that also need a second permission on top of reports.view, checked live like the cost one.
 EXTRA_PERMISSION = {"bank_reconciliations": "treasury.view"}
 # Margin and profit let a reader derive cost from sales, so they hide together with the cost column.
 HIDDEN_WITHOUT_COST = {
-    "sales_profit": ("التكلفة", "الربح", "الهامش"),
+    "sales_profit": ("التكلفة", "الربح", "الهامش", "الربح السابق", "فرق الربح", "تغير الربح"),
     "slow_moving": ("القيمة الدفترية",),
 }
 # New reports must be classified explicitly rather than silently exposing their values.
 SAFE_WITHOUT_COST = frozenset({
     "daily_sales", "top_items", "returns", "aging", "credit_aging", "supplier_aging",
     "suppliers", "collections", "expenses", "cash_count_history", "suspended", "vat", "vat_differences",
-    "deposit_balances", "bank_reconciliations",
+    "deposit_balances", "bank_reconciliations", "reorder_level", "dot_ages",
 })
 # A subtitle part naming any of these would describe or total the hidden figures.
 _COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120")
