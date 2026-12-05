@@ -10,7 +10,9 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
     from PySide6.QtCore import QPoint, QRect
     from PySide6.QtGui import QImage
 
-    from morv.infra import sale_quotes, whatsapp
+    from morv.core.whatsapp import WhatsAppError
+    from morv.infra import sale_quotes, shop, whatsapp, whatsapp_quote
+    from morv.infra.db.connection import transaction
     from morv.ui.sale_quote_actions import QuoteHistoryDialog, QuoteStateDialog
     from morv.ui.sale_quote_documents import QuoteDocumentPreview, QuoteShareDialog, _write_image
     from morv.ui.widgets import dispose
@@ -41,6 +43,8 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
             raise RuntimeError(f"audit: quote dialog outside screen or unreachable button: {name}")
         return entry
 
+    saved_identity = con.execute(
+        "SELECT key,value,updated_at FROM settings WHERE key LIKE 'shop.%'").fetchall()
     whatsapp.save(con, by, enabled, expected=original)
     try:
         first = save("first", (line,))
@@ -52,6 +56,26 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
         historical = sale_quotes.get_quote(con, by, first.quote_id, revision_id=first.revision_id)
         long_saved = save("long", (line,) * 300)
         long_quote = sale_quotes.get_quote(con, by, long_saved.quote_id)
+
+        identity = shop.load(con)
+        recipient = whatsapp_quote.recipient(con, by, quote["quote_id"], quote["revision_id"])
+        print(f"audit: quote identity {tag}: name_present={bool(identity.name.strip())}; "
+              f"phone_present={bool(identity.phone.strip())}", flush=True)
+        if not identity.name.strip():
+            try:
+                whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], recipient.phones[0])
+            except WhatsAppError as error:
+                print(f"audit: quote preview before fixture correction {tag}: {error}", flush=True)
+                if "بلا قيمة" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("audit: missing shop name did not reproduce quote message refusal")
+            shop.save_identity(con, by, replace(identity, name="محل مورف التجريبي",
+                                                phone=identity.phone or "01099997779"))
+        prepared = whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], recipient.phones[0])
+        if not prepared.message.strip():
+            raise RuntimeError("audit: quote fixture still has no message")
+        print(f"audit: quote fixture message prepared {tag}", flush=True)
 
         for data, state, old in ((quote, "document", False), (historical, "historical", True),
                                  (long_quote, "document_long", False)):
@@ -103,21 +127,34 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
                     if selected:
                         dlg.phone.setCurrentIndex(1)
                     settle(app)
+                    entry = shot(dlg, state)
+                    entry["whatsapp_prepared"] = dlg.prepared is not None
+                    entry["whatsapp_notice"] = dlg.notice.text()
+                    entry["whatsapp_actions"] = []
                     for action, active in ((dlg.save_button, selected), (dlg.open_button, selected),
                                            (dlg.image_button, state == "wa_message")):
-                        if (action.isEnabled() != active or not action.isVisibleTo(dlg)
-                                or not dlg.footer.rect().contains(
-                                    QRect(action.mapTo(dlg.footer, QPoint()), action.size()))):
-                            raise RuntimeError(f"audit: quote WhatsApp action gate or clipping at {tag}/{state}")
+                        rect = QRect(action.mapTo(dlg.footer, QPoint()), action.size())
+                        evidence = {"text": action.text(), "enabled": action.isEnabled(), "expected": active,
+                                    "visible": action.isVisibleTo(dlg), "rect": list(rect.getRect()),
+                                    "footer": list(dlg.footer.rect().getRect()),
+                                    "fits": dlg.footer.rect().contains(rect)}
+                        entry["whatsapp_actions"].append(evidence)
+                        print(f"audit: quote WhatsApp {tag}/{state}: {evidence}; "
+                              f"prepared={dlg.prepared is not None}; notice={dlg.notice.text()}", flush=True)
+                        if evidence["enabled"] != active or not evidence["visible"] or not evidence["fits"]:
+                            raise RuntimeError(f"audit: quote WhatsApp action gate or clipping at {tag}/{state}: "
+                                               f"{evidence}; notice={dlg.notice.text()}")
                     if selected and not dlg.message.toPlainText():
-                        raise RuntimeError("audit: quote WhatsApp message missing")
+                        raise RuntimeError(f"audit: quote WhatsApp message missing: {dlg.notice.text()}")
                     if dlg.scroll.horizontalScrollBar().maximum():
                         raise RuntimeError(f"audit: quote WhatsApp horizontal overflow at {tag}/{state}")
-                    shot(dlg, state)
             finally:
                 dispose(dlg, app)
         after = {table: con.execute(f"SELECT * FROM {table}").fetchall() for table in before}
         if before != after:
             raise RuntimeError("audit: quote workflow changed financial or stock records")
     finally:
+        with transaction(con):
+            con.execute("DELETE FROM settings WHERE key LIKE 'shop.%'")
+            con.executemany("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)", saved_identity)
         whatsapp.save(con, by, original, expected=enabled)
