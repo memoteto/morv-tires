@@ -85,6 +85,7 @@ class Store:
         except sqlite3.Error as exc:
             if not is_transient(exc):
                 self.disabled = True
+                self.close()        # release the damaged file so the worker can set it aside (Windows locks it)
         except (TypeError, ValueError):
             pass
         return None
