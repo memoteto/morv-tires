@@ -699,7 +699,7 @@ class IncomingUiTest(unittest.TestCase):
             except BaseException as error:
                 errors.append(error)
             finally:
-                if dlg.isVisible():
+                if dlg is not None and dlg.isVisible():
                     dlg.reject()
         QTimer.singleShot(0,accept)
         button.click()
@@ -747,6 +747,10 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.hidden_selected(),{second.offer_id})
         self.assertFalse(page.clear_hidden_button.isHidden())
+        with patch('morv.ui.rfq_page.Confirm.exec',return_value=0),patch('morv.ui.rfq_decision.DecisionDialog') as dialog:
+            page.compare_selected()
+            dialog.assert_not_called()
+            self.assertEqual(len(page.selected_quotes),2)
         page.clear_hidden_button.click()
         self.assertEqual(page.selected_quotes,{first.offer_id:first.revision_id})
         self.assertTrue(page.clear_hidden_button.isHidden())

@@ -344,7 +344,7 @@ class RfqPage(ListPage):
             ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
              lambda:self.follow_offer(offer_id),'fa6-check',True),
             ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
-             'fa6-ban',editable and quote['state']=='offered')],
+             'fa6-lock',editable and quote['state']=='offered')],
             more=('المزيد','fa6-chevron-left',[
                 ('purchase.offers.awards','سجل اعتمادات الشراء',lambda:self.offer_awards(offer_id),True),
                 ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
@@ -506,6 +506,8 @@ class RfqPage(ListPage):
         def save():
             try:
                 if quote_id:
+                    if independent and len(reason.text().strip()) < 3:
+                        raise RfqError('اكتب سبب إلغاء العرض من ثلاثة أحرف على الأقل')
                     rfq.withdraw_quote(self.session.con, self.session.user, quote_id=quote_id,
                                        request_key=key, reason=reason.text())
                 else:

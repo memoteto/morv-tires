@@ -33,7 +33,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.source_model = TupleModel([('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
             ('مرجع المورد',lambda r:r[2] or '—'),('التاريخ',lambda r:r[3])])
         self.source_table = self.read_only_table(self.source_model,self.body,{0:3,1:1,2:2,3:2})
-        self.more_button = icon_button('عرض المزيد','fa6-chevron-down')
+        self.more_button = icon_button('عرض المزيد','fa6-chevron-left')
         self.more_button.clicked.connect(self.load_more)
         self.body.addLayout(action_row(self.more_button))
         self.info = muted('اختر عرضًا لاستدعاء أصنافه.')
