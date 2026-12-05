@@ -41,6 +41,25 @@ class BasketPricingTest(unittest.TestCase):
         c = price_basket((replace(inclusive, deductible=False),), QuoteTerms(price_mode="inclusive"), (1,))
         self.assertEqual((c.economic, c.payable), (11400, 11400))
 
+    def test_payable_preview_does_not_invent_deductibility_and_none_ignores_retained_metadata(self):
+        from morv.infra.rfq_pricing import quote_amounts
+        line = self.line(10000,2,tax_rate_bp=1400)
+        terms = QuoteTerms(price_mode='exclusive',freight_amount=500)
+        for mode, price in (('exclusive',10000),('inclusive',11400)):
+            entry = replace(line,unit_price=price)
+            basis = replace(terms,price_mode=mode)
+            preview = quote_amounts((entry,),basis,(2,))
+            self.assertEqual((preview.payable,preview.tax,preview.economic),(23300,2800,None))
+            for deductible in (True,False):
+                strict = price_basket((replace(entry,deductible=deductible),),basis,(2,))
+                self.assertEqual(preview.payable,strict.payable)
+            with self.assertRaises(RfqError):
+                price_basket((entry,),basis,(2,))
+        none = price_basket((replace(line,deductible=True),),QuoteTerms(price_mode='none'),(2,))
+        self.assertEqual((none.payable,none.tax,none.economic),(20000,0,20000))
+        self.assertIsNone(none.segments[0].input_tax_rate)
+        self.assertIsNone(none.segments[0].input_tax_deductible)
+
     def test_unknown_price_or_tax_never_becomes_zero(self):
         for line, terms in ((self.line(None), QuoteTerms(price_mode="none")),
                             (self.line(), QuoteTerms()),

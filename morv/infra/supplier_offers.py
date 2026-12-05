@@ -7,11 +7,11 @@ from morv.infra import rfq, rfq_identity
 
 
 def offer_total(lines, terms):
-    from morv.infra.rfq_pricing import price_basket
+    from morv.infra.rfq_pricing import quote_amounts
     if terms.unmodeled_conditions.strip() or any(line.unit_price is None for line in lines):
         return None
     try:
-        return price_basket(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
+        return quote_amounts(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
     except RfqError:
         return None
 

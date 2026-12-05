@@ -52,7 +52,7 @@ class DecisionDialog(DocumentTableDialog):
             ('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
             ('شروط العرض المحدد',self.show_offer_terms,True),
-            ('تحديث الكمية المتاحة لدى المورد',self.update_supplier_quantity,session.can('purchases.rfq.quotes')),
+            ('تعديل عرض المورد المحدد',self.edit_supplier_offer,session.can('purchases.rfq.quotes')),
             ('مراجعة كاختيار يدوي',lambda:self.invalidate('manual'),True),
             ('تصفير كميات الشراء',self.clear_picks,True),
             ('تفاصيل التنبيهات',self.show_feedback,True),
@@ -390,7 +390,7 @@ class DecisionDialog(DocumentTableDialog):
         else:
             self.notice.show_message('حدد خلية في عرض المورد أولًا')
 
-    def update_supplier_quantity(self):
+    def edit_supplier_offer(self):
         self.finish_editors()
         index = self.table.view.currentIndex()
         if not self.data or self.ready_serial!=self.serial or not index.isValid() or index.column()<3:
@@ -399,19 +399,23 @@ class DecisionDialog(DocumentTableDialog):
         if not self.session.can('purchases.rfq.quotes'):
             self.notice.show_message('لا تملك صلاحية تعديل عروض الموردين')
             return
-        from morv.ui.supplier_availability import AvailabilityDialog
+        from morv.infra import supplier_offers
+        from morv.ui.rfq_dialogs import QuoteDialog
         offer = self.data.offers[index.column()-3]
         identity = self.data.metadata[offer.quote_id]['offer_id']
-        row = self.proxy.mapToSource(index).row()
-        item_id = self.entries[row]['item_id']
-        lots = {source['lot'] for source in self.data.sources.values()
-                if source['revision_id']==offer.quote_id and source['item']['id']==item_id}
         try:
-            dialog = AvailabilityDialog(self.session,identity,self,revision_id=offer.quote_id,
-                                        lot_id=next(iter(lots)) if len(lots)==1 else None)
-            if dialog.exec():
+            quote = supplier_offers.get_offer(self.session.con,self.session.user,identity)
+            if quote['id'] != offer.quote_id:
+                raise ValueError('تغير إصدار العرض؛ أعد تحديد العروض من القائمة')
+            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self)
+            if dialog.exec() and dialog.saved:
+                self.selection = tuple(sorted((oid,dialog.saved.revision_id if oid==identity else revision)
+                                              for oid,revision in self.selection))
+                self.picks.clear()
+                self.matches.clear()
                 self.invalidate('manual')
-        except ValueError as error:
+                self.notice.show_message('تغير إصدار العرض؛ أعد اختيار كميات الشراء والبدائل')
+        except (ValueError,DatabaseFailure) as error:
             self.notice.show_message(str(error))
             self.invalidate('manual')
 

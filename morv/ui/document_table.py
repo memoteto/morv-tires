@@ -281,10 +281,10 @@ class DocumentDraftDialog(DocumentTableDialog):
     def finish_line_entry(self):
         self.form.addLayout(action_row(self.add_button))
 
-    def add_draft_table(self, columns, *, remove_row=None):
+    def add_draft_table(self, columns, *, remove_row=None, model_factory=TupleModel):
         if remove_row is not None:
             columns = [*columns,('حذف',lambda row:'')]
-        self.line_model = TupleModel(columns)
+        self.line_model = model_factory(columns)
         if remove_row is not None:
             self.line_model.cell_icons[len(columns)-1] = 'fa6-trash-can'
         self.line_table = self.read_only_table(

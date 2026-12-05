@@ -407,7 +407,14 @@ def capture(out):
                                 info['pinned_entry'] = list(root.pinned_entry.geometry().getRect())
                                 if name!='incoming_search' and info['header_scroll_max']:
                                     raise RuntimeError(f'{tag}: compact quote header needs scrolling')
-                                for action in (root.terms_button, root.details_button, root.add_button):
+                                expected_details = (root.request is not None or root.selected_item is not None
+                                                    or root.editing is not None or root.line_table.currentIndex().isValid())
+                                if root.details_button.isVisibleTo(root) != expected_details:
+                                    raise RuntimeError(f'{tag}: contextual line options visibility mismatch')
+                                actions = [root.terms_button, root.add_button]
+                                if expected_details:
+                                    actions.append(root.details_button)
+                                for action in actions:
                                     if not action.visibleRegion().contains(action.rect()):
                                         raise RuntimeError(f'{tag}: main action clipped: {action.text()}')
 

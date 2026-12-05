@@ -132,11 +132,15 @@ class RfqPage(ListPage):
             return
         from morv.ui.rfq_decision import DecisionDialog
         dialog = DecisionDialog(self.session,selection,self)
-        if dialog.exec() and dialog.saved:
+        accepted = dialog.exec()
+        if accepted and dialog.saved:
             award_id = dialog.saved.award_id
             self.clear_checked()
             self.reload()
             self.after_approval(award_id)
+        elif dict(dialog.selection) != dict(selection):
+            self.clear_checked()
+            self.reload()
 
     def after_approval(self, award_id):
         if not self.session.can('purchases.post'):
@@ -298,9 +302,7 @@ class RfqPage(ListPage):
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
-             lambda:self.follow_offer(offer_id),'fa6-check',True),
-            ('purchase.offers.availability','تحديث الكمية المتاحة',lambda:self.offer_availability(offer_id,quote['id']),
-             'fa6-boxes-stacked',editable and bool(quote['lines']) and quote['state']=='offered')],
+             lambda:self.follow_offer(offer_id),'fa6-check',True)],
             more=('المزيد','fa6-chevron-left',[
                 ('purchase.offers.awards','سجل اعتمادات الشراء',lambda:self.offer_awards(offer_id),True),
                 ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),

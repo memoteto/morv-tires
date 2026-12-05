@@ -79,9 +79,10 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIsNotNone(window.saved)
         self.assertEqual(self.f.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0],before)
 
-    def test_update_supplier_quantity_from_comparison_invalidates_old_plan(self):
+    def test_edit_supplier_offer_from_comparison_invalidates_old_plan(self):
         from PySide6.QtCore import QTimer
-        from morv.ui.supplier_availability import AvailabilityDialog
+        from unittest.mock import patch
+        from morv.ui.rfq_dialogs import QuoteDialog
         window = self.dialog()
         self.quantity(window,4)
         window.best_button.click()
@@ -89,27 +90,35 @@ class DecisionUiTest(unittest.TestCase):
         previous = window.data.token
         window.table.view.setCurrentIndex(window.proxy.index(0,3))
         outcomes = []
-
-        def confirm():
+        errors = []
+        def edit():
             modal = self.app.activeModalWidget()
             try:
-                if isinstance(modal,AvailabilityDialog):
-                    outcomes.append(modal.source['id'])
-                    modal.quantity.setText('2')
-                    modal.confirmed.setChecked(True)
-                    modal.save()
+                if isinstance(modal,QuoteDialog):
+                    outcomes.append(modal.original['id'])
+                    self.assertTrue(modal.line_model.setData(modal.line_model.index(0,1),'2'))
+                    with patch('morv.ui.rfq_dialogs.ask',return_value=True):
+                        modal.save()
+                    self.assertIsNotNone(modal.saved)
+            except BaseException as error:
+                errors.append(error)
             finally:
-                if modal is not None and modal.isVisible():
+                from shiboken6 import isValid
+                if modal is not None and isValid(modal) and modal.isVisible():
                     modal.reject()
-
-        QTimer.singleShot(0,confirm)
-        window.update_supplier_quantity()
+        QTimer.singleShot(0,edit)
+        window.edit_supplier_offer()
+        if errors:
+            raise errors[0]
         self.assertEqual(outcomes,[self.a.revision_id])
         self.assertFalse(window.approve_button.isEnabled())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
         self.assertNotEqual(window.data.token,previous)
         self.assertEqual(window.data.offers[0].lines[0].available_qty,2)
+        self.assertEqual(window.picks,{})
+        self.assertEqual(window.matches,{})
         self.assertIsNone(window.saved)
+
 
     def test_best_plan_has_visible_supplier_item_quantity_and_no_preapproval_posting(self):
         window = self.dialog()
