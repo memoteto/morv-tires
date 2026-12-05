@@ -1,0 +1,5 @@
+source_ref=phase-rep03-inventory-reports
+source_sha=a4c8c97549ce2f90b815526cea53e77214dfa1e3
+checkout_sha=a4c8c97549ce2f90b815526cea53e77214dfa1e3
+run_id=47477294130
+run_attempt=1
