@@ -105,7 +105,8 @@ class DecisionMatrix(QAbstractTableModel):
         line = source['line']
         free = ('تحتاج تأكيد المورد' if not source['verified'] else
                 'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
-        return f'{unit}\nمتاح: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
+        caption = 'معروض' if self.w.advisory else 'متاح'
+        return f'{unit}\n{caption}: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -181,7 +182,8 @@ class DecisionMatrix(QAbstractTableModel):
         if issues:
             return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
         chosen = f' · شراء: {ltr(str(selected))} ✓' if selected else ''
-        return f'{unit}\nمتاح: {ltr(available)}{chosen}\n{dot}'
+        caption = 'معروض' if self.w.advisory else 'متاح'
+        return f'{unit}\n{caption}: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable

@@ -45,6 +45,7 @@ class RfqPage(ListPage):
 
     def __init__(self, session, *, requests=False):
         self.requests_mode = requests
+        self.advisory = not requests
         self.request_columns = type(self).columns
         self.request_filters = type(self).filters
         self.selected_quotes = {}
@@ -62,7 +63,7 @@ class RfqPage(ListPage):
     def extra_header(self):
         self.mode = QComboBox()
         self.mode.addItem('العروض المحفوظة',False)
-        self.mode.addItem('طلبات عروض الأسعار — اختياري',True)
+        self.mode.addItem('الطلبات السابقة' if self.advisory else 'طلبات عروض الأسعار — اختياري',True)
         self.mode.setCurrentIndex(1 if self.requests_mode else 0)
         return self.mode
 
@@ -82,6 +83,7 @@ class RfqPage(ListPage):
         self.sync_selection()
         self.search.setPlaceholderText('رقم الطلب أو الملاحظات' if self.requests_mode else 'المورد أو رقم العرض أو الصنف أو الكود')
         self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض مورد جديد')
+        self.add_btn.setVisible(not (self.advisory and self.requests_mode))
         self.add_btn.setEnabled(self.can_edit())
         self.reload()
 
@@ -102,11 +104,11 @@ class RfqPage(ListPage):
         if hasattr(self,'compare_button'):
             count = len(self.selected_quotes)
             direct = count==1
-            self.compare_button.setText('شراء من المحدد (1)' if direct else f'مقارنة المحدد ({count})')
-            self.compare_button.setEnabled(not self.requests_mode and (count>=2 or
-                direct and self.session.can('purchases.rfq.approve')))
-            self.compare_button.setToolTip('حدد عرضين للمقارنة أو عرضًا واحدًا للشراء' if not count else
-                'الشراء من عرض واحد يحتاج صلاحية الاعتماد' if direct else 'مقارنة العروض المحددة فقط')
+            self.compare_button.setText('حساب العرض (1)' if direct else f'مقارنة العروض ({count})')
+            self.compare_button.setVisible(not self.requests_mode)
+            self.compare_button.setEnabled(not self.requests_mode and count>0 and
+                self.session.can('purchases.rfq.view'))
+            self.compare_button.setToolTip('حدد عرضًا للحساب أو عدة عروض للمقارنة؛ دون اعتماد أو حجز')
             space_button_icon(self.compare_button)
             hidden = self.hidden_selected()
             self.clear_hidden_button.setVisible(not self.requests_mode and bool(hidden))
@@ -152,17 +154,10 @@ class RfqPage(ListPage):
             if not proceed:
                 return
         selection = tuple(self.selected_quotes.items())
-        if len(selection)==1 and not self.session.can('purchases.rfq.approve'):
-            return
         from morv.ui.rfq_decision import DecisionDialog
-        dialog = DecisionDialog(self.session,selection,self)
-        accepted = dialog.exec()
-        if accepted and dialog.saved:
-            award_id = dialog.saved.award_id
-            self.clear_checked()
-            self.reload()
-            self.after_approval(award_id)
-        elif dict(dialog.selection) != dict(selection):
+        dialog = DecisionDialog(self.session,selection,self,advisory=True)
+        dialog.exec()
+        if dict(dialog.selection) != dict(selection):
             self.clear_checked()
             self.reload()
 
@@ -224,6 +219,8 @@ class RfqPage(ListPage):
             notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','info')
 
     def can_edit(self):
+        if self.advisory and self.requests_mode:
+            return False
         return self.session.can('purchases.rfq.manage' if self.requests_mode else 'purchases.rfq.quotes')
 
     def fetch(self, con, query, filter_key, offset):
@@ -246,12 +243,20 @@ class RfqPage(ListPage):
     def open_dialog(self, row_id):
         if not self.requests_mode:
             quote = supplier_offers.get_offer(self.session.con,self.session.user,row_id) if row_id else None
-            dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
+            if quote and quote['request_id'] is not None and self.advisory:
+                self.show_preview_id(row_id)
+                return
+            dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,
+                                 self,advisory=self.advisory)
             if dialog.exec() and dialog.saved:
                 if dialog.saved.offer_id in self.selected_quotes:
                     self.drop_selected({dialog.saved.offer_id})
                     notify(self,'تغير العرض','أعيد إصدار العرض؛ حدده مجددًا للمقارنة.','info')
                 self.reload(keep_id=dialog.saved.offer_id)
+            return
+        if self.advisory:
+            if row_id is not None:
+                self.show_preview_id(row_id)
             return
         dialog = RfqWorkspace(self.session, row_id, self,
                               editable=self.session.can('purchases.rfq.manage') or self.session.can('purchases.rfq.quotes'))
@@ -284,6 +289,12 @@ class RfqPage(ListPage):
             self.preview_layout.addWidget(label)
         for ln in request['lines']:
             self.preview_layout.addWidget(muted(f"{ln['item_snapshot']['name']} · الكمية {ln['qty']}"))
+        if self.advisory:
+            self.record_feature_actions([
+                ('purchase.rfq.history', 'الإصدارات السابقة', lambda: self.open_history(row_id), 'fa6-clock', True),
+                ('purchase.rfq.receive', 'استكمال اعتماد سابق', lambda: self.open_receive(award['id']),
+                 'fa6-boxes-stacked', bool(award) and self.session.can('purchases.post'))])
+            return
         quotes = rfq.list_quotes(self.session.con, self.session.user, request['revision_id'])
         self.quote_choice = QComboBox()
         self.quote_choice.addItem('عرض جديد لمورد مدعو', None)
@@ -325,21 +336,17 @@ class RfqPage(ListPage):
         count = len({line.offered_item_id for line in quote['lines']})
         amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
         self.summary_metrics([('قيمة العرض',amount),('عدد الأصناف',str(count))])
-        self.summary_section('حالة الشراء')
         progress = supplier_offers.commitment_totals(self.session.con,self.session.user,offer_id)
         if progress['approved']:
+            self.summary_section('اعتمادات سابقة')
             self.summary_details([('المعتمد',str(progress['approved'])),('المستلم',str(progress['received'])),
                 ('الملغى',str(progress['cancelled'])),('متبقي الاستلام',str(progress['remaining']))])
-        else:
-            self.preview_layout.addWidget(muted('لم يُعتمد شراء من هذا العرض بعد.'))
         self.summary_section('الأصناف')
         rows = []
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
             price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
-            balance = detail['balance']['available']
-            available = min(balance,line.available_qty) if balance is not None else 'غير مؤكد'
-            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—'),str(available)))
-        self.summary_table(['الصنف','الكمية','السعر','DOT','المتاح'],rows,multiline_rows=True)
+            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—')))
+        self.summary_table(['الصنف','الكمية المعروضة','السعر','DOT'],rows,multiline_rows=True)
         terms=quote['terms']
         details = []
         if terms.freight_amount:
@@ -351,17 +358,16 @@ class RfqPage(ListPage):
         if terms.notes:
             details.append(('الملاحظات',terms.notes))
         self.summary_details(details)
-        editable=self.session.can('purchases.rfq.quotes')
+        editable=self.session.can('purchases.rfq.quotes') and quote['request_id'] is None
+        history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
+                   ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True)]
+        if progress['approved']:
+            history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),True))
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
-            ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
-             lambda:self.follow_offer(offer_id),'fa6-check',True),
             ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
              'fa6-lock',editable and quote['state']=='offered')],
-            more=('المزيد','fa6-chevron-left',[
-                ('purchase.offers.awards','سجل اعتمادات الشراء',lambda:self.offer_awards(offer_id),True),
-                ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
-                ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True)]))
+            more=('المزيد','fa6-chevron-left',history))
 
         for button in self.preview_footer.findChildren(QPushButton):
             space_button_icon(button)
@@ -422,6 +428,8 @@ class RfqPage(ListPage):
             notify(self,'تعذر تحديث الكمية',str(error),'warning')
 
     def open_compare(self, request_id):
+        if self.advisory:
+            return
         dialog = CompareDialog(self.session, request_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=request_id)
@@ -483,6 +491,8 @@ class RfqPage(ListPage):
             self.reload(keep_id=self.current_id)
 
     def open_quote(self, request_id, quote_id):
+        if self.advisory:
+            return
         dialog = QuoteDialog(self.session, request_id, quote_id, self)
         if dialog.exec() and dialog.saved:
             self.reload(keep_id=request_id)

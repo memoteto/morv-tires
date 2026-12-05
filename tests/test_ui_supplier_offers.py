@@ -633,7 +633,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
         page.clear_checked();self.assertEqual(page.selected_quotes,{})
 
-    def test_one_selected_offer_has_purchase_action_and_receipt_is_optional(self):
+    def test_one_selected_offer_calculates_without_purchase_action(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq
         from morv.ui.rfq_page import RfqPage
@@ -643,8 +643,17 @@ class IncomingUiTest(unittest.TestCase):
         self.assertFalse(page.compare_button.isEnabled())
         page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         self.assertTrue(page.compare_button.isEnabled())
-        self.assertIn('شراء',page.compare_button.text())
+        self.assertIn('حساب',page.compare_button.text())
         self.assertEqual(page.selected_quotes,{saved.offer_id:saved.revision_id})
+        with patch('morv.ui.rfq_decision.DecisionDialog') as dialog,patch.object(page,'after_approval') as after:
+            dialog.return_value.selection=tuple(page.selected_quotes.items())
+            page.compare_selected()
+            self.assertTrue(dialog.call_args.kwargs['advisory'])
+            after.assert_not_called()
+
+    def test_legacy_receipt_is_optional(self):
+        from morv.ui.rfq_page import RfqPage
+        page = own_widget(self,RfqPage(self.session,requests=True))
         with patch('morv.ui.rfq_page.Confirm.exec',return_value=0),patch.object(page,'receive_award') as receive:
             page.after_approval(1)
             receive.assert_not_called()

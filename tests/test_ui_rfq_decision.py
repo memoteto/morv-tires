@@ -36,6 +36,23 @@ class DecisionUiTest(unittest.TestCase):
         self.assertTrue(window.matrix.setData(window.matrix.index(0,1),value,Qt.ItemDataRole.EditRole))
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
 
+    def test_advisory_dialog_auto_calculates_without_approval_or_receipt(self):
+        from morv.ui.rfq_decision import DecisionDialog
+        window = own_widget(self,DecisionDialog(self.session,self.selection,advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        before = self.f.con.total_changes
+        self.quantity(window,4)
+        self.assertIsNotNone(window.plan)
+        self.assertTrue(window.plan.complete)
+        self.assertTrue(window.financial_button.isEnabled())
+        self.assertTrue(window.approve_button.isHidden())
+        self.assertTrue(window.conditions.isHidden())
+        self.assertTrue(window.close_button.isVisibleTo(window))
+        window.approve()
+        self.assertIsNone(window.saved)
+        self.assertEqual(self.f.con.total_changes,before)
+
     def test_need_is_not_supplier_availability_and_prices_are_read_only(self):
         from PySide6.QtCore import Qt
         window = self.dialog()

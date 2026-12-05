@@ -192,6 +192,9 @@ def capture(out):
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
                                   for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('advisory_empty',lambda:QuoteDialog(session,advisory=True)),
+                                  ('advisory_filled',lambda:QuoteDialog(session,None,incoming.revision_id,advisory=True)),
+                                  ('advisory_compare',lambda:DecisionDialog(session,decisions,advisory=True)),
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
                                   ('incoming_search',lambda:QuoteDialog(session)),
@@ -236,7 +239,7 @@ def capture(out):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
-                        if name.startswith('decision_'):
+                        if name.startswith('decision_') or name=='advisory_compare':
                             if root.data is None or root.running:
                                 raise RuntimeError(f'{name}: comparison did not finish loading')
                             if name!='decision_empty':
@@ -380,7 +383,7 @@ def capture(out):
                                 if not root.rect().contains(bounds):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
-                                if name=='decision_best':
+                                if name in ('decision_best','advisory_compare'):
                                     _capture_decision_option(root,root.financial_button.click,app,out,
                                         tag+'_financial',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
@@ -398,7 +401,10 @@ def capture(out):
                                 info['matrix_row_height']=table.view.rowHeight(0)
                                 if table.view.viewport().height()<table.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
-                                if not root.approve_button.visibleRegion():
+                                if root.advisory:
+                                    if not root.approve_button.isHidden() or not root.conditions.isHidden() or not root.close_button.visibleRegion():
+                                        raise RuntimeError(f'{tag}: advisory comparison exposes approval controls or hides close')
+                                elif not root.approve_button.visibleRegion():
                                     raise RuntimeError(f'{tag}: approval footer hidden')
                                 for col in range(3,root.matrix.columnCount()):
                                     if table.view.columnWidth(col)!=table.summary.columnWidth(col):
