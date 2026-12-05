@@ -15,3 +15,5 @@ The SVGs retain upstream attribution. Morv Tires applies theme colour at runtime
 This notice does not claim Font Awesome provenance for other Morv Tires icons.
 Message icons: svgs/solid/circle-exclamation.svg, triangle-exclamation.svg, circle-info.svg
 from the same upstream 6.7.2 release (https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs/solid).
+
+Email icon: https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/envelope.svg

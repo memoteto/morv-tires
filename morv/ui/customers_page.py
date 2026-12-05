@@ -16,6 +16,7 @@ from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.email_contact_field import EmailContactField
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
@@ -63,6 +64,8 @@ class CustomersPage(ListPage):
         contact.append(("العنوان", c.address))
         if c.work_place:
             contact.append(("جهة العمل", c.work_place))
+        if c.email:
+            contact.append(("البريد الإلكتروني", ltr(c.email)))
         self.summary_section("بيانات التواصل", "phone")
         self.summary_details(contact)
         self.summary_section("بيانات الائتمان", "cash")
@@ -183,6 +186,8 @@ class CustomerDialog(SectionedFormModal):
         ]))
         self.wa = ConsentCheckBox(session, "customer", c, self.mobile, self.mobile2)
         lay.addWidget(self.wa)
+        self.email_contact = EmailContactField(c)
+        lay.addWidget(self.email_contact)
         lay.addWidget(field("العنوان", self.address))
         lay.addWidget(field("ملاحظات", self.notes))
 
@@ -260,8 +265,9 @@ class CustomerDialog(SectionedFormModal):
                      self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
                      self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
                      True, self.vehicles)
+        c.email, c.email_ok = self.email_contact.values()
         try:
-            options = self.wa.save_options()
+            options = {**self.wa.save_options(), **self.email_contact.save_options()}
             self.saved = (customers.update if self.c else customers.create)(
                 self.session.con, self.session.user, c, **options)
         except (customers.CustomerError, WhatsAppError) as e:

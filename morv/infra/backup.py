@@ -516,6 +516,25 @@ def _protect_restored_consents(staged: Path) -> None:
         raise BackupError(detail)
 
 
+def _protect_restored_email(staged: Path) -> None:
+    from morv.infra import email_contacts
+
+    with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        if 64 not in migrator.applied(con):
+            return
+        if not con.execute("SELECT 1 FROM customers WHERE email_ok=1 UNION ALL "
+                           "SELECT 1 FROM suppliers WHERE email_ok=1 LIMIT 1").fetchone():
+            return
+    with closing(open_db(staged)) as con:
+        with transaction(con):
+            email_contacts.revoke_restored(con)
+    if not _settle_live_db(staged):
+        raise BackupError("تعذر تثبيت حماية موافقات البريد في النسخة المستعادة")
+    ok, detail = verify_db_file(staged)
+    if not ok:
+        raise BackupError(detail)
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None) -> Path | None:
     db = Path(db_path)
     src = Path(backup_path)
@@ -537,6 +556,7 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         if not ok:
             raise BackupError(detail)
         _protect_restored_consents(staged)
+        _protect_restored_email(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
         _fsync(staged)

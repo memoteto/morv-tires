@@ -52,6 +52,7 @@ SETTINGS_GROUPS = (
         ("shop", "بيانات المحل", "home", "settings.edit"),
         ("printing", "المستندات والطباعة", "printer", "settings.edit"),
         ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
+        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
@@ -87,7 +88,8 @@ class SettingsPage(PageFrame):
 
         cards = []
         for title, icon_name, routes in SETTINGS_GROUPS:
-            allowed = [r for r in routes if r[3] is None or session.can(r[3])]
+            allowed = [r for r in routes if (r[3] is None or session.can(r[3]))
+                       and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
@@ -120,6 +122,9 @@ class SettingsPage(PageFrame):
         if key == "whatsapp":
             from morv.ui.whatsapp_settings import WhatsAppSettings
             return WhatsAppSettings(self.session)
+        if key == "email":
+            from morv.ui.email_settings import EmailSettings
+            return EmailSettings(self.session)
         if key == "item_fields":
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)
@@ -160,6 +165,8 @@ class SettingsPage(PageFrame):
             return False
         title, permission = self._routes[key]
         if permission is not None and not self.session.can(permission):
+            return False
+        if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
             return False
         self.current_key = key
         self.set_header(title, "", back=True)
