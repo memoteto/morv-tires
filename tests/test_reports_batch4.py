@@ -101,7 +101,7 @@ class ReturnsTest(_Shop):
         self.assertEqual(got["مقاس خاطئ"], ("1", "1", "0", 200000))
         self.assertEqual(got["TR-1 · صنف TR-1"], ("2", "1", "2", 600000))
         self.assertIn("يطابق الدفتر", t.subtitle)
-        self.assertEqual([k for k, _c in t.rows].count("total"), 2)
+        self.assertEqual([k for k, _c in t.rows].count("total"), 3)  # by reason, by item, documents
 
     def test_no_returns_in_range_builds_two_empty_sections(self):
         t = reports.returns(self.con, "2026-11-01", "2026-11-30")
