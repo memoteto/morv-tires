@@ -1,0 +1,5 @@
+source_ref=rfq-entry-simplification-preserve-ci
+source_sha=fdcc5a35faecba23d5152ba32c2a409c6770db71
+checkout_sha=f3aec3e3c40e927a9c30e476e6f53f5173a1b3a6
+run_id=47493195012
+run_attempt=1
