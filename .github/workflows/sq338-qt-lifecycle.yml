@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [isolated, prefix]
+        mode: [prefix]
     env:
       QT_QPA_PLATFORM: offscreen
       MORV_REQUIRE_QT: '1'

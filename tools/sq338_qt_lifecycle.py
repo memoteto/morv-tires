@@ -32,6 +32,7 @@ def main():
     faulthandler.enable()
     from PySide6.QtCore import qVersion
     from PySide6.QtWidgets import QApplication
+    from shiboken6 import getCppPointer, isValid, ownedByPython
     from morv.ui.control_feedback import ButtonHighlight, ControlFeedback
 
     root = Path(__file__).resolve().parent.parent
@@ -56,6 +57,9 @@ def main():
     target_sheets = 0
     created_in_style = 0
     events = Counter()
+    previous = {}
+    origins = {}
+    peak = 0
 
     original_sheet = QApplication.setStyleSheet
     original_filter = ControlFeedback.eventFilter
@@ -118,6 +122,41 @@ def main():
             if target:
                 emit("CLEANUP_END", function=name)
 
+    def census(test_id, phase):
+        # Store scalar identities and metadata only; never retain QWidget wrappers or flush events.
+        # Pointer reuse between censuses can obscure lifetime; origins are diagnostic candidates.
+        nonlocal previous, peak
+        app = QApplication.instance()
+        now = {}
+        if app is not None:
+            for widget in app.allWidgets():
+                if isValid(widget):
+                    key = getCppPointer(widget)[0]
+                    parent = widget.parentWidget()
+                    now[key] = (type(widget).__name__, parent is None, widget.isVisible(),
+                                ownedByPython(widget))
+        added = now.keys() - previous.keys()
+        removed = previous.keys() - now.keys()
+        for key in removed:
+            origins.pop(key, None)
+        for key in added:
+            origins[key] = test_id
+        peak = max(peak, len(now))
+        if added or removed or test_id == TARGET:
+            by_type = Counter(now[key][0] for key in added)
+            roots = Counter(now[key][0] for key in now if now[key][1])
+            emit("CENSUS", test=test_id, phase=phase, total=len(now),
+                 added=len(added), removed=len(removed),
+                 added_types=dict(by_type.most_common(12)), roots=dict(roots.most_common(12)))
+        if test_id == TARGET:
+            survivors = Counter(origins[key] for key in now if origins.get(key) != TARGET)
+            roots = Counter((origins.get(key, "unknown"), now[key][0], now[key][2], now[key][3])
+                            for key in now if now[key][1])
+            emit("TARGET_CENSUS", phase=phase, total=len(now),
+                 previous_origins=survivors.most_common(20),
+                 root_origins=[(list(k), v) for k, v in roots.most_common(30)])
+        previous = now
+
     class Result(unittest.TextTestResult):
         def startTest(self, test):
             nonlocal current
@@ -125,12 +164,14 @@ def main():
             faulthandler.dump_traceback_later(120, repeat=False)
             super().startTest(test)
             if current == TARGET:
+                census(current, "before")
                 emit("TARGET_BEGIN", gc_counts=gc.get_count())
 
         def stopTest(self, test):
             nonlocal current
             super().stopTest(test)
             faulthandler.cancel_dump_traceback_later()
+            census(current, "after")
             if current == TARGET:
                 emit("TARGET_END")
             current = None
@@ -146,7 +187,7 @@ def main():
                    and not result.skipped and target_sheets > 0)
         emit("SUMMARY", mode=args.mode, tests=result.testsRun, expected=len(selected), success=success,
              sheets=sheets, target_sheets=target_sheets, gc_total=gc_total,
-             gc_in_style=gc_in_style, created_in_style=created_in_style)
+             gc_in_style=gc_in_style, created_in_style=created_in_style, peak_widgets=peak)
     finally:
         faulthandler.cancel_dump_traceback_later()
         gc.callbacks.remove(gc_callback)
