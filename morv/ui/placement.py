@@ -14,7 +14,7 @@ SECTIONS = (
 SECTION_OWNER = {
     "home": "DashboardPage",
     "pos": "PosPage",
-    "sales": "SalesPage",
+    "sales": "SalesWorkspace",
     "purchases": "PurchasesPage",
     "inventory": "InventoryPage",
     "customers": "CustomersPage",
@@ -51,6 +51,7 @@ FEATURE_SLOT = {
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.quote.edit": "record_actions",
     "sale.whatsapp.preview": "record_actions",
     "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
@@ -86,6 +87,7 @@ LIST_HOSTS = {
     ("rfq_page", "RfqPage"): "purchases",
     ("purchases_page", "PurchasesListPage"): "purchases",
     ("sales_page", "SalesPage"): "sales",
+    ("sale_quotes_page", "SaleQuotesPage"): "sales",
     ("inventory_page", "ItemsPage"): "inventory",
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
@@ -98,6 +100,7 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
     "purchase.acquisition_cost.create": ("purchases_page", "PurchasesListPage"),
     "purchase.acquisition_cost.history": ("purchases_page", "PurchasesListPage"),
     "inventory.valuation.create": ("stock_pages", "StockPage"),
