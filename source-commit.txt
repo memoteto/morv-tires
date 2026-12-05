@@ -1,0 +1,5 @@
+source_ref=phase-sq02-quote-layout-preserve-ci
+source_sha=d842e70836c2db51e0143741d2761bb880114fb2
+checkout_sha=0ce4c558d7f24fec07007df38d3623623d9c2ca8
+run_id=47525137879
+run_attempt=1
