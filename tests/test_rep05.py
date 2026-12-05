@@ -4,7 +4,7 @@ import unittest
 from morv.core.report_access import SAFE_WITHOUT_COST
 from morv.infra import installments, ledger, reports, users
 from morv.infra.reports import ReportError
-from tests.test_installment_return_eir import FullInstallmentReturnTest
+from tests import test_installment_return_eir as fixture
 
 KEYS = ("installment_expected", "installment_efficiency", "installment_late", "installment_interest")
 START = "2025-01-01"
@@ -14,7 +14,7 @@ class _Contract(unittest.TestCase):
     """One 10-month contract of 115000 a row, due on the 13th from 2025-08-13."""
 
     def setUp(self):
-        self.f = FullInstallmentReturnTest("make_sale")
+        self.f = fixture.FullInstallmentReturnTest("make_sale")
         self.f.setUp()
         self.addCleanup(self.f.tearDown)
         self.con = self.f.con
