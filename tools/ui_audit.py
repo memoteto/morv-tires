@@ -1284,6 +1284,21 @@ def _capture_global_search(win, app, out, tag, report, height):
         dispose(dlg, app)
 
 
+def _capture_login(win, app, out, tag, report, height):
+    from morv.ui.login import LoginDialog
+    from morv.ui.widgets import dispose
+
+    dlg = LoginDialog(win.session.con)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_login_normal_{tag}", report, dialog=True, screen_h=height)
+        dlg.notice.show_message("كلمة المرور غير صحيحة. المحاولات المتبقية: 4")
+        _capture_checked(dlg, app, out, f"dlg_login_error_{tag}", report, dialog=True, screen_h=height)
+    finally:
+        dlg.close()
+        dispose(dlg, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1400,6 +1415,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     tabs.setCurrentIndex(0)
                     _settle(app)
             if not documents_only:
+                _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
@@ -1464,6 +1480,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             for state in ("folded", "expanded"):
                 required.add(f"dlg_whatsapp_card_{kind}_{state}_{tag}")
         if not documents_only:
+            for state in ("normal", "error"):
+                required.add(f"dlg_login_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for mode_name in ("exclusive", "inclusive"):

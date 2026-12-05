@@ -146,6 +146,55 @@ class LoginTest(_Base):
         self.assertEqual(d.user.username, "admin")
 
 
+    def test_compact_login_keeps_the_form_and_visible_errors_in_both_themes(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QLabel
+        from morv import VERSION
+        from morv.infra import shop
+        from morv.ui import theme
+        from morv.ui.login import LoginDialog
+        from tests.qt_app import own_widget, wait_until
+
+        self.make_admin()
+        shop.save(self.con, self.admin, shop.Shop(name="مورف للإطارات والبطاريات", phone="01000000000"))
+        theme.load_bundled_fonts()
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                with patch("morv.infra.backup.health") as health:
+                    dlg = own_widget(self, LoginDialog(self.con))
+                    health.assert_not_called()
+                dlg.show()
+                self.assertTrue(wait_until(dlg.login_btn.isVisible))
+                labels = [w.text() for w in dlg.findChildren(QLabel)]
+                self.assertIn("مورف للإطارات والبطاريات", labels)
+                self.assertNotIn("اختر المستخدم وأدخل كلمة المرور", labels)
+                self.assertFalse(any("النسخ الاحتياطي" in t or f"v{VERSION}" in t for t in labels))
+                self.assertEqual(dlg.width(), 440)
+                self.assertLessEqual(dlg.height(), 360)
+                self.assertLessEqual(dlg.height() - dlg.login_btn.geometry().bottom() - 1, 34)
+                self.assertTrue(dlg.notice.isHidden())
+                self.assertTrue(dlg.combo.isVisible() and dlg.password.isVisible() and dlg.login_btn.isEnabled())
+                print(f"login dark={dark}: {dlg.width()}x{dlg.height()}", flush=True)
+                dlg.password.setText("wrong")
+                dlg.try_login()
+                self.assertTrue(wait_until(lambda dlg=dlg: dlg.notice.isVisible()
+                                           and dlg.rect().contains(dlg.login_btn.geometry())))
+                self.assertIn("غير صحيحة", dlg.notice.text())
+                self.assertIsNone(dlg.user)
+                self.assertEqual(dlg.password.text(), "")
+                self.assertEqual(dlg.width(), 440)
+                self.assertTrue(dlg.rect().contains(dlg.notice.geometry()))
+                self.assertGreater(dlg.login_btn.geometry().top(), dlg.notice.geometry().bottom())
+                self.assertTrue(dlg.login_btn.isEnabled())
+                print(f"login error dark={dark}: {dlg.width()}x{dlg.height()}", flush=True)
+                dlg.password.setText(PW_LOGIN)
+                dlg.try_login()
+                self.assertEqual(dlg.user.id, self.admin.id)
+
+
 def _ancestors(widget):
     while widget is not None:
         yield widget
