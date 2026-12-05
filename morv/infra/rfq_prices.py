@@ -13,7 +13,10 @@ _INVOICE_COLUMNS = (
     "'invoice', p.invoice_date, s.name, i.name, l.qty, l.unit_cost, "
     "CASE WHEN EXISTS(SELECT 1 FROM purchase_return_lines r WHERE r.purchase_line_id=l.id) THEN 'returned' "
     "WHEN EXISTS(SELECT 1 FROM purchase_rfq_links k WHERE k.purchase_line_id=l.id) THEN 'rfq' ELSE '' END, "
-    "NULL, CAST(p.prices_tax_inclusive AS TEXT), l.dot, p.number, l.id ")
+    "NULL, CAST(p.prices_tax_inclusive AS TEXT), l.dot, p.number, l.id, "
+    "(SELECT q.terms_json FROM purchase_rfq_links k JOIN rfq_award_lines a ON a.id=k.award_line_id "
+    "JOIN supplier_quote_lines ql ON ql.id=a.quote_line_id "
+    "JOIN supplier_quote_revisions q ON q.id=ql.quote_revision_id WHERE k.purchase_line_id=l.id) ")
 _INVOICE_FROM = (
     "FROM purchase_lines l JOIN purchase_invoices p ON p.id=l.invoice_id "
     "JOIN suppliers s ON s.id=p.supplier_id JOIN items i ON i.id=l.item_id ")
@@ -62,7 +65,7 @@ def history(con, by, *, item_id=None, supplier_id=None, start=None, end=None, so
     if source in (None, "quote"):
         parts.append(
             "SELECT 'quote', q.issued_on, s.name, i.name, l.available_qty, l.unit_price, q.state, q.expires_on, "
-            "q.terms_json, l.data_json, 'Q' || q.id, l.id FROM supplier_quote_lines l "
+            "q.terms_json, l.data_json, 'Q' || q.id, l.id, NULL FROM supplier_quote_lines l "
             "JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id AND q.sealed=1 "
             "JOIN suppliers s ON s.id=q.supplier_id JOIN items i ON i.id=l.offered_item_id WHERE 1=1"
             + clause(item="l.offered_item_id", sup="q.supplier_id", day="q.issued_on", iname="i.name", icode="i.code"))
@@ -81,7 +84,8 @@ def history(con, by, *, item_id=None, supplier_id=None, start=None, end=None, so
 
 def _point(r, today):
     if r[0] == "invoice":
-        basis = BASIS["inclusive"] if r[8] == "1" else BASIS["exclusive"]
+        basis = BASIS[decode_terms(r[12]).price_mode] if r[12] else (
+            BASIS["inclusive"] if r[8] == "1" else BASIS["exclusive"])
         status = {"returned": "فيه مرتجع", "rfq": "من اعتماد عروض", "": "فاتورة"}[r[6]]
         return PricePoint("invoice", r[1], r[2], r[3], r[4], r[5], basis, r[9] or "", status, r[10])
     status = "مسحوب" if r[6] == "withdrawn" else "منتهٍ" if r[7] < today else "ساري"

@@ -159,11 +159,9 @@ def capture(out):
                         request_key=f'r4-receipt-{r4_seq}',supplier_invoice_no=f'R4-IN-{r4_seq}',
                         invoice_date=today,received_date=today,receipts=((line,3),))
                 dialog=ReceiveDialog(session,saved.award_id)
-                if kind=='blocked':
-                    from morv.infra import settings
-                    settings.put(con,'tax.enabled','1')
-                    dialog.refresh_preview()
-                    settings.put(con,'tax.enabled','0')
+                if kind!='blocked':
+                    for index,line in enumerate(dialog.model.lines):
+                        dialog.model.setData(dialog.model.index(index,dialog.model.QTY),line['remaining'])
                 return dialog
 
             def workbench_award():
@@ -358,7 +356,8 @@ def capture(out):
                                         raise RuntimeError(f'{name}: expanded editor is not fully visible')
                                 else:
                                     _capture_options(root.terms_dialog, app, out,
-                                        f'rfq_{name}_terms_{width}x{height}_{mode}', report, height)
+                                        f'rfq_{name}_terms_{width}x{height}_{mode}', report, height,
+                                        expect_folded=name.startswith('incoming_'))
                             if name=='incoming_details':
                                 _capture_options(root.details_dialog, app, out,
                                     f'rfq_{name}_tax_discount_{width}x{height}_{mode}', report, height)
@@ -407,7 +406,14 @@ def capture(out):
                                 info['pinned_entry'] = list(root.pinned_entry.geometry().getRect())
                                 if name!='incoming_search' and info['header_scroll_max']:
                                     raise RuntimeError(f'{tag}: compact quote header needs scrolling')
-                                for action in (root.terms_button, root.details_button, root.add_button):
+                                expected_details = (root.request is not None or root.selected_item is not None
+                                                    or root.editing is not None or root.line_table.currentIndex().isValid())
+                                if root.details_button.isVisibleTo(root) != expected_details:
+                                    raise RuntimeError(f'{tag}: contextual line options visibility mismatch')
+                                actions = [root.terms_button, root.add_button]
+                                if expected_details:
+                                    actions.append(root.details_button)
+                                for action in actions:
                                     if not action.visibleRegion().contains(action.rect()):
                                         raise RuntimeError(f'{tag}: main action clipped: {action.text()}')
 
@@ -462,34 +468,88 @@ def capture(out):
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
-def _capture_options(dialog, app, out, tag, report, height):
+def _check_option_editors(dialog, app, tag, editors):
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QAbstractButton
-    from tools.ui_audit import _settle, _capture_checked
-    dialog.show()
-    _settle(app)
-    _capture_checked(dialog, app, out, tag, report, dialog=True, screen_h=height)
-    info = report['dialogs'][tag]
-    if info['outside_screen'] or dialog.scroll.widget().width() > dialog.scroll.viewport().width():
-        raise RuntimeError(f'{tag}: option dialog outside screen or clipped horizontally')
+    from tools.ui_audit import _settle
+
+    scroll = dialog.scroll
+    viewport = scroll.viewport()
+    if scroll.widget().width() > viewport.width():
+        raise RuntimeError(f'{tag}: option dialog clipped horizontally')
+    for editor in editors:
+        if not editor.isVisible():
+            raise RuntimeError(f'{tag}: expected option editor is hidden')
+        center = editor.mapTo(scroll.widget(), editor.rect().center())
+        scroll.ensureVisible(center.x(), center.y(),
+                             editor.width()//2+1, editor.height()//2+1)
+        _settle(app)
+        rect = QRect(editor.mapTo(viewport, editor.rect().topLeft()), editor.size())
+        if (not viewport.rect().contains(rect) or
+                editor.visibleRegion().boundingRect() != editor.rect()):
+            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
+                               f'{type(editor).__name__} {rect.getRect()} vs {viewport.rect().getRect()}')
     for button in dialog.footer.findChildren(QAbstractButton):
         point = button.mapTo(dialog, button.rect().topLeft())
         if not dialog.rect().contains(QRect(point, button.size())) or not button.visibleRegion():
             raise RuntimeError(f'{tag}: fixed footer action clipped')
-    for editor in dialog.editors:
-        center = editor.mapTo(dialog.scroll.widget(), editor.rect().center())
-        dialog.scroll.ensureVisible(center.x(), center.y(),
-                                    editor.width()//2+1, editor.height()//2+1)
+
+
+def _capture_options(dialog, app, out, tag, report, height, *, expect_folded=False):
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractButton
+    from tools.ui_audit import _settle, _capture_checked
+
+    dialog.show()
+    _settle(app)
+    _capture_checked(dialog, app, out, tag, report, dialog=True, screen_h=height)
+    info = report['dialogs'][tag]
+    if info['outside_screen']:
+        raise RuntimeError(f'{tag}: option dialog outside screen')
+    toggles = [button for button in dialog.findChildren(QAbstractButton)
+               if button.text().strip() == 'خيارات متقدمة' and button.isCheckable()]
+    if len(toggles) != int(expect_folded):
+        raise RuntimeError(f'{tag}: unexpected number of advanced option toggles')
+    folded = tuple(editor for editor in dialog.editors if editor.isVisible())
+    if expect_folded:
+        toggle = toggles[0]
+        if toggle.isChecked() or not 0 < len(folded) < len(dialog.editors):
+            raise RuntimeError(f'{tag}: expected collapsed advanced options')
+        _check_option_editors(dialog, app, tag, folded)
+        info['folded_editors_reachable'] = len(folded)
+        dialog.scroll.ensureWidgetVisible(toggle, 0, 0)
         _settle(app)
-        point = editor.mapTo(dialog.scroll.viewport(), editor.rect().topLeft())
-        if not dialog.scroll.viewport().rect().contains(QRect(point, editor.size())):
-            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
-                               f'{type(editor).__name__} {getattr(editor, "text", lambda: "")()} '
-                               f'{QRect(point, editor.size()).getRect()} vs {dialog.scroll.viewport().rect().getRect()}')
+        viewport = dialog.scroll.viewport()
+        bounds = QRect(toggle.mapTo(viewport, toggle.rect().topLeft()), toggle.size())
+        if (not toggle.isVisible() or not toggle.isEnabled() or
+                not viewport.rect().contains(bounds) or toggle.visibleRegion().boundingRect() != toggle.rect()):
+            raise RuntimeError(f'{tag}: advanced options toggle is unreachable')
+        QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        _settle(app)
+        if not toggle.isChecked() or not all(editor.isVisible() for editor in dialog.editors):
+            raise RuntimeError(f'{tag}: advanced options did not reveal all editors')
+        dialog.scroll.verticalScrollBar().setValue(0)
+        _settle(app)
+        expanded_tag = tag+'_expanded'
+        _capture_checked(dialog, app, out, expanded_tag, report, dialog=True, screen_h=height)
+        if report['dialogs'][expanded_tag]['outside_screen']:
+            raise RuntimeError(f'{expanded_tag}: option dialog outside screen')
+    _check_option_editors(dialog, app, tag, dialog.editors)
     info['all_editors_reachable'] = True
+    info['expanded_editors_reachable'] = len(dialog.editors)
+    print(f'audit: {tag}: folded={len(folded)}, reachable={len(dialog.editors)}', flush=True)
     dialog.scroll.verticalScrollBar().setValue(dialog.scroll.verticalScrollBar().maximum())
     _settle(app)
     _capture_checked(dialog, app, out, tag+'_scroll_end', report, dialog=True, screen_h=height)
+    if expect_folded:
+        dialog.scroll.ensureWidgetVisible(toggle, 0, 0)
+        _settle(app)
+        QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        _settle(app)
+        if toggle.isChecked() or tuple(editor for editor in dialog.editors if editor.isVisible()) != folded:
+            raise RuntimeError(f'{tag}: advanced options did not return to their folded state')
+        _check_option_editors(dialog, app, tag, folded)
     dialog.hide()
 
 
