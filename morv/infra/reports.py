@@ -1028,12 +1028,19 @@ def _unit(basis: int, qty: int) -> int | None:
 
 def _purchases_grouped(con, start: str, end: str, group: str, compare: bool) -> Table:
     """Purchases by item or brand, or weighted tax-free unit prices against the previous period."""
+    labels = purchase_report.supplier_labels(con)
+
+    def shown(prices):
+        if group != "supplier":
+            return prices
+        return {(labels[k[0]], *k[1:]): v for k, v in sorted(prices.items(), key=lambda kv: (labels[kv[0][0]], *kv[0][1:]))}
+
     lead, now = _PURCHASE_LEAD[group], purchase_report.item_prices(con, start, end, group)
     pad = [""] * (len(lead) - 1)
     kinds = (*([TEXT] * len(lead)),)
     note = "السعر = متوسط مرجح بالكميات بعد الخصومات وقبل الضريبة وشاملًا الشحن الموزع"
     if not compare:
-        rows = [("line", (*key, str(qty), gross, _unit(basis, qty))) for key, (qty, gross, basis) in now.items()]
+        rows = [("line", (*key, str(qty), gross, _unit(basis, qty))) for key, (qty, gross, basis) in shown(now).items()]
         grand = sum(v[1] for v in now.values())
         rows.append(("grand", (*pad, "الإجمالي", "", grand, None)))
         tie = _tie(_ledger_net(con, "2110", start, end, "purchase_invoice", credit=True), grand, "2110")
@@ -1043,11 +1050,11 @@ def _purchases_grouped(con, start: str, end: str, group: str, compare: bool) -> 
     p_start, p_end = previous_range(start, end)
     before = purchase_report.item_prices(con, p_start, p_end, group)
     rows = []
-    for key in sorted(set(now) | set(before)):
+    for key in sorted(set(now) | set(before), key=lambda k: (labels[k[0]], *k[1:]) if group == "supplier" else k):
         qty, _g, basis = now.get(key, (0, 0, 0))
         p_qty, _pg, p_basis = before.get(key, (0, 0, 0))
         cur, prev = _unit(basis, qty), _unit(p_basis, p_qty)
-        rows.append(("line", (*key, str(qty), cur, str(p_qty), prev,
+        rows.append(("line", (*((labels[key[0]], *key[1:]) if group == "supplier" else key), str(qty), cur, str(p_qty), prev,
                               _change(cur, prev) if cur is not None and prev is not None else "")))
     rows.append(("grand", (*pad, "الإجمالي", str(sum(v[0] for v in now.values())), None,
                            str(sum(v[0] for v in before.values())), None, "")))

@@ -234,6 +234,17 @@ class SameNameSuppliersTest(fixture.Base):
                 self.assertEqual(len(shown), 2 if key != "purchase_returns" else 2, shown)
                 self.assertTrue(all("·" in name and name[-11:].startswith("01") for name in shown), shown)
 
+    def test_a_generated_label_never_collides_with_a_real_supplier_name(self):
+        from morv.infra import purchase_report
+        generated = f"مورد وهمي · {self.con.execute('SELECT mobile FROM suppliers WHERE id = ?', (self.sup,)).fetchone()[0]}"
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?,?,'01000000003')",
+                         (generated, generated))
+        labels = purchase_report.supplier_labels(self.con)
+        self.assertEqual(len(set(labels.values())), len(labels), labels)
+        real = self.con.execute("SELECT id FROM suppliers WHERE mobile = '01000000003'").fetchone()[0]
+        self.assertEqual(labels[real], generated)
+        self.assertTrue(labels[self.sup].endswith(f"#{self.sup}"), labels)
+
     def test_price_comparison_keeps_twins_apart(self):
         table = reports.build(self.con, "purchases", START, END, compare=True)
         shown = [c[0] for k, c in table.rows if k == "line" and c[0].startswith("مورد وهمي")]
