@@ -400,8 +400,6 @@ def capture(out):
                                     _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
-                                if table.view.viewport().height()<table.view.rowHeight(0):
-                                    raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
                                 if root.advisory:
                                     rows_height = table.view.verticalHeader().length()
                                     empty_height = max(0, table.view.viewport().height()-rows_height)
@@ -409,9 +407,13 @@ def capture(out):
                                     info['advisory_layout'] = dict(rows_height=rows_height,
                                         viewport_height=table.view.viewport().height(), empty_height=empty_height,
                                         table_height=table.height(), result_height=root.result_card.height(),
-                                        result_gap=gap, single=root.single_total.value.text(),
-                                        distribution=root.distributed_total.value.text(), saving=root.saving_total.value.text())
+                                        result_gap=gap, single=root.single_total.text(),
+                                        distribution=root.distributed_total.text(), saving=root.saving_total.text())
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if table.view.viewport().height()<min(rows_height,table.view.rowHeight(0)*2):
+                                        raise RuntimeError(f'{tag}: comparison cannot show two complete rows: '+str(info['advisory_layout']))
+                                    if not root.legend.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant comparison legend exposed')
                                     if empty_height > table.view.horizontalScrollBar().sizeHint().height()+2*table.view.frameWidth()+table.layout().spacing():
                                         raise RuntimeError(f'{tag}: unused comparison viewport height {empty_height}')
                                     if not root.result_card.isVisibleTo(root) or not root.rect().contains(QRect(
@@ -423,6 +425,8 @@ def capture(out):
                                         raise RuntimeError(f'{tag}: advisory comparison exposes approval controls or hides close')
                                 elif not root.approve_button.visibleRegion():
                                     raise RuntimeError(f'{tag}: approval footer hidden')
+                                if table.view.viewport().height()<table.view.rowHeight(0):
+                                    raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
                                 for col in range(3,root.matrix.columnCount()):
                                     if table.view.columnWidth(col)!=table.summary.columnWidth(col):
                                         raise RuntimeError(f'{tag}: supplier totals lost column alignment')
