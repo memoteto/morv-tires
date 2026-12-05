@@ -483,12 +483,18 @@ def installment_interest(con, end: str) -> Table:
     rows = [("line", (number, customer, period, amount if amount is not None else 0, status, reason))
             for number, customer, period, amount, status, reason in items]
     rows.append(("total", ("", "إجمالي غير المعترف به", "", pending, "", "")))
-    book = installment_report.deferred_interest(con, end)
-    rows.append(("total", ("", "رصيد الفوائد المؤجلة 2410", "", book, "", "")))
-    rows.append(("grand", ("", "فوائد مستقبلية غير مستحقة", "", book - pending, "", "")))
+    reg = installment_report.interest_register(con, end)
+    rows.append(("head", ("مطابقة الحساب 2410", "", "", "", "", "")))
+    rows.append(("line", ("", "من سجلات العقود (فوائد العقود − المعترف به)", "", reg.register, "", "")))
+    rows.append(("line", ("", "من قيود الدفتر لتلك العقود نفسها", "", reg.scoped_ledger, "", "")))
+    rows.append(("total", ("", "فرق المطابقة", "", reg.difference,
+                           "يطابق" if reg.difference == 0 else "لا يطابق", "")))
+    rows.append(("line", ("", f"خارج المطابقة المستقلة ({reg.adjusted} عقدًا بمرتجع أو تعديل، وأي قيد آخر)", "", reg.outside,
+                           "من الدفتر فقط", "")))
+    rows.append(("grand", ("", "رصيد الحساب 2410 في الدفتر", "", reg.ledger, "", "")))
     tail = f" · {unknown} شهرًا لم يُحسب مبلغه" if unknown else ""
     return Table("installment_interest", TITLES["installment_interest"],
-                 f"حتى {end} · أشهر انتهت ولم تُرحَّل فوائدها{tail}",
+                 f"حتى {end} · أشهر انتهت ولم تُرحَّل فوائدها{tail} · مطابقة 2410 جزئية: القسم الأخير يبيّن ما لا يطابَق مستقلًا",
                  ("العقد", "العميل", "الشهر", "الفائدة", "الحالة", "السبب"),
                  (CODE, TEXT, CODE, MONEY, TEXT, TEXT), tuple(rows), 5)
 

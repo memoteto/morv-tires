@@ -6,6 +6,7 @@ from datetime import date
 
 from morv.core import eir
 from morv.infra import interest_recognition as engine
+from morv.infra.schedule_cache import SHARED
 from morv.infra import ledger
 
 READY = "ready"            # the engine can post it from the installments screen
@@ -44,14 +45,21 @@ def _periods(start: str, last_due: str) -> list[str]:
     return out
 
 
-def _scheduled(con: sqlite3.Connection, contract_id: int, period: str) -> int | None:
+def _scheduled(con: sqlite3.Connection, contract_id: int, period: str, schedules=None) -> int | None:
     """Scheduled interest of a month even when the engine refuses it; None if it cannot be computed."""
     try:
         _id, start, financed = con.execute(
             "SELECT id, contract_date, financed FROM installment_contracts WHERE id=?", (contract_id,)).fetchone()
         rows = con.execute("SELECT due_date, amount FROM installment_rows WHERE contract_id=? ORDER BY no",
                            (contract_id,)).fetchall()
-        return {m.period: m.interest for m in eir.calculate(financed, start, rows).months}.get(period)
+        key = (financed, start, tuple(rows))
+        if schedules is None:
+            schedule = eir.calculate(financed, start, rows)
+        else:
+            if key not in schedules:
+                schedules[key] = eir.calculate(financed, start, rows)
+            schedule = schedules[key]
+        return {m.period: m.interest for m in schedule.months}.get(period)
     except (eir.EirError, TypeError, ValueError):
         return None
 
@@ -59,7 +67,7 @@ def _scheduled(con: sqlite3.Connection, contract_id: int, period: str) -> int | 
 def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> list[Item]:
     """Interest of months ending on or before `through` that is not yet in the ledger, or sits after it."""
     items: list[Item] = []
-    schedules = {} if schedule_cache is None else schedule_cache
+    schedules = SHARED if schedule_cache is None else schedule_cache
     contracts = con.execute("SELECT id, number, contract_date FROM installment_contracts ORDER BY id").fetchall()
     for cid, number, start in contracts:
         last_due = con.execute("SELECT max(due_date) FROM installment_rows WHERE contract_id=?",
@@ -72,7 +80,7 @@ def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> lis
             try:
                 state = engine.evaluate(con, cid, period, end, simulated, _schedule_cache=schedules)
             except engine.RecognitionError as exc:
-                items.append(Item(cid, number, period, _scheduled(con, cid, period), BLOCKED, str(exc)))
+                items.append(Item(cid, number, period, _scheduled(con, cid, period, schedules), BLOCKED, str(exc)))
                 break
             if state[0] == "ready":
                 simulated[period] = state[1]

@@ -83,18 +83,19 @@ def seed_installments(con, count):
     used = 0
     for i, sale_id in enumerate(sales):
         start = date(2026, 1, 10) + timedelta(days=i % 200)
+        amount = 9000 + i % 997                     # distinct schedules, as real contracts have
         cur = con.execute(
             "INSERT INTO installment_contracts (number, request_key, payload_hash, sale_id, customer_id, contract_date, cash_price, "
             "down, financed, rate_bp, markup, months, instalments_total, contract_total, first_due, national_id) "
-            "VALUES (?, ?, 'x', ?, ?, ?, 100000, 0, 100000, 2400, 20000, 12, 120000, 120000, ?, '29001011201234')",
+            "VALUES (?, ?, 'x', ?, ?, ?, 100000, 0, 100000, 2400, ?, 12, ?, ?, ?, '29001011201234')",
             (f"BN-{i:07d}", f"bench-ic-{i:07d}", sale_id, customers[i % len(customers)], start.isoformat(),
-             (start + timedelta(days=30)).isoformat()))
+             12 * amount - 100000, 12 * amount, 12 * amount, (start + timedelta(days=30)).isoformat()))
         cid, kind = cur.lastrowid, i % 3
         for no in range(1, 13):
             due = (start + timedelta(days=30 * no)).isoformat()
             row = con.execute("INSERT INTO installment_rows (contract_id, no, due_date, principal, markup, amount, balance_after) "
-                              "VALUES (?, ?, ?, 8333, 1667, 10000, 0) RETURNING id", (cid, no, due)).fetchone()[0]
-            paid = 10000 if kind == 0 and due <= "2026-12-05" else 10000 if kind == 1 and no <= 2 else 4000 if kind == 2 and no == 1 else 0
+                              "VALUES (?, ?, ?, 8333, ?, ?, 0) RETURNING id", (cid, no, due, amount - 8333, amount)).fetchone()[0]
+            paid = amount if kind == 0 and due <= "2026-12-05" else amount if kind == 1 and no <= 2 else 4000 if kind == 2 and no == 1 else 0
             if paid and used < len(entries):
                 pay = con.execute(
                     "INSERT INTO installment_payments (number, request_key, payload_hash, contract_id, payment_date, method, amount, "

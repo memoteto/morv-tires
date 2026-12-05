@@ -67,10 +67,52 @@ def late_contracts(con: sqlite3.Connection, end: str) -> list[tuple]:
     return con.execute(sql, {"end": end}).fetchall()
 
 
-def deferred_interest(con: sqlite3.Connection, end: str) -> int:
-    return con.execute(
+@dataclass(frozen=True)
+class InterestRegister:
+    ledger: int            # all of account 2410 at the end date
+    register: int          # markup of contracts minus recognised interest, from the contract tables only
+    scoped_ledger: int     # 2410 lines of the entries those same contracts and recognitions posted
+    outside: int           # ledger - scoped_ledger: returned or modified contracts and any other entry
+    adjusted: int          # contracts with a return on their sale up to the end date
+
+    @property
+    def difference(self) -> int:
+        return self.scoped_ledger - self.register
+
+
+_ADJUSTED = ("NOT EXISTS (SELECT 1 FROM sale_returns sr WHERE sr.sale_id = c.sale_id AND sr.return_date <= :end)")
+# A recognition counts at the end date when it is dated by then and not reversed by then.
+_RECOGNISED = ("r.entry_date <= :end AND NOT EXISTS (SELECT 1 FROM interest_recognition_reversals v "
+               "WHERE v.recognition_id = r.id AND v.reversal_date <= :end)")
+
+
+def interest_register(con: sqlite3.Connection, end: str) -> InterestRegister:
+    """Account 2410 against the contract tables; returned or modified contracts are kept out of the tie."""
+    args = {"end": end}
+    ledger = con.execute(
         "SELECT coalesce(sum(l.credit - l.debit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
-        "WHERE e.status = 'posted' AND l.account_code = '2410' AND e.entry_date <= ?", (end,)).fetchone()[0]
+        "WHERE e.status = 'posted' AND l.account_code = '2410' AND e.entry_date <= :end", args).fetchone()[0]
+    markup = con.execute(f"SELECT coalesce(sum(c.markup), 0) FROM installment_contracts c "
+                         f"WHERE c.contract_date <= :end AND {_ADJUSTED}", args).fetchone()[0]
+    recognised = con.execute(
+        f"SELECT coalesce(sum(r.amount), 0) FROM interest_recognitions r JOIN installment_contracts c "
+        f"ON c.id = r.contract_id WHERE c.contract_date <= :end AND {_ADJUSTED} AND {_RECOGNISED}", args).fetchone()[0]
+    scoped = con.execute(
+        "WITH entries AS ("
+        f"SELECT c.journal_entry_id AS id FROM installment_contracts c WHERE c.contract_date <= :end AND {_ADJUSTED} "
+        "AND c.journal_entry_id IS NOT NULL "
+        f"UNION SELECT r.journal_entry_id FROM interest_recognitions r JOIN installment_contracts c ON c.id = r.contract_id "
+        f"WHERE c.contract_date <= :end AND {_ADJUSTED} "
+        "UNION SELECT v.journal_entry_id FROM interest_recognition_reversals v "
+        "JOIN interest_recognitions r ON r.id = v.recognition_id JOIN installment_contracts c ON c.id = r.contract_id "
+        f"WHERE c.contract_date <= :end AND {_ADJUSTED}) "
+        "SELECT coalesce(sum(l.credit - l.debit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+        "WHERE e.status = 'posted' AND l.account_code = '2410' AND e.entry_date <= :end "
+        "AND e.id IN (SELECT id FROM entries)", args).fetchone()[0]
+    adjusted = con.execute("SELECT count(*) FROM installment_contracts c WHERE c.contract_date <= :end "
+                           "AND EXISTS (SELECT 1 FROM sale_returns sr WHERE sr.sale_id = c.sale_id "
+                           "AND sr.return_date <= :end)", args).fetchone()[0]
+    return InterestRegister(ledger, markup - recognised, scoped, ledger - scoped, adjusted)
 
 
 def unrecognised(con: sqlite3.Connection, end: str) -> list[tuple]:

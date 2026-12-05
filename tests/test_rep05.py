@@ -1,8 +1,10 @@
 """REP05: installment expected collection, efficiency, late contracts and unrecognised interest."""
 import unittest
+from datetime import date
 
 from morv.core.report_access import SAFE_WITHOUT_COST
-from morv.infra import installments, ledger, reports, users
+from morv.infra import (installment_report, installments, interest_recognition, interest_reversal, reports,
+                        users)
 from morv.infra.reports import ReportError
 from tests import test_installment_return_eir as fixture
 
@@ -108,22 +110,74 @@ class ReturnsTest(_Contract):
 
 
 class InterestTest(_Contract):
-    def test_pending_interest_plus_future_interest_equals_the_deferred_account(self):
-        table = reports.build(self.con, "installment_interest", START, "2025-12-31")
-        book = ledger.account_balance(self.con, "2410") * -1
-        totals = {c[1]: c[3] for k, c in table.rows if k in ("total", "grand")}
-        self.assertEqual(totals["رصيد الفوائد المؤجلة 2410"], book)
-        self.assertEqual(totals["إجمالي غير المعترف به"] + totals["فوائد مستقبلية غير مستحقة"], book)
-        lines = [c for k, c in table.rows if k == "line"]
+    def recognise(self, period, day):
+        return interest_recognition.recognise_month(self.con, self.f.manager, contract_id=self.contract.id,
+                                                    period=period, entry_date=day)
+
+    def totals(self, end):
+        table = reports.build(self.con, "installment_interest", START, end)
+        return table, {c[1]: c[3] for k, c in table.rows if k in ("total", "grand", "line") and c[1]}
+
+    def test_the_pending_months_are_listed_and_summed(self):
+        table, totals = self.totals("2025-12-31")
+        lines = [c for k, c in table.rows if k == "line" and c[2]]
         self.assertEqual(len(lines), 6)                                       # Jul..Dec months ended by 2025-12-31
         self.assertEqual(sum(c[3] for c in lines), totals["إجمالي غير المعترف به"])
         self.assertTrue(all(c[4] == "جاهز للترحيل" for c in lines))
 
-    def test_an_early_date_has_nothing_pending_and_all_interest_is_future(self):
-        table = reports.build(self.con, "installment_interest", START, "2025-07-12")
-        totals = {c[1]: c[3] for k, c in table.rows if k in ("total", "grand")}
+    def test_the_register_matches_the_ledger_at_every_stage(self):
+        self.assertEqual(installment_report.interest_register(self.con, "2025-07-12").register, 0)
+        for end in ("2025-07-13", "2025-12-31"):                              # signing: markup 150000, nothing recognised
+            reg = installment_report.interest_register(self.con, end)
+            self.assertEqual((reg.register, reg.scoped_ledger, reg.difference, reg.outside), (150000, 150000, 0, 0))
+        jul = self.recognise("2025-07", "2025-07-31")
+        reg = installment_report.interest_register(self.con, "2025-07-31")
+        self.assertEqual((reg.register, reg.scoped_ledger, reg.difference), (150000 - jul.amount, 150000 - jul.amount, 0))
+        self.assertEqual(installment_report.interest_register(self.con, "2025-07-30").register, 150000)   # dated by then only
+
+    def test_a_tampered_ledger_shows_a_real_difference_instead_of_a_match(self):
+        self.recognise("2025-07", "2025-07-31")
+        jul = self.con.execute("SELECT journal_entry_id FROM interest_recognitions").fetchone()[0]
+        self.con.execute("DROP TRIGGER journal_lines_no_update")
+        self.con.execute("UPDATE journal_lines SET debit = debit + 1 WHERE entry_id = ? AND account_code = '2410'", (jul,))
+        reg = installment_report.interest_register(self.con, "2025-12-31")
+        self.assertEqual(reg.difference, -1)
+        table, _t = self.totals("2025-12-31")
+        self.assertIn("لا يطابق", [c[4] for k, c in table.rows if k == "total"])
+
+    def test_a_returned_contract_leaves_the_independent_tie_and_is_counted_apart(self):
+        self.recognise("2025-07", "2025-07-31")
+        before = installment_report.interest_register(self.con, "2025-12-31")
+        self.f.cancel(self.sale, self.f.lines(self.line))                     # full cancellation on 2025-09-02
+        reg = installment_report.interest_register(self.con, "2025-12-31")
+        self.assertEqual((reg.adjusted, reg.register, reg.scoped_ledger, reg.difference), (1, 0, 0, 0))
+        self.assertEqual(reg.outside, reg.ledger)
+        self.assertEqual(installment_report.interest_register(self.con, "2025-08-31").adjusted, 0)   # before the return
+        self.assertEqual(installment_report.interest_register(self.con, "2025-08-31").register, before.register)
+
+    def test_a_returned_sale_whose_deferred_interest_is_still_booked_shows_as_outside_the_tie(self):
+        sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales").fetchone()
+        self.con.execute(
+            "INSERT INTO sale_returns (number, request_key, payload_hash, sale_id, return_date, total, cost_total, "
+            "reason, refund_method, journal_entry_id) VALUES ('R5-RET-001','rep05-return-test','legacy',?,?,0,0,'synthetic',"
+            "'installment',?)", (sale_id, "2025-09-01", entry))
+        reg = installment_report.interest_register(self.con, "2025-12-31")
+        self.assertEqual((reg.adjusted, reg.register, reg.scoped_ledger, reg.outside, reg.ledger), (1, 0, 0, 150000, 150000))
+        table, _t = self.totals("2025-12-31")
+        outside = [c for k, c in table.rows if k == "line" and "خارج المطابقة" in c[1]][0]
+        self.assertEqual((outside[3], outside[4]), (150000, "من الدفتر فقط"))
+
+    def test_a_reversed_recognition_returns_to_the_register(self):
+        jul = self.recognise("2025-07", "2025-07-31")
+        interest_reversal.reverse(self.con, self.f.manager, request_key="rep05-reverse-0001",
+                                  recognition_id=jul.id, reason="اختبار عكس")     # dated today
+        self.assertEqual(installment_report.interest_register(self.con, "2025-12-31").register, 150000 - jul.amount)
+        reg = installment_report.interest_register(self.con, date.today().isoformat())
+        self.assertEqual((reg.register, reg.scoped_ledger, reg.difference), (150000, 150000, 0))
+
+    def test_an_early_date_has_nothing_pending(self):
+        _table, totals = self.totals("2025-07-12")
         self.assertEqual(totals["إجمالي غير المعترف به"], 0)
-        self.assertEqual(totals["فوائد مستقبلية غير مستحقة"], totals["رصيد الفوائد المؤجلة 2410"])
 
 
 class AccessAndSafetyTest(_Contract):
