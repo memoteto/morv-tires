@@ -541,7 +541,7 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
-def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01"):
+def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01", group="", compare=False):
     """One report on its own fake ledger: top/mid/end scroll and the print preview."""
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db
@@ -567,18 +567,23 @@ def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01
         page.to_edit.setText(end)
         page.set_filter(CUSTOM)
         page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+        if group:
+            page.account_combo.setCurrentIndex(page.account_combo.findData(group))
+        if compare:
+            page.compare_box.setChecked(True)
         _settle(app)
         if page.table is None or page.table.key != key:
             raise RuntimeError(f"audit: {key} unavailable")
+        name = f"{key}_{group}{'_compare' if compare else ''}".rstrip("_")
         bar = page.view.verticalScrollBar()
         for part, value in (("top", 0), ("mid", bar.maximum() // 2), ("end", bar.maximum())):
             bar.setValue(value)
-            _capture_checked(page, app, out, f"page_reports_{key}_{part}_{tag}", report)
+            _capture_checked(page, app, out, f"page_reports_{name}_{part}_{tag}", report)
         from morv.infra.shop import Shop
         from morv.ui import report_export
         sample = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
         image = report_export.preview_image(page.table, shop=sample, printed_at="2026-12-01 19:45", operator="المدير")
-        if not image.save(str(out / f"print_report_{key}_{tag}.png")):
+        if not image.save(str(out / f"print_report_{name}_{tag}.png")):
             raise RuntimeError(f"audit: could not save {key} print preview")
     finally:
         if page is not None:
@@ -691,6 +696,36 @@ def _capture_balance_sheet(win, app, out, tag, report):
 
 def _capture_cash_flow(win, app, out, tag, report):
     _capture_whole_report(win, app, out, tag, report, "cash_flow", _seed_cash_flow)
+
+
+def _seed_profit(con, admin):
+    """Brands, sizes, a named customer, a return and a December sale so every grouping has rows."""
+    from morv.infra import sale_returns
+    for n, (item,) in enumerate(con.execute("SELECT id FROM items WHERE kind = 'tire' ORDER BY id LIMIT 6").fetchall()):
+        con.execute("UPDATE items SET brand = ? WHERE id = ?", (("Michelin", "Pirelli", "Bridgestone")[n % 3], item))
+        con.execute("INSERT OR REPLACE INTO item_attrs (item_id, field_key, value) VALUES (?, 'size', ?)",
+                    (item, ("205/55R16", "195/65R15")[n % 2]))
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales
+    from morv.infra.sales import SaleLineIn
+    cust = con.execute("INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES "
+                       "('عميل وهمي','عميل وهمي','01000000011',50000000) RETURNING id").fetchone()[0]
+    item, price = con.execute("SELECT i.id, i.price_retail FROM items i JOIN stock_lots l ON l.item_id = i.id "
+                              "WHERE i.kind = 'tire' AND l.qty_on_hand >= 3 ORDER BY i.id LIMIT 1").fetchone()
+    sale = sales.post_sale(con, admin, request_key="audit-prof-sale1", customer_id=cust, lines=[SaleLineIn(item, 3, price)],
+                           payments=[Payment("credit", 3 * price)], sale_date="2026-11-20")
+    line = con.execute("SELECT id FROM sale_lines WHERE sale_id = ?", (sale.id,)).fetchone()[0]
+    sale_returns.post_return(con, admin, request_key="audit-prof-ret1", sale_id=sale.id,
+                             lines=[sale_returns.ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
+                             return_date="2026-11-25")
+
+
+def _capture_profit_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for group in ("item", "brand", "size", "customer"):
+        _capture_whole_report(win, app, out, tag, report, "sales_profit", _seed_profit, end, group)
+    _capture_whole_report(win, app, out, tag, report, "sales_profit", _seed_profit, end, "brand", True)
+    _capture_whole_report(win, app, out, tag, report, "returns", _seed_profit, end)
 
 
 def _capture_inventory_reports(win, app, out, tag, report):
@@ -1446,6 +1481,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)

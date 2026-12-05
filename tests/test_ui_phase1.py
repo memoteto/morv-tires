@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 PW_LOGIN = "Admin12345"
 PW_BACKUP = "Morv-Backup-2026"
@@ -17,14 +17,17 @@ class _Base(unittest.TestCase):
     def setUp(self):
         from morv.infra.db.bootstrap import open_main_db
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        old_dir = os.environ.get("MORV_DATA_DIR")
         os.environ["MORV_DATA_DIR"] = str(self.tmp)
+        if old_dir is None:
+            self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
+        else:
+            self.addCleanup(os.environ.__setitem__, "MORV_DATA_DIR", old_dir)
         self.con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(self.con.close)
         self.app = get_app()
-
-    def tearDown(self):
-        self.con.close()
-        os.environ.pop("MORV_DATA_DIR", None)
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        assert_no_widget_leaks(self)
 
     def make_admin(self):
         from morv.core import security
@@ -44,7 +47,7 @@ class WizardTest(_Base):
     def test_new_shop_full_flow(self):
         from morv.infra import backup, users
         from morv.ui.setup_wizard import SetupWizard
-        w = SetupWizard(self.con)
+        w = own_widget(self, SetupWizard(self.con))
         self.assertEqual(w.order[w.index], "choice")
         w.next()
         self.assertEqual(w.order[w.index], "shop")
@@ -94,7 +97,10 @@ class WizardTest(_Base):
         from morv.ui.setup_wizard import SetupWizard
         self.make_admin()
         src = backup.create_backup(self.con, "manual").path
+        from morv.ui.widgets import dispose
         other = Path(tempfile.mkdtemp())
+        con2 = None
+        w = None
         try:
             os.environ["MORV_DATA_DIR"] = str(other)
             from morv.infra.db.bootstrap import open_main_db
@@ -114,14 +120,21 @@ class WizardTest(_Base):
             w.next()
             self.assertEqual(w.result_kind, "restore")
             self.assertEqual(w.restore_path, str(src))
+            restore_path, restore_secret = w.restore_path, w.restore_secret
+            dispose(w, self.app)
+            w = None
             con2.close()
+            con2 = None
             # the real swap, as the app does it
-            backup.restore_file(other / "morv_tires.db", w.restore_path, secret=w.restore_secret)
+            backup.restore_file(other / "morv_tires.db", restore_path, secret=restore_secret)
             con2 = open_main_db(other / "morv_tires.db")
             from morv.infra import users
             self.assertEqual(users.login(con2, "admin", PW_LOGIN).display_name, "المدير")
-            con2.close()
         finally:
+            if w is not None:
+                dispose(w, self.app)
+            if con2 is not None:
+                con2.close()
             os.environ["MORV_DATA_DIR"] = str(self.tmp)
             shutil.rmtree(other, ignore_errors=True)
         del vault
@@ -134,7 +147,7 @@ class LoginTest(_Base):
         self.make_admin()
         k = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         users.set_active(self.con, self.admin, k.id, False)
-        d = LoginDialog(self.con)
+        d = own_widget(self, LoginDialog(self.con))
         self.assertEqual(d.combo.count(), 1)
         self.assertIn("المدير", d.combo.itemText(0))
         d.password.setText("wrong")
@@ -154,7 +167,7 @@ class LoginTest(_Base):
         from morv.infra import shop
         from morv.ui import theme
         from morv.ui.login import LoginDialog
-        from tests.qt_app import own_widget, wait_until
+        from tests.qt_app import wait_until
 
         self.make_admin()
         shop.save(self.con, self.admin, shop.Shop(name="مورف للإطارات والبطاريات", phone="01000000000"))
@@ -207,13 +220,13 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
         k = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
-        admin_page = SettingsPage(self.session())        # kept in a variable, or Qt takes it and its tabs away
+        admin_page = own_widget(self, SettingsPage(self.session()))
         self.assertEqual(set(admin_page.destinations), {
             "shop", "printing", "whatsapp", "item_fields", "partners", "opening", "tax",
             "users", "audit", "backup", "appearance", "shortcuts",
         })
         self.assertIsNotNone(admin_page.fields_tab)
-        p = SettingsPage(self.session(k))
+        p = own_widget(self, SettingsPage(self.session(k)))
         self.assertEqual(set(p.destinations), {"appearance", "shortcuts", "backup"})
         self.assertIsNone(p.shop_tab)                     # never sees shop data at all
         self.assertFalse(p.open_page("shop"))
@@ -236,7 +249,7 @@ class SettingsTest(_Base):
         self.make_admin()
         cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cash12345", "cashier")
         users.set_permission(self.con, self.admin, cashier.id, "sales.discount", True, 5)
-        page = SettingsPage(self.session())
+        page = own_widget(self, SettingsPage(self.session()))
         tab = page.users_tab
         before = users.audit_rows(self.con)
         self.assertEqual(set(tab.checks), set(security.PERMISSIONS))
@@ -267,7 +280,7 @@ class SettingsTest(_Base):
         from PySide6.QtWidgets import QScrollArea
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
-        page = SettingsPage(self.session())          # kept alive, or Qt deletes the tabs
+        page = own_widget(self, SettingsPage(self.session()))
         tab = page.users_tab
         box = next(iter(tab.checks.values())).parentWidget()
         self.assertTrue(any(isinstance(w, QScrollArea) for w in _ancestors(box)))
@@ -277,9 +290,9 @@ class SettingsTest(_Base):
         from morv.infra import users
         from morv.ui.settings_page import NewUserDialog, SettingsPage
         self.make_admin()
-        page = SettingsPage(self.session())
+        page = own_widget(self, SettingsPage(self.session()))
         tab = page.users_tab
-        dlg = NewUserDialog(self.session())
+        dlg = own_widget(self, NewUserDialog(self.session()))
         dlg.name.setText("كريم")
         dlg.username.setText("karim")
         dlg.password.setText("Karim12345")
@@ -306,7 +319,7 @@ class SettingsTest(_Base):
     def test_backup_tab(self):
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
-        page = SettingsPage(self.session())
+        page = own_widget(self, SettingsPage(self.session()))
         tab = page.backup_tab
         self.assertEqual(tab.model.rowCount(), 0)
         tab.backup_now()
@@ -326,7 +339,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import BackupTab
         self.make_admin()
         users.create_user(self.con, self.admin, "boss2", "Second manager", "Boss12345", "manager")
-        tab = BackupTab(self.session())
+        tab = own_widget(self, BackupTab(self.session()))
         self.assertTrue(tab.usb_dir.isEnabled())
         before = settings.get(self.con, "backup.usb_dir")
         users.set_role(self.con, self.admin, self.admin.id, "cashier")
@@ -345,7 +358,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import BackupTab
         self.make_admin()
         second = users.create_user(self.con, self.admin, "boss2", "Second manager", "Boss12345", "manager")
-        tab = BackupTab(self.session())
+        tab = own_widget(self, BackupTab(self.session()))
         users.set_role(self.con, second, self.admin.id, "cashier")
         audit_before = users.audit_rows(self.con)
         for action, target in ((tab.change_password, "change_backup_password"),
@@ -375,7 +388,7 @@ class SettingsTest(_Base):
         users.set_permission(self.con, self.admin, cashier.id, "backup.restore", True)
         session = self.session(cashier)
         session.on_restore = Mock()
-        tab = BackupTab(session)
+        tab = own_widget(self, BackupTab(session))
         fake = SimpleNamespace(path=self.tmp / "never-restore.morvbak", at=datetime.now())
         users.set_permission(self.con, self.admin, cashier.id, "backup.restore", False)
         self.assertFalse(session.can("backup.restore"))
@@ -401,7 +414,7 @@ class SettingsTest(_Base):
         users.set_permission(self.con, self.admin, cashier.id, "backup.restore", True)
         session = self.session(cashier)
         session.on_restore = Mock()
-        tab = BackupTab(session)
+        tab = own_widget(self, BackupTab(session))
         fake = SimpleNamespace(path=self.tmp / "never-restore.morvbak", at=datetime.now())
 
         def confirm_and_revoke():
@@ -429,7 +442,7 @@ class SettingsTest(_Base):
         users.set_permission(self.con, self.admin, cashier.id, "backup.restore", True)
         session = self.session(cashier)
         session.on_restore = Mock()
-        tab = BackupTab(session)
+        tab = own_widget(self, BackupTab(session))
         fake = SimpleNamespace(path=self.tmp / "never-restore.morvbak", at=datetime.now())
         with patch.object(tab, "_selected", return_value=fake), patch(
             "morv.ui.settings_page.RestoreConfirmDialog"
@@ -443,7 +456,7 @@ class SettingsTest(_Base):
         from morv.infra import shop
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
-        page = SettingsPage(self.session())
+        page = own_widget(self, SettingsPage(self.session()))
         tab = page.shop_tab
         tab.phone.setText("123")
         tab.save()
@@ -465,18 +478,14 @@ class AppearanceTest(_Base):
         self.make_admin()
         self.assertIn("IBM Plex Sans Arabic", theme.available_fonts())
         self.assertIn("Cairo", theme.available_fonts())
-        w = MainWindow(self.session(), self.app)
+        w = own_widget(self, MainWindow(self.session(), self.app))
         w.health_timer.stop()
-        from morv.ui.widgets import dispose
-        self.addCleanup(dispose, w, self.app)
         w.set_font("Cairo", 16)
         self.assertEqual(self.app.font().pixelSize(), 16)
         self.assertEqual(self.app.font().family(), "Cairo")
         self.assertEqual(settings.get(self.con, "ui.font_size"), "16")
-        w2 = MainWindow(self.session(), self.app)
+        w2 = own_widget(self, MainWindow(self.session(), self.app))
         w2.health_timer.stop()
-        from morv.ui.widgets import dispose
-        self.addCleanup(dispose, w2, self.app)
         self.assertEqual(self.app.font().family(), "Cairo")
         w.set_font(theme.DEFAULT_FONT, theme.DEFAULT_SIZE)
 
@@ -486,10 +495,8 @@ class ShellHealthTest(_Base):
         from morv.infra import backup
         from morv.ui.shell import MainWindow
         self.make_admin()
-        w = MainWindow(self.session(), self.app)
+        w = own_widget(self, MainWindow(self.session(), self.app))
         w.health_timer.stop()
-        from morv.ui.widgets import dispose
-        self.addCleanup(dispose, w, self.app)
         self.assertEqual(w.backup_led.level, "danger")
         backup.run_scheduled(self.con)
         w.refresh_health()

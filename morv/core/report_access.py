@@ -11,7 +11,7 @@ DENIED_WITHOUT_COST = frozenset({
 EXTRA_PERMISSION = {"bank_reconciliations": "treasury.view"}
 # Margin and profit let a reader derive cost from sales, so they hide together with the cost column.
 HIDDEN_WITHOUT_COST = {
-    "sales_profit": ("التكلفة", "الربح", "الهامش"),
+    "sales_profit": ("التكلفة", "الربح", "الهامش", "الربح السابق", "فرق الربح", "تغير الربح"),
     "slow_moving": ("القيمة الدفترية",),
 }
 # New reports must be classified explicitly rather than silently exposing their values.

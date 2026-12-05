@@ -336,6 +336,23 @@ class ReportAccessScreenTest(unittest.TestCase):
             self.assertFalse((self.tmp / name).exists(), name)
         self.assertIsNone(page.table)
 
+    def test_profit_grouping_hides_cost_for_view_only_and_withdrawal_blocks_every_export(self):
+        page = self.page(self.user_session("prof_view", ["reports.view"]), "sales_profit")
+        for index in range(page.account_combo.count()):
+            page.account_combo.setCurrentIndex(index)
+            for word in ("التكلفة", "الربح", "الهامش"):
+                self.assertFalse([h for h in page.table.headers if word in h], page.table.headers)
+        page.compare_box.setChecked(True)
+        self.assertFalse([h for h in page.table.headers if "الربح" in h])
+        page = self.page(self.user_session("prof_cost", ["reports.view", "items.cost_view"]), "sales_profit")
+        page.compare_box.setChecked(True)
+        self.assertIn("فرق الربح", page.table.headers)
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("pf.csv", page.export_csv_to), ("pf.xlsx", page.export_xlsx_to), ("pf.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
 
 if __name__ == "__main__":
     unittest.main()
