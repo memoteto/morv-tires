@@ -467,6 +467,60 @@ def capture(out):
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
+def _trace_option_failure(dialog, app, tag, failed_editor):
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractButton
+    from tools.ui_audit import _settle
+
+    scroll = dialog.scroll
+    viewport = scroll.viewport()
+
+    def trace(stage, editor, index):
+        rect = QRect(editor.mapTo(viewport, editor.rect().topLeft()), editor.size())
+        parents = []
+        parent = editor
+        while parent is not None and parent is not dialog:
+            parents.append((type(parent).__name__, parent.objectName(), parent.isVisible(),
+                            parent.isHidden(), parent.geometry().getRect()))
+            parent = parent.parentWidget()
+        bar = scroll.verticalScrollBar()
+        print('RFQ_OPTION_DIAG ' + json.dumps({
+            'tag': tag, 'stage': stage, 'index': index, 'failed': editor is failed_editor,
+            'type': type(editor).__name__, 'name': editor.objectName(),
+            'visible': editor.isVisible(), 'hidden': editor.isHidden(),
+            'enabled': editor.isEnabled(), 'rect': rect.getRect(),
+            'visible_region': editor.visibleRegion().boundingRect().getRect(),
+            'viewport': viewport.rect().getRect(), 'contained': viewport.rect().contains(rect),
+            'scroll': [bar.minimum(), bar.value(), bar.maximum()],
+            'body': scroll.widget().geometry().getRect(),
+            'body_hint': scroll.widget().sizeHint().toTuple(), 'parents': parents,
+        }, ensure_ascii=True), flush=True)
+
+    trace('original_failure', failed_editor, dialog.editors.index(failed_editor))
+    for index, editor in enumerate(dialog.editors):
+        trace('before_expand', editor, index)
+    for button in dialog.findChildren(QAbstractButton):
+        if button.text().strip() != 'خيارات متقدمة' or not button.isCheckable():
+            continue
+        scroll.ensureWidgetVisible(button, 0, 0)
+        _settle(app)
+        before = button.isChecked()
+        if not before and button.isVisible() and button.isEnabled():
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            _settle(app)
+        print('RFQ_OPTION_TOGGLE ' + json.dumps({
+            'tag': tag, 'before': before, 'after': button.isChecked(),
+            'visible': button.isVisible(), 'enabled': button.isEnabled(),
+        }), flush=True)
+    for index, editor in enumerate(dialog.editors):
+        center = editor.mapTo(scroll.widget(), editor.rect().center())
+        scroll.ensureVisible(center.x(), center.y(),
+                             editor.width()//2+1, editor.height()//2+1)
+        _settle(app)
+        trace('after_expand_scroll', editor, index)
+
+
 def _capture_options(dialog, app, out, tag, report, height):
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QAbstractButton
@@ -488,9 +542,14 @@ def _capture_options(dialog, app, out, tag, report, height):
         _settle(app)
         point = editor.mapTo(dialog.scroll.viewport(), editor.rect().topLeft())
         if not dialog.scroll.viewport().rect().contains(QRect(point, editor.size())):
-            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
-                               f'{type(editor).__name__} {getattr(editor, "text", lambda: "")()} '
-                               f'{QRect(point, editor.size()).getRect()} vs {dialog.scroll.viewport().rect().getRect()}')
+            failure = RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
+                                   f'{type(editor).__name__} {getattr(editor, "text", lambda: "")()} '
+                                   f'{QRect(point, editor.size()).getRect()} vs {dialog.scroll.viewport().rect().getRect()}')
+            try:
+                _trace_option_failure(dialog, app, tag, editor)
+            except Exception as diagnostic_error:
+                print(f'RFQ_OPTION_DIAG_ERROR {diagnostic_error!r}', flush=True)
+            raise failure
     info['all_editors_reachable'] = True
     dialog.scroll.verticalScrollBar().setValue(dialog.scroll.verticalScrollBar().maximum())
     _settle(app)
