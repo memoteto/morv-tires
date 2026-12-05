@@ -11,6 +11,29 @@ class BasketPricingTest(unittest.TestCase):
     def line(self, price=10000, qty=10, **kw):
         return QuoteLine(1, "batch-a", qty, price, conformity="match", **kw)
 
+    def test_financial_segments_keep_graduated_prices_and_conserve_calculator_totals(self):
+        lines = (self.line(10000, 4, tier_mode='graduated', tiers=(QuantityPrice(3, 8000),),
+                           discount=Discount('amount', 103), tax_rate_bp=1400, deductible=True),
+                 replace(self.line(20000, 2, tax_rate_bp=500, deductible=False), request_line_id=2))
+        for mode in ('inclusive', 'exclusive'):
+            with self.subTest(mode=mode):
+                price = price_basket(lines, QuoteTerms(price_mode=mode, freight_amount=101,
+                                     freight_taxable=True, invoice_discount=Discount('amount', 99)), (4, 2))
+                details = price.financial_lines
+                self.assertEqual([(r.owner, r.qty, r.unit_price) for r in details],
+                                 [(0, 2, 10000), (0, 2, 8000), (1, 2, 20000)])
+                self.assertEqual(sum(r.line_discount for r in details), 103)
+                self.assertEqual(sum(r.invoice_share for r in details), 99)
+                self.assertEqual(sum(r.freight_share for r in details), 101)
+                self.assertEqual(sum(r.tax for r in details), price.tax)
+                self.assertEqual(sum(r.deductible_tax for r in details), price.deductible_tax)
+                self.assertEqual(sum(r.economic for r in details), price.economic)
+                self.assertEqual(sum(r.payable for r in details), price.payable)
+                for owner, expected in enumerate(price.line_values):
+                    rows = [r for r in details if r.owner == owner]
+                    self.assertEqual(tuple(sum(getattr(r, key) for r in rows)
+                                           for key in ('economic','payable','invoice_share','freight_share')), expected)
+
     def test_full_line_discount_can_be_offset_by_real_freight_as_in_purchase_engine(self):
         line = self.line(100, 1, discount=Discount("percent", 10000))
         terms = QuoteTerms(price_mode="none", freight_amount=100)

@@ -11,9 +11,10 @@ from morv.core.money import fmt
 from morv.infra import rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_prices import BASIS
+from morv.ui.adaptive_layout import AdaptiveTableColumns
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui import theme
-from morv.ui.widgets import DateEdit, ltr_edit, muted
+from morv.ui.widgets import DateEdit, icon_button, ltr_edit, muted
 
 
 class ReceiveModel(QAbstractTableModel):
@@ -145,14 +146,20 @@ class ReceiveDialog(DocumentTableDialog):
         self.body.addWidget(self.fields([("أجل السداد", self.terms)]))
         self.model = ReceiveModel(self.baskets[0]["lines"] if self.baskets else [], self)
         self.view = self.add_document_table(self.model, ReceiveEditor, stretch_column=ReceiveModel.ITEM)
+        self.view.columns = AdaptiveTableColumns(self.view, {0:5,1:2,2:2,3:2}, {}, multiline_rows=False)
         self.editor.consume_return = True
         self.summary = muted('')
+        self.summary.setWordWrap(True)
         self.body.addWidget(self.summary)
         self.reviewed = QCheckBox('راجعت الفاتورة الفعلية وهي مطابقة للمعاينة')
         self.reviewed.setToolTip('راجع المبالغ والضريبة وشروط العرض قبل الترحيل')
         self.body.addWidget(self.reviewed)
         self.post_button = self.add_footer("استلام وترحيل الفاتورة", self.save)
         self.post_button.setEnabled(False)
+        self.financial_button = icon_button('التفاصيل المالية','fa6-eye')
+        self.financial_button.setEnabled(False)
+        self.financial_button.clicked.connect(self.show_financial_details)
+        self.add_footer_widget(self.financial_button)
         self.reviewed.toggled.connect(self._enable_post)
         self.invoice_no.textChanged.connect(self._invoice_changed)
         self.model.dataChanged.connect(self.refresh_preview)
@@ -179,6 +186,7 @@ class ReceiveDialog(DocumentTableDialog):
         self._enable_post()
 
     def _enable_post(self):
+        self.financial_button.setEnabled(bool(self.preview))
         self.post_button.setEnabled(bool(self.preview) and self.reviewed.isChecked()
                                     and bool(self.invoice_no.text().strip())
                                     and self.session.can('purchases.post'))
@@ -188,6 +196,7 @@ class ReceiveDialog(DocumentTableDialog):
     def refresh_preview(self, *_):
         self.reviewed.setChecked(False)
         self.preview = None
+        self.summary.setToolTip('')
         if not self.baskets:
             self._enable_post()
             return
@@ -202,18 +211,41 @@ class ReceiveDialog(DocumentTableDialog):
                 receipts=self.model.receipts(), dots=self.model.typed_dots(),
                 invoice_date=self.invoice_date.text().strip(), received_date=self.received_date.text().strip())
             p = self.preview
-            difference = (f" · حصة الاعتماد {ltr(fmt(p['approved_delivery']))} ج.م · "
-                f"فرق توزيع/تقريب {ltr(fmt(p['difference']))} ج.م" if p['difference'] else '')
+            difference = (f"\nالحصة النسبية من الاعتماد: {ltr(fmt(p['approved_delivery']))} ج.م · "
+                f"الفرق عنها: {ltr(fmt(p['difference']))} ج.م" if p['difference'] else '')
+            self.summary.setToolTip('الحصة النسبية مرجع يقسم إجمالي السطر المعتمد على كميته؛ '
+                'المستحق يحسب شرائح الأسعار الفعلية للدفعة مع الخصم والشحن والضريبة. '
+                'قد يختلف المبلغان بسبب الشرائح وتوزيع الحصص والتقريب، وليس الفرق كله تقريبًا.')
             self.summary.setText(f"هذه الدفعة: المستحق {ltr(fmt(p['payable']))} ج.م · "
                 f"التكلفة الاقتصادية {ltr(fmt(p['economic']))} ج.م{difference}\n"
                 f"حصة الخصم {ltr(fmt(p['discount']))} ج.م · حصة الشحن {ltr(fmt(p['freight']))} ج.م · "
                 f"الضريبة {ltr(fmt(p['tax']))} ج.م · {BASIS[p['price_mode']]}\n"
-                'تُوزّع حصص الاعتماد على الدفعات؛ اختلاف الفاتورة الفعلية يحتاج مراجعة ولا يُعدّل العرض تلقائيًا.')
+                'راجع مطابقة الفاتورة قبل الترحيل.')
             self.notice.show_message('')
         except (ValueError, DatabaseFailure) as error:
             self.summary.setText('تعذرت معاينة الفاتورة؛ لم تُرحّل أي حركة.')
             self.notice.show_message(str(error))
         self._enable_post()
+
+    def financial_rows(self):
+        if not self.preview:
+            return ()
+        names = {line['id']:line['item'] for line in self.model.lines}
+        return tuple((self.supplier.currentText(), names[line.owner], BASIS[self.preview['price_mode']], line)
+                     for line in self.preview['financial_lines'])
+
+    def show_financial_details(self, *_):
+        from morv.ui.rfq_financial_details import FinancialDetailsDialog
+        self.editor.finish()
+        if not self.session.can('purchases.rfq.view'):
+            self.notice.show_message('لا تملك صلاحية عرض التفاصيل المالية')
+            return
+        rows = self.financial_rows()
+        if not rows:
+            self.notice.show_message('أدخل الكميات المستلمة واحسب المعاينة أولًا')
+            return
+        FinancialDetailsDialog('التفاصيل المالية للاستلام الحالي', rows, self.preview['economic'],
+                               self.preview['payable'], self).exec()
 
     def save(self):
         self.editor.finish()
