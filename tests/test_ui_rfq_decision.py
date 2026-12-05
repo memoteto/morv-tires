@@ -89,6 +89,9 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIn('4,450.00',window.saving_total.text())
         self.assertTrue(window.saving_total.isVisible())
         self.assertEqual(window.result_currency.text(), 'المبالغ بالجنيه المصري')
+        self.assertTrue(window.economic_heading.isHidden())
+        self.assertTrue(window.single_economic.isHidden())
+        self.assertTrue(window.distributed_economic.isHidden())
         self.assertEqual(window.distributed_label.text(), 'الشراء بأفضل الأسعار')
         self.assertEqual(window.single_total.text(), ltr(fmt(4560000)))
         self.assertEqual(window.distributed_total.text(), ltr(fmt(4115000)))
@@ -105,6 +108,32 @@ class DecisionUiTest(unittest.TestCase):
         window.invalidate('suggestion')
         self.assertTrue(window.result_card.isHidden())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
+    def test_advisory_tax_amounts_use_one_row_per_plan(self):
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.ui.rfq_decision import DecisionDialog
+        from types import SimpleNamespace
+        window = own_widget(self,DecisionDialog(self.session,self.selection,advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial and window.data is not None))
+        single = SimpleNamespace(payable=3974610,economic=3486500)
+        current = SimpleNamespace(payable=3800000,economic=3300000)
+        window.result_card.show()
+        self.assertTrue(window.show_advisory_amounts(single,current,True,True))
+        self.app.processEvents()
+        self.assertTrue(window.economic_heading.isVisible())
+        self.assertEqual(window.single_total.text(),ltr(fmt(single.payable)))
+        self.assertEqual(window.single_economic.text(),ltr(fmt(single.economic)))
+        self.assertEqual(window.distributed_total.text(),ltr(fmt(current.payable)))
+        self.assertEqual(window.distributed_economic.text(),ltr(fmt(current.economic)))
+        self.assertEqual(window.single_total.geometry().right(),window.distributed_total.geometry().right())
+        self.assertEqual(window.single_economic.geometry().right(),window.distributed_economic.geometry().right())
+        self.assertTrue(window.show_advisory_amounts(single,single,False,False))
+        self.assertIn('تقديري',window.single_total.text())
+        plain = SimpleNamespace(payable=4560000,economic=4560000)
+        self.assertFalse(window.show_advisory_amounts(plain,plain,True,True))
+        self.assertTrue(window.economic_heading.isHidden())
 
     def test_need_is_not_supplier_availability_and_prices_are_read_only(self):
         from PySide6.QtCore import Qt

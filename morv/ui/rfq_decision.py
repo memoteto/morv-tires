@@ -209,16 +209,21 @@ class DecisionDialog(DocumentTableDialog):
         body = QVBoxLayout(amounts)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(LAYOUT['document_summary_spacing'])
-        self.result_currency = muted('المبالغ بالجنيه المصري')
-        body.addWidget(self.result_currency)
-        group, rows = aligned_amount_rows([
+        group, rows, headers = aligned_amount_rows([
             ('الشراء من مورد واحد', False),
             ('الشراء حسب المقارنة', True),
             ('التوفير', False),
-        ])
-        (self.single_label, self.single_total), (self.distributed_label, self.distributed_total), (
-            self.saving_label, self.saving_total) = rows
-        self.saving_total.setObjectName("changeLabel")
+        ], headings=('المبالغ بالجنيه المصري', 'المبلغ المتوقع', 'بعد خصم الضريبة'))
+        self.result_currency, self.payable_heading, self.economic_heading = headers
+        (self.single_label, self.single_total, self.single_economic), (
+            self.distributed_label, self.distributed_total, self.distributed_economic), (
+            self.saving_label, self.saving_total, self.saving_economic) = rows
+        for value in (self.saving_total, self.saving_economic):
+            value.setObjectName("changeLabel")
+        self.result_amounts = group
+        for widget in (self.payable_heading, self.economic_heading, self.single_economic,
+                       self.distributed_economic, self.saving_economic):
+            widget.hide()
         body.addWidget(group)
         row.addWidget(amounts)
         row.addStretch(1)
@@ -248,12 +253,21 @@ class DecisionDialog(DocumentTableDialog):
     def advisory_amount(plan, proven=True):
         if not plan:
             return '—'
-        text = ltr(fmt(plan.payable))
-        if plan.economic != plan.payable:
-            text += '\nبعد خصم الضريبة: ' + ltr(fmt(plan.economic))
-        if not proven:
-            text += ' · تقديري'
-        return text
+        return ltr(fmt(plan.payable)) + ('' if proven else ' · تقديري')
+
+    def show_advisory_amounts(self, single, current, single_proven, current_proven):
+        tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
+        self.payable_heading.setVisible(tax_columns)
+        self.economic_heading.setVisible(tax_columns)
+        self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل')
+        self.distributed_total.setText(self.advisory_amount(current, current_proven)
+                                       if current else 'لا توجد نتيجة كاملة بلا تنبيهات')
+        for value, plan, visible in ((self.single_economic, single, True),
+                                     (self.distributed_economic, current, not self.single_offer)):
+            value.setText(ltr(fmt(plan.economic)) if plan else '—')
+            value.setVisible(tax_columns and visible)
+        self.saving_label.setText('التوفير في التكلفة' if tax_columns else 'التوفير')
+        return tax_columns
 
     def show_advisory_result(self, found):
         if not self.advisory:
@@ -261,7 +275,9 @@ class DecisionDialog(DocumentTableDialog):
         self.result_card.setVisible(bool(self.data.needs))
         self.saving_label.hide()
         self.saving_total.hide()
+        self.saving_economic.hide()
         self.saving_total.clear()
+        self.saving_economic.clear()
         candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete and not r.plan.warnings]
         best = min(candidates, key=lambda r: (r.plan.economic, r.plan.payable), default=None)
         proven_single = bool(best and all(r.proven for r in self.ranking.values()))
@@ -270,21 +286,21 @@ class DecisionDialog(DocumentTableDialog):
         self.advisory_proven = bool(complete and found and found.proven and found.plan == complete)
         self.financial_button.setText('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة')
         self.distributed_label.setText('الشراء بأفضل الأسعار' if self.advisory_proven else 'الشراء حسب المقارنة')
-        self.single_total.setText(self.advisory_amount(best.plan, proven_single) if best else 'لا يوجد عرض كامل')
+        single = best.plan if best else None
+        if self.single_offer and complete:
+            single, proven_single = complete, self.advisory_proven
+        tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
         self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
-        self.distributed_total.setText(self.advisory_amount(complete, self.advisory_proven)
-                                       if complete else 'لا توجد نتيجة كاملة بلا تنبيهات')
         self.distributed_label.setVisible(not self.single_offer)
         self.distributed_total.setVisible(not self.single_offer)
-        if self.single_offer and complete:
-            self.single_total.setText(self.advisory_amount(complete, self.advisory_proven))
         if proven_single and self.advisory_proven and not self.single_offer:
             delta = best.plan.economic - complete.economic
             if delta > 0:
-                self.saving_total.setText(ltr(fmt(delta)))
-                self.saving_total.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
+                saving = self.saving_economic if tax_columns else self.saving_total
+                saving.setText(ltr(fmt(delta)))
+                saving.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
                 self.saving_label.show()
-                self.saving_total.show()
+                saving.show()
         self.fit_advisory_table()
 
     def finish_editors(self):

@@ -408,7 +408,9 @@ def capture(out):
                                         viewport_height=table.view.viewport().height(), empty_height=empty_height,
                                         table_height=table.height(), result_height=root.result_card.height(),
                                         result_gap=gap, single=root.single_total.text(),
-                                        distribution=root.distributed_total.text(), saving=root.saving_total.text())
+                                        distribution=root.distributed_total.text(), saving=root.saving_total.text() or root.saving_economic.text(),
+                                        single_economic=root.single_economic.text(),
+                                        distribution_economic=root.distributed_economic.text())
                                     from morv.ui.tokens import LAYOUT
                                     pairs = [(root.single_label, root.single_total),
                                              (root.distributed_label, root.distributed_total),
@@ -417,13 +419,24 @@ def capture(out):
                                     label_rects = [label.geometry() for label, _ in pairs]
                                     value_rects = [value.geometry() for _, value in pairs]
                                     gaps = [max(l.left()-v.right()-1,v.left()-l.right()-1)
-                                            for l,v in zip(label_rects,value_rects)]
+                                            for l,v in zip(label_rects,value_rects,strict=True)]
                                     info['advisory_layout'].update(
                                         label_edges=[r.right() for r in label_rects],
                                         value_edges=[r.right() for r in value_rects],
                                         column_gaps=gaps,
                                         currency=root.result_currency.text())
+                                    economic_values = [w for w in (root.single_economic, root.distributed_economic,
+                                                                   root.saving_economic) if w.isVisibleTo(root)]
+                                    info['advisory_layout']['economic_edges'] = [w.geometry().right() for w in economic_values]
+                                    info['advisory_layout']['header_height'] = root.result_currency.height()
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if len({w.geometry().right() for w in economic_values})>1:
+                                        raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')
+                                    for widget in (*economic_values, root.result_currency,
+                                                   root.payable_heading, root.economic_heading):
+                                        if widget.isVisibleTo(root) and widget.fontMetrics().horizontalAdvance(
+                                                widget.text())>widget.contentsRect().width():
+                                            raise RuntimeError(f'{tag}: tax amount or heading clipped: {widget.text()}')
                                     if (len({r.right() for r in label_rects})>1 or
                                             len({r.right() for r in value_rects})>1 or
                                             any(gap!=LAYOUT['document_metric_gap'] for gap in gaps)):

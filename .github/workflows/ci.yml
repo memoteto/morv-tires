@@ -278,6 +278,8 @@ jobs:
         run: python tools/rfq_samples.py ui_audit_out/rfq
       - name: قياس السجلات والمسودات والخمول دون زمن تجهيز البيانات
         run: python tools/ui_audit.py ui_audit_out --benchmark-documents
+      - name: قياس عرض جدول تقارير كبير (حتى 79 ألف صف)
+        run: python tools/ui_audit.py ui_audit_out --benchmark-reports
       - name: مركز الإشعارات بالثيمين والمقاسين المعتمدين
         run: python tools/w7_visual.py ui_audit_out/w7
       - name: نماذج المستندات المطبوعة

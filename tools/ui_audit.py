@@ -785,6 +785,25 @@ def _capture_purchase_reports(win, app, out, tag, report):
         _capture_whole_report(win, app, out, tag, report, key, _seed_purchases, end)
 
 
+def _seed_overview(con, admin):
+    """Credit sales with receipts and returns, expenses, cash closings, a partner and supplier purchases."""
+    from morv.infra import treasury
+    from tools.bench_reports import seed_dimensions, seed_installments, seed_purchases
+    seed_dimensions(con, admin, 40)
+    seed_purchases(con, admin, 30)
+    seed_installments(con, 20)
+    treasury.add_partner(con, admin, "شريك وهمي")
+
+
+def _capture_overview_reports(win, app, out, tag, report):
+    """The older catalogue reports that no phase captured yet, on one shared fake ledger shape."""
+    end = date.today().isoformat()
+    for key in ("income", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "daily_sales",
+                "stock_valuation", "slow_moving", "credit_aging", "aging", "suppliers", "supplier_aging", "collections",
+                "expenses", "cash_count_history", "item_card"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_overview, end)
+
+
 def _capture_installment_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
@@ -1556,6 +1575,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -1670,6 +1690,108 @@ def _screen_config(w: int, h: int) -> str:
     name = f"ui_audit_screen_{w}x{h}.json"
     Path(name).write_text(json.dumps(cfg), encoding="utf-8")
     return name
+
+
+def benchmark_reports(out: Path):
+    """Time the reports page rendering prepared tables of growing size, apart from SQL and fixture cost."""
+    import ctypes
+    import gc
+    import time
+    from unittest.mock import patch
+
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from morv.infra import reports, users
+    from morv.infra.db.bootstrap import open_main_db
+    from morv.ui import theme, workers
+    from morv.ui.reports_page import CUSTOM, ReportsPage
+    from morv.ui.session import Session
+    from morv.ui.widgets import dispose
+
+    def rss_kib():
+        if sys.platform == "linux":
+            return int(next(ln.split()[1] for ln in Path("/proc/self/status").read_text().splitlines()
+                            if ln.startswith("VmRSS:")))
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", ctypes.c_ulong), ("faults", ctypes.c_ulong), ("peak", ctypes.c_size_t),
+                        ("working", ctypes.c_size_t), ("a", ctypes.c_size_t), ("b", ctypes.c_size_t),
+                        ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("pagefile", ctypes.c_size_t),
+                        ("peak_pagefile", ctypes.c_size_t)]
+        info = Counters()
+        info.cb = ctypes.sizeof(info)
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(info), info.cb)
+        return info.working // 1024
+
+    def table(count):
+        rows = []
+        for i in range(count):
+            if i % 15 == 0:
+                rows.append(("head", (f"استحقاق {2026 + i // 180}-{i // 15 % 12 + 1:02d}", "", "", "", "", "")))
+            rows.append(("line", (f"BN-{i:07d}", f"عميل تقسيط رقم {i}", "1", 9000 + i, 4000, 5000 + i)))
+        return reports.Table("installment_expected", "التحصيل المتوقع للأقساط", "بيانات قياس",
+                             ("العقد", "العميل", "الأقساط", "المستحق", "المحصَّل", "المتبقي"),
+                             (reports.CODE, reports.TEXT, reports.CODE, reports.MONEY, reports.MONEY, reports.MONEY),
+                             tuple(rows), 1)
+
+    app = QApplication.instance() or QApplication([])
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    results = []
+    with tempfile.TemporaryDirectory(prefix="morv-ui-benchmark-") as folder:
+        os.environ["MORV_DATA_DIR"] = folder
+        con = open_main_db(Path(folder) / "benchmark.db")
+        try:
+            user = users.create_user(con, None, "benchmark", "مدير تجريبي", "Admin12345", "manager")
+            session = Session(con, user)
+            workers.SYNC = False
+            for count in (1000, 10000, 79000):
+                prepared = table(count)
+                with patch.object(reports, "build_for", return_value=prepared):
+                    before = rss_kib()
+                    start = time.perf_counter()
+                    page = ReportsPage(session)
+                    page.resize(1366, 600)
+                    page.show()
+                    page.set_filter(CUSTOM)
+                    page.report_combo.setCurrentIndex(page.report_combo.findData("installment_expected"))
+                    gap, last = [0.0], [time.perf_counter()]
+                    wait, pulse = QEventLoop(), QTimer(interval=5)
+
+                    def tick(gap=gap, last=last, wait=wait, page=page, prepared=prepared, start=start):
+                        now = time.perf_counter()
+                        gap[0] = max(gap[0], (now - last[0]) * 1000)
+                        last[0] = now
+                        if len(page.model.rows) >= len(prepared.rows) or now > start + 120:
+                            wait.quit()
+
+                    pulse.timeout.connect(tick)
+                    pulse.start()
+                    wait.exec()
+                    pulse.stop()
+                    ready_ms = (time.perf_counter() - start) * 1000
+                    if len(page.model.rows) < len(prepared.rows):
+                        raise RuntimeError("reports benchmark did not render every row")
+                    bar = page.view.verticalScrollBar()
+                    tick_start = time.perf_counter()
+                    bar.setValue(bar.maximum())
+                    _settle(app)
+                    scroll_ms = (time.perf_counter() - tick_start) * 1000
+                    after = rss_kib()
+                    dispose(page, app)
+                    workers.wait_all()
+                    gc.collect()
+                results.append(dict(rows=len(prepared.rows), ready_ms=round(ready_ms, 1),
+                                    event_gap_max_ms=round(gap[0], 1), scroll_to_end_ms=round(scroll_ms, 1),
+                                    rss_before_kib=before, rss_after_kib=after))
+                print(f"reports-benchmark: {results[-1]}", flush=True)
+        finally:
+            con.close()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "reports_benchmark.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
 
 
 def benchmark_documents(out: Path):
@@ -1864,6 +1986,8 @@ def main() -> int:
     out = Path(args[0] if args else "ui_audit_out")
     if "--benchmark-documents" in sys.argv:
         return benchmark_documents(out)
+    if "--benchmark-reports" in sys.argv:
+        return benchmark_reports(out)
     native = "--native" in sys.argv
     one = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--size=")), None)
     if one:
