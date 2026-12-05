@@ -16,12 +16,13 @@ def capture(out):
     from PySide6.QtCore import QRect,QPoint,Qt
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
-    from morv.infra import users,rfq,rfq_awards,purchasing
+    from morv.infra import users,rfq,rfq_awards,purchasing,supplier_offers
     from morv.infra.db.connection import open_db
     from morv.infra.db.migrator import migrate
     from morv.ui.session import Session
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
     from morv.ui.rfq_decision import DecisionDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
@@ -192,8 +193,8 @@ def capture(out):
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
                                   for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
-                                  ('advisory_empty',lambda:QuoteDialog(session,advisory=True)),
-                                  ('advisory_filled',lambda:QuoteDialog(session,None,incoming.revision_id,advisory=True)),
+                                  ('advisory_empty',lambda:SupplierQuoteDialog(session)),
+                                  ('advisory_filled',lambda:SupplierQuoteDialog(session,supplier_offers.get_offer(con,user,incoming.offer_id))),
                                   ('advisory_compare',lambda:DecisionDialog(session,decisions,advisory=True)),
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
@@ -467,7 +468,11 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if isinstance(root,SupplierQuoteDialog):
+                                for button in (root.save_btn,root.cancel_btn):
+                                    if not button.visibleRegion().contains(button.rect()):
+                                        raise RuntimeError(f'{tag}: quotation footer action clipped')
+                            if hasattr(root,'add_button') and not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')

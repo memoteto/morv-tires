@@ -4,19 +4,22 @@ from morv.core.text import ltr
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.summary_widgets import read_only_table
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import muted
+from PySide6.QtWidgets import QLabel
+from morv.ui.modal import Modal
+from morv.ui.widgets import InvoiceTotal, kv_row, muted, section_card
 
 
 def _amount(value):
     return f'{ltr(fmt(value))} ج.م'
 
 
-class FinancialDetailsDialog(DocumentTableDialog):
+class FinancialDetailsDialog(Modal):
     """Keep tier segments distinct and show their existing calculator results on row selection."""
     release_on_close = True
 
-    def __init__(self, title, rows, economic, payable, parent=None):
-        super().__init__(title, parent)
+    def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False):
+        super().__init__(title, parent, size='large' if advisory else 'table')
+        self.advisory = advisory
         self.rows = tuple(rows)
         hint = muted('اختر سطرًا لعرض تفاصيله المالية. يظهر كل سعر من شرائح الكمية في سطر مستقل.')
         hint.setWordWrap(True)
@@ -30,9 +33,28 @@ class FinancialDetailsDialog(DocumentTableDialog):
         self.details = muted('')
         self.details.setWordWrap(True)
         self.body.addWidget(self.details)
-        self.totals = muted(f'إجمالي التكلفة الاقتصادية: {_amount(economic)} · إجمالي المستحق: {_amount(payable)}')
-        self.totals.setWordWrap(True)
-        self.body.addWidget(self.totals)
+        if advisory:
+            self.details.hide()
+            card, body, _ = section_card('تفاصيل الصنف المحدد', 'fa6-percent', compact=True)
+            self.values = {}
+            for key, label in (('basis','أساس الضريبة'),('line_discount','خصم الصنف'),
+                               ('invoice_share','خصم العرض'),('freight_share','الشحن'),('tax','الضريبة'),
+                               ('deductible_tax','الضريبة القابلة للخصم'),('economic','التكلفة الاقتصادية'),
+                               ('payable','المبلغ المتوقع')):
+                value = QLabel('—')
+                field_row = kv_row(label, value)
+                body.addWidget(field_row)
+                self.values[key] = (field_row,value)
+            self.body.addWidget(card)
+            self.totals = InvoiceTotal('إجمالي المقارنة', compact=True)
+            self.totals.value.setText(_amount(payable))
+            self.body.addWidget(self.totals)
+            if economic != payable:
+                self.body.addWidget(kv_row('إجمالي التكلفة الاقتصادية', QLabel(_amount(economic))))
+        else:
+            self.totals = muted(f'إجمالي التكلفة الاقتصادية: {_amount(economic)} · إجمالي المستحق: {_amount(payable)}')
+            self.totals.setWordWrap(True)
+            self.body.addWidget(self.totals)
         self.view.selectionModel().currentRowChanged.connect(self.show_row)
         self.add_close_footer()
         if self.rows:
@@ -44,6 +66,12 @@ class FinancialDetailsDialog(DocumentTableDialog):
             self.details.clear()
             return
         _supplier, _item, basis, line = self.rows[index.row()]
+        if self.advisory:
+            for key, (row,value) in self.values.items():
+                amount = basis if key=='basis' else getattr(line,key)
+                value.setText(amount if key=='basis' else _amount(amount))
+                row.setVisible(bool(amount) and (key!='economic' or line.economic!=line.payable))
+            return
         self.details.setText(
             f'أساس سعر الوحدة: {basis}\n'
             f'خصم السطر: {_amount(line.line_discount)} · حصة خصم الفاتورة: {_amount(line.invoice_share)} · '

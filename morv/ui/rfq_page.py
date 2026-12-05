@@ -37,11 +37,11 @@ class RfqPage(ListPage):
                ('الأسطر', lambda r:str(r[7])), ('الموردون', lambda r:str(r[8]))]
 
     filters_as_dropdown = True
-    offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','العروض الملغاة'),('all','كل العروض')]
+    offer_filters = [('offered','العروض السارية'),('expired','المنتهية'),('withdrawn','العروض الملغاة'),('all','كل العروض')]
     offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
-                     ('التاريخ',lambda r:r[3]),('الأصناف',lambda r:str(r[11])),
-                     ('قيمة العرض (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
-                     ('الحالة',lambda r:'ملغى' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
+                     ('التاريخ',lambda r:r[3]),('عدد الأصناف',lambda r:str(r[11])),
+                     ('إجمالي العرض (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
+                     ('الحالة',lambda r:'ملغى' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'ساري')]
 
     def __init__(self, session, *, requests=False):
         self.requests_mode = requests
@@ -51,7 +51,7 @@ class RfqPage(ListPage):
         self.selected_quotes = {}
         if not requests:
             self.columns,self.filters = self.offer_columns,self.offer_filters
-            self.add_label = 'عرض مورد جديد'
+            self.add_label = 'عرض سعر جديد'
             self.search_placeholder = 'المورد أو رقم العرض أو الصنف أو الكود'
         super().__init__(session)
         self.model.checked_ids = None if requests else set()
@@ -65,6 +65,10 @@ class RfqPage(ListPage):
         self.mode.addItem('العروض المحفوظة',False)
         self.mode.addItem('الطلبات السابقة' if self.advisory else 'طلبات عروض الأسعار — اختياري',True)
         self.mode.setCurrentIndex(1 if self.requests_mode else 0)
+        if self.advisory:
+            self.mode.setParent(self)
+            self.mode.hide()
+            return None
         return self.mode
 
     def change_mode(self):
@@ -82,7 +86,7 @@ class RfqPage(ListPage):
         self.filter_key = self.filters[0][0]
         self.sync_selection()
         self.search.setPlaceholderText('رقم الطلب أو الملاحظات' if self.requests_mode else 'المورد أو رقم العرض أو الصنف أو الكود')
-        self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض مورد جديد')
+        self.add_btn.setText('طلب عرض أسعار جديد' if self.requests_mode else 'عرض سعر جديد')
         self.add_btn.setVisible(not (self.advisory and self.requests_mode))
         self.add_btn.setEnabled(self.can_edit())
         self.reload()
@@ -98,6 +102,11 @@ class RfqPage(ListPage):
             self.compare_selected,'fa6-eye')
         self.sync_selection()
         for b in (button,self.clear_hidden_button,self.compare_button):space_button_icon(b)
+        if self.advisory:
+            from morv.ui.widgets import menu_button
+            history = menu_button('المزيد', [('العروض السابقة والطلبات', lambda:self.mode.setCurrentIndex(1),True),
+                ('عروض الموردين',lambda:self.mode.setCurrentIndex(0),True)], 'fa6-clock')
+            return [history,button,self.clear_hidden_button,self.compare_button]
         return [button,self.clear_hidden_button,self.compare_button]
 
     def sync_selection(self):
@@ -246,8 +255,11 @@ class RfqPage(ListPage):
             if quote and quote['request_id'] is not None and self.advisory:
                 self.show_preview_id(row_id)
                 return
-            dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,
-                                 self,advisory=self.advisory)
+            if self.advisory:
+                from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+                dialog = SupplierQuoteDialog(self.session, quote, self)
+            else:
+                dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
             if dialog.exec() and dialog.saved:
                 if dialog.saved.offer_id in self.selected_quotes:
                     self.drop_selected({dialog.saved.offer_id})
@@ -326,7 +338,7 @@ class RfqPage(ListPage):
     def offer_preview(self, offer_id):
         quote = supplier_offers.get_offer(self.session.con,self.session.user,offer_id)
         state = ('ملغى' if quote['state']=='withdrawn' else
-                 'منتهي' if quote['expires']<date.today().isoformat() else 'قائم')
+                 'منتهي' if quote['expires']<date.today().isoformat() else 'ساري')
         self.heading(f"{quote['supplier_name']} — عرض {offer_id}",state)
         self.summary_details([(caption,ltr(value)) for caption,value in (
             ('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
@@ -335,7 +347,7 @@ class RfqPage(ListPage):
         total = supplier_offers.offer_total(quote['lines'], quote['terms'])
         count = len({line.offered_item_id for line in quote['lines']})
         amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
-        self.summary_metrics([('قيمة العرض',amount),('عدد الأصناف',str(count))])
+        self.summary_details([('إجمالي العرض',amount),('عدد الأصناف',str(count))])
         progress = supplier_offers.commitment_totals(self.session.con,self.session.user,offer_id)
         if progress['approved']:
             self.summary_section('اعتمادات سابقة')
@@ -346,7 +358,7 @@ class RfqPage(ListPage):
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
             price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
             rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—')))
-        self.summary_table(['الصنف','الكمية المعروضة','السعر','DOT'],rows,multiline_rows=True)
+        self.summary_records(['الصنف','الكمية','السعر','DOT'],rows)
         terms=quote['terms']
         details = []
         if terms.freight_amount:
@@ -386,7 +398,7 @@ class RfqPage(ListPage):
             details += [f"الشحن {fmt(terms.freight_amount)} ج.م · الخصم {fmt(terms.invoice_discount.value)} {'%' if terms.invoice_discount.kind=='percent' else 'ج.م'}",
                         f"أجل {terms.payment_days} يومًا · التوريد {terms.lead_days if terms.lead_days is not None else 'غير محدد'} · أساس الضريبة {dict(PRICE_MODES)[terms.price_mode]}",
                         terms.notes,terms.warranty,terms.unmodeled_conditions,row[4]]
-            records.append(HistoryRecord(row[0],[str(row[1]),row[2],'ملغى' if row[3]=='withdrawn' else 'قائم'],False,'\n'.join(details)))
+            records.append(HistoryRecord(row[0],[str(row[1]),row[2],'ملغى' if row[3]=='withdrawn' else 'ساري'],False,'\n'.join(details)))
         dialog=HistoryDialog('آخر 300 إصدار لعرض المورد',self,headings=['الإصدار','التاريخ','الحالة'],reverse_text='غير قابل للعكس')
         dialog.set_records(records)
         dialog.exec()

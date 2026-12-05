@@ -27,6 +27,36 @@ class IncomingUiTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def test_central_supplier_editor_revision_preserves_terms_and_no_posting(self):
+        from morv.core.rfq import Discount, QuantityPrice
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.adaptive_layout import InvoiceWorkspace
+        from morv.ui.invoice_lines import InvoiceLineTable
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args()
+        args['lines'] = (replace(args['lines'][0],discount=Discount('percent',500),
+                                 tiers=(QuantityPrice(5,11000),),notes='existing commercial terms'),)
+        saved = rfq.save_quote(self.f.con,self.f.by,**args)
+        original = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        before = {table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in
+                  ('rfq_awards','purchase_invoices','journal_entries','stock_movements','supplier_availability_changes')}
+        window = own_widget(self,SupplierQuoteDialog(self.session,original))
+        window.show()
+        self.assertIsInstance(window.workspace,InvoiceWorkspace)
+        self.assertIsInstance(window.line_table,InvoiceLineTable)
+        self.assertEqual(window.lines(),original['lines'])
+        self.assertEqual(window.read_terms(),original['terms'])
+        window._rows[0]['qty'].setValue(12)
+        window._rows[0]['price'].setText('150.00')
+        window.refresh()
+        self.assertNotEqual(window.total.value.text(),'—')
+        window.save()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        self.assertEqual(current['lines'][0],replace(original['lines'][0],available_qty=12,unit_price=15000))
+        self.assertEqual(current['terms'],original['terms'])
+        self.assertEqual(before,{table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in before})
+
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog
 

@@ -33,6 +33,8 @@ class DecisionMatrix(QAbstractTableModel):
         if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if section < 3:
+            if section == 1 and self.w.advisory:
+                return 'الكمية\nالمطلوبة' if role == Qt.ItemDataRole.DisplayRole else 'الكمية المطلوبة'
             if section == 2 and role == Qt.ItemDataRole.DisplayRole:
                 return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
@@ -122,6 +124,9 @@ class DecisionMatrix(QAbstractTableModel):
                 return 'حدد المطلوب لحساب الإجمالي'
             if result is None or result.plan is None:
                 return 'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م'
+            if self.w.advisory:
+                return (f'الإجمالي: {ltr(fmt(result.plan.payable))} ج.م' if result.plan.economic==result.plan.payable else
+                        f'المبلغ المتوقع: {ltr(fmt(result.plan.payable))} ج.م\nالتكلفة: {ltr(fmt(result.plan.economic))} ج.م')
             return f'المستحق: {ltr(fmt(result.plan.payable))} ج.م\nالاقتصادي: {ltr(fmt(result.plan.economic))} ج.م'
         entry = self.w.entries[row]
         if role == Qt.ItemDataRole.UserRole:
@@ -181,7 +186,8 @@ class DecisionMatrix(QAbstractTableModel):
         issues = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if issues:
             return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
-        chosen = f' · شراء: {ltr(str(selected))} ✓' if selected else ''
+        label = 'مقترح' if self.w.advisory else 'شراء'
+        chosen = f' · {label}: {ltr(str(selected))} ✓' if selected else ''
         caption = 'معروض' if self.w.advisory else 'متاح'
         return f'{unit}\n{caption}: {ltr(available)}{chosen}\n{dot}'
 

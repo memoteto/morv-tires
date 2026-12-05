@@ -92,7 +92,9 @@ class DecisionDialog(DocumentTableDialog):
             self.search_button.hide()
             self.reload_button.hide()
             self.details_button.hide()
-            self.financial_button.setText('نتيجة المقارنة')
+            self.best_button.setText('مورد واحد' if not self.single_offer else 'حساب العرض')
+            self.suggest_button.setText('عدة موردين')
+            self.financial_button.setText('التفاصيل')
         self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.add_need)
         self.search_field = field('بحث الصنف لإضافته إلى الاحتياج',self.item_search)
         self.search_field.hide()
@@ -104,11 +106,16 @@ class DecisionDialog(DocumentTableDialog):
         self.proxy.setSourceModel(self.matrix)
         self.proxy.setFilterRole(Qt.ItemDataRole.UserRole)
         fm = self.fontMetrics()
+        if advisory:
+            font = self.font()
+            font.setWeight(QFont.Weight.DemiBold)
+            from PySide6.QtGui import QFontMetrics
+            fm = QFontMetrics(font)
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
-                  fm.horizontalAdvance('المطلوب')+24,
-                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+36)
+                  fm.horizontalAdvance('الكمية' if advisory else 'المطلوب')+36,
+                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+48)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
-            summary_caption='إجمالي المطلوب من كل مورد')
+            summary_caption='تكلفة الكميات المطلوبة' if advisory else 'إجمالي المطلوب من كل مورد')
         self.editor = DecisionEditor(self.table.view,self)
         self.table.view.setItemDelegate(self.editor)
         self.need_editor = DecisionEditor(self.table.fixed,self)
@@ -148,7 +155,7 @@ class DecisionDialog(DocumentTableDialog):
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
-        self.total = muted('أدخل الاحتياج الفعلي ثم اختر طريقة الشراء.')
+        self.total = muted('أدخل الكميات المطلوبة للمقارنة' if advisory else 'أدخل الاحتياج الفعلي ثم اختر طريقة الشراء.')
         self.total.setWordWrap(True)
         self.add_footer_widget(self.total)
         if advisory:
@@ -382,9 +389,13 @@ class DecisionDialog(DocumentTableDialog):
             if any(data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
                 self.total.setText('الحساب غير مكتمل؛ شروط تحتاج مراجعة')
             else:
-                self.total.setText(f'الاقتصادي: {ltr(fmt(plan.economic))} ج.م\nالمستحق: {ltr(fmt(plan.payable))} ج.م')
+                if self.advisory:
+                    self.total.setText(f'إجمالي المقارنة: {ltr(fmt(plan.payable))} ج.م' if plan.economic==plan.payable else
+                        f'التكلفة الاقتصادية: {ltr(fmt(plan.economic))} ج.م\nالمبلغ المتوقع: {ltr(fmt(plan.payable))} ج.م')
+                else:
+                    self.total.setText(f'الاقتصادي: {ltr(fmt(plan.economic))} ج.م\nالمستحق: {ltr(fmt(plan.payable))} ج.م')
         else:
-            self.total.setText('لم تحدد خطة شراء صالحة بعد.')
+            self.total.setText('أدخل الكميات المطلوبة للمقارنة' if self.advisory else 'لم تحدد خطة شراء صالحة بعد.')
         self.plan_model.reset_rows(rows)
         self.financial_button.setEnabled(bool(self.financial_rows()))
         self.update_savings()
@@ -392,7 +403,8 @@ class DecisionDialog(DocumentTableDialog):
         self.update_approval()
 
     def update_savings(self):
-        self.legend.setText('الأخضر ✓: مختار للشراء.' if not self.single_offer else
+        self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else
+                            'الأخضر ✓: مختار للشراء.' if not self.single_offer else
                             'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setToolTip('')
         plan = self.plan
@@ -406,8 +418,11 @@ class DecisionDialog(DocumentTableDialog):
             return
         baseline = min(candidates, key=lambda p:p.economic)
         delta = baseline.economic - plan.economic
+        if self.advisory and not delta:
+            return
         label = ('توفير اقتصادي' if delta >= 0 else 'زيادة في التكلفة الاقتصادية')
-        self.legend.setText(f'الأخضر ✓: مختار للشراء. · {label}: {ltr(fmt(abs(delta)))} ج.م '
+        prefix = 'الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.'
+        self.legend.setText(f'{prefix} · {label}: {ltr(fmt(abs(delta)))} ج.م '
                             'مقارنة بأقل تكلفة محسوبة لمورد واحد')
         self.legend.setToolTip(f'المرجع الاقتصادي: {ltr(fmt(baseline.economic))} ج.م؛ '
                                'المقارنة لنفس الاحتياج الكامل، ولا تعني فرق النقد المستحق.')
@@ -498,7 +513,11 @@ class DecisionDialog(DocumentTableDialog):
             if self.advisory and quote['request_id'] is not None:
                 self.notice.show_message('عرض مرتبط بطلب سابق؛ محفوظ للرجوع إليه فقط')
                 return
-            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self,advisory=self.advisory)
+            if self.advisory:
+                from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+                dialog = SupplierQuoteDialog(self.session,quote,self)
+            else:
+                dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self)
             if dialog.exec() and dialog.saved:
                 self.selection = tuple(sorted((oid,dialog.saved.revision_id if oid==identity else revision)
                                               for oid,revision in self.selection))
@@ -578,8 +597,8 @@ class DecisionDialog(DocumentTableDialog):
         if not rows:
             self.notice.show_message('احسب خطة شراء محدثة أولًا وراجع شروطها')
             return
-        FinancialDetailsDialog('التفاصيل المالية لخطة الشراء', rows, self.plan.economic,
-                               self.plan.payable, self).exec()
+        FinancialDetailsDialog('تفاصيل المقارنة' if self.advisory else 'التفاصيل المالية لخطة الشراء',
+                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory).exec()
 
     def edit_need(self, index):
         if index.isValid() and index.column()==0:
