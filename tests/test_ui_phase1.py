@@ -167,7 +167,7 @@ class LoginTest(_Base):
                     dlg = own_widget(self, LoginDialog(self.con))
                     health.assert_not_called()
                 dlg.show()
-                self.assertTrue(wait_until(lambda: dlg.login_btn.isVisible()))
+                self.assertTrue(wait_until(dlg.login_btn.isVisible))
                 labels = [w.text() for w in dlg.findChildren(QLabel)]
                 self.assertIn("مورف للإطارات والبطاريات", labels)
                 self.assertNotIn("اختر المستخدم وأدخل كلمة المرور", labels)
@@ -180,7 +180,7 @@ class LoginTest(_Base):
                 print(f"login dark={dark}: {dlg.width()}x{dlg.height()}", flush=True)
                 dlg.password.setText("wrong")
                 dlg.try_login()
-                self.assertTrue(wait_until(lambda: dlg.notice.isVisible()
+                self.assertTrue(wait_until(lambda dlg=dlg: dlg.notice.isVisible()
                                            and dlg.rect().contains(dlg.login_btn.geometry())))
                 self.assertIn("غير صحيحة", dlg.notice.text())
                 self.assertIsNone(dlg.user)
