@@ -9,7 +9,7 @@ from tests.test_ui_sales import _Fixture
 
 @require_qt()
 class QuoteDocumentsTest(_Fixture, unittest.TestCase):
-    def saved_quote(self, registered=False):
+    def saved_quote(self, registered=False, *, line_count=1):
         from datetime import date, timedelta
         from morv.infra import sale_quotes, shop, whatsapp
 
@@ -22,7 +22,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             current = whatsapp.load(self.con)
             whatsapp.save(self.con, self.admin, replace(current, enabled=True, enabled_types=("sale_quote",)),
                           expected=current)
-        lines = (sale_quotes.QuoteLine(item, 2, 100, specifications="مواصفات 205/60R16"),)
+        lines = (sale_quotes.QuoteLine(item, 2, 100, specifications="مواصفات 205/60R16"),) * line_count
         saved = sale_quotes.save_quote(self.con, self.admin, request_key="document-quote-01",
                                        issued=date.today().isoformat(),
                                        expires=(date.today() + timedelta(days=7)).isoformat(),
@@ -49,6 +49,8 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         self.assertIsNotNone(dlg.image)
         self.assertFalse(dlg.image.isNull())
         self.assertEqual(dlg.image.width(), 1440)
+        self.assertGreater(dlg.image.height(), 0)
+        self.assertLessEqual(dlg.image.height(), 4320)
         self.assertTrue(any(dlg.image.pixelColor(x, y).value() < 240
                             for x in range(0, dlg.image.width(), 8) for y in range(0, dlg.image.height(), 8)))
         path = Path(self.tmp) / "quote.png"
@@ -151,3 +153,39 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             open_url.assert_called_once()
         self.assertEqual(whatsapp_history.history(self.con, self.admin, "customer", cid)[0].status, "opened")
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, quote["quote_id"])["state"], "draft")
+
+    def test_long_saved_quote_disables_png_before_picker_and_keeps_pdf(self):
+        from pathlib import Path
+        from morv.infra import whatsapp_consents
+        from morv.ui.sale_quote_documents import QuoteDocumentPreview, QuoteShareDialog
+
+        quote = self.saved_quote(registered=True, line_count=300)
+        whatsapp_consents.grant(self.con, self.admin, "customer", quote["customer_id"], "sale_quote",
+                                "01000000011", confirmed=True, expected=None)
+        before = tuple(self.con.iterdump())
+        preview = self.destroy_on_cleanup(QuoteDocumentPreview(self.session, quote))
+        self.assertIsNone(preview.image)
+        self.assertGreater(preview.page_count, 1)
+        self.assertEqual(preview.save_btn.text(), "حفظ PDF")
+        dlg = self.destroy_on_cleanup(QuoteShareDialog(self.session, quote))
+        self.assertFalse(dlg.image_button.isEnabled())
+        dlg.phone.setCurrentIndex(1)
+        self.assertFalse(dlg.image_button.isEnabled())
+        self.assertIn("PDF", dlg.image_button.toolTip())
+        self.assertIn("PDF", dlg.notice.text())
+        self.assertTrue(dlg.save_button.isEnabled())
+        self.assertTrue(dlg.open_button.isEnabled())
+        with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName") as picker:
+            dlg.save_image()
+            picker.assert_not_called()
+        dlg.phone.setCurrentIndex(0)
+        self.assertFalse(dlg.save_button.isEnabled())
+        dlg.phone.setCurrentIndex(1)
+        self.assertFalse(dlg.image_button.isEnabled())
+        pdf = Path(self.tmp) / "long.pdf"
+        with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName", return_value=(str(pdf), "")), patch(
+                "morv.ui.whatsapp_documents.QDesktopServices.openUrl") as open_url:
+            dlg.save_invoice()
+            open_url.assert_not_called()
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+        self.assertEqual(tuple(self.con.iterdump()), before)

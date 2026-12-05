@@ -1618,9 +1618,12 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
 def validate_capture_report(out, report, size, *, documents_only=False):
     """Fail for capture errors or missing evidence, not informational geometry findings."""
     w, h = size
+    from tools.sale_quote_samples import QUOTE_CAPTURE_STATES
+
     required = set()
     for mode in ("light", "dark"):
         tag = f"{w}x{h}_{mode}"
+        required.update(f"dlg_sale_quote_{state}_{tag}" for state in QUOTE_CAPTURE_STATES)
         for state in ("choose", "message"):
             required.add(f"dlg_whatsapp_sale_{state}_{tag}")
         for kind in ("customer", "supplier"):
@@ -1648,6 +1651,13 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             path = out / f"{name}.png"
             if not path.is_file() or path.stat().st_size == 0:
                 errors.append(f"missing or empty PNG: {name}")
+    for mode in ("light", "dark"):
+        tag = f"{w}x{h}_{mode}"
+        export = entries.get(f"dlg_sale_quote_document_{tag}", {}).get("export_png", {})
+        path = out / f"sale_quote_export_{tag}.png"
+        if (not path.is_file() or not export or path.stat().st_size != export.get("bytes")
+                or export.get("width") != 1440 or not 0 < export.get("height", 0) <= 4320):
+            errors.append(f"missing or invalid quote PNG evidence: {tag}")
     if errors:
         raise RuntimeError("audit: incomplete capture report\n" + "\n".join(errors))
 
