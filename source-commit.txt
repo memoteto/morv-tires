@@ -1,0 +1,5 @@
+source_ref=phase-rep04-profit-grouping
+source_sha=2297daced8e4cfa5a9baaf35677954ff8532bef0
+checkout_sha=35657aa450768271a7e1a3f460f2946f876188ed
+run_id=47498272963
+run_attempt=1
