@@ -130,7 +130,7 @@ class SameNameCustomersTest(_Profit):
         self.discounted_sale()
         self.sell("2026-11-16", [SaleLineIn(self.service, 1, 50000)], [Payment("cash", 50000, received=50000)])
         for customer, amount in ((None, 100000), (self.cust, 200000)):
-            self.sell("2026-12-10", [SaleLineIn(self.service, 1, amount)],
+            self.sell("2026-12-01", [SaleLineIn(self.service, 1, amount)],
                       [Payment("cash", amount, received=amount)], customer=customer)
         self.assert_customer_totals(NOV, 785000, 375000)
         self.assert_customer_totals(DEC, 300000, 300000)
@@ -152,8 +152,8 @@ class SameNameCustomersTest(_Profit):
                 "INSERT INTO customers(name,name_norm,mobile,credit_limit) VALUES (?,?,?,500000) RETURNING id",
                 (name, name, phone)).fetchone()[0])
         for customer, amount, day in ((ids[0], 100000, "2026-11-12"), (ids[1], 200000, "2026-11-13"),
-                                      (ids[2], 300000, "2026-11-14"), (ids[3], 400000, "2026-12-14"),
-                                      (ids[2], 500000, "2026-12-15")):
+                                      (ids[2], 300000, "2026-11-14"), (ids[3], 400000, "2026-12-02"),
+                                      (ids[2], 500000, "2026-12-03")):
             self.sell(day, [SaleLineIn(self.service, 1, amount)], [Payment("cash", amount, received=amount)],
                       customer=customer)
         self.assert_customer_totals(NOV, 1200000, 880000)
