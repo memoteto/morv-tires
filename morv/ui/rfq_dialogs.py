@@ -847,9 +847,14 @@ class QuoteDialog(DocumentDraftDialog):
             self.totals.hide()
             self.summary.setText("الحساب غير مكتمل: توجد شروط تحتاج مراجعة منفصلة")
             return
-        for label,value in zip(self.summary_labels,(result.gross,result.discounts,result.freight,
-                result.before_tax,result.tax,result.payable),strict=True):
+        values = (result.gross,result.discounts,result.freight,result.before_tax,result.tax,result.payable)
+        for index,(label,value) in enumerate(zip(self.summary_labels,values,strict=True)):
             label.setText(ltr(fmt(value))+" ج.م" if self.request is None else fmt(value))
+            if self.request is None:
+                show = index in (0,5) or value != 0
+                if index==3 and result.before_tax==result.gross and not result.discounts and not result.freight:
+                    show = False
+                label.parentWidget().setVisible(show)
         self.totals.show()
         supplied = {}
         for line in self.lines:

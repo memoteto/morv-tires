@@ -50,9 +50,7 @@ def convert(con, by, *, award_id, quote_id, request_key, supplier_invoice_no, in
             if current['token'] != expected_preview:
                 raise RfqError('تغير الاستلام أو الإلغاء أو أساس الفاتورة؛ راجع المعاينة مجددًا')
         terms = basket["terms"]
-        if basket["price"].freight > 0 and (terms.freight_basis == "manual" or terms.freight_scope != "per_order"):
-            raise RfqError("شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا")
-        enabled = receipt_tax_enabled(con, terms)
+        enabled = check_receipt_terms(con, terms, basket["price"])
         pieces, discount, freight = _receipt_pieces(con, basket, receipts, dots, enabled)
         request = PurchaseRequest(
             key, basket["supplier_id"], invoice_no, invoice_date, [p[1] for p in pieces], received_date,
@@ -82,9 +80,7 @@ def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=No
     basket = _basket(con, award_id, quote_id)
     _check_due_basis(basket, invoice_date, received_date)
     terms = basket['terms']
-    if basket['price'].freight > 0 and (terms.freight_basis == 'manual' or terms.freight_scope != 'per_order'):
-        raise RfqError('شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا')
-    enabled = receipt_tax_enabled(con, terms)
+    enabled = check_receipt_terms(con, terms, basket['price'])
     dots = dict(dots or {})
     pieces, discount, freight = _receipt_pieces(con, basket, receipts, dots, enabled)
     lines = [piece for _, piece in pieces]
@@ -109,7 +105,9 @@ def preview(con, by, *, award_id, quote_id, receipts, dots=None, invoice_date=No
                 difference=economic + deductible - approved)
 
 
-def receipt_tax_enabled(con, terms):
+def check_receipt_terms(con, terms, price):
+    if price.freight > 0 and (terms.freight_basis == 'manual' or terms.freight_scope != 'per_order'):
+        raise RfqError('شحن العرض اليدوي أو لكل تسليم غير مدعوم في التحويل؛ سجّل الفاتورة يدويًا')
     enabled = settings.get(con, 'tax.enabled', '0') == '1'
     if not enabled and terms.price_mode != 'none':
         raise RfqError('أساس ضريبة العرض يتطلب تفعيل الضريبة من إعدادات البرنامج؛ لا ترحيل صامت')

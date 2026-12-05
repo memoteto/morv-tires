@@ -7,13 +7,14 @@ from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEd
 from morv.core.money import fmt
 from morv.core.rfq_compare import Pick, build_plan, compare_offers, line_issues, offer_issues, search
 from morv.core.text import ltr
-from morv.infra import rfq_comparison
+from morv.infra import rfq_comparison, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_pricing import price_basket
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.frozen_table import FrozenDocumentTable
 from morv.ui.item_search import ItemSearch
+from morv.ui.modal import ask
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
 from morv.ui.rfq_references import RfqReferences
 from morv.ui.summary_widgets import read_only_table
@@ -494,6 +495,17 @@ class DecisionDialog(DocumentTableDialog):
         self.update_approval()
         if not self.approve_button.isEnabled():
             self.notice.show_message('أكمل الاحتياج والاختيار والحساب وسبب القرار قبل الاعتماد')
+            return
+        blockers = []
+        for index, price in self.plan.baskets:
+            offer = self.data.offers[index]
+            try:
+                rfq_purchase.check_receipt_terms(self.session.con,offer.terms,price)
+            except ValueError as error:
+                blockers.append(f'{offer.name}: {error}')
+        if blockers and not ask(self,'تنبيه قبل اعتماد الشراء',
+                'لن تتمكن من تحويل بعض العروض إلى فاتورة بالإعدادات الحالية.\n' +
+                '\n'.join(blockers) + '\nهل تريد اعتماد الشراء فقط والاستلام لاحقًا؟'):
             return
         signature = (self.data.token,self.method,tuple(sorted(self.picks.items())),self.reason.text())
         if self._key is None or self._key[0]!=signature:

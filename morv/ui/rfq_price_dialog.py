@@ -1,5 +1,5 @@
 """Read-only supplier price history: quotes and actual purchases side by side, never averaged."""
-from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
@@ -54,6 +54,9 @@ class PriceHistoryDialog(DocumentTableDialog):
             ("أساس السعر", lambda p: p.basis), ("DOT", lambda p: ltr(p.dot) if p.dot else "—"),
             ("الحالة", lambda p: p.status), ("المرجع", lambda p: ltr(p.ref))])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 1, 2: 3, 3: 4, 4: 1, 5: 2, 6: 2, 7: 1, 8: 2, 9: 2})
+        self.view.setWordWrap(True)
+        self.view.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.view.columns.multiline_rows = True
         self.view.viewport().installEventFilter(self)
         paging = QHBoxLayout()
         self.previous, self.next = QPushButton("السابق"), QPushButton("التالي")
@@ -98,13 +101,15 @@ class PriceHistoryDialog(DocumentTableDialog):
         rows = self._visible_rows(rows)
         more = len(rows) > PAGE
         self.model.reset_rows(rows[:PAGE])
+        self.view.columns.schedule()
         self.previous.setEnabled(self.page > 0)
         self.next.setEnabled(more)
         paged = self.page > 0 or more
         for widget in (self.previous,self.next,self.label):
             widget.setVisible(paged)
         self.label.setText(f"الصفحة {self.page + 1}")
-        self.note.setText("" if rows else "لا توجد أسعار مطابقة.")
+        self.note.setText(f"النتائج المعروضة: {self.page*PAGE+1}–{self.page*PAGE+min(len(rows),PAGE)}"
+                          if rows else "لا توجد أسعار مطابقة.")
         if not self.session.can("purchases.rfq.view"):
             self.note.setText("لا تملك صلاحية عرض تاريخ الأسعار.")
         elif not rfq_prices.can_see_purchases(self.session.con,self.session.user):

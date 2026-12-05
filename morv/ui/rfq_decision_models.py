@@ -59,6 +59,21 @@ class DecisionMatrix(QAbstractTableModel):
         need = self.need(index.row())
         return self.w.eligible_cells.get((need.request_line_id,index.column()-3),()) if need else ()
 
+    def dot_label(self, entry, dot):
+        if not dot:
+            return 'DOT غير محدد'
+        today = date.fromisoformat(self.w.data.today)
+        current = age_weeks(dot,today)
+        if current is None:
+            return f'DOT {ltr(dot)}'
+        ages = [age_weeks(source['line'].dot,today)
+                for (_,item_id),sources in self.w.raw_cells.items() if item_id==entry['item_id']
+                for source in sources if source['line'].dot and source['available']
+                and source['verified'] and not source['blocked']]
+        if any(age is not None and age<current for age in ages):
+            return f'DOT {ltr(dot)} · أقدم من دفعة أخرى'
+        return f'DOT {ltr(dot)}'
+
     def quoted_cell(self, entry, offer, role):
         sources = self.w.raw_cells.get((offer.quote_id,entry['item_id']),())
         if not sources:
@@ -86,7 +101,7 @@ class DecisionMatrix(QAbstractTableModel):
         line = source['line']
         free = ('تحتاج تأكيد المورد' if not source['verified'] else
                 'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
-        return f'{unit}\nمتاح: {ltr(free)}\nDOT {ltr(line.dot or "غير محدد")}'
+        return f'{unit}\nمتاح: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -142,7 +157,7 @@ class DecisionMatrix(QAbstractTableModel):
             return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
         prices = [line.unit_price for _,line in lines if line.unit_price is not None]
         unit = ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
-        dot = lines[0][1].dot or 'غير محدد' if len(lines)==1 else f'{len(lines)} دفعات'
+        dot = self.dot_label(entry,lines[0][1].dot) if len(lines)==1 else f'DOT: {len(lines)} دفعات'
         groups = {}
         for li,line in lines:
             group,limit = offer.capacity_groups[li]
@@ -158,7 +173,7 @@ class DecisionMatrix(QAbstractTableModel):
         if issues:
             return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
         chosen = f' · شراء: {ltr(str(selected))} ✓' if selected else ''
-        return f'{unit}\nمتاح: {ltr(available)}{chosen}\nDOT {ltr(dot)}'
+        return f'{unit}\nمتاح: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable

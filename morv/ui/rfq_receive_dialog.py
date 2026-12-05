@@ -29,7 +29,7 @@ class ReceiveModel(QAbstractTableModel):
             zip(self.lines,self.quantities,self.dots,strict=True)} if keep_values else {}
         self.beginResetModel()
         self.lines = tuple(lines)
-        self.quantities = [min(old.get(x['id'],(0,''))[0],x['remaining']) for x in self.lines]
+        self.quantities = [old.get(x['id'],(0,''))[0] for x in self.lines]
         self.dots = [old.get(x['id'],(0,x['dot'] or ''))[1] for x in self.lines]
         self.endResetModel()
 

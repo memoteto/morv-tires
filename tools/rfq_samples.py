@@ -159,10 +159,7 @@ def capture(out):
                         request_key=f'r4-receipt-{r4_seq}',supplier_invoice_no=f'R4-IN-{r4_seq}',
                         invoice_date=today,received_date=today,receipts=((line,3),))
                 dialog=ReceiveDialog(session,saved.award_id)
-                if kind=='blocked':
-                    dialog.model.setData(dialog.model.index(0,dialog.model.QTY),1)
-                    dialog.notice.show_message('راجع الفاتورة الفعلية قبل الترحيل')
-                else:
+                if kind!='blocked':
                     for index,line in enumerate(dialog.model.lines):
                         dialog.model.setData(dialog.model.index(index,dialog.model.QTY),line['remaining'])
                 return dialog

@@ -185,7 +185,7 @@ class RfqPage(ListPage):
             if dialog.exec() and dialog.saved:
                 self.reload(keep_id=offer_id)
         except (ValueError,DatabaseFailure) as error:
-            notify(self,'تعذر فتح الاستلام',str(error),'warning')
+            info(self,'تعذر فتح الاستلام',str(error),error=True)
 
     def drop_selected(self, identities):
         removed = set(identities) & self.selected_quotes.keys()
@@ -395,7 +395,7 @@ class RfqPage(ListPage):
                 pending = [award['id'] for award in awards if any(b['offer_id']==offer_id for b in
                     rfq_purchase.receivable(self.session.con,self.session.user,award['id']))]
             except (ValueError,DatabaseFailure) as error:
-                notify(self,'تعذر تحميل الاستلام',str(error),'warning')
+                info(self,'تعذر تحميل الاستلام',str(error),error=True)
                 return
             if len(pending)==1:
                 self.receive_award(pending[0],offer_id=offer_id)
