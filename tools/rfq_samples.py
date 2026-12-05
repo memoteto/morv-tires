@@ -387,6 +387,10 @@ def capture(out):
                                 if name in ('decision_best','advisory_compare'):
                                     _capture_decision_option(root,root.financial_button.click,app,out,
                                         tag+'_financial',report,height)
+                                if name=='advisory_compare':
+                                    from morv.ui import rfq_decision_options as options
+                                    _capture_decision_option(root,lambda:options.show_offer_terms(root,0),app,out,
+                                        tag+'_terms',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
@@ -428,7 +432,13 @@ def capture(out):
                                     economic_values = [w for w in (root.single_economic, root.distributed_economic,
                                                                    root.saving_economic) if w.isVisibleTo(root)]
                                     info['advisory_layout']['economic_edges'] = [w.geometry().right() for w in economic_values]
-                                    info['advisory_layout']['header_height'] = root.result_currency.height()
+                                    info['advisory_layout']['header_height'] = root.payable_heading.height()
+                                    info['advisory_layout']['summary_left'] = root.result_amounts.mapTo(root.result_card,QPoint()).x()
+                                    info['advisory_layout']['summary_bottom_gap'] = root.body.contentsRect().bottom()-root.result_card.geometry().bottom()
+                                    if (not root.result_currency.isHidden() or root.result_currency.text() or
+                                            info['advisory_layout']['summary_left'] != 0 or
+                                            abs(info['advisory_layout']['summary_bottom_gap']) > LAYOUT['document_spacing']):
+                                        raise RuntimeError(f'{tag}: comparison summary not at bottom left: '+str(info['advisory_layout']))
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
                                     if len({w.geometry().right() for w in economic_values})>1:
                                         raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')

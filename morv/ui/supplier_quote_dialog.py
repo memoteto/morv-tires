@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from uuid import uuid4
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt, parse_money
@@ -65,27 +65,34 @@ class SupplierQuoteDialog(Modal):
 
     def _supplier_card(self):
         box, body, head = section_card('بيانات المورد والعرض', 'fa6-truck')
-        head.addWidget(muted(str(self.quote['offer_id']) if self.quote else 'مسودة'))
-        self.supplier = PartySearch(self, label='المورد',
-            lookup=lambda q, limit: suppliers.search(self.session.con, q, limit=limit),
-            pick=self._pick_supplier, new=self._new_supplier,
-            can_new=lambda: self.session.can('suppliers.manage') and self.session.can('purchases.rfq.manage'))
+        self.supplier = None
         if self.quote:
-            self.supplier.commit_text(self.quote['supplier_name'])
-            self.supplier.setEnabled(False)
+            self.supplier_name = QLabel(self.quote['supplier_name'])
+            self.supplier_name.setTextFormat(Qt.TextFormat.PlainText)
+            self.supplier_name.setWordWrap(True)
+            supplier_field = field('المورد', self.supplier_name)
+        else:
+            head.addWidget(muted('مسودة'))
+            self.supplier = PartySearch(self, label='المورد',
+                lookup=lambda q, limit: suppliers.search(self.session.con, q, limit=limit),
+                pick=self._pick_supplier, new=self._new_supplier,
+                can_new=lambda: self.session.can('suppliers.manage') and self.session.can('purchases.rfq.manage'))
+            supplier_field = party_field(self.supplier, required=True)
         self.issued = DateEdit()
         self.expires = DateEdit(allow_future=True)
         self.issued.setText(self.quote['issued'] if self.quote else date.today().isoformat())
         self.expires.setText(self.quote['expires'] if self.quote else (date.today()+timedelta(days=14)).isoformat())
         self.reference = QLineEdit(self.quote['reference'] if self.quote else '')
         self.reference.setPlaceholderText('اختياري')
-        body.addWidget(AdaptiveFields([party_field(self.supplier, required=True),
+        body.addWidget(AdaptiveFields([supplier_field,
             field('رقم عرض المورد', self.reference), field('تاريخ العرض', self.issued),
             field('صالح حتى', self.expires)]))
         self.reason = ''
         return box
 
     def _pick_supplier(self, row):
+        if self.quote:
+            return
         self.supplier_id = row[0]
         self.supplier.commit_text(row[1])
 
@@ -111,17 +118,27 @@ class SupplierQuoteDialog(Modal):
         return box
 
     def _summary_card(self):
-        box, body, _head = section_card('ملخص العرض', 'fa6-truck', compact=True)
+        box, body, _head = section_card('ملخص العرض', 'fa6-calculator', compact=True)
         self.mode = combo(PRICE_MODES)
         self.mode.setCurrentIndex(self.mode.findData(self.terms.price_mode))
         body.addWidget(field('أساس الضريبة', self.mode))
         self.term_editors, entries = term_fields(self.terms)
         self.subtotal, self.discount_total, self.before_tax, self.tax_value = (QLabel('—') for _ in range(4))
-        body.addWidget(kv_row('الإجمالي قبل الخصم', self.subtotal))
-        for name, label in (('invoice_discount_kind', 'نوع خصم العرض'), ('invoice_discount', 'خصم العرض'),
-                            ('freight_amount', 'الشحن')):
-            body.addWidget(kv_row(label, self.term_editors[name][0]))
-        body.addWidget(kv_row('إجمالي الخصم', self.discount_total))
+        self.subtotal_row = kv_row('الإجمالي قبل الخصم', self.subtotal)
+        body.addWidget(self.subtotal_row)
+        discount_kind = self.term_editors['invoice_discount_kind'][0]
+        for value, label in (('amount', 'مبلغ'), ('percent', 'نسبة %')):
+            discount_kind.setItemText(discount_kind.findData(value), label)
+        discount_controls = QWidget()
+        discount_layout = QHBoxLayout(discount_controls)
+        discount_layout.setContentsMargins(0, 0, 0, 0)
+        discount_layout.setSpacing(LAYOUT['document_metric_gap'])
+        discount_layout.addWidget(discount_kind)
+        discount_layout.addWidget(self.term_editors['invoice_discount'][0], 1)
+        body.addWidget(field('خصم العرض', discount_controls))
+        body.addWidget(kv_row('الشحن', self.term_editors['freight_amount'][0]))
+        self.discount_total_row = kv_row('إجمالي الخصم', self.discount_total)
+        body.addWidget(self.discount_total_row)
         self.before_tax_row = kv_row('الإجمالي قبل الضريبة', self.before_tax)
         self.tax_row = kv_row('الضريبة', self.tax_value)
         body.addWidget(self.before_tax_row)
@@ -169,7 +186,8 @@ class SupplierQuoteDialog(Modal):
         name_layout.setContentsMargins(0, 0, 0, 0)
         name_row = QHBoxLayout()
         name_row.addWidget(wrapping_line_label(name), 1)
-        options = icon_button('', 'fa6-percent')
+        options = icon_button('', 'fa6-gear')
+        options.setToolTip('تفاصيل الصنف')
         name_row.addWidget(options)
         name_layout.addLayout(name_row)
         layout.addWidget(name_box, 1)
@@ -224,7 +242,8 @@ class SupplierQuoteDialog(Modal):
     def reuse_items(self):
         from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
         dialog = ReuseOfferItemsDialog(self.session, {r['line'].offered_item_id for r in self._rows},
-                                       self, allow_quantities=self.supplier_id is not None and not self.supplier.pending)
+                                       self, allow_quantities=self.supplier_id is not None and
+                                       (self.supplier is None or not self.supplier.pending))
         if dialog.exec():
             for iid, name, qty in dialog.result_items:
                 self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty, offered_item_id=iid))
@@ -309,6 +328,8 @@ class SupplierQuoteDialog(Modal):
         self.line_table.set_sale_tax_visible(False, ((r['widget'], r['tax']) for r in self._rows))
         self.before_tax_row.setVisible(taxable)
         self.tax_row.setVisible(taxable)
+        self.subtotal_row.hide()
+        self.discount_total_row.hide()
         self.economic_row.hide()
         for label in (self.subtotal, self.discount_total, self.before_tax, self.tax_value, self.total.value):
             label.setText('—')
@@ -325,6 +346,9 @@ class SupplierQuoteDialog(Modal):
                                       (self.before_tax, result.before_tax), (self.tax_value, result.tax),
                                       (self.total.value, result.payable)):
                     label.setText(ltr(fmt(amount)))
+                self.subtotal_row.setVisible(result.gross != result.payable and
+                    (not taxable or result.gross != result.before_tax))
+                self.discount_total_row.setVisible(bool(result.discounts))
                 for row, amount in zip(self._rows, result.line_payables, strict=True):
                     row['total'].setText(ltr(fmt(amount)))
                 if result.economic is not None and result.economic != result.payable:
@@ -336,13 +360,14 @@ class SupplierQuoteDialog(Modal):
                 self.terms_hint.setText('\n'.join(messages))
             except ValueError as error:
                 self.terms_hint.setText(str(error))
+        self.terms_hint.setVisible(bool(self.terms_hint.text()))
         self.line_table.sync_columns()
         self.save_btn.setEnabled(bool(self._rows) and not self._busy and self.session.can('purchases.rfq.quotes'))
 
     def save(self):
         if self._busy:
             return
-        if self.supplier_id is None or self.supplier.pending:
+        if self.supplier_id is None or (self.supplier is not None and self.supplier.pending):
             self.notice.show_message('اختر المورد أو سجله قبل الحفظ')
             return
         self._busy = True

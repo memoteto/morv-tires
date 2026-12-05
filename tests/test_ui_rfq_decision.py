@@ -88,7 +88,13 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIn('41,150.00',window.distributed_total.text())
         self.assertIn('4,450.00',window.saving_total.text())
         self.assertTrue(window.saving_total.isVisible())
-        self.assertEqual(window.result_currency.text(), 'المبالغ بالجنيه المصري')
+        self.assertTrue(window.result_currency.isHidden())
+        self.assertEqual(window.result_currency.text(), '')
+        window.update_advisory_options()
+        self.assertFalse(window.advisory_actions['تفاصيل التنبيهات'].isVisible())
+        self.assertFalse(window.advisory_actions['ربط البدائل'].isVisible())
+        self.app.processEvents()
+        self.assertEqual(window.result_amounts.mapTo(window.result_card,window.result_amounts.rect().topLeft()).x(),0)
         self.assertTrue(window.economic_heading.isHidden())
         self.assertTrue(window.single_economic.isHidden())
         self.assertTrue(window.distributed_economic.isHidden())
@@ -108,6 +114,29 @@ class DecisionUiTest(unittest.TestCase):
         window.invalidate('suggestion')
         self.assertTrue(window.result_card.isHidden())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
+    def test_advisory_terms_hide_empty_fields_but_keep_effective_conditions(self):
+        from morv.core.rfq import Discount, OrderDiscount, QuoteTerms
+        from morv.ui.rfq_decision_options import advisory_term_details
+        from types import SimpleNamespace
+        metadata = dict(reference='R1',issued='2026-12-01',expires='2026-12-15',
+                        independence='historic evidence')
+        offer = SimpleNamespace(terms=QuoteTerms(price_mode='none',freight_amount=5000))
+        rows = dict(advisory_term_details(offer,metadata))
+        self.assertEqual(set(rows), {'رقم عرض المورد','تاريخ العرض','صالح حتى','الضريبة','الشحن','توزيع الشحن'})
+        self.assertIn('50.00',rows['الشحن'])
+        self.assertNotIn('historic evidence',str(rows))
+        offer.terms = QuoteTerms(price_mode='exclusive',invoice_discount=Discount('percent',500),
+            freight_amount=5000,freight_taxable=True,freight_scope='per_delivery',
+            free_freight_at=100000,minimum_order=10000,payment_days=15,lead_days=0,
+            unmodeled_conditions='special condition',order_tiers=(OrderDiscount(1,10000,Discount('amount',500)),))
+        rows = dict(advisory_term_details(offer,metadata))
+        for label in ('خصم العرض','أساس الخصم','ضريبة الشحن','نطاق الشحن','شحن مجاني من',
+                      'أساس حد الشحن','الحد الأدنى للطلب','أساس الحد الأدنى','مدة الأجل',
+                      'مدة التوريد','شروط تحتاج مراجعة','شريحة خصم'):
+            self.assertIn(label,rows)
+        self.assertIn('5.00%',rows['خصم العرض'])
+        self.assertEqual(rows['شروط تحتاج مراجعة'],'special condition')
 
     def test_advisory_tax_amounts_use_one_row_per_plan(self):
         from morv.core.money import fmt

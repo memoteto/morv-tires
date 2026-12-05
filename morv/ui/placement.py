@@ -53,6 +53,7 @@ FEATURE_SLOT = {
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
     "sale.quote.edit": "record_actions",
+    **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
     "sale.whatsapp.preview": "record_actions",
     "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
@@ -102,6 +103,8 @@ LIST_HOSTS = {
 
 FEATURE_HOST = {
     "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
+    **{f"sale.quote.{name}": ("sale_quotes_page", "SaleQuotesPage")
+       for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
     "purchase.acquisition_cost.create": ("purchases_page", "PurchasesListPage"),
     "purchase.acquisition_cost.history": ("purchases_page", "PurchasesListPage"),
     "inventory.valuation.create": ("stock_pages", "StockPage"),
