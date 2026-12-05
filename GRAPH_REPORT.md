@@ -1,15 +1,15 @@
-# Graph Report - morv  (2026-12-04)
+# Graph Report - morv  (2026-12-05)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
 
 ## Summary
-- 4892 nodes · 10735 edges · 279 communities (147 shown, 132 thin omitted)
+- 4892 nodes · 10734 edges · 279 communities (147 shown, 132 thin omitted)
 - Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 731 edges (avg confidence: 0.93)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3475d500`
+- Built from commit: `892bce61`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
