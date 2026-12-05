@@ -503,6 +503,26 @@ class IncomingUiTest(unittest.TestCase):
         other.reuse_offer_items()
         self.assertEqual(other.lines, before)
 
+    def test_advisory_edit_preserves_old_free_balance_without_confirmation(self):
+        from morv.infra import rfq,supplier_offers
+        from morv.ui.rfq_dialogs import QuoteDialog
+        saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        window = own_widget(self,QuoteDialog(self.session,None,saved.revision_id,advisory=True))
+        window.show()
+        before = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)['line_details'][0]['balance']
+        self.assertTrue(window.independence.isHidden())
+        self.assertTrue(window.reference.isVisibleTo(window))
+        self.assertTrue(window.line_model.setData(window.line_model.index(0,1),'12'))
+        self.assertEqual(window.availability_updates(), ())
+        with patch('morv.ui.rfq_dialogs.ask',return_value=False) as confirm:
+            window.save()
+            confirm.assert_not_called()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        self.assertEqual(current['lines'][0].available_qty,12)
+        self.assertEqual(current['line_details'][0]['balance'],before)
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['lines'][0].available_qty,10)
+
     def test_inline_saved_offer_price_quantity_and_cancelled_confirmation(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

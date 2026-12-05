@@ -311,6 +311,7 @@ class QuoteDialog(DocumentDraftDialog):
             if not self.advisory:
                 entries.append(('دليل استقلال الكميات — إن وُجد', self.independence))
             else:
+                self.independence.setParent(self)
                 self.independence.hide()
         entries.extend(term_entries)
         self.bulk_deduction = None
@@ -574,6 +575,8 @@ class QuoteDialog(DocumentDraftDialog):
         for name, caption in (('freight_amount', 'شحن'), ('invoice_discount', 'خصم'),
                               ('payment_method', 'الدفع'), ('payment_days', 'أجل'),
                               ('warranty', 'ضمان')):
+            if self.advisory and name in ('freight_amount','invoice_discount'):
+                continue
             value = self.term_editors[name][0].text().strip()
             if value and value not in ('0', '0.00'):
                 if name == 'freight_amount':
@@ -586,7 +589,8 @@ class QuoteDialog(DocumentDraftDialog):
                 values.append(f'{caption}: {value}')
         text = ' · '.join(values)
         self.terms_summary.setToolTip(text)
-        self.terms_summary.setText(text or 'خصومات وشحن وشروط التوريد — اختياري')
+        self.terms_summary.setText(text or ('شروط التوريد والدفع — اختياري' if self.advisory else
+                                           'خصومات وشحن وشروط التوريد — اختياري'))
 
     def edit_details(self):
         previous = self.line_tiers, self.line_tier_mode, self.offered_item_id, dict(self.item_names)

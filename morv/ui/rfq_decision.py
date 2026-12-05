@@ -77,7 +77,7 @@ class DecisionDialog(DocumentTableDialog):
             ('استيراد احتياج من طلب RFQ',self.import_needs,True)]
         if advisory:
             options = [options[i] for i in (0,1,2,3,5,8,9,10)]
-            options.extend([('إضافة صنف',lambda:self.search_button.setChecked(True),True),
+            options.extend([('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
                             ('تحديث المقارنة',lambda:self.invalidate('suggestion'),True)])
         self.options_button = menu_button('المزيد' if advisory else 'خيارات',options,'fa6-users')
         self.reload_button = icon_button('تحديث','fa6-clock')
@@ -495,8 +495,10 @@ class DecisionDialog(DocumentTableDialog):
             quote = supplier_offers.get_offer(self.session.con,self.session.user,identity)
             if quote['id'] != offer.quote_id:
                 raise ValueError('تغير إصدار العرض؛ أعد تحديد العروض من القائمة')
-            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self,
-                                 advisory=self.advisory and quote['request_id'] is None)
+            if self.advisory and quote['request_id'] is not None:
+                self.notice.show_message('عرض مرتبط بطلب سابق؛ محفوظ للرجوع إليه فقط')
+                return
+            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self,advisory=self.advisory)
             if dialog.exec() and dialog.saved:
                 self.selection = tuple(sorted((oid,dialog.saved.revision_id if oid==identity else revision)
                                               for oid,revision in self.selection))
