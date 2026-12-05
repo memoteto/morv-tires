@@ -1,0 +1,5 @@
+source_ref=phase-rfq-advisory-simplification-preserve-ci
+source_sha=fead8b88a053537a2f42059bf252b0d173e457a5
+checkout_sha=fead8b88a053537a2f42059bf252b0d173e457a5
+run_id=47558579212
+run_attempt=1
