@@ -122,7 +122,9 @@ class IncomingUiTest(unittest.TestCase):
         self.fill(window,price='114.00')
         window.add_line()
         self.assertTrue(wait_until(lambda:not window.totals.isHidden() and fmt(22800) in window.summary_labels[5].text()))
-        self.assertIn('قابلية الخصم',window.summary.text())
+        self.assertNotIn('قابلية الخصم',window.summary.text())
+        self.assertIn('خصم الضريبة',window.summary.toolTip())
+        self.assertEqual(window.summary_labels[-1].objectName(),'totalValue')
         self.assertEqual(window.lines[0].tax_rate_bp,1400)
         self.assertIsNone(window.lines[0].deductible)
         window.edit_line(window.line_model.index(0,0))
@@ -415,15 +417,14 @@ class IncomingUiTest(unittest.TestCase):
             modal = self.app.activeModalWidget()
             try:
                 if isinstance(modal, ReuseOfferItemsDialog):
-                    # QVariant lookup does not compare Python tuple identities reliably.
                     expected = (source.offer_id, source.revision_id)
-                    matches = [i for i in range(modal.offer.count())
-                               if modal.offer.itemData(i) == expected]
+                    matches = [i for i,row in enumerate(modal.source_model.rows)
+                               if (row[0],row[6]) == expected]
                     if len(matches) != 1:
                         outcomes.append(('source identity not unique', matches))
                         return
-                    modal.offer.setCurrentIndex(matches[0])
-                    outcomes.append((modal.offer.currentData(), len(modal.model.rows),
+                    modal.source_table.setCurrentIndex(modal.source_model.index(matches[0],0))
+                    outcomes.append((modal.selected_source(), len(modal.model.rows),
                                      modal.copy_quantities.isChecked()))
                     if not accept:
                         return
@@ -640,6 +641,95 @@ class IncomingUiTest(unittest.TestCase):
         with patch('morv.ui.rfq_page.notify') as notify:
             page.reload();self.assertTrue(wait_until(lambda:not page.selected_quotes))
             notify.assert_called_once()
+
+    def test_hidden_stale_revision_is_rejected_before_opening_comparison(self):
+        from PySide6.QtCore import Qt
+        from morv.core.rfq import RfqError
+        from morv.infra import rfq, rfq_comparison
+        from morv.ui.rfq_page import RfqPage
+        a=rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='visible one'))
+        b=rfq.save_quote(self.f.con,self.f.by,**self.f.args(supplier_id=self.f.f.suppliers[1],reference='visible two'))
+        hidden=rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='hidden offer'))
+        page=own_widget(self,RfqPage(self.session))
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
+        for row in range(3):
+            page.model.setData(page.model.index(row,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        page.search.setText('visible')
+        page.reload()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==2))
+        self.assertEqual(page.hidden_selected(),{hidden.offer_id})
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args(offer_id=hidden.offer_id,
+            expected_quote=hidden.revision_id,reference='hidden offer',reason='new price',
+            lines=(replace(self.f.args()['lines'][0],unit_price=16000),)))
+        self.assertIn(hidden.offer_id,page.selected_quotes)
+        with self.assertRaisesRegex(RfqError,'تغير إصدار عرض محدد'):
+            rfq_comparison.load(self.f.con,self.f.by,tuple(page.selected_quotes.items()))
+        with patch('morv.ui.rfq_decision.DecisionDialog') as dialog,patch('morv.ui.rfq_page.notify') as notice:
+            dialog.return_value.exec.return_value=0
+            dialog.return_value.selection=tuple(page.selected_quotes.items())
+            page.compare_selected()
+            dialog.assert_not_called()
+            notice.assert_called_once()
+            self.assertEqual(page.selected_quotes,{a.offer_id:a.revision_id,b.offer_id:b.revision_id})
+            self.assertTrue(wait_until(lambda:page.model.rowCount()==2))
+            dialog.return_value.selection=tuple(page.selected_quotes.items())
+            page.compare_selected()
+            self.assertEqual(dict(dialog.call_args.args[1]),page.selected_quotes)
+
+    def test_cancel_offer_is_a_visible_action_and_keeps_history(self):
+        from PySide6.QtCore import QTimer, Qt
+        from PySide6.QtWidgets import QLineEdit,QPushButton
+        from morv.infra import rfq,supplier_offers
+        from morv.ui.rfq_page import RfqPage
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        page=own_widget(self,RfqPage(self.session))
+        page.show()
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
+        page.show_preview_id(saved.offer_id)
+        button=next(b for b in page.preview_footer.findChildren(QPushButton) if b.text()=='إلغاء العرض')
+        self.assertTrue(button.isVisibleTo(page))
+        self.assertTrue(button.isEnabled())
+        errors=[]
+        def accept():
+            dlg=self.app.activeModalWidget()
+            try:
+                dlg.findChild(QLineEdit).setText('انتهى العرض لدى المورد')
+                next(b for b in dlg.footer.findChildren(QPushButton) if b.text()=='إلغاء العرض').click()
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                if dlg.isVisible():
+                    dlg.reject()
+        QTimer.singleShot(0,accept)
+        button.click()
+        if errors:
+            raise errors[0]
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==0))
+        self.assertEqual(page.selected_quotes,{})
+        self.assertEqual(supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)['state'],'withdrawn')
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['state'],'offered')
+        self.assertEqual(len(supplier_offers.history(self.f.con,self.f.by,saved.offer_id)),2)
+        page.set_filter('withdrawn')
+        self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
+        self.assertEqual(page.model.index(0,page.model.columnCount()-1).data(),'ملغى')
+
+    def test_reuse_search_and_quantity_requirement(self):
+        from morv.infra import rfq
+        from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
+        saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='special source'))
+        rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='another source'))
+        dialog=own_widget(self,ReuseOfferItemsDialog(self.session,set(),allow_quantities=False))
+        dialog.show()
+        dialog.search.setText('special source')
+        self.assertTrue(wait_until(lambda:dialog.source_model.rowCount()==1))
+        dialog.source_table.setCurrentIndex(dialog.source_model.index(0,0))
+        self.assertEqual(dialog.selected_source(),(saved.offer_id,saved.revision_id))
+        self.assertTrue(dialog.apply_button.isEnabled())
+        self.assertFalse(dialog.copy_quantities.isEnabled())
+        self.assertIn('المورد الجديد',dialog.quantity_hint.text())
+        dialog.apply_selection()
+        self.assertEqual(dialog.result_items[0][2],0)
 
     def test_hidden_selection_clear_keeps_visible_selection_and_hides_redundant_action(self):
         from PySide6.QtCore import Qt

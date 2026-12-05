@@ -1,13 +1,13 @@
 """Select catalog items from an earlier offer without copying supplier commercial terms."""
-from PySide6.QtCore import QSignalBlocker
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QCheckBox, QLineEdit
 
 from morv.core.rfq import RfqError, integer
 from morv.infra import supplier_offers
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import action_row, field, icon_button, muted, space_button_icon
+from morv.ui.widgets import action_row, icon_button, muted, muted_icon, space_button_icon
 
 
 class ReuseOfferItemsDialog(DocumentTableDialog):
@@ -22,45 +22,54 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.offset = 0
         self.query = ''
         self.search = QLineEdit()
-        self.search.setPlaceholderText('المورد أو رقم العرض أو الصنف')
+        self.search.setPlaceholderText('ابحث باسم المورد أو رقم العرض أو الصنف أو الكود')
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(muted_icon('search'), QLineEdit.ActionPosition.LeadingPosition)
+        self.search_timer = QTimer(self,singleShot=True,interval=200)
+        self.search_timer.timeout.connect(self.search_offers)
+        self.search.textChanged.connect(lambda *_:self.search_timer.start())
         self.search.returnPressed.connect(self.search_offers)
-        search_button = icon_button('بحث', 'fa6-eye')
-        search_button.clicked.connect(self.search_offers)
-        self.body.addWidget(field('البحث في العروض', self.search))
-        self.previous_button = icon_button('السابق', 'fa6-chevron-right')
-        self.next_button = icon_button('التالي', 'fa6-chevron-left')
-        self.previous_button.clicked.connect(lambda: self.change_page(-1))
-        self.next_button.clicked.connect(lambda: self.change_page(1))
-        self.body.addLayout(action_row(search_button, self.previous_button, self.next_button))
-        self.offer = QComboBox()
-        self.offer.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.offer.setMinimumContentsLength(20)
-        self.body.addWidget(field('العرض المصدر', self.offer))
+        self.body.addWidget(self.search)
+        self.source_model = TupleModel([('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
+            ('مرجع المورد',lambda r:r[2] or '—'),('التاريخ',lambda r:r[3])])
+        self.source_table = self.read_only_table(self.source_model,self.body,{0:3,1:1,2:2,3:2})
+        self.more_button = icon_button('عرض المزيد','fa6-chevron-down')
+        self.more_button.clicked.connect(self.load_more)
+        self.body.addLayout(action_row(self.more_button))
         self.info = muted('اختر عرضًا لاستدعاء أصنافه.')
         self.body.addWidget(self.info)
         self.model = TupleModel([('الصنف', lambda r: r[1]), ('كمية العرض السابق', lambda r: str(r[2]))])
         self.model.checked_ids = set()
         self.table = self.read_only_table(self.model, self.body, {0: 3, 1: 1})
-        self.copy_quantities = QCheckBox('نقل الكميات فقط بعد تأكيدها من المورد الجديد')
-        self.copy_quantities.setToolTip('بدون هذا الاختيار تبدأ الكميات بصفر. لا تنقل الأسعار أو بيانات الدفعات.')
+        self.copy_quantities = QCheckBox('نقل الكميات السابقة أيضًا بعد تأكيدها من المورد')
+        self.copy_quantities.setToolTip('لا تنقل الأسعار أو شروط العرض أو بيانات الدفعات. بدونه تبدأ الكميات بصفر.')
         self.body.addWidget(self.copy_quantities)
+        self.quantity_hint = muted('')
+        self.body.addWidget(self.quantity_hint)
         self.apply_button = self.add_footer('استدعاء المحدد', self.apply_selection)
-        self.offer.currentIndexChanged.connect(self.load_items)
+        self.source_table.selectionModel().currentChanged.connect(self.load_items)
         self.model.checkedChanged.connect(lambda *_: self.update_actions())
-        for button in (search_button, self.previous_button, self.next_button):
-            space_button_icon(button)
+        space_button_icon(self.more_button)
         self.reload_offers()
 
     def search_offers(self):
+        self.search_timer.stop()
         self.query = self.search.text()
         self.offset = 0
         self.reload_offers()
 
-    def change_page(self, direction):
-        self.offset = max(0, self.offset + direction * self.PAGE)
-        self.reload_offers()
+    def load_more(self):
+        self.offset += self.PAGE
+        self.reload_offers(append=True)
 
-    def reload_offers(self):
+    def selected_source(self):
+        index = self.source_table.currentIndex()
+        if not index.isValid():
+            return None
+        row = self.source_model.rows[index.row()]
+        return row[0],row[6]
+
+    def reload_offers(self, *, append=False):
         self.notice.show_message('')
         try:
             rows = supplier_offers.list_offers(self.session.con, self.session.user, query=self.query,
@@ -69,22 +78,20 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         except (ValueError, DatabaseFailure) as error:
             rows = []
             self.notice.show_message(str(error))
-        with QSignalBlocker(self.offer):
-            self.offer.clear()
-            self.offer.addItem('اختر العرض السابق', None)
-            for row in rows[:self.PAGE]:
-                label = f'{row[0]} · {row[1]} · {row[2] or "—"} · {row[3]}'
-                self.offer.addItem(label, (row[0], row[6]))
-        self.previous_button.setEnabled(self.offset > 0)
-        self.next_button.setEnabled(len(rows) > self.PAGE)
-        self.load_items()
+        if append:
+            self.source_model.append_rows(rows[:self.PAGE])
+        else:
+            self.source_model.reset_rows(rows[:self.PAGE])
+            self.load_items()
+        self.source_table.columns.schedule()
+        self.more_button.setVisible(len(rows)>self.PAGE)
 
     def load_items(self, *_):
         self.copy_quantities.setChecked(False)
         self.model.checked_ids.clear()
         rows = ()
-        source = self.offer.currentData()
-        self.info.setText('اختر عرضًا لاستدعاء أصنافه.')
+        source = self.selected_source()
+        self.info.setText('اختر عرضًا من الجدول أعلاه لاستدعاء أصنافه.' if self.source_model.rows else 'لا توجد عروض مطابقة للبحث.')
         if source is not None:
             try:
                 rows = supplier_offers.reuse_items(self.session.con, self.session.user, *source)
@@ -102,9 +109,12 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         selected = bool(self.model.checked_ids)
         self.apply_button.setEnabled(selected)
         self.copy_quantities.setEnabled(selected and self.allow_quantities)
+        self.quantity_hint.setText('اختر المورد الجديد في نافذة العرض أولًا لتفعيل نقل الكميات.'
+            if not self.allow_quantities else 'اختر الأصناف ثم فعّل نقل الكميات إذا أكدها المورد الجديد.'
+            if not selected else 'يمكن نقل الأصناف فقط أو نقل كمياتها أيضًا؛ الأسعار تبقى فارغة.')
 
     def apply_selection(self):
-        source = self.offer.currentData()
+        source = self.selected_source()
         wanted = tuple(row for row in self.model.rows if row[0] in self.model.checked_ids)
         if source is None or not wanted:
             return

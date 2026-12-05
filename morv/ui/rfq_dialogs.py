@@ -342,7 +342,8 @@ class QuoteDialog(DocumentDraftDialog):
         self.freight_share = ltr_edit("للشحن اليدوي فقط")
         self.line_notes = QLineEdit()
         self.offered_item = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.pick_alternative)
-        self.line_tiers_button = icon_button("شرائح أسعار الكمية", "fa6-percent")
+        self.line_tiers_button = icon_button("أسعار حسب الكمية", "fa6-percent")
+        self.line_tiers_button.setToolTip('اختياري: عندما يتغير سعر الوحدة عند شراء كمية أكبر.')
         self.line_tiers_button.clicked.connect(self.edit_line_tiers)
         detail_entries = [('هوية الدفعة', self.lot_key),
             ('الخصم', self.line_discount),('نوع الخصم', self.discount_kind),
@@ -351,7 +352,10 @@ class QuoteDialog(DocumentDraftDialog):
             ('أسعار الكميات',self.line_tiers_button)]
         self.details_dialog = QuoteOptionsDialog("تفاصيل الضريبة والخصم" if self.request else "خيارات الصنف", [
             ("الخصم", detail_entries[1:3]),
-            ("الدفعة والمطابقة والتفاصيل", [detail_entries[0], *detail_entries[3:]])], self)
+            ("تفاصيل إضافية", [detail_entries[0], *detail_entries[3:]] if self.request else detail_entries[3:])], self)
+        if self.request is None:
+            self.lot_key.setParent(self.details_dialog)
+            self.lot_key.hide()
         self.tax_fields = AdaptiveFields([field('نسبة الضريبة %', self.tax_rate),
                                           field('قابلية خصم الضريبة', self.deductible)], max_columns=2)
         self.details_dialog.body.insertWidget(0, self.tax_fields)
@@ -408,7 +412,9 @@ class QuoteDialog(DocumentDraftDialog):
             self.request_line.currentIndexChanged.connect(self.suggest_qty)
         self.add_button.setText("إضافة")
         self.summary_labels = self.add_totals(['الإجمالي قبل الخصومات','الخصومات','الشحن',
-            'الإجمالي قبل الضريبة','ضريبة القيمة المضافة','الإجمالي شامل الضريبة'])
+            'الإجمالي قبل الضريبة','ضريبة القيمة المضافة',
+            'الإجمالي المستحق للمورد' if self.request is None else 'الإجمالي شامل الضريبة'],
+            strong_last=self.request is None)
         self._price_timer = QTimer(self, singleShot=True, interval=0)
         self._price_timer.timeout.connect(self.review)
         for editor, kind in self.term_editors.values():
@@ -842,8 +848,10 @@ class QuoteDialog(DocumentDraftDialog):
         messages = []
         if partial:
             messages.append('عرض جزئي — إجمالي الأسطر المعروضة فقط')
+        if self.request is None:
+            messages.append('ملخص العرض')
         if result.economic is None:
-            messages.append('المستحق محسوب؛ أكد قابلية الخصم من شروط العرض قبل اعتماد الشراء.')
+            self.summary.setToolTip('المستحق محسوب؛ أكد قابلية خصم الضريبة من شروط العرض قبل اعتماد الشراء.')
         else:
             messages.append(f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م")
         if terms.price_mode == 'inclusive':
@@ -901,7 +909,7 @@ class QuoteDialog(DocumentDraftDialog):
 
 class TierDialog(DocumentDraftDialog):
     def __init__(self, tiers, *, quantity, mode, parent):
-        super().__init__('شرائح أسعار الكمية' if quantity else 'شرائح خصم السلة', parent)
+        super().__init__('أسعار حسب الكمية' if quantity else 'شرائح خصم السلة', parent)
         self.quantity = quantity
         self.tiers = list(tiers)
         self.editing = None
@@ -925,11 +933,13 @@ class TierDialog(DocumentDraftDialog):
         remove = icon_button('حذف المحدد','fa6-trash-can')
         remove.clicked.connect(self.remove_line)
         self.line_actions.addWidget(remove)
-        self.add_draft_table([('حد الكمية',lambda r:r[0]),('حد القيمة',lambda r:r[1]),
-                              ('السعر / الخصم',lambda r:r[2])])
+        columns = [('من كمية',lambda r:r[0]),('سعر الوحدة',lambda r:r[1])] if quantity else [
+            ('حد الكمية',lambda r:r[0]),('حد القيمة',lambda r:r[1]),('السعر / الخصم',lambda r:r[2])]
+        self.add_draft_table(columns)
         self.line_table.doubleClicked.connect(self.edit_line)
         self.preview_button.hide()
-        self.add_footer('حفظ الشرائح', self.save)
+        self.add_footer('حفظ الأسعار' if quantity else 'حفظ الشرائح', self.save)
+        self.mode.currentIndexChanged.connect(self.review)
         self.refresh_lines()
         for button in self.findChildren(QPushButton):
             space_button_icon(button)
@@ -987,11 +997,19 @@ class TierDialog(DocumentDraftDialog):
 
     def refresh_lines(self):
         from morv.core.money import fmt
-        self.line_model.reset_rows([(str(t.minimum),'—',fmt(t.unit_price)) if self.quantity else
+        self.line_model.reset_rows([(str(t.minimum),fmt(t.unit_price)) if self.quantity else
             (str(t.minimum_qty),fmt(t.minimum_value),fmt(t.discount.value)+(' %' if t.discount.kind=='percent' else ''))
             for t in self.tiers])
         self.columns.schedule()
-        self.summary.setText('الشرائح مرتبة؛ خصم السلة المؤهل يستبدل الأساسي ولا يتراكم معه.')
+        if self.quantity:
+            if self.mode.currentData() == 'all_units':
+                self.summary.setText('مثال: السعر الأساسي 100 ج.م، ومن 10 وحدات 90 ج.م. '
+                                     'عند شراء 12 وحدة يصبح سعر كل الوحدات 90 ج.م والإجمالي 1,080 ج.م.')
+            else:
+                self.summary.setText('مثال: السعر الأساسي 100 ج.م، ومن الوحدة العاشرة 90 ج.م. '
+                                     'عند شراء 12 وحدة تحسب 9 × 100 و3 × 90، والإجمالي 1,170 ج.م.')
+        else:
+            self.summary.setText('الشرائح مرتبة؛ خصم السلة المؤهل يستبدل الأساسي ولا يتراكم معه.')
 
     def save(self):
         if self.editing is not None or self.minimum_qty.text().strip() or self.amount.text().strip():

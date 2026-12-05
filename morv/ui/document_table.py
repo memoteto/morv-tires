@@ -297,12 +297,13 @@ class DocumentDraftDialog(DocumentTableDialog):
             shortcut.activated.connect(remove_row)
         return self.line_table
 
-    def add_totals(self, captions):
+    def add_totals(self, captions, *, strong_last=False):
         self.totals = QWidget()
         layout = QVBoxLayout(self.totals)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(LAYOUT["document_summary_spacing"])
-        self.total_labels = [self.amount_row(layout, caption) for caption in captions]
+        self.total_labels = [self.amount_row(layout, caption, strong=strong_last and index==len(captions)-1)
+                             for index,caption in enumerate(captions)]
         self.summary_layout.addWidget(self.totals)
         self.totals.hide()
         return self.total_labels
