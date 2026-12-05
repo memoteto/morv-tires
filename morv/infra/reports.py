@@ -747,8 +747,8 @@ def inventory_turnover(con, start: str, end: str) -> Table:
     unavailable = "غير قابل للحساب"
     ratio = t.ratio_hundredths
     days = t.days_in_stock
-    rows = (("line", (f"قيمة المخزون أول الفترة قبل {start}", t.opening, "")),
-            ("line", (f"قيمة المخزون آخر الفترة حتى {end}", t.closing, "")),
+    rows = (("line", ("قيمة المخزون أول الفترة", t.opening, "")),
+            ("line", ("قيمة المخزون آخر الفترة", t.closing, "")),
             ("line", ("متوسط قيمة المخزون", t.average, "")),
             ("line", ("تكلفة الإطارات 5110", t.cogs["5110"], "")),
             ("line", ("تكلفة البطاريات 5120", t.cogs["5120"], "")),
@@ -757,7 +757,7 @@ def inventory_turnover(con, start: str, end: str) -> Table:
             ("grand", ("متوسط أيام بقاء المخزون", "", unavailable if days is None else str(days))))
     tie = _tie(t.ledger_gross, t.layers_closing, "1410")
     return Table("inventory_turnover", TITLES["inventory_turnover"],
-                 f"كم مرة دار المخزون خلال الفترة المختارة فقط (ليس سنويًا) · من {start} إلى {end} · {t.days} يومًا · "
+                 f"كم مرة دار المخزون خلال الفترة المختارة فقط (ليس سنويًا) · من {start} إلى {end} · {t.days} يومًا · الأول قبل البداية والآخر حتى النهاية · "
                  f"مخزون 1410 بعد مخصص 1490 دون 1420 و1430 · {tie}",
                  ("البند", "المبلغ", "القيمة"), (TEXT, MONEY, CODE), rows, 0)
 
