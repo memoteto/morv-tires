@@ -1,0 +1,5 @@
+source_ref=fix/audit-arabic-details-settings-headings
+source_sha=c785d9f57397ee352a820c9e44ba38e33011223b
+checkout_sha=f3c771030dc2064a5ae81b0846516bdff285e640
+run_id=47557947312
+run_attempt=1
