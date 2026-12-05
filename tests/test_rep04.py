@@ -112,8 +112,8 @@ class SameNameCustomersTest(_Profit):
                             sale_date="2026-11-15")
         rows = {c[0]: c for k, c in self.table("customer").rows if k == "line"}
         self.assertEqual(sorted(r for r in rows if r.startswith("عميل")), ["عميل وهمي · 01000000011", "عميل وهمي · 01000000022"])
-        self.assertEqual((rows["عميل وهمي · 01000000011"][2], rows["عميل وهمي · 01000000022"][2]), ("1", "2"))
-        self.assertEqual((rows["عميل وهمي · 01000000011"][3], rows["عميل وهمي · 01000000022"][3]), (150000, 300000))
+        self.assertEqual((rows["عميل وهمي · 01000000011"][1], rows["عميل وهمي · 01000000022"][1]), ("1", "2"))
+        self.assertEqual((rows["عميل وهمي · 01000000011"][2], rows["عميل وهمي · 01000000022"][2]), (150000, 300000))
 
 
 class CompareTest(_Profit):
