@@ -7,6 +7,9 @@ from collections import OrderedDict
 DEFAULT_LIMIT = 10_000
 
 
+_MISSING = object()
+
+
 class ScheduleCache:
     """Thread-safe LRU keyed by a digest of the full EIR inputs; a hit never skips ledger validation."""
 
@@ -20,18 +23,27 @@ class ScheduleCache:
     def _digest(key) -> bytes:
         return hashlib.sha256(repr(key).encode()).digest()
 
-    def __contains__(self, key) -> bool:
-        with self._lock:
-            found = self._digest(key) in self._items
-            self.misses += not found
-            return found
-
-    def __getitem__(self, key):
+    def get(self, key, default=None):
+        """Atomic lookup that refreshes recency; callers must not pair `in` with `[]` across threads."""
         digest = self._digest(key)
         with self._lock:
-            self._items.move_to_end(digest)
+            try:
+                self._items.move_to_end(digest)
+            except KeyError:
+                self.misses += 1
+                return default
             self.hits += 1
             return self._items[digest]
+
+    def __contains__(self, key) -> bool:
+        with self._lock:
+            return self._digest(key) in self._items
+
+    def __getitem__(self, key):
+        found = self.get(key, _MISSING)
+        if found is _MISSING:
+            raise KeyError(key)
+        return found
 
     def __setitem__(self, key, schedule) -> None:
         digest = self._digest(key)
@@ -42,10 +54,12 @@ class ScheduleCache:
                 self._items.popitem(last=False)
 
     def __len__(self) -> int:
-        return len(self._items)
+        with self._lock:
+            return len(self._items)
 
     def __iter__(self):
-        return iter(tuple(self._items))
+        with self._lock:
+            return iter(tuple(self._items))
 
     def __delitem__(self, key) -> None:
         with self._lock:

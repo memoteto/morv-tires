@@ -109,6 +109,30 @@ class ReviewCacheEquivalenceTest(unittest.TestCase):
         self.assertEqual(len(after), len(before) - 1)
         self.assertNotIn("2025-07", [i.period for i in after])
 
+    def test_concurrent_reviews_on_one_small_shared_memo_equal_the_serial_result(self):
+        import threading
+        expected = R.review(self.con, "2025-12-31", schedule_cache={})
+        shared, results, errors = ScheduleCache(limit=2), [], []          # smaller than the contract count: constant eviction
+
+        def run():
+            con = open_main_db(self.folder / "test.db")
+            try:
+                for _ in range(3):
+                    results.append(R.review(con, "2025-12-31", schedule_cache=shared))
+            except BaseException as exc:                                  # noqa: BLE001 - surfaced by the assertion below
+                errors.append(repr(exc))
+            finally:
+                con.close()
+
+        threads = [threading.Thread(target=run) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(120)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 12)
+        self.assertTrue(all(r == expected for r in results))
+
 
 class ScheduleCacheTest(unittest.TestCase):
     def test_it_is_a_bounded_lru_that_keeps_recent_entries(self):
@@ -131,6 +155,48 @@ class ScheduleCacheTest(unittest.TestCase):
     def test_the_default_limit_matches_the_measured_memory_budget(self):
         from morv.infra.schedule_cache import DEFAULT_LIMIT
         self.assertEqual(SHARED.limit, DEFAULT_LIMIT)
+
+    def test_a_lookup_never_fails_when_another_thread_evicts_between_check_and_read(self):
+        import threading
+        cache = ScheduleCache(limit=3)
+        errors, stop = [], threading.Event()
+
+        def churn(seed):
+            i = seed
+            while not stop.is_set():
+                cache[("k", i % 40)] = i
+                i += 7
+
+        def read():
+            try:
+                for i in range(20000):
+                    key = ("k", i % 40)
+                    value = cache.get(key)
+                    if value is None:
+                        cache[key] = i
+                    self.assertLessEqual(len(cache), 3)
+            except BaseException as exc:                      # noqa: BLE001 - surfaced by the assertion below
+                errors.append(repr(exc))
+
+        writers = [threading.Thread(target=churn, args=(n,)) for n in range(3)]
+        readers = [threading.Thread(target=read) for _ in range(4)]
+        for t in writers + readers:
+            t.start()
+        for t in readers:
+            t.join(60)
+        stop.set()
+        for t in writers:
+            t.join(10)
+        self.assertEqual(errors, [])
+        self.assertTrue(all(not t.is_alive() for t in writers + readers))
+
+    def test_the_old_check_then_read_pattern_does_fail_under_the_same_eviction(self):
+        cache = ScheduleCache(limit=1)
+        cache[("a",)] = 1
+        self.assertIn(("a",), cache)
+        cache[("b",)] = 2                                         # evicts "a" between the check and the read
+        with self.assertRaises(KeyError):
+            cache[("a",)]
 
 
 if __name__ == "__main__":

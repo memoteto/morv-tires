@@ -56,9 +56,9 @@ def _scheduled(con: sqlite3.Connection, contract_id: int, period: str, schedules
         if schedules is None:
             schedule = eir.calculate(financed, start, rows)
         else:
-            if key not in schedules:
-                schedules[key] = eir.calculate(financed, start, rows)
-            schedule = schedules[key]
+            schedule = schedules.get(key)
+            if schedule is None:
+                schedule = schedules[key] = eir.calculate(financed, start, rows)
         return {m.period: m.interest for m in schedule.months}.get(period)
     except (eir.EirError, TypeError, ValueError):
         return None
