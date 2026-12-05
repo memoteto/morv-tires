@@ -8,6 +8,13 @@ NO_BRAND = "بلا ماركة"
 _SIGN = "CASE r.kind WHEN 'reversal' THEN -1 ELSE 1 END"
 
 
+def supplier_labels(con: sqlite3.Connection) -> dict[int, str]:
+    """Supplier id -> display name; suppliers sharing a name get their unique mobile appended."""
+    rows = con.execute("SELECT id, name, mobile FROM suppliers").fetchall()
+    taken = [name for _i, name, _m in rows]
+    return {sid: f"{name} · {mobile}" if taken.count(name) > 1 else name for sid, name, mobile in rows}
+
+
 @dataclass(frozen=True)
 class ReturnDoc:
     number: str
@@ -23,9 +30,10 @@ class ReturnDoc:
 
 def return_docs(con: sqlite3.Connection, start: str, end: str) -> list[ReturnDoc]:
     """Supplier return and reversal documents posted in the range, signed so reversals subtract."""
-    return [ReturnDoc(no, day, sid, name, kind == "reversal", reason, sign * qty, sign * settle, sign * book)
-            for no, day, sid, name, kind, reason, qty, settle, book, sign in con.execute(
-                "SELECT r.number, e.entry_date, s.id, s.name, r.kind, coalesce(o.reason, r.reason), "
+    labels = supplier_labels(con)
+    return [ReturnDoc(no, day, sid, labels[sid], kind == "reversal", reason, sign * qty, sign * settle, sign * book)
+            for no, day, sid, kind, reason, qty, settle, book, sign in con.execute(
+                "SELECT r.number, e.entry_date, s.id, r.kind, coalesce(o.reason, r.reason), "
                 "coalesce(q.qty, 0), r.settlement_amount, r.total, " + _SIGN + " "
                 "FROM purchase_returns r JOIN journal_entries e ON e.id = r.journal_entry_id "
                 "JOIN suppliers s ON s.id = r.supplier_id LEFT JOIN purchase_returns o ON o.id = r.reverses_id "
@@ -47,15 +55,16 @@ def earlier_invoice_qty(con: sqlite3.Connection, start: str, end: str) -> dict[i
 
 def supplier_volumes(con: sqlite3.Connection, start: str, end: str) -> dict[int, tuple[str, int, int]]:
     """Supplier -> (name, invoice count, payable total) of invoices posted in the range."""
-    return {sid: (name, n, total) for sid, name, n, total in con.execute(
-        "SELECT s.id, s.name, count(*), sum(p.total) FROM purchase_invoices p "
+    labels = supplier_labels(con)
+    return {sid: (labels[sid], n, total) for sid, n, total in con.execute(
+        "SELECT s.id, count(*), sum(p.total) FROM purchase_invoices p "
         "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
         "WHERE e.status = 'posted' AND e.entry_date BETWEEN ? AND ? GROUP BY s.id", (start, end))}
 
 
 # Price basis: after discounts and with freight shares, never the VAT, so inclusive and exclusive invoices compare.
 _BASIS = "pl.net_total - CASE p.prices_tax_inclusive WHEN 1 THEN pl.tax_amount ELSE 0 END"
-_KEYS = {"supplier": "s.name, i.code, i.name", "item": "i.code, i.name",
+_KEYS = {"supplier": "s.id, i.code, i.name", "item": "i.code, i.name",
          "brand": f"coalesce(nullif(trim(i.brand), ''), '{NO_BRAND}')"}
 
 
@@ -64,9 +73,13 @@ def item_prices(con: sqlite3.Connection, start: str, end: str, group: str) -> di
     if group not in _KEYS:
         raise ValueError(group)
     keys = _KEYS[group]
-    return {tuple(row[:-3]): tuple(row[-3:]) for row in con.execute(
+    labels = supplier_labels(con) if group == "supplier" else {}
+    found = {tuple(row[:-3]): tuple(row[-3:]) for row in con.execute(
         f"SELECT {keys}, sum(pl.qty), sum(pl.net_total + CASE p.prices_tax_inclusive WHEN 0 THEN pl.tax_amount ELSE 0 END), "
         f"sum({_BASIS}) FROM purchase_invoices p "
         "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
         "JOIN purchase_lines pl ON pl.invoice_id = p.id JOIN items i ON i.id = pl.item_id "
         f"WHERE e.status = 'posted' AND e.entry_date BETWEEN ? AND ? GROUP BY {keys} ORDER BY {keys}", (start, end))}
+    if not labels:
+        return found
+    return dict(sorted(((labels[k[0]], *k[1:]), v) for k, v in found.items()))

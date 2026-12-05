@@ -876,6 +876,7 @@ def count_variances(con, start: str, end: str) -> Table:
 def supplier_balances(con, end: str) -> Table:
     """Per supplier: invoices net of returns less payments up to the end date, tied to account 2110."""
     _s, end = _range("0001-01-01", end)
+    labels = purchase_report.supplier_labels(con)
     per: dict[int, list] = {}
     for sid, name, total in con.execute(
             "SELECT s.id, s.name, sum(p.total) FROM purchase_invoices p JOIN suppliers s ON s.id = p.supplier_id "
@@ -896,7 +897,7 @@ def supplier_balances(con, end: str) -> Table:
             "FROM treasury_movements m JOIN suppliers s ON s.id = m.supplier_id "
             "JOIN journal_entries e ON e.id = m.journal_entry_id WHERE e.entry_date <= ? GROUP BY s.id", (end,)):
         per.setdefault(sid, [name, 0, 0])[2] = paid
-    rows = [("line", (name, invoiced, paid, invoiced - paid)) for name, invoiced, paid in sorted(per.values())
+    rows = [("line", (name, invoiced, paid, invoiced - paid)) for name, invoiced, paid in sorted((labels[sid], v[1], v[2]) for sid, v in per.items())
             if invoiced or paid]
     totals = [sum(r[1][i] for r in rows) for i in (1, 2, 3)]
     rows.append(("grand", ("الإجمالي", *totals)))
@@ -1063,17 +1064,18 @@ def purchases(con, start: str, end: str, group: str = "supplier", compare: bool 
         raise ReportError("اختر طريقة التجميع")
     if group != "supplier" or compare:
         return _purchases_grouped(con, start, end, group, compare)
+    labels = purchase_report.supplier_labels(con)
     suppliers_rows: dict[int, list] = {}
-    for sid, sname, code, name, qty, amount, deductible in con.execute(
+    for sid, code, name, qty, amount, deductible in con.execute(
             # Gross payable includes the allocated freight/discount and any additive VAT.
             # Acquisition cost excludes only the saved deductible input VAT.
-            "SELECT s.id, s.name, i.code, i.name, sum(pl.qty), "
+            "SELECT s.id, i.code, i.name, sum(pl.qty), "
             "sum(pl.net_total + CASE WHEN p.prices_tax_inclusive=0 THEN pl.tax_amount ELSE 0 END), "
             "sum(pl.deductible_tax_amount) FROM purchase_invoices p "
             "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
             "JOIN purchase_lines pl ON pl.invoice_id = p.id JOIN items i ON i.id = pl.item_id "
-            "WHERE e.entry_date BETWEEN ? AND ? GROUP BY s.id, i.id ORDER BY s.name, i.code", (start, end)):
-        suppliers_rows.setdefault(sid, [sname, []])[1].append((code, name, qty, amount, amount - deductible))
+            "WHERE e.entry_date BETWEEN ? AND ? GROUP BY s.id, i.id ORDER BY i.code", (start, end)):
+        suppliers_rows.setdefault(sid, [labels[sid], []])[1].append((code, name, qty, amount, amount - deductible))
     rows, grand = [], 0
     for sname, items in sorted(suppliers_rows.values(), key=lambda v: v[0]):
         total = sum(i[3] for i in items)
@@ -1099,13 +1101,14 @@ def purchase_returns(con, start: str, end: str) -> Table:
                 str(sum(d.qty for d in items)), sum(d.settlement for d in items), sum(d.book for d in items),
                 sum(d.settlement - d.book for d in items))
 
-    for title, label in (("حسب المورد", lambda d: d.supplier), ("حسب السبب", lambda d: d.reason)):
-        groups: dict[str, list] = {}
+    for title, label in (("حسب المورد", lambda d: d.supplier_id), ("حسب السبب", lambda d: d.reason)):
+        groups: dict = {}
         for d in docs:
             groups.setdefault(label(d), []).append(d)
         rows.append(("head", (title, "", "", "", "", "", "")))
-        rows += [("line", (name, *counts(items))) for name, items in
-                 sorted(groups.items(), key=lambda kv: (-sum(d.settlement for d in kv[1]), kv[0]))]
+        named = [(items[0].supplier if title == "حسب المورد" else key, items) for key, items in groups.items()]
+        rows += [("line", (text, *counts(items)))
+                 for text, items in sorted(named, key=lambda v: (-sum(d.settlement for d in v[1]), v[0]))]
         rows.append(("total", ("المجموع", *counts(docs))))
     rows.append(("head", ("قائمة المستندات", "", "", "", "", "", "")))
     rows += [("line", (f"{d.number} · {d.day} · {'عكس ' if d.reversal else ''}{d.supplier} · {d.reason}",
@@ -1213,7 +1216,7 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
             "FROM treasury_movements m JOIN journal_entries e ON e.id = m.journal_entry_id "
             "WHERE m.supplier_id IS NOT NULL AND e.entry_date <= ? GROUP BY m.supplier_id", (end,)):
         settled[sid] = settled.get(sid, 0) + net
-    names = dict(con.execute("SELECT id, name FROM suppliers"))
+    names = purchase_report.supplier_labels(con)
     rows = []
     for sid in sorted(set(invoices) | set(settled), key=lambda i: names[i]):
         left = settled.get(sid, 0)
@@ -1240,7 +1243,9 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
                  (TEXT, *([MONEY] * (len(BUCKETS) + 2))), tuple(rows), 0)
 
 
-ITEM_CARD_LABELS = {"receipt": "استلام شراء", "issue": "صرف", "return": "مرتجع بيع", "restock": "عكس مرتجع مورد"}
+ITEM_CARD_LABELS = {"receipt": "استلام شراء", "issue": "صرف", "return": "مرتجع بيع", "restock": "عكس مرتجع مورد",
+                    "adjust_in": "زيادة جرد", "adjust_out": "عجز جرد", "opening_in": "رصيد افتتاحي",
+                    "opening_out": "عكس رصيد افتتاحي"}
 
 
 def item_card(con, item_id: str, start: str, end: str) -> Table:
