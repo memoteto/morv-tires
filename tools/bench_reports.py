@@ -31,7 +31,34 @@ SCENARIOS = {
     "bank_reconciliations_one": lambda r, c: r.bank_reconciliations(c, "1210", "2000-01-01", END),
     "partner_distributions": lambda r, c: r.partner_distributions(c, START, END),
     "partner_distributions_month": lambda r, c: r.partner_distributions(c, "2026-01-01", "2026-01-31"),
+    "reorder_level": lambda r, c: r.reorder_level(c),
+    "dot_ages": lambda r, c: r.dot_ages(c, END),
+    "dot_ages_past": lambda r, c: r.dot_ages(c, "2026-11-30"),
+    "inventory_turnover": lambda r, c: r.inventory_turnover(c, START, END),
+    "inventory_turnover_month": lambda r, c: r.inventory_turnover(c, "2026-06-01", "2026-06-30"),
+    "count_variances": lambda r, c: r.count_variances(c, START, END),
+    "count_variances_month": lambda r, c: r.count_variances(c, "2026-06-01", "2026-06-30"),
 }
+
+
+def seed_adjustments(con, admin, count):
+    """Seed `count` fake count gains (a fifth reversed when untouched) and a minimum above the stock on a quarter of the items."""
+    from datetime import date, timedelta
+    from morv.infra import stock_adjustments as sa
+    con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + 3 "
+                "WHERE id % 4 = 0 AND kind IN ('tire', 'battery')")
+    lots = con.execute("SELECT item_id, min(id) FROM stock_lots GROUP BY item_id ORDER BY item_id").fetchall()
+    first, posted = date(2026, 1, 1), []
+    for i in range(count):
+        item, lot = lots[i % len(lots)]
+        day = (first + timedelta(days=i % 330)).isoformat()
+        posted.append(sa.post_adjustment(con, admin, request_key=f"bench-sa-{i:07d}", adjust_date=day, reason="جرد وهمي",
+                                         lines=[sa.AdjustLine(item, "gain", 1 + i % 3, source_lot_id=lot)]).id)
+    for i, adj_id in enumerate(posted[::5]):
+        try:
+            sa.reverse_adjustment(con, admin, request_key=f"bench-sar-{i:07d}", adjustment_id=adj_id, reason="عكس وهمي")
+        except sa.StockAdjustError:
+            pass
 
 
 def seed_documents(con, admin, count):
@@ -171,6 +198,7 @@ def main() -> int:
     ap.add_argument("--items", type=int, default=1000)
     ap.add_argument("--sales", type=int, default=10000)
     ap.add_argument("--documents", type=int, default=0, help="fake deposits, reconciliations and distributions each")
+    ap.add_argument("--adjustments", type=int, default=0, help="fake count adjustments")
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--only", nargs="*", default=list(SCENARIOS))
     ap.add_argument("--out", default="")
@@ -184,6 +212,8 @@ def main() -> int:
         try:
             admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
             seed_activity(con, admin, args.items, args.sales)
+            if args.adjustments:
+                seed_adjustments(con, admin, args.adjustments)
             if args.documents:
                 seed_documents(con, admin, args.documents)
             result = {"items": args.items, "sales": args.sales, "repeat": args.repeat,

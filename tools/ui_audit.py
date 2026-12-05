@@ -637,6 +637,19 @@ def _seed_deposits(con, admin):
                                        reason="خطأ إدخال")
 
 
+def _seed_inventory(con, admin):
+    from morv.infra import stock_adjustments as sa
+    con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + "
+                "2 + id % 5 WHERE id % 3 = 0 AND kind IN ('tire', 'battery')")
+    lots = con.execute("SELECT item_id, min(id) FROM stock_lots GROUP BY item_id ORDER BY item_id LIMIT 4").fetchall()
+    for n, (item, lot) in enumerate(lots):
+        adj = sa.post_adjustment(con, admin, request_key=f"audit-sa-{n:05d}", adjust_date="2026-11-2" + str(n),
+                                 reason="فرق جرد وهمي بسبب عد خاطئ في الرف",
+                                 lines=[sa.AdjustLine(item, "gain", 1 + n, source_lot_id=lot)])
+        if n == 0:
+            sa.reverse_adjustment(con, admin, request_key="audit-sar-0001", adjustment_id=adj.id, reason="عكس وهمي")
+
+
 def _seed_bank(con, admin):
     from morv.infra import bank_reconciliation as br
     _post_audit_entries(con, admin, (("1210", "3250", 500_000), ("1220", "3250", 90_000), ("1230", "3250", 40_000)))
@@ -678,6 +691,11 @@ def _capture_balance_sheet(win, app, out, tag, report):
 
 def _capture_cash_flow(win, app, out, tag, report):
     _capture_whole_report(win, app, out, tag, report, "cash_flow", _seed_cash_flow)
+
+
+def _capture_inventory_reports(win, app, out, tag, report):
+    for key in ("reorder_level", "top_items", "dot_ages", "inventory_turnover", "count_variances"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_inventory, date.today().isoformat())
 
 
 def _capture_deposit_balances(win, app, out, tag, report):
@@ -1427,6 +1445,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_deposit_balances(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
