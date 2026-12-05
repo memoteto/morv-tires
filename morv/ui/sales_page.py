@@ -1,5 +1,5 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -8,7 +8,7 @@ from morv.infra import sale_view, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
-from morv.ui.widgets import space_button_icon
+from morv.ui.widgets import muted_icon, space_button_icon
 
 PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
                   "credit": "آجل", "installment": "تقسيط"}
@@ -187,3 +187,46 @@ class SalesPage(ListPage):
     def open_dialog(self, row_id):
         if row_id is not None:
             self.show_preview_id(row_id)
+
+
+class SalesWorkspace(QWidget):
+    """Keep invoices unchanged inside the sales section, with a permission-gated quotes tab."""
+
+    def __init__(self, session):
+        super().__init__()
+        self.session = session
+        self.list_page = SalesPage(session)
+        self.quotes_page = None
+        self.tabs = QTabWidget(self)
+        self.tabs.addTab(self.list_page, muted_icon("sales"), "فواتير البيع والمرتجعات")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.tabs)
+        self._sync_quotes_tab()
+
+    def _sync_quotes_tab(self):
+        allowed = self.session.can("sales.quote.view")
+        if allowed and self.quotes_page is None:
+            from morv.ui.sale_quotes_page import SaleQuotesPage
+            self.quotes_page = SaleQuotesPage(self.session)
+            self.tabs.addTab(self.quotes_page, muted_icon("sales"), "عروض الأسعار")
+        elif not allowed and self.quotes_page is not None:
+            page = self.quotes_page
+            self.quotes_page = None
+            self.tabs.removeTab(self.tabs.indexOf(page))
+            page.hide()
+            page.deleteLater()
+
+    def _tab_changed(self, _index):
+        self._sync_quotes_tab()
+        self.tabs.currentWidget().refresh()
+
+    def refresh(self):
+        self._sync_quotes_tab()
+        self.tabs.currentWidget().refresh()
+
+    def open_search_record(self, row_id, guard):
+        """Global sales search still resolves the original posted invoices."""
+        self.tabs.setCurrentWidget(self.list_page)
+        self.list_page.open_search_record(row_id, guard)
