@@ -13,7 +13,7 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import (balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+from morv.infra import (inventory_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, inventory, ledger, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 
@@ -22,7 +22,7 @@ TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # and a new report has to join a group instead of landing at the end.
 GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "partner_distributions")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
-          ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
+          ("المشتريات والمخزون", ("purchases", "stock_valuation", "reorder_level", "slow_moving", "dot_ages", "inventory_turnover", "count_variances", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "deposit_balances", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history", "bank_reconciliations")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
@@ -34,7 +34,8 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "suspended": "الأرصدة المعلّقة", "stock_valuation": "تقييم المخزون", "expenses": "المصروفات حسب البند",
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "returns": "مرتجعات البيع",
-          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف",
+          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار DOT للإطارات",
+          "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
 NEEDS_PARAM = {"bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
@@ -626,7 +627,7 @@ def daily_sales(con, start: str, end: str) -> Table:
 
 
 def top_items(con, start: str, end: str) -> Table:
-    """Items ranked by net sales value after returns, with each item's share of the total."""
+    """Items by net sales value after returns with ABC classes; zero or negative net is left unclassified."""
     start, end = _range(start, end)
     items: dict[int, list] = {}
     for item_id, code, name, qty, net in con.execute(
@@ -634,21 +635,37 @@ def top_items(con, start: str, end: str) -> Table:
             "ON s.id = sl.sale_id JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
-    for item_id, qty, value in con.execute(
-            "SELECT sl.item_id, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl JOIN sale_returns r "
-            "ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
-            "WHERE r.return_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
-        if item_id in items:
-            items[item_id][2] -= qty
-            items[item_id][3] -= value
-    ranked = sorted((v for v in items.values() if v[3] > 0 or v[2] > 0), key=lambda v: (-v[3], v[0]))
-    total = sum(v[3] for v in ranked)
-    rows = [("line", (str(i), code, name, str(qty), net, _bp_text(net, total)))
-            for i, (code, name, qty, net) in enumerate(ranked, start=1)]
-    rows.append(("grand", ("", "", "الإجمالي", str(sum(v[2] for v in ranked)), total, _bp_text(total, total))))
-    return Table("top_items", TITLES["top_items"], f"من {start} إلى {end} · مرتبة بقيمة المبيعات الصافية دون الضريبة",
-                 ("الترتيب", "الكود", "الصنف", "الكمية الصافية", "المبيعات الصافية", "النسبة"),
-                 (CODE, CODE, TEXT, CODE, MONEY, CODE), tuple(rows), 2)
+    for item_id, code, name, qty, value in con.execute(
+            "SELECT sl.item_id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl "
+            "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
+            "JOIN items i ON i.id = sl.item_id WHERE r.return_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
+        entry = items.setdefault(item_id, [code, name, 0, 0])
+        entry[2] -= qty
+        entry[3] -= value
+    ordered = sorted(items.values(), key=lambda v: (-v[3], v[0]))
+    ranked = [v for v in ordered if v[3] > 0]
+    unranked = [v for v in ordered if v[3] <= 0]
+    base = sum(v[3] for v in ranked)
+    rows, running, i = [], 0, 0
+    while i < len(ranked):
+        j = i
+        while j < len(ranked) and ranked[j][3] == ranked[i][3]:       # equal values share one class
+            j += 1
+        klass = "A" if running * 100 < 80 * base else "B" if running * 100 < 95 * base else "C"
+        for code, name, qty, net in ranked[i:j]:
+            running += net
+            rows.append(("line", (str(len(rows) + 1), code, name, str(qty), net, _bp_text(net, base),
+                                  _bp_text(running, base), klass)))
+        i = j
+    rows += [("line", ("", code, name, str(qty), net, "", "", "غير مصنف")) for code, name, qty, net in unranked]
+    actual = sum(v[3] for v in ordered)
+    rows.append(("grand", ("", "", "الإجمالي الفعلي", str(sum(v[2] for v in ordered)), actual, "", "", "")))
+    note = "" if actual == base else f" · أساس التصنيف (الموجب فقط) {fmt(base)}"
+    return Table("top_items", TITLES["top_items"],
+                 f"أي الأصناف تصنع معظم المبيعات: A أول 80% وB حتى 95% وC الباقي · من {start} إلى {end} · صافي بعد المرتجعات دون "
+                 f"الضريبة · المتساوون يتشاركون الفئة{note}",
+                 ("الترتيب", "الكود", "الصنف", "الكمية الصافية", "المبيعات الصافية", "النسبة", "التراكمي", "الفئة"),
+                 (CODE, CODE, TEXT, CODE, MONEY, CODE, CODE, CODE), tuple(rows), 2)
 
 
 def slow_moving(con, end: str, days: str) -> Table:
@@ -688,6 +705,85 @@ def slow_moving(con, end: str, days: str) -> Table:
                  + ("حاليان" if stock_asof.is_current(end) else f"في {end}"),
                  ("الكود", "الصنف", "الرصيد", "القيمة الدفترية", "آخر بيع", "أيام بلا بيع"),
                  (CODE, TEXT, CODE, MONEY, DATE, CODE), tuple(out), 1)
+
+
+def reorder_level(con) -> Table:
+    """Items below their minimum right now; the minimum is today's setting, so there is no past date."""
+    data = inventory_report.reorder_rows(con)
+    rows = tuple(("line", (code, name, str(on_hand), str(minimum), str(short))) for code, name, on_hand, minimum, short in data)
+    return Table("reorder_level", TITLES["reorder_level"],
+                 f"أصناف رصيدها المتاح تحت حدها الأدنى الآن (العجز ما ينقص للوصول للحد وليس كمية شراء) · "
+                 f"{len(rows)} صنف بتاريخ {date.today().isoformat()} · دون المعيب والموقوف وعروض الموردين",
+                 ("الكود", "الصنف", "الرصيد المتاح", "الحد الأدنى", "العجز"), (CODE, TEXT, CODE, CODE, CODE), rows, 1)
+
+
+def dot_ages(con, end: str) -> Table:
+    """Tire quantities by manufacturing age band with the items and lots in each, no book values."""
+    _s, end = _range("0001-01-01", end)
+    lots = inventory_report.dot_lots(con, end)
+    total = sum(q for *_x, q in lots)
+    rows = []
+    for band, label in enumerate(inventory_report.BANDS):
+        part = sorted((x for x in lots if x[0] == band), key=lambda x: (-(x[5] if x[5] is not None else -1), x[1], x[3]))
+        qty = sum(x[6] for x in part)
+        if not part:
+            continue
+        rows.append(("head", (label, "", "", "", "", str(qty), _bp_text(qty, total))))
+        for _b, code, name, ref, dot, weeks, q in part:
+            year = f"20{dot[2:]}" if weeks is not None else ""
+            rows.append(("line", (f"{code} · {name}", ref, dot, year, dot_rules.format_age(weeks), str(q), _bp_text(q, total))))
+    rows.append(("grand", ("الإجمالي", "", "", "", "", str(total), "100.0%" if total else "")))
+    label = "الرصيد الحالي" if stock_asof.is_current(end) else f"الكميات في {end} من الحركات المسجلة"
+    return Table("dot_ages", TITLES["dot_ages"],
+                 f"كم إطارًا في كل عمر تصنيع لتقرر تصريف الأقدم · {label} · العمر حتى {end} · العمر وحده لا يعني عدم صلاحية الإطار",
+                 ("الشريحة / الصنف", "الدفعة", "DOT", "سنة التصنيع", "العمر", "الكمية", "النسبة"),
+                 (TEXT, CODE, CODE, CODE, CODE, CODE, CODE), tuple(rows), 0)
+
+
+def inventory_turnover(con, start: str, end: str) -> Table:
+    """Net cost of sales over average inventory for the chosen period, never annualised."""
+    start, end = _range(start, end)
+    t = inventory_report.turnover(con, start, end)
+    unavailable = "غير قابل للحساب"
+    ratio = t.ratio_hundredths
+    days = t.days_in_stock
+    rows = (("line", ("قيمة المخزون أول الفترة", t.opening, "")),
+            ("line", ("قيمة المخزون آخر الفترة", t.closing, "")),
+            ("line", ("متوسط قيمة المخزون", t.average, "")),
+            ("line", ("تكلفة الإطارات 5110", t.cogs["5110"], "")),
+            ("line", ("تكلفة البطاريات 5120", t.cogs["5120"], "")),
+            ("total", ("صافي تكلفة المبيعات", t.net_cogs, "")),
+            ("grand", ("معدل دوران المخزون مرة خلال الفترة", "", unavailable if ratio is None else f"{ratio // 100}.{ratio % 100:02d}")),
+            ("grand", ("متوسط أيام بقاء المخزون", "", unavailable if days is None else str(days))))
+    tie = _tie(t.ledger_gross, t.layers_closing, "1410")
+    return Table("inventory_turnover", TITLES["inventory_turnover"],
+                 f"كم مرة دار المخزون خلال الفترة المختارة فقط (ليس سنويًا) · من {start} إلى {end} · {t.days} يومًا · الأول قبل البداية والآخر حتى النهاية · "
+                 f"مخزون 1410 بعد مخصص 1490 دون 1420 و1430 · {tie}",
+                 ("البند", "المبلغ", "القيمة"), (TEXT, MONEY, CODE), rows, 0)
+
+
+def count_variances(con, start: str, end: str) -> Table:
+    """Count adjustment lines with gains and shortages by quantity and value, tied to account 1410."""
+    start, end = _range(start, end)
+    data = inventory_report.variance_rows(con, start, end)
+    rows = []
+    gain_q = loss_q = gain_v = loss_v = 0
+    for number, day, kind, original, code, name, direction, qty, value, reason, user in data:
+        gain = direction == "gain"
+        gain_q, gain_v = gain_q + (qty if gain else 0), gain_v + (value if gain else 0)
+        loss_q, loss_v = loss_q + (0 if gain else qty), loss_v + (0 if gain else value)
+        kind_text = "تسوية" if kind == "adjustment" else f"عكس {original}"
+        rows.append(("line", (number, day, kind_text, f"{code} · {name}", str(qty) if gain else "", "" if gain else str(qty),
+                              value if gain else 0, 0 if gain else value, reason, user)))
+    rows.append(("grand", ("الإجمالي", "", "", "", str(gain_q), str(loss_q), gain_v, loss_v, "", "")))
+    rows.append(("total", ("صافي الفروقات", "", "", "", str(gain_q - loss_q), "", gain_v - loss_v, "", "", "")))
+    ledger_net, allowance = inventory_report.variance_ledger(con, start, end)
+    tie = _tie(ledger_net, gain_v - loss_v, "1410")
+    released = f" · مخصص هبوط محرَّر {fmt(allowance)}" if allowance else ""
+    return Table("count_variances", TITLES["count_variances"],
+                 f"فروق تسويات الجرد بالزيادة والعجز وعكسها دون إصلاح المعيب · من {start} إلى {end} · {tie}{released}",
+                 ("المستند", "التاريخ", "النوع", "الصنف", "زيادة (كمية)", "عجز (كمية)", "زيادة (قيمة)", "عجز (قيمة)", "السبب", "المستخدم"),
+                 (CODE, DATE, TEXT, TEXT, CODE, CODE, MONEY, MONEY, TEXT, TEXT), tuple(rows), 8)
 
 
 def supplier_balances(con, end: str) -> Table:
@@ -1185,6 +1281,14 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return cash_count_history(con, start, end)
     if key == "stock_valuation":
         return stock_valuation(con, end)
+    if key == "reorder_level":
+        return reorder_level(con)
+    if key == "dot_ages":
+        return dot_ages(con, end)
+    if key == "inventory_turnover":
+        return inventory_turnover(con, start, end)
+    if key == "count_variances":
+        return count_variances(con, start, end)
     if key == "expenses":
         return expenses(con, start, end)
     if key == "collections":
