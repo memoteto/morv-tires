@@ -23,6 +23,7 @@ PERMISSIONS = {
     "sales.post": "ترحيل فواتير البيع",
     "sales.quote.view": "عرض عروض أسعار المبيعات",
     "sales.quote.manage": "إنشاء وتعديل عروض أسعار المبيعات",
+    "sales.quote.cancel": "إلغاء عروض أسعار المبيعات",
     "sales.return": "ترحيل مرتجعات البيع",
     "sales.price_override": "البيع بسعر غير أسعار الفئات",
     "sales.discount": "منح خصم على الفاتورة (بحد أقصى نسبة)",

@@ -1,4 +1,4 @@
-"""Save immutable commercial sale quote drafts without stock or accounting effects."""
+"""Persist commercial sale quote revisions and states without stock or accounting effects."""
 from dataclasses import asdict, dataclass
 from datetime import date
 import hashlib
@@ -21,6 +21,7 @@ class QuoteLine:
     unit_price: int
     line_discount: int = 0
     specifications: str = ""
+    price_lot_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,15 @@ def _calculation(con, by, lines, discount, basis):
         _integer(line.unit_price, "السعر", 1)
         _integer(line.line_discount, "الخصم")
         _text(line.specifications, "المواصفات")
-        shaped.append(sales.SaleLineIn(line.item_id, line.qty, line.unit_price, line.line_discount))
+        picks = None
+        if line.price_lot_id is not None:
+            _integer(line.price_lot_id, "دفعة مرجع السعر", 1)
+            if not con.execute("SELECT 1 FROM stock_lots WHERE id=? AND item_id=?",
+                               (line.price_lot_id, line.item_id)).fetchone():
+                raise QuoteError("دفعة مرجع السعر لا تخص الصنف")
+            # Pricing reference only; the sale will select and verify actual stock independently.
+            picks = {line.price_lot_id: line.qty}
+        shaped.append(sales.SaleLineIn(line.item_id, line.qty, line.unit_price, line.line_discount, picks))
     _integer(sum(ln.qty * ln.unit_price for ln in lines), "إجمالي العرض", 1)
     _integer(discount, "خصم العرض")
     try:
@@ -115,6 +124,10 @@ def _snapshots(con, lines, totals):
         item = dict(zip(("kind", "code", "name", "brand", "model"), row, strict=True))
         item["attrs"] = dict(con.execute("SELECT field_key,value FROM item_attrs WHERE item_id=?",
                                          (line.item_id,)))
+        if line.price_lot_id is not None:
+            ref, dot = con.execute("SELECT ref_no,dot FROM stock_lots WHERE id=?",
+                                   (line.price_lot_id,)).fetchone()
+            item["price_reference"] = {"ref": ref, "dot": dot}
         snapshots.append({"input": asdict(line), "item": item, "amounts": asdict(amounts)})
     return snapshots
 
@@ -168,6 +181,8 @@ def save_quote(con, by, *, request_key, issued, expires, lines, expected_totals,
                                    "ORDER BY revision_no DESC LIMIT 1", (quote_id,)).fetchone()
             if previous is None or previous[0] != expected_revision:
                 raise QuoteError("تغير إصدار العرض؛ أعد تحميله")
+            if _recorded_state(con, previous[0]) == "cancelled":
+                raise QuoteError("العرض ملغى؛ أنشئ عرضًا جديدًا")
             revision = previous[1] + 1
         amounts = dict(asdict(totals), invoice_discount=invoice_discount,
                        total=totals.total, tax_total=totals.tax_total)
@@ -192,21 +207,108 @@ def get_quote(con, by, quote_id, *, revision_id=None):
                       (quote_id, revision_id, revision_id)).fetchone()
     if row is None:
         raise QuoteError("إصدار العرض غير موجود")
+    state = _recorded_state(con, row[0])
+    expired = row[3] < date.today().isoformat()
     return dict(quote_id=quote_id, number=f"SQ-{quote_id:06d}", revision_id=row[0], revision_no=row[1],
                 issued=row[2], expires=row[3], customer_id=row[4], customer=json.loads(row[5]),
                 lines=json.loads(row[6]), totals=json.loads(row[7]), notes=row[8], reason=row[9],
-                expired=row[3] < date.today().isoformat())
+                expired=expired, recorded_state=state, state=_effective_state(state, expired))
 
 
-def list_quotes(con, by, *, query="", limit=300, offset=0):
+def list_quotes(con, by, *, query="", state="all", limit=300, offset=0):
     require(con, by, "sales.quote.view", QuoteError)
     query = _text(query, "البحث", 200).lower()
     _integer(limit, "عدد العروض", 1)
     _integer(offset, "موضع الصفحة")
+    if state not in ("all", "draft", "sent", "accepted", "rejected", "cancelled", "expired"):
+        raise QuoteError("حالة العرض غير معروفة")
     return con.execute(
+        "WITH latest AS (SELECT q.*,coalesce((SELECT e.state FROM sale_quote_events e "
+        "WHERE e.revision_id=q.id ORDER BY e.id DESC LIMIT 1),'draft') AS recorded_state "
+        "FROM sale_quote_revisions q WHERE q.revision_no=(SELECT max(r.revision_no) "
+        "FROM sale_quote_revisions r WHERE r.quote_id=q.quote_id)), "
+        "statuses AS (SELECT *,CASE WHEN expires<? AND recorded_state IN ('draft','sent','accepted') "
+        "THEN 'expired' ELSE recorded_state END AS effective_state FROM latest) "
         "SELECT q.quote_id,printf('SQ-%06d',q.quote_id),json_extract(q.customer_snapshot,'$.name'),"
-        "q.issued,q.expires,q.total,q.id,q.revision_no FROM sale_quote_revisions q "
-        "WHERE q.revision_no=(SELECT max(r.revision_no) FROM sale_quote_revisions r WHERE r.quote_id=q.quote_id) "
+        "q.issued,q.expires,q.total,q.id,q.revision_no,q.effective_state FROM statuses q "
+        "WHERE (?='all' OR q.effective_state=?) "
         "AND (instr(lower(printf('SQ-%06d',q.quote_id)),?)>0 "
         "OR instr(lower(json_extract(q.customer_snapshot,'$.name')),?)>0) "
-        "ORDER BY q.quote_id DESC LIMIT ? OFFSET ?", (query, query, min(limit, 300), offset)).fetchall()
+        "ORDER BY q.quote_id DESC LIMIT ? OFFSET ?",
+        (date.today().isoformat(), state, state, query, query, min(limit, 300), offset)).fetchall()
+
+
+def _recorded_state(con, revision_id):
+    row = con.execute("SELECT state FROM sale_quote_events WHERE revision_id=? ORDER BY id DESC LIMIT 1",
+                      (revision_id,)).fetchone()
+    return row[0] if row else "draft"
+
+
+def _effective_state(state, expired):
+    return "expired" if expired and state in ("draft", "sent", "accepted") else state
+
+
+def set_state(con, by, *, quote_id, expected_revision, request_key, state, reason=""):
+    _require_manage(con, by)
+    if state not in ("sent", "accepted", "rejected", "cancelled"):
+        raise QuoteError("حالة العرض غير معروفة")
+    if state == "cancelled":
+        require(con, by, "sales.quote.cancel", QuoteError)
+    _integer(quote_id, "العرض", 1)
+    _integer(expected_revision, "الإصدار المتوقع", 1)
+    key = _text(request_key, "مفتاح الطلب", 200)
+    reason = _text(reason, "سبب تغيير الحالة")
+    if len(key) < 8 or not reason:
+        raise QuoteError("مفتاح الطلب وسبب تغيير الحالة مطلوبان")
+    with transaction(con):
+        _require_manage(con, by)
+        if state == "cancelled":
+            require(con, by, "sales.quote.cancel", QuoteError)
+        old = con.execute("SELECT e.id,r.quote_id,e.revision_id,e.state,e.reason FROM sale_quote_events e "
+                          "JOIN sale_quote_revisions r ON r.id=e.revision_id WHERE e.request_key=?",
+                          (key,)).fetchone()
+        if old:
+            if old[1:] != (quote_id, expected_revision, state, reason):
+                raise QuoteError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
+            return old[0]
+        row = con.execute("SELECT id,expires FROM sale_quote_revisions WHERE quote_id=? "
+                          "ORDER BY revision_no DESC LIMIT 1", (quote_id,)).fetchone()
+        if row is None or row[0] != expected_revision:
+            raise QuoteError("تغير إصدار العرض؛ أعد تحميله")
+        current = _recorded_state(con, row[0])
+        allowed = {
+            "draft": ("sent", "accepted", "rejected", "cancelled"),
+            "sent": ("accepted", "rejected", "cancelled"),
+            "accepted": ("cancelled",),
+            "rejected": ("cancelled",),
+            "cancelled": (),
+        }
+        if state not in allowed[current]:
+            raise QuoteError("لا يمكن تغيير حالة العرض بهذه الطريقة")
+        if state != "cancelled" and row[1] < date.today().isoformat():
+            raise QuoteError("العرض منتهي الصلاحية؛ أنشئ إصدارًا جديدًا")
+        event_id = con.execute("INSERT INTO sale_quote_events(revision_id,request_key,state,reason,user_id) "
+                               "VALUES(?,?,?,?,?)", (row[0], key, state, reason, by.id)).lastrowid
+        audit(con, by, "sale.quote." + state, "sale_quote", quote_id,
+              _json({"revision_id": row[0], "reason": reason}))
+        return event_id
+
+
+def history(con, by, quote_id):
+    require(con, by, "sales.quote.view", QuoteError)
+    _integer(quote_id, "العرض", 1)
+    return con.execute(
+        "SELECT r.id,r.revision_no,r.issued,r.expires,r.total,r.reason,"
+        "coalesce((SELECT e.state FROM sale_quote_events e WHERE e.revision_id=r.id "
+        "ORDER BY e.id DESC LIMIT 1),'draft') FROM sale_quote_revisions r "
+        "WHERE r.quote_id=? ORDER BY r.revision_no DESC", (quote_id,)).fetchall()
+
+
+def state_history(con, by, quote_id, revision_id):
+    require(con, by, "sales.quote.view", QuoteError)
+    _integer(quote_id, "العرض", 1)
+    _integer(revision_id, "الإصدار", 1)
+    return con.execute("SELECT e.state,e.reason,e.user_id,e.created_at FROM sale_quote_events e "
+                       "JOIN sale_quote_revisions r ON r.id=e.revision_id "
+                       "WHERE r.quote_id=? AND r.id=? ORDER BY e.id",
+                       (quote_id, revision_id)).fetchall()
