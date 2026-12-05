@@ -1,0 +1,5 @@
+source_ref=fix/rep07-defects
+source_sha=2f39179c130a0b254f604d53ea38fa21c5904d5f
+checkout_sha=60bcead77783e7017eb1f90b170e2a2b8a8ca010
+run_id=47546958159
+run_attempt=1
