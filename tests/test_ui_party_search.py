@@ -64,6 +64,31 @@ class PartySearchTest(PosFixture):
             f"No visible result before Enter: {name} / {mobile}"
         )
 
+    def test_blank_click_and_clear_choose_cash_without_creating_customer(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        p = self.page()
+        self.assertEqual(p.customer.text(), "")
+        self.assertFalse(p.customer.pending)
+        self.assertIsNone(p._customer[0])
+        QTest.mouseClick(p.customer, Qt.MouseButton.LeftButton)
+        self.assertTrue(p.customer.popup.isVisible())
+        self.assertTrue(any(b.text() == "عميل نقدي" for b in p.customer.popup.buttons))
+        p.customer.setText(self.first.mobile)
+        p.customer.accept_query()
+        self.assertEqual(p._customer[0], self.first.id)
+        p.customer.clear()
+        self.assertIsNone(p._customer[0])
+        self.assertFalse(p.customer.pending)
+        self.assertEqual(p.customer.text(), "")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM customers").fetchone()[0], 2)
+
+    def test_matching_query_does_not_offer_duplicate_registration(self):
+        p = self.page()
+        self.type_query(p, "أحمد")
+        self.assertFalse(any("إضافة" in b.text() for b in p.customer.popup.buttons))
+
     def test_partial_mobile_shows_name_and_number_live(self):
         p = self.page()
         self.type_query(p, "0101234")

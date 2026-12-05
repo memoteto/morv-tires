@@ -157,7 +157,9 @@ class IntegratedUxTest(unittest.TestCase):
         self.assertIsNotNone(dlg.hit)
         self.assertEqual((dlg.hit.kind, dlg.hit.record_id), ("sales", posted.id))
         self.assertTrue(self.win._open_search_hit(dlg.hit))
-        self.assertEqual(self.win.pages["sales"].current_id, posted.id)
+        workspace = self.win.pages["sales"]
+        self.assertIs(workspace.tabs.currentWidget(), workspace.list_page)
+        self.assertEqual(workspace.list_page.current_id, posted.id)
         self.assertEqual(self.snapshot(), after)
         print(f"UX05 search dialog to record: keys={self.keys - first_key} "
               f"elapsed_ms={(perf_counter() - start) * 1000:.1f}", flush=True)

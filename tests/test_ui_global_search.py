@@ -120,11 +120,20 @@ class GlobalSearchUiTest(unittest.TestCase):
                                 ("inventory", self.f.tire), ("sales", sale.id),
                                 ("purchases", buy.id), ("installments", contract.id)):
             with self.subTest(kind=kind):
+                if kind == "sales":
+                    win.go_key("sales")
+                    workspace = win.pages["sales"]
+                    self.assertIsNotNone(workspace.quotes_page)
+                    workspace.tabs.setCurrentWidget(workspace.quotes_page)
+                    self.assertIs(workspace.tabs.currentWidget(), workspace.quotes_page)
                 hit = global_search.resolve(con, self.f.admin, kind, record_id)
                 self.assertTrue(win._open_search_hit(hit))
                 page = win.pages[kind]
                 if kind == "inventory":
                     page = page.items_tab
+                elif kind == "sales":
+                    self.assertIs(page.tabs.currentWidget(), page.list_page)
+                    page = page.list_page
                 elif kind in ("purchases", "installments"):
                     page = page.list_page
                 self.assertEqual(page.current_id, record_id)
