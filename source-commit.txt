@@ -1,0 +1,5 @@
+source_ref=phase-rep06-purchases-suppliers
+source_sha=1affccca6cd62beee5fd1cf1d90c1f1d4fdf4676
+checkout_sha=1affccca6cd62beee5fd1cf1d90c1f1d4fdf4676
+run_id=47521956179
+run_attempt=1
