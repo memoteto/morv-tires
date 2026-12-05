@@ -374,6 +374,32 @@ class ReportAccessScreenTest(unittest.TestCase):
         page.compare_box.setChecked(True)
         self.assertIn("تغير السعر", page.table.headers)
 
+    def test_every_report_shows_prints_and_exports_without_cost_for_a_view_only_reader(self):
+        from morv.core import report_access
+        from morv.infra import reports
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+        costly = ("التكلفة", "الربح", "الهامش", "القيمة الدفترية", "متوسط التكلفة", "متوسط تكلفة الاقتناء",
+                  "قيمة المخزون", "فرق التسوية", "متوسط سعر الشراء", "متوسط السعر السابق", "كمية مرتجعة")
+        page = self.page(self.user_session("all_view", ["reports.view"]), "daily_sales")
+        for key in reports.KEYS:
+            page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+            refused = report_access.requires_cost(key) or key in report_access.EXTRA_PERMISSION
+            with self.subTest(key=key):
+                if refused:
+                    self.assertIsNone(page.table)
+                    continue
+                if page.table is None or page.table.key != key:     # needs a chosen item or partner
+                    continue
+                self.assertFalse([h for h in page.table.headers if h in costly], page.table.headers)
+                for name, export in ((f"{key}.csv", page.export_csv_to), (f"{key}.xlsx", page.export_xlsx_to),
+                                     (f"{key}.pdf", page.export_pdf_to)):
+                    export(str(self.tmp / name))
+                    self.assertTrue((self.tmp / name).exists(), name)
+                shop = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+                image = report_export.preview_image(page.table, shop=shop, printed_at="2026-12-01 10:00", operator="x")
+                self.assertFalse(image.isNull())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.seed_fake import seed_activity  # noqa: E402
 
 PERIOD = ("2026-01-01", "2026-12-31")
-COST_HEADERS = ("التكلفة", "الربح", "الهامش", "القيمة الدفترية", "متوسط التكلفة", "متوسط تكلفة الاقتناء")
+COST_HEADERS = ("التكلفة", "الربح", "الهامش", "القيمة الدفترية", "متوسط التكلفة", "متوسط تكلفة الاقتناء",
+                "قيمة المخزون", "فرق التسوية", "متوسط سعر الشراء", "متوسط السعر السابق", "كمية مرتجعة")
 
 
 class ReportAccessTest(unittest.TestCase):

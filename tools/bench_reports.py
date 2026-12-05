@@ -29,6 +29,25 @@ SCENARIOS = {
     "purchases_compare": lambda r, c: r.purchases(c, "2026-07-01", "2026-12-31", "item", True),
     "purchase_returns": lambda r, c: r.purchase_returns(c, START, END),
     "supplier_performance": lambda r, c: r.supplier_performance(c, START, END),
+    "income": lambda r, c: r.build(c, "income", START, END),
+    "income_compare": lambda r, c: r.build(c, "income", START, END, "", True),
+    "trial": lambda r, c: r.build(c, "trial", START, END),
+    "ledger": lambda r, c: r.build(c, "ledger", START, END, "1110"),
+    "partner": lambda r, c: r.build(c, "partner", START, END, c.execute("SELECT min(current_account) FROM partners").fetchone()[0]),
+    "suspended": lambda r, c: r.build(c, "suspended", START, END),
+    "vat": lambda r, c: r.build(c, "vat", START, END),
+    "vat_differences": lambda r, c: r.build(c, "vat_differences", START, END),
+    # An item with a count adjustment or opening movement crashes the card today (see tests/test_rep07.py).
+    "item_card": lambda r, c: r.build(c, "item_card", START, END, str(c.execute(
+        "SELECT min(m.item_id) FROM stock_movements m WHERE m.item_id NOT IN (SELECT item_id FROM stock_movements "
+        "WHERE kind IN ('adjust_in', 'adjust_out', 'opening_in', 'opening_out'))").fetchone()[0])),
+    "credit_aging": lambda r, c: r.build(c, "credit_aging", START, END),
+    "aging": lambda r, c: r.build(c, "aging", START, "2026-12-05"),
+    "suppliers": lambda r, c: r.build(c, "suppliers", START, END),
+    "supplier_aging": lambda r, c: r.build(c, "supplier_aging", START, END),
+    "collections": lambda r, c: r.build(c, "collections", START, END),
+    "expenses": lambda r, c: r.build(c, "expenses", START, END),
+    "cash_count_history": lambda r, c: r.build(c, "cash_count_history", START, END),
     "top_items": lambda r, c: r.top_items(c, START, END),
     "daily_sales": lambda r, c: r.daily_sales(c, START, END),
     "stock_valuation": lambda r, c: r.stock_valuation(c, END),
@@ -53,7 +72,7 @@ SCENARIOS = {
     "inventory_turnover": lambda r, c: r.inventory_turnover(c, START, END),
     "inventory_turnover_month": lambda r, c: r.inventory_turnover(c, "2026-06-01", "2026-06-30"),
     "count_variances": lambda r, c: r.count_variances(c, START, END),
-    "count_variances_month": lambda r, c: r.count_variances(c, "2026-06-01", "2026-06-30"),
+    "count_variances_month": lambda r, c: r.count_variances(c, "2026-01-01", "2026-01-31"),
 }
 
 
@@ -64,6 +83,7 @@ def seed_adjustments(con, admin, count):
     con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + 3 "
                 "WHERE id % 4 = 0 AND kind IN ('tire', 'battery')")
     lots = con.execute("SELECT item_id, min(id) FROM stock_lots GROUP BY item_id ORDER BY item_id").fetchall()
+    lots = lots[:max(1, len(lots) // 2)]        # the other half stays free of adjustments for the item card
     first, posted = date(2026, 1, 1), []
     for i in range(count):
         item, lot = lots[i % len(lots)]
@@ -120,7 +140,7 @@ def seed_purchases(con, admin, count):
     from morv.infra.purchasing import PurchaseLine
     suppliers = [con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?, ?, ?) RETURNING id",
                              (f"مورد قياس {n}", f"مورد قياس {n}", f"0111{n:07d}")).fetchone()[0] for n in range(50)]
-    items = [r[0] for r in con.execute("SELECT id FROM items ORDER BY id")]
+    items = [r[0] for r in con.execute("SELECT id FROM items WHERE kind IN ('tire', 'battery') ORDER BY id")]
     con.execute("PRAGMA synchronous=OFF")
     for i in range(count):
         day = (date(2026, 1, 2) + timedelta(days=i % 330)).isoformat()
@@ -131,6 +151,65 @@ def seed_purchases(con, admin, count):
             line = con.execute("SELECT id FROM purchase_lines WHERE invoice_id = ? ORDER BY id", (inv.id,)).fetchone()[0]
             purchase_returns.post_return(con, admin, request_key=f"bench-ret-{i:07d}", supplier_id=suppliers[i % 50],
                                          lines=[ReturnLine(line, 1)], reason="عيب تصنيع", return_date=day)
+
+
+def seed_dimensions(con, admin, count):
+    """Brands, sizes, credit customers with receipts and returns, expenses, closings and one VAT exception."""
+    from datetime import date, timedelta
+    from morv.core.sales_rules import Payment
+    from morv.infra import cash_closing, customer_receipts, ledger, sale_returns, sales
+    from morv.infra.db.connection import transaction
+    from morv.infra.sale_returns import ReturnLineIn
+    from morv.infra.sales import SaleLineIn
+    items = con.execute("SELECT id FROM items WHERE kind = 'tire' ORDER BY id").fetchall()
+    for n, (item,) in enumerate(items):
+        con.execute("UPDATE items SET brand = ? WHERE id = ?", (("Michelin", "Pirelli", "Bridgestone", "Hankook")[n % 4], item))
+        con.execute("INSERT OR REPLACE INTO item_attrs (item_id, field_key, value) VALUES (?, 'size', ?)",
+                    (item, ("205/55R16", "195/65R15", "225/45R17")[n % 3]))
+    customers = [con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 900000000) "
+                             "RETURNING id", (f"عميل قياس {n % 30}", f"عميل قياس {n % 30}", f"0122{n:07d}")).fetchone()[0]
+                 for n in range(max(30, count // 5))]
+    from morv.infra import purchasing
+    from morv.infra.purchasing import PurchaseLine
+    supplier = con.execute("SELECT min(id) FROM suppliers").fetchone()[0]
+    for kind, code in (("battery", "BAT-{}"), ("service", "SRV-{}")):
+        for n in range(3):
+            con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                        "VALUES (?, ?, ?, ?, 300000, 280000, 260000)", (kind, code.format(n), f"{kind} {n}", f"{kind}{n}"))
+    for n, (item,) in enumerate(con.execute("SELECT id FROM items WHERE kind = 'battery' ORDER BY id").fetchall()):
+        purchasing.post_invoice(con, admin, request_key=f"bench-bat-{n}", supplier_id=supplier, supplier_invoice_no=f"BAT{n}",
+                                invoice_date="2026-01-03", lines=[PurchaseLine(item, max(50, count), 150000, None)])
+    con.execute("PRAGMA synchronous=OFF")
+    stocked = [r[0] for r in con.execute("SELECT item_id FROM stock_lots WHERE qty_on_hand >= 3 GROUP BY item_id")]
+    for i in range(count):
+        day = (date(2026, 2, 1) + timedelta(days=i % 300)).isoformat()
+        item = stocked[i % len(stocked)]
+        if i % 5 == 0:
+            extra = con.execute("SELECT id FROM items WHERE kind IN ('battery', 'service') ORDER BY id LIMIT 1 OFFSET ?",
+                                (i % 6,)).fetchone()[0]
+            sales.post_sale(con, admin, request_key=f"bench-ex-{i:07d}", customer_id=None,
+                            lines=[SaleLineIn(extra, 1, 300000)], payments=[Payment("cash", 300000, received=300000)],
+                            sale_date=day)
+        sale = sales.post_sale(con, admin, request_key=f"bench-cr-{i:07d}", customer_id=customers[i % len(customers)],
+                               lines=[SaleLineIn(item, 1, 200000)], payments=[Payment("credit", 200000)], sale_date=day)
+        if i % 7 == 0:
+            line = con.execute("SELECT id FROM sale_lines WHERE sale_id = ?", (sale.id,)).fetchone()[0]
+            sale_returns.post_return(con, admin, request_key=f"bench-sr-{i:07d}", sale_id=sale.id,
+                                     lines=[ReturnLineIn(line, 1, "sound" if i % 14 else "defective")],
+                                     reason="عيب في الصنف", return_date=day)
+        if i % 3 == 0 and i % 7:
+            customer_receipts.post_receipt(con, admin, request_key=f"bench-rc-{i:07d}", customer_id=customers[i % len(customers)],
+                                           amount=50000, method="cash", receipt_date=day)
+        with transaction(con):
+            ledger.post_entry(con, admin, day, "treasury_movement", 100000 + i, "مصروف وهمي",
+                              [(("5210", "5220", "5230")[i % 3], 10000 + i % 500, 0), ("1110", 0, 10000 + i % 500)])
+    for i in range(min(300, max(3, count // 10))):
+        day = (date(2026, 1, 2) + timedelta(days=i)).isoformat()
+        cash_closing.close_day(con, admin, request_key=f"bench-cc-{i:07d}", closing_date=day,
+                               counted=cash_closing.book_snapshot(con)[1] - 1000, expected_book=cash_closing.book_snapshot(con)[1],
+                               memo="عجز وهمي")
+    with transaction(con):
+        ledger.post_entry(con, admin, "2026-03-01", "test", 1, "ضريبة بلا مستند", [("1520", 100, 0), ("1110", 0, 100)])
 
 
 def seed_documents(con, admin, count):
@@ -253,16 +332,19 @@ def p95(values):
 
 
 def measure(con, name, repeat):
+    """First run is the cold one (empty caches); the median and P95 come from the later, warm runs."""
     from morv.infra import reports
-    totals, sqls, rows = [], [], 0
-    for _ in range(repeat):
+    totals, sqls, table = [], [], None
+    for _ in range(max(2, repeat)):
         clock = _Clock()
         t = time.perf_counter()
-        rows = len(SCENARIOS[name](reports, _Timed(con, clock)).rows)
+        table = SCENARIOS[name](reports, _Timed(con, clock))
         totals.append((time.perf_counter() - t) * 1000)
         sqls.append(clock.sql * 1000)
-    return {"rows": rows, "total_median_ms": round(statistics.median(totals), 1), "total_p95_ms": round(p95(totals), 1),
-            "sql_median_ms": round(statistics.median(sqls), 1)}
+    lines = sum(1 for kind, _cells in table.rows if kind == "line")
+    return {"rows": len(table.rows), "data_lines": lines, "cold_ms": round(totals[0], 1),
+            "total_median_ms": round(statistics.median(totals[1:]), 1), "total_p95_ms": round(p95(totals[1:]), 1),
+            "sql_median_ms": round(statistics.median(sqls[1:]), 1)}
 
 
 def main() -> int:
@@ -273,8 +355,11 @@ def main() -> int:
     ap.add_argument("--adjustments", type=int, default=0, help="fake count adjustments")
     ap.add_argument("--installments", type=int, default=0, help="synthetic installment contracts")
     ap.add_argument("--purchases", type=int, default=0, help="fake supplier invoices, a tenth with a return")
+    ap.add_argument("--dimensions", type=int, default=0, help="fake credit sales with receipts, returns and expenses")
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--only", nargs="*", default=list(SCENARIOS))
+    ap.add_argument("--skip", nargs="*", default=[], help="scenarios to leave out, e.g. the cold installment_interest")
+    ap.add_argument("--require-data", action="store_true", help="exit 2 when a measured report shows no data line")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     from tools.seed_fake import seed_activity
@@ -286,22 +371,28 @@ def main() -> int:
         try:
             admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
             seed_activity(con, admin, args.items, args.sales)
-            if args.adjustments:
-                seed_adjustments(con, admin, args.adjustments)
+            if args.dimensions:
+                seed_dimensions(con, admin, args.dimensions)
             if args.purchases:
                 seed_purchases(con, admin, args.purchases)
             if args.installments:
                 seed_installments(con, args.installments)
             if args.documents:
                 seed_documents(con, admin, args.documents)
+            if args.adjustments:
+                seed_adjustments(con, admin, args.adjustments)
             result = {"items": args.items, "sales": args.sales, "repeat": args.repeat,
-                      "reports": {n: measure(con, n, args.repeat) for n in args.only}}
+                      "reports": {n: measure(con, n, args.repeat) for n in args.only if n not in args.skip}}
         finally:
             con.close()
     text = json.dumps(result, ensure_ascii=False, indent=2)
     print(text)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
+    empty = [n for n, r in result["reports"].items() if not r["data_lines"]]
+    if empty and args.require_data:
+        print("لا توجد بيانات فعلية في:", ", ".join(empty), file=sys.stderr)
+        return 2
     return 0
 
 

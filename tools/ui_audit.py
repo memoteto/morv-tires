@@ -743,6 +743,25 @@ def _capture_purchase_reports(win, app, out, tag, report):
         _capture_whole_report(win, app, out, tag, report, key, _seed_purchases, end)
 
 
+def _seed_overview(con, admin):
+    """Credit sales with receipts and returns, expenses, cash closings, a partner and supplier purchases."""
+    from morv.infra import treasury
+    from tools.bench_reports import seed_dimensions, seed_installments, seed_purchases
+    seed_dimensions(con, admin, 40)
+    seed_purchases(con, admin, 30)
+    seed_installments(con, 20)
+    treasury.add_partner(con, admin, "شريك وهمي")
+
+
+def _capture_overview_reports(win, app, out, tag, report):
+    """The older catalogue reports that no phase captured yet, on one shared fake ledger shape."""
+    end = date.today().isoformat()
+    for key in ("income", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "daily_sales",
+                "stock_valuation", "slow_moving", "credit_aging", "aging", "suppliers", "supplier_aging", "collections",
+                "expenses", "cash_count_history", "item_card"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_overview, end)
+
+
 def _capture_installment_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
@@ -1513,6 +1532,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
