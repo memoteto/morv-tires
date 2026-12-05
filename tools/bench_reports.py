@@ -25,7 +25,71 @@ SCENARIOS = {
     "cash_flow_month": lambda r, c: r.cash_flow(c, "2026-06-01", "2026-06-30"),
     "balance_sheet": lambda r, c: r.balance_sheet(c, END),
     "balance_sheet_past": lambda r, c: r.balance_sheet(c, "2026-06-30"),
+    "deposit_balances": lambda r, c: r.deposit_balances(c, END),
+    "deposit_balances_past": lambda r, c: r.deposit_balances(c, "2026-06-30"),
+    "bank_reconciliations": lambda r, c: r.bank_reconciliations(c, "all", "2000-01-01", END),
+    "bank_reconciliations_one": lambda r, c: r.bank_reconciliations(c, "1210", "2000-01-01", END),
+    "partner_distributions": lambda r, c: r.partner_distributions(c, START, END),
+    "partner_distributions_month": lambda r, c: r.partner_distributions(c, "2026-01-01", "2026-01-31"),
 }
+
+
+def seed_documents(con, admin, count):
+    """Seed `count` fake deposits, reconciliations and distributions each, for volume measurements."""
+    from datetime import date, timedelta
+    from morv.infra import customer_deposits, ledger, profit, treasury
+    from morv.infra.db.connection import transaction
+    customers = [r[0] for r in con.execute("SELECT id FROM customers ORDER BY id LIMIT 200")]
+    if not customers:
+        for n in range(200):
+            customers.append(con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?,?,?,0) "
+                                         "RETURNING id", (f"عميل {n}", f"عميل {n}", f"0100{n:07d}")).fetchone()[0])
+    first = date(2026, 1, 1)
+    for i in range(count):
+        customer_deposits.post_document(con, admin, request_key=f"bench-dep-{i:07d}", customer_id=customers[i % 200],
+                                        kind="deposit", amount=10_000 + i % 90 * 1_000, method="cash",
+                                        doc_date=(first + timedelta(days=i % 330)).isoformat())
+    start, accounts = date(2000, 1, 1), ("1210", "1220", "1230")
+    rows = []
+    for i in range(count):            # rows written directly: a frozen balance is only a stored value to this report
+        day, account = (start + timedelta(days=i // 3)).isoformat(), accounts[i % 3]
+        program = 100_000 + i * 7
+        diff = i % 5
+        rows.append((i + 1, f"BR-{day[:4]}-{i + 1:06d}", f"bench-br-{i:07d}", "x", "reconciliation", account, day,
+                     program + diff, program, diff, "فرق وهمي" if diff else None, None))
+    con.executemany("INSERT INTO bank_reconciliations (id, number, request_key, payload_hash, kind, account_code, "
+                    "statement_date, statement_balance, program_balance, difference, memo, reference) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    a, b = (treasury.add_partner(con, admin, n) for n in ("أحمد", "بهاء"))
+    sets = profit.set_shares(con, admin, request_key="bench-shares-01", effective_from="2026-01-01",
+                             shares=[(a.id, 6000), (b.id, 4000)], memo="حصص وهمية")
+    share_set = getattr(sets, "id", None) or con.execute("SELECT max(id) FROM profit_share_sets").fetchone()[0]
+    originals = []
+    for i in range(count):
+        day = (first + timedelta(days=i % 330)).isoformat()
+        amount, reserve = 10_000 + i % 40 * 500, (1_000 if i % 4 == 0 else 0)
+        mirrored = i >= count * 4 // 5 and originals           # the last fifth reverse earlier ones, once each
+        source = originals.pop(0) if mirrored else None
+        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM profit_distributions").fetchone()[0]
+        parts = ((amount * 6 // 10), amount - amount * 6 // 10)
+        if source:
+            amount, reserve, parts = source[1], source[2], source[3]
+        lines = [("3200", amount + reserve, 0)] + ([("3250", 0, reserve)] if reserve else []) \
+            + [("3301", 0, parts[0]), ("3302", 0, parts[1])]
+        if source:
+            lines = [(acc, c, d) for acc, d, c in lines]
+        with transaction(con):
+            entry = ledger.post_entry(con, admin, day, "profit_distribution", new_id, "توزيع وهمي", lines)
+            con.execute("INSERT INTO profit_distributions (id, number, request_key, payload_hash, kind, from_date, "
+                        "through_date, period_net, reserve_bp, reserve_amount, amount, share_set_id, reverses_id, memo, "
+                        "journal_entry_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (new_id, f"PD-{day[:4]}-{new_id:06d}", f"bench-pd-{i:07d}", "x",
+                         "reversal" if source else "distribution", day, day, 2_000_000, 0, reserve, amount,
+                         None if source else share_set, source[0] if source else None, "وهمي", entry))
+            if not source:
+                con.executemany("INSERT INTO profit_distribution_lines (distribution_id, partner_id, share_bp, amount) "
+                                "VALUES (?,?,?,?)", [(new_id, a.id, 6000, parts[0]), (new_id, b.id, 4000, parts[1])])
+                originals.append((new_id, amount, reserve, parts))
 
 
 class _Clock:
@@ -106,6 +170,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--items", type=int, default=1000)
     ap.add_argument("--sales", type=int, default=10000)
+    ap.add_argument("--documents", type=int, default=0, help="fake deposits, reconciliations and distributions each")
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--only", nargs="*", default=list(SCENARIOS))
     ap.add_argument("--out", default="")
@@ -119,6 +184,8 @@ def main() -> int:
         try:
             admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
             seed_activity(con, admin, args.items, args.sales)
+            if args.documents:
+                seed_documents(con, admin, args.documents)
             result = {"items": args.items, "sales": args.sales, "repeat": args.repeat,
                       "reports": {n: measure(con, n, args.repeat) for n in args.only}}
         finally:

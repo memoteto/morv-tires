@@ -13,17 +13,18 @@ from pathlib import Path
 from morv.core import report_access
 from morv.core.money import fmt
 from morv.core import dot as dot_rules
-from morv.infra import balance_sheet as balance_sheet_report, cash_flow as cash_flow_report, customer_receipts, income_statement, inventory, ledger, stock_asof, suspended_balances, users
+from morv.infra import (balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+                        deposit_report, distribution_report, income_statement, inventory, ledger, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
-GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences")),
+GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "partner_distributions")),
           ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
           ("المشتريات والمخزون", ("purchases", "stock_valuation", "slow_moving", "item_card")),
-          ("ذمم العملاء والموردين", ("credit_aging", "aging", "suppliers", "supplier_aging")),
-          ("الخزينة", ("collections", "expenses", "cash_count_history")))
+          ("ذمم العملاء والموردين", ("credit_aging", "aging", "deposit_balances", "suppliers", "supplier_aging")),
+          ("الخزينة", ("collections", "expenses", "cash_count_history", "bank_reconciliations")))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
 TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "cash_flow": "قائمة التدفقات النقدية", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
@@ -33,8 +34,10 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "suspended": "الأرصدة المعلّقة", "stock_valuation": "تقييم المخزون", "expenses": "المصروفات حسب البند",
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "returns": "مرتجعات البيع",
-          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف"}
-NEEDS_PARAM = {"ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
+          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف",
+          "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
+          "partner_distributions": "توزيعات أرباح الشركاء"}
+NEEDS_PARAM = {"bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item"}   # one choice from param_choices
 IDLE_DAYS = (30, 60, 90, 180, 365)
 DEFAULT_IDLE_DAYS = 90
 JOURNAL_LIMIT = 3000
@@ -62,6 +65,8 @@ def account_choices(con: sqlite3.Connection) -> list[tuple[str, str]]:
 def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
     if key == "partner":
         return list(con.execute("SELECT current_account, name FROM partners ORDER BY name"))
+    if key == "bank_reconciliations":
+        return bank_report.choices(con)
     if key == "slow_moving":
         return [(str(d), f"{d} يومًا") for d in IDLE_DAYS]
     if key == "item_card":
@@ -161,6 +166,38 @@ def cash_flow(con, start: str, end: str) -> Table:
     return Table("cash_flow", TITLES["cash_flow"], f"من {start} إلى {end} · {note}",
                  ("البند", "مقبوضات", "مدفوعات", "الصافي"), (TEXT, MONEY, MONEY, MONEY),
                  tuple((k, tuple(c)) for k, c in rows), 0)
+
+
+def deposit_balances(con, end: str) -> Table:
+    _s, end = _range("0001-01-01", end)
+    s = deposit_report.build(con, end)
+    note = "يطابق حساب 2340" if s.difference == 0 else f"لا يطابق حساب 2340: الفرق {fmt(abs(s.difference))}"
+    return Table("deposit_balances", TITLES["deposit_balances"], f"حتى {end} · {note}",
+                 ("العميل", "المحصَّل", "المطبَّق", "المردود", "أثر العكس", "الرصيد"),
+                 (TEXT, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(deposit_report.table_rows(s)), 0)
+
+
+def bank_reconciliations(con, account: str, start: str, end: str) -> Table:
+    start, end = _range(start, end)
+    if account not in ("", bank_report.ALL, *bank_report.ACCOUNTS):
+        raise ReportError("اختر حسابًا بنكيًا")
+    rows = bank_report.rows(con, account, start, end)
+    return Table("bank_reconciliations", TITLES["bank_reconciliations"],
+                 f"من {start} إلى {end} · {len(rows)} سجل · الأرصدة كما حُفظت وقت المطابقة",
+                 ("المستند", "الحساب", "النوع", "تاريخ الكشف", "تاريخ التسجيل", "رصيد الكشف", "رصيد البرنامج",
+                  "الفرق", "يلغي", "المرجع والبيان"),
+                 (CODE, TEXT, TEXT, DATE, DATE, MONEY, MONEY, MONEY, CODE, TEXT),
+                 tuple(("line", tuple(r)) for r in rows), 9)
+
+
+def partner_distributions(con, start: str, end: str) -> Table:
+    start, end = _range(start, end)
+    s = distribution_report.build(con, start, end)
+    note = "القيود تطابق المستندات" if not s.problems else f"فيه {len(s.problems)} تنبيه؛ لا يُعتمد قبل مراجعته"
+    return Table("partner_distributions", TITLES["partner_distributions"],
+                 f"من {start} إلى {end} · {len(s.docs)} مستند · {note}",
+                 ("المستند", "التاريخ", "النوع", "الفترة", "صافي الفترة", "البند", "النسبة", "المبلغ"),
+                 (CODE, DATE, TEXT, CODE, MONEY, TEXT, CODE, MONEY), tuple(distribution_report.table_rows(s)), 5)
 
 
 def trial_balance(con, end: str) -> Table:
@@ -1116,6 +1153,12 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return balance_sheet(con, end)
     if key == "cash_flow":
         return cash_flow(con, start, end)
+    if key == "deposit_balances":
+        return deposit_balances(con, end)
+    if key == "bank_reconciliations":
+        return bank_reconciliations(con, account, start, end)
+    if key == "partner_distributions":
+        return partner_distributions(con, start, end)
     if key == "ledger":
         return account_statement(con, account, start, end)
     if key == "sales_profit":
@@ -1173,6 +1216,9 @@ def _cost_access(con, actor, key: str) -> bool:
     rights = users.permissions(con, actor) if actor is not None else set()
     if report_access.VIEW_PERMISSION not in rights:
         raise ReportError("لا تملك صلاحية الاطلاع على التقارير")
+    extra = report_access.EXTRA_PERMISSION.get(key)
+    if extra and extra not in rights:
+        raise ReportError("هذا التقرير يلزم له صلاحية الاطلاع على الخزينة")
     can_cost = report_access.COST_PERMISSION in rights
     if report_access.requires_cost(key) and not can_cost:
         raise ReportError("هذا التقرير يعرض التكلفة؛ يلزم صلاحية رؤية التكلفة والهامش")

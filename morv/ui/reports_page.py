@@ -144,7 +144,7 @@ class ReportsPage(ListPage):
         self.account_combo.clear()
         for value, label in reports.param_choices(self.session.con, key):
             self.account_combo.addItem(label, value)
-        default = {"account": "1110", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
+        default = {"account": "1110", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
         self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
         self.account_combo.blockSignals(False)
 
