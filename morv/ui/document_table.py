@@ -281,10 +281,10 @@ class DocumentDraftDialog(DocumentTableDialog):
     def finish_line_entry(self):
         self.form.addLayout(action_row(self.add_button))
 
-    def add_draft_table(self, columns, *, remove_row=None):
+    def add_draft_table(self, columns, *, remove_row=None, model_factory=TupleModel):
         if remove_row is not None:
             columns = [*columns,('حذف',lambda row:'')]
-        self.line_model = TupleModel(columns)
+        self.line_model = model_factory(columns)
         if remove_row is not None:
             self.line_model.cell_icons[len(columns)-1] = 'fa6-trash-can'
         self.line_table = self.read_only_table(
@@ -297,12 +297,13 @@ class DocumentDraftDialog(DocumentTableDialog):
             shortcut.activated.connect(remove_row)
         return self.line_table
 
-    def add_totals(self, captions):
+    def add_totals(self, captions, *, strong_last=False):
         self.totals = QWidget()
         layout = QVBoxLayout(self.totals)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(LAYOUT["document_summary_spacing"])
-        self.total_labels = [self.amount_row(layout, caption) for caption in captions]
+        self.total_labels = [self.amount_row(layout, caption, strong=strong_last and index==len(captions)-1)
+                             for index,caption in enumerate(captions)]
         self.summary_layout.addWidget(self.totals)
         self.totals.hide()
         return self.total_labels

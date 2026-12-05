@@ -351,22 +351,42 @@ class RfqCompareUiTest(unittest.TestCase):
         from morv.ui.rfq_receive_dialog import ReceiveDialog
         award = self._approved()
         dlg = own_widget(self, ReceiveDialog(self.session, award))
-        self.assertEqual(dlg.model.quantities, [10, 5])
+        con = self.session.con
+        self.assertEqual([line['remaining'] for line in dlg.model.lines], [10, 5])
+        self.assertEqual(dlg.model.quantities, [0, 0])
+        self.assertIsNone(dlg.preview)
         self.assertFalse(dlg.model.flags(dlg.model.index(0, dlg.model.DOT)) & Qt.ItemFlag.ItemIsEditable)
-        dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 4)
-        self.assertFalse(dlg.post_button.isEnabled())
-        dlg.reviewed.setChecked(True)
-        dlg.save()
-        self.assertIsNone(dlg.saved)
-        self.assertTrue(dlg.notice.text())
         dlg.invoice_no.setText('S-100')
         dlg.reviewed.setChecked(True)
+        self.assertFalse(dlg.post_button.isEnabled())
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(con.execute("SELECT count(*) FROM purchase_rfq_links").fetchone()[0], 0)
+        dlg.invoice_no.clear()
+        for row, qty in enumerate((4, 5)):
+            self.assertTrue(dlg.model.setData(dlg.model.index(row, dlg.model.QTY), qty))
+        self.assertIsNotNone(dlg.preview, dlg.notice.text())
+        self.assertFalse(dlg.post_button.isEnabled())
+        dlg.reviewed.setChecked(True)
+        self.assertFalse(dlg.post_button.isEnabled())
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(con.execute("SELECT count(*) FROM purchase_rfq_links").fetchone()[0], 0)
+        dlg.invoice_no.setText('S-100')
+        self.assertFalse(dlg.reviewed.isChecked())
+        self.assertFalse(dlg.post_button.isEnabled())
+        dlg.reviewed.setChecked(True)
+        self.assertTrue(dlg.post_button.isEnabled())
         dlg.save()
         self.assertIsNotNone(dlg.saved, dlg.notice.text())
-        con = self.session.con
         self.assertEqual(con.execute("SELECT count(*) FROM purchase_rfq_links").fetchone()[0], 2)
+        self.assertEqual(con.execute(
+            "SELECT sum(p.qty) FROM purchase_lines p JOIN purchase_rfq_links l ON l.purchase_line_id=p.id"
+        ).fetchone()[0], 9)
         again = own_widget(self, ReceiveDialog(self.session, award))
-        self.assertEqual(again.model.quantities, [6, 0])    # the second line defaulted to its full remainder
+        self.assertEqual([line['remaining'] for line in again.model.lines], [6, 0])
+        self.assertEqual(again.model.quantities, [0, 0])
+        self.assertIsNone(again.preview)
 
     def test_receive_action_needs_an_effective_award_and_purchase_permission(self):
         from PySide6.QtWidgets import QPushButton
@@ -393,8 +413,7 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertTrue(dlg.note.text())
         dlg.source.setCurrentIndex(dlg.source.findData('quote'))
         dlg.item.setText('Tire 0')
-        dlg.load(0)
-        self.assertTrue(dlg.model.rows and all(p.item == 'Tire 0' for p in dlg.model.rows))
+        self.assertTrue(wait_until(lambda:bool(dlg.model.rows) and all(p.item == 'Tire 0' for p in dlg.model.rows)))
         page = own_widget(self, RfqPage(self.session,requests=True))
         self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))
 

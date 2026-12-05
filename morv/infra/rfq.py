@@ -211,7 +211,7 @@ def _incoming_revision_requires_reason(con, offer_id, previous_id):
 
 def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference, issued, expires,
                terms: QuoteTerms, lines: tuple[QuoteLine, ...], expected_quote=None, reason="",
-               offer_id=None, independence_reference=None):
+               offer_id=None, independence_reference=None, availability_updates=()):
     _require(con, by, "purchases.rfq.quotes")
     key = _key(request_key)
     if rfq_revision_id is not None:
@@ -242,6 +242,15 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
             raise RfqError('العرض المستقل يحتاج أصنافًا فعلية دون أسطر طلب مصطنع')
     elif offer_id is not None or independence_reference is not None:
         raise RfqError('استخدم مسار هوية العرض المستقل دون تغيير ربط الطلب')
+    availability_updates = tuple(sorted((integer(lot, 'دفعة العرض', 1), tuple(token),
+                                         integer(qty, 'الكمية المؤكدة'))
+                                        for lot, token, qty in availability_updates))
+    if availability_updates:
+        if rfq_revision_id is not None or expected_quote is None or offer_id is None:
+            raise RfqError('تأكيد الكميات المدمج يتطلب تعديل عرض مستقل محفوظ')
+        if len({lot for lot, _, _ in availability_updates}) != len(availability_updates):
+            raise RfqError('تأكيد كمية مكرر للدفعة')
+        digest = _hash(digest, availability_updates)
     with transaction(con):
         old = _replay(con, "supplier_quote_revisions", key, digest)
         if old:
@@ -303,6 +312,9 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
                         (quote_id, rfq_revision_id, line.request_line_id, no, line.lot_key, item_id,
                          line.available_qty, line.unit_price, encode(line), _json(snapshots[item_id]), *((lots[no-1],) if identity else ())))
         con.execute("UPDATE supplier_quote_revisions SET sealed=1 WHERE id=?", (quote_id,))
+        if availability_updates:
+            rfq_identity.confirm_revision_quantities(con, by, previous=expected_quote, revision=quote_id,
+                updates=availability_updates, request_key=key)
         audit(con, by, "rfq.quote.save", "supplier_quote", quote_id, _json(dict(previous=expected_quote, reason=reason)))
         return _quote_saved(con, quote_id)
 

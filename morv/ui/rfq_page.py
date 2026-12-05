@@ -13,7 +13,7 @@ from morv.infra import rfq, rfq_awards, rfq_documents, rfq_excel, rfq_purchase, 
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
-from morv.ui.modal import Confirm, Modal
+from morv.ui.modal import Confirm, Modal, info
 from morv.ui.notifications import notify
 from morv.ui import report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
@@ -37,11 +37,11 @@ class RfqPage(ListPage):
                ('الأسطر', lambda r:str(r[7])), ('الموردون', lambda r:str(r[8]))]
 
     filters_as_dropdown = True
-    offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','المسحوبة'),('all','كل العروض')]
+    offer_filters = [('offered','العروض القائمة'),('expired','المنتهية'),('withdrawn','العروض الملغاة'),('all','كل العروض')]
     offer_columns = [('المورد',lambda r:r[1]),('رقم العرض',lambda r:str(r[0])),
                      ('التاريخ',lambda r:r[3]),('الأصناف',lambda r:str(r[11])),
-                     ('المستحق (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
-                     ('الحالة',lambda r:'مسحوب' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
+                     ('قيمة العرض (ج.م)',lambda r:fmt(r[12]) if r[12] is not None else 'غير مكتمل'),
+                     ('الحالة',lambda r:'ملغى' if r[5]=='withdrawn' else 'منتهي' if r[4]<date.today().isoformat() else 'قائم')]
 
     def __init__(self, session, *, requests=False):
         self.requests_mode = requests
@@ -127,16 +127,44 @@ class RfqPage(ListPage):
     def compare_selected(self):
         if self.requests_mode or not self.selected_quotes:
             return
+        try:
+            current = supplier_offers.current_revisions(self.session.con,self.session.user,self.selected_quotes)
+        except (ValueError,DatabaseFailure) as error:
+            info(self,'تعذر التحقق من العروض',str(error),error=True)
+            return
+        stale = {identity for identity,revision in self.selected_quotes.items()
+                 if current.get(identity) != revision}
+        if stale:
+            self.drop_selected(stale)
+            self.reload()
+            numbers = '، '.join(ltr(str(identity)) for identity in sorted(stale))
+            info(self,'تغيرت عروض محددة',f'أزيلت العروض التي تغيرت أو اختفت: {numbers}. راجع التحديد ثم اضغط المقارنة مجددًا.',error=True)
+            return
+        hidden = self.hidden_selected()
+        if hidden:
+            confirm = Confirm('عروض محددة خارج النتائج',
+                f'المقارنة تشمل {len(hidden)} عروض غير ظاهرة في القائمة الحالية. هل تريد المقارنة معها؟',
+                self,yes_text='متابعة المقارنة')
+            try:
+                proceed = bool(confirm.exec())
+            finally:
+                confirm.deleteLater()
+            if not proceed:
+                return
         selection = tuple(self.selected_quotes.items())
         if len(selection)==1 and not self.session.can('purchases.rfq.approve'):
             return
         from morv.ui.rfq_decision import DecisionDialog
         dialog = DecisionDialog(self.session,selection,self)
-        if dialog.exec() and dialog.saved:
+        accepted = dialog.exec()
+        if accepted and dialog.saved:
             award_id = dialog.saved.award_id
             self.clear_checked()
             self.reload()
             self.after_approval(award_id)
+        elif dict(dialog.selection) != dict(selection):
+            self.clear_checked()
+            self.reload()
 
     def after_approval(self, award_id):
         if not self.session.can('purchases.post'):
@@ -157,7 +185,19 @@ class RfqPage(ListPage):
             if dialog.exec() and dialog.saved:
                 self.reload(keep_id=offer_id)
         except (ValueError,DatabaseFailure) as error:
-            notify(self,'تعذر فتح الاستلام',str(error),'warning')
+            info(self,'تعذر فتح الاستلام',str(error),error=True)
+
+    def drop_selected(self, identities):
+        removed = set(identities) & self.selected_quotes.keys()
+        if not removed:
+            return
+        for identity in removed:
+            self.selected_quotes.pop(identity)
+        if self.model.checked_ids is not None:
+            self.model.checked_ids.difference_update(removed)
+            self.model.reset_rows(self.model.rows)
+        self.count_label.setText(self.total())
+        self.sync_selection()
 
     def clear_checked(self):
         self.selected_quotes.clear()
@@ -181,7 +221,7 @@ class RfqPage(ListPage):
             self.model.checked_ids.discard(identity)
         self.sync_selection()
         if stale:
-            notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','warning')
+            notify(self,'تغير العرض','أزيلت العروض التي تغير إصدارها من التحديد؛ راجعها وحددها مجددًا','info')
 
     def can_edit(self):
         return self.session.can('purchases.rfq.manage' if self.requests_mode else 'purchases.rfq.quotes')
@@ -207,7 +247,11 @@ class RfqPage(ListPage):
         if not self.requests_mode:
             quote = supplier_offers.get_offer(self.session.con,self.session.user,row_id) if row_id else None
             dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
-            if dialog.exec() and dialog.saved:self.reload(keep_id=dialog.saved.offer_id)
+            if dialog.exec() and dialog.saved:
+                if dialog.saved.offer_id in self.selected_quotes:
+                    self.drop_selected({dialog.saved.offer_id})
+                    notify(self,'تغير العرض','أعيد إصدار العرض؛ حدده مجددًا للمقارنة.','info')
+                self.reload(keep_id=dialog.saved.offer_id)
             return
         dialog = RfqWorkspace(self.session, row_id, self,
                               editable=self.session.can('purchases.rfq.manage') or self.session.can('purchases.rfq.quotes'))
@@ -270,43 +314,54 @@ class RfqPage(ListPage):
 
     def offer_preview(self, offer_id):
         quote = supplier_offers.get_offer(self.session.con,self.session.user,offer_id)
-        state = ('مسحوب' if quote['state']=='withdrawn' else
+        state = ('ملغى' if quote['state']=='withdrawn' else
                  'منتهي' if quote['expires']<date.today().isoformat() else 'قائم')
-        self.preview_title.setText(f"{quote['supplier_name']} — عرض {offer_id} — إصدار {quote['revision_no']} — {state}")
-        for caption,value in (('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
-                              ('الصلاحية',quote['expires'])):
-            self.preview_layout.addWidget(muted(f'{caption}: {ltr(value)}'))
+        self.heading(f"{quote['supplier_name']} — عرض {offer_id}",state)
+        self.summary_details([(caption,ltr(value)) for caption,value in (
+            ('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
+            ('الصلاحية',quote['expires'])) if value])
+        self.summary_details([('أساس الضريبة',dict(PRICE_MODES)[quote['terms'].price_mode])])
         total = supplier_offers.offer_total(quote['lines'], quote['terms'])
         count = len({line.offered_item_id for line in quote['lines']})
         amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
-        self.preview_layout.addWidget(muted(f"{count} أصناف · المستحق وفق العرض: {amount}"))
+        self.summary_metrics([('قيمة العرض',amount),('عدد الأصناف',str(count))])
+        self.summary_section('حالة الشراء')
         progress = supplier_offers.commitment_totals(self.session.con,self.session.user,offer_id)
         if progress['approved']:
-            self.preview_layout.addWidget(muted(
-                f"المعتمد: {progress['approved']} · المستلم: {progress['received']} · "
-                f"الملغى: {progress['cancelled']} · المتبقي للاستلام: {progress['remaining']}"))
+            self.summary_details([('المعتمد',str(progress['approved'])),('المستلم',str(progress['received'])),
+                ('الملغى',str(progress['cancelled'])),('متبقي الاستلام',str(progress['remaining']))])
         else:
             self.preview_layout.addWidget(muted('لم يُعتمد شراء من هذا العرض بعد.'))
+        self.summary_section('الأصناف')
+        rows = []
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
-            price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))+' ج.م'
+            price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
             balance = detail['balance']['available']
-            available = min(balance,line.available_qty) if balance is not None else 'يحتاج تأكيد المورد'
-            self.preview_layout.addWidget(muted(f"{detail['item']['name']} · {line.available_qty} × {price}\nDOT {ltr(line.dot or '—')} · المتاح للحجز: {available}"))
+            available = min(balance,line.available_qty) if balance is not None else 'غير مؤكد'
+            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—'),str(available)))
+        self.summary_table(['الصنف','الكمية','السعر','DOT','المتاح'],rows,multiline_rows=True)
         terms=quote['terms']
-        self.preview_layout.addWidget(muted(f"الشحن {fmt(terms.freight_amount)} ج.م · الأجل {terms.payment_days} يومًا\n{terms.warranty}\n{terms.notes}"))
+        details = []
+        if terms.freight_amount:
+            details.append(('الشحن',fmt(terms.freight_amount)+' ج.م'))
+        if terms.payment_days:
+            details.append(('الأجل',str(terms.payment_days)+' يوم'))
+        if terms.warranty:
+            details.append(('الضمان',terms.warranty))
+        if terms.notes:
+            details.append(('الملاحظات',terms.notes))
+        self.summary_details(details)
         editable=self.session.can('purchases.rfq.quotes')
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.awards','متابعة الاستلام' if progress['remaining'] else 'اعتمادات الشراء',
              lambda:self.follow_offer(offer_id),'fa6-check',True),
-            ('purchase.offers.availability','تحديث الكمية المتاحة',lambda:self.offer_availability(offer_id,quote['id']),
-             'fa6-boxes-stacked',editable and bool(quote['lines']) and quote['state']=='offered')],
+            ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
+             'fa6-lock',editable and quote['state']=='offered')],
             more=('المزيد','fa6-chevron-left',[
                 ('purchase.offers.awards','سجل اعتمادات الشراء',lambda:self.offer_awards(offer_id),True),
                 ('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
-                ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True),
-                ('purchase.offers.withdraw','سحب العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
-                 editable and quote['state']=='offered')]))
+                ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True)]))
 
         for button in self.preview_footer.findChildren(QPushButton):
             space_button_icon(button)
@@ -325,7 +380,7 @@ class RfqPage(ListPage):
             details += [f"الشحن {fmt(terms.freight_amount)} ج.م · الخصم {fmt(terms.invoice_discount.value)} {'%' if terms.invoice_discount.kind=='percent' else 'ج.م'}",
                         f"أجل {terms.payment_days} يومًا · التوريد {terms.lead_days if terms.lead_days is not None else 'غير محدد'} · أساس الضريبة {dict(PRICE_MODES)[terms.price_mode]}",
                         terms.notes,terms.warranty,terms.unmodeled_conditions,row[4]]
-            records.append(HistoryRecord(row[0],[str(row[1]),row[2],row[3]],False,'\n'.join(details)))
+            records.append(HistoryRecord(row[0],[str(row[1]),row[2],'ملغى' if row[3]=='withdrawn' else 'قائم'],False,'\n'.join(details)))
         dialog=HistoryDialog('آخر 300 إصدار لعرض المورد',self,headings=['الإصدار','التاريخ','الحالة'],reverse_text='غير قابل للعكس')
         dialog.set_records(records)
         dialog.exec()
@@ -340,7 +395,7 @@ class RfqPage(ListPage):
                 pending = [award['id'] for award in awards if any(b['offer_id']==offer_id for b in
                     rfq_purchase.receivable(self.session.con,self.session.user,award['id']))]
             except (ValueError,DatabaseFailure) as error:
-                notify(self,'تعذر تحميل الاستلام',str(error),'warning')
+                info(self,'تعذر تحميل الاستلام',str(error),error=True)
                 return
             if len(pending)==1:
                 self.receive_award(pending[0],offer_id=offer_id)
@@ -451,8 +506,16 @@ class RfqPage(ListPage):
     def change_state(self, request_id, request, quote_id=False):
         if quote_id is None:
             return
-        dialog = Modal('سحب العرض' if quote_id else 'إلغاء طلب العرض', self)
+        independent = bool(quote_id) and not self.requests_mode
+        dialog = Modal('إلغاء العرض' if independent else 'سحب العرض' if quote_id else 'إلغاء طلب العرض', self)
         dialog.release_on_close = True
+        if independent:
+            quote = supplier_offers.get_offer(self.session.con,self.session.user,request_id)
+            total = supplier_offers.offer_total(quote['lines'],quote['terms'])
+            amount = fmt(total)+' ج.م' if total is not None else 'غير مكتمل'
+            dialog.body.addWidget(muted(f"عرض {request_id} · {quote['supplier_name']} · {amount}"))
+            dialog.body.addWidget(muted('سيختفي العرض من العروض القائمة ويظل محفوظًا في العروض الملغاة. '
+                                         'لن تتغير اعتمادات الشراء أو الفواتير السابقة.'))
         reason = QLineEdit()
         dialog.body.addWidget(field('السبب — إلزامي', reason))
         key = uuid.uuid4().hex
@@ -460,6 +523,8 @@ class RfqPage(ListPage):
         def save():
             try:
                 if quote_id:
+                    if independent and len(reason.text().strip()) < 3:
+                        raise RfqError('اكتب سبب إلغاء العرض من ثلاثة أحرف على الأقل')
                     rfq.withdraw_quote(self.session.con, self.session.user, quote_id=quote_id,
                                        request_key=key, reason=reason.text())
                 else:
@@ -470,6 +535,18 @@ class RfqPage(ListPage):
                 return
             dialog.accept()
 
-        dialog.add_footer('تأكيد', save, danger=True)
+        button = dialog.add_footer('إلغاء العرض' if independent else 'تأكيد', save,
+                                   secondary_text='رجوع' if independent else 'إلغاء',danger=True)
+        if independent:
+            button.setEnabled(False)
+            reason.textChanged.connect(lambda value:button.setEnabled(len(value.strip())>=3))
         if dialog.exec():
-            self.reload(keep_id=request_id)
+            if independent:
+                self.drop_selected({request_id})
+                if self.filter_key not in ('all','withdrawn'):
+                    self.hide_preview()
+                    self.reload()
+                else:
+                    self.reload(keep_id=request_id)
+            else:
+                self.reload(keep_id=request_id)

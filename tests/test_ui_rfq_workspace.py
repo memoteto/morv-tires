@@ -274,16 +274,27 @@ class WorkspaceTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not window._running))
         self.assertFalse(window.approve_button.isEnabled())
         award = rfq_awards.get_awards(con, self.fixture.admin, self.request.request_id)[-1]
-        for i in (1, 2):
+        for i, quantities, remaining, total_received in ((1, (4, 2), [10, 5], 6), (2, (6, 3), [6, 3], 15)):
             receive = own_widget(self, ReceiveDialog(self.session, award['id']))
+            self.assertEqual([line['remaining'] for line in receive.model.lines], remaining)
+            self.assertEqual(receive.model.quantities, [0, 0])
+            self.assertIsNone(receive.preview)
             receive.invoice_no.setText(f'UX01-{i}')
-            if i == 1:
-                for row, qty in enumerate((4, 2)):
-                    self.assertTrue(receive.model.setData(receive.model.index(row, ReceiveModel.QTY), qty))
+            receive.reviewed.setChecked(True)
+            self.assertFalse(receive.post_button.isEnabled())
+            receive.save()
+            self.assertIsNone(receive.saved)
+            self.assertEqual(con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0], i-1)
+            for row, qty in enumerate(quantities):
+                self.assertTrue(receive.model.setData(receive.model.index(row, ReceiveModel.QTY), qty))
+            self.assertFalse(receive.reviewed.isChecked())
+            self.assertIsNotNone(receive.preview, receive.notice.text())
             self.assertFalse(receive.post_button.isEnabled())
             receive.reviewed.setChecked(True)
+            self.assertTrue(receive.post_button.isEnabled())
             receive.save()
             self.assertIsNotNone(receive.saved, receive.notice.text())
+            self.assertEqual(con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0], total_received)
         self.assertEqual(con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0], 15)
         self.assertEqual(con.execute('SELECT sum(qty_on_hand) FROM stock_lots').fetchone()[0], 15)
         self.assertEqual(con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0], 2)

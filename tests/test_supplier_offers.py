@@ -67,6 +67,41 @@ class SupplierOffersTest(unittest.TestCase):
         self.assertEqual(supplier_offers.commitment_totals(self.con,self.by,first.offer_id),
                          dict(approved=0,cancelled=0,received=0,remaining=0))
 
+    def test_confirmed_quantity_revision_is_atomic_with_commitments_and_replay(self):
+        from morv.infra import rfq_comparison
+        saved=rfq.save_quote(self.con,self.by,**self.args())
+        source=supplier_offers.get_offer(self.con,self.by,saved.offer_id)
+        lot=source['line_details'][0]['lot_id']
+        selection=((saved.offer_id,saved.revision_id),)
+        needs=((self.f.items[0],4,None),)
+        data=rfq_comparison.load(self.con,self.by,selection,needs)
+        award=rfq_comparison.approve(self.con,self.by,selection=selection,needs=needs,
+            expected_token=data.token,request_key=self.f.key(),method='manual',
+            picks=((data.offers[0].line_ids[0],4),),reason='supplier commitment')
+        before=rfq_identity.balance(self.con,self.by,lot)
+        args=self.args(offer_id=saved.offer_id,expected_quote=saved.revision_id,reason='supplier confirmed free quantity',
+            lines=(replace(source['lines'][0],available_qty=12,unit_price=15000),),
+            availability_updates=((lot,before['token'],12),))
+        with patch('morv.infra.rfq.audit',side_effect=ValueError('audit failure')):
+            with self.assertRaises(ValueError):
+                rfq.save_quote(self.con,self.by,**args)
+        self.assertEqual(rfq_identity.balance(self.con,self.by,lot),before)
+        self.assertEqual(supplier_offers.get_offer(self.con,self.by,saved.offer_id)['id'],saved.revision_id)
+        revised=rfq.save_quote(self.con,self.by,**args)
+        self.assertTrue(rfq.save_quote(self.con,self.by,**args).replayed)
+        now=rfq_identity.balance(self.con,self.by,lot)
+        self.assertEqual((now['used'],now['available'],now['lot_ceiling']),(4,12,16))
+        self.assertEqual(rfq.get_quote(self.con,self.by,saved.revision_id)['lines'][0],source['lines'][0])
+        self.assertEqual(supplier_offers.commitment_totals(self.con,self.by,saved.offer_id)['remaining'],4)
+        self.assertGreater(award.award_id,0)
+        self.assertEqual(supplier_offers.get_offer(self.con,self.by,saved.offer_id)['id'],revised.revision_id)
+        stale=self.args(offer_id=saved.offer_id,expected_quote=revised.revision_id,reason='stale confirmation',
+            lines=(replace(source['lines'][0],available_qty=15),),availability_updates=((lot,before['token'],15),))
+        with self.assertRaises(RfqError):
+            rfq.save_quote(self.con,self.by,**stale)
+        self.assertEqual(rfq_identity.balance(self.con,self.by,lot),now)
+        self.assertEqual(supplier_offers.get_offer(self.con,self.by,saved.offer_id)['id'],revised.revision_id)
+
     def test_availability_pin_refuses_old_revision_and_preserves_current_balance(self):
         first = rfq.save_quote(self.con,self.by,**self.args())
         source = supplier_offers.get_offer(self.con,self.by,first.offer_id)

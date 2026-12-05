@@ -2,7 +2,11 @@
 from PySide6.QtCore import QAbstractTableModel, Qt
 from PySide6.QtGui import QColor
 
+from datetime import date
+
+from morv.core.dot import age_weeks, format_age
 from morv.core.money import fmt
+from morv.infra.rfq_prices import BASIS
 from morv.core.rfq_compare import line_issues, offer_issues
 from morv.core.text import ltr, norm_ar
 from morv.ui import theme
@@ -28,7 +32,10 @@ class DecisionMatrix(QAbstractTableModel):
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
-        return ('الصنف والمقاس','المطلوب','آخر شراء | المخزون')[section] if section < 3 else self.w.data.offers[section-3].name
+        if section < 3:
+            return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
+        offer = self.w.data.offers[section-3]
+        return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
 
     def need(self, row):
         if not self.w.data or not self.w.entries[row]['qty']:
@@ -51,6 +58,21 @@ class DecisionMatrix(QAbstractTableModel):
             return ()
         need = self.need(index.row())
         return self.w.eligible_cells.get((need.request_line_id,index.column()-3),()) if need else ()
+
+    def dot_label(self, entry, dot):
+        if not dot:
+            return 'DOT غير محدد'
+        today = date.fromisoformat(self.w.data.today)
+        current = age_weeks(dot,today)
+        if current is None:
+            return f'DOT {ltr(dot)}'
+        ages = [age_weeks(source['line'].dot,today)
+                for (_,item_id),sources in self.w.raw_cells.items() if item_id==entry['item_id']
+                for source in sources if source['line'].dot and source['available']
+                and source['verified'] and not source['blocked']]
+        if any(age is not None and age<current for age in ages):
+            return f'DOT {ltr(dot)} · أقدم من دفعة أخرى'
+        return f'DOT {ltr(dot)}'
 
     def quoted_cell(self, entry, offer, role):
         sources = self.w.raw_cells.get((offer.quote_id,entry['item_id']),())
@@ -79,7 +101,7 @@ class DecisionMatrix(QAbstractTableModel):
         line = source['line']
         free = ('تحتاج تأكيد المورد' if not source['verified'] else
                 'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
-        return f'{unit}\nمتاح: {ltr(free)}\nDOT {ltr(line.dot or "غير محدد")}'
+        return f'{unit}\nمتاح: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -113,23 +135,20 @@ class DecisionMatrix(QAbstractTableModel):
         if not entry['qty']:
             return self.quoted_cell(entry,offer,role)
         lines = self.lines(index)
-        if role == Qt.ItemDataRole.BackgroundRole and not self.w.single_offer and self.eligible(index):
-            bases = {self.w.data.offers[c-3].terms.price_mode for c in range(3,self.columnCount())
-                     if self.eligible(self.index(row,c))}
-            if len(bases)!=1:
-                return None
-            prices = [line.unit_price for c in range(3,self.columnCount()) for line in self.eligible(self.index(row,c))]
-            if prices and min(line.unit_price for line in self.eligible(index))==min(prices):
-                return QColor(theme.current_colors()['success_soft'])
+        selected = sum(self.w.picks.get(offer.line_ids[i],0) for i,_ in lines)
+        current = self.w.plan is not None and self.w.ready_serial == self.w.serial
+        if role == Qt.ItemDataRole.BackgroundRole and current and selected:
+            return QColor(theme.current_colors()['success_soft'])
         if role == Qt.ItemDataRole.ToolTipRole:
             notes = [issue.reason for issue in offer_issues(offer,self.w.data.today)]
             notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty} · {line.notes}' for _,line in lines]
-            notes.append('الأخضر يقارن السعر الأساسي قبل الخصومات والشرائح؛ يوقف عند اختلاف أساس الضريبة.')
+            notes.extend(f'DOT {line.dot}: {format_age(age_weeks(line.dot,date.fromisoformat(self.w.data.today)))}'
+                         for _,line in lines if line.dot)
+            notes.append('الأخضر يحدد الكميات المختارة في الخطة الحالية؛ لا يعني أن الدفعة أحدث أو أن السعر الأقل هو الأفضل.')
             notes.append(f'التوريد: {offer.terms.lead_days if offer.terms.lead_days is not None else "غير محدد"} يوم · '
                          f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
             notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
             return '\n'.join(notes)
-        selected = sum(self.w.picks.get(offer.line_ids[i],0) for i,_ in lines)
         if role == Qt.ItemDataRole.EditRole:
             return selected
         if role != Qt.ItemDataRole.DisplayRole:
@@ -138,7 +157,7 @@ class DecisionMatrix(QAbstractTableModel):
             return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
         prices = [line.unit_price for _,line in lines if line.unit_price is not None]
         unit = ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
-        dot = lines[0][1].dot or 'غير محدد' if len(lines)==1 else f'{len(lines)} دفعات'
+        dot = self.dot_label(entry,lines[0][1].dot) if len(lines)==1 else f'DOT: {len(lines)} دفعات'
         groups = {}
         for li,line in lines:
             group,limit = offer.capacity_groups[li]
@@ -153,7 +172,8 @@ class DecisionMatrix(QAbstractTableModel):
         issues = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if issues:
             return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
-        return f'{unit}\nمتاح: {ltr(available)} · شراء: {ltr(str(selected))}\nDOT {ltr(dot)}'
+        chosen = f' · شراء: {ltr(str(selected))} ✓' if selected else ''
+        return f'{unit}\nمتاح: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable

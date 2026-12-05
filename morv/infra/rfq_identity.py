@@ -81,7 +81,16 @@ def balance(con, by, lot_id):
 
 
 def confirm(con, by, *, lot_id, mode, quantity, expected_token, request_key, reason, expected_revision=None):
-    """Balance means supplier-confirmed free units outside existing commitments; add means extra units."""
+    """Balance replaces confirmed free units; add increments the existing ceiling."""
+    with transaction(con):
+        return _confirm_in_transaction(con, by, lot_id=lot_id, mode=mode, quantity=quantity,
+            expected_token=expected_token, request_key=request_key, reason=reason,
+            expected_revision=expected_revision)
+
+
+def _confirm_in_transaction(con, by, *, lot_id, mode, quantity, expected_token, request_key, reason, expected_revision=None):
+    if not con.in_transaction:
+        raise RfqError("تأكيد الإتاحة يحتاج معاملة مفتوحة")
     _require(con, by, 'purchases.rfq.quotes')
     integer(lot_id, 'دفعة العرض', 1)
     integer(quantity, 'الكمية المؤكدة')
@@ -93,35 +102,59 @@ def confirm(con, by, *, lot_id, mode, quantity, expected_token, request_key, rea
     if expected_revision is not None:
         integer(expected_revision, 'إصدار العرض', 1)
         digest = _hash(digest, expected_revision)
-    with transaction(con):
-        old = con.execute('SELECT id,payload_hash FROM supplier_availability_changes WHERE request_key=?', (key,)).fetchone()
-        if old:
-            if old[1] != digest:
-                raise RfqError('مفتاح الطلب سبق استخدامه بمحتوى مختلف')
-            return old[0]
-        if expected_revision is not None:
-            pinned = con.execute(
-                'SELECT 1 FROM supplier_quote_lines l JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id '
-                'WHERE l.lot_id=? AND q.id=? AND q.sealed=1 AND q.state=\'offered\' AND q.revision_no='
-                '(SELECT max(revision_no) FROM supplier_quote_revisions WHERE quote_id=q.quote_id AND sealed=1)',
-                (lot_id, expected_revision)).fetchone()
-            if pinned is None:
-                raise RfqError('تغير إصدار العرض أو سُحب؛ افتح العرض الحالي من جديد')
-        current = balance(con, by, lot_id)
-        if current['token'] != expected_token:
-            raise RfqError('تغير رصيد المجموعة المشتركة؛ أعد تحميله')
-        if mode == 'add' and not current['verified']:
-            raise RfqError('الإتاحة التاريخية ملتبسة؛ أكد الرصيد الحر أولًا')
-        lot_base = current['used'] if mode == 'balance' else current['lot_ceiling']
-        group_base = current['group_used'] if mode == 'balance' else current['group_ceiling']
-        lot_ceiling, group_ceiling = lot_base+quantity, group_base+quantity
-        integer(lot_ceiling, 'سقف الدفعة')
-        integer(group_ceiling, 'سقف المجموعة')
-        saved = con.execute('INSERT INTO supplier_availability_changes(lot_id,group_id,mode,quantity,lot_ceiling,group_ceiling,verified,request_key,payload_hash,reason,user_id) '
-                            'VALUES(?,?,?,?,?,?,1,?,?,?,?)',
-                            (lot_id, current['group_id'], mode, quantity, lot_ceiling, group_ceiling, key, digest, reason, by.id)).lastrowid
-        audit(con, by, 'rfq.availability', 'supplier_quote_lot', lot_id, _json(dict(mode=mode, quantity=quantity, reason=reason)))
-        return saved
+    old = con.execute('SELECT id,payload_hash FROM supplier_availability_changes WHERE request_key=?', (key,)).fetchone()
+    if old:
+        if old[1] != digest:
+            raise RfqError('مفتاح الطلب سبق استخدامه بمحتوى مختلف')
+        return old[0]
+    if expected_revision is not None:
+        pinned = con.execute(
+            'SELECT 1 FROM supplier_quote_lines l JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id '
+            'WHERE l.lot_id=? AND q.id=? AND q.sealed=1 AND q.state=\'offered\' AND q.revision_no='
+            '(SELECT max(revision_no) FROM supplier_quote_revisions WHERE quote_id=q.quote_id AND sealed=1)',
+            (lot_id, expected_revision)).fetchone()
+        if pinned is None:
+            raise RfqError('تغير إصدار العرض أو سُحب؛ افتح العرض الحالي من جديد')
+    current = balance(con, by, lot_id)
+    if current['token'] != expected_token:
+        raise RfqError('تغير رصيد المجموعة المشتركة؛ أعد تحميله')
+    if mode == 'add' and not current['verified']:
+        raise RfqError('الإتاحة التاريخية ملتبسة؛ أكد الرصيد الحر أولًا')
+    lot_base = current['used'] if mode == 'balance' else current['lot_ceiling']
+    group_base = current['group_used'] if mode == 'balance' else current['group_ceiling']
+    lot_ceiling, group_ceiling = lot_base+quantity, group_base+quantity
+    integer(lot_ceiling, 'سقف الدفعة')
+    integer(group_ceiling, 'سقف المجموعة')
+    saved = con.execute('INSERT INTO supplier_availability_changes(lot_id,group_id,mode,quantity,lot_ceiling,group_ceiling,verified,request_key,payload_hash,reason,user_id) '
+                        'VALUES(?,?,?,?,?,?,1,?,?,?,?)',
+                        (lot_id, current['group_id'], mode, quantity, lot_ceiling, group_ceiling, key, digest, reason, by.id)).lastrowid
+    audit(con, by, 'rfq.availability', 'supplier_quote_lot', lot_id, _json(dict(mode=mode, quantity=quantity, reason=reason)))
+    return saved
+
+
+def confirm_revision_quantities(con, by, *, previous, revision, updates, request_key):
+    """Confirm free quantities in the same transaction as a new revision."""
+    if not con.in_transaction:
+        raise RfqError('تحديث الكمية يحتاج معاملة إصدار العرض')
+    groups = set()
+    for lot, token, quantity in updates:
+        if con.execute('SELECT 1 FROM supplier_quote_lines WHERE quote_revision_id=? AND lot_id=?',
+                       (previous, lot)).fetchone() is None:
+            raise RfqError('الكمية المؤكدة لا تخص الإصدار السابق')
+        current = con.execute('SELECT available_qty FROM supplier_quote_lines WHERE quote_revision_id=? AND lot_id=?',
+                              (revision, lot)).fetchone()
+        if current is None or current[0] != quantity:
+            raise RfqError('الكمية المؤكدة لا تطابق السطر المحفوظ')
+        snapshot = balance(con, by, lot)
+        if snapshot['token'] != token:
+            raise RfqError('تغير رصيد المورد؛ افتح العرض مجددًا قبل تأكيد الكمية')
+        if snapshot['group_id'] in groups:
+            raise RfqError('أكثر من دفعة للصنف نفسه تشترك في الإتاحة؛ أكد كمية دفعة واحدة في كل حفظ')
+        groups.add(snapshot['group_id'])
+    for lot, token, quantity in updates:
+        _confirm_in_transaction(con, by, lot_id=lot, mode='balance', quantity=quantity,
+            expected_token=token, request_key='quote-qty-'+_hash(request_key, lot),
+            reason='تأكيد المستخدم لكمية المورد عند حفظ إصدار العرض', expected_revision=revision)
 
 
 def context(con, request_id, revision_id, offers):

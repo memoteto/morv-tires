@@ -7,11 +7,11 @@ from morv.infra import rfq, rfq_identity
 
 
 def offer_total(lines, terms):
-    from morv.infra.rfq_pricing import price_basket
+    from morv.infra.rfq_pricing import quote_amounts
     if terms.unmodeled_conditions.strip() or any(line.unit_price is None for line in lines):
         return None
     try:
-        return price_basket(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
+        return quote_amounts(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
     except RfqError:
         return None
 
@@ -49,6 +49,21 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, incl
         f'SELECT id,terms_json FROM supplier_quote_revisions WHERE id IN ({slots})', revisions)}
     return [(*row, len({line.offered_item_id for line in lines[row[6]]}),
              offer_total(lines[row[6]], terms[row[6]])) for row in rows]
+
+
+def current_revisions(con, by, offer_ids):
+    """Validate all selected identities, including rows outside the visible result page."""
+    rfq._require(con, by, 'purchases.rfq.view')
+    ids = tuple(sorted({integer(i, 'هوية العرض', 1) for i in offer_ids}))
+    revisions = {}
+    for offset in range(0, len(ids), 300):
+        batch = ids[offset:offset+300]
+        marks = ','.join('?' for _ in batch)
+        revisions.update(con.execute(
+            f'SELECT q.quote_id,q.id FROM supplier_quote_revisions q WHERE q.quote_id IN ({marks}) '
+            'AND q.sealed=1 AND q.revision_no=(SELECT max(n.revision_no) FROM supplier_quote_revisions n '
+            'WHERE n.quote_id=q.quote_id AND n.sealed=1)', batch))
+    return revisions
 
 
 def commitment_totals(con, by, offer_id):
