@@ -226,7 +226,11 @@ class SalesWorkspace(QWidget):
         self._sync_quotes_tab()
         self.tabs.currentWidget().refresh()
 
+    def show_invoice_list(self):
+        """Select and return the actual invoices page, never a quotation with the same ID."""
+        self.tabs.setCurrentWidget(self.list_page)
+        return self.list_page
+
     def open_search_record(self, row_id, guard):
         """Global sales search still resolves the original posted invoices."""
-        self.tabs.setCurrentWidget(self.list_page)
-        self.list_page.open_search_record(row_id, guard)
+        self.show_invoice_list().open_search_record(row_id, guard)

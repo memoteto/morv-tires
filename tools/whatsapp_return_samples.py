@@ -72,9 +72,14 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
                                                 phone=identity.phone or "01099997779"))
         win.go_key("sales")
         settle(app)
-        listing = win.pages["sales"]
+        workspace = win.pages["sales"]
+        if workspace.quotes_page is not None:
+            workspace.tabs.setCurrentWidget(workspace.quotes_page)
+        listing = workspace.show_invoice_list()
         listing.show_preview_id(sale_id)
         settle(app)
+        if workspace.tabs.currentWidget() is not listing or listing.current_id != sale_id:
+            raise RuntimeError(f"audit: wrong sales record destination at {tag}")
         action = next((button for _, buttons in listing._action_groups for button in buttons
                        if button.text() == "مرتجعات البيع عبر واتساب"), None)
         if (action is None or not action.isVisible() or not action.isEnabled()
