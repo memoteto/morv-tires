@@ -111,6 +111,10 @@ class AuditLogTest(unittest.TestCase):
         from morv.ui.widgets import dispose
 
         cases = (
+            ("rfq.quote.save", "supplier_quote", '{"previous":null,"reason":""}', "حفظ عرض مورد",
+             "تسجيل عرض جديد"),
+            ("rfq.open", "rfq_request", '{"reason":"","revision":1}', "حفظ طلب عروض أسعار",
+             "الإصدار الأول"),
             ("journal.post", "journal_entry", "purchase_return#1", "ترحيل قيد محاسبي",
              f"مرتجع شراء — الرقم الداخلي {ltr('1')}"),
             ("sale.post", "sale", "SI-000007 · 130000", "ترحيل بيع",
@@ -134,6 +138,10 @@ class AuditLogTest(unittest.TestCase):
                 self.assertEqual(tab.model.index(i, 2).data(Qt.ItemDataRole.ToolTipRole), action)
                 self.assertEqual(tab.model.index(i, 3).data(Qt.ItemDataRole.ToolTipRole), detail)
                 self.assertGreaterEqual(tab.action_filter.findData(action), 0)
+        tab.search.setText("previous")
+        tab.apply_filters()
+        self.assertEqual(len(tab.model.rows), 1)
+        self.assertEqual(tab.model.index(0, 3).data(), "تسجيل عرض جديد")
         tab.search.setText("SI-000007")
         tab.apply_filters()
         self.assertEqual(len(tab.model.rows), 1)
