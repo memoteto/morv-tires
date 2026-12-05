@@ -118,7 +118,7 @@ class SupplierQuoteDialog(Modal):
         return box
 
     def _summary_card(self):
-        box, body, _head = section_card('ملخص العرض', 'fa6-calculator', compact=True)
+        box, body, _head = section_card('ملخص العرض', 'fa6-cash-register', compact=True)
         self.mode = combo(PRICE_MODES)
         self.mode.setCurrentIndex(self.mode.findData(self.terms.price_mode))
         body.addWidget(field('أساس الضريبة', self.mode))
@@ -186,7 +186,7 @@ class SupplierQuoteDialog(Modal):
         name_layout.setContentsMargins(0, 0, 0, 0)
         name_row = QHBoxLayout()
         name_row.addWidget(wrapping_line_label(name), 1)
-        options = icon_button('', 'fa6-gear')
+        options = icon_button('', 'fa6-circle-info')
         options.setToolTip('تفاصيل الصنف')
         name_row.addWidget(options)
         name_layout.addLayout(name_row)

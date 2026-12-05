@@ -389,7 +389,7 @@ def capture(out):
                                         tag+'_financial',report,height)
                                 if name=='advisory_compare':
                                     from morv.ui import rfq_decision_options as options
-                                    _capture_decision_option(root,lambda:options.show_offer_terms(root,0),app,out,
+                                    _capture_decision_option(root,lambda root=root:options.show_offer_terms(root,0),app,out,
                                         tag+'_terms',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
