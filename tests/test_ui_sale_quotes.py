@@ -29,20 +29,20 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
         restricted = self.destroy_on_cleanup(SalesWorkspace(Session(self.con, cashier)))
         self.assertEqual(restricted.tabs.count(), 1)
 
-    def test_create_and_revise_guest_quote_without_posting(self):
+    def test_create_and_revise_general_quote_without_posting(self):
         from morv.infra import sale_quotes
         from morv.ui.sale_quote_dialog import SaleQuoteDialog
 
         item = self.con.execute("SELECT id FROM items WHERE code='SV-1'").fetchone()[0]
         dialog = self.destroy_on_cleanup(SaleQuoteDialog(self.session))
-        dialog.guest.setChecked(True)
-        dialog.guest_name.setText("عميل اختبار")
+        self.assertEqual(dialog.customer.text(), "")
+        self.assertFalse(dialog.customer.pending)
         dialog._add_row(item, "service", "خدمة وهمية")
         self.assertEqual(dialog._totals.total, 100)
         dialog.save()
         self.assertIsNotNone(dialog.saved)
         quote = sale_quotes.get_quote(self.con, self.admin, dialog.saved.quote_id)
-        self.assertEqual(quote["customer"]["name"], "عميل اختبار")
+        self.assertEqual(quote["customer"]["name"], "عرض سعر عام")
         self.assertEqual(quote["totals"]["total"], 100)
         revised = self.destroy_on_cleanup(SaleQuoteDialog(self.session, quote))
         revised._rows[0]["qty"].setValue(2)
@@ -52,3 +52,37 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, quote["quote_id"])["totals"]["total"], 200)
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(self.con.execute("SELECT count(*) FROM stock_issues").fetchone()[0], 0)
+
+    def test_pending_name_blocks_save_and_registration_selects_customer(self):
+        from unittest.mock import patch
+
+        from morv.infra import sale_quotes
+        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.sale_quote_dialog import SaleQuoteDialog
+
+        item = self.con.execute("SELECT id FROM items WHERE code='SV-1'").fetchone()[0]
+        dialog = self.destroy_on_cleanup(SaleQuoteDialog(self.session))
+        dialog._add_row(item, "service", "خدمة وهمية")
+        dialog.customer.setText("01099998888")
+        dialog.save()
+        self.assertIsNone(dialog.saved)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quotes").fetchone()[0], 0)
+
+        def register(form):
+            self.assertEqual(form.mobile_edit.text(), "01099998888")
+            form.name_edit.setText("عميل عرض جديد")
+            form.save()
+            self.assertIsNotNone(form.created)
+            return form.result()
+
+        with patch.object(QuickCustomerDialog, "exec", register):
+            dialog.customer._new()
+        self.assertFalse(dialog.customer.pending)
+        self.assertEqual(dialog.customer.text(), "عميل عرض جديد")
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)
+        quote = sale_quotes.get_quote(self.con, self.admin, dialog.saved.quote_id)
+        self.assertIsNotNone(quote["customer_id"])
+        self.assertEqual(quote["customer"]["name"], "عميل عرض جديد")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM customers").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)

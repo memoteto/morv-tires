@@ -12,7 +12,7 @@ from morv.ui.adaptive_layout import AdaptiveFields, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
-from morv.ui.party_search import PartySearch, party_field
+from morv.ui.party_search import PartySearch, create_party_from_search, party_field
 from morv.ui.pos_page import TIER_LABELS
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, Notice, ask, field, icon_button,
@@ -60,22 +60,18 @@ class SaleQuoteDialog(Modal):
         self.issued.setText(date.today().isoformat())
         self.expires = DateEdit(allow_future=True)
         self.expires.setText((date.today() + timedelta(days=7)).isoformat())
-        self.guest = QCheckBox("عميل غير مسجل")
-        self.guest_name = QLineEdit()
-        self.guest_name.setPlaceholderText("اسم العميل دون تسجيل حساب")
         self.customer = PartySearch(
             self, label="العميل", lookup=lambda q, limit: customers.search(self.session.con, q, limit=limit),
-            pick=self._pick_customer, new=lambda _q: None, can_new=lambda: False,
-            unresolved=lambda _q, _matches: self.notice.show_message("اختر عميلًا من النتائج أو عميل غير مسجل", "warn"))
-        self.customer_field = party_field(self.customer)
-        self.guest_field = field("اسم العميل", self.guest_name)
-        self.guest_field.hide()
+            pick=self._pick_customer, new=self._open_new_customer,
+            can_new=lambda: self.session.can("customers.manage"),
+            cash=self._pick_general, default_empty=True, cash_label="عرض سعر عام",
+            unresolved=lambda _q, _matches: self.notice.show_message("اختر العميل أو سجله قبل الحفظ", "warn"))
+        self.customer_field = party_field(self.customer, required=False)
         self.tier = QComboBox()
         for key, label in TIER_LABELS.items():
             self.tier.addItem(label, key)
         self.tier.setEnabled(users.is_active_manager(self.session.con, self.session.user))
-        body.addWidget(self.guest)
-        body.addWidget(AdaptiveFields([self.customer_field, self.guest_field, field("فئة السعر", self.tier),
+        body.addWidget(AdaptiveFields([self.customer_field, field("فئة السعر", self.tier),
                                       field("تاريخ العرض", self.issued), field("صالح حتى", self.expires)]))
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("اختياري")
@@ -83,9 +79,8 @@ class SaleQuoteDialog(Modal):
         self.reason = QLineEdit()
         if self.quote:
             body.addWidget(field("سبب التعديل", self.reason))
-        for control in (self.issued, self.expires, self.guest_name, self.customer, self.notes, self.reason):
+        for control in (self.issued, self.expires, self.customer, self.notes, self.reason):
             control.textChanged.connect(self._mark_dirty)
-        self.guest.toggled.connect(self._guest_changed)
         self.tier.currentIndexChanged.connect(self._tier_changed)
         return box
 
@@ -144,11 +139,17 @@ class SaleQuoteDialog(Modal):
         if not self._loading:
             self._dirty = True
 
-    def _guest_changed(self, enabled):
-        self.customer_field.setVisible(not enabled)
-        self.guest_field.setVisible(enabled)
-        self.customer.close_results()
+    def _pick_general(self):
+        self._customer_id = None
+        self.customer.commit_text("")
+        self.tier.setCurrentIndex(max(0, self.tier.findData("retail")))
         self._mark_dirty()
+        self.notice.show_message("")
+
+    def _open_new_customer(self, query):
+        row = create_party_from_search(self.session, query, self, kind="customer")
+        if row is not None:
+            self._pick_customer(row)
 
     def _pick_customer(self, row):
         self._customer_id = row[0]
@@ -266,11 +267,8 @@ class SaleQuoteDialog(Modal):
         self.expires.setText(max(quote["expires"], (date.today() + timedelta(days=7)).isoformat())
                              if quote["expired"] else quote["expires"])
         self._customer_id = quote["customer_id"]
-        self.guest.setChecked(self._customer_id is None)
-        if self._customer_id is None:
-            self.guest_name.setText(quote["customer"]["name"])
-        else:
-            self.customer.commit_text(quote["customer"]["name"])
+        name = quote["customer"]["name"]
+        self.customer.commit_text("" if self._customer_id is None and name == "عرض سعر عام" else name)
         totals = quote["totals"]
         self.inclusive.setChecked(totals["prices_tax_inclusive"])
         self.discount.setText(_money_text(totals["invoice_discount"]))
@@ -341,8 +339,8 @@ class SaleQuoteDialog(Modal):
     def save(self):
         if self._busy:
             return
-        if not self.guest.isChecked() and (self.customer.pending or self._customer_id is None):
-            self.notice.show_message("اختر العميل أو حدد عميل غير مسجل")
+        if self.customer.pending:
+            self.notice.show_message("اختر العميل أو سجله قبل الحفظ")
             return
         if self._totals is None:
             self.notice.show_message("راجع الأصناف والإجمالي قبل الحفظ")
@@ -353,8 +351,8 @@ class SaleQuoteDialog(Modal):
             self.saved = sale_quotes.save_quote(
                 self.session.con, self.session.user, request_key=self._key,
                 issued=self.issued.text(), expires=self.expires.text(), lines=self._lines(),
-                expected_totals=self._totals, customer_id=None if self.guest.isChecked() else self._customer_id,
-                customer_name=self.guest_name.text() if self.guest.isChecked() else self.customer.selected_text,
+                expected_totals=self._totals, customer_id=self._customer_id,
+                customer_name=self.customer.selected_text or "عرض سعر عام",
                 invoice_discount=parse_money(self.discount.text() or "0"),
                 prices_tax_inclusive=self.inclusive.isChecked() if self._tax_enabled else None,
                 notes=self.notes.text(), quote_id=self.quote["quote_id"] if self.quote else None,

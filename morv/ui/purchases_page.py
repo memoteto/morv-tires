@@ -28,7 +28,7 @@ from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, party_field, phone_query)
+                                  QuickPartyDialog, create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
@@ -608,19 +608,10 @@ class PurchaseForm(QWidget):
 
     def _open_new_supplier_dialog(self, query=None) -> None:
         self.sup_search.close_results()
-        if not self.session.can("suppliers.manage"):
-            return
         q = self.sup_search.text().strip() if query is None else query
-        digits = phone_query(q)
-        name_hint = "" if digits.isdigit() else q
-        mobile_hint = digits if digits.isdigit() else ""
-        dlg = _NewSupplierDialog(name_hint=name_hint, mobile_hint=mobile_hint,
-                                 session=self.session, parent=self)
-        try:
-            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created:
-                self._pick_supplier(dlg.created.id, dlg.created.name, dlg.created.mobile)
-        finally:
-            dlg.deleteLater()
+        row = create_party_from_search(self.session, q, self, kind="supplier")
+        if row is not None:
+            self._pick_supplier(*row)
 
     # ---------- Item search ----------
     # ---------- Lines: one self-contained row per item, added on pick ----------

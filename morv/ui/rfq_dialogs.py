@@ -16,7 +16,7 @@ from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.rfq_line_model import QuoteDraftEditor, QuoteDraftModel
 from morv.ui.modal import Modal, ask
 from morv.ui.item_search import ItemSearch
-from morv.ui.party_search import MultiPartySearch, PartySearch
+from morv.ui.party_search import MultiPartySearch, PartySearch, create_party_from_search
 from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
 
 
@@ -37,7 +37,8 @@ class RequestDialog(DocumentDraftDialog):
         self.reason = QLineEdit(self)
         self.reason.setVisible(bool(self.original))
         self.parties = MultiPartySearch(self, label="المورد", lookup=lambda q, n: suppliers.search(
-            session.con, q, limit=n))
+            session.con, q, limit=n), new=self._register_supplier,
+            can_new=lambda: self.session.can("suppliers.manage") and self.session.can("purchases.rfq.manage"))
         self.draft_fields([("التاريخ", self.issued), ("انتهاء الطلب", self.expires)])
         self.summary_layout.insertWidget(1, field("الموردون المدعوون — بحث واختيار متعدد", self.parties))
         self.item = ItemSearch(self, lambda: ("tire", "battery"))
@@ -136,12 +137,22 @@ class RequestDialog(DocumentDraftDialog):
         self.columns.schedule()
         self.summary.setText(f"{len(self.lines)} أصناف · إجمالي الكمية: {sum(ln.qty for ln in self.lines)} · بلا أثر محاسبي أو مخزني")
 
+    def _register_supplier(self, query):
+        if not self.session.can("purchases.rfq.manage"):
+            return
+        row = create_party_from_search(self.session, query, self, kind="supplier")
+        if row is not None:
+            self.parties.add_party(row)
+
     def review(self):
         self.refresh_lines()
         if not self.lines or not self.parties.selected_ids():
             self.notice.show_message("أضف صنفًا وموردًا واحدًا على الأقل")
 
     def save(self):
+        if self.parties.search.pending and self.parties.search.text().strip():
+            self.notice.show_message("اختر المورد الجاري البحث عنه أو امسح البحث قبل الحفظ")
+            return
         if self.editing is not None or self.selected_item is not None or self.line_notes.text().strip() or self.minimum_year.text().strip():
             self.notice.show_message("أضف السطر الجاري أو أكمل تعديله قبل الحفظ")
             return
@@ -259,7 +270,8 @@ class QuoteDialog(DocumentDraftDialog):
             self.supplier_id = self.original['supplier_id'] if self.original else None
             self.supplier = PartySearch(self,label='المورد',
                 lookup=lambda q,limit:suppliers.search(session.con,q,limit=limit),pick=self.pick_supplier,
-                new=None,can_new=lambda:False,unresolved=self.clear_supplier)
+                new=self._register_supplier,can_new=lambda:self.session.can("suppliers.manage")
+                and self.session.can("purchases.rfq.manage"))
             if self.original:
                 self.supplier.commit_text(suppliers.get(session.con,self.supplier_id).name)
                 self.supplier.setEnabled(False)
@@ -595,8 +607,12 @@ class QuoteDialog(DocumentDraftDialog):
         self.supplier_id = row[0]
         self.supplier.commit_text(row[1])
 
-    def clear_supplier(self, *_args):
-        self.supplier_id = None
+    def _register_supplier(self, query):
+        if self.request is not None or self.original is not None or not self.session.can("purchases.rfq.manage"):
+            return
+        row = create_party_from_search(self.session, query, self, kind="supplier")
+        if row is not None:
+            self.pick_supplier(row)
 
     def pick_item(self, item_id, _kind, name):
         self.selected_item = item_id
