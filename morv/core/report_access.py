@@ -19,6 +19,7 @@ SAFE_WITHOUT_COST = frozenset({
     "daily_sales", "top_items", "returns", "aging", "credit_aging", "supplier_aging",
     "suppliers", "collections", "expenses", "cash_count_history", "suspended", "vat", "vat_differences",
     "deposit_balances", "bank_reconciliations", "reorder_level", "dot_ages",
+    "installment_expected", "installment_efficiency", "installment_late", "installment_interest",
 })
 # A subtitle part naming any of these would describe or total the hidden figures.
 _COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120")
