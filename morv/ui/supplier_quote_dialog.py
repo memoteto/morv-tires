@@ -3,8 +3,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount, QuoteLine, QuoteTerms, RfqError
@@ -139,8 +139,11 @@ class SupplierQuoteDialog(Modal):
         self.order_tiers_button = icon_button('شرائح خصم العرض', 'fa6-percent')
         self.order_tiers_button.clicked.connect(self.edit_order_tiers)
         self.terms_dialog = QuoteOptionsDialog('شروط إضافية',
-            [('شروط العرض', [entry for entry in entries if entry[1] not in basic] +
-              [('خصومات الكمية والقيمة', self.order_tiers_button)])], self)
+            [('شروط التوريد والدفع', [entry for entry in entries if entry[1] not in basic and
+                entry[1] in {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}]),
+             ('شروط متقدمة', [entry for entry in entries if entry[1] not in basic and
+                entry[1] not in {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}] +
+                [('خصومات الكمية والقيمة', self.order_tiers_button)])], self, collapse_extra=True)
         self.summary_footer = InvoiceFooter()
         self.total = InvoiceTotal('إجمالي العرض', compact=True)
         self.summary_footer.layout().addWidget(self.total)
@@ -164,17 +167,18 @@ class SupplierQuoteDialog(Modal):
         name_box = QWidget()
         name_layout = QVBoxLayout(name_box)
         name_layout.setContentsMargins(0, 0, 0, 0)
-        name_layout.addWidget(wrapping_line_label(name))
-        options = icon_button('تفاصيل', 'fa6-percent')
-        name_layout.addWidget(options)
+        name_row = QHBoxLayout()
+        name_row.addWidget(wrapping_line_label(name), 1)
+        options = icon_button('', 'fa6-percent')
+        name_row.addWidget(options)
+        name_layout.addLayout(name_row)
         layout.addWidget(name_box, 1)
         dot = ltr_edit('WWYY')
         dot.setText(line.dot or '')
         layout.addWidget(dot)
-        qty = QSpinBox()
-        qty.setRange(0, 999999999)
-        qty.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        qty.setValue(line.available_qty)
+        # Keep the exact RFQ quantity; validate against the core domain rather than a spinbox limit.
+        qty = ltr_edit()
+        qty.setText(str(line.available_qty))
         layout.addWidget(qty)
         price = ltr_edit('غير مقدم')
         price.setText(_value(line.unit_price))
@@ -198,14 +202,14 @@ class SupplierQuoteDialog(Modal):
         remove.clicked.connect(lambda _checked=False: self.remove_row(row))
         for control in (dot, price, discount):
             control.textChanged.connect(self.schedule)
-        qty.valueChanged.connect(self.schedule)
+        qty.textChanged.connect(self.schedule)
         self._row_hint(row)
         self.schedule()
 
     def _row_hint(self, row):
         line = row['line']
         row['discount'].setToolTip('نسبة %' if line.discount.kind == 'percent' else 'مبلغ بالجنيه')
-        row['options'].setText('تفاصيل · شرائح' if line.tiers else 'تفاصيل')
+        row['options'].setText('شرائح' if line.tiers else '%' if line.discount.kind == 'percent' else '')
         row['options'].setToolTip('شرائح الكمية والضريبة ونوع الخصم وشروط الصنف')
 
     def remove_row(self, row):
@@ -281,9 +285,8 @@ class SupplierQuoteDialog(Modal):
     def lines(self):
         result = []
         for row in self._rows:
-            row['qty'].interpretText()
             old = row['line']
-            line = replace(old, available_qty=row['qty'].value(),
+            line = replace(old, available_qty=int(row['qty'].text()),
                 unit_price=parse_money(row['price'].text()) if row['price'].text().strip() else None,
                 dot=row['dot'].text().strip() or None,
                 discount=Discount(old.discount.kind, parse_money(row['discount'].text() or '0')))

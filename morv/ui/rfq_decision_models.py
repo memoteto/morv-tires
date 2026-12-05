@@ -123,7 +123,8 @@ class DecisionMatrix(QAbstractTableModel):
             if not self.w.data.needs:
                 return 'حدد المطلوب لحساب الإجمالي'
             if result is None or result.plan is None:
-                return 'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م'
+                return ('لا توجد تغطية كاملة محسوبة' if self.w.advisory else
+                        'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م')
             if self.w.advisory:
                 return (f'الإجمالي: {ltr(fmt(result.plan.payable))} ج.م' if result.plan.economic==result.plan.payable else
                         f'المبلغ المتوقع: {ltr(fmt(result.plan.payable))} ج.م\nالتكلفة: {ltr(fmt(result.plan.economic))} ج.م')
@@ -185,7 +186,8 @@ class DecisionMatrix(QAbstractTableModel):
             available = 'محجوز بعرض بديل'
         issues = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if issues:
-            return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
+            label = 'مقترح' if self.w.advisory else 'شراء'
+            return f'{issues[0]}\n{unit}\n{label}: {ltr(str(selected))}'
         label = 'مقترح' if self.w.advisory else 'شراء'
         chosen = f' · {label}: {ltr(str(selected))} ✓' if selected else ''
         caption = 'معروض' if self.w.advisory else 'متاح'

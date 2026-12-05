@@ -104,7 +104,7 @@ class RfqPage(ListPage):
         for b in (button,self.clear_hidden_button,self.compare_button):space_button_icon(b)
         if self.advisory:
             from morv.ui.widgets import menu_button
-            history = menu_button('المزيد', [('العروض السابقة والطلبات', lambda:self.mode.setCurrentIndex(1),True),
+            history = menu_button('المزيد', [('الطلبات السابقة', lambda:self.mode.setCurrentIndex(1),True),
                 ('عروض الموردين',lambda:self.mode.setCurrentIndex(0),True)], 'fa6-clock')
             return [history,button,self.clear_hidden_button,self.compare_button]
         return [button,self.clear_hidden_button,self.compare_button]

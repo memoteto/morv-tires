@@ -46,7 +46,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIsInstance(window.line_table,InvoiceLineTable)
         self.assertEqual(window.lines(),original['lines'])
         self.assertEqual(window.read_terms(),original['terms'])
-        window._rows[0]['qty'].setValue(12)
+        window._rows[0]['qty'].setText('12')
         window._rows[0]['price'].setText('150.00')
         window.refresh()
         self.assertNotEqual(window.total.value.text(),'—')

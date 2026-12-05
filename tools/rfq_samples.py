@@ -396,7 +396,7 @@ def capture(out):
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
                                     _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
                                 table=root.table
-                                if name in ('decision_best','decision_details'):
+                                if name in ('decision_best','decision_details','advisory_compare'):
                                     _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
@@ -472,7 +472,7 @@ def capture(out):
                                 for button in (root.save_btn,root.cancel_btn):
                                     if not button.visibleRegion().contains(button.rect()):
                                         raise RuntimeError(f'{tag}: quotation footer action clipped')
-                            if hasattr(root,'add_button') and not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if isinstance(root, (RequestDialog, QuoteDialog, TierDialog)):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')

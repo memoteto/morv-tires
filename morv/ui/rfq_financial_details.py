@@ -13,12 +13,15 @@ def _amount(value):
     return f'{ltr(fmt(value))} ج.م'
 
 
-class FinancialDetailsDialog(Modal):
+class FinancialDetailsDialog(DocumentTableDialog):
     """Keep tier segments distinct and show their existing calculator results on row selection."""
     release_on_close = True
 
     def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False):
-        super().__init__(title, parent, size='large' if advisory else 'table')
+        if advisory:
+            Modal.__init__(self, title, parent, size='large')
+        else:
+            super().__init__(title, parent)
         self.advisory = advisory
         self.rows = tuple(rows)
         hint = muted('اختر سطرًا لعرض تفاصيله المالية. يظهر كل سعر من شرائح الكمية في سطر مستقل.')
@@ -64,6 +67,10 @@ class FinancialDetailsDialog(Modal):
     def show_row(self, index, *_):
         if not index.isValid():
             self.details.clear()
+            if self.advisory:
+                for row, value in self.values.values():
+                    value.clear()
+                    row.hide()
             return
         _supplier, _item, basis, line = self.rows[index.row()]
         if self.advisory:

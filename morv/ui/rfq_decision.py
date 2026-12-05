@@ -112,7 +112,8 @@ class DecisionDialog(DocumentTableDialog):
             from PySide6.QtGui import QFontMetrics
             fm = QFontMetrics(font)
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
-                  fm.horizontalAdvance('الكمية' if advisory else 'المطلوب')+36,
+                  max(fm.horizontalAdvance('الكمية'),fm.horizontalAdvance('المطلوبة'))+36 if advisory
+                  else fm.horizontalAdvance('المطلوب')+24,
                   max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+48)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
             summary_caption='تكلفة الكميات المطلوبة' if advisory else 'إجمالي المطلوب من كل مورد')
@@ -151,7 +152,8 @@ class DecisionDialog(DocumentTableDialog):
         self.plan_view.setToolTip('انقر مرتين لعرض التفاصيل المالية للخطة')
         self.plan_view.doubleClicked.connect(self.show_financial_details)
         self.details_button.toggled.connect(self.show_plan_details)
-        self.legend = muted('الأخضر ✓: مختار للشراء.' if not self.single_offer
+        self.legend = muted('الأخضر ✓: الاختيار المقترح.' if advisory else
+                            'الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
@@ -245,7 +247,7 @@ class DecisionDialog(DocumentTableDialog):
         self.financial_button.setEnabled(False)
         self.plan_model.reset_rows([])
         self.total.setText('جار تحديث الحساب…')
-        self.legend.setText('الأخضر ✓: مختار للشراء.')
+        self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.')
         self.legend.setToolTip('')
         self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
         self.timer.start()
@@ -295,8 +297,8 @@ class DecisionDialog(DocumentTableDialog):
                 elif operation=='suggestion':
                     found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                     plan, method = found.plan, 'suggestion'
-                    note = ('أفضل توزيع للشراء' if found.proven else
-                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد خطة كاملة: '+' · '.join(found.reasons)
+                    note = (('أقل تكلفة محسوبة بين الموردين' if self.advisory else 'أفضل توزيع للشراء') if found.proven else
+                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد تغطية كاملة: '+' · '.join(found.reasons)
                 elif any(picks.values()):
                     chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
                               for li,lid in enumerate(o.line_ids) if picks.get(lid)]
