@@ -1715,7 +1715,7 @@ def benchmark_reports(out: Path):
                     gap, last = [0.0], [time.perf_counter()]
                     wait, pulse = QEventLoop(), QTimer(interval=5)
 
-                    def tick(gap=gap, last=last, wait=wait):
+                    def tick(gap=gap, last=last, wait=wait, page=page, prepared=prepared, start=start):
                         now = time.perf_counter()
                         gap[0] = max(gap[0], (now - last[0]) * 1000)
                         last[0] = now
