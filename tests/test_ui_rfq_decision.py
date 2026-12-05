@@ -55,6 +55,8 @@ class DecisionUiTest(unittest.TestCase):
 
     def test_advisory_automatic_side_by_side_owner_example(self):
         from PySide6.QtCore import Qt
+        from morv.core.money import fmt
+        from morv.core.text import ltr
         from morv.core.rfq import QuoteLine, QuoteTerms
         from morv.infra import rfq
         from morv.ui.rfq_decision import DecisionDialog
@@ -86,6 +88,16 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIn('41,150.00',window.distributed_total.text())
         self.assertIn('4,450.00',window.saving_total.text())
         self.assertTrue(window.saving_total.isVisible())
+        self.assertEqual(window.result_currency.text(), 'المبالغ بالجنيه المصري')
+        self.assertEqual(window.distributed_label.text(), 'الشراء بأفضل الأسعار')
+        self.assertEqual(window.single_total.text(), ltr(fmt(4560000)))
+        self.assertEqual(window.distributed_total.text(), ltr(fmt(4115000)))
+        self.assertEqual(window.saving_total.text(), ltr(fmt(445000)))
+        self.app.processEvents()
+        values = (window.single_total, window.distributed_total, window.saving_total)
+        labels = (window.single_label, window.distributed_label, window.saving_label)
+        self.assertEqual(len({value.geometry().right() for value in values}), 1)
+        self.assertEqual(len({label.geometry().right() for label in labels}), 1)
         self.assertEqual(window.financial_button.text(),'أفضل الأسعار')
         self.assertTrue(window.legend.isHidden())
         self.assertTrue(window.status.isHidden())

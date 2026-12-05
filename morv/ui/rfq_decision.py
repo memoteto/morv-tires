@@ -19,7 +19,7 @@ from morv.ui.item_search import ItemSearch
 from morv.ui.modal import ask
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
 from morv.ui.rfq_references import RfqReferences
-from morv.ui.summary_widgets import amount_row, read_only_table
+from morv.ui.summary_widgets import aligned_amount_rows, read_only_table
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import field, icon_button, menu_button, muted, space_button_icon
@@ -209,11 +209,17 @@ class DecisionDialog(DocumentTableDialog):
         body = QVBoxLayout(amounts)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(LAYOUT['document_summary_spacing'])
-        self.single_total = amount_row(body, 'شراء الكل من مورد واحد')
-        self.distributed_total = amount_row(body, 'شراء الأصناف حسب المقارنة', strong=True)
-        self.saving_total = amount_row(body, 'ستوفر')
-        for value in (self.single_total, self.distributed_total, self.saving_total):
-            value.setWordWrap(True)
+        self.result_currency = muted('المبالغ بالجنيه المصري')
+        body.addWidget(self.result_currency)
+        group, rows = aligned_amount_rows([
+            ('الشراء من مورد واحد', False),
+            ('الشراء حسب المقارنة', True),
+            ('التوفير', False),
+        ])
+        (self.single_label, self.single_total), (self.distributed_label, self.distributed_total), (
+            self.saving_label, self.saving_total) = rows
+        self.saving_total.setObjectName("changeLabel")
+        body.addWidget(group)
         row.addWidget(amounts)
         row.addStretch(1)
         self.body.addWidget(self.result_card)
@@ -242,9 +248,9 @@ class DecisionDialog(DocumentTableDialog):
     def advisory_amount(plan, proven=True):
         if not plan:
             return '—'
-        text = ltr(fmt(plan.payable)) + ' ج.م'
+        text = ltr(fmt(plan.payable))
         if plan.economic != plan.payable:
-            text += ' · بعد خصم الضريبة: ' + ltr(fmt(plan.economic)) + ' ج.م'
+            text += '\nبعد خصم الضريبة: ' + ltr(fmt(plan.economic))
         if not proven:
             text += ' · تقديري'
         return text
@@ -253,7 +259,8 @@ class DecisionDialog(DocumentTableDialog):
         if not self.advisory:
             return
         self.result_card.setVisible(bool(self.data.needs))
-        self.saving_total.parentWidget().hide()
+        self.saving_label.hide()
+        self.saving_total.hide()
         self.saving_total.clear()
         candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete and not r.plan.warnings]
         best = min(candidates, key=lambda r: (r.plan.economic, r.plan.payable), default=None)
@@ -262,19 +269,22 @@ class DecisionDialog(DocumentTableDialog):
         complete = plan if plan and plan.complete and not plan.warnings else None
         self.advisory_proven = bool(complete and found and found.proven and found.plan == complete)
         self.financial_button.setText('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة')
+        self.distributed_label.setText('الشراء بأفضل الأسعار' if self.advisory_proven else 'الشراء حسب المقارنة')
         self.single_total.setText(self.advisory_amount(best.plan, proven_single) if best else 'لا يوجد عرض كامل')
         self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
         self.distributed_total.setText(self.advisory_amount(complete, self.advisory_proven)
                                        if complete else 'لا توجد نتيجة كاملة بلا تنبيهات')
-        self.distributed_total.parentWidget().setVisible(not self.single_offer)
+        self.distributed_label.setVisible(not self.single_offer)
+        self.distributed_total.setVisible(not self.single_offer)
         if self.single_offer and complete:
             self.single_total.setText(self.advisory_amount(complete, self.advisory_proven))
         if proven_single and self.advisory_proven and not self.single_offer:
             delta = best.plan.economic - complete.economic
             if delta > 0:
-                self.saving_total.setText(ltr(fmt(delta)) + ' ج.م')
+                self.saving_total.setText(ltr(fmt(delta)))
                 self.saving_total.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
-                self.saving_total.parentWidget().show()
+                self.saving_label.show()
+                self.saving_total.show()
         self.fit_advisory_table()
 
     def finish_editors(self):

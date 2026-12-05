@@ -409,7 +409,30 @@ def capture(out):
                                         table_height=table.height(), result_height=root.result_card.height(),
                                         result_gap=gap, single=root.single_total.text(),
                                         distribution=root.distributed_total.text(), saving=root.saving_total.text())
+                                    from morv.ui.tokens import LAYOUT
+                                    pairs = [(root.single_label, root.single_total),
+                                             (root.distributed_label, root.distributed_total),
+                                             (root.saving_label, root.saving_total)]
+                                    pairs = [(label, value) for label, value in pairs if value.isVisibleTo(root)]
+                                    label_rects = [label.geometry() for label, _ in pairs]
+                                    value_rects = [value.geometry() for _, value in pairs]
+                                    gaps = [max(l.left()-v.right()-1,v.left()-l.right()-1)
+                                            for l,v in zip(label_rects,value_rects)]
+                                    info['advisory_layout'].update(
+                                        label_edges=[r.right() for r in label_rects],
+                                        value_edges=[r.right() for r in value_rects],
+                                        column_gaps=gaps,
+                                        currency=root.result_currency.text())
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if (len({r.right() for r in label_rects})>1 or
+                                            len({r.right() for r in value_rects})>1 or
+                                            any(gap!=LAYOUT['document_metric_gap'] for gap in gaps)):
+                                        raise RuntimeError(f'{tag}: comparison amounts not aligned: '+str(info['advisory_layout']))
+                                    for label,value in pairs:
+                                        for widget in (label,value):
+                                            if max((widget.fontMetrics().horizontalAdvance(line)
+                                                    for line in widget.text().splitlines()),default=0)>widget.contentsRect().width():
+                                                raise RuntimeError(f'{tag}: comparison amount text clipped: {widget.text()}')
                                     if table.view.viewport().height()<min(rows_height,table.view.rowHeight(0)*2):
                                         raise RuntimeError(f'{tag}: comparison cannot show two complete rows: '+str(info['advisory_layout']))
                                     if not root.legend.isHidden():
