@@ -53,7 +53,7 @@ class AuditEvidenceTest(unittest.TestCase):
                    "tools/print_samples.py")
         calls = [line.strip() for line in workflow.splitlines()
                  if any(f"python {script} " in line for script in scripts)]
-        self.assertEqual(len(calls), 7, calls)
+        self.assertEqual(len(calls), 8, calls)
         self.assertTrue(all(line.startswith("run: python ") for line in calls), calls)
 
 

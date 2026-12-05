@@ -2,6 +2,7 @@
 import hashlib
 import os
 import tempfile
+import re
 import unittest
 from datetime import date
 from pathlib import Path
@@ -217,24 +218,49 @@ class SameNameSuppliersTest(fixture.Base):
 
     def figures(self, key, column, account=""):
         table = reports.build(self.con, key, START, END, account)
-        return sorted(c[column] for k, c in table.rows if k == "line" and c[0] == "مورد وهمي")
+        return sorted(c[column] for k, c in table.rows if k == "line" and c[0].startswith("مورد وهمي"))
 
     def test_balances_aging_and_performance_keep_the_two_suppliers_apart(self):
         self.assertEqual(self.figures("suppliers", 3), [100000, 300000])
         self.assertEqual(self.figures("supplier_aging", -1), [100000, 300000])
         self.assertEqual(self.figures("supplier_performance", 2), [100000, 400000])
 
+    def test_twins_are_told_apart_by_mobile_in_every_supplier_report(self):
+        self.twin_return()
+        for key in ("suppliers", "supplier_aging", "supplier_performance", "purchases", "purchase_returns"):
+            with self.subTest(key=key):
+                table = reports.build(self.con, key, START, END)
+                shown = {c[0] for k, c in table.rows if k in ("line", "head") and c[0].startswith("مورد وهمي")}
+                self.assertEqual(len(shown), 2 if key != "purchase_returns" else 2, shown)
+                self.assertTrue(all("·" in name and name[-11:].startswith("01") for name in shown), shown)
+
+    def test_a_generated_label_never_collides_with_a_real_supplier_name(self):
+        from morv.infra import purchase_report
+        generated = f"مورد وهمي · {self.con.execute('SELECT mobile FROM suppliers WHERE id = ?', (self.sup,)).fetchone()[0]}"
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?,?,'01000000003')",
+                         (generated, generated))
+        labels = purchase_report.supplier_labels(self.con)
+        self.assertEqual(len(set(labels.values())), len(labels), labels)
+        real = self.con.execute("SELECT id FROM suppliers WHERE mobile = '01000000003'").fetchone()[0]
+        self.assertEqual(labels[real], generated)
+        self.assertTrue(labels[self.sup].endswith(f"#{self.sup}"), labels)
+
+    def test_price_comparison_keeps_twins_apart(self):
+        table = reports.build(self.con, "purchases", START, END, compare=True)
+        shown = [c[0] for k, c in table.rows if k == "line" and c[0].startswith("مورد وهمي")]
+        self.assertEqual(len(shown), 2)
+        self.assertEqual(len(set(shown)), 2)
+
     def test_purchases_keep_the_two_suppliers_apart(self):
         table = reports.build(self.con, "purchases", START, END)
-        heads = [c for k, c in table.rows if k == "head" and c[0] == "مورد وهمي"]
+        heads = [c for k, c in table.rows if k == "head" and c[0].startswith("مورد وهمي")]
         self.assertEqual(sorted(h[3] for h in heads), [100000, 400000])
 
-    @unittest.expectedFailure
-    def test_known_defect_the_returns_report_merges_same_name_suppliers(self):
-        # Recorded by REP07, not fixed there: the by-supplier section keys the label, so a twin hides a return.
+    def test_returns_report_keeps_same_name_suppliers_apart(self):
         self.twin_return()
         table = reports.build(self.con, "purchase_returns", START, END)
-        rows = [c for k, c in table.rows if k == "line" and c[0] == "مورد وهمي"]
+        section = table.rows[1:table.rows.index(next(r for r in table.rows if r[1][0] == "حسب السبب"))]
+        rows = [c for k, c in section if k == "line"]
         self.assertEqual(sorted(r[4] for r in rows), [50000, 100000])
 
     def twin_return(self):
@@ -244,10 +270,14 @@ class SameNameSuppliersTest(fixture.Base):
                                      lines=[ReturnLine(line, 1)], reason="عيب تصنيع", return_date="2026-11-13")
 
 
-class KnownDefectsTest(fixture.Base):
-    @unittest.expectedFailure
-    def test_known_defect_item_card_crashes_for_an_item_with_a_count_adjustment(self):
-        # Recorded by REP07, not fixed there: ITEM_CARD_LABELS lacks adjust_in/adjust_out/opening_in/opening_out.
+class ItemCardMovementKindsTest(fixture.Base):
+    def test_every_stock_movement_kind_has_a_label(self):
+        sql = self.con.execute("SELECT sql FROM sqlite_master WHERE name = 'stock_movements'").fetchone()[0]
+        kinds = set(re.findall(r"'(\w+)'", sql.split("CHECK (kind IN", 1)[1].split(")", 1)[0]))
+        self.assertLessEqual(kinds, set(reports.ITEM_CARD_LABELS))
+        self.assertTrue({"adjust_in", "adjust_out", "opening_in", "opening_out"} <= set(reports.ITEM_CARD_LABELS))
+
+    def test_item_card_lists_a_count_adjustment(self):
         self.buy(self.tire, 2, 100000, invoice_date="2026-11-05")
         lot = self.lot_ids(self.tire)[0]
         stock_adjustments.post_adjustment(self.con, self.admin, request_key="rep7-adj-0001", adjust_date="2026-11-10",

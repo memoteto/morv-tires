@@ -37,10 +37,8 @@ SCENARIOS = {
     "suspended": lambda r, c: r.build(c, "suspended", START, END),
     "vat": lambda r, c: r.build(c, "vat", START, END),
     "vat_differences": lambda r, c: r.build(c, "vat_differences", START, END),
-    # An item with a count adjustment or opening movement crashes the card today (see tests/test_rep07.py).
     "item_card": lambda r, c: r.build(c, "item_card", START, END, str(c.execute(
-        "SELECT min(m.item_id) FROM stock_movements m WHERE m.item_id NOT IN (SELECT item_id FROM stock_movements "
-        "WHERE kind IN ('adjust_in', 'adjust_out', 'opening_in', 'opening_out'))").fetchone()[0])),
+        "SELECT item_id FROM stock_movements GROUP BY item_id ORDER BY count(*) DESC, item_id LIMIT 1").fetchone()[0])),
     "credit_aging": lambda r, c: r.build(c, "credit_aging", START, END),
     "aging": lambda r, c: r.build(c, "aging", START, "2026-12-05"),
     "suppliers": lambda r, c: r.build(c, "suppliers", START, END),
@@ -83,7 +81,6 @@ def seed_adjustments(con, admin, count):
     con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + 3 "
                 "WHERE id % 4 = 0 AND kind IN ('tire', 'battery')")
     lots = con.execute("SELECT item_id, min(id) FROM stock_lots GROUP BY item_id ORDER BY item_id").fetchall()
-    lots = lots[:max(1, len(lots) // 2)]        # the other half stays free of adjustments for the item card
     first, posted = date(2026, 1, 1), []
     for i in range(count):
         item, lot = lots[i % len(lots)]
