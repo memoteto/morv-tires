@@ -79,9 +79,10 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIsNotNone(window.saved)
         self.assertEqual(self.f.con.execute('SELECT count(*) FROM purchase_invoices').fetchone()[0],before)
 
-    def test_update_supplier_quantity_from_comparison_invalidates_old_plan(self):
+    def test_edit_supplier_offer_from_comparison_invalidates_old_plan(self):
         from PySide6.QtCore import QTimer
-        from morv.ui.supplier_availability import AvailabilityDialog
+        from unittest.mock import patch
+        from morv.ui.rfq_dialogs import QuoteDialog
         window = self.dialog()
         self.quantity(window,4)
         window.best_button.click()
@@ -89,27 +90,35 @@ class DecisionUiTest(unittest.TestCase):
         previous = window.data.token
         window.table.view.setCurrentIndex(window.proxy.index(0,3))
         outcomes = []
-
-        def confirm():
+        errors = []
+        def edit():
             modal = self.app.activeModalWidget()
             try:
-                if isinstance(modal,AvailabilityDialog):
-                    outcomes.append(modal.source['id'])
-                    modal.quantity.setText('2')
-                    modal.confirmed.setChecked(True)
-                    modal.save()
+                if isinstance(modal,QuoteDialog):
+                    outcomes.append(modal.original['id'])
+                    self.assertTrue(modal.line_model.setData(modal.line_model.index(0,1),'2'))
+                    with patch('morv.ui.rfq_dialogs.ask',return_value=True):
+                        modal.save()
+                    self.assertIsNotNone(modal.saved)
+            except BaseException as error:
+                errors.append(error)
             finally:
-                if modal is not None and modal.isVisible():
+                from shiboken6 import isValid
+                if modal is not None and isValid(modal) and modal.isVisible():
                     modal.reject()
-
-        QTimer.singleShot(0,confirm)
-        window.update_supplier_quantity()
+        QTimer.singleShot(0,edit)
+        window.edit_supplier_offer()
+        if errors:
+            raise errors[0]
         self.assertEqual(outcomes,[self.a.revision_id])
         self.assertFalse(window.approve_button.isEnabled())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
         self.assertNotEqual(window.data.token,previous)
         self.assertEqual(window.data.offers[0].lines[0].available_qty,2)
+        self.assertEqual(window.picks,{})
+        self.assertEqual(window.matches,{})
         self.assertIsNone(window.saved)
+
 
     def test_best_plan_has_visible_supplier_item_quantity_and_no_preapproval_posting(self):
         window = self.dialog()
@@ -119,6 +128,17 @@ class DecisionUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:window.plan is not None and window.ready_serial==window.serial))
         self.assertTrue(window.plan.complete)
         self.assertEqual(window.plan.economic,50000)
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from morv.ui import theme
+        self.assertTrue(window.best_button.isChecked())
+        self.assertFalse(window.suggest_button.isChecked())
+        for col in (3,4):
+            index = window.matrix.index(0,col)
+            chosen = 'شراء: ' in index.data()
+            self.assertEqual(index.data(Qt.ItemDataRole.BackgroundRole),
+                             QColor(theme.current_colors()['success_soft']) if chosen else None)
+        self.assertEqual(sum('شراء: ' in window.matrix.index(0,col).data() for col in (3,4)),1)
         self.assertEqual(window.plan_model.rowCount(),1)
         self.assertIn('Supplier',window.plan_model.rows[0][0])
         self.assertEqual(window.plan_model.rows[0][2],'4')
@@ -127,6 +147,18 @@ class DecisionUiTest(unittest.TestCase):
         window.approve()
         self.assertIsNotNone(window.saved)
         self.assertIsNone(self.f.con.execute('SELECT request_id FROM rfq_awards WHERE id=?',(window.saved.award_id,)).fetchone()[0])
+
+    def test_dot_age_warning_is_relative_and_does_not_change_plan(self):
+        from morv.infra import rfq
+        quote=rfq.get_quote(self.f.con,self.f.by,self.a.revision_id)
+        changed=rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+            offer_id=self.a.offer_id,expected_quote=self.a.revision_id,
+            reason='older lot',lines=(replace(quote['lines'][0],dot='2323'),)))
+        self.selection=((changed.offer_id,changed.revision_id),self.selection[1])
+        window=self.dialog()
+        self.assertIn('أقدم',window.matrix.index(0,3).data())
+        self.assertNotIn('أقدم',window.matrix.index(0,4).data())
+        self.assertIsNone(window.plan)
 
     def test_pending_need_edit_and_external_revision_prevent_approval(self):
         from PySide6.QtCore import Qt

@@ -31,10 +31,15 @@ class ReceiptUiTest(unittest.TestCase):
 
     def test_receipt_requires_review_and_quantity_edit_clears_it(self):
         dialog = self.dialog()
-        self.assertIsNotNone(dialog.preview)
+        self.assertIsNone(dialog.preview)
+        self.assertEqual(dialog.model.quantities,[0])
         self.assertFalse(dialog.post_button.isEnabled())
         dialog.save()
         self.assertIsNone(dialog.saved)
+        dialog.model.setData(dialog.model.index(0, dialog.model.QTY), 1)
+        dialog.reviewed.setChecked(True)
+        self.assertFalse(dialog.post_button.isEnabled())
+        dialog.invoice_no.setText('IN-REVIEW')
         dialog.reviewed.setChecked(True)
         self.assertTrue(dialog.post_button.isEnabled())
         dialog.model.setData(dialog.model.index(0, dialog.model.QTY), 2)
@@ -86,6 +91,7 @@ class ReceiptUiTest(unittest.TestCase):
 
         def post(receive):
             receive.invoice_no.setText('HISTORY-RECEIPT')
+            receive.model.setData(receive.model.index(0,receive.model.QTY),receive.model.lines[0]['remaining'])
             receive.reviewed.setChecked(True)
             receive.save()
             self.assertIsNotNone(receive.saved)
@@ -106,7 +112,8 @@ class ReceiptUiTest(unittest.TestCase):
                                             (data.offers[1].line_ids[0],2)))
         dialog = own_widget(self,ReceiveDialog(self.session,saved.award_id,offer_id=self.f.f.b.offer_id))
         self.assertEqual([b['offer_id'] for b in dialog.baskets],[self.f.f.b.offer_id])
-        self.assertEqual(dialog.model.quantities,[2])
+        self.assertEqual(dialog.model.quantities,[0])
+        self.assertEqual(dialog.model.lines[0]['remaining'],2)
         self.assertEqual(dialog.supplier.currentData(),self.f.f.b.revision_id)
         self.assertFalse(dialog.supplier.isEnabled())
 

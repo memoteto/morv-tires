@@ -7,13 +7,14 @@ from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEd
 from morv.core.money import fmt
 from morv.core.rfq_compare import Pick, build_plan, compare_offers, line_issues, offer_issues, search
 from morv.core.text import ltr
-from morv.infra import rfq_comparison
+from morv.infra import rfq_comparison, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_pricing import price_basket
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.frozen_table import FrozenDocumentTable
 from morv.ui.item_search import ItemSearch
+from morv.ui.modal import ask
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
 from morv.ui.rfq_references import RfqReferences
 from morv.ui.summary_widgets import read_only_table
@@ -28,7 +29,7 @@ class DecisionDialog(DocumentTableDialog):
 
     def __init__(self, session, selection, parent=None):
         selection = tuple(sorted(selection))
-        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين وقرار الشراء',parent)
+        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self.single_offer = len(selection)==1
         self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
@@ -43,16 +44,20 @@ class DecisionDialog(DocumentTableDialog):
         row = QHBoxLayout()
         self.search_button = icon_button('إضافة صنف','fa6-plus')
         self.search_button.setCheckable(True)
-        self.best_button = icon_button('حساب المطلوب' if self.single_offer else 'أفضل عرض كامل','fa6-check')
-        self.suggest_button = icon_button('اقتراح الشراء','fa6-truck')
+        self.best_button = icon_button('حساب المطلوب' if self.single_offer else 'أفضل مورد واحد','fa6-check')
+        self.suggest_button = icon_button('أفضل توزيع للشراء','fa6-truck')
+        for button in (self.best_button,self.suggest_button):
+            button.setObjectName('choice')
+            button.setCheckable(True)
         self.details_button = icon_button('تفاصيل خطة الشراء','fa6-eye')
         self.details_button.setCheckable(True)
+        self.details_button.setObjectName('choice')
         self.options_button = menu_button('خيارات',[('اختيار الدفعات والكميات',
             lambda:self.open_lots(self.table.view.currentIndex()),True),
             ('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
             ('شروط العرض المحدد',self.show_offer_terms,True),
-            ('تحديث الكمية المتاحة لدى المورد',self.update_supplier_quantity,session.can('purchases.rfq.quotes')),
+            ('تعديل عرض المورد المحدد',self.edit_supplier_offer,session.can('purchases.rfq.quotes')),
             ('مراجعة كاختيار يدوي',lambda:self.invalidate('manual'),True),
             ('تصفير كميات الشراء',self.clear_picks,True),
             ('تفاصيل التنبيهات',self.show_feedback,True),
@@ -78,9 +83,9 @@ class DecisionDialog(DocumentTableDialog):
         self.proxy.setFilterRole(Qt.ItemDataRole.UserRole)
         fm = self.fontMetrics()
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
-                  fm.horizontalAdvance('المطلوب')+24,fm.horizontalAdvance('آخر شراء | المخزون')+20)
+                  fm.horizontalAdvance('المطلوب')+24,fm.horizontalAdvance('آخر شراء / المخزون')+36)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
-            summary_caption='تكلفة تغطية الاحتياج لكل عرض\nالمستحق والاقتصادي مستقلان — ج.م')
+            summary_caption='إجمالي المطلوب من كل مورد')
         self.editor = DecisionEditor(self.table.view,self)
         self.table.view.setItemDelegate(self.editor)
         self.need_editor = DecisionEditor(self.table.fixed,self)
@@ -113,7 +118,7 @@ class DecisionDialog(DocumentTableDialog):
             self.plan_view.verticalHeader().defaultSectionSize()*LAYOUT['document_detail_rows']+2*self.plan_view.frameWidth())
         self.plan_view.hide()
         self.details_button.toggled.connect(self.show_plan_details)
-        self.legend = muted('الأخضر: أقل سعر وحدة مؤهل، لا أقل تكلفة نهائية.' if not self.single_offer
+        self.legend = muted('الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
@@ -189,6 +194,8 @@ class DecisionDialog(DocumentTableDialog):
         self.serial += 1
         self.ready_serial = -1
         self.operation = operation
+        self.best_button.setChecked(False)
+        self.suggest_button.setChecked(False)
         self.approve_button.setEnabled(False)
         self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
         self.timer.start()
@@ -229,14 +236,14 @@ class DecisionDialog(DocumentTableDialog):
                         if len(selection)==1:
                             note = 'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.'
                         else:
-                            note = ('أفضل عرض كامل بالتكلفة الاقتصادية' if proven else
+                            note = ('أفضل مورد واحد بالتكلفة الاقتصادية' if proven else
                                     'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب')
                     else:
                         note = 'لا يوجد عرض كامل متحقق آليًا؛ راجع الاشتراطات أو اختر يدويًا.'
                 elif operation=='suggestion':
                     found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                     plan, method = found.plan, 'suggestion'
-                    note = ('اقتراح شراء مثبت ضمن جميع التوزيعات الممكنة' if found.proven else
+                    note = ('أفضل توزيع للشراء' if found.proven else
                             'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد خطة كاملة: '+' · '.join(found.reasons)
                 elif any(picks.values()):
                     chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
@@ -299,6 +306,8 @@ class DecisionDialog(DocumentTableDialog):
         self.matrix.endResetModel()
         self.totals.endResetModel()
         self.ready_serial = serial
+        self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
+        self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
         self.references.ensure([r['item_id'] for r in self.entries])
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
                            'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else
@@ -390,7 +399,7 @@ class DecisionDialog(DocumentTableDialog):
         else:
             self.notice.show_message('حدد خلية في عرض المورد أولًا')
 
-    def update_supplier_quantity(self):
+    def edit_supplier_offer(self):
         self.finish_editors()
         index = self.table.view.currentIndex()
         if not self.data or self.ready_serial!=self.serial or not index.isValid() or index.column()<3:
@@ -399,19 +408,23 @@ class DecisionDialog(DocumentTableDialog):
         if not self.session.can('purchases.rfq.quotes'):
             self.notice.show_message('لا تملك صلاحية تعديل عروض الموردين')
             return
-        from morv.ui.supplier_availability import AvailabilityDialog
+        from morv.infra import supplier_offers
+        from morv.ui.rfq_dialogs import QuoteDialog
         offer = self.data.offers[index.column()-3]
         identity = self.data.metadata[offer.quote_id]['offer_id']
-        row = self.proxy.mapToSource(index).row()
-        item_id = self.entries[row]['item_id']
-        lots = {source['lot'] for source in self.data.sources.values()
-                if source['revision_id']==offer.quote_id and source['item']['id']==item_id}
         try:
-            dialog = AvailabilityDialog(self.session,identity,self,revision_id=offer.quote_id,
-                                        lot_id=next(iter(lots)) if len(lots)==1 else None)
-            if dialog.exec():
+            quote = supplier_offers.get_offer(self.session.con,self.session.user,identity)
+            if quote['id'] != offer.quote_id:
+                raise ValueError('تغير إصدار العرض؛ أعد تحديد العروض من القائمة')
+            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self)
+            if dialog.exec() and dialog.saved:
+                self.selection = tuple(sorted((oid,dialog.saved.revision_id if oid==identity else revision)
+                                              for oid,revision in self.selection))
+                self.picks.clear()
+                self.matches.clear()
                 self.invalidate('manual')
-        except ValueError as error:
+                self.notice.show_message('تغير إصدار العرض؛ أعد اختيار كميات الشراء والبدائل')
+        except (ValueError,DatabaseFailure) as error:
             self.notice.show_message(str(error))
             self.invalidate('manual')
 
@@ -482,6 +495,17 @@ class DecisionDialog(DocumentTableDialog):
         self.update_approval()
         if not self.approve_button.isEnabled():
             self.notice.show_message('أكمل الاحتياج والاختيار والحساب وسبب القرار قبل الاعتماد')
+            return
+        blockers = []
+        for index, price in self.plan.baskets:
+            offer = self.data.offers[index]
+            try:
+                rfq_purchase.check_receipt_terms(self.session.con,offer.terms,price)
+            except ValueError as error:
+                blockers.append(f'{offer.name}: {error}')
+        if blockers and not ask(self,'تنبيه قبل اعتماد الشراء',
+                'لن تتمكن من تحويل بعض العروض إلى فاتورة بالإعدادات الحالية.\n' +
+                '\n'.join(blockers) + '\nهل تريد اعتماد الشراء فقط والاستلام لاحقًا؟'):
             return
         signature = (self.data.token,self.method,tuple(sorted(self.picks.items())),self.reason.text())
         if self._key is None or self._key[0]!=signature:
