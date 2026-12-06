@@ -1,0 +1,5 @@
+source_ref=diag/go01-reports-atomicity
+source_sha=aac7b5814e8d5944b14aac285925b7a8a3496f34
+checkout_sha=744affd3a077749a704152aff67fdea05f39bdf9
+run_id=47627242631
+run_attempt=1
