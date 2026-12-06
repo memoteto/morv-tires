@@ -27,6 +27,8 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
 
     _capture_quick(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
+    from tools.sale_quote_samples import capture_quote_documents
+    capture_quote_documents(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_receipts(win, session, app, out, tag, report, screen_h, capture, _settle)

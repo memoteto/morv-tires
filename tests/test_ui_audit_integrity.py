@@ -11,6 +11,8 @@ from tools.ui_audit import _save_png, validate_capture_report
 
 class AuditEvidenceTest(unittest.TestCase):
     def test_missing_captures_report_errors_and_empty_images_are_rejected(self):
+        from tools.sale_quote_samples import QUOTE_CAPTURE_STATES
+
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             report = {"pages": {}, "dialogs": {}}
@@ -18,6 +20,13 @@ class AuditEvidenceTest(unittest.TestCase):
                 validate_capture_report(out, report, (1366, 768))
             for mode in ("light", "dark"):
                 tag = f"1366x768_{mode}"
+                for state in QUOTE_CAPTURE_STATES:
+                    name = f"dlg_sale_quote_{state}_{tag}"
+                    report["dialogs"][name] = {}
+                    (out / f"{name}.png").write_bytes(b"sample")
+                (out / f"sale_quote_export_{tag}.png").write_bytes(b"sample")
+                report["dialogs"][f"dlg_sale_quote_document_{tag}"]["export_png"] = {
+                    "width": 1440, "height": 900, "bytes": 6}
                 for state in ("choose", "message"):
                     name = f"dlg_whatsapp_sale_{state}_{tag}"
                     report["dialogs"][name] = {}
@@ -30,6 +39,11 @@ class AuditEvidenceTest(unittest.TestCase):
                             report["dialogs"][name] = {}
                             (out / f"{name}.png").write_bytes(b"sample")
             validate_capture_report(out, report, (1366, 768), documents_only=True)
+            quote_png = out / "sale_quote_export_1366x768_light.png"
+            quote_png.write_bytes(b"")
+            with self.assertRaisesRegex(RuntimeError, "invalid quote PNG evidence"):
+                validate_capture_report(out, report, (1366, 768), documents_only=True)
+            quote_png.write_bytes(b"sample")
             name = "dlg_whatsapp_quick_customer_checked_1366x768_light"
             (out / f"{name}.png").write_bytes(b"")
             with self.assertRaisesRegex(RuntimeError, "missing or empty PNG"):

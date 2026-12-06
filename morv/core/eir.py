@@ -94,6 +94,24 @@ def _rate(financed: int, start: date, payments: list[tuple[date, int]]) -> Decim
 def calculate(financed: int, contract_date: str,
               payments: list[tuple[str, int]]) -> EirSchedule:
     """Discount fixed contractual instalments and allocate ACT/365F interest by month."""
+    start, flows, markup = _validated(financed, contract_date, payments)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        ctx.rounding = ROUND_HALF_UP
+        return _allocate(financed, contract_date, start, flows, markup, _rate(financed, start, flows))
+
+
+def rebuild(financed: int, contract_date: str, payments: list[tuple[str, int]],
+            annual_rate: Decimal) -> EirSchedule:
+    """The schedule for a known EIR without searching for it; used to verify stored schedules."""
+    start, flows, markup = _validated(financed, contract_date, payments)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        ctx.rounding = ROUND_HALF_UP
+        return _allocate(financed, contract_date, start, flows, markup, annual_rate)
+
+
+def _validated(financed, contract_date, payments):
     if type(financed) is not int or financed <= 0:
         raise EirError("Financed amount must be positive integer piasters")
     if not isinstance(payments, (tuple, list)) or not 2 <= len(payments) <= 24:
@@ -115,52 +133,51 @@ def calculate(financed: int, contract_date: str,
     markup = sum(amount for _, amount in flows) - financed
     if markup < 0:
         raise EirError("Contractual payments cannot total less than financed amount")
+    return start, flows, markup
 
-    with localcontext() as ctx:
-        ctx.prec = 50
-        ctx.rounding = ROUND_HALF_UP
-        annual_rate = _rate(financed, start, flows)
-        payment_map = dict(flows)
-        events = set(payment_map)
-        month_end = _month_end(start)
-        while month_end <= flows[-1][0]:
-            if month_end > start:
-                events.add(month_end)
-            if month_end == flows[-1][0]:
-                break
-            month_end = _month_end(_next_month(month_end))
 
-        exact_balance = Decimal(financed)
-        accrued_exact = Decimal(0)
-        rounded_interest = 0
-        paid_total = 0
-        previous_event = start
-        previous_due_interest = 0
-        cashflows = []
-        monthly = {}
-        for day in sorted(events):
-            years = Decimal((day - previous_event).days) / DAY_BASIS
-            growth = (Decimal(1) + annual_rate) ** years
-            interest_exact = exact_balance * (growth - 1)
-            exact_balance += interest_exact
-            accrued_exact += interest_exact
-            if day == flows[-1][0]:
-                total_rounded = markup
-            else:
-                total_rounded = int(accrued_exact.quantize(Decimal(1)))
-            interest = total_rounded - rounded_interest
-            rounded_interest = total_rounded
-            period = day.isoformat()[:7]
-            monthly[period] = monthly.get(period, 0) + interest
-            if day in payment_map:
-                amount = payment_map[day]
-                paid_total += amount
-                exact_balance -= Decimal(amount)
-                principal = amount - (rounded_interest - previous_due_interest)
-                previous_due_interest = rounded_interest
-                closing_balance = financed + rounded_interest - paid_total
-                cashflows.append(EirCashflow(day.isoformat(), amount,
-                                             amount - principal, principal, closing_balance))
-            previous_event = day
-        return EirSchedule(contract_date, financed, markup, +annual_rate,
-                           tuple(cashflows), tuple(EirMonth(k, v) for k, v in monthly.items()))
+def _allocate(financed, contract_date, start, flows, markup, annual_rate):
+    payment_map = dict(flows)
+    events = set(payment_map)
+    month_end = _month_end(start)
+    while month_end <= flows[-1][0]:
+        if month_end > start:
+            events.add(month_end)
+        if month_end == flows[-1][0]:
+            break
+        month_end = _month_end(_next_month(month_end))
+
+    exact_balance = Decimal(financed)
+    accrued_exact = Decimal(0)
+    rounded_interest = 0
+    paid_total = 0
+    previous_event = start
+    previous_due_interest = 0
+    cashflows = []
+    monthly = {}
+    for day in sorted(events):
+        years = Decimal((day - previous_event).days) / DAY_BASIS
+        growth = (Decimal(1) + annual_rate) ** years
+        interest_exact = exact_balance * (growth - 1)
+        exact_balance += interest_exact
+        accrued_exact += interest_exact
+        if day == flows[-1][0]:
+            total_rounded = markup
+        else:
+            total_rounded = int(accrued_exact.quantize(Decimal(1)))
+        interest = total_rounded - rounded_interest
+        rounded_interest = total_rounded
+        period = day.isoformat()[:7]
+        monthly[period] = monthly.get(period, 0) + interest
+        if day in payment_map:
+            amount = payment_map[day]
+            paid_total += amount
+            exact_balance -= Decimal(amount)
+            principal = amount - (rounded_interest - previous_due_interest)
+            previous_due_interest = rounded_interest
+            closing_balance = financed + rounded_interest - paid_total
+            cashflows.append(EirCashflow(day.isoformat(), amount,
+                                         amount - principal, principal, closing_balance))
+        previous_event = day
+    return EirSchedule(contract_date, financed, markup, +annual_rate,
+                       tuple(cashflows), tuple(EirMonth(k, v) for k, v in monthly.items()))
