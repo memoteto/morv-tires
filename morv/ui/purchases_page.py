@@ -434,7 +434,11 @@ class PurchaseForm(QWidget):
 
         self.summary_footer = InvoiceFooter()
         footer = self.summary_footer.layout()
-        self.total_box = InvoiceTotal("إجمالي الفاتورة", compact=True)
+        self._preview_payable: int | None = None
+        self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
+        self.total_box.setAccessibleName("تعبئة المدفوع الآن بإجمالي الفاتورة")
+        self.total_box.setToolTip("اضغط لتعبئة المدفوع الآن بكامل إجمالي الفاتورة")
+        self.total_box.setEnabled(False)
         self._total_lbl = self.total_box.value
         footer.addWidget(self.total_box)
 
@@ -928,22 +932,41 @@ class PurchaseForm(QWidget):
 
         self.tax.setText("—" if allocations is None and self._rows else
                          ltr(fmt(sum(c.tax_amount for c in tax_calcs or []))))
+        self._preview_payable = None
         if allocations is None and self._rows:
             self._total_lbl.setText("—")
             self._rem_lbl.setText("المعاينة غير مكتملة")
         else:
             net = sum(c.cost_amount + c.deductible_amount for c in tax_calcs or [])
+            if allocations is not None:
+                self._preview_payable = net
             self._total_lbl.setText(f"{ltr(fmt(net))} ج.م")
             paid = self._paid_amount()
             if paid is None:
                 self._rem_lbl.setText("المدفوع الآن غير صحيح")
             elif paid > net:
                 self._rem_lbl.setText("المدفوع الآن يتجاوز إجمالي الفاتورة")
+            elif paid and paid == net:
+                self._rem_lbl.setText(f"مدفوعة بالكامل — المتبقي: {ltr(fmt(0))} ج.م")
             elif paid:
                 self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
             else:
                 self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+        self.total_box.setEnabled(self._can_fill_exact_payment())
         self._line_table.sync_columns()
+
+    def _can_fill_exact_payment(self) -> bool:
+        return (not self._busy and self._preview_payable is not None and self._preview_payable > 0
+                and self.paid.isEnabled() and self.session.can("purchases.post")
+                and self.session.can("treasury.manage"))
+
+    def _fill_exact_payment(self, *_args) -> None:
+        if not self._can_fill_exact_payment():
+            self.total_box.setEnabled(False)
+            return
+        self._refresh_summary()
+        if self._can_fill_exact_payment():
+            self.paid.setText(fmt(self._preview_payable))
 
     def _paid_amount(self) -> int | None:
         try:

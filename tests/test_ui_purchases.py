@@ -719,6 +719,10 @@ class PurchasesUiTest(unittest.TestCase):
         for widget in (locked.paid, locked.pay_method):
             self.assertFalse(widget.isEnabled())
             self.assertIn("الخزينة", widget.toolTip())
+        self.add_row(locked, self.battery, 2, "100")
+        self.assertFalse(locked.total_box.isEnabled())
+        locked.total_box.click()
+        self.assertEqual(locked._paid_amount(), 0)
         open_form = self.dialog(session_with("buyer2", "purchases.post", "treasury.manage"))
         self.assertTrue(open_form.paid.isEnabled() and open_form.pay_method.isEnabled())
 
@@ -726,12 +730,76 @@ class PurchasesUiTest(unittest.TestCase):
         dlg = self.dialog()
         self.add_row(dlg, self.battery, 2, "100")
         for text, parts in (("", ("يُضاف بالكامل لرصيد المورد", "200.00")), ("50", ("المتبقي لرصيد المورد", "150.00")),
-                            ("200", ("المتبقي لرصيد المورد", "0.00")), ("300", ("يتجاوز إجمالي الفاتورة",)),
+                            ("200", ("مدفوعة بالكامل", "0.00")), ("300", ("يتجاوز إجمالي الفاتورة",)),
                             ("abc", ("المدفوع الآن غير صحيح",))):
             with self.subTest(paid=text):
                 dlg.paid.setText(text)
                 for part in parts:
                     self.assertIn(part, dlg._rem_lbl.text())
+
+    def test_click_total_fills_exact_payment_and_keeps_account_without_posting(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QSignalSpy, QTest
+        dlg = self.dialog()
+        self.assertFalse(dlg.total_box.isEnabled())
+        self.add_row(dlg, self.battery, 5, "1800")
+        dlg.disc_edit.setText("100")
+        dlg.ship.setText("10")
+        dlg.pay_method.setCurrentIndex(dlg.pay_method.findData("1130"))
+        dlg.paid.setText("3000")
+        dlg.stack.resize(1366, 768)
+        dlg.stack.show()
+        self.app.processEvents()
+        QTest.qWait(150)
+        self.app.processEvents()
+        before = self.con.total_changes
+        point = dlg._total_lbl.geometry().center()
+        self.assertTrue(dlg.total_box.isVisible())
+        self.assertIs(dlg._total_lbl.parentWidget(), dlg.total_box)
+        self.assertTrue(dlg.total_box.rect().contains(point))
+        self.assertTrue(dlg.total_box.isEnabled())
+        spy = QSignalSpy(dlg.total_box.clicked)
+        QTest.mouseClick(dlg.total_box, Qt.MouseButton.LeftButton, pos=point)
+        self.assertEqual(spy.count(), 1)
+        self.assertEqual(dlg._paid_amount(), 891000)
+        self.assertIn("مدفوعة بالكامل", dlg._rem_lbl.text())
+        self.assertEqual(dlg.pay_method.currentData(), "1130")
+        dlg.paid.clear()
+        self.assertIn("8,910.00", dlg._rem_lbl.text())
+        dlg.paid.setText("3000")
+        self.assertIn("5,910.00", dlg._rem_lbl.text())
+        self.assertEqual(self.con.total_changes, before)
+        self.assertEqual((self.invoices(), self.movements()), (0, []))
+
+    def test_click_total_uses_current_vat_total_and_refuses_invalid_preview(self):
+        self._configure_supplier_vat("registered")
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "5000")
+        self._confirm_vat(dlg)
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 570000)
+        row["cost_edit"].setText("abc")
+        self.assertFalse(dlg.total_box.isEnabled())
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 570000)
+        row["cost_edit"].setText("6000")
+        self.assertTrue(dlg.total_box.isEnabled())
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 684000)
+        self.assertEqual(self.invoices(), 0)
+
+    def test_exact_payment_posts_full_invoice_without_supplier_balance(self):
+        from morv.infra import treasury
+        self.fund("1130")
+        dlg = self.payment_dialog("0")
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 20000)
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual(dlg.posted.total, 20000)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(len(self.movements()), 1)
+        self.assertEqual(self.movements()[0][1], 20000)
 
     def fund(self, account, amount=1_000_000):
         from morv.infra import treasury
