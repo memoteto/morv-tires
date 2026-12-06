@@ -1,0 +1,5 @@
+source_ref=diag/go01-treasury-credit-installments
+source_sha=713a2e5a618608140007d8fabbfbf1c96e4fba19
+checkout_sha=658ca77ec9037445289f97adb2d85833fdb1a00b
+run_id=47624781682
+run_attempt=1
