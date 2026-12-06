@@ -11,7 +11,7 @@ from morv.ui.widgets import ask, field, icon_button, info, muted
 
 _STATUS = {"opened": "تم طلب فتح المحادثة", "failed": "تعذر الفتح",
            "confirmed": "أُرسل بتأكيد الموظف", "unknown": "نتيجة الفتح غير معروفة"}
-_KINDS = {"sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
+_KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
           "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات"}

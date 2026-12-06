@@ -1,5 +1,5 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
-from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer
+from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea
@@ -196,6 +196,20 @@ class _PagedPreview(Modal):
     def showEvent(self, event):
         super().showEvent(event)
         self._fit_timer.start()
+
+def write_document_image(image, destination):
+    target = QSaveFile(destination)
+    target.setDirectWriteFallback(False)
+    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise PrintError("تعذر فتح مسار حفظ الصورة")
+    try:
+        if not image.save(target, "PNG") or not target.commit():
+            raise PrintError("تعذر حفظ الصورة")
+    finally:
+        if target.isOpen():
+            target.cancelWriting()
+
+
 
 def compact_document_image(shop, doc, *, width=1440):
     """Render a bounded full-width document without sheet whitespace, or request PDF for long ones."""

@@ -12,13 +12,19 @@ COGS_ACCOUNTS = ("5110", "5120")
 INVENTORY_ACCOUNT, ALLOWANCE_ACCOUNT = "1410", "1490"
 
 
-def reorder_rows(con: sqlite3.Connection) -> list[tuple]:
-    """Active stocked items under their minimum as (code, name, on hand, minimum, shortfall), worst first."""
+def reorder_items(con: sqlite3.Connection, item_id: int | None = None) -> list[tuple]:
+    """Use the sellable stock lots for both shortage reporting and purchase request entry."""
+    condition = ("i.min_qty > 0 AND coalesce(l.q, 0) < i.min_qty" if item_id is None
+                 else "i.id = ?")
     return con.execute(
-        "SELECT i.code, i.name, coalesce(l.q, 0), i.min_qty, i.min_qty - coalesce(l.q, 0) FROM items i "
+        "SELECT i.id, i.code, i.name, coalesce(l.q, 0), i.min_qty, i.min_qty - coalesce(l.q, 0) FROM items i "
         "LEFT JOIN (SELECT item_id, sum(qty_on_hand) q FROM stock_lots GROUP BY item_id) l ON l.item_id = i.id "
-        "WHERE i.kind <> 'service' AND i.active = 1 AND i.min_qty > 0 AND coalesce(l.q, 0) < i.min_qty "
-        "ORDER BY 5 DESC, i.code").fetchall()
+        "WHERE i.kind IN ('tire','battery') AND i.active = 1 AND " + condition +
+        " ORDER BY 6 DESC, i.code", () if item_id is None else (item_id,)).fetchall()
+
+
+def reorder_rows(con: sqlite3.Connection) -> list[tuple]:
+    return [row[1:] for row in reorder_items(con)]
 
 
 def _band(weeks: int | None) -> int:
