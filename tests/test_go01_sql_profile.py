@@ -1,11 +1,13 @@
 """Profile actual report SQL on a reusable, isolated synthetic database."""
 import argparse
+import re
 import hashlib
 import json
 import os
 import sqlite3
 import tempfile
 import unittest
+from collections import Counter
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -13,18 +15,20 @@ from time import perf_counter
 
 from morv.infra import business_alerts, dashboard_view, reports, users
 from morv.infra.db.bootstrap import open_main_db
+from tests import test_go01_performance_diag as perf
 from tests.test_go01_performance_diag import (
-    END, SCALES, START, PerformanceDiagnostic, _digest, _summary, _timed,
+    END, SCALES, START, _digest, _summary, _timed,
 )
 
 
 class SeedOnly:
     def _integrity(self, con):
-        PerformanceDiagnostic()._integrity(con)
+        perf.PerformanceDiagnostic()._integrity(con)
         raise SeedComplete
 
-    _workload = PerformanceDiagnostic._workload
-    assertEqual = unittest.TestCase().assertEqual
+    _workload = perf.PerformanceDiagnostic._workload
+    def assertEqual(self, first, second):
+        unittest.TestCase().assertEqual(first, second)
 
 
 class SeedComplete(Exception):
@@ -77,9 +81,15 @@ def _measure(con, name, fn, repeats):
     _emit("operation", operation=name, first_ms=first, **_summary(samples),
           statements=len(statements),
           result_sha256=hashlib.sha256(repr(baseline).encode()).hexdigest())
-    for sql in dict.fromkeys(statements):
+    counts = Counter()
+    representatives = {}
+    for sql in statements:
         if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
             continue
+        shape = re.sub(r"\x27(?:\x27\x27|[^\x27])*\x27|\b\d+\b", "?", sql)
+        counts[shape] += 1
+        representatives.setdefault(shape, sql)
+    for shape, sql in representatives.items():
         plan = list(con.execute("EXPLAIN QUERY PLAN " + sql))
         # Count VM instructions approximately without changing the query plan.
         ticks = [0]
@@ -88,16 +98,18 @@ def _measure(con, name, fn, repeats):
             ticks[0] += 1
             return 0
 
+        start = perf_counter()
+        count = sum(1 for _ in con.execute(sql))
+        elapsed = (perf_counter() - start) * 1000
         con.set_progress_handler(progress, 1000)
         try:
-            start = perf_counter()
-            count = sum(1 for _ in con.execute(sql))
-            elapsed = (perf_counter() - start) * 1000
+            if sum(1 for _ in con.execute(sql)) != count:
+                raise AssertionError("Query replay row count differs")
         finally:
             con.set_progress_handler(None, 0)
         _emit("query", operation=name, sql=sql, plan=plan, rows=count,
-              replay_ms=round(elapsed, 3), vm_steps_lower_bound=ticks[0]*1000,
-              occurrences=statements.count(sql))
+              full_replay_ms=round(elapsed, 3), vm_steps_lower_bound=ticks[0]*1000,
+              occurrences=counts[shape])
     return baseline
 
 
@@ -117,7 +129,9 @@ def _run(folder, scale, repeats):
         admin, = users.list_users(con)
         if admin.username != "admin" or admin.display_name != "Diagnostic admin":
             raise AssertionError("Unexpected fixture identity")
-        current = max(END, date.today().isoformat())
+        current = date.today().isoformat()
+        if current <= END:
+            raise AssertionError("Historical cutoff must precede today")
         cache = {}
         operations = {
             "stock_historical": lambda: reports.build_for(con, admin, "stock_valuation", START, END),
@@ -135,9 +149,10 @@ def _run(folder, scale, repeats):
             results[name] = _measure(con, name, fn, repeats)
         if results["alerts_empty_cache"] != results["alerts_reused_cache"]:
             raise AssertionError("Alert cache changed the result")
-        if results["stock_historical"].rows[-1][1][3] != results["stock_current"].rows[-1][1][3]:
-            raise AssertionError("Fixture stock totals differ")
-        PerformanceDiagnostic()._integrity(con)
+        if [row[1][:-1] for row in results["stock_historical"].rows] != [
+                row[1][:-1] for row in results["stock_current"].rows]:
+            raise AssertionError("Fixture stock rows differ")
+        perf.PerformanceDiagnostic()._integrity(con)
         if _digest(con) != before:
             raise AssertionError("Read-only measurement changed data")
         _emit("verified", scale=scale, digest=before, unchanged=True, sqlite=sqlite3.sqlite_version)
