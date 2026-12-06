@@ -1536,6 +1536,20 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     win.toggle_sidebar()
                     _settle(app)
                     for route in page.destinations:
+                        if route == "audit":
+                            # The isolated audit database must show the real historical payload formats.
+                            for action, entity, payload in (
+                                ("tax.settings.change", "settings",
+                                 "السبب: مراجعة النسبة | tax.rate: 1400 ← 1200 | تأكيد صريح"),
+                                ("whatsapp.contact.sale", "customer",
+                                 '{"document_id":1,"reference":"SI-000001","row_no":null,"phone_suffix":"0011"}'),
+                                ("rfq.availability", "supplier_quote_lot",
+                                 '{"mode":"balance","quantity":12,"reason":"تأكيد الكمية من المورد"}'),
+                                ("rfq.open", "rfq_request", '{"revision":2,"reason":"إضافة أصناف مطلوبة"}'),
+                                ("rfq.quote.save", "supplier_quote", '{"previous":4,"reason":"تحديث أسعار العرض"}'),
+                                ("rfq.quote.save", "supplier_quote", '{"previous":null,"reason":""}'),
+                            ):
+                                users.audit(con, admin, action, entity, 1, payload)
                         if not page.open_page(route):
                             raise RuntimeError(f"audit: cannot open settings/{route}")
                         _settle(app)
