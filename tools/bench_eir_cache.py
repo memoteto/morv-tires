@@ -1,4 +1,5 @@
 """Measure the persistent EIR cache: restart cost, disk size and effect on real sales and collections."""
+import hashlib
 import json
 import os
 import statistics
@@ -46,7 +47,9 @@ def report(use_cache: bool) -> dict:
         t0 = time.perf_counter()
         reports.installment_interest(con, END)
         second = time.perf_counter() - t0
-        return {"cache": use_cache, "rows": len(table.rows), "first_run_after_restart_s": round(first, 2),
+        digest = hashlib.sha256(json.dumps([list(table.headers), [list(row) for row in table.rows]],
+                                           default=str).encode()).hexdigest()
+        return {"cache": use_cache, "rows": len(table.rows), "values_sha256": digest, "first_run_after_restart_s": round(first, 2),
                 "second_run_s": round(second, 2), "persistent_hits": SHARED.hits, "misses": SHARED.misses}
     finally:
         con.close()
@@ -115,9 +118,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["MORV_DATA_DIR"] = tmp
         print(child("seed", str(count)))
-        print(child("report", "plain"))
+        plain = child("report", "plain")
+        print(plain)
         print(child("prepare"))
-        print(child("report", "cache"))        # a new process: only the file survives the restart
+        cached = child("report", "cache")        # a new process: only the file survives the restart
+        print(cached)
+        print({"all_report_values_identical": plain["values_sha256"] == cached["values_sha256"]})
         print(child("impact", "idle", "none"))
         print(child("impact", "worker", "worker"))
     return 0
