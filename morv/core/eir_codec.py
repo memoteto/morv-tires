@@ -87,11 +87,15 @@ def decode(body: bytes, digest: bytes, financed: int, start: str, rows) -> eir.E
         if interest_sum != markup or sum(m.interest for m in month_list) != markup:
             raise CorruptSchedule("interest totals differ")
         _check_rate(rate, financed, start, rows)
-    except (ValueError, TypeError, ArithmeticError) as exc:
+        schedule = eir.EirSchedule(contract_date, financed, markup, rate, tuple(flows), tuple(month_list))
+        # The periods and each month's interest must be exactly what the stored rate produces.
+        if eir.rebuild(financed, start, rows, rate) != schedule:
+            raise CorruptSchedule("schedule differs from the one the stored rate produces")
+    except (ValueError, TypeError, ArithmeticError, LookupError) as exc:
         if isinstance(exc, CorruptSchedule):
             raise
-        raise CorruptSchedule(str(exc)) from exc
-    return eir.EirSchedule(contract_date, financed, markup, rate, tuple(flows), tuple(month_list))
+        raise CorruptSchedule(f"{type(exc).__name__}: {exc}") from exc
+    return schedule
 
 
 def _check_rate(rate: Decimal, financed: int, start: str, rows) -> None:

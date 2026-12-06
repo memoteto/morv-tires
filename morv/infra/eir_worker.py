@@ -14,6 +14,7 @@ PARENT = "--parent="
 ONCE = "--once"
 BATCH = 20
 POLL_SECONDS = 60
+TRIM_EVERY = 24 * 3600
 
 
 def _alive(pid: int) -> bool:
@@ -60,7 +61,7 @@ def run(*, once: bool = False, parent: int | None = None, poll: float = POLL_SEC
     reader = open_reader(db)
     live: set[bytes] = set()
     skipped: set[int] = set()
-    last_id, swept, recovered = 0, False, False
+    last_id, last_trim, recovered = 0, None, False
     try:
         while True:
             if parent is not None and not _alive(parent):
@@ -71,6 +72,8 @@ def run(*, once: bool = False, parent: int | None = None, poll: float = POLL_SEC
                 if contracts:
                     _prepare(reader, writer, contracts, live, skipped, parent)
                     last_id = contracts[-1][0]
+                    if eir_cache.over_caps(writer):
+                        eir_cache.trim(writer, live)
                     continue
             except _Gone:
                 return 0
@@ -87,12 +90,12 @@ def run(*, once: bool = False, parent: int | None = None, poll: float = POLL_SEC
                 live.clear()
                 last_id = 0
                 continue
-            if not swept:
-                swept = True
+            if last_trim is None or time.monotonic() - last_trim >= TRIM_EVERY:
+                last_trim = time.monotonic()
                 try:
                     eir_cache.trim(writer, live)
                 except eir_cache.sqlite3.Error:
-                    pass                      # cleanup is retried on the next start
+                    pass                      # cleanup is retried on the next cycle or start
             if once:
                 return 0
             _sleep(poll, parent)

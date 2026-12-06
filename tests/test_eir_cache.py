@@ -64,6 +64,43 @@ class CodecTest(unittest.TestCase):
                     eir_codec.decode(forged, hashlib.sha256(forged).digest(), *INPUTS)
         self.assertEqual(json.loads(body), parts)
 
+    def forged(self, edit):
+        changed = json.loads(stored()[0])
+        edit(changed)
+        body = json.dumps(changed, separators=(",", ":")).encode()
+        return body, hashlib.sha256(body).digest()
+
+    def test_the_monthly_split_is_checked_month_by_month_not_only_in_total(self):
+        def shift(p):
+            p[6][0][1] += 1
+            p[6][1][1] -= 1
+        def merge_a_month(p):
+            gone = p[6].pop(1)
+            p[6][0][1] += gone[1]
+        for name, edit in {"one piaster moved": shift, "month merged into the previous": merge_a_month}.items():
+            with self.subTest(name), self.assertRaises(eir_codec.CorruptSchedule):
+                eir_codec.decode(*self.forged(edit), *INPUTS)
+
+    def test_periods_must_cover_the_contract_span_exactly(self):
+        for name, edit in {"extra later month": lambda p: p[6].append(["2027-12", 0]),
+                           "labels shifted back": lambda p: [m.__setitem__(0, f"{int(m[0][:4]) - 1}{m[0][4:]}") for m in p[6]],
+                           "first month dropped": lambda p: p[6].pop(0)}.items():
+            with self.subTest(name), self.assertRaises(eir_codec.CorruptSchedule):
+                eir_codec.decode(*self.forged(edit), *INPUTS)
+
+    def test_structurally_short_records_are_corrupt_never_an_index_error(self):
+        edits = {"empty cash flow": lambda p: p[5].__setitem__(0, []), "short cash flow": lambda p: p[5].__setitem__(1, [1]),
+                 "scalar cash flow": lambda p: p[5].__setitem__(0, 7), "empty month": lambda p: p[6].__setitem__(0, []),
+                 "null month": lambda p: p[6].__setitem__(0, None), "short body": lambda p: p.pop(),
+                 "dict body": lambda p: p.clear(), "no cash flows": lambda p: p.__setitem__(5, []),
+                 "cash flows not a list": lambda p: p.__setitem__(5, 5), "months not a list": lambda p: p.__setitem__(6, None)}
+        for name, edit in edits.items():
+            with self.subTest(name), self.assertRaises(eir_codec.CorruptSchedule):
+                eir_codec.decode(*self.forged(edit), *INPUTS)
+        for raw in (b"{}", b"[]", b"null", b"7", b'"x"'):
+            with self.subTest(raw), self.assertRaises(eir_codec.CorruptSchedule):
+                eir_codec.decode(raw, hashlib.sha256(raw).digest(), *INPUTS)
+
     def test_digest_size_and_input_mismatches_are_refused(self):
         body, digest = stored()
         for args in ((body[:-1], digest), (body, digest[:-1] + b"x"), (b"x" * (eir_codec.MAX_BODY + 1), digest)):
@@ -124,6 +161,19 @@ class StoreFaultTest(unittest.TestCase):
         self.addCleanup(store.close)
         self.assertIsNone(store.get(self.key))
         self.assertEqual((store.rejected, store.disabled), (1, False))
+
+    def test_a_structurally_short_record_is_a_miss_that_falls_back_to_direct_computation(self):
+        con = eir_cache.open_writer(self.path)
+        self.addCleanup(con.close)
+        body = json.dumps([eir_codec.VERSION, "2026-01-01", 300000, 30000, "0.1", [[]], []]).encode()
+        eir_cache.store_many(con, [(eir_codec.schedule_key(*INPUTS), body, hashlib.sha256(body).digest())])
+        store = eir_cache.Store(self.path)
+        self.addCleanup(store.close)
+        memo = schedule_cache.ScheduleCache(store=store)
+        self.assertIsNone(memo.get(self.key))
+        self.assertEqual((store.rejected, store.disabled), (1, False))
+        with patch.object(store, "_connection", side_effect=IndexError("unexpected")):
+            self.assertIsNone(store.get(self.key))
 
     def test_transient_access_errors_never_disable_the_store(self):
         store = eir_cache.Store(self.path)
@@ -206,8 +256,17 @@ class TrimTest(unittest.TestCase):
         before = eir_cache.total_bytes(self.path)
         self.assertGreater(before, 50_000)
         eir_cache.trim(self.con, set(), "2026-12-05", max_bytes=before // 2, path=self.path)
-        self.assertLess(self.count(), 200)
-        self.assertGreater(eir_cache.total_bytes(self.path), 50_000)     # the quarantined copy is counted, not deleted
+        self.assertLessEqual(eir_cache.total_bytes(self.path), before // 2)
+
+    def test_quarantined_copies_go_before_live_rows_when_over_the_byte_cap(self):
+        for n in range(20):
+            self.put(n, "2026-12-05")
+        (self.folder / "eir.corrupt-big.db").write_bytes(b"0" * 300_000)
+        self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        eir_cache.trim(self.con, set(), "2026-12-05", max_bytes=100_000, path=self.path)
+        self.assertEqual(self.count(), 20)
+        self.assertEqual(list(self.folder.glob("eir.corrupt-*")), [])
+        self.assertLessEqual(eir_cache.total_bytes(self.path), 100_000)
 
 
 class WorkerTest(unittest.TestCase):
@@ -268,6 +327,26 @@ class WorkerTest(unittest.TestCase):
         with patch.object(eir, "calculate", wraps=eir.calculate) as calculate:
             self.work()
             self.assertEqual(calculate.call_count, 1)
+
+    def test_caps_keep_applying_in_a_long_running_worker(self):
+        self.prepare()
+        instance_lock.release_all()
+        cycles = []
+
+        def idle(seconds, parent):
+            cycles.append(1)
+            for _ in range(3):
+                self.contract(1500)             # new contracts keep arriving while the worker idles
+
+        def alive(pid):
+            return len(cycles) < 4
+
+        with patch.object(eir_cache, "MAX_ROWS", 5), patch.object(eir_worker, "_sleep", idle), \
+                patch.object(eir_worker, "_alive", alive):
+            self.assertEqual(eir_worker.run(parent=os.getpid(), poll=0, db=self.db), 0)
+        self.assertGreater(len(self.contracts) + 3 * len(cycles), 5)
+        self.assertLessEqual(self.entries(), 5)
+        self.assertEqual(eir_cache.total_bytes(self.cache), self.cache.stat().st_size)     # no WAL left behind
 
     def test_a_second_worker_does_nothing_while_one_holds_the_lock(self):
         self.prepare()

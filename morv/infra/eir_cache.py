@@ -86,8 +86,8 @@ class Store:
             if not is_transient(exc):
                 self.disabled = True
                 self.close()        # release the damaged file so the worker can set it aside (Windows locks it)
-        except (TypeError, ValueError):
-            pass
+        except Exception:       # noqa: BLE001 - whatever a damaged row or an odd key does, reports compute directly
+            self.rejected += 1
         return None
 
     def close(self) -> None:
@@ -175,9 +175,16 @@ def touch(con: sqlite3.Connection, keys, today: str | None = None) -> None:
         con.executemany("UPDATE eir_schedules SET used = ? WHERE k = ? AND used <> ?", [(today, k, today) for k in keys])
 
 
+def over_caps(con: sqlite3.Connection, path: Path | None = None) -> bool:
+    return (con.execute("SELECT count(*) FROM eir_schedules").fetchone()[0] > MAX_ROWS
+            or total_bytes(path) > MAX_BYTES)
+
+
 def trim(con: sqlite3.Connection, live: set[bytes], today: str | None = None, *,
-         max_rows: int = MAX_ROWS, max_bytes: int = MAX_BYTES, path: Path | None = None) -> int:
+         max_rows: int | None = None, max_bytes: int | None = None, path: Path | None = None) -> int:
     """Drop old unused entries, then the oldest until both the row and the byte caps hold."""
+    max_rows = MAX_ROWS if max_rows is None else max_rows
+    max_bytes = MAX_BYTES if max_bytes is None else max_bytes
     today_day = date.fromisoformat(today) if today else date.today()
     cutoff = (today_day - timedelta(days=STALE_DAYS)).isoformat()
     doomed = [k for (k,) in con.execute("SELECT k FROM eir_schedules WHERE used < ?", (cutoff,)) if k not in live]
@@ -188,14 +195,18 @@ def trim(con: sqlite3.Connection, live: set[bytes], today: str | None = None, *,
         removed += _delete(con, stale)
     path = Path(path) if path else cache_path()
     con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    for copy in sorted(path.parent.glob("eir.corrupt-*")):      # diagnostics go before live entries
+        if total_bytes(path) <= max_bytes:
+            break
+        copy.unlink(missing_ok=True)
     while total_bytes(path) > max_bytes:
         oldest = [k for (k,) in con.execute("SELECT k FROM eir_schedules ORDER BY used LIMIT 1000")]
         if not oldest:
             break
         removed += _delete(con, oldest)
-        con.execute("PRAGMA incremental_vacuum")
+        con.execute("PRAGMA incremental_vacuum").fetchall()      # steps only when drained
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    con.execute("PRAGMA incremental_vacuum")
+    con.execute("PRAGMA incremental_vacuum").fetchall()      # steps only when drained
     con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return removed
 
