@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 from contextlib import closing
 from dataclasses import dataclass
@@ -353,6 +354,27 @@ def usb_available(con) -> bool:
     return bool(d) and d.exists()
 
 
+def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
+    """Check the recorded successful copy by file metadata, not by reading the entire backup."""
+    row = con.execute(
+        "SELECT file_name, size_bytes FROM backup_runs WHERE action=? AND status='ok' "
+        "AND kind IN ('daily','manual') ORDER BY id DESC LIMIT 1", (action,)).fetchone()
+    if not row or not row[0] or not row[1] or row[1] <= 0:
+        return "warn", "لا يوجد سجل كافٍ للتحقق من النسخة"
+    match = _NAME.fullmatch(row[0])
+    if not match or match.group(4) != "mtb":
+        return "warn", "النسخة المسجّلة ليست نسخة مشفّرة معتمدة"
+    try:
+        info = (folder / row[0]).stat()
+    except FileNotFoundError:
+        return "danger", "النسخة المسجّلة غير موجودة في المجلد"
+    except OSError:
+        return "warn", "تعذّر الوصول إلى النسخة المسجّلة"
+    if not stat.S_ISREG(info.st_mode) or info.st_size != row[1]:
+        return "danger", "النسخة المسجّلة ليست ملفًا صالحًا أو تغيّر حجمها"
+    return "ok", ""
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -364,6 +386,11 @@ def off_device_state(con) -> tuple[str, str]:
     days = (datetime.now() - last).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
+    if not folder.is_dir():
+        return "warn", "مجلد النسخ الخارجي غير متاح؛ تعذّر التحقق من النسخة"
+    copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
+    if copy_state != "ok":
+        return copy_state, copy_text
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if same_drive_as_data(folder):
@@ -680,11 +707,22 @@ def health(con) -> tuple[str, str]:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
+    local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
+    if local_state == "danger":
+        return "danger", f"النسخة المحلية: {local_text}"
     off_state, off_text = off_device_state(con)
     if off_state == "danger":
         return "danger", off_text
+    last_test = con.execute("SELECT status FROM backup_runs WHERE action='restore_test' "
+                            "ORDER BY id DESC LIMIT 1").fetchone()
+    if last_test and last_test[0] == "failed":
+        return "danger", "فشل آخر اختبار استعادة؛ راجع النسخة وأعد الاختبار"
+    if local_state != "ok":
+        return local_state, f"النسخة المحلية: {local_text}"
     if key_state == "missing":
         return "warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات"
     if off_state == "warn":
         return "warn", off_text
-    return "ok", f"آخر نسخة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"
+    if not last_test:
+        return "warn", "لم يُجرَ اختبار استعادة بعد"
+    return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"

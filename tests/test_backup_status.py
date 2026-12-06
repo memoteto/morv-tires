@@ -31,8 +31,8 @@ class BackupStatusTest(unittest.TestCase):
                 patch.object(backup_status.settings, "get", return_value="2026-11-30 21:05:09"):
             status = backup_status.snapshot(self.con)
         self.assertEqual(status.level, "ok")
-        self.assertEqual(status.lines, ("حالة النسخ الاحتياطي: سليم", "آخر نسخة: " + ltr("2026-11-30 21:05"),
-                                        "النسخ الخارجي: سليم"))
+        self.assertEqual(status.lines, ("حالة النسخ الاحتياطي: سليم", "آخر نسخة مسجّلة: " + ltr("2026-11-30 21:05"),
+                                        "النسخ الخارجي: النسخة المسجّلة موجودة"))
 
     def test_warn_state_names_the_off_device_gap_once(self):
         with patch.object(backup, "health", return_value=("warn", "لا توجد نسخة خارج الجهاز")), \

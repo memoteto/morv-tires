@@ -78,7 +78,28 @@ class BackupHealthEvidenceTest(test_backup_crypto._Device):
         # Renaming a disposable directory simulates absence, not actual USB removal.
         self.usb.rename(self.dir / "usb-offline")
         self.assertFalse(backup.usb_available(self.con))
-        self._snapshot("folder_unavailable")
+        self.assertEqual(self._snapshot("folder_unavailable").level, "warn")
+        self.assertEqual(backup.off_device_state(self.con)[0], "warn")
+
+    def test_external_destination_changed_to_empty_folder_is_not_green(self):
+        other = self.dir / "new-usb"
+        other.mkdir()
+        settings.put(self.con, "backup.usb_dir", str(other))
+        self.assertEqual(self._snapshot("destination_changed").level, "danger")
+
+    def test_truncated_external_copy_is_detected_without_restore(self):
+        with self.external.path.open("r+b") as out:
+            out.truncate(128)
+        self.assertEqual(self._snapshot("external_truncated").level, "danger")
+
+    def test_wrong_secret_reports_failed_test_not_proven_corruption(self):
+        self.assertFalse(backup.restore_test(self.con, self.external.path, secret="incorrect-password").ok)
+        state = self._snapshot("wrong_secret")
+        self.assertEqual(state.level, "danger")
+        self.assertTrue(any("فشل آخر اختبار استعادة" in line for line in state.lines))
+        self.assertFalse(any("تالف" in line for line in state.lines))
+        self.assertTrue(backup.restore_test(self.con, self.external.path, self.local.sha256).ok)
+        self.assertEqual(self._snapshot("correct_secret_recovery").level, "ok")
 
     def test_healthy_snapshot_measurement_and_no_full_hash(self):
         samples = []
