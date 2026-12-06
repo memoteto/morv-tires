@@ -19,6 +19,8 @@ PERMISSIONS = {
     "purchases.rfq.quotes": "تسجيل وسحب عروض أسعار الموردين",
     "purchases.rfq.cancel": "إلغاء طلبات عروض الأسعار",
     "purchases.rfq.approve": "مقارنة عروض الموردين واعتماد خطة الشراء",
+    "purchases.requests.view": "عرض طلبات الشراء",
+    "purchases.requests.manage": "إنشاء وتعديل طلبات الشراء",
     "purchases.post": "ترحيل فواتير الشراء واستلام البضاعة",
     "sales.post": "ترحيل فواتير البيع",
     "sales.quote.view": "عرض عروض أسعار المبيعات",

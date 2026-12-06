@@ -1,0 +1,54 @@
+"""Exercise shortage selection, manual supplier text and quantity-only print documents."""
+from datetime import date
+
+from tests.nrv_helpers import NrvBase
+from tests.qt_app import get_app, own_widget, require_qt
+from morv.infra import purchase_requests as requests
+
+
+@require_qt()
+class PurchaseRequestUiTest(NrvBase):
+    def setUp(self):
+        super().setUp()
+        from morv.ui.session import Session
+        self.app = get_app()
+        self.session = Session(self.con, self.admin)
+        self.extra = self.item("EXTRA")
+        self.con.execute("UPDATE items SET min_qty=10 WHERE id=?", (self.tire,))
+
+    def test_create_dialog_edits_and_adds_items(self):
+        from PySide6.QtCore import Qt
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog, NeedsModel
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        self.assertEqual(len(dialog.model.rows), 1)
+        self.assertEqual(dialog.model.rows[0][5], 4)
+        self.assertFalse(dialog.save_btn.isEnabled())
+        dialog.model.setData(dialog.model.index(0, 0), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+        self.assertTrue(dialog.save_btn.isEnabled())
+        dialog.model.setData(dialog.model.index(0, NeedsModel.QTY), 7)
+        dialog.add_item(self.extra, "tire", "EXTRA")
+        dialog.add_item(self.extra, "tire", "EXTRA")
+        self.assertEqual(len(dialog.model.rows), 2)
+        dialog.party.setText("مورد غير مسجل")
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)
+        doc = requests.get(self.con, self.admin, dialog.saved)
+        self.assertEqual(doc.supplier_name, "مورد غير مسجل")
+        self.assertEqual([(line.item_id, line.qty) for line in doc.lines], [(self.tire, 7), (self.extra, 1)])
+
+    def test_print_and_excel_contain_quantities_not_prices(self):
+        from morv.infra.shop import Shop
+        from morv.ui import print_doc, printing
+        from morv.ui.purchase_request_documents import request_document, request_table
+        rid = requests.save(self.con, self.admin, request_key="print-request", day=date.today().isoformat(),
+                            lines=((self.tire, 7),))
+        saved = requests.get(self.con, self.admin, rid)
+        doc = request_document(saved)
+        self.assertTrue(doc.quantity_only)
+        self.assertEqual(doc.info, [])
+        html = print_doc.document_html(Shop(), doc, print_doc.SHAPES["a4"])
+        self.assertIn("الكمية", html)
+        self.assertNotIn(">السعر<", html)
+        self.assertNotIn(">الإجمالي<", html)
+        self.assertIsNotNone(printing.compact_document_image(Shop(), doc))
+        self.assertEqual(request_table(saved).rows, (("line", ("TR-1", "TR-1", 7)),))

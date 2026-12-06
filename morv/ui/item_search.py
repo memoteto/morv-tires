@@ -100,12 +100,13 @@ class _ItemPopup(QFrame):
             width = max((label.sizeHint().width() for label in labels), default=0)
             for label in labels:
                 label.setFixedWidth(width)
-        new_btn = QPushButton(f"+ صنف جديد سريع: {query}" if query else "+ صنف جديد سريع")
-        new_btn.setObjectName("primary")
-        new_btn.setFlat(True)
-        new_btn.setFixedHeight(38)
-        new_btn.clicked.connect(on_new)
-        self._layout.addWidget(new_btn)
+        if on_new is not None:
+            new_btn = QPushButton(f"+ صنف جديد سريع: {query}" if query else "+ صنف جديد سريع")
+            new_btn.setObjectName("primary")
+            new_btn.setFlat(True)
+            new_btn.setFixedHeight(38)
+            new_btn.clicked.connect(on_new)
+            self._layout.addWidget(new_btn)
         self.selected = -1
 
     def _row_metrics(self, button):
@@ -196,10 +197,11 @@ class _ItemPopup(QFrame):
 
 
 class ItemSearch(QLineEdit):
-    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None):
+    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True):
         super().__init__(form)
         self.form = form
         self.on_pick = on_pick
+        self.allow_new = allow_new
         self.kinds = kinds
         self.sale_price = sale_price
         self.setPlaceholderText("اسم الصنف، الكود، المقاس أو امسح الباركود")
@@ -239,8 +241,10 @@ class ItemSearch(QLineEdit):
         balances = (inventory.on_hand_many(self.form.session.con,
                                            (row[0] for row in rows if row[1] in ("tire", "battery")))
                     if self.sale_price is not None else {})
-        self.popup.show_results(rows, self.pick, self.new_item, query,
+        self.popup.show_results(rows, self.pick, self.new_item if self.allow_new else None, query,
                                 sale_price=self.sale_price, balances=balances)
+        if not rows and not self.allow_new:
+            return
         self.popup.place_below_or_above(self)
 
     def pick(self, item_id, kind, name):

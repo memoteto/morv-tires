@@ -11,6 +11,7 @@ from morv.infra.treasury import LABELS as MOVEMENT_LABELS
 
 
 ENTITIES = {
+    "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
     "purchase_return": "مرتجع شراء", "journal_entry": "قيد محاسبي", "stock_issue": "صرف مخزون",
     "stock_lot": "دفعة مخزون", "stock_adjustment": "تسوية مخزون", "item": "صنف",
@@ -26,12 +27,14 @@ ENTITIES = {
     "rfq_award": "اعتماد عرض مورد", "whatsapp.contact": "محاولة تواصل واتساب",
 }
 PURPOSES = {
+    "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",
     "installment_receipt": "إيصال قسط", "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع شراء", "supplier_rfq": "طلب عروض أسعار",
 }
 EXTRA_ACTIONS = {
+    "purchase.request.save": "حفظ طلب شراء",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
     "inventory.writedown.prepare": "إعداد تخفيض قيمة المخزون",

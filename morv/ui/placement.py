@@ -41,6 +41,7 @@ SLOTS = (
 
 # Placement decisions for the current costing phases; no feature is implemented by this data.
 FEATURE_SLOT = {
+    **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
     "purchase.rfq.prices": "page_actions",
@@ -91,6 +92,7 @@ FEATURE_SLOT = {
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
 LIST_HOSTS = {
+    ("purchase_requests_page", "PurchaseRequestsPage"): "purchases",
     ("rfq_page", "RfqPage"): "purchases",
     ("purchases_page", "PurchasesListPage"): "purchases",
     ("sales_page", "SalesPage"): "sales",
@@ -107,6 +109,8 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
+       for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "sale.email.documents": ("sales_page", "SalesPage"),
     "purchase.email.documents": ("purchases_page", "PurchasesListPage"),
     "customer.email.documents": ("customers_page", "CustomersPage"),

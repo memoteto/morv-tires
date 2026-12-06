@@ -30,6 +30,9 @@ _STATEMENT = ("customer_statement", "supplier_statement")
 def _render(data):
     if isinstance(data.document, Table):
         return data.document
+    if data.ref.kind == "purchase_request":
+        from morv.ui.purchase_request_documents import request_document
+        return request_document(data.document)
     if data.ref.kind == "sale":
         return printing.sale_document(data.document, data.shop)
     if data.ref.kind == "sale_quote":

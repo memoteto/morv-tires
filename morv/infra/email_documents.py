@@ -16,6 +16,7 @@ from morv.infra.db.connection import read_snapshot
 
 
 KINDS = {
+    "purchase_request": ("supplier", "purchases.requests.view", "طلب شراء"),
     "sale": ("customer", "sales.post", "فاتورة بيع"),
     "sale_quote": ("customer", "sales.quote.view", "عرض سعر"),
     "purchase_invoice": ("supplier", "purchases.post", "بيان فاتورة شراء"),
@@ -206,6 +207,13 @@ def _document(con, by, ref, party_kind):
         if doc["revision_id"] != ref.revision or doc["expired"] or doc["state"] not in ("draft", "sent", "accepted"):
             raise EmailError("تغير إصدار العرض أو لم يعد صالحًا للمشاركة")
         return doc["customer_id"], f"{doc['number']}-R{doc['revision_no']}", doc
+    if kind == "purchase_request":
+        from morv.infra import purchase_requests
+        request = purchase_requests.get(con, by, identity)
+        if request.revision_id != ref.revision:
+            raise EmailError("تغير إصدار الطلب؛ أعد فتحه")
+        purchase_requests.recipient_name(con, request, ref.supplier)
+        return ref.supplier, f"{request.number}-R{request.revision_no}", request
     if kind == "supplier_rfq":
         request = rfq.get_request(con, by, identity)
         if (request["revision_id"] != ref.revision or request["state"] != "open"
@@ -239,11 +247,11 @@ def prepare(con, by, ref):
     if not isinstance(ref, Ref) or ref.kind not in KINDS:
         raise EmailError("نوع المستند غير مدعوم")
     _id(ref.id)
-    if ref.kind in ("sale_quote", "supplier_rfq", "supplier_offer", "supplier_award"):
+    if ref.kind in ("sale_quote", "supplier_rfq", "supplier_offer", "supplier_award", "purchase_request"):
         _id(ref.revision)
     elif ref.revision is not None:
         raise EmailError("إصدار غير صالح لهذا المستند")
-    if ref.kind == "supplier_rfq":
+    if ref.kind in ("supplier_rfq", "purchase_request"):
         _id(ref.supplier)
     elif ref.supplier is not None:
         raise EmailError("لا يمكن تغيير مستلم المستند")
@@ -299,6 +307,15 @@ def choices(con, by, scope, identity):
             users.require(con, by, "sales.quote.view", EmailError)
             q = sale_quotes.get_quote(con, by, identity)
             candidates.append((Ref(scope, identity, q["revision_id"]), q["number"]))
+        elif scope == "purchase_request":
+            from morv.infra import purchase_requests
+            request = purchase_requests.get(con, by, identity)
+            for supplier, _ in purchase_requests.recipients(con, request):
+                try:
+                    name, recipient = email_contacts.current_recipient(con, by, "supplier", supplier)
+                except EmailError:
+                    continue
+                candidates.append((Ref(scope, identity, request.revision_id, supplier), f"{name} · {recipient}"))
         elif scope == "supplier_rfq":
             users.require(con, by, "purchases.rfq.view", EmailError)
             request = rfq.get_request(con, by, identity)
