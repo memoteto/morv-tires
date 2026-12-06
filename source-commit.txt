@@ -1,0 +1,5 @@
+source_ref=diag/go02-b2-backup-health
+source_sha=48badef7743eee8e1d7d37bedd66b67841e1e60f
+checkout_sha=7ec43df11db05af0633ae73f9be0b06e94e24ac9
+run_id=47651820294
+run_attempt=1
