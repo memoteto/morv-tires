@@ -1,6 +1,5 @@
 """Shared Arabic labels for the supported WhatsApp message purposes."""
 KINDS = {
-    "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
     "customer_statement": "كشف حساب عميل",
@@ -11,5 +10,6 @@ KINDS = {
     "installment_receipt": "إيصال تحصيل قسط",
     "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع مشتريات",
+    "purchase_request": "طلب شراء",
 }
 

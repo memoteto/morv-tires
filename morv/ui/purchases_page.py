@@ -57,8 +57,8 @@ class PurchasesPage(QWidget):
         self._lazy_tabs = {}
         if session.can("purchases.requests.view"):
             placeholder = QWidget()
-            self._lazy_tabs[placeholder] = ("requests_page", "fa6-clipboard-list", "طلبات الشراء")
-            self.tabs.addTab(placeholder, muted_icon("fa6-clipboard-list"), "طلبات الشراء")
+            self._lazy_tabs[placeholder] = ("requests_page", "fa6-boxes-stacked", "طلبات الشراء")
+            self.tabs.addTab(placeholder, muted_icon("fa6-boxes-stacked"), "طلبات الشراء")
         if session.can("purchases.rfq.view"):
             placeholder = QWidget()
             self._lazy_tabs[placeholder] = ("rfq_page", "fa6-truck", "عروض أسعار الموردين")

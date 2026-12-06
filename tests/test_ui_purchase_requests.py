@@ -52,3 +52,18 @@ class PurchaseRequestUiTest(NrvBase):
         self.assertNotIn(">الإجمالي<", html)
         self.assertIsNotNone(printing.compact_document_image(Shop(), doc))
         self.assertEqual(request_table(saved).rows, (("line", ("TR-1", "TR-1", 7)),))
+
+    def test_saved_request_preview_uses_registered_actions(self):
+        from morv.ui.purchases_page import PurchasesPage
+        from PySide6.QtWidgets import QPushButton
+
+        rid = requests.save(self.con, self.admin, request_key="preview-request", day=date.today().isoformat(),
+                            lines=((self.tire, 4),))
+        page = own_widget(self, PurchasesPage(self.session))
+        page.tabs.setCurrentIndex(1)
+        self.assertEqual(page.tabs.tabText(1), "طلبات الشراء")
+        page.requests_page.reload(keep_id=rid)
+        page.requests_page.show_preview_id(rid)
+        buttons = {button.text() for button in page.requests_page.preview_footer.findChildren(QPushButton)}
+        for caption in ("تعديل", "طباعة", "واتساب", "البريد", "تحميل"):
+            self.assertIn(caption, buttons)

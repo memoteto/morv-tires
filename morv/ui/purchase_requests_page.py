@@ -50,7 +50,7 @@ class PurchaseRequestsPage(ListPage):
             self.summary_details([("ملاحظات", request.notes)])
         self.record_feature_actions([
             ("purchase.request.edit", "تعديل", lambda: self.open_dialog(row_id), "edit", self.can_edit()),
-            ("purchase.request.print", "طباعة", lambda: self.perform(documents.open_print, request), "fa6-print"),
+            ("purchase.request.print", "طباعة", lambda: self.perform(documents.open_print, request), "printer"),
             ("purchase.request.whatsapp", "واتساب", lambda: self.perform(documents.open_whatsapp, request),
              "fa6-whatsapp", self.session.can("whatsapp.communicate")),
             ("purchase.request.email", "البريد", lambda: self.email(request), "fa6-envelope",
