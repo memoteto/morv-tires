@@ -322,6 +322,16 @@ class _SubmitLineEdit(QLineEdit):
         super().keyPressEvent(event)
 
 
+def rtl_message_edit(text: str = "") -> QPlainTextEdit:
+    edit = QPlainTextEdit()
+    option = edit.document().defaultTextOption()
+    option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+    option.setTextDirection(Qt.LayoutDirection.RightToLeft)
+    edit.document().setDefaultTextOption(option)
+    edit.setPlainText(text)
+    return edit
+
+
 def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
     e = _SubmitLineEdit() if submit else QLineEdit()
     e.setPlaceholderText(placeholder)

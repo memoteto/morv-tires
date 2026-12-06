@@ -1599,6 +1599,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
             _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             from tools.whatsapp_samples import capture_consent_dialogs
             capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
+            from tools.email_samples import capture_email_composer
+            capture_email_composer(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:
@@ -1638,6 +1640,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
     for mode in ("light", "dark"):
         tag = f"{w}x{h}_{mode}"
         required.update(f"dlg_sale_quote_{state}_{tag}" for state in QUOTE_CAPTURE_STATES)
+        required.update(f"dlg_email_{state}_{tag}" for state in ("manual", "saved", "sent"))
         for state in ("choose", "message"):
             required.add(f"dlg_whatsapp_sale_{state}_{tag}")
         for kind in ("customer", "supplier"):
