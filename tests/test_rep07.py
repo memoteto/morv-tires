@@ -186,9 +186,9 @@ class RightsOnEveryReportTest(_Ledger):
                 self.assertEqual(table, full)
 
     def test_withdrawing_the_view_right_after_loading_blocks_the_export_of_every_report(self):
-        for key in reports.KEYS:
+        for index, key in enumerate(reports.KEYS):
             with self.subTest(key=key):
-                reader = self._user(f"rep7late{len(key)}{abs(hash(key)) % 9999}", ["reports.view", "items.cost_view", "treasury.view"])
+                reader = self._user(f"rep7late{index}", ["reports.view", "items.cost_view", "treasury.view"])
                 table = reports.build_for(self.con, reader, key, START, END, self.params.get(key, ""))
                 users.set_permission(self.con, self.admin, reader.id, "reports.view", False)
                 with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ReportError):
