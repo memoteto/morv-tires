@@ -1,0 +1,5 @@
+source_ref=fix/go02-b1-backup-copy
+source_sha=93eb6776df1f7cdf5d264adbb84b41903980c3e9
+checkout_sha=1e2702034970a2de13630b70b123d6a74ce38a0d
+run_id=47647560302
+run_attempt=1
