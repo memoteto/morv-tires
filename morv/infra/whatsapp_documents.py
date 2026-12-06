@@ -6,8 +6,7 @@ from datetime import date
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import (customer_statement, ledger, reports, rfq, sale_view, shop,
-                        supplier_statement, whatsapp, whatsapp_consents)
+from morv.infra import (reports, rfq, sale_view, shop, statement_document, whatsapp, whatsapp_consents)
 from morv.infra.db.connection import read_snapshot
 
 
@@ -194,34 +193,11 @@ def prepare_statement_preview(con, by, kind, party_id, selected_phone, date_from
         purpose = f"{kind}_statement"
         phone = whatsapp_consents.require_current(con, kind, party_id, purpose, selected_phone)
         try:
-            start = ledger.valid_date(date_from, "تاريخ البداية")
-            end = ledger.valid_date(date_to, "تاريخ النهاية")
-            if start > end:
-                raise ledger.LedgerError("تاريخ البداية بعد تاريخ النهاية")
-            if kind == "customer":
-                if any(row[0] <= end for row in customer_statement.unassigned(con)):
-                    raise ledger.LedgerError("توجد حركات في حساب العملاء غير مرتبطة بعميل؛ راجع الدفتر")
-                data = customer_statement.statement(con, party_id, start, end)
-            else:
-                data = supplier_statement.statement(con, party_id, start, end)
-        except (LookupError, ValueError) as error:
+            start, end, data, status, table = statement_document.build(
+                con, kind, party_id, recipient.name, date_from, date_to)
+        except ValueError as error:
             raise WhatsAppError(str(error)) from error
         _table, label = _STATEMENT_PARTIES[kind]
-        if data.closing == 0:
-            status = "لا يوجد رصيد مستحق"
-        elif (data.closing > 0) == (kind == "customer"):
-            status = "مستحق للمحل"
-        else:
-            status = "مستحق للعميل" if kind == "customer" else "مستحق للمورد"
-        rows = [("head", ("", "", "رصيد أول المدة", 0, 0, data.opening))]
-        rows.extend(("line", (r.date, r.doc, r.text, r.debit, r.credit, r.balance)) for r in data.rows)
-        rows.append(("grand", ("", "", "الإجمالي والرصيد الختامي",
-                               data.debit_total, data.credit_total, data.closing)))
-        table = reports.Table(purpose, f"كشف حساب {label} — {recipient.name}",
-                              f"من {start} إلى {end} · {status}",
-                              ("التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"),
-                              (reports.DATE, reports.CODE, reports.TEXT, reports.MONEY, reports.MONEY, reports.MONEY),
-                              tuple(rows), 2)
         identity = shop.load(con)
         values = {f"اسم_{label}": recipient.name, "بداية_الفترة": start, "نهاية_الفترة": end,
                   "الرصيد": fmt(abs(data.closing)), "حالة_الرصيد": status,

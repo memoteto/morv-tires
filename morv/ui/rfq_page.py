@@ -427,8 +427,13 @@ class RfqPage(ListPage):
             self.reload(keep_id=request_id)
 
     def open_documents(self, request_id, request):
-        dialog = SupplierDocumentsDialog(self.can_whatsapp(request_id, request), self)
+        from morv.ui.email_documents import can_open, open_documents
+        dialog = SupplierDocumentsDialog(self.can_whatsapp(request_id, request), self,
+                                         email_ready=can_open(self.session, "supplier_rfq", request_id))
         dialog.exec()
+        if dialog.choice == "email":
+            open_documents(self, self.session, "supplier_rfq", request_id, revision=request["revision_id"])
+            return
         {'pdf': self.export_pdf, 'template': lambda rid: self.export_template(rid, request['number']), 'whatsapp': self.open_whatsapp}.get(dialog.choice, lambda _id: None)(request_id)
 
     def can_whatsapp(self, request_id, request):

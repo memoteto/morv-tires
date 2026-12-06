@@ -57,6 +57,7 @@ EXTRA_ACTIONS.update({f"whatsapp.contact.{key}": f"محاولة تواصل وا�
 ENTITIES.update({
     "item_field": "حقل بطاقة الصنف", "period_lock": "إقفال فترة", "defective_stock": "مخزون معيب",
     "supplier_quote_lot": "دفعة عرض مورد", "whatsapp_consents": "موافقات واتساب", "sale_quote": "عرض سعر",
+    "email.delivery": "محاولة إرسال بريد إلكتروني", "email.attempt": "نتيجة إرسال البريد",
 })
 PURPOSES["sale_quote"] = "عرض سعر للعميل"
 EXTRA_ACTIONS.update({
@@ -66,6 +67,7 @@ EXTRA_ACTIONS.update({
     "sale.quote.save": "حفظ عرض سعر", "sale.quote.sent": "تسجيل إرسال العرض",
     "sale.quote.accepted": "قبول العرض", "sale.quote.rejected": "رفض العرض",
     "sale.quote.cancelled": "إلغاء العرض", "whatsapp.contact.sale_quote": "محاولة تواصل واتساب: عرض سعر للعميل",
+    "email.send.begin": "محاولة إرسال بريد إلكتروني", "email.send.result": "نتيجة إرسال البريد الإلكتروني",
 })
 
 _AMOUNT = re.compile(r"-?[0-9]+")
@@ -104,7 +106,38 @@ _AWARD_METHODS = {"best_complete": "أفضل عرض كامل", "suggestion": "ا
 _AVAILABILITY_MODES = {"balance": "تأكيد الرصيد المتاح", "add": "إضافة كمية متاحة"}
 
 
+def _email_detail(action, detail):
+    from morv.infra.email_documents import KINDS
+
+    try:
+        data = json.loads(detail)
+        if not isinstance(data, dict) or data.get("kind") not in KINDS:
+            return None
+        reference, domain = data.get("reference"), data.get("domain")
+        if not isinstance(reference, str) or not isinstance(domain, str):
+            return None
+        parts = [KINDS[data["kind"]][2], f"المرجع: {ltr(reference)}", f"نطاق البريد: {ltr(domain)}"]
+        if action == "email.send.begin":
+            if set(data) != {"kind", "reference", "party_kind", "party_id", "domain",
+                             "process", "pdf_sha256", "message_id"} or type(data["party_id"]) is not int:
+                return None
+            parts.append(f"رقم الطرف: {ltr(str(data['party_id']))}")
+        else:
+            if set(data) != {"kind", "reference", "domain", "status"}:
+                return None
+            status = {"accepted": "قبله خادم البريد", "rejected": "رفضه الخادم",
+                      "not_sent": "لم يُرسل", "unknown": "النتيجة غير مؤكدة"}.get(data["status"])
+            if status is None:
+                return None
+            parts.append(status)
+        return " · ".join(parts)
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def _json_detail(action, detail):
+    if action in ("email.send.begin", "email.send.result"):
+        return _email_detail(action, detail)
     fields = _JSON_FIELDS.get(action)
     contact = action.startswith("whatsapp.contact.") and action.removeprefix("whatsapp.contact.") in PURPOSES
     if contact:

@@ -104,6 +104,10 @@ class SuppliersPage(ListPage):
             communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
                                   lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
                                   "fa6-whatsapp"))
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "supplier", s.id):
+            communication.append(("supplier.email.documents", "إرسال بالبريد",
+                                  lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
         self.record_feature_actions(communication)
 
     def open_return(self, s: Supplier) -> None:

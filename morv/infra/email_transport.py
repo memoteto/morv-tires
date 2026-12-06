@@ -75,7 +75,8 @@ def prepare_message(config, recipient, subject, body, *, pdf=None, filename=None
     return msg
 
 
-def deliver(config, password, recipient, subject, body, *, pdf=None, filename=None, message_id=None):
+def deliver(config, password, recipient, subject, body, *, pdf=None, filename=None, message_id=None,
+            authorize=None):
     """Accepted by SMTP is not delivered; a lost response after DATA must not trigger retry."""
     if not config.enabled:
         raise EmailError("إرسال البريد الإلكتروني غير مفعّل")
@@ -83,6 +84,8 @@ def deliver(config, password, recipient, subject, body, *, pdf=None, filename=No
     msg = prepare_message(config, recipient, subject, body, pdf=pdf, filename=filename, message_id=message_id)
     try:
         with _authenticated(config, password) as client:
+            if authorize is not None:
+                authorize()
             try:
                 refused = client.send_message(msg, from_addr=config.sender, to_addrs=[recipient])
             except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
