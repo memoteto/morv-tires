@@ -375,6 +375,7 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
     latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
+    staged = None
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -385,15 +386,30 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
         if not latest.encrypted:
             raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
         target = d / latest.path.name
-        shutil.copy2(latest.path, target)
-        if _sha256(target) != _sha256(latest.path):
-            target.unlink(missing_ok=True)
+        if target.exists() and target.samefile(latest.path):
+            raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
+        # Only a completely written and verified sibling may replace the published copy.
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".part", dir=d)
+        staged = Path(name)
+        os.close(fd)
+        shutil.copy2(latest.path, staged)
+        _fsync(staged)
+        digest = _sha256(staged)
+        if digest != _sha256(latest.path):
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
-        result = BackupResult(True, target, target.stat().st_size, _sha256(target), "نُسخت إلى الفلاشة")
+        result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
+        os.replace(staged, target)
+        _fsync_dir(d)
     except (OSError, BackupError) as e:
         result = BackupResult(False, latest.path if latest else None, 0, "", str(e))
         _record(con, "usb_copy", "manual", started, result, username)
         raise BackupError(str(e)) from e
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     settings.put(con, "backup.last_usb_at", _now_s())
     return result

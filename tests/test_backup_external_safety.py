@@ -72,6 +72,28 @@ class ExternalCopySafetyTest(test_backup_crypto._Device):
                 backup.copy_to_usb(self.con)
         self._assert_preserved()
 
+    def test_replace_failure_preserves_previous_copy(self):
+        def refuse(src, dst):
+            self.assertEqual(Path(dst), self.external.path)
+            self.assertEqual(Path(src).parent, self.external.path.parent)
+            self.assertNotEqual(Path(src), self.external.path)
+            self.assertEqual(backup._sha256(Path(src)), self.local.sha256)
+            raise OSError(errno.EACCES, "injected publication failure")
+
+        with mock.patch.object(backup.os, "replace", side_effect=refuse) as replace:
+            with self.assertRaises(backup.BackupError):
+                backup.copy_to_usb(self.con)
+            replace.assert_called_once()
+        self._assert_preserved()
+
+    def test_file_sync_failure_preserves_previous_copy(self):
+        with mock.patch.object(backup, "_fsync", side_effect=OSError(errno.EIO, "injected sync failure")) as sync:
+            with self.assertRaises(backup.BackupError):
+                backup.copy_to_usb(self.con)
+            sync.assert_called_once()
+            self.assertNotEqual(Path(sync.call_args.args[0]), self.external.path)
+        self._assert_preserved()
+
     def test_repeat_success_retains_exact_bytes_and_recoverability(self):
         result = backup.copy_to_usb(self.con)
         self.assertTrue(result.ok)
