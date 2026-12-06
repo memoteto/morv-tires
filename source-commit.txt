@@ -1,0 +1,5 @@
+source_ref=diag/go02-b4-owned-external-staging
+source_sha=307f8e522408ca7198dcb2ae02f2c8e0bf27f10c
+checkout_sha=44a38b0f03eba5cd2de2a6493f617ef4ed780438
+run_id=47691036163
+run_attempt=1
