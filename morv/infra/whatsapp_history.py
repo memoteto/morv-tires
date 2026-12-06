@@ -166,6 +166,10 @@ def _history(con, by, party_kind, party_id, offset, reminder, limit):
     attempts = con.execute(
         f"SELECT id,at,user_id,username,action,detail FROM audit_log WHERE entity=? AND entity_id=? "
         f"AND action IN ({marks}){extra} ORDER BY id DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+    return _contacts(con, attempts)
+
+
+def _contacts(con, attempts):
     if not attempts:
         return ()
     marks = ",".join("?" for _ in attempts)

@@ -49,16 +49,17 @@ def previous(con, preview):
     result = con.execute("SELECT detail FROM audit_log WHERE action='email.send.result' "
                          "AND entity='email.attempt' AND entity_id=? ORDER BY id DESC LIMIT 1",
                          (str(row[0]),)).fetchone()
+    return Previous(row[0], attempt_status(row[1], result))
+
+
+def attempt_status(intent_detail, result):
     try:
-        if result:
+        if result is not None:
             status = json.loads(result[0])["status"]
-            if status not in _STATUSES:
-                raise ValueError
-        else:
-            status = "pending" if json.loads(row[1])["process"] == _PROCESS else "unknown"
+            return status if status in _STATUSES else "unknown"
+        return "pending" if json.loads(intent_detail)["process"] == _PROCESS else "unknown"
     except (ValueError, KeyError, TypeError):
-        status = "unknown"
-    return Previous(row[0], status)
+        return "unknown"
 
 
 def _review(con, by, expected):
