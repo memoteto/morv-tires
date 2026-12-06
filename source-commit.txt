@@ -1,0 +1,5 @@
+source_ref=diag/go01-performance
+source_sha=adeabad2345185eee007e9911c231ec9364bb543
+checkout_sha=20a0b14bee555c12d16cf3d4b192d50cc180aa56
+run_id=47634519446
+run_attempt=1
