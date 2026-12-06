@@ -53,28 +53,46 @@ class PurchasesPage(QWidget):
         self.tabs.currentChanged.connect(self.currentChanged.emit)
         self.tabs.addTab(self.invoice_stack, muted_icon("purchases"), "فواتير الشراء")
         self.rfq_page = None
+        self.requests_page = None
+        self._lazy_tabs = {}
+        if session.can("purchases.requests.view"):
+            placeholder = QWidget()
+            self._lazy_tabs[placeholder] = ("requests_page", "fa6-clipboard-list", "طلبات الشراء")
+            self.tabs.addTab(placeholder, muted_icon("fa6-clipboard-list"), "طلبات الشراء")
         if session.can("purchases.rfq.view"):
-            self.tabs.addTab(QWidget(), muted_icon("fa6-truck"), "عروض أسعار الموردين")
-            self.tabs.currentChanged.connect(self._tab_changed)
+            placeholder = QWidget()
+            self._lazy_tabs[placeholder] = ("rfq_page", "fa6-truck", "عروض أسعار الموردين")
+            self.tabs.addTab(placeholder, muted_icon("fa6-truck"), "عروض أسعار الموردين")
+        self.tabs.currentChanged.connect(self._tab_changed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
 
     def _tab_changed(self, index):
-        if index == 1 and self.rfq_page is None:
+        placeholder = self.tabs.widget(index)
+        lazy = self._lazy_tabs.pop(placeholder, None)
+        if lazy is None:
+            return
+        attr, icon, label = lazy
+        if attr == "rfq_page":
             from morv.ui.rfq_page import RfqPage
-            placeholder = self.tabs.widget(1)
-            self.rfq_page = RfqPage(self.session)
-            self.tabs.blockSignals(True)
-            self.tabs.removeTab(1)
-            self.tabs.addTab(self.rfq_page, muted_icon("fa6-truck"), "عروض أسعار الموردين")
-            self.tabs.setCurrentIndex(1)
+            page = RfqPage(self.session)
+        else:
+            from morv.ui.purchase_requests_page import PurchaseRequestsPage
+            page = PurchaseRequestsPage(self.session)
+        setattr(self, attr, page)
+        self.tabs.blockSignals(True)
+        try:
+            self.tabs.removeTab(index)
+            self.tabs.insertTab(index, page, muted_icon(icon), label)
+            self.tabs.setCurrentIndex(index)
+        finally:
             self.tabs.blockSignals(False)
-            placeholder.deleteLater()
+        placeholder.deleteLater()
 
     def refresh(self):
-        page = self.rfq_page if self.tabs.currentIndex() == 1 else self.list_page
-        if page is not None:
+        page = self.list_page if self.tabs.currentIndex() == 0 else self.tabs.currentWidget()
+        if page in (self.list_page, self.rfq_page, self.requests_page) and page is not None:
             page.refresh()
 
     def currentWidget(self):

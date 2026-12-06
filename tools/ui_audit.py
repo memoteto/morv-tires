@@ -495,6 +495,53 @@ def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
         settings.put(con, "tax.enabled", previous)
 
 
+def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
+    from datetime import date
+    from morv.infra import purchase_requests as requests
+    from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+    from morv.ui.purchase_request_documents import RequestPrintPreview
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    ids = []
+    for n, name in enumerate(("إطار Michelin 205/55R16", "إطار Bridgestone 195/65R15",
+                              "بطارية Varta 70 أمبير", "إطار Continental 225/45R17")):
+        code = f"AUDIT-NEED-{tag}-{n}"
+        ids.append(con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            ("battery" if n == 2 else "tire", code, name, name, n + 4, 100, 100, 100)).lastrowid)
+    dlg = PurchaseRequestDialog(session, parent=win)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_new_{tag}", report, dialog=True, screen_h=screen_h)
+        for i, row in enumerate(dlg.model.rows):
+            if row[0] in ids:
+                from PySide6.QtCore import Qt
+                dlg.model.setData(dlg.model.index(i, 0), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report, dialog=True, screen_h=screen_h)
+        if (not dlg.save_btn.isEnabled() or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())
+                or dlg.view.viewport().height() < dlg.view.rowHeight(0) or _clipped_buttons(dlg)):
+            raise RuntimeError("audit: purchase request controls or table are clipped")
+    finally:
+        dispose(dlg, app)
+    rid = requests.save(con, session.user, request_key=f"audit-request-{tag}", day=date.today().isoformat(),
+                        lines=tuple((identity, n + 4) for n, identity in enumerate(ids)))
+    win.go_key("purchases")
+    page = win.stack.currentWidget()
+    page.tabs.setCurrentIndex(1)
+    page.requests_page.reload(keep_id=rid)
+    _capture_checked(win, app, out, f"page_purchase_requests_{tag}", report)
+    doc = requests.get(con, session.user, rid)
+    preview = RequestPrintPreview(session, doc, win)
+    try:
+        preview.show()
+        _capture_checked(preview, app, out, f"dlg_purchase_request_print_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dispose(preview, app)
+    page.tabs.setCurrentIndex(0)
+
+
 def _capture_purchase_returns(win, session, app, out, tag, report, screen_h):
     from morv.infra import purchasing, settings
     from morv.infra.purchasing import PurchaseLine
@@ -1579,6 +1626,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)

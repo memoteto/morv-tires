@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QSaveFile
 from PySide6.QtWidgets import QFileDialog
 
 from morv.core.money import fmt
@@ -62,16 +61,7 @@ def _filename(quote):
 
 
 def _write_image(image, destination):
-    target = QSaveFile(destination)
-    target.setDirectWriteFallback(False)
-    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise printing.PrintError("تعذر فتح مسار حفظ الصورة")
-    try:
-        if not image.save(target, "PNG") or not target.commit():
-            raise printing.PrintError("تعذر حفظ الصورة")
-    finally:
-        if target.isOpen():
-            target.cancelWriting()
+    printing.write_document_image(image, destination)
 
 
 def _destination(parent, quote, suffix):

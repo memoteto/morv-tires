@@ -1,0 +1,184 @@
+"""Simple shortage selection and optional supplier entry for purchase requests."""
+import uuid
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit
+
+from morv.core.text import ltr
+from morv.infra import purchase_requests as requests, suppliers
+from morv.infra.db.connection import DatabaseFailure
+from morv.ui import theme
+from morv.ui.document_table import DocumentEditor, DocumentTableDialog
+from morv.ui.item_search import ItemSearch
+from morv.ui.party_search import PartySearch
+from morv.ui.table_model import TupleModel
+from morv.ui.widgets import DateEdit, icon_button, muted
+
+
+class NeedsModel(TupleModel):
+    QTY = 4
+
+    def __init__(self, rows):
+        super().__init__([
+            ("", lambda r: ""), ("الصنف", lambda r: r[2]),
+            ("الرصيد", lambda r: ltr(r[3])), ("حد الطلب", lambda r: ltr(r[4])),
+            ("المطلوب", lambda r: ltr(r[5])),
+        ])
+        self.checked_ids = set()
+        self.reset_rows(rows)
+
+    def flags(self, index):
+        flags = super().flags(index)
+        if index.isValid() and index.column() == self.QTY:
+            flags |= Qt.ItemFlag.ItemIsEditable
+        return flags
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if index.isValid():
+            row = self.rows[index.row()]
+            if role == Qt.ItemDataRole.EditRole and index.column() == self.QTY:
+                return row[5]
+            if role == Qt.ItemDataRole.ForegroundRole and index.column() == 2 and row[3] == 0:
+                return QBrush(QColor(theme.current_colors()["danger"]))
+        return super().data(index, role)
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+        if index.isValid() and index.column() == self.QTY and role == Qt.ItemDataRole.EditRole:
+            if type(value) is not int or not 1 <= value <= requests.MAX_QTY:
+                return False
+            row = self.rows[index.row()]
+            self.rows[index.row()] = (*row[:5], value)
+            self.dataChanged.emit(index, index)
+            return True
+        return super().setData(index, value, role)
+
+    def select_all(self, selected):
+        self.checked_ids = {row[0] for row in self.rows} if selected else set()
+        if self.rows:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, 0),
+                                  [Qt.ItemDataRole.CheckStateRole])
+
+    def selected_lines(self):
+        return tuple((row[0], row[5]) for row in self.rows if row[0] in self.checked_ids)
+
+
+class NeedsEditor(DocumentEditor):
+    def __init__(self, parent):
+        super().__init__(parent, consume_return=True)
+
+    def createEditor(self, parent, option, index):
+        if index.column() != NeedsModel.QTY:
+            return None
+        editor = self.quantity_editor(parent, requests.MAX_QTY)
+        editor.setMinimum(1)
+        self.active_editor = editor
+        return editor
+
+
+class PurchaseRequestDialog(DocumentTableDialog):
+    def __init__(self, session, original=None, parent=None):
+        super().__init__("تعديل طلب الشراء" if original else "طلب شراء جديد", parent)
+        self.session, self.original = session, original
+        self.saved = None
+        self.request_key = uuid.uuid4().hex
+        self.supplier_id = None
+        self.day = DateEdit()
+        self.party = PartySearch(self, label="المورد (اختياري)",
+                                 lookup=lambda query, limit: suppliers.search(session.con, query, limit=limit),
+                                 pick=self.pick_supplier, new=lambda _: None, can_new=lambda: False)
+        self.party.setPlaceholderText("اختر المورد أو اكتب اسمه")
+        self.party.setMaxLength(200)
+        self.notes = QLineEdit()
+        self.notes.setMaxLength(2000)
+        self.notes.setPlaceholderText("ملاحظات عند الحاجة")
+        self.body.addWidget(self.fields((("المورد (اختياري)", self.party), ("التاريخ", self.day))))
+        self.body.addWidget(self.fields((("ملاحظات (اختياري)", self.notes),)))
+        self.search = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.add_item, allow_new=False)
+        self.search.setPlaceholderText("بحث وإضافة صنف بالاسم أو الكود أو المقاس")
+        self.body.addWidget(self.search)
+        self.body.addWidget(muted("تظهر النواقص تلقائيًا؛ حدد الأصناف المطلوبة وعدّل الكميات."))
+        toolbar = QHBoxLayout()
+        self.count = muted("")
+        toolbar.addWidget(self.count, 1)
+        choose = icon_button("تحديد الكل", "check")
+        clear = icon_button("إلغاء التحديد", "close")
+        choose.clicked.connect(lambda: self.select_all(True))
+        clear.clicked.connect(lambda: self.select_all(False))
+        toolbar.addWidget(choose)
+        toolbar.addWidget(clear)
+        self.body.addLayout(toolbar)
+        rows = requests.needs(session.con, session.user)
+        if original:
+            self.day.setText(original.day)
+            self.party.commit_text(original.supplier_name)
+            self.supplier_id = original.supplier_id
+            self.notes.setText(original.notes)
+            current = {r[0]: r for r in rows}
+            ordered = []
+            for line in original.lines:
+                row = current.pop(line.item_id, None)
+                if row is None:
+                    found = requests.needs(session.con, session.user, line.item_id)
+                    row = found[0] if found else (line.item_id, line.code, line.name, 0, 0, 0)
+                ordered.append((*row[:5], line.qty))
+            rows = ordered + list(current.values())
+        self.model = NeedsModel(rows)
+        if original:
+            self.model.checked_ids = {line.item_id for line in original.lines}
+        self.view = self.add_document_table(self.model, NeedsEditor, stretch_column=1)
+        self.save_btn = self.add_footer("حفظ الطلب", self.save)
+        self.save_btn.setAutoDefault(False)
+        self.model.checkedChanged.connect(lambda *_: self.refresh_count())
+        self.refresh_count()
+
+    def pick_supplier(self, row):
+        self.supplier_id = row[0]
+        self.party.commit_text(row[1])
+
+    def select_all(self, selected):
+        self.editor.finish()
+        self.model.select_all(selected)
+        self.refresh_count()
+
+    def add_item(self, item_id, _kind, _name):
+        self.editor.finish()
+        for i, row in enumerate(self.model.rows):
+            if row[0] == item_id:
+                self.model.checked_ids.add(item_id)
+                self.model.dataChanged.emit(self.model.index(i, 0), self.model.index(i, 0))
+                self.view.setCurrentIndex(self.model.index(i, NeedsModel.QTY))
+                self.refresh_count()
+                return
+        try:
+            found = requests.needs(self.session.con, self.session.user, item_id)
+            if not found:
+                raise requests.RequestError("اختر صنفًا مخزنيًا نشطًا")
+        except (requests.RequestError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        row = found[0]
+        self.model.checked_ids.add(item_id)
+        self.model.append_rows([(*row[:5], max(1, row[5]))])
+        self.view.setCurrentIndex(self.model.index(len(self.model.rows) - 1, NeedsModel.QTY))
+        self.refresh_count()
+
+    def refresh_count(self):
+        self.count.setText(f"المحدد: {len(self.model.checked_ids)} صنف")
+        self.save_btn.setEnabled(bool(self.model.checked_ids))
+
+    def save(self):
+        self.editor.finish()
+        original = self.original
+        name = self.party.text().strip()
+        supplier_id = self.supplier_id if name and not self.party.pending and name == self.party.selected_text else None
+        try:
+            self.saved = requests.save(
+                self.session.con, self.session.user, request_key=self.request_key, day=self.day.text(),
+                lines=self.model.selected_lines(), supplier_id=supplier_id, supplier_name=name,
+                notes=self.notes.text(), request_id=original.id if original else None,
+                expected_revision=original.revision_id if original else None)
+        except (requests.RequestError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
