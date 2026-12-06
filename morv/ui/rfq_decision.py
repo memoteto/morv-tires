@@ -35,6 +35,15 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.advisory = advisory
         super().__init__('حساب عرض المورد' if advisory and len(selection)==1 else
                          'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
+        self._init_state(session, selection)
+        self._build_actions(session, advisory)
+        self._build_table(advisory)
+        self._build_fields()
+        self._build_plan_view()
+        self._build_footer(advisory)
+        self._wire(advisory)
+
+    def _init_state(self, session, selection):
         self.single_offer = len(selection)==1
         self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
@@ -43,6 +52,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.plan, self.method, self.operation = None, 'manual', 'manual'
         self.serial, self.ready_serial, self.running = 0, -1, False
         self._closed, self._key = False, None
+
+    def _build_actions(self, session, advisory):
         self.status = muted('جار تحميل العروض المحددة؛ لا يحجز فتح المقارنة أي كمية.')
         self.status.setWordWrap(True)
         self.body.addWidget(self.status)
@@ -108,6 +119,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.suggest_button.hide()
             self.financial_button.setText('أفضل الأسعار')
             self.financial_button.setToolTip('عرض الموردين والكميات والأسعار المختارة والشروط المالية')
+
+    def _build_table(self, advisory):
         self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.add_need)
         self.search_field = field('بحث الصنف لإضافته إلى الاحتياج',self.item_search)
         self.search_field.hide()
@@ -144,6 +157,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.matrix.references = self.references
         self.table.view.doubleClicked.connect(self.open_lots)
         self.table.fixed.doubleClicked.connect(self.edit_need)
+
+    def _build_fields(self):
         self.reason = QLineEdit()
         self.reason.setPlaceholderText('سبب الاختيار اليدوي أو النقص أو التنبيهات')
         self.reason_field = field('سبب القرار',self.reason)
@@ -155,6 +170,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.conditions = AdaptiveFields([self.reason_field,self.shortfall_field])
         self.conditions.hide()
         self.body.addWidget(self.conditions)
+
+    def _build_plan_view(self):
         self.plan_model = TupleModel([('المورد والعرض',lambda r:r[0]),('الصنف',lambda r:r[1]),
             ('الكمية',lambda r:r[2]),('DOT',lambda r:r[3]),
             ('الاقتصادي',lambda r:ltr(fmt(r[4]))),('المستحق',lambda r:ltr(fmt(r[5])))])
@@ -166,6 +183,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.plan_view.setToolTip('انقر مرتين لعرض التفاصيل المالية للخطة')
         self.plan_view.doubleClicked.connect(self.show_financial_details)
         self.details_button.toggled.connect(self.show_plan_details)
+
+    def _build_footer(self, advisory):
         self.legend = muted('الأخضر ✓: الاختيار المقترح.' if advisory else
                             'الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
@@ -193,6 +212,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         else:
             self.approve_button = self.add_footer('اعتماد الشراء',self.approve)
         self.approve_button.setEnabled(False)
+
+    def _wire(self, advisory):
         self.best_button.clicked.connect(lambda:self.invalidate('best_complete'))
         self.suggest_button.clicked.connect(lambda:self.invalidate('suggestion'))
         self.reload_button.clicked.connect(lambda:self.invalidate('manual'))
