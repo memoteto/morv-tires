@@ -3,22 +3,22 @@ from dataclasses import replace
 from datetime import datetime
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit, QWidget, QHBoxLayout
+from PySide6.QtWidgets import QComboBox, QLineEdit, QWidget, QHBoxLayout
 
 from morv.core.email_policy import EmailError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import email_delivery, email_documents, email_transport
+from morv.infra import email_config, email_delivery, email_documents, email_transport
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.reports import Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.ui import print_doc, printing, report_export, tokens, workers, icons
 from morv.ui.modal import Modal, ask, info
-from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, muted
+from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, muted, rtl_message_edit
 
 
 _STATUS = {
-    "accepted": "قبله خادم البريد؛ لا يعني ذلك تأكيد وصوله",
+    "accepted": "تم الإرسال إلى خادم البريد بنجاح؛ الوصول غير مؤكد",
     "rejected": "رفض خادم البريد الرسالة",
     "not_sent": "لم يُرسل المستند؛ راجع الحساب والاتصال والبيانات",
     "unknown": "نتيجة الإرسال غير مؤكدة؛ تحقق من البريد قبل أي إعادة إرسال",
@@ -81,19 +81,25 @@ class EmailComposeDialog(Modal):
         self.subject = QLineEdit(subject)
         self.subject.setMaxLength(500)
         self.body.addWidget(field("الموضوع", self.subject))
-        self.message = QPlainTextEdit(body)
+        self.message = rtl_message_edit(body)
         self.message.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
         self.body.addWidget(field("نص الرسالة", self.message))
         self.review_btn = icon_button("معاينة مرفق PDF", "fa6-eye")
         self.review_btn.clicked.connect(self.review_attachment)
         self.body.addWidget(self.review_btn)
-        self.attachment = muted(f"المرفق: {ltr(email_delivery.filename(data))} · لم تتم المعاينة")
+        self.attachment = muted(f"المرفق: {email_delivery.attachment_filename(data)} · لم تتم المعاينة")
+        self.attachment.setWordWrap(True)
         self.body.addWidget(self.attachment)
         self.password = ltr_edit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setMaxLength(4096)
-        self.body.addWidget(field("كلمة مرور تطبيق البريد (لهذه المحاولة فقط)", self.password))
-        self.body.addWidget(muted("لن تُحفظ كلمة المرور. راجع عنوان المستلم والمرفق قبل الإرسال."))
+        self.password_field = field("كلمة مرور التطبيق", self.password)
+        self.body.addWidget(self.password_field)
+        self.saved_hint = muted("سيُستخدم اعتماد البريد المحفوظ على هذا الجهاز.")
+        self.saved_hint.setWordWrap(True)
+        self.body.addWidget(self.saved_hint)
+        self._using_saved = bool(email_config.credential_token(session.con))
+        self._show_password(not self._using_saved)
         if self.prior:
             self.body.addWidget(muted("آخر محاولة: " + _STATUS[self.prior.status]))
         self.send_btn = self.add_footer("إرسال البريد", self.send)
@@ -102,6 +108,11 @@ class EmailComposeDialog(Modal):
         self.send_btn.setAutoDefault(False)
         self.send_btn.setEnabled(False)
         self.close_btn.setEnabled(True)
+
+    def _show_password(self, manual):
+        self._using_saved = not manual
+        self.password_field.setVisible(manual)
+        self.saved_hint.setVisible(not manual)
 
     def _fresh(self):
         if email_documents.prepare(self.session.con, self.session.user, self.data.ref) != self.data:
@@ -131,7 +142,8 @@ class EmailComposeDialog(Modal):
             self.notice.show_message(str(error))
             return
         self.pdf = pdf
-        self.attachment.setText(f"المرفق: {ltr(email_delivery.filename(self.data))} · {(len(pdf) + 1023)//1024} كيلوبايت")
+        self.attachment.setText(f"المرفق: {email_delivery.attachment_filename(self.data)} · "
+                                f"{(len(pdf) + 1023)//1024} كيلوبايت")
         self.send_btn.setEnabled(not self.prior or self.prior.status != "pending")
 
     def send(self):
@@ -140,10 +152,10 @@ class EmailComposeDialog(Modal):
         try:
             self._fresh()
             subject, body, password = self.subject.text(), self.message.toPlainText(), self.password.text()
-            if not password:
+            if not password and not self._using_saved:
                 raise EmailError("أدخل كلمة مرور تطبيق البريد")
             email_transport.prepare_message(self.data.config, self.data.recipient, subject, body,
-                                            pdf=self.pdf, filename=email_delivery.filename(self.data))
+                                            pdf=self.pdf, filename=email_delivery.attachment_filename(self.data))
             if email_delivery.previous(self.session.con, self.data) != self.prior:
                 raise EmailError("تغير سجل الإرسال؛ أعد فتح المعاينة")
         except (EmailError, DatabaseFailure, ValueError) as error:
@@ -160,9 +172,15 @@ class EmailComposeDialog(Modal):
         self._set_busy(True)
         self.notice.show_message("جارٍ الاتصال بخادم البريد")
         actor, data, pdf, prior = self.session.user, self.data, self.pdf, self.prior
-        workers.run_async(lambda con: email_delivery.send_from_worker(
-            con, actor, data, subject, body, pdf, password, prior=prior, confirmed=bool(warning)),
-            self._done, self, self.session.con)
+        def run(con):
+            if use_saved:
+                return email_delivery.send_saved_from_worker(
+                    con, actor, data, subject, body, pdf, prior=prior, confirmed=bool(warning))
+            return email_delivery.send_from_worker(
+                con, actor, data, subject, body, pdf, password, prior=prior, confirmed=bool(warning))
+
+        use_saved = self._using_saved
+        workers.run_async(run, self._done, self, self.session.con)
 
     def _set_busy(self, busy):
         for control in (self.review_btn, self.subject, self.message, self.password, self.close_btn, self.cancel_btn):
@@ -171,11 +189,25 @@ class EmailComposeDialog(Modal):
 
     def _done(self, result, error):
         self.busy = False
+        if self._using_saved and result is None and not error:
+            self._show_password(True)
+            self._set_busy(False)
+            self.send_btn.setEnabled(self.pdf is not None and (not self.prior or self.prior.status != "pending"))
+            self.notice.show_message("تعذر استخدام كلمة المرور المحفوظة؛ أدخلها يدويًا")
+            self.password.setFocus()
+            return
         self._finished_send = True
         self.pdf = None
         self._set_busy(False)
         self.review_btn.setEnabled(False)
-        self.password.setEnabled(False)
+        self.review_btn.hide()
+        self.password.clear()
+        self.password_field.hide()
+        self.saved_hint.hide()
+        self.subject.setReadOnly(True)
+        self.message.setReadOnly(True)
+        self.send_btn.hide()
+        self.cancel_btn.setText("إغلاق")
         if result is None:
             self.notice.show_message("تعذر إتمام العملية؛ راجع سجل الإرسال قبل إعادة المحاولة")
             return

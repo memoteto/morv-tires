@@ -1,6 +1,7 @@
 """Send a single-recipient MIME message over verified TLS without automatic retry."""
 import re
 import smtplib
+import socket
 import ssl
 from contextlib import contextmanager, suppress
 from email.headerregistry import Address
@@ -12,6 +13,30 @@ from morv.core.email_policy import EmailError, address, validate_config
 
 TIMEOUT = 12
 MAX_PDF_BYTES = 10 * 1024 * 1024
+_AUTH = "رفض خادم البريد المصادقة؛ راجع اسم المستخدم وكلمة مرور التطبيق"
+_DNS = "تعذر العثور على خادم البريد؛ راجع اسم الخادم والإنترنت"
+_CERT = "شهادة خادم البريد غير موثوقة؛ راجع التاريخ وإعدادات الخادم"
+_TLS = "تعذر إنشاء اتصال مشفر؛ راجع نوع التشفير والمنفذ"
+_TIMEOUT = "انتهت مهلة الاتصال بخادم البريد"
+_NETWORK = "تعذر الوصول إلى خادم البريد؛ راجع الإنترنت والمنفذ"
+_SMTP = "لم يقبل خادم البريد الاتصال أو إعدادات المصادقة"
+CONNECTION_ERRORS = frozenset((_AUTH, _DNS, _CERT, _TLS, _TIMEOUT, _NETWORK, _SMTP))
+
+
+def _connection_error(error):
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return _AUTH
+    if isinstance(error, socket.gaierror):
+        return _DNS
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return _CERT
+    if isinstance(error, ssl.SSLError):
+        return _TLS
+    if isinstance(error, TimeoutError):
+        return _TIMEOUT
+    if isinstance(error, smtplib.SMTPException):
+        return _SMTP
+    return _NETWORK if isinstance(error, OSError) else _SMTP
 
 
 @contextmanager
@@ -30,11 +55,11 @@ def _authenticated(config, password):
             client.starttls(context=context)
         client.ehlo()
         client.login(config.username, password)
-    except (OSError, ValueError, smtplib.SMTPException):
+    except (OSError, ValueError, smtplib.SMTPException) as error:
         if client is not None:
             with suppress(OSError, smtplib.SMTPException):
                 client.close()
-        raise EmailError("تعذر الاتصال المشفر أو تسجيل الدخول إلى البريد") from None
+        raise EmailError(_connection_error(error)) from None
     try:
         yield client
     finally:
@@ -67,7 +92,7 @@ def prepare_message(config, recipient, subject, body, *, pdf=None, filename=None
         if (not isinstance(pdf, bytes) or len(pdf) > MAX_PDF_BYTES or not pdf.startswith(b"%PDF-")
                 or not pdf.rstrip().endswith(b"%%EOF")):
             raise EmailError("ملف PDF غير مكتمل أو أكبر من 10 ميجابايت")
-        if not isinstance(filename, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}\.pdf", filename):
+        if not isinstance(filename, str) or not re.fullmatch(r"[A-Za-z0-9\u0621-\u063a\u0641-\u064a _-]{1,100}\.pdf", filename):
             raise EmailError("اسم الملف المرفق غير صالح")
         msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=filename)
     elif filename is not None:

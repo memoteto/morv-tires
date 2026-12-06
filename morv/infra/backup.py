@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 from contextlib import closing
 from dataclasses import dataclass
@@ -353,6 +354,27 @@ def usb_available(con) -> bool:
     return bool(d) and d.exists()
 
 
+def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
+    """Check the recorded successful copy by file metadata, not by reading the entire backup."""
+    row = con.execute(
+        "SELECT file_name, size_bytes FROM backup_runs WHERE action=? AND status='ok' "
+        "AND kind IN ('daily','manual') ORDER BY id DESC LIMIT 1", (action,)).fetchone()
+    if not row or not row[0] or not row[1] or row[1] <= 0:
+        return "warn", "لا يوجد سجل كافٍ للتحقق من النسخة"
+    match = _NAME.fullmatch(row[0])
+    if not match or match.group(4) != "mtb":
+        return "warn", "النسخة المسجّلة ليست نسخة مشفّرة معتمدة"
+    try:
+        info = (folder / row[0]).stat()
+    except FileNotFoundError:
+        return "danger", "النسخة المسجّلة غير موجودة في المجلد"
+    except OSError:
+        return "warn", "تعذّر الوصول إلى النسخة المسجّلة"
+    if not stat.S_ISREG(info.st_mode) or info.st_size != row[1]:
+        return "danger", "النسخة المسجّلة ليست ملفًا صالحًا أو تغيّر حجمها"
+    return "ok", ""
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -364,6 +386,11 @@ def off_device_state(con) -> tuple[str, str]:
     days = (datetime.now() - last).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
+    if not folder.is_dir():
+        return "warn", "مجلد النسخ الخارجي غير متاح؛ تعذّر التحقق من النسخة"
+    copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
+    if copy_state != "ok":
+        return copy_state, copy_text
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if same_drive_as_data(folder):
@@ -375,6 +402,7 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
     latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
+    staged = None
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -385,15 +413,30 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
         if not latest.encrypted:
             raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
         target = d / latest.path.name
-        shutil.copy2(latest.path, target)
-        if _sha256(target) != _sha256(latest.path):
-            target.unlink(missing_ok=True)
+        if target.exists() and target.samefile(latest.path):
+            raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
+        # Only a completely written and verified sibling may replace the published copy.
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".part", dir=d)
+        staged = Path(name)
+        os.close(fd)
+        shutil.copy2(latest.path, staged)
+        _fsync(staged)
+        digest = _sha256(staged)
+        if digest != _sha256(latest.path):
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
-        result = BackupResult(True, target, target.stat().st_size, _sha256(target), "نُسخت إلى الفلاشة")
+        result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
+        os.replace(staged, target)
+        _fsync_dir(d)
     except (OSError, BackupError) as e:
         result = BackupResult(False, latest.path if latest else None, 0, "", str(e))
         _record(con, "usb_copy", "manual", started, result, username)
         raise BackupError(str(e)) from e
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     settings.put(con, "backup.last_usb_at", _now_s())
     return result
@@ -517,17 +560,20 @@ def _protect_restored_consents(staged: Path) -> None:
 
 
 def _protect_restored_email(staged: Path) -> None:
-    from morv.infra import email_contacts
+    from morv.infra import email_config, email_contacts
 
     with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
         if 64 not in migrator.applied(con):
             return
-        if not con.execute("SELECT 1 FROM customers WHERE email_ok=1 UNION ALL "
-                           "SELECT 1 FROM suppliers WHERE email_ok=1 LIMIT 1").fetchone():
+        if not email_config.credential_token(con) and not con.execute(
+                "SELECT 1 FROM customers WHERE email_ok=1 UNION ALL "
+                "SELECT 1 FROM suppliers WHERE email_ok=1 LIMIT 1").fetchone():
             return
     with closing(open_db(staged)) as con:
         with transaction(con):
             email_contacts.revoke_restored(con)
+            if email_config.invalidate_credential(con):
+                audit(con, None, "email.credential.restore", detail="إبطال اعتماد البريد المستعاد")
     if not _settle_live_db(staged):
         raise BackupError("تعذر تثبيت حماية موافقات البريد في النسخة المستعادة")
     ok, detail = verify_db_file(staged)
@@ -664,11 +710,22 @@ def health(con) -> tuple[str, str]:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
+    local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
+    if local_state == "danger":
+        return "danger", f"النسخة المحلية: {local_text}"
     off_state, off_text = off_device_state(con)
     if off_state == "danger":
         return "danger", off_text
+    last_test = con.execute("SELECT status FROM backup_runs WHERE action='restore_test' "
+                            "ORDER BY id DESC LIMIT 1").fetchone()
+    if last_test and last_test[0] == "failed":
+        return "danger", "فشل آخر اختبار استعادة؛ راجع النسخة وأعد الاختبار"
+    if local_state != "ok":
+        return local_state, f"النسخة المحلية: {local_text}"
     if key_state == "missing":
         return "warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات"
     if off_state == "warn":
         return "warn", off_text
-    return "ok", f"آخر نسخة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"
+    if not last_test:
+        return "warn", "لم يُجرَ اختبار استعادة بعد"
+    return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"

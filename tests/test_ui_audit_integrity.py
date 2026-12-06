@@ -27,6 +27,10 @@ class AuditEvidenceTest(unittest.TestCase):
                 (out / f"sale_quote_export_{tag}.png").write_bytes(b"sample")
                 report["dialogs"][f"dlg_sale_quote_document_{tag}"]["export_png"] = {
                     "width": 1440, "height": 900, "bytes": 6}
+                for state in ("manual", "saved", "sent"):
+                    name = f"dlg_email_{state}_{tag}"
+                    report["dialogs"][name] = {}
+                    (out / f"{name}.png").write_bytes(b"sample")
                 for state in ("choose", "message"):
                     name = f"dlg_whatsapp_sale_{state}_{tag}"
                     report["dialogs"][name] = {}
