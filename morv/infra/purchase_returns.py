@@ -366,6 +366,10 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, user_id) "
                         "VALUES (?,?,'issue',?,?,?)", (row[0], row[4], -ln.qty, issue_id, by.id))
             inventory.consume_layer(con, row[6], ln.qty, value, refund, "issue_id", issue_id)
+            try:
+                inventory.require_history(con, row[0], day)
+            except inventory.StockError as e:
+                raise PurchaseReturnError(f"السطر {no}: {e}") from e
         if moved:
             defective_disposals.record_move(con, by, kind="supplier_return", key=key, h=digest, day=day, reason=reason,
                                             reference=number, entry_id=entry_id, purchase_return_id=return_id,

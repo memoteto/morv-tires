@@ -1,6 +1,7 @@
 """Supplier return tests: stock and layers, ledger, reversal, caps, replay, balances and permission."""
 import sqlite3
 import unittest
+from datetime import date
 
 from morv.infra import inventory, ledger, purchase_returns, reports, sales, treasury
 from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
@@ -139,7 +140,9 @@ class PurchaseReturnsTest(Base):
         with self.assertRaises(PurchaseReturnError):
             purchase_returns.reverse_return(self.con, self.admin, request_key="rev-key-0003", return_id=rev.id,
                                             reason="عكس العكس")
-        self.send(line, 4)                                    # the whole lot can go again
+        with self.assertRaisesRegex(PurchaseReturnError, "2026-11-10"):      # dated before the reversal that freed it
+            self.send(line, 4)
+        self.send(line, 4, return_date=date.today().isoformat())             # the whole lot can go again
         self.assertReconciled()
 
     def test_replay_and_key_conflict(self):
