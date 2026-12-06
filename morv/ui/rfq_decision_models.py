@@ -33,6 +33,8 @@ class DecisionMatrix(QAbstractTableModel):
         if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if section < 3:
+            if section == 1 and self.w.advisory:
+                return 'الكمية\nالمطلوبة' if role == Qt.ItemDataRole.DisplayRole else 'الكمية المطلوبة'
             if section == 2 and role == Qt.ItemDataRole.DisplayRole:
                 return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
@@ -105,7 +107,8 @@ class DecisionMatrix(QAbstractTableModel):
         line = source['line']
         free = ('تحتاج تأكيد المورد' if not source['verified'] else
                 'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
-        return f'{unit}\nمتاح: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
+        caption = 'معروض' if self.w.advisory else 'متاح'
+        return f'{unit}\n{caption}: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -117,21 +120,29 @@ class DecisionMatrix(QAbstractTableModel):
             if col < 3 or role != Qt.ItemDataRole.DisplayRole:
                 return None
             result = self.w.ranking.get(col-3)
-            if not self.w.data.needs:
+            if self.w.advisory and self.w.ready_serial != self.w.serial:
+                return 'جار الحساب…'
+            if not self.w.data or not self.w.data.needs:
                 return 'حدد المطلوب لحساب الإجمالي'
             if result is None or result.plan is None:
-                return 'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م'
+                return ('لا توجد تغطية كاملة محسوبة' if self.w.advisory else
+                        'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م')
+            if self.w.advisory:
+                return (f'الإجمالي: {ltr(fmt(result.plan.payable))} ج.م' if result.plan.economic==result.plan.payable else
+                        f'المبلغ المتوقع: {ltr(fmt(result.plan.payable))} ج.م\nالتكلفة: {ltr(fmt(result.plan.economic))} ج.م')
             return f'المستحق: {ltr(fmt(result.plan.payable))} ج.م\nالاقتصادي: {ltr(fmt(result.plan.economic))} ج.م'
         entry = self.w.entries[row]
         if role == Qt.ItemDataRole.UserRole:
             return norm_ar(entry['item']['name'])
         if col == 0:
+            if self.w.advisory and role == Qt.ItemDataRole.ToolTipRole and self.references:
+                return self.references.data(entry['item_id'],role)
             return entry['item']['name'] if role == Qt.ItemDataRole.DisplayRole else None
         if col == 1:
             if role == Qt.ItemDataRole.EditRole:
                 return entry['qty']
             if role == Qt.ItemDataRole.ToolTipRole:
-                return 'الاحتياج الفعلي؛ لا ينسخ من المتاح'
+                return 'انقر واكتب عدد القطع التي تريد شراءها' if self.w.advisory else 'الاحتياج الفعلي؛ لا ينسخ من المتاح'
             return ltr(str(entry['qty'])) if role == Qt.ItemDataRole.DisplayRole else None
         if col == 2:
             return self.references.data(entry['item_id'],role) if self.references else None
@@ -141,6 +152,8 @@ class DecisionMatrix(QAbstractTableModel):
         lines = self.lines(index)
         selected = sum(self.w.picks.get(offer.line_ids[i],0) for i,_ in lines)
         current = self.w.plan is not None and self.w.ready_serial == self.w.serial
+        if self.w.advisory and not current and role != Qt.ItemDataRole.EditRole:
+            selected = 0
         if role == Qt.ItemDataRole.BackgroundRole and current and selected:
             return QColor(theme.current_colors()['success_soft'])
         if role == Qt.ItemDataRole.ToolTipRole:
@@ -179,9 +192,14 @@ class DecisionMatrix(QAbstractTableModel):
             available = 'محجوز بعرض بديل'
         issues = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if issues:
-            return f'{issues[0]}\n{unit}\nشراء: {ltr(str(selected))}'
-        chosen = f' · شراء: {ltr(str(selected))} ✓' if selected else ''
-        return f'{unit}\nمتاح: {ltr(available)}{chosen}\n{dot}'
+            label = 'مقترح' if self.w.advisory else 'شراء'
+            return f'{issues[0]}\n{unit}\n{label}: {ltr(str(selected))}'
+        label = 'مقترح' if self.w.advisory else 'شراء'
+        chosen = f' · {label}: {ltr(str(selected))} ✓' if selected else ''
+        caption = 'معروض' if self.w.advisory else 'متاح'
+        if self.w.advisory and selected == entry['qty'] and selected:
+            return f'{unit} ✓\n{caption}: {ltr(available)}\n{dot}'
+        return f'{unit}\n{caption}: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
@@ -231,7 +249,7 @@ class DecisionEditor(DocumentEditor):
         maximum = 2_147_483_647 if source.column()==1 else lines[0][1].available_qty
         self.active_editor = self.quantity_editor(parent,maximum)
         if source.column()>=3:
-            self.active_editor.setPrefix('شراء: ')
+            self.active_editor.setPrefix('مقترح: ' if self.w.advisory else 'شراء: ')
         return self.active_editor
 
     def setEditorData(self, editor, index):

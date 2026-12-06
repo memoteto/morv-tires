@@ -174,6 +174,7 @@ class QuoteAmounts:
     payable: int
     economic: int | None
     warnings: tuple[str, ...]
+    line_payables: tuple[int, ...] = ()
 
 
 def quote_amounts(lines, terms, quantities):
@@ -185,4 +186,5 @@ def quote_amounts(lines, terms, quantities):
                         for line in lines) if unresolved else tuple(lines)
     result = price_basket(calculation, terms, quantities)
     return QuoteAmounts(result.gross, result.discounts, result.freight, result.before_tax,
-                        result.tax, result.payable, None if unresolved else result.economic, result.warnings)
+                        result.tax, result.payable, None if unresolved else result.economic, result.warnings,
+                        tuple(row[1] for row in result.line_values))

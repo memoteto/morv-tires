@@ -203,6 +203,26 @@ jobs:
           Get-Content $f
           if (-not ((Get-Content $f) -match '^ok')) { throw "النتيجة ليست ok" }
           if (-not (Test-Path "$env:MORV_DATA_DIR\morv_tires.db")) { throw "قاعدة البيانات لم تُنشأ" }
+      - name: عملية تجهيز EIR الفرعية داخل النسخة المبنية
+        shell: pwsh
+        run: |
+          $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_eir"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python tools/eir_exe_check.py seed 6
+          if ($LASTEXITCODE -ne 0) { throw "تعذّر تجهيز القاعدة التجريبية" }
+          $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--eir-prepare","--once" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "عملية التجهيز لم تنتهِ خلال 120 ثانية" }
+          if ($p.ExitCode -ne 0) { throw "عملية التجهيز خرجت برمز $($p.ExitCode)" }
+          python tools/eir_exe_check.py verify
+          if ($LASTEXITCODE -ne 0) { throw "الذاكرة المؤقتة ناقصة أو مخالفة للحساب المباشر" }
+          # a helper whose parent is gone must end by itself
+          $parent = Start-Process -FilePath "powershell" -ArgumentList "-NoProfile","-Command","Start-Sleep 600" -PassThru
+          $helper = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--eir-prepare","--parent=$($parent.Id)" -PassThru
+          Start-Sleep 5
+          if ($helper.HasExited) { throw "الأداة الفرعية خرجت والأب حي" }
+          $parent.Kill()
+          if (-not $helper.WaitForExit(90000)) { $helper.Kill(); throw "الأداة الفرعية لم تنتهِ بعد موت الأب" }
+          if (Test-Path "$env:MORV_DATA_DIR\morv.lock") { throw "الأداة الفرعية أخذت قفل النسخة الرئيسية" }
       - name: النسخة الموزّعة لا تُنشئ حسابًا ثابتًا
         shell: pwsh
         run: |

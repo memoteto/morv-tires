@@ -16,12 +16,13 @@ def capture(out):
     from PySide6.QtCore import QRect,QPoint,Qt
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
-    from morv.infra import users,rfq,rfq_awards,purchasing
+    from morv.infra import users,rfq,rfq_awards,purchasing,supplier_offers
     from morv.infra.db.connection import open_db
     from morv.infra.db.migrator import migrate
     from morv.ui.session import Session
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
     from morv.ui.rfq_decision import DecisionDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
@@ -192,6 +193,9 @@ def capture(out):
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
                                   for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('advisory_empty',lambda:SupplierQuoteDialog(session)),
+                                  ('advisory_filled',lambda:SupplierQuoteDialog(session,supplier_offers.get_offer(con,user,incoming.offer_id))),
+                                  ('advisory_compare',lambda:DecisionDialog(session,decisions,advisory=True)),
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
                                   ('incoming_search',lambda:QuoteDialog(session)),
@@ -236,7 +240,7 @@ def capture(out):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
-                        if name.startswith('decision_'):
+                        if name.startswith('decision_') or name=='advisory_compare':
                             if root.data is None or root.running:
                                 raise RuntimeError(f'{name}: comparison did not finish loading')
                             if name!='decision_empty':
@@ -380,9 +384,13 @@ def capture(out):
                                 if not root.rect().contains(bounds):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
-                                if name=='decision_best':
+                                if name in ('decision_best','advisory_compare'):
                                     _capture_decision_option(root,root.financial_button.click,app,out,
                                         tag+'_financial',report,height)
+                                if name=='advisory_compare':
+                                    from morv.ui import rfq_decision_options as options
+                                    _capture_decision_option(root,lambda root=root:options.show_offer_terms(root,0),app,out,
+                                        tag+'_terms',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
@@ -392,14 +400,79 @@ def capture(out):
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
                                     _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
                                 table=root.table
-                                if name in ('decision_best','decision_details'):
+                                if name in ('decision_best','decision_details','advisory_compare'):
                                     _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
+                                if root.advisory:
+                                    rows_height = table.view.verticalHeader().length()
+                                    empty_height = max(0, table.view.viewport().height()-rows_height)
+                                    gap = root.result_card.geometry().top()-table.geometry().bottom()-1
+                                    info['advisory_layout'] = dict(rows_height=rows_height,
+                                        viewport_height=table.view.viewport().height(), empty_height=empty_height,
+                                        table_height=table.height(), result_height=root.result_card.height(),
+                                        result_gap=gap, single=root.single_total.text(),
+                                        distribution=root.distributed_total.text(), saving=root.saving_total.text() or root.saving_economic.text(),
+                                        single_economic=root.single_economic.text(),
+                                        distribution_economic=root.distributed_economic.text())
+                                    from morv.ui.tokens import LAYOUT
+                                    pairs = [(root.single_label, root.single_total),
+                                             (root.distributed_label, root.distributed_total),
+                                             (root.saving_label, root.saving_total)]
+                                    pairs = [(label, value) for label, value in pairs if value.isVisibleTo(root)]
+                                    label_rects = [label.geometry() for label, _ in pairs]
+                                    value_rects = [value.geometry() for _, value in pairs]
+                                    gaps = [max(l.left()-v.right()-1,v.left()-l.right()-1)
+                                            for l,v in zip(label_rects,value_rects,strict=True)]
+                                    info['advisory_layout'].update(
+                                        label_edges=[r.right() for r in label_rects],
+                                        value_edges=[r.right() for r in value_rects],
+                                        column_gaps=gaps,
+                                        currency=root.result_currency.text())
+                                    economic_values = [w for w in (root.single_economic, root.distributed_economic,
+                                                                   root.saving_economic) if w.isVisibleTo(root)]
+                                    info['advisory_layout']['economic_edges'] = [w.geometry().right() for w in economic_values]
+                                    info['advisory_layout']['header_height'] = root.payable_heading.height()
+                                    info['advisory_layout']['summary_left'] = root.result_amounts.mapTo(root.result_card,QPoint()).x()
+                                    info['advisory_layout']['summary_bottom_gap'] = root.body.contentsRect().bottom()-root.result_card.geometry().bottom()
+                                    if (not root.result_currency.isHidden() or root.result_currency.text() or
+                                            info['advisory_layout']['summary_left'] != 0 or
+                                            abs(info['advisory_layout']['summary_bottom_gap']) > LAYOUT['document_spacing']):
+                                        raise RuntimeError(f'{tag}: comparison summary not at bottom left: '+str(info['advisory_layout']))
+                                    print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if len({w.geometry().right() for w in economic_values})>1:
+                                        raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')
+                                    for widget in (*economic_values, root.result_currency,
+                                                   root.payable_heading, root.economic_heading):
+                                        if widget.isVisibleTo(root) and widget.fontMetrics().horizontalAdvance(
+                                                widget.text())>widget.contentsRect().width():
+                                            raise RuntimeError(f'{tag}: tax amount or heading clipped: {widget.text()}')
+                                    if (len({r.right() for r in label_rects})>1 or
+                                            len({r.right() for r in value_rects})>1 or
+                                            any(gap!=LAYOUT['document_metric_gap'] for gap in gaps)):
+                                        raise RuntimeError(f'{tag}: comparison amounts not aligned: '+str(info['advisory_layout']))
+                                    for label,value in pairs:
+                                        for widget in (label,value):
+                                            if max((widget.fontMetrics().horizontalAdvance(line)
+                                                    for line in widget.text().splitlines()),default=0)>widget.contentsRect().width():
+                                                raise RuntimeError(f'{tag}: comparison amount text clipped: {widget.text()}')
+                                    if table.view.viewport().height()<min(rows_height,table.view.rowHeight(0)*2):
+                                        raise RuntimeError(f'{tag}: comparison cannot show two complete rows: '+str(info['advisory_layout']))
+                                    if not root.legend.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant comparison legend exposed')
+                                    if empty_height > table.view.horizontalScrollBar().sizeHint().height()+2*table.view.frameWidth()+table.layout().spacing():
+                                        raise RuntimeError(f'{tag}: unused comparison viewport height {empty_height}')
+                                    if not root.result_card.isVisibleTo(root) or not root.rect().contains(QRect(
+                                            root.result_card.mapTo(root,QPoint()),root.result_card.size())):
+                                        raise RuntimeError(f'{tag}: comparison result not visible inside window')
+                                    if not root.best_button.isHidden() or not root.suggest_button.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant manual calculation buttons exposed')
+                                    if not root.approve_button.isHidden() or not root.conditions.isHidden() or not root.close_button.visibleRegion():
+                                        raise RuntimeError(f'{tag}: advisory comparison exposes approval controls or hides close')
+                                elif not root.approve_button.visibleRegion():
+                                    raise RuntimeError(f'{tag}: approval footer hidden')
                                 if table.view.viewport().height()<table.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
-                                if not root.approve_button.visibleRegion():
-                                    raise RuntimeError(f'{tag}: approval footer hidden')
                                 for col in range(3,root.matrix.columnCount()):
                                     if table.view.columnWidth(col)!=table.summary.columnWidth(col):
                                         raise RuntimeError(f'{tag}: supplier totals lost column alignment')
@@ -461,7 +534,11 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if isinstance(root,SupplierQuoteDialog):
+                                for button in (root.save_btn,root.cancel_btn):
+                                    if not button.visibleRegion().contains(button.rect()):
+                                        raise RuntimeError(f'{tag}: quotation footer action clipped')
+                            if isinstance(root, (RequestDialog, QuoteDialog, TierDialog)):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
@@ -588,6 +665,8 @@ def _measure_decision_text(root, tag, info):
     header = root.table.fixed.horizontalHeader()
     sections = []
     for col in range(3):
+        if header.isSectionHidden(col):
+            continue
         title = root.matrix.headerData(col, Qt.Orientation.Horizontal)
         option = QStyleOptionHeader()
         option.initFrom(header)
