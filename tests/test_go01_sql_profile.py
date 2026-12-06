@@ -94,7 +94,7 @@ def _measure(con, name, fn, repeats):
         # Count VM instructions approximately without changing the query plan.
         ticks = [0]
 
-        def progress():
+        def progress(ticks=ticks):
             ticks[0] += 1
             return 0
 
