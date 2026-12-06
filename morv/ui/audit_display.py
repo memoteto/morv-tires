@@ -68,6 +68,9 @@ EXTRA_ACTIONS.update({
     "sale.quote.accepted": "قبول العرض", "sale.quote.rejected": "رفض العرض",
     "sale.quote.cancelled": "إلغاء العرض", "whatsapp.contact.sale_quote": "محاولة تواصل واتساب: عرض سعر للعميل",
     "email.send.begin": "محاولة إرسال بريد إلكتروني", "email.send.result": "نتيجة إرسال البريد الإلكتروني",
+    "email.credential.save": "حفظ اعتماد البريد على الجهاز",
+    "email.credential.remove": "إبطال اعتماد البريد على الجهاز",
+    "email.credential.restore": "إبطال اعتماد البريد بعد الاستعادة",
 })
 
 _AMOUNT = re.compile(r"-?[0-9]+")

@@ -32,7 +32,7 @@ class EmailSettings(FormBody):
         self.test_btn = icon_button("اختبار الاتصال", "fa6-check")
         self.test_btn.clicked.connect(self.test_connection)
         self.remember = QCheckBox("حفظ كلمة المرور المدخلة على هذا الجهاز")
-        self.remove_btn = icon_button("حذف كلمة المرور المحفوظة", "fa6-trash")
+        self.remove_btn = icon_button("حذف كلمة المرور المحفوظة", "fa6-trash-can")
         self.remove_btn.clicked.connect(self.forget_password)
         self.credential_state = muted("")
         self.credential_state.setWordWrap(True)
