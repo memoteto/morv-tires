@@ -1,0 +1,5 @@
+source_ref=diag/go01-chronology-and-close
+source_sha=a3a31cafbd699204add6d354fc251d2094406411
+checkout_sha=07b87fcf287aae4dbb9c5ec4aac9becb96b9ab03
+run_id=47623083746
+run_attempt=1
