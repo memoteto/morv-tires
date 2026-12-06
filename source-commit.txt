@@ -1,0 +1,5 @@
+source_ref=diag/go02-b3-integrated-recovery
+source_sha=75aefcbe4d3b81561d6bc2f6a4a08dab1213c48c
+checkout_sha=985d2e08a06fd4b12fa4f9024a99239809ae99b1
+run_id=47659488391
+run_attempt=1
