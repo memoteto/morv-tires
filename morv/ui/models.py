@@ -42,6 +42,9 @@ class AuditModel(QAbstractTableModel):
         "bank.reconcile": "مطابقة بنك", "bank.reconcile.cancel": "إلغاء مطابقة بنك",
         "cash.close": "إقفال يومي", "cash.close.cancel": "إلغاء إقفال يومي",
         "safe.count": "جرد صندوق", "safe.count.cancel": "إلغاء جرد صندوق",
+        "email.contact.change": "تعديل بيانات البريد الإلكتروني",
+        "email.consent.restore": "إبطال موافقات البريد بعد الاستعادة",
+        "email.settings.save": "تعديل إعدادات البريد الإلكتروني",
         **EXTRA_ACTIONS,
     }
 
