@@ -8,7 +8,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from morv.core.email_policy import EmailError
-from morv.infra import email_documents, email_transport, users
+from morv.infra import email_config, email_credentials, email_documents, email_transport, users
 from morv.infra.db.connection import db_path, open_db, read_snapshot, transaction
 
 
@@ -40,6 +40,13 @@ def filename(preview):
     return f"{preview.ref.kind}-{safe}.pdf"
 
 
+def attachment_filename(preview):
+    # Keep the staging filename ASCII; MIME carries a separate human-readable name.
+    number = re.sub(r"[^A-Za-z0-9_-]", "_", preview.number)[:60].strip("_") or str(preview.ref.id)
+    label = email_documents.KINDS[preview.ref.kind][2]
+    return f"{label} {number}.pdf"
+
+
 def previous(con, preview):
     row = con.execute("SELECT id,detail FROM audit_log WHERE action='email.send.begin' "
                       "AND entity='email.delivery' AND entity_id=? ORDER BY id DESC LIMIT 1",
@@ -62,14 +69,16 @@ def attempt_status(intent_detail, result):
         return "unknown"
 
 
-def _review(con, by, expected):
+def _review(con, by, expected, credential_token=None):
     if email_documents.prepare(con, by, expected.ref) != expected:
         raise EmailError("تغيرت بيانات المستند أو المستلم أو الحساب؛ أعد فتح المعاينة")
+    if credential_token is not None and email_config.credential_token(con) != credential_token:
+        raise EmailError(email_credentials.CHANGED)
 
 
-def begin(con, by, expected, pdf, message_id, *, prior, confirmed):
+def begin(con, by, expected, pdf, message_id, *, prior, confirmed, credential_token=None):
     with transaction(con):
-        _review(con, by, expected)
+        _review(con, by, expected, credential_token)
         current = previous(con, expected)
         if current != prior:
             raise EmailError("تغير سجل الإرسال؛ أعد فتح المعاينة")
@@ -105,7 +114,7 @@ def finish(con, by, attempt_id, status):
                                     domain=detail["domain"]), ensure_ascii=False))
 
 
-def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=False):
+def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=False, credential_token=None):
     if not isinstance(expected, email_documents.Preview):
         raise EmailError("معاينة المستند غير صالحة")
     if not isinstance(password, str) or not password or len(password) > 4096:
@@ -115,19 +124,20 @@ def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=Fa
     message_id = f"<{uuid4().hex}@{expected.config.sender.rsplit('@', 1)[1]}>"
     # Validate MIME before the durable intent; no SMTP or DB write occurs here.
     email_transport.prepare_message(expected.config, expected.recipient, subject, body,
-                                    pdf=pdf, filename=filename(expected), message_id=message_id)
+                                    pdf=pdf, filename=attachment_filename(expected), message_id=message_id)
     try:
-        attempt = begin(con, by, expected, pdf, message_id, prior=prior, confirmed=confirmed)
+        attempt = begin(con, by, expected, pdf, message_id, prior=prior, confirmed=confirmed,
+                        credential_token=credential_token)
     except sqlite3.Error as error:
         raise EmailError("تعذر تسجيل محاولة البريد؛ لم يُطلب الإرسال") from error
 
     def authorize():
         with read_snapshot(con):
-            _review(con, by, expected)
+            _review(con, by, expected, credential_token)
 
     try:
         status = email_transport.deliver(expected.config, password, expected.recipient, subject, body,
-                                         pdf=pdf, filename=filename(expected), message_id=message_id,
+                                         pdf=pdf, filename=attachment_filename(expected), message_id=message_id,
                                          authorize=authorize)
     except Exception:
         # An unexpected failure after intent must never be presented as proof of non-delivery.
@@ -146,3 +156,17 @@ def send_from_worker(reader, by, expected, subject, body, pdf, password, *, prio
         return send(reader, by, expected, subject, body, pdf, password, prior=prior, confirmed=confirmed)
     with closing(open_db(path)) as con:
         return send(con, by, expected, subject, body, pdf, password, prior=prior, confirmed=confirmed)
+
+
+def send_saved_from_worker(reader, by, expected, subject, body, pdf, *, prior, confirmed=False):
+    # Return None only before a durable intent if the secure store cannot supply a password.
+    path = db_path(reader)
+    if not path:
+        return None
+    with closing(open_db(path)) as con:
+        try:
+            password, token = email_credentials.password_for_send(con, by, expected)
+        except email_credentials.CredentialUnavailable:
+            return None
+        return send(con, by, expected, subject, body, pdf, password, prior=prior,
+                    confirmed=confirmed, credential_token=token)

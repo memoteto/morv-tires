@@ -78,7 +78,7 @@ class ScrollAreaClippingTest(unittest.TestCase):
                     problems += [f"{key} @{width}x{height} sidebar {side}: {c}" for c in self.clipped(win)]
                     if key == "settings":
                         page = win.pages[key]
-                        for route in ("shop", "printing", "whatsapp"):
+                        for route in ("shop", "printing", "whatsapp", "email"):
                             self.assertTrue(page.open_page(route))
                             for _ in range(8):
                                 self.app.processEvents()

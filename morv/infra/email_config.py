@@ -8,6 +8,7 @@ from morv.infra.db.connection import transaction
 
 
 _KEY = "email.config.v1"
+CREDENTIAL_KEY = "email.credential.token.v1"
 
 
 def require_settings(con, by):
@@ -29,12 +30,28 @@ def load(con):
         raise EmailError("إعدادات البريد المحفوظة غير صالحة") from None
 
 
+def account(config):
+    return (config.host, config.port, config.security, config.username, config.sender)
+
+
+def credential_token(con):
+    return settings.get(con, CREDENTIAL_KEY, "")
+
+
+def invalidate_credential(con):
+    if not con.in_transaction:
+        raise EmailError("إبطال اعتماد البريد يتطلب معاملة")
+    return con.execute("DELETE FROM settings WHERE key=?", (CREDENTIAL_KEY,)).rowcount
+
+
 def save(con, by, config, *, expected):
     with transaction(con):
         require_settings(con, by)
         validate_config(config)
         if load(con) != expected:
             raise EmailError("تغيرت إعدادات البريد؛ أعد فتحها قبل الحفظ")
+        if account(config) != account(expected) or not config.enabled:
+            invalidate_credential(con)
         settings.put(con, _KEY, json.dumps(asdict(config), ensure_ascii=False, sort_keys=True))
         users.audit(con, by, "email.settings.save", detail="تعديل إعدادات حساب البريد")
     return config
