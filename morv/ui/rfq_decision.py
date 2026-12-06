@@ -7,7 +7,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
-from morv.core.rfq_compare import Pick, build_plan, compare_offers, line_issues, offer_issues, search
+from morv.core.rfq_compare import Pick, build_plan, compare_offers, dot_notes, line_issues, offer_issues, search
 from morv.core.text import ltr
 from morv.infra import rfq_comparison, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
@@ -584,7 +584,9 @@ class DecisionDialog(DocumentTableDialog):
             message = note or ('اختيار يدوي تقديري' if plan else 'أدخل الكميات المطلوبة لحساب المقارنة.')
             if plan and not plan.complete:
                 message += ' · لا يغطي الاحتياج كاملًا'
-        self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else ''))
+        dot_hints = dot_notes(data.needs, data.offers, plan, data.today) if plan and data.needs else ()
+        self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else '')
+                          +('\nملاحظة DOT:\n'+'\n'.join(dot_hints) if dot_hints else ''))
         self.reason_field.setVisible(bool(plan) and (self.method=='manual' or bool(plan.warnings) or not plan.complete))
         self.shortfall_field.setVisible(bool(plan) and (not plan.complete or bool(plan.warnings)))
         self.shortfall.setText('أعتمد الكميات المختارة رغم النقص والتنبيهات' if plan and not plan.complete else

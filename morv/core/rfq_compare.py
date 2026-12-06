@@ -1,13 +1,17 @@
 """RFQ comparison rules: offer eligibility, plan pricing and bounded search over whole-unit splits."""
 from dataclasses import dataclass
 from itertools import product
+from datetime import date
 import time
 
 from morv.core import dot
+from morv.core.money import fmt
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError
 
 MAX_CASES = 50_000
 MAX_MILLISECONDS = 1000
+DOT_GAP_WEEKS = 8
+UNKNOWN_AGE = 10_000      # an unknown DOT ranks as the oldest when everything else ties
 
 
 @dataclass(frozen=True)
@@ -112,6 +116,54 @@ def line_issues(need: Need, line: QuoteLine, terms: QuoteTerms) -> list[Issue]:
         elif 2000 + dot.mfg_key(line.dot) // 100 < need.minimum_year:
             issues.append(Issue("DOT أقدم من سنة التصنيع المطلوبة", False))
     return issues
+
+
+def _age(line: QuoteLine, today: date) -> int | None:
+    return dot.age_weeks(line.dot, today) if line.dot else None
+
+
+def _staleness(picks, offers, today: str) -> int:
+    """Quantity-weighted DOT age of a plan in weeks: the tie-break that prefers fresher tyres."""
+    day = date.fromisoformat(today)
+    total = 0
+    for pick in picks:
+        age = _age(offers[pick.offer_index].lines[pick.line_index], day)
+        total += pick.qty * (UNKNOWN_AGE if age is None else age)
+    return total
+
+
+def dot_notes(needs, offers, plan: Plan, today: str, gap_weeks: int = DOT_GAP_WEEKS) -> tuple[str, ...]:
+    """Notes where the chosen batch is much older (or of unknown DOT) than another eligible offer's batch."""
+    day = date.fromisoformat(today)
+    usable = [i for i, o in enumerate(offers) if not offer_issues(o, today)]
+    notes = []
+    for pick in plan.picks:
+        chosen_offer = offers[pick.offer_index]
+        chosen = chosen_offer.lines[pick.line_index]
+        need = next((n for n in needs if n.request_line_id == chosen.request_line_id), None)
+        if need is None:
+            continue
+        age = _age(chosen, day)
+        rivals = []
+        for i in usable:
+            for j, line in enumerate(offers[i].lines):
+                if (i, j) == (pick.offer_index, pick.line_index) or line.request_line_id != need.request_line_id:
+                    continue
+                if line_issues(need, line, offers[i].terms):
+                    continue
+                other = _age(line, day)
+                if other is not None and (age is None or other <= age - gap_weeks):
+                    rivals.append((other, line.unit_price, i, line))
+        if not rivals:
+            continue
+        other, price, i, line = min(rivals, key=lambda r: (r[0], r[1], r[2]))
+        extra = f"، وسعره أعلى بـ{fmt(price - chosen.unit_price)}" if price > chosen.unit_price else ""
+        if age is None:
+            notes.append(f"DOT غير معروف للعرض المختار ({chosen_offer.name})؛ عند {offers[i].name} DOT {line.dot}{extra}")
+        else:
+            notes.append(f"DOT {chosen.dot} ({chosen_offer.name}) أقدم بـ{age - other} أسبوعًا من DOT {line.dot} عند "
+                         f"{offers[i].name}{extra}")
+    return tuple(dict.fromkeys(notes))
 
 
 def _need_map(needs):
@@ -343,7 +395,9 @@ def search(needs, offers, price, today: str, *, only_offer: int | None = None, m
             continue
         feasible += 1
         key = (bool(prefer_warning_free and any(r.warnings for _, r in results)),
-               sum(r.economic for _, r in results), sum(r.payable for _, r in results), len(results),
+               sum(r.economic for _, r in results), sum(r.payable for _, r in results),
+               _staleness([Pick(i, j, q) for i, group in groups.items() for j, q in group], offers, today),
+               len(results),
                tuple(sorted((i, j, q) for i, group in groups.items() for j, q in group)))
         if best_key is None or key < best_key:
             best_key, best = key, key[-1]
@@ -367,5 +421,6 @@ def compare_offers(needs, offers, price, today: str, **limits) -> list[OfferResu
         row = OfferResult(index, found.plan, found.proven, found.reasons)
         (ranked if found.plan else left).append(row)
     ranked.sort(key=lambda r: (bool(limits.get("prefer_warning_free") and r.plan.warnings),
-                               r.plan.economic, r.plan.payable, offers[r.offer_index].supplier_id))
+                               r.plan.economic, r.plan.payable, _staleness(r.plan.picks, offers, today),
+                               offers[r.offer_index].supplier_id))
     return ranked + left
