@@ -83,6 +83,7 @@ class PurchaseRequestUiTest(NrvBase):
         _settle(self.app)
         self.assertFalse(dialog.findChildren(DateEdit))
         self.assertTrue(dialog.notes.isHidden())
+        self.assertTrue(dialog.view.isColumnHidden(NeedsModel.REMOVE))
         self.assertGreater(dialog.search.mapTo(dialog, dialog.search.rect().topLeft()).x(),
                            dialog.party.mapTo(dialog, dialog.party.rect().topLeft()).x())
         header = dialog.view.horizontalHeader()
@@ -94,6 +95,8 @@ class PurchaseRequestUiTest(NrvBase):
         self.assertEqual(check.checkState(), Qt.CheckState.Checked)
         self.assertEqual(dialog.model.checked_ids, {self.tire})
         dialog.add_item(self.extra, "tire", "EXTRA")
+        _settle(self.app)
+        self.assertFalse(dialog.view.isColumnHidden(NeedsModel.REMOVE))
         self.assertEqual(check.checkState(), Qt.CheckState.Checked)
         dialog.model.setData(dialog.model.index(0, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
         self.assertEqual(check.checkState(), Qt.CheckState.PartiallyChecked)
@@ -110,6 +113,7 @@ class PurchaseRequestUiTest(NrvBase):
                          pos=dialog.view.visualRect(dialog.model.index(1, NeedsModel.REMOVE)).center())
         self.assertEqual(dialog.model.rowCount(), 1)
         self.assertNotIn(self.extra, dialog.model.checked_ids)
+        self.assertTrue(dialog.view.isColumnHidden(NeedsModel.REMOVE))
         dialog.notes_toggle.click()
         self.assertTrue(dialog.notes.isVisibleTo(dialog))
         dialog.notes.setText("ملاحظات تجريبية")
@@ -149,3 +153,70 @@ class PurchaseRequestUiTest(NrvBase):
         QTest.keyClick(dialog.search, Qt.Key.Key_Return)
         self.assertIn(self.extra, dialog.model.checked_ids)
         self.assertEqual(dialog.model.rowCount(), 2)
+
+    def test_measured_checkbox_centres_column_widths_and_editable_style(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        from morv.ui import theme
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog, NeedsModel
+        from tools.ui_audit import _settle
+
+        self.addCleanup(theme.apply, self.app)
+        self.con.execute("UPDATE items SET min_qty=5 WHERE id=?", (self.extra,))
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            dialog.show()
+            _settle(self.app)
+            view, model = dialog.view, dialog.model
+            header = view.horizontalHeader()
+            header_x = header.checkbox.mapToGlobal(header.indicator_rect().center()).x()
+            self.assertLessEqual(view.columnWidth(0), 2 * view.rowHeight(0))
+            self.assertLess(view.columnWidth(1), view.viewport().width() * 3 // 5)
+            for row in range(model.rowCount()):
+                index = model.index(row, 0)
+                rect = dialog.editor.check_indicator_rect(index)
+                self.assertTrue(rect.isValid())
+                row_x = view.viewport().mapToGlobal(rect.center()).x()
+                self.assertLessEqual(abs(header_x - row_x), 1)
+                self.assertLessEqual(abs(rect.center().x() - view.visualRect(index).center().x()), 2)
+                for column in (2, 3, 4):
+                    self.assertEqual(model.index(row, column).data(Qt.ItemDataRole.TextAlignmentRole),
+                                     Qt.AlignmentFlag.AlignCenter)
+                expected = "danger" if model.rows[row][3] == 0 else "warn"
+                self.assertEqual(model.index(row, 2).data(Qt.ItemDataRole.ForegroundRole).color(),
+                                 QColor(theme.current_colors()[expected]))
+                option = QStyleOptionViewItem()
+                dialog.editor.initStyleOption(option, model.index(row, NeedsModel.QTY))
+                self.assertTrue(option.font.bold())
+                self.assertEqual(option.backgroundBrush.color(), QColor(theme.current_colors()["primary_soft"]))
+            self.assertEqual(view.horizontalScrollBar().maximum(), 0)
+            self.assertLess(dialog.notes_toggle.mapToGlobal(dialog.notes_toggle.rect().center()).x(),
+                            dialog.save_btn.mapToGlobal(dialog.save_btn.rect().center()).x())
+            index = model.index(0, 0)
+            prior = index.data(Qt.ItemDataRole.CheckStateRole)
+            QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                             pos=dialog.editor.check_indicator_rect(index).center())
+            self.assertNotEqual(index.data(Qt.ItemDataRole.CheckStateRole), prior)
+
+    def test_empty_shortage_table_keeps_manual_addition_available(self):
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog, NeedsModel
+        from tools.ui_audit import _settle
+
+        self.con.execute("UPDATE items SET min_qty=0")
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        dialog.show()
+        _settle(self.app)
+        self.assertEqual(dialog.model.rowCount(), 0)
+        self.assertEqual(dialog.view.empty_text, "لا توجد أصناف ناقصة. يمكنك إضافة صنف من البحث.")
+        self.assertFalse(dialog.view.horizontalHeader().checkbox.isEnabled())
+        self.assertTrue(dialog.view.isColumnHidden(NeedsModel.REMOVE))
+        self.assertFalse(dialog.save_btn.isEnabled())
+        dialog.add_item(self.extra, "tire", "EXTRA")
+        _settle(self.app)
+        self.assertEqual(dialog.model.rowCount(), 1)
+        self.assertTrue(dialog.view.horizontalHeader().checkbox.isEnabled())
+        self.assertTrue(dialog.save_btn.isEnabled())
+        self.assertFalse(dialog.view.isColumnHidden(NeedsModel.REMOVE))

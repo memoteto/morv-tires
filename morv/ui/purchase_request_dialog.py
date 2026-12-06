@@ -15,7 +15,7 @@ from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import PartySearch
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import field, icon_button
+from morv.ui.widgets import field, icon_button, space_button_icon
 
 
 class NeedsModel(TupleModel):
@@ -23,11 +23,13 @@ class NeedsModel(TupleModel):
     REMOVE = 5
 
     def __init__(self, rows):
+        center = Qt.AlignmentFlag.AlignCenter
+        leading = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
         super().__init__([
             ("", lambda r: ""), ("الصنف", lambda r: r[2]),
             ("الرصيد", lambda r: ltr(r[3])), ("حد الطلب", lambda r: ltr(r[4])),
             ("المطلوب", lambda r: ltr(r[5])), ("", lambda r: ""),
-        ])
+        ], column_alignments=(center, leading, center, center, center, center))
         self.checked_ids = set()
         self.manual_ids = set()
         self.cell_icons[self.REMOVE] = "fa6-trash-can"
@@ -49,8 +51,12 @@ class NeedsModel(TupleModel):
                     return "إزالة الصنف من الطلب"
             if role == Qt.ItemDataRole.EditRole and index.column() == self.QTY:
                 return row[5]
-            if role == Qt.ItemDataRole.ForegroundRole and index.column() == 2 and row[3] == 0:
-                return QBrush(QColor(theme.current_colors()["danger"]))
+            if role == Qt.ItemDataRole.ToolTipRole and index.column() == self.QTY:
+                return "اضغط لتعديل الكمية المطلوبة"
+            if role == Qt.ItemDataRole.ForegroundRole and index.column() == 2:
+                if row[3] <= 0 or row[3] < row[4]:
+                    color = "danger" if row[3] <= 0 else "warn"
+                    return QBrush(QColor(theme.current_colors()[color]))
         return super().data(index, role)
 
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
@@ -85,7 +91,7 @@ class NeedsModel(TupleModel):
 
 class NeedsEditor(DocumentEditor):
     def __init__(self, parent):
-        super().__init__(parent, consume_return=True)
+        super().__init__(parent, consume_return=True, highlight_editable=True)
 
     def createEditor(self, parent, option, index):
         if index.column() != NeedsModel.QTY:
@@ -114,7 +120,7 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.search = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.add_item, allow_new=False)
         self.search.setPlaceholderText("بحث وإضافة صنف بالاسم أو الكود أو المقاس")
         self.body.addWidget(AdaptiveFields(
-            (field("الصنف", self.search), field("المورد (اختياري)", self.party)),
+            (field("إضافة صنف", self.search), field("المورد (اختياري)", self.party)),
             column_weights=(2, 1)))
         rows = requests.needs(session.con, session.user)
         shortage_ids = {row[0] for row in rows}
@@ -135,9 +141,14 @@ class PurchaseRequestDialog(DocumentTableDialog):
         if original:
             self.model.checked_ids = {line.item_id for line in original.lines}
             self.model.manual_ids = self.model.checked_ids - shortage_ids
-        self.view = self.add_document_table(self.model, NeedsEditor, stretch_column=1, select_all=self.select_all)
+        self.view = self.add_document_table(
+            self.model, NeedsEditor, stretch_column=1, select_all=self.select_all,
+            column_weights={1: 4, 2: 1, 3: 1, 4: 1}, compact_columns={NeedsModel.REMOVE: self.remove_width},
+            empty_text="لا توجد أصناف ناقصة. يمكنك إضافة صنف من البحث.")
         self.view.clicked.connect(self.remove_clicked)
-        self.notes_toggle = icon_button("إضافة ملاحظات", "fa6-chevron-left")
+        self.refresh_remove_column()
+        self.notes_toggle = icon_button("إضافة ملاحظات", "fa6-plus")
+        space_button_icon(self.notes_toggle)
         self.notes_toggle.setCheckable(True)
         self.notes_toggle.setObjectName("link")
         self.notes.hide()
@@ -147,9 +158,11 @@ class PurchaseRequestDialog(DocumentTableDialog):
             self.notes_toggle.setChecked(True)
         self.save_btn = self.add_footer("حفظ الطلب", self.save)
         self.save_btn.setAutoDefault(False)
-        self.add_footer_widget(self.notes_toggle)
+        self.add_footer_widget(self.notes_toggle, trailing=True)
         for signal in (self.model.dataChanged, self.model.rowsInserted, self.model.rowsRemoved):
             signal.connect(self.refresh_save)
+        for signal in (self.model.rowsInserted, self.model.rowsRemoved):
+            signal.connect(self.refresh_remove_column)
         self.refresh_save()
 
     def pick_supplier(self, row):
@@ -185,6 +198,16 @@ class PurchaseRequestDialog(DocumentTableDialog):
         if index.column() == NeedsModel.REMOVE:
             self.editor.finish()
             self.model.remove_manual(index.row())
+
+    def remove_width(self):
+        for row, values in enumerate(self.model.rows):
+            if values[0] in self.model.manual_ids:
+                return self.view.sizeHintForIndex(self.model.index(row, NeedsModel.REMOVE)).width() + 1
+        return 1
+
+    def refresh_remove_column(self, *_args):
+        self.view.setColumnHidden(NeedsModel.REMOVE, not self.model.manual_ids)
+        self.view.columns.schedule()
 
     def refresh_save(self, *_args):
         self.save_btn.setEnabled(bool(self.model.checked_ids))

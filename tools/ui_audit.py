@@ -527,10 +527,16 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
         dlg.editor.finish()
         _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report, dialog=True, screen_h=screen_h)
         header = dlg.view.horizontalHeader()
-        if (not header.checkbox.isVisibleTo(dlg)
+        row_rect = dlg.editor.check_indicator_rect(dlg.model.index(0, 0))
+        row_x = dlg.view.viewport().mapToGlobal(row_rect.center()).x()
+        header_x = header.checkbox.mapToGlobal(header.indicator_rect().center()).x()
+        if (not header.checkbox.isVisibleTo(dlg) or not row_rect.isValid()
                 or header.logicalIndexAt(header.checkbox.geometry().center().x()) != 0
+                or abs(header_x - row_x) > 1
+                or abs(row_rect.center().x() - dlg.view.visualRect(dlg.model.index(0, 0)).center().x()) > 2
+                or dlg.view.horizontalScrollBar().maximum() != 0
                 or not dlg.notes.isHidden()):
-            raise RuntimeError("audit: purchase request header checkbox or collapsed notes")
+            raise RuntimeError("audit: purchase request checkbox alignment, widths or collapsed notes")
         dlg.notes_toggle.click()
         dlg.notes.setText("ملاحظات تجريبية")
         _capture_checked(dlg, app, out, f"dlg_purchase_request_notes_{tag}", report, dialog=True, screen_h=screen_h)

@@ -1,14 +1,16 @@
 """Shared table-document layout: business rules stay in each document model."""
-from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QItemSelectionModel, QRect, QSize, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
                                QStyledItemDelegate, QTableView, QVBoxLayout, QWidget, QSizePolicy,
-                               QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame, QCheckBox)
+                               QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame, QCheckBox,
+                               QStyle, QStyleOptionButton, QStyleOptionViewItem)
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.ui.workers import run_async
-from morv.ui.adaptive_layout import AdaptiveFields
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
+from morv.ui import theme
 from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
 from morv.ui.summary_widgets import amount_row, is_atomic_value, read_only_table
@@ -19,10 +21,26 @@ from morv.ui.widgets import action_row, card, field, icon_button, muted
 class DocumentEditor(QStyledItemDelegate):
     """Commit an open editor before approval, including the keyboard shortcut."""
 
-    def __init__(self, parent, *, consume_return=False):
+    def __init__(self, parent, *, consume_return=False, highlight_editable=False):
         super().__init__(parent)
         self.active_editor = None
         self.consume_return = consume_return
+        self.highlight_editable = highlight_editable
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if self.highlight_editable and index.flags() & Qt.ItemFlag.ItemIsEditable:
+            option.backgroundBrush = QBrush(QColor(theme.current_colors()["primary_soft"]))
+            option.font.setBold(True)
+
+    def check_indicator_rect(self, index, rect=None):
+        view = self.parent()
+        option = QStyleOptionViewItem()
+        option.initFrom(view)
+        option.widget = view
+        option.rect = view.visualRect(index) if rect is None else rect
+        self.initStyleOption(option, index)
+        return view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, view)
 
     def eventFilter(self, watched, event):
         if (self.consume_return and watched is self.active_editor and event.type()==QEvent.Type.KeyPress
@@ -58,6 +76,7 @@ class CheckAllHeader(QHeaderView):
     def __init__(self, view, select_all):
         super().__init__(Qt.Orientation.Horizontal, view)
         self._select_all = select_all
+        self._view = view
         self._rows = view.model()
         self.checkbox = QCheckBox(self.viewport())
         self.checkbox.setAccessibleName("تحديد كل الأصناف")
@@ -72,13 +91,43 @@ class CheckAllHeader(QHeaderView):
             signal.connect(self.sync)
         self.sync()
 
+    def indicator_rect(self):
+        option = QStyleOptionButton()
+        option.initFrom(self.checkbox)
+        option.rect = self.checkbox.rect()
+        return self.checkbox.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self.checkbox)
+
+    def _row_indicator(self, rect=None):
+        index = self._rows.index(0, 0)
+        delegate = self._view.itemDelegate()
+        if index.isValid() and isinstance(delegate, DocumentEditor):
+            return delegate.check_indicator_rect(index, rect)
+        return QRect()
+
+    def preferred_width(self):
+        size = self.checkbox.sizeHint()
+        probe = QRect(0, 0, max(self.sectionSize(0), size.width() + LAYOUT["document_margin_x"]),
+                      LAYOUT["adaptive_table_row_min"])
+        indicator = self._row_indicator(probe)
+        if not indicator.isValid():
+            return size.width() + LAYOUT["document_margin_x"]
+        inset = (probe.right() - indicator.right() if self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+                 else indicator.left() - probe.left())
+        return max(size.width(), indicator.width() + 2 * max(0, inset) + 1)
+
     def _place(self, *_args):
         if not self.count():
             return
         size = self.checkbox.sizeHint()
-        x = self.sectionViewportPosition(0) + (self.sectionSize(0) - size.width()) // 2
+        self.checkbox.resize(size)
+        indicator = self._row_indicator()
+        center = self.sectionViewportPosition(0) + self.sectionSize(0) // 2
+        if indicator.isValid():
+            global_point = self._view.viewport().mapToGlobal(indicator.center())
+            center = self.viewport().mapFromGlobal(global_point).x()
+        x = center - self.indicator_rect().center().x()
         y = (self.viewport().height() - size.height()) // 2
-        self.checkbox.setGeometry(x, y, size.width(), size.height())
+        self.checkbox.move(x, y)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -96,6 +145,20 @@ class CheckAllHeader(QHeaderView):
     def _clicked(self):
         self._select_all(len(self._rows.checked_ids) != self._rows.rowCount())
         self.sync()
+
+
+class DocumentTableView(QTableView):
+    def __init__(self, empty_text=""):
+        super().__init__()
+        self.empty_text = empty_text
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.empty_text and self.model() is not None and not self.model().rowCount():
+            painter = QPainter(self.viewport())
+            painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+            painter.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter, self.empty_text)
+            painter.end()
 
 
 class DocumentTableDialog(Modal):
@@ -172,8 +235,9 @@ class DocumentTableDialog(Modal):
         self.all_btn.setEnabled(any(r.available > 0 for r in self.model.rows))
         self.clear_btn.setEnabled(any(self.model.quantities))
 
-    def add_document_table(self, model, delegate, *, stretch_column, select_all=None):
-        view = QTableView()
+    def add_document_table(self, model, delegate, *, stretch_column, select_all=None,
+                           column_weights=None, compact_columns=(), empty_text=""):
+        view = DocumentTableView(empty_text) if empty_text else QTableView()
         view.setModel(model)
         if select_all is not None:
             view.setObjectName("checkedList")
@@ -191,11 +255,19 @@ class DocumentTableDialog(Modal):
         view.verticalHeader().setDefaultSectionSize(LAYOUT["adaptive_table_row_min"])
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         view.horizontalHeader().setSectionResizeMode(stretch_column, QHeaderView.ResizeMode.Stretch)
-        if select_all is not None:
+        if column_weights is not None:
+            compact = dict(compact_columns)
+            if select_all is not None:
+                compact[0] = view.horizontalHeader().preferred_width
+            view.columns = AdaptiveTableColumns(view, column_weights, {}, multiline_rows=False,
+                                                compact_columns=compact)
+            for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
+                signal.connect(view.columns.schedule)
+        elif select_all is not None:
             header = view.horizontalHeader()
+            header.setMinimumSectionSize(1)
             header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-            header.resizeSection(0, max(header.minimumSectionSize(),
-                                       header.checkbox.sizeHint().width() + LAYOUT["document_margin_x"]))
+            header.resizeSection(0, header.preferred_width())
         view.setMinimumHeight(LAYOUT["document_table_min"])
         self.body.addWidget(view, 1)
         return view

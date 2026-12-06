@@ -307,11 +307,12 @@ class AdaptiveSplit(QWidget):
 class AdaptiveTableColumns(QObject):
     """Opt-in measured column allocation for tables with flexible text and compact controls."""
 
-    def __init__(self, table, text_weights, controls, *, multiline_rows=True):
+    def __init__(self, table, text_weights, controls, *, multiline_rows=True, compact_columns=None):
         super().__init__(table)
         self.table = table
         self.text_weights = dict(text_weights)
         self.controls = dict(controls)
+        self.compact_columns = dict(compact_columns or {})
         header = table.horizontalHeader()
         # Qt's automatic minimum can be wider than an entire check-state cell.
         header.setMinimumSectionSize(1)
@@ -389,12 +390,15 @@ class AdaptiveTableColumns(QObject):
         if sum(text_need.values()) + sum(controls.values()) > width:
             self._headers(True)
             controls = {c: self._natural_width(c) for c in self.controls if not self.table.isColumnHidden(c)}
-        budget = width - sum(controls.values())
+        compact = {c: max(1, measure()) if measure else self._natural_width(c)
+                   for c, measure in self.compact_columns.items() if not self.table.isColumnHidden(c)}
+        budget = width - sum(controls.values()) - sum(compact.values())
         minima = text_need
         if sum(minima.values()) > budget:
             minima = {c: max(1, header.sectionSizeHint(c)) + 1 for c in text_need}
         widths = self._weighted_widths(budget, minima)
         widths.update(controls)
+        widths.update(compact)
         for col, size in widths.items():
             if self.table.columnWidth(col) != size:
                 self.table.setColumnWidth(col, size)
