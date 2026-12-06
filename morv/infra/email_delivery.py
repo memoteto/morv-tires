@@ -1,0 +1,147 @@
+"""Record an email attempt before SMTP, with live reauthorization and no automatic retry."""
+import json
+import re
+import sqlite3
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from uuid import uuid4
+
+from morv.core.email_policy import EmailError
+from morv.infra import email_documents, email_transport, users
+from morv.infra.db.connection import db_path, open_db, read_snapshot, transaction
+
+
+_PROCESS = uuid4().hex
+_STATUSES = ("accepted", "rejected", "not_sent", "unknown")
+
+
+@dataclass(frozen=True)
+class Previous:
+    id: int
+    status: str
+
+
+@dataclass(frozen=True)
+class Result:
+    attempt_id: int
+    status: str
+
+
+def _key(preview):
+    # A new message body, PDF timestamp or template must not silently bypass duplicate protection.
+    body = json.dumps([asdict(preview.ref), preview.party_kind, preview.party_id, preview.recipient],
+                      ensure_ascii=False, sort_keys=True)
+    return sha256(body.encode("utf-8")).hexdigest()
+
+
+def filename(preview):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", preview.number)[:70].strip("_") or str(preview.ref.id)
+    return f"{preview.ref.kind}-{safe}.pdf"
+
+
+def previous(con, preview):
+    row = con.execute("SELECT id,detail FROM audit_log WHERE action='email.send.begin' "
+                      "AND entity='email.delivery' AND entity_id=? ORDER BY id DESC LIMIT 1",
+                      (_key(preview),)).fetchone()
+    if row is None:
+        return None
+    result = con.execute("SELECT detail FROM audit_log WHERE action='email.send.result' "
+                         "AND entity='email.attempt' AND entity_id=? ORDER BY id DESC LIMIT 1",
+                         (str(row[0]),)).fetchone()
+    try:
+        if result:
+            status = json.loads(result[0])["status"]
+            if status not in _STATUSES:
+                raise ValueError
+        else:
+            status = "pending" if json.loads(row[1])["process"] == _PROCESS else "unknown"
+    except (ValueError, KeyError, TypeError):
+        status = "unknown"
+    return Previous(row[0], status)
+
+
+def _review(con, by, expected):
+    if email_documents.prepare(con, by, expected.ref) != expected:
+        raise EmailError("تغيرت بيانات المستند أو المستلم أو الحساب؛ أعد فتح المعاينة")
+
+
+def begin(con, by, expected, pdf, message_id, *, prior, confirmed):
+    with transaction(con):
+        _review(con, by, expected)
+        current = previous(con, expected)
+        if current != prior:
+            raise EmailError("تغير سجل الإرسال؛ أعد فتح المعاينة")
+        if current and current.status == "pending":
+            raise EmailError("توجد محاولة إرسال قائمة؛ لا يمكن تكرارها")
+        if current and current.status in ("accepted", "unknown") and confirmed is not True:
+            raise EmailError("راجع نتيجة المحاولة السابقة وأكد إعادة الإرسال صراحة")
+        detail = json.dumps(dict(
+            kind=expected.ref.kind, reference=expected.number, party_kind=expected.party_kind,
+            party_id=expected.party_id, domain=expected.recipient.rsplit("@", 1)[1],
+            process=_PROCESS, pdf_sha256=sha256(pdf).hexdigest(), message_id=message_id), ensure_ascii=False)
+        users.audit(con, by, "email.send.begin", "email.delivery", _key(expected), detail)
+        return con.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def finish(con, by, attempt_id, status):
+    if status not in _STATUSES:
+        raise EmailError("نتيجة إرسال غير صالحة")
+    with transaction(con):
+        row = con.execute("SELECT user_id,detail FROM audit_log WHERE id=? AND action='email.send.begin'",
+                          (attempt_id,)).fetchone()
+        if row is None or by is None or row[0] != by.id:
+            raise EmailError("محاولة البريد غير موجودة أو لا تخص المستخدم")
+        result = con.execute("SELECT detail FROM audit_log WHERE action='email.send.result' "
+                             "AND entity='email.attempt' AND entity_id=?", (str(attempt_id),)).fetchone()
+        if result:
+            if json.loads(result[0])["status"] != status:
+                raise EmailError("سُجلت نتيجة مختلفة لهذه المحاولة")
+            return
+        detail = json.loads(row[1])
+        users.audit(con, by, "email.send.result", "email.attempt", attempt_id,
+                    json.dumps(dict(status=status, kind=detail["kind"], reference=detail["reference"],
+                                    domain=detail["domain"]), ensure_ascii=False))
+
+
+def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=False):
+    if not isinstance(expected, email_documents.Preview):
+        raise EmailError("معاينة المستند غير صالحة")
+    if not isinstance(password, str) or not password or len(password) > 4096:
+        raise EmailError("أدخل كلمة مرور تطبيق البريد")
+    if not isinstance(pdf, bytes):
+        raise EmailError("يلزم إرفاق المستند المعتمد بصيغة PDF")
+    message_id = f"<{uuid4().hex}@{expected.config.sender.rsplit('@', 1)[1]}>"
+    # Validate MIME before the durable intent; no SMTP or DB write occurs here.
+    email_transport.prepare_message(expected.config, expected.recipient, subject, body,
+                                    pdf=pdf, filename=filename(expected), message_id=message_id)
+    try:
+        attempt = begin(con, by, expected, pdf, message_id, prior=prior, confirmed=confirmed)
+    except sqlite3.Error as error:
+        raise EmailError("تعذر تسجيل محاولة البريد؛ لم يُطلب الإرسال") from error
+
+    def authorize():
+        with read_snapshot(con):
+            _review(con, by, expected)
+
+    try:
+        status = email_transport.deliver(expected.config, password, expected.recipient, subject, body,
+                                         pdf=pdf, filename=filename(expected), message_id=message_id,
+                                         authorize=authorize)
+    except Exception:
+        # An unexpected failure after intent must never be presented as proof of non-delivery.
+        status = "unknown"
+    try:
+        finish(con, by, attempt, status)
+    except (sqlite3.Error, ValueError) as error:
+        raise EmailError("تعذر حفظ نتيجة الإرسال؛ تحقق من الخادم ولا تكرر المحاولة") from error
+    return Result(attempt, status)
+
+
+def send_from_worker(reader, by, expected, subject, body, pdf, password, *, prior, confirmed=False):
+    # The existing worker owns a read-only connection; a separate writer lives in this thread only.
+    path = db_path(reader)
+    if not path:
+        return send(reader, by, expected, subject, body, pdf, password, prior=prior, confirmed=confirmed)
+    with closing(open_db(path)) as con:
+        return send(con, by, expected, subject, body, pdf, password, prior=prior, confirmed=confirmed)

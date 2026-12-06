@@ -117,6 +117,13 @@ class QuoteDocumentPreview(printing._PagedPreview):
             button = icon_button("واتساب", "fa6-whatsapp")
             button.clicked.connect(self.share)
             self.add_footer_widget(button)
+        from morv.ui.email_documents import can_open, open_ref
+        from morv.infra.email_documents import Ref
+        if not historical and can_open(session, "sale_quote", quote["quote_id"]):
+            email = icon_button("البريد الإلكتروني", "fa6-envelope")
+            email.clicked.connect(lambda: open_ref(
+                self, self.session, Ref("sale_quote", self.quote["quote_id"], self.quote["revision_id"])))
+            self.add_footer_widget(email)
 
     def _review(self):
         current = sale_quotes.get_quote(self.session.con, self.session.user, self.quote["quote_id"],

@@ -197,6 +197,10 @@ class PurchasesListPage(ListPage):
             send_back = QPushButton("مرتجع للمورد")
             send_back.clicked.connect(lambda: self.open_return(inv))
             self.actions(send_back)
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "purchase_invoice", row_id):
+            self.record_feature_action("purchase.email.documents", "إرسال بالبريد",
+                                       lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
 
     def open_return(self, inv) -> None:
         dlg = PurchaseReturnDialog(self.session, inv.supplier_id, inv.supplier_name, self, invoice_id=inv.id)

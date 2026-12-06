@@ -108,6 +108,10 @@ class SalesPage(ListPage):
             btn.clicked.connect(lambda: self.open_return(row_id))
             buttons.append(btn)
         self.actions(*buttons)
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "sale", row_id):
+            self.record_feature_action("sale.email.documents", "إرسال بالبريد",
+                                       lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope")
         try:
             returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
         except WhatsAppError:

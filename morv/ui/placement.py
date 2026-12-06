@@ -54,6 +54,11 @@ FEATURE_SLOT = {
     "sale.return.create": "record_actions",
     "sale.quote.edit": "record_actions",
     **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
+    "sale.email.documents": "record_actions",
+    "purchase.email.documents": "record_actions",
+    "customer.email.documents": "record_actions",
+    "supplier.email.documents": "record_actions",
+    "installment.email.documents": "record_actions",
     "sale.whatsapp.preview": "record_actions",
     "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
@@ -102,6 +107,11 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    "sale.email.documents": ("sales_page", "SalesPage"),
+    "purchase.email.documents": ("purchases_page", "PurchasesListPage"),
+    "customer.email.documents": ("customers_page", "CustomersPage"),
+    "supplier.email.documents": ("suppliers_page", "SuppliersPage"),
+    "installment.email.documents": ("installments_page", "ContractsPage"),
     "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
     **{f"sale.quote.{name}": ("sale_quotes_page", "SaleQuotesPage")
        for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
