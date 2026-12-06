@@ -184,65 +184,123 @@ def build_plan(needs, offers, picks, price, today: str) -> Plan:
                 tuple(baskets), shortfalls, tuple(dict.fromkeys(warnings)))
 
 
-def _ways(total: int, caps: list[int]) -> int:
+class _SearchStopped(Exception):
+    pass
+
+
+def _ways(total: int, caps: list[int], limit=MAX_CASES, check=lambda: None) -> int:
+    # Count only up to the proof limit; complementing quantities reduces the table size.
+    total = min(total, sum(caps) - total)
+    if total < 0:
+        return 0
+    if total == 0 or len(caps) == 1:
+        return 1
+    if total > limit:
+        return limit + 1
     table = [1] + [0] * total
     for cap in caps:
-        table = [sum(table[max(0, n - cap):n + 1]) for n in range(total + 1)]
+        check()
+        window = 0
+        counts = []
+        for n in range(total + 1):
+            if n % 256 == 0:
+                check()
+            window += table[n]
+            if n > cap:
+                window -= table[n - cap - 1]
+            counts.append(min(window, limit + 1))
+        table = counts
     return table[total]
 
 
-def _splits(total: int, caps: list[int], candidates, limit: int):
-    """Vectors over the cells summing to total; the last cell takes the remainder."""
+def _splits(total: int, caps: list[int], candidates, limit: int, check):
     rest = [0] * (len(caps) + 1)
     for i in range(len(caps) - 1, -1, -1):
         rest[i] = rest[i + 1] + caps[i]
-    found: list[list[int]] = []
+    found = []
 
-    def walk(i, left, acc):
-        if len(found) >= limit:
-            return
-        if i == len(caps) - 1:
-            if left <= caps[i]:
-                found.append(acc + [left])
-            return
-        for qty in candidates(i, left):
-            if left - qty <= rest[i + 1]:
-                walk(i + 1, left - qty, acc + [qty])
+    def choices(i, left):
+        low, top = max(0, left - rest[i + 1]), min(caps[i], left)
+        return iter(candidates(i, left, low, top))
 
-    walk(0, total, [])
+    stack = [(total, choices(0, total))]
+    path = []
+    while stack and len(found) < limit:
+        check()
+        left, iterator = stack[-1]
+        qty = next(iterator, None)
+        if qty is None:
+            stack.pop()
+            if path:
+                path.pop()
+        elif len(stack) == len(caps):
+            found.append([*path, qty])
+        else:
+            path.append(qty)
+            stack.append((left - qty, choices(len(stack), left - qty)))
     return found
 
 
+def _candidate_quantities(line, terms, left, low, top):
+    marks = {low, top}
+    marks.update(q for tier in line.tiers for q in (tier.minimum - 1, tier.minimum)
+                 if low <= q <= top)
+    if terms.minimum_order or terms.free_freight_at is not None or terms.order_tiers:
+        # These are search seeds, not proofs of the commercial threshold after basket pricing.
+        marks.update((left // 2, (left + 1) // 2))
+        thresholds = [terms.minimum_order, terms.free_freight_at or 0]
+        thresholds.extend(tier.minimum_value for tier in terms.order_tiers)
+        for value in thresholds:
+            q = (value + line.unit_price - 1) // line.unit_price
+            marks.update((q - 1, q, q + 1, left - q))
+        marks.update(tier.minimum_qty for tier in terms.order_tiers)
+    return sorted((q for q in marks if low <= q <= top), reverse=True)
+
+
 def search(needs, offers, price, today: str, *, only_offer: int | None = None, max_cases: int = MAX_CASES,
-           max_ms: int = MAX_MILLISECONDS, clock=time.monotonic_ns, cancelled=lambda: False) -> Suggestion:
+           max_ms: int = MAX_MILLISECONDS, clock=time.monotonic_ns, cancelled=lambda: False,
+           prefer_warning_free=False) -> Suggestion:
     """Cheapest complete plan by economic cost; proven only when every whole-unit split was priced."""
     start = clock()
-    usable = [i for i, o in enumerate(offers)
-              if (only_offer is None or i == only_offer) and not offer_issues(o, today)]
-    cells, reasons = [], []
-    for need in needs:
-        mine = [(i, j) for i in usable for j, line in enumerate(offers[i].lines)
-                if line.request_line_id == need.request_line_id and not line_issues(need, line, offers[i].terms)]
-        mine.sort(key=lambda c: (offers[c[0]].lines[c[1]].unit_price, c))
-        if sum(offers[i].lines[j].available_qty for i, j in mine) < need.qty:
-            reasons.append(f"لا توجد كمية مؤهلة تغطي السطر {need.request_line_id}")
-        cells.append(mine)
-    if reasons:
-        return Suggestion(None, True, 0, 0, (clock() - start) // 1_000_000, "", tuple(reasons))
-    caps = [[min(offers[i].lines[j].available_qty, need.qty) for i, j in mine] for need, mine in zip(needs, cells, strict=True)]
-    space = 1
-    for need, cap in zip(needs, caps, strict=True):
-        space *= _ways(need.qty, cap)
-    exhaustive = space <= max_cases
-    options = []
-    for need, mine, cap in zip(needs, cells, caps, strict=True):
-        def candidates(i, left, mine=mine, cap=cap):
-            top = min(cap[i], left)
-            if exhaustive:
-                return range(top, -1, -1)
-            marks = {0, top, *(t.minimum for t in offers[mine[i][0]].lines[mine[i][1]].tiers if t.minimum <= top)}
-            return sorted(marks, reverse=True)
-        options.append(_splits(need.qty, cap, candidates, max_cases))
+    def check():
+        if cancelled():
+            raise _SearchStopped("cancelled")
+        if (clock() - start) // 1_000_000 > max_ms:
+            raise _SearchStopped("time")
+
+    try:
+        check()
+        usable = [i for i, o in enumerate(offers)
+                  if (only_offer is None or i == only_offer) and not offer_issues(o, today)]
+        cells, reasons = [], []
+        for need in needs:
+            check()
+            mine = [(i, j) for i in usable for j, line in enumerate(offers[i].lines)
+                    if line.request_line_id == need.request_line_id and not line_issues(need, line, offers[i].terms)]
+            mine.sort(key=lambda c: (offers[c[0]].lines[c[1]].unit_price, c))
+            if sum(offers[i].lines[j].available_qty for i, j in mine) < need.qty:
+                reasons.append(f"لا توجد كمية مؤهلة تغطي السطر {need.request_line_id}")
+            cells.append(mine)
+        if reasons:
+            return Suggestion(None, True, 0, 0, (clock() - start) // 1_000_000, "", tuple(reasons))
+        caps = [[min(offers[i].lines[j].available_qty, need.qty) for i, j in mine]
+                for need, mine in zip(needs, cells, strict=True)]
+        space = 1
+        for need, cap in zip(needs, caps, strict=True):
+            space *= _ways(need.qty, cap, max_cases, check)
+            if space > max_cases:
+                break
+        exhaustive = space <= max_cases
+        options = []
+        for need, mine, cap in zip(needs, cells, caps, strict=True):
+            def candidates(i, left, low, top, mine=mine):
+                if exhaustive:
+                    return range(top, low - 1, -1)
+                oi, li = mine[i]
+                return _candidate_quantities(offers[oi].lines[li], offers[oi].terms, left, low, top)
+            options.append(_splits(need.qty, cap, candidates, max_cases, check))
+    except _SearchStopped as error:
+        return Suggestion(None, False, 0, 0, (clock() - start) // 1_000_000, str(error))
     cache, best, best_key = {}, None, None
     examined = feasible = 0
     stopped = ""
@@ -284,12 +342,13 @@ def search(needs, offers, price, today: str, *, only_offer: int | None = None, m
                 failures.append(bad[0])
             continue
         feasible += 1
-        key = (sum(r.economic for _, r in results), sum(r.payable for _, r in results), len(results),
+        key = (bool(prefer_warning_free and any(r.warnings for _, r in results)),
+               sum(r.economic for _, r in results), sum(r.payable for _, r in results), len(results),
                tuple(sorted((i, j, q) for i, group in groups.items() for j, q in group)))
         if best_key is None or key < best_key:
-            best_key, best = key, key[3]
+            best_key, best = key, key[-1]
     if best is None:
-        return Suggestion(None, exhaustive and not stopped, examined, feasible, (clock() - start) // 1_000_000, stopped,
+        return Suggestion(None, exhaustive and not stopped, examined, feasible, (clock() - start) // 1_000_000, stopped or ("" if exhaustive else "restricted"),
                           tuple(failures) or ("لا توجد خطة كاملة تحقق شروط العروض",))
     plan = build_plan(needs, offers, [Pick(i, j, q) for i, j, q in best], price, today)
     return Suggestion(plan, exhaustive and not stopped, examined, feasible, (clock() - start) // 1_000_000,
@@ -307,5 +366,6 @@ def compare_offers(needs, offers, price, today: str, **limits) -> list[OfferResu
         found = search(needs, offers, price, today, only_offer=index, **limits)
         row = OfferResult(index, found.plan, found.proven, found.reasons)
         (ranked if found.plan else left).append(row)
-    ranked.sort(key=lambda r: (r.plan.economic, r.plan.payable, offers[r.offer_index].supplier_id))
+    ranked.sort(key=lambda r: (bool(limits.get("prefer_warning_free") and r.plan.warnings),
+                               r.plan.economic, r.plan.payable, offers[r.offer_index].supplier_id))
     return ranked + left

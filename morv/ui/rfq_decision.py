@@ -1,5 +1,6 @@
 """Independent need entry and supplier decision matrix with centrally priced purchase plans."""
 import uuid
+from dataclasses import replace
 
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
@@ -78,7 +79,7 @@ class DecisionDialog(DocumentTableDialog):
         if advisory:
             options = [options[i] for i in (3,5)]
             options.extend([('آخر شراء والمخزون',self.show_item_history,True),
-                            ('الأصناف المشتركة فقط',lambda:self.prepare_items(common=True),True),
+                            ('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
                             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
                             ('تحديث المقارنة',lambda:self.invalidate('suggestion'),True),
                             ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
@@ -280,7 +281,9 @@ class DecisionDialog(DocumentTableDialog):
         current = {entry['item_id'] for entry in self.entries}
         common = {item for item, offers in appearances.items() if len(offers) == len(self.data.offers)}
         visibility = {
-            'الأصناف المشتركة فقط': bool(current & (appearances.keys() - common)),
+            'الأصناف المشتركة والمطلوبة': any(entry['item_id'] not in common and not (
+                entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
+                for entry in self.entries),
             'كل الأصناف المعروضة': bool(appearances.keys() - current),
             'اختيار الدفعات والكميات': bool(supplier_cell and self.matrix.lines(self.proxy.mapToSource(index))),
             'ربط البدائل': bool(self.alternative_source_ids()),
@@ -307,9 +310,9 @@ class DecisionDialog(DocumentTableDialog):
         tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
         self.payable_heading.setVisible(tax_columns)
         self.economic_heading.setVisible(tax_columns)
-        self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل')
+        self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل مؤهل')
         self.distributed_total.setText(self.advisory_amount(current, current_proven)
-                                       if current else 'لا توجد نتيجة كاملة بلا تنبيهات')
+                                       if current else 'لا توجد نتيجة كاملة مؤهلة')
         for value, plan, visible in ((self.single_economic, single, True),
                                      (self.distributed_economic, current, not self.single_offer)):
             value.setText(ltr(fmt(plan.economic)) if plan else '—')
@@ -326,19 +329,26 @@ class DecisionDialog(DocumentTableDialog):
         self.saving_economic.hide()
         self.saving_total.clear()
         self.saving_economic.clear()
-        candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete and not r.plan.warnings]
-        best = min(candidates, key=lambda r: (r.plan.economic, r.plan.payable), default=None)
-        proven_single = bool(best and all(r.proven for r in self.ranking.values()))
+        candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete]
+        best = min(candidates, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable), default=None)
+        proven_single = bool(best and not best.plan.warnings and all(r.proven for r in self.ranking.values()))
         plan = self.plan
-        complete = plan if plan and plan.complete and not plan.warnings else None
-        self.advisory_proven = bool(complete and found and found.proven and found.plan == complete)
+        complete = plan if plan and plan.complete and not any(
+            self.data.offers[index].terms.unmodeled_conditions.strip() for index, _ in plan.baskets) else None
+        self.advisory_proven = bool(complete and not complete.warnings and found and found.proven
+                                    and found.plan == complete)
         self.financial_button.setText('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة')
         self.distributed_label.setText('الشراء بأفضل الأسعار' if self.advisory_proven else 'الشراء حسب المقارنة')
         single = best.plan if best else None
         if self.single_offer and complete:
             single, proven_single = complete, self.advisory_proven
         tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
+        if not single and any(not r.proven for r in self.ranking.values()):
+            self.single_total.setText('لم يُعثر على عرض كامل')
+        if not complete and found and not found.proven:
+            self.distributed_total.setText('البحث المحدود لم يجد تغطية')
         self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
+        self.distributed_total.setToolTip('\n'.join(complete.warnings) if complete else '')
         self.distributed_label.setVisible(not self.single_offer)
         self.distributed_total.setVisible(not self.single_offer)
         if proven_single and self.advisory_proven and not self.single_offer:
@@ -364,6 +374,10 @@ class DecisionDialog(DocumentTableDialog):
 
     def add_need(self, item_id, _kind, name):
         self.finish_editors()
+        if self.advisory and any(entry['item_id'] == item_id and not entry['year'] and not entry.get('notes')
+                                 for entry in self.entries):
+            self.notice.show_message('الصنف موجود بالفعل؛ عدّل كميته المطلوبة في الجدول')
+            return
         self.matrix.beginResetModel()
         self.entries.append(dict(item_id=item_id,item=dict(id=item_id,name=name),qty=0,year=None))
         self.matrix.endResetModel()
@@ -456,10 +470,19 @@ class DecisionDialog(DocumentTableDialog):
                     if not issues and not line_issues(need,line,offer.terms) and line.available_qty>=need.qty:
                         eligible.setdefault(key,[]).append(line)
             if data.needs:
-                ranked = compare_offers(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
+                ranked = compare_offers(data.needs,data.offers,price_basket,data.today,cancelled=cancelled,
+                                        prefer_warning_free=self.advisory)
                 ranking = {r.offer_index:r for r in ranked}
                 if self.advisory or operation=='suggestion':
-                    found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
+                    found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled,
+                                   prefer_warning_free=self.advisory)
+                    if self.advisory and not found.proven:
+                        # A bounded distribution must not discard a known feasible single-supplier plan.
+                        baseline = next((r.plan for r in ranked if r.plan and r.plan.complete), None)
+                        def plan_key(candidate):
+                            return bool(candidate.warnings), candidate.economic, candidate.payable
+                        if baseline and (not found.plan or plan_key(baseline) < plan_key(found.plan)):
+                            found = replace(found, plan=baseline)
                 if operation=='best_complete':
                     full = [r for r in ranked if r.plan and r.plan.complete]
                     if full:
@@ -477,7 +500,13 @@ class DecisionDialog(DocumentTableDialog):
                 elif operation=='suggestion':
                     plan, method = found.plan, 'suggestion'
                     note = (('أقل تكلفة محسوبة بين الموردين' if self.advisory else 'أفضل توزيع للشراء') if found.proven else
-                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد تغطية كاملة: '+' · '.join(found.reasons)
+                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else (
+                                'لا توجد تغطية كاملة مؤهلة' if found.proven else
+                                'لم يعثر البحث المحدود على تغطية كاملة؛ لا يعني ذلك تعذرها')
+                    if not plan and found.reasons:
+                        note += ': '+' · '.join(found.reasons)
+                    if self.advisory and plan and plan.warnings:
+                        note = 'نتيجة تقديرية تحتاج مراجعة التنبيهات'
                 elif any(picks.values()):
                     chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
                               for li,lid in enumerate(o.line_ids) if picks.get(lid)]
@@ -545,6 +574,8 @@ class DecisionDialog(DocumentTableDialog):
         self.totals.endResetModel()
         self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
         self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
+        if self.advisory:
+            self.references.clear()
         self.references.ensure([r['item_id'] for r in self.entries])
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
                            'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else
@@ -741,8 +772,6 @@ class DecisionDialog(DocumentTableDialog):
         if self.advisory and not text.startswith('تعذر'):
             if not self.wanted():
                 headline = 'اكتب الكمية المطلوبة في الجدول؛ تُحسب النتيجة تلقائيًا.'
-            elif self.plan and self.plan.complete and not self.plan.warnings and self.operation=='suggestion':
-                headline = 'الأسعار تقديرية حسب العروض المحددة.'
         self.status.setText(headline+suffix)
         self.status.show()
 

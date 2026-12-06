@@ -84,8 +84,9 @@ def choose_lots(window, index):
             return
         _,line = lines[row]
         source = window.data.sources[offer.line_ids[lines[row][0]]]
-        details.setPlainText('\n'.join([
-            f'هوية الدفعة: {source["lot"]} · مجموعة الإتاحة: {source["group"]} · مفتاح المورد: {line.lot_key}',
+        technical = [] if window.advisory else [
+            f'هوية الدفعة: {source["lot"]} · مجموعة الإتاحة: {source["group"]} · مفتاح المورد: {line.lot_key}']
+        details.setPlainText('\n'.join(technical + [
             f'المطابقة: {dict(match="مطابق",different="مختلف",unknown="غير مؤكد")[line.conformity]}',
             f'الخصم: {fmt(line.discount.value)} {"%" if line.discount.kind=="percent" else "ج.م"}',
             'معدل الضريبة: '+('غير محدد' if line.tax_rate_bp is None else fmt(line.tax_rate_bp)+'%'),
@@ -209,11 +210,14 @@ def edit_matches(window):
 
 
 def advisory_term_details(offer, metadata):
+    return commercial_term_details(offer.terms, metadata)
+
+
+def commercial_term_details(terms, metadata=None):
     from morv.core.money import fmt
     from morv.core.text import ltr
     from morv.ui.rfq_fields import BASES, CHOICES, PRICE_MODES
 
-    terms = offer.terms
     def amount(value):
         return ltr(fmt(value)) + ' ج.م'
 
@@ -224,11 +228,12 @@ def advisory_term_details(offer, metadata):
         return dict(CHOICES[key])[getattr(terms, key)]
 
     rows = []
-    if metadata['reference']:
-        rows.append(('رقم عرض المورد', ltr(metadata['reference'])))
-    rows.extend([('تاريخ العرض', ltr(metadata['issued'])),
-                 ('صالح حتى', ltr(metadata['expires'])),
-                 ('الضريبة', dict(PRICE_MODES)[terms.price_mode])])
+    if metadata is not None:
+        if metadata['reference']:
+            rows.append(('رقم عرض المورد', ltr(metadata['reference'])))
+        rows.extend([('تاريخ العرض', ltr(metadata['issued'])),
+                     ('صالح حتى', ltr(metadata['expires']))])
+    rows.append(('الضريبة', dict(PRICE_MODES)[terms.price_mode]))
     if terms.invoice_discount.value:
         rows.extend([('خصم العرض', discount(terms.invoice_discount)),
                      ('أساس الخصم', choice('discount_basis'))])
