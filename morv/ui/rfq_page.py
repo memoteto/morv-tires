@@ -345,7 +345,6 @@ class RfqPage(ListPage):
         self.summary_details([(caption,ltr(value)) for caption,value in (
             ('مرجع المورد',quote['reference']),('التاريخ',quote['issued']),
             ('الصلاحية',quote['expires'])) if value])
-        self.summary_details([('أساس الضريبة',dict(PRICE_MODES)[quote['terms'].price_mode])])
         total = supplier_offers.offer_total(quote['lines'], quote['terms'])
         count = len({line.offered_item_id for line in quote['lines']})
         amount = ltr(fmt(total))+' ج.م' if total is not None else 'غير مكتمل'
@@ -361,17 +360,8 @@ class RfqPage(ListPage):
             price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
             rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—')))
         self.summary_records(['الصنف','الكمية','السعر','DOT'],rows)
-        terms=quote['terms']
-        details = []
-        if terms.freight_amount:
-            details.append(('الشحن',fmt(terms.freight_amount)+' ج.م'))
-        if terms.payment_days:
-            details.append(('الأجل',str(terms.payment_days)+' يوم'))
-        if terms.warranty:
-            details.append(('الضمان',terms.warranty))
-        if terms.notes:
-            details.append(('الملاحظات',terms.notes))
-        self.summary_details(details)
+        from morv.ui.rfq_decision_options import commercial_term_details
+        self.summary_details(commercial_term_details(quote['terms']))
         editable=self.session.can('purchases.rfq.quotes') and quote['request_id'] is None
         history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
                    ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True)]

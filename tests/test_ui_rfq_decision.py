@@ -115,6 +115,65 @@ class DecisionUiTest(unittest.TestCase):
         self.assertTrue(window.result_card.isHidden())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
 
+    def test_advisory_selected_price_and_dot_match_actual_plan(self):
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        quote = rfq.save_quote(self.f.con,self.f.by,**self.f.args(lines=(
+            QuoteLine(None,'old',10,100000,offered_item_id=self.f.f.items[0],dot='2324'),
+            QuoteLine(None,'new',10,120000,offered_item_id=self.f.f.items[0],dot='2325'))))
+        window = own_widget(self,DecisionDialog(self.session,((quote.offer_id,quote.revision_id),),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertIn('من ',window.matrix.index(0,3).data())
+        window.change_need(0,qty=4,year=2025,set_year=True)
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,480000)
+        cell = window.matrix.index(0,3).data()
+        self.assertIn('1,200.00',cell)
+        self.assertIn('2325',cell)
+        self.assertNotIn('1,000.00',cell)
+        self.assertIn('✓',cell)
+
+    def test_advisory_duplicate_plain_need_is_not_added(self):
+        from morv.ui.rfq_decision import DecisionDialog
+        window = own_widget(self,DecisionDialog(self.session,self.selection,advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        before = len(window.entries)
+        entry = window.entries[0]
+        window.add_need(entry['item_id'],'tire',entry['item']['name'])
+        self.assertEqual(len(window.entries),before)
+        window.change_need(0,year=2025,set_year=True)
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        window.add_need(entry['item_id'],'tire',entry['item']['name'])
+        self.assertEqual(len(window.entries),before+1)
+
+    def test_advisory_warning_free_plan_and_estimated_summary(self):
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        from PySide6.QtCore import Qt
+        selection = []
+        for i, (price, terms) in enumerate((
+                (100000, QuoteTerms(price_mode='none',freight_scope='per_delivery',freight_amount=10000)),
+                (110000, QuoteTerms(price_mode='none')))):
+            quote = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i],terms=terms,
+                lines=(QuoteLine(None,'lot',4,price,offered_item_id=self.f.f.items[0]),)))
+            selection.append((quote.offer_id,quote.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.quantity(window,4)
+        self.assertEqual(window.plan.payable,440000)
+        self.assertFalse(window.plan.warnings)
+        self.assertIn('تقديري',window.totals.index(0,3).data())
+        self.assertIn('تسليم',window.totals.index(0,3).data(Qt.ItemDataRole.ToolTipRole))
+        self.assertNotIn('تقديري',window.totals.index(0,4).data())
+        self.assertIn('4,400.00',window.distributed_total.text())
+        self.assertTrue(window.saving_total.isHidden())
+
     def test_advisory_terms_hide_empty_fields_but_keep_effective_conditions(self):
         from morv.core.rfq import Discount, OrderDiscount, QuoteTerms
         from morv.ui.rfq_decision_options import advisory_term_details
