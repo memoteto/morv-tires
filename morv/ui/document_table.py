@@ -3,7 +3,7 @@ from PySide6.QtCore import QEvent, QItemSelectionModel, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
                                QStyledItemDelegate, QTableView, QVBoxLayout, QWidget, QSizePolicy,
-                               QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame)
+                               QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame, QCheckBox)
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
@@ -50,6 +50,52 @@ class DocumentEditor(QStyledItemDelegate):
             self.commitData.emit(editor)
             if self.active_editor is editor:
                 self.closeEditor.emit(editor, QStyledItemDelegate.EndEditHint.NoHint)
+
+
+class CheckAllHeader(QHeaderView):
+    """Keep the shared checkbox in its logical header section, including RTL and scrolling."""
+
+    def __init__(self, view, select_all):
+        super().__init__(Qt.Orientation.Horizontal, view)
+        self._select_all = select_all
+        self._rows = view.model()
+        self.checkbox = QCheckBox(self.viewport())
+        self.checkbox.setAccessibleName("تحديد كل الأصناف")
+        self.checkbox.setToolTip("تحديد الكل أو إلغاء التحديد")
+        self.checkbox.clicked.connect(self._clicked)
+        self.sectionResized.connect(self._place)
+        self.sectionMoved.connect(self._place)
+        self.geometriesChanged.connect(self._place)
+        view.horizontalScrollBar().valueChanged.connect(self._place)
+        for signal in (self._rows.dataChanged, self._rows.rowsInserted,
+                       self._rows.rowsRemoved, self._rows.modelReset):
+            signal.connect(self.sync)
+        self.sync()
+
+    def _place(self, *_args):
+        if not self.count():
+            return
+        size = self.checkbox.sizeHint()
+        x = self.sectionViewportPosition(0) + (self.sectionSize(0) - size.width()) // 2
+        y = (self.viewport().height() - size.height()) // 2
+        self.checkbox.setGeometry(x, y, size.width(), size.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place()
+
+    def sync(self, *_args):
+        total = self._rows.rowCount()
+        selected = len(self._rows.checked_ids)
+        state = (Qt.CheckState.Unchecked if not selected else
+                 Qt.CheckState.Checked if selected == total else Qt.CheckState.PartiallyChecked)
+        self.checkbox.setCheckState(state)
+        self.checkbox.setEnabled(bool(total))
+        self._place()
+
+    def _clicked(self):
+        self._select_all(len(self._rows.checked_ids) != self._rows.rowCount())
+        self.sync()
 
 
 class DocumentTableDialog(Modal):
@@ -126,9 +172,12 @@ class DocumentTableDialog(Modal):
         self.all_btn.setEnabled(any(r.available > 0 for r in self.model.rows))
         self.clear_btn.setEnabled(any(self.model.quantities))
 
-    def add_document_table(self, model, delegate, *, stretch_column):
+    def add_document_table(self, model, delegate, *, stretch_column, select_all=None):
         view = QTableView()
         view.setModel(model)
+        if select_all is not None:
+            view.setObjectName("checkedList")
+            view.setHorizontalHeader(CheckAllHeader(view, select_all))
         self.editor = delegate(view)
         view.setItemDelegate(self.editor)
         view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
@@ -142,6 +191,11 @@ class DocumentTableDialog(Modal):
         view.verticalHeader().setDefaultSectionSize(LAYOUT["adaptive_table_row_min"])
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         view.horizontalHeader().setSectionResizeMode(stretch_column, QHeaderView.ResizeMode.Stretch)
+        if select_all is not None:
+            header = view.horizontalHeader()
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(0, max(header.minimumSectionSize(),
+                                       header.checkbox.sizeHint().width() + LAYOUT["document_margin_x"]))
         view.setMinimumHeight(LAYOUT["document_table_min"])
         self.body.addWidget(view, 1)
         return view

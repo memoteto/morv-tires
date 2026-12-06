@@ -67,3 +67,85 @@ class PurchaseRequestUiTest(NrvBase):
         buttons = {button.text() for button in page.requests_page.preview_footer.findChildren(QPushButton)}
         for caption in ("تعديل", "طباعة", "واتساب", "البريد", "تحميل"):
             self.assertIn(caption, buttons)
+
+    def test_header_selection_manual_removal_and_folded_notes(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog, NeedsModel
+        from morv.ui.widgets import DateEdit
+        from tools.ui_audit import _settle
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, dark=True)
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        dialog.show()
+        _settle(self.app)
+        self.assertFalse(dialog.findChildren(DateEdit))
+        self.assertTrue(dialog.notes.isHidden())
+        self.assertGreater(dialog.search.mapTo(dialog, dialog.search.rect().topLeft()).x(),
+                           dialog.party.mapTo(dialog, dialog.party.rect().topLeft()).x())
+        header = dialog.view.horizontalHeader()
+        check = header.checkbox
+        self.assertTrue(check.isVisibleTo(dialog))
+        self.assertEqual(header.logicalIndexAt(check.geometry().center().x()), 0)
+        self.assertEqual(check.checkState(), Qt.CheckState.Unchecked)
+        QTest.mouseClick(check, Qt.MouseButton.LeftButton)
+        self.assertEqual(check.checkState(), Qt.CheckState.Checked)
+        self.assertEqual(dialog.model.checked_ids, {self.tire})
+        dialog.add_item(self.extra, "tire", "EXTRA")
+        self.assertEqual(check.checkState(), Qt.CheckState.Checked)
+        dialog.model.setData(dialog.model.index(0, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
+        self.assertEqual(check.checkState(), Qt.CheckState.PartiallyChecked)
+        QTest.mouseClick(check, Qt.MouseButton.LeftButton)
+        self.assertEqual(dialog.model.checked_ids, {self.tire, self.extra})
+        QTest.mouseClick(check, Qt.MouseButton.LeftButton)
+        self.assertFalse(dialog.save_btn.isEnabled())
+        self.assertEqual(check.checkState(), Qt.CheckState.Unchecked)
+        self.assertIsNone(dialog.model.index(0, NeedsModel.REMOVE).data(Qt.ItemDataRole.DecorationRole))
+        self.assertFalse(dialog.model.index(1, NeedsModel.REMOVE).data(Qt.ItemDataRole.DecorationRole).isNull())
+        dialog.remove_clicked(dialog.model.index(0, NeedsModel.REMOVE))
+        self.assertEqual(dialog.model.rowCount(), 2)
+        QTest.mouseClick(dialog.view.viewport(), Qt.MouseButton.LeftButton,
+                         pos=dialog.view.visualRect(dialog.model.index(1, NeedsModel.REMOVE)).center())
+        self.assertEqual(dialog.model.rowCount(), 1)
+        self.assertNotIn(self.extra, dialog.model.checked_ids)
+        dialog.notes_toggle.click()
+        self.assertTrue(dialog.notes.isVisibleTo(dialog))
+        dialog.notes.setText("ملاحظات تجريبية")
+        dialog.notes_toggle.click()
+        self.assertTrue(dialog.notes.isHidden())
+        self.assertEqual(dialog.notes.text(), "ملاحظات تجريبية")
+
+    def test_edit_keeps_original_date_and_existing_notes(self):
+        from datetime import timedelta
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+        from morv.ui.purchase_request_documents import request_document
+
+        earlier = (date.today() - timedelta(days=3)).isoformat()
+        rid = requests.save(self.con, self.admin, request_key="old-date-request", day=earlier,
+                            lines=((self.tire, 4),), notes="Existing notes")
+        dialog = own_widget(self, PurchaseRequestDialog(
+            self.session, requests.get(self.con, self.admin, rid)))
+        self.assertTrue(dialog.notes_toggle.isChecked())
+        self.assertFalse(dialog.notes.isHidden())
+        dialog.save()
+        saved = requests.get(self.con, self.admin, rid)
+        self.assertEqual(saved.day, earlier)
+        self.assertEqual(request_document(saved).date, earlier)
+        self.assertEqual(saved.notes, "Existing notes")
+
+    def test_search_keyboard_includes_only_result_without_quick_creation(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        dialog.show()
+        dialog.search.setText("EXTRA")
+        dialog.search.search()
+        self.assertTrue(dialog.search.popup.isVisible())
+        QTest.keyClick(dialog.search, Qt.Key.Key_Down)
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
+        self.assertIn(self.extra, dialog.model.checked_ids)
+        self.assertEqual(dialog.model.rowCount(), 2)

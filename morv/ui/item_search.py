@@ -47,6 +47,7 @@ class _ItemPopup(QFrame):
         outer.addWidget(self._scroll)
         self._layout.setContentsMargins(6, 6, 6, 6)
         self._layout.setSpacing(2)
+        self._result_count = 0
 
     def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None) -> None:
         while self._layout.count():
@@ -108,6 +109,7 @@ class _ItemPopup(QFrame):
             new_btn.clicked.connect(on_new)
             self._layout.addWidget(new_btn)
         self.selected = -1
+        self._result_count = min(8, len(rows))
 
     def _row_metrics(self, button):
         inner = button.layout()
@@ -151,7 +153,7 @@ class _ItemPopup(QFrame):
         inset = margins.left() + margins.right() + frame.left() + frame.right() + 4
         metrics = [(self._layout.itemAt(i).widget(),
                     self._row_metrics(self._layout.itemAt(i).widget()))
-                   for i in range(self._layout.count() - 1)]
+                   for i in range(self._result_count)]
         wanted = max((reserved + natural for _, (_, reserved, natural, _) in metrics), default=0)
         width = min(max(field.width(), wanted + inset), max_width)
         height = self._size_rows(metrics, width - inset)
@@ -177,7 +179,7 @@ class _ItemPopup(QFrame):
         self.move(x, y)
 
     def move_selection(self, step):
-        count = self._layout.count() - 1
+        count = self._result_count
         if count <= 0:
             return
         self.selected = (

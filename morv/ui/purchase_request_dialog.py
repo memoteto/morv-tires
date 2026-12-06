@@ -1,31 +1,36 @@
 """Simple shortage selection and optional supplier entry for purchase requests."""
 import uuid
+from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit
+from PySide6.QtWidgets import QLineEdit
 
 from morv.core.text import ltr
 from morv.infra import purchase_requests as requests, suppliers
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import theme
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import PartySearch
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, icon_button, muted
+from morv.ui.widgets import field, icon_button
 
 
 class NeedsModel(TupleModel):
     QTY = 4
+    REMOVE = 5
 
     def __init__(self, rows):
         super().__init__([
             ("", lambda r: ""), ("الصنف", lambda r: r[2]),
             ("الرصيد", lambda r: ltr(r[3])), ("حد الطلب", lambda r: ltr(r[4])),
-            ("المطلوب", lambda r: ltr(r[5])),
+            ("المطلوب", lambda r: ltr(r[5])), ("", lambda r: ""),
         ])
         self.checked_ids = set()
+        self.manual_ids = set()
+        self.cell_icons[self.REMOVE] = "fa6-trash-can"
         self.reset_rows(rows)
 
     def flags(self, index):
@@ -37,6 +42,11 @@ class NeedsModel(TupleModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if index.isValid():
             row = self.rows[index.row()]
+            if index.column() == self.REMOVE:
+                if row[0] not in self.manual_ids:
+                    return None
+                if role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole):
+                    return "إزالة الصنف من الطلب"
             if role == Qt.ItemDataRole.EditRole and index.column() == self.QTY:
                 return row[5]
             if role == Qt.ItemDataRole.ForegroundRole and index.column() == 2 and row[3] == 0:
@@ -58,6 +68,16 @@ class NeedsModel(TupleModel):
         if self.rows:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, 0),
                                   [Qt.ItemDataRole.CheckStateRole])
+
+    def remove_manual(self, row):
+        if not 0 <= row < len(self.rows) or self.rows[row][0] not in self.manual_ids:
+            return
+        identity = self.rows[row][0]
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.checked_ids.discard(identity)
+        self.manual_ids.discard(identity)
+        self.rows.pop(row)
+        self.endRemoveRows()
 
     def selected_lines(self):
         return tuple((row[0], row[5]) for row in self.rows if row[0] in self.checked_ids)
@@ -83,7 +103,6 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.saved = None
         self.request_key = uuid.uuid4().hex
         self.supplier_id = None
-        self.day = DateEdit()
         self.party = PartySearch(self, label="المورد (اختياري)",
                                  lookup=lambda query, limit: suppliers.search(session.con, query, limit=limit),
                                  pick=self.pick_supplier, new=lambda _: None, can_new=lambda: False)
@@ -92,25 +111,14 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.notes = QLineEdit()
         self.notes.setMaxLength(2000)
         self.notes.setPlaceholderText("ملاحظات عند الحاجة")
-        self.body.addWidget(self.fields((("المورد (اختياري)", self.party), ("التاريخ", self.day))))
-        self.body.addWidget(self.fields((("ملاحظات (اختياري)", self.notes),)))
         self.search = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.add_item, allow_new=False)
         self.search.setPlaceholderText("بحث وإضافة صنف بالاسم أو الكود أو المقاس")
-        self.body.addWidget(self.search)
-        self.body.addWidget(muted("تظهر النواقص تلقائيًا؛ حدد الأصناف المطلوبة وعدّل الكميات."))
-        toolbar = QHBoxLayout()
-        self.count = muted("")
-        toolbar.addWidget(self.count, 1)
-        choose = icon_button("تحديد الكل", "check")
-        clear = icon_button("إلغاء التحديد", "close")
-        choose.clicked.connect(lambda: self.select_all(True))
-        clear.clicked.connect(lambda: self.select_all(False))
-        toolbar.addWidget(choose)
-        toolbar.addWidget(clear)
-        self.body.addLayout(toolbar)
+        self.body.addWidget(AdaptiveFields(
+            (field("الصنف", self.search), field("المورد (اختياري)", self.party)),
+            column_weights=(2, 1)))
         rows = requests.needs(session.con, session.user)
+        shortage_ids = {row[0] for row in rows}
         if original:
-            self.day.setText(original.day)
             self.party.commit_text(original.supplier_name)
             self.supplier_id = original.supplier_id
             self.notes.setText(original.notes)
@@ -126,11 +134,23 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.model = NeedsModel(rows)
         if original:
             self.model.checked_ids = {line.item_id for line in original.lines}
-        self.view = self.add_document_table(self.model, NeedsEditor, stretch_column=1)
+            self.model.manual_ids = self.model.checked_ids - shortage_ids
+        self.view = self.add_document_table(self.model, NeedsEditor, stretch_column=1, select_all=self.select_all)
+        self.view.clicked.connect(self.remove_clicked)
+        self.notes_toggle = icon_button("إضافة ملاحظات", "fa6-chevron-left")
+        self.notes_toggle.setCheckable(True)
+        self.notes_toggle.setObjectName("link")
+        self.notes.hide()
+        self.notes_toggle.toggled.connect(self.notes.setVisible)
+        self.body.addWidget(self.notes)
+        if self.notes.text():
+            self.notes_toggle.setChecked(True)
         self.save_btn = self.add_footer("حفظ الطلب", self.save)
         self.save_btn.setAutoDefault(False)
-        self.model.checkedChanged.connect(lambda *_: self.refresh_count())
-        self.refresh_count()
+        self.add_footer_widget(self.notes_toggle)
+        for signal in (self.model.dataChanged, self.model.rowsInserted, self.model.rowsRemoved):
+            signal.connect(self.refresh_save)
+        self.refresh_save()
 
     def pick_supplier(self, row):
         self.supplier_id = row[0]
@@ -139,7 +159,6 @@ class PurchaseRequestDialog(DocumentTableDialog):
     def select_all(self, selected):
         self.editor.finish()
         self.model.select_all(selected)
-        self.refresh_count()
 
     def add_item(self, item_id, _kind, _name):
         self.editor.finish()
@@ -148,7 +167,6 @@ class PurchaseRequestDialog(DocumentTableDialog):
                 self.model.checked_ids.add(item_id)
                 self.model.dataChanged.emit(self.model.index(i, 0), self.model.index(i, 0))
                 self.view.setCurrentIndex(self.model.index(i, NeedsModel.QTY))
-                self.refresh_count()
                 return
         try:
             found = requests.needs(self.session.con, self.session.user, item_id)
@@ -159,12 +177,16 @@ class PurchaseRequestDialog(DocumentTableDialog):
             return
         row = found[0]
         self.model.checked_ids.add(item_id)
+        self.model.manual_ids.add(item_id)
         self.model.append_rows([(*row[:5], max(1, row[5]))])
         self.view.setCurrentIndex(self.model.index(len(self.model.rows) - 1, NeedsModel.QTY))
-        self.refresh_count()
 
-    def refresh_count(self):
-        self.count.setText(f"المحدد: {len(self.model.checked_ids)} صنف")
+    def remove_clicked(self, index):
+        if index.column() == NeedsModel.REMOVE:
+            self.editor.finish()
+            self.model.remove_manual(index.row())
+
+    def refresh_save(self, *_args):
         self.save_btn.setEnabled(bool(self.model.checked_ids))
 
     def save(self):
@@ -174,7 +196,8 @@ class PurchaseRequestDialog(DocumentTableDialog):
         supplier_id = self.supplier_id if name and not self.party.pending and name == self.party.selected_text else None
         try:
             self.saved = requests.save(
-                self.session.con, self.session.user, request_key=self.request_key, day=self.day.text(),
+                self.session.con, self.session.user, request_key=self.request_key,
+                day=original.day if original else date.today().isoformat(),
                 lines=self.model.selected_lines(), supplier_id=supplier_id, supplier_name=name,
                 notes=self.notes.text(), request_id=original.id if original else None,
                 expected_revision=original.revision_id if original else None)

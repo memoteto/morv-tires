@@ -519,7 +519,21 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
             if row[0] in ids:
                 from PySide6.QtCore import Qt
                 dlg.model.setData(dlg.model.index(i, 0), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+        manual = con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+            " VALUES(?,?,?,?,0,100,100,100)",
+            ("battery", f"AUDIT-MANUAL-{tag}", "بطارية إضافية", "بطارية إضافية")).lastrowid
+        dlg.add_item(manual, "battery", "بطارية إضافية")
+        dlg.editor.finish()
         _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report, dialog=True, screen_h=screen_h)
+        header = dlg.view.horizontalHeader()
+        if (not header.checkbox.isVisibleTo(dlg)
+                or header.logicalIndexAt(header.checkbox.geometry().center().x()) != 0
+                or not dlg.notes.isHidden()):
+            raise RuntimeError("audit: purchase request header checkbox or collapsed notes")
+        dlg.notes_toggle.click()
+        dlg.notes.setText("ملاحظات تجريبية")
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_notes_{tag}", report, dialog=True, screen_h=screen_h)
         if (not dlg.save_btn.isEnabled() or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())
                 or dlg.view.viewport().height() < dlg.view.rowHeight(0) or _clipped_buttons(dlg)):
             raise RuntimeError("audit: purchase request controls or table are clipped")
