@@ -240,6 +240,8 @@ def reconcile(con: sqlite3.Connection) -> list:
                "LEFT JOIN (SELECT item_id, sum(qty_remaining) q FROM cost_layers GROUP BY item_id) c USING (item_id) "
                "WHERE coalesce(l.q, 0) <> coalesce(c.q, 0)"):
         bad.append(f"صنف {r[0]}: رصيد الدفعات {r[1]} ≠ رصيد الطبقات {r[2]}")
+    for item_id, day, short in stock_asof.negative_history(con):
+        bad.append(f"صنف {item_id}: رصيد الكمية سالب بتاريخ {day} ({short}) — صرف سبق استلام البضاعة")
     for r in q("SELECT p.id FROM purchase_lines p WHERE "
                "(SELECT count(*) FROM stock_lots WHERE purchase_line_id = p.id) <> 1 "
                "OR (SELECT count(*) FROM cost_layers WHERE purchase_line_id = p.id) <> 1"):
