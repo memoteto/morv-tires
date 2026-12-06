@@ -121,19 +121,19 @@ class PerformanceDiagnostic(unittest.TestCase):
         initial_payable = ledger.account_balance(con, "2110")
         times = {"sale": [], "purchase": [], "installment_collection": []}
         for i in range(20):
-            doc, ms = _timed(lambda: sales.post_sale(
+            doc, ms = _timed(lambda i=i: sales.post_sale(
                 con, admin, request_key=f"go01-timed-sale-{i:04d}", customer_id=None, sale_date=END,
                 lines=[sales.SaleLineIn(ids[0], 1, 150000)],
                 payments=[Payment("card", 150000, reference="GO01")]))
             self.assertEqual(doc.total, 150000)
             times["sale"].append(ms)
-            doc, ms = _timed(lambda: purchasing.post_invoice(
+            doc, ms = _timed(lambda i=i: purchasing.post_invoice(
                 con, admin, request_key=f"go01-timed-buy-{i:04d}", supplier_id=supplier,
                 supplier_invoice_no=f"GO01-B-{i:04d}", invoice_date=END,
                 lines=[purchasing.PurchaseLine(ids[0], 2, 100000, "2324")]))
             self.assertEqual(doc.total, 200000)
             times["purchase"].append(ms)
-            doc, ms = _timed(lambda: installments.collect_payment(
+            doc, ms = _timed(lambda i=i: installments.collect_payment(
                 con, admin, request_key=f"go01-timed-collect-{i:04d}", contract_id=contracts[i],
                 amount=115000, method="transfer", payment_date="2026-11-21"))
             self.assertEqual(doc.amount, 115000)
@@ -161,10 +161,10 @@ class PerformanceDiagnostic(unittest.TestCase):
         }
         for key, fn in readers.items():
             with closing(open_reader(path)) as reader:
-                first, first_ms = _timed(lambda: fn(reader))
+                first, first_ms = _timed(lambda fn=fn: fn(reader))
                 samples = []
                 for _ in range(20):
-                    value, ms = _timed(lambda: fn(reader))
+                    value, ms = _timed(lambda fn=fn: fn(reader))
                     self.assertEqual(value, first)
                     samples.append(ms)
                 if key == "global_search":
