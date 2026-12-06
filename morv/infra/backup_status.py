@@ -24,8 +24,8 @@ def snapshot(con) -> BackupStatus:
         return BackupStatus(None, (UNKNOWN_TEXT,))
     lines = [f"حالة النسخ الاحتياطي: {LEVEL_TEXT[level]}"]
     if last_ok:
-        lines.append(f"آخر نسخة: {ltr(last_ok[:16])}")
-    lines.append("النسخ الخارجي: سليم" if off_state == "ok" else f"النسخ الخارجي: {off_text}")
+        lines.append(f"آخر نسخة مسجّلة: {ltr(last_ok[:16])}")
+    lines.append("النسخ الخارجي: النسخة المسجّلة موجودة" if off_state == "ok" else f"النسخ الخارجي: {off_text}")
     if level != "ok":
         if text != off_text:
             lines.append(f"السبب: {text}")
