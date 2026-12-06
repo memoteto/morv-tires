@@ -188,8 +188,11 @@ class Modal(QDialog):
         """Show a short non-blocking notification without changing the fixed notice."""
         return notify(self, title, details, level)
 
-    def add_footer_widget(self, w) -> None:
-        self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
+    def add_footer_widget(self, w, *, trailing=False) -> None:
+        if trailing:
+            self.footer_layout.addWidget(w)
+        else:
+            self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
         self.footer.show()
 
     def _fit_height(self) -> None:

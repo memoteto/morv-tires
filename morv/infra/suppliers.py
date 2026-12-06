@@ -135,6 +135,9 @@ def set_active(con, by, supplier_id: int, active: bool) -> None:
 
 
 def has_documents(con, supplier_id: int) -> bool:
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_request_revisions'").fetchone():
+        if con.execute("SELECT 1 FROM purchase_request_revisions WHERE supplier_id=? LIMIT 1", (supplier_id,)).fetchone():
+            return True
     return con.execute(
         "SELECT EXISTS(SELECT 1 FROM purchase_invoices WHERE supplier_id=?) "
         "OR EXISTS(SELECT 1 FROM treasury_movements WHERE supplier_id=?) "

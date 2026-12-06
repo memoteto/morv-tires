@@ -10,5 +10,6 @@ KINDS = {
     "installment_receipt": "إيصال تحصيل قسط",
     "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع مشتريات",
+    "purchase_request": "طلب شراء",
 }
 
