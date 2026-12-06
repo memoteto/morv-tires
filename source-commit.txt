@@ -1,0 +1,5 @@
+source_ref=test/em04-a-email-diag
+source_sha=7f4a2ec790f6a21768daad7656faeac3e42eebb4
+checkout_sha=0db6f5100d2ba319e0b54a7487f13e1d230672b5
+run_id=47651570274
+run_attempt=1
