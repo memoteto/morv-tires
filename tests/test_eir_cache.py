@@ -143,6 +143,38 @@ class StoreFaultTest(unittest.TestCase):
         self.assertIsNone(store.get(self.key))
         self.assertFalse(store.disabled)
 
+    def test_enable_survives_a_file_in_place_of_the_cache_directory(self):
+        blocked = self.folder / "cache"
+        blocked.write_bytes(b"keep")
+        with patch.dict(os.environ, {"MORV_DATA_DIR": str(self.folder)}), \
+                patch.object(eir_cache, "STORE", None), patch.object(schedule_cache.SHARED, "store", None):
+            eir_cache.enable()
+            self.assertIsNone(eir_cache.STORE)
+            self.assertIsNone(schedule_cache.SHARED.store)
+            self.assertEqual(blocked.read_bytes(), b"keep")
+            blocked.unlink()
+            try:
+                eir_cache.enable()
+                self.assertIsNotNone(eir_cache.STORE)
+                self.assertIs(schedule_cache.SHARED.store, eir_cache.STORE)
+                self.assertEqual(eir_cache.STORE.path, blocked / "eir.db")
+            finally:
+                eir_cache.disable()
+
+    def test_enable_survives_permission_denied(self):
+        with patch.object(eir_cache, "cache_path", side_effect=PermissionError("denied")), \
+                patch.object(eir_cache, "STORE", None), patch.object(schedule_cache.SHARED, "store", None):
+            eir_cache.enable()
+            self.assertIsNone(eir_cache.STORE)
+            self.assertIsNone(schedule_cache.SHARED.store)
+
+    def test_permission_denied_checking_file_is_a_temporary_miss(self):
+        store = eir_cache.Store(self.path)
+        with patch.object(Path, "exists", side_effect=PermissionError("denied")):
+            self.assertIsNone(store.get(self.key))
+        self.assertFalse(store.disabled)
+        self.assertEqual(store.rejected, 0)
+
     def test_hit_after_the_writer_stored_it(self):
         con = eir_cache.open_writer(self.path)
         self.addCleanup(con.close)
@@ -315,6 +347,18 @@ class WorkerTest(unittest.TestCase):
         expected = rcache.R.review(self.con, "2025-12-31", schedule_cache={})
         with patch.object(eir, "calculate", side_effect=AssertionError("computed")):
             self.assertEqual(rcache.R.review(self.con, "2025-12-31", schedule_cache=memo), expected)
+
+    def test_reports_compute_directly_when_cache_cannot_be_enabled(self):
+        self.prepare()
+        self.cache.parent.write_bytes(b"keep")
+        memo = schedule_cache.ScheduleCache()
+        with patch.object(eir_cache, "STORE", None), patch.object(schedule_cache, "SHARED", memo):
+            eir_cache.enable()
+            self.assertIsNone(memo.store)
+            expected = rcache.R.review(self.con, "2025-12-31", schedule_cache={})
+            with patch.object(eir, "calculate", wraps=eir.calculate) as calculate:
+                self.assertEqual(rcache.R.review(self.con, "2025-12-31", schedule_cache=memo), expected)
+                self.assertGreater(calculate.call_count, 0)
 
     def test_a_damaged_entry_is_healed_and_only_it_is_recomputed(self):
         self.prepare()

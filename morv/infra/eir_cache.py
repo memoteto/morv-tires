@@ -71,9 +71,11 @@ class Store:
 
     def get(self, key):
         """The stored schedule for a `(financed, start, rows)` key, or None for a miss or any fault."""
-        if self.disabled or not self.path.exists():
+        if self.disabled:
             return None
         try:
+            if not self.path.exists():
+                return None
             financed, start, rows = key
             row = self._connection().execute("SELECT body, digest FROM eir_schedules WHERE k = ?",
                                              (eir_codec.schedule_key(financed, start, rows),)).fetchone()
@@ -86,6 +88,8 @@ class Store:
             if not is_transient(exc):
                 self.disabled = True
                 self.close()        # release the damaged file so the worker can set it aside (Windows locks it)
+        except OSError:
+            pass                      # an inaccessible cache is a temporary miss
         except Exception:       # noqa: BLE001 - whatever a damaged row or an odd key does, reports compute directly
             self.rejected += 1
         return None
@@ -226,7 +230,11 @@ def enable() -> None:
     from morv.infra import schedule_cache
     global STORE
     if STORE is None:
-        STORE = Store()
+        try:
+            STORE = Store()
+        except OSError:
+            # An unavailable optional cache must not prevent login.
+            pass
     schedule_cache.SHARED.store = STORE
 
 
