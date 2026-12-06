@@ -5,7 +5,7 @@ from datetime import date
 
 from morv.core import costing, inventory_nrv
 from morv.core.guidance import Fact, GuidedError, Guidance
-from morv.infra import ledger
+from morv.infra import ledger, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -173,9 +173,18 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
                     (item_id, lot_id, "issue", -q, issue_id, int(override), (reason or "").strip() or None, by.id))
     for (layer_id, q, c), w in zip(alloc, released, strict=True):
         consume_layer(con, layer_id, q, c, w, "issue_id", issue_id)
+    require_history(con, item_id, day)
     audit(con, by, "stock.issue", "stock_issue", issue_id,
           f"صنف {item_id} · {qty} · {cost_total}" + (f" · دفعة غير الأقدم: {reason.strip()}" if override else ""))
     return IssueResult(issue_id, cost_total, tuple(chosen.items()), tuple(alloc), sum(released))
+
+
+def require_history(con: sqlite3.Connection, item_id: int, day: str) -> None:
+    """Refuse a stock-out dated before the stock arrived or one that starves a later-dated stock-out."""
+    short = stock_asof.first_shortfall(con, item_id, day)
+    if short:
+        raise StockError(f"الرصيد غير كافٍ بتاريخ {short[0]}: ينقص {-short[1]}؛ "
+                         "البضاعة لم تكن قد استُلمت بعد أو تستغرقها عمليات لاحقة")
 
 
 def _check_picks(con, item_id: int, qty: int, picks: dict) -> dict:

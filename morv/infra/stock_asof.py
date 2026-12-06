@@ -2,25 +2,43 @@
 from datetime import date
 
 # The date each stock event hit the ledger (so a reversal counts on its own day), else the document date.
-_EVENT_DATE = ("coalesce(je.entry_date, jr.entry_date, jp.entry_date, ja.entry_date, jo.entry_date, "
-               "sr.return_date, pr.return_date, sa.adjust_date, ob.opening_date)")
+# (link column on the allocation/movement row, tables joined, SQL joins, ledger-or-document date terms)
+_PATHS = (
+    ("issue_id", ("stock_issues",), "LEFT JOIN stock_issues si ON si.id = {a}.issue_id "
+     "LEFT JOIN journal_entries je ON je.id = si.journal_entry_id", ("je.entry_date",)),
+    ("return_line_id", ("sale_return_lines", "sale_returns"), "LEFT JOIN sale_return_lines rl ON rl.id = {a}.return_line_id "
+     "LEFT JOIN sale_returns sr ON sr.id = rl.return_id LEFT JOIN journal_entries jr ON jr.id = sr.journal_entry_id",
+     ("jr.entry_date",)),
+    ("purchase_return_line_id", ("purchase_return_lines", "purchase_returns"),
+     "LEFT JOIN purchase_return_lines prl ON prl.id = {a}.purchase_return_line_id "
+     "LEFT JOIN purchase_returns pr ON pr.id = prl.return_id LEFT JOIN journal_entries jp ON jp.id = pr.journal_entry_id",
+     ("jp.entry_date",)),
+    ("adjustment_line_id", ("stock_adjustment_lines", "stock_adjustments"),
+     "LEFT JOIN stock_adjustment_lines sal ON sal.id = {a}.adjustment_line_id "
+     "LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id LEFT JOIN journal_entries ja ON ja.id = sa.journal_entry_id",
+     ("ja.entry_date",)),
+    ("opening_line_id", ("opening_balance_lines", "opening_balances"),
+     "LEFT JOIN opening_balance_lines obl ON obl.id = {a}.opening_line_id "
+     "LEFT JOIN opening_balances ob ON ob.id = obl.opening_id LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id",
+     ("jo.entry_date",)),
+)
+# The document dates are the fallback when an event has no ledger entry (a reversal counts on its own day).
+_FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.return_date",
+             "adjustment_line_id": "sa.adjust_date", "opening_line_id": "ob.opening_date"}
 
 
-def _joins(a: str) -> str:
-    return (
-        f"LEFT JOIN stock_issues si ON si.id = {a}.issue_id LEFT JOIN journal_entries je ON je.id = si.journal_entry_id "
-        f"LEFT JOIN sale_return_lines rl ON rl.id = {a}.return_line_id LEFT JOIN sale_returns sr ON sr.id = rl.return_id "
-        "LEFT JOIN journal_entries jr ON jr.id = sr.journal_entry_id "
-        f"LEFT JOIN purchase_return_lines prl ON prl.id = {a}.purchase_return_line_id "
-        "LEFT JOIN purchase_returns pr ON pr.id = prl.return_id LEFT JOIN journal_entries jp ON jp.id = pr.journal_entry_id "
-        f"LEFT JOIN stock_adjustment_lines sal ON sal.id = {a}.adjustment_line_id "
-        "LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id LEFT JOIN journal_entries ja ON ja.id = sa.journal_entry_id "
-        f"LEFT JOIN opening_balance_lines obl ON obl.id = {a}.opening_line_id "
-        "LEFT JOIN opening_balances ob ON ob.id = obl.opening_id LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id")
+def _paths(con, a: str) -> tuple[str, str]:
+    """The joins and event-date expression for the stock paths this database's schema has."""
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    live = [p for p in _PATHS if set(p[1]) <= names]
+    ledger_dates = [t for p in live for t in p[3]]
+    fallbacks = [_FALLBACK[p[0]] for p in live if p[0] in _FALLBACK]
+    return " ".join(p[2].format(a=a) for p in live), f"coalesce({', '.join(ledger_dates + fallbacks)})"
 
 
 def per_item(con, end: str) -> dict[int, tuple[int, int]]:
     """item_id -> (qty, cost): layers received by the date less allocations dated by then."""
+    joins, event_date = _paths(con, "a")
     stock: dict[int, list[int]] = {}
     for item_id, qty, cost in con.execute(
             "SELECT item_id, sum(qty_received), sum(cost_total) FROM cost_layers WHERE received_date <= ? "
@@ -28,18 +46,35 @@ def per_item(con, end: str) -> dict[int, tuple[int, int]]:
         stock[item_id] = [qty, cost]
     for item_id, qty, cost in con.execute(
             f"SELECT l.item_id, sum(a.qty), sum(a.cost) FROM cost_allocations a JOIN cost_layers l ON l.id = a.layer_id "
-            f"{_joins('a')} WHERE {_EVENT_DATE} <= ? GROUP BY l.item_id", (end,)):
+            f"{joins} WHERE {event_date} <= ? GROUP BY l.item_id", (end,)):
         if item_id in stock:
             stock[item_id][0] -= qty
             stock[item_id][1] -= cost
     return {i: (q, c) for i, (q, c) in stock.items() if q > 0}
 
 
+def first_shortfall(con, item_id: int, from_day: str) -> tuple[str, int] | None:
+    """First date on/after from_day where the item's running quantity is negative, with it."""
+    joins, event_date = _paths(con, "a")
+    events = con.execute(
+        "SELECT d, sum(q) FROM (SELECT received_date AS d, qty_received AS q FROM cost_layers WHERE item_id = ? "
+        f"UNION ALL SELECT {event_date} AS d, -a.qty AS q FROM cost_allocations a "
+        f"JOIN cost_layers l ON l.id = a.layer_id {joins} WHERE l.item_id = ?) "
+        "WHERE d IS NOT NULL GROUP BY d ORDER BY d", (item_id, item_id)).fetchall()
+    running = 0
+    for day, qty in events:
+        running += qty
+        if day >= from_day and running < 0:
+            return day, running
+    return None
+
+
 def _held_lots(con, end: str) -> dict[int, int]:
     held: dict[int, int] = {}
+    joins, event_date = _paths(con, "m")
     for lot_id, qty in con.execute(
-            f"SELECT m.lot_id, sum(m.qty) FROM stock_movements m {_joins('m')} "
-            f"WHERE coalesce({_EVENT_DATE}, (SELECT received_date FROM stock_lots WHERE id = m.lot_id)) <= ? "
+            f"SELECT m.lot_id, sum(m.qty) FROM stock_movements m {joins} "
+            f"WHERE coalesce({event_date}, (SELECT received_date FROM stock_lots WHERE id = m.lot_id)) <= ? "
             "GROUP BY m.lot_id", (end,)):
         if qty > 0:
             held[lot_id] = qty

@@ -1,0 +1,62 @@
+"""A stock-out dated before the stock existed, or one that starves a later-dated out, is refused (#138)."""
+from morv.core.sales_rules import Payment
+from morv.infra import purchasing, sales, stock_adjustments
+from morv.infra.purchasing import PurchaseLine
+from morv.infra.sales import SaleError, SaleLineIn
+from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
+from tests import test_reports_batch2 as base
+
+
+class BackdatedStockTest(base._Base):
+    def setUp(self):
+        super().setUp()
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        self.tire = self.item("tire", "TR-1")
+
+    def buy(self, qty, day, cost=100000):
+        purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=1,
+                                supplier_invoice_no=self.key("S"), invoice_date=day, received_date=day,
+                                lines=[PurchaseLine(self.tire, qty, cost, "2124")])
+
+    def sell(self, qty, day):
+        return sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                               lines=[SaleLineIn(self.tire, qty, 200000)],
+                               payments=[Payment("cash", 200000 * qty, received=200000 * qty)], sale_date=day)
+
+    def count(self, table):
+        return self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+    def test_sale_dated_before_receipt_is_refused_and_leaves_nothing(self):
+        self.buy(10, "2026-11-20")
+        with self.assertRaisesRegex(SaleError, "2026-11-15"):
+            self.sell(4, "2026-11-15")
+        self.assertEqual((self.count("sales"), self.count("stock_issues"), self.count("cost_allocations")), (0, 0, 0))
+
+    def test_sale_larger_than_what_had_arrived_by_its_date_is_refused(self):
+        self.buy(5, "2026-11-01")
+        self.buy(5, "2026-11-20", 150000)
+        with self.assertRaises(SaleError):
+            self.sell(8, "2026-11-10")
+        self.sell(5, "2026-11-10")
+
+    def test_backdated_sale_cannot_starve_a_later_dated_sale(self):
+        self.buy(5, "2026-11-01")
+        self.buy(5, "2026-11-25")
+        self.sell(5, "2026-11-20")
+        with self.assertRaisesRegex(SaleError, "2026-11-20"):
+            self.sell(3, "2026-11-10")
+
+    def test_valid_backdated_and_same_day_sales_still_post(self):
+        self.buy(10, "2026-11-10")
+        self.sell(3, "2026-11-10")
+        self.sell(3, "2026-11-12")
+        self.buy(5, "2026-11-05")
+        self.sell(2, "2026-11-06")
+        self.assertEqual(self.count("stock_issues"), 3)
+
+    def test_loss_adjustment_dated_before_receipt_is_refused(self):
+        self.buy(5, "2026-11-20")
+        with self.assertRaisesRegex(StockAdjustError, "2026-11-10"):
+            stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
+                                              reason="تلف وهمي", lines=[AdjustLine(self.tire, "loss", 2)])
+        self.assertEqual(self.count("stock_adjustments"), 0)
