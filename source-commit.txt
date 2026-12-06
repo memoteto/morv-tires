@@ -1,0 +1,5 @@
+source_ref=feat/lic01-signed-license-core
+source_sha=ed6f2186c3bec4a968fa7c4b0468cb78432f018e
+checkout_sha=c818b52fd912a94b8f95f45e8a1d1cf185a624cc
+run_id=47692393721
+run_attempt=1
