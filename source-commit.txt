@@ -1,0 +1,5 @@
+source_ref=phase-email-ux-secure-credentials
+source_sha=4507b2f649f0c197b5de7ab335d97bc76d580821
+checkout_sha=c10ae9f93c7e4f790c1ba56dab9c4b1dac4207ea
+run_id=47660707356
+run_attempt=1
