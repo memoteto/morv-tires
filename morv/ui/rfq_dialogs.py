@@ -237,7 +237,8 @@ class QuoteRevisionReasonDialog(Modal):
 
 
 class QuoteDialog(DocumentDraftDialog):
-    def __init__(self, session, request_id=None, quote_id=None, parent=None):
+    def __init__(self, session, request_id=None, quote_id=None, parent=None, *, advisory=False):
+        self.advisory = advisory and request_id is None
         from morv.core.rfq import QuoteTerms
         super().__init__("عرض أسعار المورد", parent, prioritize_form=True)
         self.session, self.saved = session, None
@@ -307,7 +308,11 @@ class QuoteDialog(DocumentDraftDialog):
             self.independence = QLineEdit(detail['independence_reference'] or '' if self.original else '')
             self.independence.setEnabled(self.original is None)
             self.independence.setToolTip('مرجع يؤكد أن هذه الكميات مستقلة عن عروض المورد الأخرى؛ لا تملأه بالتخمين')
-            entries.append(('دليل استقلال الكميات — إن وُجد', self.independence))
+            if not self.advisory:
+                entries.append(('دليل استقلال الكميات — إن وُجد', self.independence))
+            else:
+                self.independence.setParent(self)
+                self.independence.hide()
         entries.extend(term_entries)
         self.bulk_deduction = None
         if self.request is None:
@@ -321,12 +326,17 @@ class QuoteDialog(DocumentDraftDialog):
         financial_editors = {self.term_editors[name][0] for name in financial}
         if self.bulk_deduction is not None:
             financial_editors.add(self.bulk_deduction)
+        if self.advisory:
+            basic = {self.reference, self.term_editors['invoice_discount'][0],
+                     self.term_editors['invoice_discount_kind'][0], self.term_editors['freight_amount'][0]}
+            self.draft_fields([entry for entry in entries if entry[1] in basic])
+            entries = [entry for entry in entries if entry[1] not in basic]
         financial_entries = [entry for entry in entries if entry[1] in financial_editors]
         other_entries = [entry for entry in entries if entry[1] not in financial_editors]
         self.terms_dialog = QuoteOptionsDialog("شروط العرض", [
             ("الشروط المالية", financial_entries), ("التوريد والشروط الإضافية", other_entries)], self,
             collapse_extra=self.request is None)
-        self.terms_button = icon_button("شروط العرض", "fa6-truck")
+        self.terms_button = icon_button('شروط إضافية' if self.advisory else 'شروط العرض', 'fa6-truck')
         self.terms_button.clicked.connect(self.edit_terms)
         self.terms_summary = QLabel()
         self.terms_summary.setWordWrap(True)
@@ -538,7 +548,7 @@ class QuoteDialog(DocumentDraftDialog):
         line = self.lines[index.row()]
         menu = QMenu(self.line_table)
         details = menu.addAction('خيارات الصنف')
-        confirm = menu.addAction('تأكيد الكمية الحالية') if self.line_identity(line) in self.original_balances else None
+        confirm = menu.addAction('تأكيد الكمية الحالية') if not self.advisory and self.line_identity(line) in self.original_balances else None
         try:
             chosen = menu.exec(self.line_table.viewport().mapToGlobal(point))
         finally:
@@ -550,6 +560,8 @@ class QuoteDialog(DocumentDraftDialog):
             self.notice.show_message('سيُطلب تأكيد الكمية مع المورد عند حفظ العرض')
 
     def availability_updates(self):
+        if self.advisory:
+            return ()
         updates = []
         for line in self.lines:
             identity = self.line_identity(line)
@@ -563,6 +575,8 @@ class QuoteDialog(DocumentDraftDialog):
         for name, caption in (('freight_amount', 'شحن'), ('invoice_discount', 'خصم'),
                               ('payment_method', 'الدفع'), ('payment_days', 'أجل'),
                               ('warranty', 'ضمان')):
+            if self.advisory and name in ('freight_amount','invoice_discount'):
+                continue
             value = self.term_editors[name][0].text().strip()
             if value and value not in ('0', '0.00'):
                 if name == 'freight_amount':
@@ -575,7 +589,8 @@ class QuoteDialog(DocumentDraftDialog):
                 values.append(f'{caption}: {value}')
         text = ' · '.join(values)
         self.terms_summary.setToolTip(text)
-        self.terms_summary.setText(text or 'خصومات وشحن وشروط التوريد — اختياري')
+        self.terms_summary.setText(text or ('شروط التوريد والدفع — اختياري' if self.advisory else
+                                           'خصومات وشحن وشروط التوريد — اختياري'))
 
     def edit_details(self):
         previous = self.line_tiers, self.line_tier_mode, self.offered_item_id, dict(self.item_names)
@@ -882,7 +897,7 @@ class QuoteDialog(DocumentDraftDialog):
         if self.request is None:
             messages.append('ملخص العرض')
         if result.economic is None:
-            self.summary.setToolTip('المستحق محسوب؛ أكد قابلية خصم الضريبة من شروط العرض قبل اعتماد الشراء.')
+            self.summary.setToolTip('المستحق محسوب؛ أكد قابلية خصم الضريبة لحساب التكلفة الاقتصادية.')
         else:
             messages.append(f"التكلفة الاقتصادية: {ltr(fmt(result.economic))} ج.م")
         if terms.price_mode == 'inclusive':

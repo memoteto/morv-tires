@@ -27,6 +27,39 @@ class IncomingUiTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def test_central_supplier_editor_revision_preserves_terms_and_no_posting(self):
+        from morv.core.rfq import Discount, QuantityPrice
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.adaptive_layout import InvoiceWorkspace
+        from morv.ui.invoice_lines import InvoiceLineTable
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args()
+        args['lines'] = (replace(args['lines'][0],discount=Discount('percent',500),
+                                 tiers=(QuantityPrice(5,11000),),notes='existing commercial terms'),)
+        saved = rfq.save_quote(self.f.con,self.f.by,**args)
+        original = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        before = {table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in
+                  ('rfq_awards','purchase_invoices','journal_entries','stock_movements','supplier_availability_changes')}
+        window = own_widget(self,SupplierQuoteDialog(self.session,original))
+        window.show()
+        self.assertIsInstance(window.workspace,InvoiceWorkspace)
+        self.assertIsInstance(window.line_table,InvoiceLineTable)
+        self.assertIsNone(window.supplier)
+        self.assertEqual(window.supplier_name.text(),original['supplier_name'])
+        self.assertEqual(window.supplier_id,original['supplier_id'])
+        self.assertEqual(window.lines(),original['lines'])
+        self.assertEqual(window.read_terms(),original['terms'])
+        window._rows[0]['qty'].setText('12')
+        window._rows[0]['price'].setText('150.00')
+        window.refresh()
+        self.assertNotEqual(window.total.value.text(),'—')
+        window.save()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        self.assertEqual(current['lines'][0],replace(original['lines'][0],available_qty=12,unit_price=15000))
+        self.assertEqual(current['terms'],original['terms'])
+        self.assertEqual(before,{table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in before})
+
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog
 
@@ -503,6 +536,26 @@ class IncomingUiTest(unittest.TestCase):
         other.reuse_offer_items()
         self.assertEqual(other.lines, before)
 
+    def test_advisory_edit_preserves_old_free_balance_without_confirmation(self):
+        from morv.infra import rfq,supplier_offers
+        from morv.ui.rfq_dialogs import QuoteDialog
+        saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args())
+        window = own_widget(self,QuoteDialog(self.session,None,saved.revision_id,advisory=True))
+        window.show()
+        before = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)['line_details'][0]['balance']
+        self.assertTrue(window.independence.isHidden())
+        self.assertTrue(window.reference.isVisibleTo(window))
+        self.assertTrue(window.line_model.setData(window.line_model.index(0,1),'12'))
+        self.assertEqual(window.availability_updates(), ())
+        with patch('morv.ui.rfq_dialogs.ask',return_value=False) as confirm:
+            window.save()
+            confirm.assert_not_called()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con,self.f.by,saved.offer_id)
+        self.assertEqual(current['lines'][0].available_qty,12)
+        self.assertEqual(current['line_details'][0]['balance'],before)
+        self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['lines'][0].available_qty,10)
+
     def test_inline_saved_offer_price_quantity_and_cancelled_confirmation(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
@@ -633,7 +686,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
         page.clear_checked();self.assertEqual(page.selected_quotes,{})
 
-    def test_one_selected_offer_has_purchase_action_and_receipt_is_optional(self):
+    def test_one_selected_offer_calculates_without_purchase_action(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq
         from morv.ui.rfq_page import RfqPage
@@ -643,8 +696,17 @@ class IncomingUiTest(unittest.TestCase):
         self.assertFalse(page.compare_button.isEnabled())
         page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         self.assertTrue(page.compare_button.isEnabled())
-        self.assertIn('شراء',page.compare_button.text())
+        self.assertIn('حساب',page.compare_button.text())
         self.assertEqual(page.selected_quotes,{saved.offer_id:saved.revision_id})
+        with patch('morv.ui.rfq_decision.DecisionDialog') as dialog,patch.object(page,'after_approval') as after:
+            dialog.return_value.selection=tuple(page.selected_quotes.items())
+            page.compare_selected()
+            self.assertTrue(dialog.call_args.kwargs['advisory'])
+            after.assert_not_called()
+
+    def test_legacy_receipt_is_optional(self):
+        from morv.ui.rfq_page import RfqPage
+        page = own_widget(self,RfqPage(self.session,requests=True))
         with patch('morv.ui.rfq_page.Confirm.exec',return_value=0),patch.object(page,'receive_award') as receive:
             page.after_approval(1)
             receive.assert_not_called()

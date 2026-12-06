@@ -3,7 +3,7 @@ import uuid
 
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit
+from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
 from morv.core.rfq_compare import Pick, build_plan, compare_offers, line_issues, offer_issues, search
@@ -19,7 +19,7 @@ from morv.ui.item_search import ItemSearch
 from morv.ui.modal import ask
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
 from morv.ui.rfq_references import RfqReferences
-from morv.ui.summary_widgets import read_only_table
+from morv.ui.summary_widgets import aligned_amount_rows, read_only_table
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import field, icon_button, menu_button, muted, space_button_icon
@@ -29,9 +29,11 @@ from morv.ui.workers import run_async
 class DecisionDialog(DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, selection, parent=None):
+    def __init__(self, session, selection, parent=None, *, advisory=False):
         selection = tuple(sorted(selection))
-        super().__init__('شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
+        self.advisory = advisory
+        super().__init__('حساب عرض المورد' if advisory and len(selection)==1 else
+                         'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self.single_offer = len(selection)==1
         self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
@@ -60,7 +62,7 @@ class DecisionDialog(DocumentTableDialog):
         self.financial_button.clicked.connect(self.show_financial_details)
         self.details_button.setCheckable(True)
         self.details_button.setObjectName('choice')
-        self.options_button = menu_button('خيارات',[('اختيار الدفعات والكميات',
+        options = [('اختيار الدفعات والكميات',
             lambda:self.open_lots(self.table.view.currentIndex()),True),
             ('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
@@ -72,7 +74,23 @@ class DecisionDialog(DocumentTableDialog):
             ('تفاصيل التنبيهات',self.show_feedback,True),
             ('الأصناف المشتركة بين العروض',lambda:self.prepare_items(common=True),True),
             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
-            ('استيراد احتياج من طلب RFQ',self.import_needs,True)],'fa6-users')
+            ('استيراد احتياج من طلب RFQ',self.import_needs,True)]
+        if advisory:
+            options = [options[i] for i in (3,5)]
+            options.extend([('آخر شراء والمخزون',self.show_item_history,True),
+                            ('الأصناف المشتركة فقط',lambda:self.prepare_items(common=True),True),
+                            ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
+                            ('تحديث المقارنة',lambda:self.invalidate('suggestion'),True),
+                            ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
+                            ('اختيار الدفعات والكميات',lambda:self.open_lots(self.table.view.currentIndex()),True),
+                            ('ربط البدائل',self.edit_matches,True),
+                            ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
+                            ('تفاصيل التنبيهات',self.show_feedback,True)])
+        self.options_button = menu_button('خيارات المقارنة' if advisory else 'خيارات',options,'fa6-users')
+        if advisory:
+            self.advisory_actions = {action.text():action for action in self.options_button.menu().actions()}
+            self.advisory_alert = False
+            self.options_button.menu().aboutToShow.connect(self.update_advisory_options)
         self.reload_button = icon_button('تحديث','fa6-clock')
         for button in (self.search_button,self.best_button,self.suggest_button,self.details_button,
                        self.financial_button,self.options_button,self.reload_button):
@@ -81,6 +99,14 @@ class DecisionDialog(DocumentTableDialog):
         self.body.addLayout(row)
         if self.single_offer:
             self.suggest_button.hide()
+        if advisory:
+            self.search_button.hide()
+            self.reload_button.hide()
+            self.details_button.hide()
+            self.best_button.hide()
+            self.suggest_button.hide()
+            self.financial_button.setText('أفضل الأسعار')
+            self.financial_button.setToolTip('عرض الموردين والكميات والأسعار المختارة والشروط المالية')
         self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.add_need)
         self.search_field = field('بحث الصنف لإضافته إلى الاحتياج',self.item_search)
         self.search_field.hide()
@@ -92,11 +118,18 @@ class DecisionDialog(DocumentTableDialog):
         self.proxy.setSourceModel(self.matrix)
         self.proxy.setFilterRole(Qt.ItemDataRole.UserRole)
         fm = self.fontMetrics()
+        if advisory:
+            font = self.font()
+            font.setWeight(QFont.Weight.DemiBold)
+            from PySide6.QtGui import QFontMetrics
+            fm = QFontMetrics(font)
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
-                  fm.horizontalAdvance('المطلوب')+24,
-                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+36)
+                  max(fm.horizontalAdvance('الكمية'),fm.horizontalAdvance('المطلوبة'))+36 if advisory
+                  else fm.horizontalAdvance('المطلوب')+24,
+                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+48)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
-            summary_caption='إجمالي المطلوب من كل مورد')
+            summary_caption='تكلفة الكميات المطلوبة' if advisory else 'إجمالي المطلوب من كل مورد',
+            hidden_prefix_columns=(2,) if advisory else ())
         self.editor = DecisionEditor(self.table.view,self)
         self.table.view.setItemDelegate(self.editor)
         self.need_editor = DecisionEditor(self.table.fixed,self)
@@ -132,14 +165,32 @@ class DecisionDialog(DocumentTableDialog):
         self.plan_view.setToolTip('انقر مرتين لعرض التفاصيل المالية للخطة')
         self.plan_view.doubleClicked.connect(self.show_financial_details)
         self.details_button.toggled.connect(self.show_plan_details)
-        self.legend = muted('الأخضر ✓: مختار للشراء.' if not self.single_offer
+        self.legend = muted('الأخضر ✓: الاختيار المقترح.' if advisory else
+                            'الأخضر ✓: مختار للشراء.' if not self.single_offer
                             else 'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setWordWrap(True)
         self.body.addWidget(self.legend)
-        self.total = muted('أدخل الاحتياج الفعلي ثم اختر طريقة الشراء.')
+        if advisory:
+            self.legend.hide()
+            self.body.addStretch(0)
+            self.build_advisory_result()
+            self.proxy.modelReset.connect(self.fit_advisory_table)
+            self.proxy.rowsInserted.connect(self.fit_advisory_table)
+            self.proxy.rowsRemoved.connect(self.fit_advisory_table)
+        self.total = muted('أدخل الكميات المطلوبة للمقارنة' if advisory else 'أدخل الاحتياج الفعلي ثم اختر طريقة الشراء.')
         self.total.setWordWrap(True)
-        self.add_footer_widget(self.total)
-        self.approve_button = self.add_footer('اعتماد الشراء',self.approve)
+        if advisory:
+            self.total.setParent(self)
+            self.total.hide()
+        else:
+            self.add_footer_widget(self.total)
+        if advisory:
+            self.approve_button = icon_button('اعتماد الشراء','fa6-check')
+            self.approve_button.setParent(self)
+            self.approve_button.hide()
+            self.close_button = self.add_close_footer(self.reject)
+        else:
+            self.approve_button = self.add_footer('اعتماد الشراء',self.approve)
         self.approve_button.setEnabled(False)
         self.best_button.clicked.connect(lambda:self.invalidate('best_complete'))
         self.suggest_button.clicked.connect(lambda:self.invalidate('suggestion'))
@@ -148,7 +199,7 @@ class DecisionDialog(DocumentTableDialog):
         self.shortfall.toggled.connect(self.update_approval)
         self.timer = QTimer(self,singleShot=True,interval=0)
         self.timer.timeout.connect(self.refresh)
-        self.invalidate('manual')
+        self.invalidate('suggestion' if advisory else 'manual')
         for button in (self.search_button,self.best_button,self.suggest_button,self.options_button,
                        self.reload_button,self.details_button,self.financial_button,self.approve_button):
             space_button_icon(button)
@@ -158,6 +209,147 @@ class DecisionDialog(DocumentTableDialog):
             font.setWeight(QFont.Weight.DemiBold)
             button.setFont(font)
             button.setMinimumWidth(button.sizeHint().width()+2)
+
+    def build_advisory_result(self):
+        self.result_card = QWidget(self)
+        row = QHBoxLayout(self.result_card)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(LAYOUT['document_metric_gap'])
+        amounts = QWidget(self.result_card)
+        body = QVBoxLayout(amounts)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(LAYOUT['document_summary_spacing'])
+        group, rows, headers = aligned_amount_rows([
+            ('الشراء من مورد واحد', False),
+            ('الشراء حسب المقارنة', True),
+            ('التوفير', False),
+        ], headings=('', 'المبلغ المتوقع', 'بعد خصم الضريبة'))
+        self.result_currency, self.payable_heading, self.economic_heading = headers
+        (self.single_label, self.single_total, self.single_economic), (
+            self.distributed_label, self.distributed_total, self.distributed_economic), (
+            self.saving_label, self.saving_total, self.saving_economic) = rows
+        for value in (self.saving_total, self.saving_economic):
+            value.setObjectName("changeLabel")
+        self.result_amounts = group
+        for widget in (self.result_currency, self.payable_heading, self.economic_heading, self.single_economic,
+                       self.distributed_economic, self.saving_economic):
+            widget.hide()
+        body.addWidget(group)
+        row.addStretch(1)
+        row.addWidget(amounts)
+        self.body.addWidget(self.result_card)
+        self.result_card.hide()
+        self.advisory_proven = False
+
+    def fit_advisory_table(self, *_):
+        if not self.advisory or not hasattr(self, 'result_card'):
+            return
+        view = self.table.view
+        rows = max(view.verticalHeader().length(), view.verticalHeader().defaultSectionSize())
+        summary = self.table.summary.height() + self.table.layout().spacing()
+        # Reserve scrollbar height before the deferred column-fit runs.
+        height = (view.horizontalHeader().height() + rows + summary
+                  + view.horizontalScrollBar().sizeHint().height() + 2 * view.frameWidth())
+        self.table.setMaximumHeight(height)
+
+    def alternative_source_ids(self):
+        if not self.data or self.ready_serial != self.serial or not self.wanted():
+            return set()
+        wanted = {item_id for item_id, *_ in self.wanted()}
+        linked = dict(self.data.matches)
+        candidates = set(self.matches)
+        for lid, source in self.data.sources.items():
+            item_id = source['item']['id']
+            confirmed = source['line'].conformity == 'match'
+            if lid not in linked and (item_id in wanted or confirmed):
+                candidates.add(lid)
+            elif (not self.plan or not self.plan.complete) and confirmed and wanted - {item_id}:
+                candidates.add(lid)
+        return candidates
+
+    def update_advisory_options(self):
+        if not self.advisory:
+            return
+        ready = self.data is not None and self.ready_serial == self.serial
+        index = self.table.view.currentIndex()
+        supplier_cell = ready and index.isValid() and index.column() >= 3
+        appearances = {}
+        if ready:
+            for source in self.data.sources.values():
+                appearances.setdefault(source['item']['id'], set()).add(source['revision_id'])
+        current = {entry['item_id'] for entry in self.entries}
+        common = {item for item, offers in appearances.items() if len(offers) == len(self.data.offers)}
+        visibility = {
+            'الأصناف المشتركة فقط': bool(current & (appearances.keys() - common)),
+            'كل الأصناف المعروضة': bool(appearances.keys() - current),
+            'اختيار الدفعات والكميات': bool(supplier_cell and self.matrix.lines(self.proxy.mapToSource(index))),
+            'ربط البدائل': bool(self.alternative_source_ids()),
+            'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
+            'تفاصيل التنبيهات': self.advisory_alert,
+        }
+        for label, visible in visibility.items():
+            self.advisory_actions[label].setVisible(visible)
+
+    def show_item_history(self):
+        index = self.table.fixed.currentIndex()
+        if index.isValid():
+            self.references.open_history(index.siblingAtColumn(2))
+        else:
+            self.notice.show_message('حدد الصنف لعرض تاريخ أسعاره')
+
+    @staticmethod
+    def advisory_amount(plan, proven=True):
+        if not plan:
+            return '—'
+        return ltr(fmt(plan.payable)) + ('' if proven else ' · تقديري')
+
+    def show_advisory_amounts(self, single, current, single_proven, current_proven):
+        tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
+        self.payable_heading.setVisible(tax_columns)
+        self.economic_heading.setVisible(tax_columns)
+        self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل')
+        self.distributed_total.setText(self.advisory_amount(current, current_proven)
+                                       if current else 'لا توجد نتيجة كاملة بلا تنبيهات')
+        for value, plan, visible in ((self.single_economic, single, True),
+                                     (self.distributed_economic, current, not self.single_offer)):
+            value.setText(ltr(fmt(plan.economic)) if plan else '—')
+            value.setVisible(tax_columns and visible)
+        self.saving_label.setText('التوفير في التكلفة' if tax_columns else 'التوفير')
+        return tax_columns
+
+    def show_advisory_result(self, found):
+        if not self.advisory:
+            return
+        self.result_card.setVisible(bool(self.data.needs))
+        self.saving_label.hide()
+        self.saving_total.hide()
+        self.saving_economic.hide()
+        self.saving_total.clear()
+        self.saving_economic.clear()
+        candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete and not r.plan.warnings]
+        best = min(candidates, key=lambda r: (r.plan.economic, r.plan.payable), default=None)
+        proven_single = bool(best and all(r.proven for r in self.ranking.values()))
+        plan = self.plan
+        complete = plan if plan and plan.complete and not plan.warnings else None
+        self.advisory_proven = bool(complete and found and found.proven and found.plan == complete)
+        self.financial_button.setText('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة')
+        self.distributed_label.setText('الشراء بأفضل الأسعار' if self.advisory_proven else 'الشراء حسب المقارنة')
+        single = best.plan if best else None
+        if self.single_offer and complete:
+            single, proven_single = complete, self.advisory_proven
+        tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
+        self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
+        self.distributed_label.setVisible(not self.single_offer)
+        self.distributed_total.setVisible(not self.single_offer)
+        if proven_single and self.advisory_proven and not self.single_offer:
+            delta = best.plan.economic - complete.economic
+            if delta > 0:
+                saving = self.saving_economic if tax_columns else self.saving_total
+                saving.setText(ltr(fmt(delta)))
+                saving.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
+                self.saving_label.show()
+                saving.show()
+        self.fit_advisory_table()
 
     def finish_editors(self):
         self.need_editor.finish()
@@ -176,7 +368,7 @@ class DecisionDialog(DocumentTableDialog):
         self.entries.append(dict(item_id=item_id,item=dict(id=item_id,name=name),qty=0,year=None))
         self.matrix.endResetModel()
         self.search_button.setChecked(False)
-        self.invalidate('manual')
+        self.invalidate('suggestion' if self.advisory else 'manual')
 
     def change_need(self, row, *, qty=None, year=None, set_year=False, notes=None, remove=False):
         active = [entry for entry in self.entries if entry['qty']]
@@ -208,7 +400,7 @@ class DecisionDialog(DocumentTableDialog):
             self.matrix.endResetModel()
         elif self.matrix.columnCount():
             self.matrix.dataChanged.emit(self.matrix.index(row,0),self.matrix.index(row,self.matrix.columnCount()-1),[])
-        self.invalidate('manual')
+        self.invalidate('suggestion' if self.advisory else 'manual')
 
     def invalidate(self, operation):
         self.serial += 1
@@ -220,7 +412,19 @@ class DecisionDialog(DocumentTableDialog):
         self.financial_button.setEnabled(False)
         self.plan_model.reset_rows([])
         self.total.setText('جار تحديث الحساب…')
-        self.legend.setText('الأخضر ✓: مختار للشراء.')
+        if self.advisory:
+            self.result_card.hide()
+            self.advisory_proven = False
+            self.advisory_alert = False
+            self.financial_button.setText('أفضل الأسعار')
+            self.status.show()
+            self.update_advisory_options()
+            self.totals.beginResetModel()
+            self.totals.endResetModel()
+            if self.matrix.rowCount():
+                self.matrix.dataChanged.emit(self.matrix.index(0,0),
+                    self.matrix.index(self.matrix.rowCount()-1,self.matrix.columnCount()-1),[])
+        self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.')
         self.legend.setToolTip('')
         self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
         self.timer.start()
@@ -238,8 +442,9 @@ class DecisionDialog(DocumentTableDialog):
             button.setEnabled(False)
 
         def load(con):
-            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins)
+            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=self.advisory)
             ranking, plan, note, method = {}, None, '', 'manual'
+            found = None
             cells, eligible = {}, {}
             by_need = {n.request_line_id:n for n in data.needs}
             for oi,offer in enumerate(data.offers):
@@ -253,23 +458,26 @@ class DecisionDialog(DocumentTableDialog):
             if data.needs:
                 ranked = compare_offers(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                 ranking = {r.offer_index:r for r in ranked}
+                if self.advisory or operation=='suggestion':
+                    found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                 if operation=='best_complete':
                     full = [r for r in ranked if r.plan and r.plan.complete]
                     if full:
                         proven = all(r.proven for r in ranked)
                         plan, method = full[0].plan, 'best_complete' if proven and len(selection)>1 else 'manual'
                         if len(selection)==1:
-                            note = 'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.'
+                            note = ('النتيجة التقديرية للعرض المحدد' if self.advisory else
+                                    'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.')
                         else:
                             note = ('أفضل مورد واحد بالتكلفة الاقتصادية' if proven else
+                                    'عرض كامل عُثر عليه دون إثبات الأمثلية' if self.advisory else
                                     'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب')
                     else:
                         note = 'لا يوجد عرض كامل متحقق آليًا؛ راجع الاشتراطات أو اختر يدويًا.'
                 elif operation=='suggestion':
-                    found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled)
                     plan, method = found.plan, 'suggestion'
-                    note = ('أفضل توزيع للشراء' if found.proven else
-                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد خطة كاملة: '+' · '.join(found.reasons)
+                    note = (('أقل تكلفة محسوبة بين الموردين' if self.advisory else 'أفضل توزيع للشراء') if found.proven else
+                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else 'لا توجد تغطية كاملة: '+' · '.join(found.reasons)
                 elif any(picks.values()):
                     chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
                               for li,lid in enumerate(o.line_ids) if picks.get(lid)]
@@ -281,10 +489,9 @@ class DecisionDialog(DocumentTableDialog):
                             plan = build_plan(data.needs,data.offers,chosen,price_basket,data.today)
                         except ValueError as error:
                             note = str(error)
-            references = None
             if not wanted:
                 note = 'أدخل الكميات المطلوبة؛ المتاح ليس هو الاحتياج.'
-            return data, ranking, plan, note, method, cells, eligible, references
+            return data, ranking, plan, note, method, cells, eligible, found
 
         run_async(load,lambda result,error:self.loaded(serial,result,error),self,self.session.con)
 
@@ -307,8 +514,11 @@ class DecisionDialog(DocumentTableDialog):
             self.total.setText('لا يوجد حساب محدث؛ راجع مصادر المقارنة')
             self.approve_button.setEnabled(False)
             self.set_feedback('تعذر تحديث المقارنة: '+error)
+            if self.advisory:
+                self.advisory_alert = True
+                self.update_advisory_options()
             return
-        data, self.ranking, plan, note, self.method, self.cells, self.eligible_cells, _ = result
+        data, self.ranking, plan, note, self.method, self.cells, self.eligible_cells, found = result
         self.matrix.beginResetModel()
         self.totals.beginResetModel()
         self.data, self.plan = data, plan
@@ -328,21 +538,28 @@ class DecisionDialog(DocumentTableDialog):
                     entry['item'] = data.items[entry['item_id']]
         if plan:
             self.picks = {data.offers[p.offer_index].line_ids[p.line_index]:p.qty for p in plan.picks}
+        elif self.advisory:
+            self.picks.clear()
+        self.ready_serial = serial
         self.matrix.endResetModel()
         self.totals.endResetModel()
-        self.ready_serial = serial
         self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
         self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
         self.references.ensure([r['item_id'] for r in self.entries])
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
                            'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else
                            'اختر عرضًا كاملًا أو اقتراحًا أو أدخل كميات الشراء يدويًا.')
+        if self.advisory:
+            message = note or ('اختيار يدوي تقديري' if plan else 'أدخل الكميات المطلوبة لحساب المقارنة.')
+            if plan and not plan.complete:
+                message += ' · لا يغطي الاحتياج كاملًا'
         self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else ''))
         self.reason_field.setVisible(bool(plan) and (self.method=='manual' or bool(plan.warnings) or not plan.complete))
         self.shortfall_field.setVisible(bool(plan) and (not plan.complete or bool(plan.warnings)))
         self.shortfall.setText('أعتمد الكميات المختارة رغم النقص والتنبيهات' if plan and not plan.complete else
                                'راجعت التنبيهات وأعتمد الاختيار المبيّن')
-        self.conditions.setVisible(self.reason_field.isVisibleTo(self.conditions) or self.shortfall_field.isVisibleTo(self.conditions))
+        self.conditions.setVisible(not self.advisory and
+            (self.reason_field.isVisibleTo(self.conditions) or self.shortfall_field.isVisibleTo(self.conditions)))
         self.shortfall.setChecked(False)
         rows = []
         if plan:
@@ -355,21 +572,37 @@ class DecisionDialog(DocumentTableDialog):
                     rows.append((offer.name,source['item']['name'],str(pick.qty),line.dot or 'غير محدد',
                                  values[0],values[1]))
             if any(data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
-                self.total.setText('الحساب غير مكتمل؛ شروط تحتاج مراجعة قبل الاعتماد')
+                self.total.setText('الحساب غير مكتمل؛ شروط تحتاج مراجعة')
             else:
-                self.total.setText(f'الاقتصادي: {ltr(fmt(plan.economic))} ج.م\nالمستحق: {ltr(fmt(plan.payable))} ج.م')
+                if self.advisory:
+                    self.total.setText(f'إجمالي المقارنة: {ltr(fmt(plan.payable))} ج.م' if plan.economic==plan.payable else
+                        f'التكلفة الاقتصادية: {ltr(fmt(plan.economic))} ج.م\nالمبلغ المتوقع: {ltr(fmt(plan.payable))} ج.م')
+                else:
+                    self.total.setText(f'الاقتصادي: {ltr(fmt(plan.economic))} ج.م\nالمستحق: {ltr(fmt(plan.payable))} ج.م')
         else:
-            self.total.setText('لم تحدد خطة شراء صالحة بعد.')
+            self.total.setText('أدخل الكميات المطلوبة للمقارنة' if self.advisory else 'لم تحدد خطة شراء صالحة بعد.')
         self.plan_model.reset_rows(rows)
         self.financial_button.setEnabled(bool(self.financial_rows()))
         self.update_savings()
+        self.show_advisory_result(found)
+        if self.advisory:
+            self.advisory_alert = bool(self.wanted() and (
+                not plan or not plan.complete or plan.warnings or
+                (self.operation=='suggestion' and not self.advisory_proven)))
+            if self.advisory_proven and self.operation=='suggestion':
+                self.status.hide()
+            self.update_advisory_options()
         self.fit_plan_details()
         self.update_approval()
 
     def update_savings(self):
-        self.legend.setText('الأخضر ✓: مختار للشراء.' if not self.single_offer else
+        self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else
+                            'الأخضر ✓: مختار للشراء.' if not self.single_offer else
                             'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
         self.legend.setToolTip('')
+        if self.advisory:
+            self.legend.setText('الأخضر ✓: الاختيار المقترح' if self.operation=='suggestion' else 'الأخضر ✓: اختيارك الحالي')
+            return
         plan = self.plan
         if (self.single_offer or not plan or not plan.complete or plan.warnings
                 or self.ready_serial != self.serial or self.running
@@ -381,13 +614,19 @@ class DecisionDialog(DocumentTableDialog):
             return
         baseline = min(candidates, key=lambda p:p.economic)
         delta = baseline.economic - plan.economic
+        if self.advisory and not delta:
+            return
         label = ('توفير اقتصادي' if delta >= 0 else 'زيادة في التكلفة الاقتصادية')
-        self.legend.setText(f'الأخضر ✓: مختار للشراء. · {label}: {ltr(fmt(abs(delta)))} ج.م '
+        prefix = 'الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.'
+        self.legend.setText(f'{prefix} · {label}: {ltr(fmt(abs(delta)))} ج.م '
                             'مقارنة بأقل تكلفة محسوبة لمورد واحد')
         self.legend.setToolTip(f'المرجع الاقتصادي: {ltr(fmt(baseline.economic))} ج.م؛ '
                                'المقارنة لنفس الاحتياج الكامل، ولا تعني فرق النقد المستحق.')
 
     def update_approval(self, *_args):
+        if self.advisory:
+            self.approve_button.setEnabled(False)
+            return
         plan = self.plan
         reason_required = plan and (self.method=='manual' or plan.warnings or not plan.complete)
         allowed = bool(plan) and self.ready_serial==self.serial and not self.running
@@ -467,19 +706,29 @@ class DecisionDialog(DocumentTableDialog):
             quote = supplier_offers.get_offer(self.session.con,self.session.user,identity)
             if quote['id'] != offer.quote_id:
                 raise ValueError('تغير إصدار العرض؛ أعد تحديد العروض من القائمة')
-            dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self)
+            if self.advisory and quote['request_id'] is not None:
+                self.notice.show_message('عرض مرتبط بطلب سابق؛ محفوظ للرجوع إليه فقط')
+                return
+            if self.advisory:
+                from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+                dialog = SupplierQuoteDialog(self.session,quote,self)
+            else:
+                dialog = QuoteDialog(self.session,quote['request_id'],quote['id'],self)
             if dialog.exec() and dialog.saved:
                 self.selection = tuple(sorted((oid,dialog.saved.revision_id if oid==identity else revision)
                                               for oid,revision in self.selection))
                 self.picks.clear()
                 self.matches.clear()
-                self.invalidate('manual')
-                self.notice.show_message('تغير إصدار العرض؛ أعد اختيار كميات الشراء والبدائل')
+                self.invalidate('suggestion' if self.advisory else 'manual')
+                self.notice.show_message('تم تحديث المقارنة حسب الإصدار الجديد' if self.advisory else
+                                         'تغير إصدار العرض؛ أعد اختيار كميات الشراء والبدائل')
         except (ValueError,DatabaseFailure) as error:
             self.notice.show_message(str(error))
             self.invalidate('manual')
 
     def show_feedback(self):
+        if self.advisory and not self.advisory_alert:
+            return
         from morv.ui.rfq_decision_options import show_feedback
         show_feedback(self,getattr(self,'feedback','لم تظهر تنبيهات بعد.'))
 
@@ -489,7 +738,13 @@ class DecisionDialog(DocumentTableDialog):
         lines = text.splitlines()
         headline = lines[0][:120] if lines else ''
         suffix = f' · {max(0,len(lines)-2)} تنبيه — الخيارات: تفاصيل التنبيهات' if len(lines)>1 else ''
+        if self.advisory and not text.startswith('تعذر'):
+            if not self.wanted():
+                headline = 'اكتب الكمية المطلوبة في الجدول؛ تُحسب النتيجة تلقائيًا.'
+            elif self.plan and self.plan.complete and not self.plan.warnings and self.operation=='suggestion':
+                headline = 'الأسعار تقديرية حسب العروض المحددة.'
         self.status.setText(headline+suffix)
+        self.status.show()
 
     def fit_plan_details(self):
         limit = LAYOUT['document_detail_rows'] if self.height()>=LAYOUT['document_dialog_height'] else 1
@@ -501,6 +756,7 @@ class DecisionDialog(DocumentTableDialog):
         super().resizeEvent(event)
         if hasattr(self,'plan_view'):
             self.fit_plan_details()
+            self.fit_advisory_table()
             self.show_plan_details(self.details_button.isChecked())
 
     def show_search(self, shown):
@@ -547,8 +803,9 @@ class DecisionDialog(DocumentTableDialog):
         if not rows:
             self.notice.show_message('احسب خطة شراء محدثة أولًا وراجع شروطها')
             return
-        FinancialDetailsDialog('التفاصيل المالية لخطة الشراء', rows, self.plan.economic,
-                               self.plan.payable, self).exec()
+        title = ('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة') if self.advisory else 'التفاصيل المالية لخطة الشراء'
+        FinancialDetailsDialog(title,
+                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory).exec()
 
     def edit_need(self, index):
         if index.isValid() and index.column()==0:
@@ -569,6 +826,8 @@ class DecisionDialog(DocumentTableDialog):
             edit_matches(self)
 
     def approve(self):
+        if self.advisory:
+            return
         self.finish_editors()
         self.update_approval()
         if not self.approve_button.isEnabled():
