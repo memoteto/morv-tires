@@ -117,19 +117,29 @@ class DecisionMatrix(QAbstractTableModel):
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignCenter)
         if self.summary:
-            if col < 3 or role != Qt.ItemDataRole.DisplayRole:
+            if col < 3 or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
                 return None
             result = self.w.ranking.get(col-3)
+            if role == Qt.ItemDataRole.ToolTipRole:
+                if not result or self.w.ready_serial != self.w.serial:
+                    return None
+                notes = list(result.reasons) if not result.plan else list(result.plan.warnings)
+                if not result.proven:
+                    notes.append('البحث محدود؛ لم تثبت الأمثلية أو استحالة التغطية')
+                return '\n'.join(notes) or None
             if self.w.advisory and self.w.ready_serial != self.w.serial:
                 return 'جار الحساب…'
             if not self.w.data or not self.w.data.needs:
                 return 'حدد المطلوب لحساب الإجمالي'
             if result is None or result.plan is None:
+                if self.w.advisory and (result is None or not result.proven):
+                    return 'لم يُعثر على تغطية كاملة'
                 return ('لا توجد تغطية كاملة محسوبة' if self.w.advisory else
                         'لا توجد تغطية كاملة محسوبة\nالمستحق: — · الاقتصادي: — ج.م')
             if self.w.advisory:
-                return (f'الإجمالي: {ltr(fmt(result.plan.payable))} ج.م' if result.plan.economic==result.plan.payable else
-                        f'المبلغ المتوقع: {ltr(fmt(result.plan.payable))} ج.م\nالتكلفة: {ltr(fmt(result.plan.economic))} ج.م')
+                suffix = ' · تقديري' if not result.proven or result.plan.warnings else ''
+                return (f'الإجمالي: {ltr(fmt(result.plan.payable))}{suffix}' if result.plan.economic==result.plan.payable else
+                        f'المبلغ المتوقع: {ltr(fmt(result.plan.payable))}{suffix}\nالتكلفة: {ltr(fmt(result.plan.economic))}')
             return f'المستحق: {ltr(fmt(result.plan.payable))} ج.م\nالاقتصادي: {ltr(fmt(result.plan.economic))} ج.م'
         entry = self.w.entries[row]
         if role == Qt.ItemDataRole.UserRole:
@@ -161,11 +171,14 @@ class DecisionMatrix(QAbstractTableModel):
             notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty} · {line.notes}' for _,line in lines]
             notes.extend(f'DOT {line.dot}: {format_age(age_weeks(line.dot,date.fromisoformat(self.w.data.today)))}'
                          for _,line in lines if line.dot)
+            need = self.need(row)
+            if need:
+                notes.extend(issue.reason for _, line in lines for issue in line_issues(need, line, offer.terms))
             notes.append('الأخضر يحدد الكميات المختارة في الخطة الحالية؛ لا يعني أن الدفعة أحدث أو أن السعر الأقل هو الأفضل.')
             notes.append(f'التوريد: {offer.terms.lead_days if offer.terms.lead_days is not None else "غير محدد"} يوم · '
                          f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
             if any(line.tiers for _,line in lines):
-                notes.append('المبلغ الظاهر هو السعر الأساسي؛ الأسعار الفعلية حسب الشرائح في التفاصيل المالية.')
+                notes.append('السعر قبل الاختيار أساسي، وبعد الاختيار بحسب الكمية؛ التفاصيل المالية تعرض كل شريحة.')
             notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
             return '\n'.join(notes)
         if role == Qt.ItemDataRole.EditRole:
@@ -174,11 +187,15 @@ class DecisionMatrix(QAbstractTableModel):
             return None
         if not lines:
             return 'لا عرض مطابق مربوط\nراجع ربط الأصناف والبدائل'
-        prices = [line.unit_price for _,line in lines if line.unit_price is not None]
-        unit = ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
-        if any(line.tiers for _,line in lines):
+        chosen_lines = [(line, self.w.picks[offer.line_ids[li]]) for li, line in lines
+                        if current and self.w.picks.get(offer.line_ids[li])]
+        shown_lines = [line for line, _ in chosen_lines] if self.w.advisory and chosen_lines else [line for _, line in lines]
+        prices = ([price for line, qty in chosen_lines for _, price in line.parts(qty)]
+                  if self.w.advisory and chosen_lines else [line.unit_price for line in shown_lines if line.unit_price is not None])
+        unit = ('من ' if len(set(prices)) > 1 else '')+ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
+        if any(line.tiers for line in shown_lines):
             unit += ' · شرائح'
-        dot = self.dot_label(entry,lines[0][1].dot) if len(lines)==1 else f'DOT: {len(lines)} دفعات'
+        dot = self.dot_label(entry,shown_lines[0].dot) if len(shown_lines)==1 else f'DOT: {len(shown_lines)} دفعات'
         groups = {}
         for li,line in lines:
             group,limit = offer.capacity_groups[li]
@@ -198,7 +215,7 @@ class DecisionMatrix(QAbstractTableModel):
         chosen = f' · {label}: {ltr(str(selected))} ✓' if selected else ''
         caption = 'معروض' if self.w.advisory else 'متاح'
         if self.w.advisory and selected == entry['qty'] and selected:
-            return f'{unit} ✓\n{caption}: {ltr(available)}\n{dot}'
+            return f'{unit} ✓\n{caption}: {ltr(available)} · مقترح: {ltr(str(selected))}\n{dot}'
         return f'{unit}\n{caption}: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
