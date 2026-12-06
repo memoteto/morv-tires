@@ -133,7 +133,7 @@ class EmailDatabaseTest(unittest.TestCase):
                 before = (p.email, p.email_ok)
                 self.assertEqual(before, ("old@example.com", True))
                 with read_snapshot(self.con):
-                    self.assertEqual(email_contacts.current_recipient(self.con, kind, p.id), ("Test", before[0]))
+                    self.assertEqual(email_contacts.current_recipient(self.con, self.admin, kind, p.id), ("Test", before[0]))
                 original = p
                 replacement = replace(p, email="new@example.com")
                 with self.assertRaises(ValueError):
@@ -142,7 +142,7 @@ class EmailDatabaseTest(unittest.TestCase):
                 p = store.update(self.con, self.admin, replace(replacement, email_ok=None), expected_email=before)
                 self.assertEqual((p.email, p.email_ok), ("new@example.com", False))
                 with read_snapshot(self.con), self.assertRaises(EmailError):
-                    email_contacts.current_recipient(self.con, kind, p.id)
+                    email_contacts.current_recipient(self.con, self.admin, kind, p.id)
                 with self.assertRaises(ValueError):
                     store.update(self.con, self.admin, original, expected_email=before, email_confirmed=True)
                 p = store.update(self.con, self.admin, replace(p, email_ok=True),
@@ -152,7 +152,31 @@ class EmailDatabaseTest(unittest.TestCase):
                 self.assertEqual((p.email, p.email_ok), ("new@example.com", True))
                 store.set_active(self.con, self.admin, p.id, False)
                 with read_snapshot(self.con), self.assertRaises(EmailError):
-                    email_contacts.current_recipient(self.con, kind, p.id)
+                    email_contacts.current_recipient(self.con, self.admin, kind, p.id)
+
+    def test_communication_requires_live_permission_for_both_party_types(self):
+        c = customers.create(self.con, self.admin, customers.Customer(
+            None, "Customer", "01000000011", email="customer@example.com", email_ok=True))
+        s = suppliers.create(self.con, self.admin, suppliers.Supplier(
+            None, "Supplier", "01000000022", email="supplier@example.com", email_ok=True))
+        parties = (("customer", c), ("supplier", s))
+        for kind, party in parties:
+            with read_snapshot(self.con), self.assertRaisesRegex(EmailError, "صلاحية"):
+                email_contacts.current_recipient(self.con, self.cashier, kind, party.id)
+        users.set_permission(self.con, self.admin, self.cashier.id, "email.communicate", True)
+        for kind, party in parties:
+            with read_snapshot(self.con):
+                self.assertEqual(email_contacts.current_recipient(self.con, self.cashier, kind, party.id),
+                                 (party.name, party.email))
+        users.set_permission(self.con, self.admin, self.cashier.id, "email.communicate", False)
+        for kind, party in parties:
+            with read_snapshot(self.con), self.assertRaisesRegex(EmailError, "صلاحية"):
+                email_contacts.current_recipient(self.con, self.cashier, kind, party.id)
+        users.set_permission(self.con, self.admin, self.cashier.id, "email.communicate", True)
+        users.set_active(self.con, self.admin, self.cashier.id, False)
+        for kind, party in parties:
+            with read_snapshot(self.con), self.assertRaisesRegex(EmailError, "صلاحية"):
+                email_contacts.current_recipient(self.con, self.cashier, kind, party.id)
 
     def test_invalid_contact_rolls_back_party_and_audit(self):
         before = tuple(self.con.iterdump())

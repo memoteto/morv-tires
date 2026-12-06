@@ -1,6 +1,6 @@
 """Update address-bound consent with the party transaction and invalidate restored grants."""
 from morv.core.email_policy import EmailError, address
-from morv.infra.users import audit
+from morv.infra.users import audit, require
 
 
 _TABLES = {"customer": "customers", "supplier": "suppliers"}
@@ -42,7 +42,8 @@ def apply(con, by, kind, party_id, email, consent, *, expected=None, creating=Fa
     audit(con, by, "email.contact.change", kind, party_id, detail)
 
 
-def current_recipient(con, kind, party_id):
+def current_recipient(con, by, kind, party_id):
+    require(con, by, "email.communicate", EmailError)
     if not con.in_transaction:
         raise EmailError("تحقق من المستلم ضمن لقطة المستند")
     if kind not in _TABLES or type(party_id) is not int or party_id <= 0:
