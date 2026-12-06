@@ -1,4 +1,5 @@
 """Regression tests for safe cleanup of interrupted external backup staging files."""
+import json
 import os
 import subprocess
 import sys
@@ -116,6 +117,16 @@ class ExternalStageCleanupTest(test_backup_crypto._Device):
         print(f"GO02_B4 active_then_exited_remaining={staged.exists()}", flush=True)
         self.assertFalse(staged.exists())
 
+    def test_untrusted_record_cannot_delete_published_or_unrelated_files(self):
+        records = self.dir / "usb-staging"
+        records.mkdir(exist_ok=True)
+        for i, name in enumerate((self.external.path.name, self.notes.name, "../morv_tires.db")):
+            record = records / f"{i:032x}.json"
+            record.write_text(json.dumps({"folder": str(self.usb.resolve()), "name": name}), encoding="utf-8")
+        backup.run_scheduled(self.con)
+        self.assert_preserved()
+        self.assertTrue((self.dir / "morv_tires.db").is_file())
+
     def test_unavailable_destination_defers_cleanup_until_it_returns(self):
         proc, staged = self.start_child("exit")
         self.finish_child(proc)
@@ -123,6 +134,10 @@ class ExternalStageCleanupTest(test_backup_crypto._Device):
         self.usb.rename(offline)
         backup.run_scheduled(self.con)
         self.assertTrue((offline / staged.name).exists())
+        self.usb.mkdir()
+        backup.run_scheduled(self.con)
+        self.assertTrue((offline / staged.name).exists())
+        self.usb.rmdir()
         offline.rename(self.usb)
         backup.run_scheduled(self.con)
         self.assert_preserved()
