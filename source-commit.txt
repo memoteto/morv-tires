@@ -1,0 +1,5 @@
+source_ref=fix/purchase-total-fill-payment
+source_sha=c40272a38cb5bec9e5cdc4c14c530ae679d6ce08
+checkout_sha=49b94998d512ab951f2e7c273f81f7b38f1a5b42
+run_id=47614465092
+run_attempt=1
