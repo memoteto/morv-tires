@@ -1,33 +1,33 @@
 """Independent need entry and supplier decision matrix with centrally priced purchase plans."""
-import uuid
 from dataclasses import replace
 
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit
 
 from morv.core.money import fmt
 from morv.core.rfq_compare import Pick, build_plan, compare_offers, dot_notes, line_issues, offer_issues, search
 from morv.core.text import ltr
-from morv.infra import rfq_comparison, rfq_purchase
+from morv.infra import rfq_comparison
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.rfq_pricing import price_basket
-from morv.infra.rfq_prices import BASIS
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.frozen_table import FrozenDocumentTable
 from morv.ui.item_search import ItemSearch
-from morv.ui.modal import ask
+from morv.ui.rfq_decision_advisory import AdvisoryMixin
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
+from morv.ui.rfq_decision_needs import NeedsMixin
+from morv.ui.rfq_decision_plan import PlanMixin
 from morv.ui.rfq_references import RfqReferences
-from morv.ui.summary_widgets import aligned_amount_rows, read_only_table
+from morv.ui.summary_widgets import read_only_table
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import field, icon_button, menu_button, muted, space_button_icon
 from morv.ui.workers import run_async
 
 
-class DecisionDialog(DocumentTableDialog):
+class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, selection, parent=None, *, advisory=False):
@@ -210,211 +210,6 @@ class DecisionDialog(DocumentTableDialog):
             font.setWeight(QFont.Weight.DemiBold)
             button.setFont(font)
             button.setMinimumWidth(button.sizeHint().width()+2)
-
-    def build_advisory_result(self):
-        self.result_card = QWidget(self)
-        row = QHBoxLayout(self.result_card)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(LAYOUT['document_metric_gap'])
-        amounts = QWidget(self.result_card)
-        body = QVBoxLayout(amounts)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(LAYOUT['document_summary_spacing'])
-        group, rows, headers = aligned_amount_rows([
-            ('الشراء من مورد واحد', False),
-            ('الشراء حسب المقارنة', True),
-            ('التوفير', False),
-        ], headings=('', 'المبلغ المتوقع', 'بعد خصم الضريبة'))
-        self.result_currency, self.payable_heading, self.economic_heading = headers
-        (self.single_label, self.single_total, self.single_economic), (
-            self.distributed_label, self.distributed_total, self.distributed_economic), (
-            self.saving_label, self.saving_total, self.saving_economic) = rows
-        for value in (self.saving_total, self.saving_economic):
-            value.setObjectName("changeLabel")
-        self.result_amounts = group
-        for widget in (self.result_currency, self.payable_heading, self.economic_heading, self.single_economic,
-                       self.distributed_economic, self.saving_economic):
-            widget.hide()
-        body.addWidget(group)
-        row.addStretch(1)
-        row.addWidget(amounts)
-        self.body.addWidget(self.result_card)
-        self.result_card.hide()
-        self.advisory_proven = False
-
-    def fit_advisory_table(self, *_):
-        if not self.advisory or not hasattr(self, 'result_card'):
-            return
-        view = self.table.view
-        rows = max(view.verticalHeader().length(), view.verticalHeader().defaultSectionSize())
-        summary = self.table.summary.height() + self.table.layout().spacing()
-        # Reserve scrollbar height before the deferred column-fit runs.
-        height = (view.horizontalHeader().height() + rows + summary
-                  + view.horizontalScrollBar().sizeHint().height() + 2 * view.frameWidth())
-        self.table.setMaximumHeight(height)
-
-    def alternative_source_ids(self):
-        if not self.data or self.ready_serial != self.serial or not self.wanted():
-            return set()
-        wanted = {item_id for item_id, *_ in self.wanted()}
-        linked = dict(self.data.matches)
-        candidates = set(self.matches)
-        for lid, source in self.data.sources.items():
-            item_id = source['item']['id']
-            confirmed = source['line'].conformity == 'match'
-            if lid not in linked and (item_id in wanted or confirmed):
-                candidates.add(lid)
-            elif (not self.plan or not self.plan.complete) and confirmed and wanted - {item_id}:
-                candidates.add(lid)
-        return candidates
-
-    def update_advisory_options(self):
-        if not self.advisory:
-            return
-        ready = self.data is not None and self.ready_serial == self.serial
-        index = self.table.view.currentIndex()
-        supplier_cell = ready and index.isValid() and index.column() >= 3
-        appearances = {}
-        if ready:
-            for source in self.data.sources.values():
-                appearances.setdefault(source['item']['id'], set()).add(source['revision_id'])
-        current = {entry['item_id'] for entry in self.entries}
-        common = {item for item, offers in appearances.items() if len(offers) == len(self.data.offers)}
-        visibility = {
-            'الأصناف المشتركة والمطلوبة': any(entry['item_id'] not in common and not (
-                entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
-                for entry in self.entries),
-            'كل الأصناف المعروضة': bool(appearances.keys() - current),
-            'اختيار الدفعات والكميات': bool(supplier_cell and self.matrix.lines(self.proxy.mapToSource(index))),
-            'ربط البدائل': bool(self.alternative_source_ids()),
-            'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
-            'تفاصيل التنبيهات': self.advisory_alert,
-        }
-        for label, visible in visibility.items():
-            self.advisory_actions[label].setVisible(visible)
-
-    def show_item_history(self):
-        index = self.table.fixed.currentIndex()
-        if index.isValid():
-            self.references.open_history(index.siblingAtColumn(2))
-        else:
-            self.notice.show_message('حدد الصنف لعرض تاريخ أسعاره')
-
-    @staticmethod
-    def advisory_amount(plan, proven=True):
-        if not plan:
-            return '—'
-        return ltr(fmt(plan.payable)) + ('' if proven else ' · تقديري')
-
-    def show_advisory_amounts(self, single, current, single_proven, current_proven):
-        tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
-        self.payable_heading.setVisible(tax_columns)
-        self.economic_heading.setVisible(tax_columns)
-        self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل مؤهل')
-        self.distributed_total.setText(self.advisory_amount(current, current_proven)
-                                       if current else 'لا توجد نتيجة كاملة مؤهلة')
-        for value, plan, visible in ((self.single_economic, single, True),
-                                     (self.distributed_economic, current, not self.single_offer)):
-            value.setText(ltr(fmt(plan.economic)) if plan else '—')
-            value.setVisible(tax_columns and visible)
-        self.saving_label.setText('التوفير في التكلفة' if tax_columns else 'التوفير')
-        return tax_columns
-
-    def show_advisory_result(self, found):
-        if not self.advisory:
-            return
-        self.result_card.setVisible(bool(self.data.needs))
-        self.saving_label.hide()
-        self.saving_total.hide()
-        self.saving_economic.hide()
-        self.saving_total.clear()
-        self.saving_economic.clear()
-        candidates = [r for r in self.ranking.values() if r.plan and r.plan.complete]
-        best = min(candidates, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable), default=None)
-        proven_single = bool(best and not best.plan.warnings and all(r.proven for r in self.ranking.values()))
-        plan = self.plan
-        complete = plan if plan and plan.complete and not any(
-            self.data.offers[index].terms.unmodeled_conditions.strip() for index, _ in plan.baskets) else None
-        self.advisory_proven = bool(complete and not complete.warnings and found and found.proven
-                                    and found.plan == complete)
-        self.financial_button.setText('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة')
-        self.distributed_label.setText('الشراء بأفضل الأسعار' if self.advisory_proven else 'الشراء حسب المقارنة')
-        single = best.plan if best else None
-        if self.single_offer and complete:
-            single, proven_single = complete, self.advisory_proven
-        tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
-        if not single and any(not r.proven for r in self.ranking.values()):
-            self.single_total.setText('لم يُعثر على عرض كامل')
-        if not complete and found and not found.proven:
-            self.distributed_total.setText('البحث المحدود لم يجد تغطية')
-        self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
-        self.distributed_total.setToolTip('\n'.join(complete.warnings) if complete else '')
-        self.distributed_label.setVisible(not self.single_offer)
-        self.distributed_total.setVisible(not self.single_offer)
-        if proven_single and self.advisory_proven and not self.single_offer:
-            delta = best.plan.economic - complete.economic
-            if delta > 0:
-                saving = self.saving_economic if tax_columns else self.saving_total
-                saving.setText(ltr(fmt(delta)))
-                saving.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
-                self.saving_label.show()
-                saving.show()
-        self.fit_advisory_table()
-
-    def finish_editors(self):
-        self.need_editor.finish()
-        self.editor.finish()
-
-    def wanted(self):
-        return tuple((r['item_id'],r['qty'],r['year'],r.get('notes','')) for r in self.entries if r['qty'])
-
-    def need_origins(self):
-        return tuple((i,r['source_line']) for i,r in enumerate((e for e in self.entries if e['qty']),1)
-                     if r.get('source_line'))
-
-    def add_need(self, item_id, _kind, name):
-        self.finish_editors()
-        if self.advisory and any(entry['item_id'] == item_id and not entry['year'] and not entry.get('notes')
-                                 for entry in self.entries):
-            self.notice.show_message('الصنف موجود بالفعل؛ عدّل كميته المطلوبة في الجدول')
-            return
-        self.matrix.beginResetModel()
-        self.entries.append(dict(item_id=item_id,item=dict(id=item_id,name=name),qty=0,year=None))
-        self.matrix.endResetModel()
-        self.search_button.setChecked(False)
-        self.invalidate('suggestion' if self.advisory else 'manual')
-
-    def change_need(self, row, *, qty=None, year=None, set_year=False, notes=None, remove=False):
-        active = [entry for entry in self.entries if entry['qty']]
-        target = self.entries[row]
-        if not remove and (qty is None or qty==target['qty']) and (not set_year or year==target['year']) and (notes is None or notes==target.get('notes','')):
-            return
-        previous_key = next((i for i,entry in enumerate(active,1) if entry is target),None)
-        removed = remove or qty==0
-        if removed and previous_key and self.data:
-            for offer in self.data.offers:
-                for li,line in enumerate(offer.lines):
-                    if line.request_line_id==previous_key:
-                        self.picks.pop(offer.line_ids[li],None)
-        binding = {lid:id(active[key-1]) for lid,key in self.matches.items() if key<=len(active)}
-        if remove:
-            self.matrix.beginResetModel()
-        if remove:
-            self.entries.pop(row)
-        else:
-            if qty is not None:
-                target['qty'] = qty
-            if set_year:
-                target['year'] = year
-            if notes is not None:
-                target['notes'] = notes
-        positions = {id(entry):i for i,entry in enumerate((e for e in self.entries if e['qty']),1)}
-        self.matches = {lid:positions[key] for lid,key in binding.items() if key in positions}
-        if remove:
-            self.matrix.endResetModel()
-        elif self.matrix.columnCount():
-            self.matrix.dataChanged.emit(self.matrix.index(row,0),self.matrix.index(row,self.matrix.columnCount()-1),[])
-        self.invalidate('suggestion' if self.advisory else 'manual')
 
     def invalidate(self, operation):
         self.serial += 1
@@ -628,86 +423,6 @@ class DecisionDialog(DocumentTableDialog):
         self.fit_plan_details()
         self.update_approval()
 
-    def update_savings(self):
-        self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else
-                            'الأخضر ✓: مختار للشراء.' if not self.single_offer else
-                            'حدد المطلوب ثم اختر كميات الشراء أو احسبها من هذا العرض فقط.')
-        self.legend.setToolTip('')
-        if self.advisory:
-            self.legend.setText('الأخضر ✓: الاختيار المقترح' if self.operation=='suggestion' else 'الأخضر ✓: اختيارك الحالي')
-            return
-        plan = self.plan
-        if (self.single_offer or not plan or not plan.complete or plan.warnings
-                or self.ready_serial != self.serial or self.running
-                or not self.ranking or not all(r.proven for r in self.ranking.values())):
-            return
-        candidates = [r.plan for r in self.ranking.values()
-                      if r.plan and r.plan.complete and not r.plan.warnings]
-        if not candidates:
-            return
-        baseline = min(candidates, key=lambda p:p.economic)
-        delta = baseline.economic - plan.economic
-        if self.advisory and not delta:
-            return
-        label = ('توفير اقتصادي' if delta >= 0 else 'زيادة في التكلفة الاقتصادية')
-        prefix = 'الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.'
-        self.legend.setText(f'{prefix} · {label}: {ltr(fmt(abs(delta)))} ج.م '
-                            'مقارنة بأقل تكلفة محسوبة لمورد واحد')
-        self.legend.setToolTip(f'المرجع الاقتصادي: {ltr(fmt(baseline.economic))} ج.م؛ '
-                               'المقارنة لنفس الاحتياج الكامل، ولا تعني فرق النقد المستحق.')
-
-    def update_approval(self, *_args):
-        if self.advisory:
-            self.approve_button.setEnabled(False)
-            return
-        plan = self.plan
-        reason_required = plan and (self.method=='manual' or plan.warnings or not plan.complete)
-        allowed = bool(plan) and self.ready_serial==self.serial and not self.running
-        allowed = allowed and ((plan.complete and not plan.warnings) or self.shortfall.isChecked())
-        allowed = allowed and (not reason_required or len(self.reason.text().strip())>=3)
-        if plan and any(self.data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
-            allowed = False
-        permitted = self.session.can('purchases.rfq.approve')
-        self.approve_button.setEnabled(bool(allowed) and permitted)
-        if not permitted:
-            hint = 'لا تملك صلاحية اعتماد الشراء'
-        elif self.ready_serial!=self.serial or self.running:
-            hint = 'انتظر اكتمال الحساب أو حدّث المقارنة'
-        elif not plan:
-            hint = 'حدد الاحتياج وكميات الشراء واحسب خطة صالحة'
-        elif any(self.data.offers[index].terms.unmodeled_conditions.strip() for index,_ in plan.baskets):
-            hint = 'راجع شروط العرض غير الممثلة حسابيًا'
-        elif (not plan.complete or plan.warnings) and not self.shortfall.isChecked():
-            hint = 'راجع النقص والتنبيهات وأكد الاختيار'
-        elif reason_required and len(self.reason.text().strip())<3:
-            hint = 'اكتب سبب القرار'
-        else:
-            hint = 'اعتماد الكميات المختارة فقط؛ لا يرحّل فاتورة أو حركة مخزون'
-        self.approve_button.setToolTip(hint)
-
-    def prepare_items(self, *, common):
-        if not self.data:
-            return
-        appearances, catalog = {}, {}
-        for source in self.data.sources.values():
-            item_id = source['item']['id']
-            appearances.setdefault(item_id,set()).add(source['revision_id'])
-            catalog[item_id] = source['item']
-        wanted = {i for i,offers in appearances.items() if not common or len(offers)==len(self.data.offers)}
-        self.finish_editors()
-        self.matrix.beginResetModel()
-        self.entries = [r for r in self.entries if r['item_id'] in wanted or r['qty'] or r['year']
-                        or r.get('notes') or r.get('source_line')]
-        existing = {r['item_id'] for r in self.entries}
-        self.entries.extend(dict(item_id=i,item=catalog[i],qty=0,year=None) for i in sorted(wanted-existing))
-        self.matrix.endResetModel()
-        self.references.ensure([r['item_id'] for r in self.entries])
-
-    def import_needs(self):
-        self.finish_editors()
-        from morv.ui.rfq_decision_options import import_needs
-        import_needs(self)
-
     def clear_picks(self):
         self.finish_editors()
         self.picks.clear()
@@ -777,125 +492,12 @@ class DecisionDialog(DocumentTableDialog):
         self.status.setText(headline+suffix)
         self.status.show()
 
-    def fit_plan_details(self):
-        limit = LAYOUT['document_detail_rows'] if self.height()>=LAYOUT['document_dialog_height'] else 1
-        rows = min(max(1,self.plan_model.rowCount()),limit)
-        self.plan_view.setMaximumHeight(max(LAYOUT['document_table_min'],self.plan_view.horizontalHeader().height()+
-            self.plan_view.verticalHeader().defaultSectionSize()*rows+2*self.plan_view.frameWidth()))
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self,'plan_view'):
             self.fit_plan_details()
             self.fit_advisory_table()
             self.show_plan_details(self.details_button.isChecked())
-
-    def show_search(self, shown):
-        self.search_field.setVisible(shown)
-        if shown:
-            self.details_button.setChecked(False)
-            self.item_search.setFocus()
-        self.table.set_summary_visible(not shown and (not self.details_button.isChecked()
-                                      or self.height()>=LAYOUT['document_dialog_height']))
-
-    def edit_selected_need(self):
-        index = self.table.fixed.currentIndex()
-        if index.isValid():
-            self.edit_need(index.siblingAtColumn(0))
-        else:
-            self.notice.show_message('حدد الصنف المطلوب أولًا')
-
-    def show_plan_details(self, shown):
-        self.plan_view.setVisible(shown)
-        self.table.set_summary_visible(not self.search_button.isChecked() and
-            (not shown or self.height()>=LAYOUT['document_dialog_height']))
-
-    def financial_rows(self):
-        if not self.plan or self.ready_serial != self.serial or self.running:
-            return ()
-        if any(self.data.offers[index].terms.unmodeled_conditions.strip() for index, _ in self.plan.baskets):
-            return ()
-        rows = []
-        for index, price in self.plan.baskets:
-            offer = self.data.offers[index]
-            chosen = [p for p in self.plan.picks if p.offer_index == index]
-            for line in price.financial_lines:
-                source = self.data.sources[offer.line_ids[chosen[line.owner].line_index]]
-                rows.append((offer.name, source['item']['name'], BASIS[offer.terms.price_mode], line))
-        return tuple(rows)
-
-    def show_financial_details(self, *_):
-        from morv.ui.rfq_financial_details import FinancialDetailsDialog
-        self.finish_editors()
-        if not self.session.can('purchases.rfq.view'):
-            self.notice.show_message('لا تملك صلاحية عرض التفاصيل المالية')
-            return
-        rows = self.financial_rows()
-        if not rows:
-            self.notice.show_message('احسب خطة شراء محدثة أولًا وراجع شروطها')
-            return
-        title = ('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة') if self.advisory else 'التفاصيل المالية لخطة الشراء'
-        FinancialDetailsDialog(title,
-                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory).exec()
-
-    def edit_need(self, index):
-        if index.isValid() and index.column()==0:
-            from morv.ui.rfq_decision_options import edit_need
-            edit_need(self,self.proxy.mapToSource(index).row())
-
-    def open_lots(self, index):
-        if not index.isValid() or index.column()<3 or not self.data:
-            return
-        from morv.ui.rfq_decision_options import choose_lots
-        self.finish_editors()
-        choose_lots(self,self.proxy.mapToSource(index))
-
-    def edit_matches(self):
-        if self.data:
-            from morv.ui.rfq_decision_options import edit_matches
-            self.finish_editors()
-            edit_matches(self)
-
-    def approve(self):
-        if self.advisory:
-            return
-        self.finish_editors()
-        self.update_approval()
-        if not self.approve_button.isEnabled():
-            self.notice.show_message('أكمل الاحتياج والاختيار والحساب وسبب القرار قبل الاعتماد')
-            return
-        blockers = []
-        for index, price in self.plan.baskets:
-            offer = self.data.offers[index]
-            try:
-                rfq_purchase.check_receipt_terms(self.session.con,offer.terms,price)
-            except ValueError as error:
-                blockers.append(f'{offer.name}: {error}')
-        if blockers and not ask(self,'تنبيه قبل اعتماد الشراء',
-                'لن تتمكن من تحويل بعض العروض إلى فاتورة بالإعدادات الحالية.\n' +
-                '\n'.join(blockers) + '\nهل تريد اعتماد الشراء فقط والاستلام لاحقًا؟'):
-            return
-        signature = (self.data.token,self.method,tuple(sorted(self.picks.items())),self.reason.text())
-        if self._key is None or self._key[0]!=signature:
-            self._key = signature, uuid.uuid4().hex
-        try:
-            self.saved = rfq_comparison.approve(self.session.con,self.session.user,selection=self.selection,
-                needs=self.wanted(),matches=tuple(sorted(self.matches.items())),source_needs=self.need_origins(),
-                expected_token=self.data.token,
-                request_key=self._key[1],method=self.method,picks=tuple((lid,q) for lid,q in self.picks.items() if q),
-                reason=self.reason.text())
-        except (ValueError, DatabaseFailure) as error:
-            self.plan = None
-            self.ready_serial = -1
-            self.approve_button.setEnabled(False)
-            self.notice.show_message(str(error))
-            return
-        self.accept()
-
-    def reject(self):
-        self._closed = True
-        self.serial += 1
-        super().reject()
 
     def closeEvent(self, event):
         self._closed = True
