@@ -1,0 +1,5 @@
+source_ref=phase-em01-email-foundation
+source_sha=c68e66c546642b5e0f41ee801b62a10f6b8f478d
+checkout_sha=c68e66c546642b5e0f41ee801b62a10f6b8f478d
+run_id=47597884469
+run_attempt=1
