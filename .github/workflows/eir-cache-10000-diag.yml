@@ -1,0 +1,124 @@
+name: EIR cache 10000 diagnostic
+on:
+  push:
+    branches: [diag-eir-cache-10000]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/qt-apt
+        with:
+          packages: libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
+      - name: Install application dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Isolate synthetic database and record environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          data="$(mktemp -d "$RUNNER_TEMP/morv-eir-data.XXXXXX")"
+          echo "MORV_DATA_DIR=$data" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/eir-measurement"
+          {
+            git rev-parse HEAD
+            python --version
+            uname -a
+            lscpu
+            free -h
+            df -h "$data"
+          } > "$RUNNER_TEMP/eir-measurement/environment.txt"
+      - name: Seed 10000 synthetic contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/eir-measurement"
+          /usr/bin/time -v -o "$log/seed.resources.txt" python -u tools/bench_eir_cache.py seed 10000 | tee "$log/seed.json"
+          python - <<'PY' | tee "$log/counts.json"
+          import json
+          from morv.infra.db.bootstrap import open_main_db
+          con = open_main_db()
+          try:
+              contracts = con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0]
+              rows = con.execute("SELECT count(*) FROM installment_rows").fetchone()[0]
+              print(json.dumps({"actual_contracts": contracts, "actual_installment_rows": rows}))
+              assert contracts == 10000 and rows == 120000
+          finally:
+              con.close()
+          PY
+      - name: Report without persistent cache (fresh process)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/eir-measurement"
+          /usr/bin/time -v -o "$log/plain.resources.txt" python -u tools/bench_eir_cache.py report plain | tee "$log/plain.json"
+      - name: Prepare persistent cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/eir-measurement"
+          /usr/bin/time -v -o "$log/prepare.resources.txt" python -u tools/bench_eir_cache.py prepare | tee "$log/prepare.json"
+          python - <<'PY' | tee "$log/cache-count.json"
+          import json
+          import sqlite3
+          from morv.infra.eir_cache import cache_path
+          path = cache_path()
+          assert path.is_file()
+          con = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+          try:
+              count = con.execute("SELECT count(*) FROM eir_schedules").fetchone()[0]
+              integrity = con.execute("PRAGMA quick_check").fetchone()[0]
+              print(json.dumps({"cache_records": count, "quick_check": integrity}))
+              assert count == 10000 and integrity == "ok"
+          finally:
+              con.close()
+          PY
+      - name: Report with persistent cache (fresh process)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/eir-measurement"
+          /usr/bin/time -v -o "$log/cached.resources.txt" python -u tools/bench_eir_cache.py report cache | tee "$log/cached.json"
+          python - <<'PY' | tee "$log/equality.json"
+          import json
+          import os
+          from pathlib import Path
+          log = Path(os.environ["RUNNER_TEMP"]) / "eir-measurement"
+          plain = json.loads((log / "plain.json").read_text().splitlines()[-1])
+          cached = json.loads((log / "cached.json").read_text().splitlines()[-1])
+          identical = plain["values_sha256"] == cached["values_sha256"] and plain["rows"] == cached["rows"]
+          print(json.dumps({"all_report_values_identical": identical, "rows": plain["rows"]}))
+          assert identical and plain["rows"] > 0
+          PY
+      - name: Measure sale and collection latency without and with worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/eir-measurement"
+          /usr/bin/time -v -o "$log/idle.resources.txt" python -u tools/bench_eir_cache.py impact idle none | tee "$log/idle.json"
+          /usr/bin/time -v -o "$log/worker.resources.txt" python -u tools/bench_eir_cache.py impact worker worker | tee "$log/worker.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          log = Path(os.environ["RUNNER_TEMP"]) / "eir-measurement"
+          for case in ("idle", "worker"):
+              result = json.loads((log / (case + ".json")).read_text().splitlines()[-1])
+              assert result["sales"] == result["collections"] == 60, result
+          PY
+      - name: Publish measurement logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eir-cache-10000-measurements
+          path: ${{ runner.temp }}/eir-measurement/
+          retention-days: 30
+          if-no-files-found: warn
