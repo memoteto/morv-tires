@@ -1,0 +1,5 @@
+source_ref=diag/go01-sql-profile
+source_sha=41f51c3cc07906c99b4ef9435439b3485472af53
+checkout_sha=5b6af25d5924b604cdd42aa2e7f4226fa00e217e
+run_id=47641016649
+run_attempt=1
