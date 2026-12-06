@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 
 from morv.core import validate
 from morv.core.text import norm_ar
-from morv.infra import whatsapp_consents
+from morv.core.email_policy import EmailError
+from morv.infra import email_contacts, whatsapp_consents
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
 
@@ -51,6 +52,8 @@ class Customer:
     whatsapp_ok: bool = False
     active: bool = True
     vehicles: list = field(default_factory=list)
+    email: str | None = None
+    email_ok: bool | None = None
 
 
 def _rows(con, sql, params=()):
@@ -65,7 +68,8 @@ def _from_row(r) -> Customer:
     return Customer(r["id"], r["name"], r["mobile"], r["mobile2"] or "", r["national_id"] or "",
                     r["customer_type"], r["price_level"], r["credit_limit"], r["credit_days"],
                     r["address"] or "", r["work_place"] or "", r["tax_id"] or "", r["notes"] or "",
-                    bool(r["whatsapp_ok"]), bool(r["active"]))
+                    bool(r["whatsapp_ok"]), bool(r["active"]),
+                    email=email_contacts.row_values(r)[0], email_ok=email_contacts.row_values(r)[1])
 
 
 def _clean(c: Customer) -> Customer:
@@ -121,12 +125,17 @@ def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
              c.tax_id.strip() or None, c.notes.strip() or None, int(c.whatsapp_ok)))
         c.id = cur.lastrowid
         _save_vehicles(con, c.id, c.vehicles)
+        try:
+            email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok, creating=True)
+        except EmailError as e:
+            raise CustomerError(str(e)) from e
         audit(con, by, "customer.create", "customer", c.id, f"{c.name} · {c.mobile}")
         whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
 
-def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None) -> Customer:
+def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None, expected_email=None,
+           email_confirmed=False) -> Customer:
     require(con, by, "customers.manage", CustomerError)
     if type(whatsapp_consent) is bool:
         c.whatsapp_ok = whatsapp_consent
@@ -153,6 +162,11 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
             detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[c.price_level]}"
         if old.credit_limit != c.credit_limit:
             detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
+        try:
+            email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok,
+                                 expected=expected_email, confirmed=email_confirmed)
+        except EmailError as e:
+            raise CustomerError(str(e)) from e
         audit(con, by, "customer.update", "customer", c.id, detail)
         whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)

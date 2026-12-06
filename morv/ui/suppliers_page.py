@@ -15,6 +15,7 @@ from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.email_contact_field import EmailContactField
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
@@ -51,6 +52,8 @@ class SuppliersPage(ListPage):
                    ("العنوان", s.address)]
         if s.phone2:
             contact.insert(1, ("هاتف إضافي", ltr(s.phone2)))
+        if s.email:
+            contact.append(("البريد الإلكتروني", ltr(s.email)))
         self.summary_section("بيانات التواصل", "phone")
         self.summary_details(contact)
         self.summary_section("بيانات السداد", "cash")
@@ -148,6 +151,8 @@ class SupplierDialog(SectionedFormModal):
         self.basic_fields.addWidget(field("رقم الموبايل *", self.mobile))
         self.wa = ConsentCheckBox(session, "supplier", s, self.mobile, self.phone2)
         self.basic_fields.addWidget(self.wa)
+        self.email_contact = EmailContactField(s)
+        self.basic_fields.addWidget(self.email_contact)
         self.basic_fields.addWidget(field("العنوان", self.address))
         self.basic_fields.addWidget(field("ملاحظات", self.notes))
 
@@ -203,8 +208,9 @@ class SupplierDialog(SectionedFormModal):
                      self.contact.text(), self.address.text(), self.tax.text(), self.notes.toPlainText(), True,
                      self.days.value(), limit, self.supplies.currentData(), self.pay.currentData(),
                      self.creg.text(), self.bank.text(), *self.vat_fields.values())
+        s.email, s.email_ok = self.email_contact.values()
         try:
-            options = self.wa.save_options()
+            options = {**self.wa.save_options(), **self.email_contact.save_options()}
             self.saved = (suppliers.update if self.s else suppliers.create)(
                 self.session.con, self.session.user, s, **options)
         except (suppliers.SupplierError, WhatsAppError) as e:

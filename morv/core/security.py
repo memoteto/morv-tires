@@ -49,6 +49,8 @@ PERMISSIONS = {
     "users.manage": "المستخدمون والصلاحيات",
     "settings.edit": "الإعدادات العامة",
     "whatsapp.communicate": "التواصل عبر واتساب",
+    "email.settings": "إعدادات حساب البريد الإلكتروني (للمدير فقط)",
+    "email.communicate": "إرسال المستندات بالبريد الإلكتروني",
     "tax.settings": "تعديل الإعدادات الضريبية (للمدير فقط)",
     "backup.restore": "الاستعادة من نسخة احتياطية",
 }
