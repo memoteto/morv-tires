@@ -12,7 +12,7 @@ class ConsentCheckBox(QCheckBox):
                          if party else None)
         self.intent = None
         scope = ("عروض الأسعار والفواتير والمرتجعات وكشوف الحساب وسندات القبض وإيصالات التحصيل وتذكيرات الأقساط"
-                 if kind == "customer" else "كشوف الحساب ومرتجعات المشتريات وطلبات عروض الأسعار")
+                 if kind == "customer" else "كشوف الحساب ومرتجعات المشتريات وطلبات عروض الأسعار وطلبات الشراء")
         self.setToolTip(f"{scope}، دون رسائل تسويقية.")
         if self.snapshot and self.snapshot.partial:
             self.setTristate(True)

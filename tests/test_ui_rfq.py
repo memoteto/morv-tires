@@ -296,6 +296,9 @@ class RfqUiTest(unittest.TestCase):
         changed = []
         page.currentChanged.connect(changed.append)
         page.tabs.setCurrentIndex(1)
+        self.assertIsNotNone(page.requests_page)
+        self.assertIsNone(page.rfq_page)
+        page.tabs.setCurrentIndex(2)
         self.assertTrue(changed, 'Shell must refresh its header when the purchase tab changes')
         self.assertIsNotNone(page.rfq_page)
         self.assertTrue(wait_until(lambda:page.rfq_page.model.rowCount()==0))
