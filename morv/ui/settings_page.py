@@ -162,6 +162,7 @@ class SettingsPage(PageFrame):
         if permission is not None and not self.session.can(permission):
             return False
         self.current_key = key
+        self.header.show()
         self.set_header(title, "", back=True)
         self.stack.setCurrentWidget(self.destinations[key])
         return True
@@ -169,7 +170,8 @@ class SettingsPage(PageFrame):
     def show_hub(self):
         previous = self.current_key
         self.current_key = None
-        self.set_header("مركز الإعدادات", "إدارة وتخصيص إعدادات المحل والبرنامج", back=False)
+        self.set_header("", "", back=False)
+        self.header.hide()
         self.stack.setCurrentWidget(self.hub)
         if previous in self.links:
             self.links[previous].setFocus()
@@ -501,7 +503,7 @@ class AuditTab(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(tokens.LAYOUT["pane_gap"])
         lay.addWidget(muted("يعرض سجل العمليات من الأحدث إلى الأقدم. البحث والتصفية يشملان السجل الكامل."))
-        listing, inner = card("سجل العمليات", compact=True)
+        listing, inner = card(compact=True)
         self.search = QLineEdit()
         self.search.setPlaceholderText("رقم المستند أو جزء من التفاصيل")
         self.search.setClearButtonEnabled(True)

@@ -248,7 +248,19 @@ def _effective_state(state, expired):
     return "expired" if expired and state in ("draft", "sent", "accepted") else state
 
 
-def set_state(con, by, *, quote_id, expected_revision, request_key, state, reason=""):
+_TRANSITIONS = {
+    "draft": ("sent", "accepted", "rejected", "cancelled"),
+    "sent": ("accepted", "rejected", "cancelled"),
+    "accepted": ("cancelled",), "rejected": ("cancelled",), "expired": ("cancelled",),
+    "cancelled": (),
+}
+
+
+def allowed_states(state):
+    return _TRANSITIONS[state]
+
+
+def set_state(con, by, *, quote_id, expected_revision, request_key, state, reason="", expected_state=None):
     _require_manage(con, by)
     if state not in ("sent", "accepted", "rejected", "cancelled"):
         raise QuoteError("حالة العرض غير معروفة")
@@ -276,17 +288,13 @@ def set_state(con, by, *, quote_id, expected_revision, request_key, state, reaso
         if row is None or row[0] != expected_revision:
             raise QuoteError("تغير إصدار العرض؛ أعد تحميله")
         current = _recorded_state(con, row[0])
-        allowed = {
-            "draft": ("sent", "accepted", "rejected", "cancelled"),
-            "sent": ("accepted", "rejected", "cancelled"),
-            "accepted": ("cancelled",),
-            "rejected": ("cancelled",),
-            "cancelled": (),
-        }
-        if state not in allowed[current]:
-            raise QuoteError("لا يمكن تغيير حالة العرض بهذه الطريقة")
+        effective = _effective_state(current, row[1] < date.today().isoformat())
+        if expected_state is not None and effective != expected_state:
+            raise QuoteError("تغيرت حالة العرض؛ أعد تحميله")
         if state != "cancelled" and row[1] < date.today().isoformat():
             raise QuoteError("العرض منتهي الصلاحية؛ أنشئ إصدارًا جديدًا")
+        if state not in allowed_states(effective):
+            raise QuoteError("لا يمكن تغيير حالة العرض بهذه الطريقة")
         event_id = con.execute("INSERT INTO sale_quote_events(revision_id,request_key,state,reason,user_id) "
                                "VALUES(?,?,?,?,?)", (row[0], key, state, reason, by.id)).lastrowid
         audit(con, by, "sale.quote." + state, "sale_quote", quote_id,
