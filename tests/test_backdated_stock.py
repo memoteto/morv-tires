@@ -1,13 +1,15 @@
 """A stock-out dated before the stock existed, or one that starves a later-dated out, is refused (#138)."""
+from unittest import mock
+
 from morv.core.sales_rules import Payment
-from morv.infra import purchasing, sales, stock_adjustments
+from morv.infra import inventory, period_lock, purchasing, sales, stock_adjustments, stock_asof
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from tests import test_reports_batch2 as base
 
 
-class BackdatedStockTest(base._Base):
+class _Stock(base._Base):
     def setUp(self):
         super().setUp()
         self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
@@ -26,6 +28,7 @@ class BackdatedStockTest(base._Base):
     def count(self, table):
         return self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
+class BackdatedStockTest(_Stock):
     def test_sale_dated_before_receipt_is_refused_and_leaves_nothing(self):
         self.buy(10, "2026-11-20")
         with self.assertRaisesRegex(SaleError, "2026-11-15"):
@@ -60,3 +63,26 @@ class BackdatedStockTest(base._Base):
             stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
                                               reason="تلف وهمي", lines=[AdjustLine(self.tire, "loss", 2)])
         self.assertEqual(self.count("stock_adjustments"), 0)
+
+
+class LegacyBackdatedDataTest(_Stock):
+    """Data posted before the guard existed: reconcile reports it and a period lock cannot stamp it."""
+
+    def setUp(self):
+        super().setUp()
+        self.buy(10, "2026-11-20")
+        with mock.patch.object(inventory, "require_history"):
+            self.sell(4, "2026-11-15")
+
+    def test_reconcile_names_the_item_and_the_first_negative_day(self):
+        found = [m for m in inventory.reconcile(self.con) if "سالب" in m]
+        self.assertEqual(len(found), 1)
+        self.assertIn("2026-11-15", found[0])
+        self.assertIn("-4", found[0])
+
+    def test_period_lock_blocks_a_period_that_contains_the_negative_day_only(self):
+        self.assertTrue(any("سالب" in m for m in period_lock.blockers(self.con, "2026-11-18")))
+        self.assertFalse(any("سالب" in m for m in period_lock.blockers(self.con, "2026-11-10")))
+
+    def test_clean_history_reports_nothing(self):
+        self.assertEqual(stock_asof.negative_history(self.con, "2026-11-10"), [])

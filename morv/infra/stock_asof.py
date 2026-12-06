@@ -53,20 +53,29 @@ def per_item(con, end: str) -> dict[int, tuple[int, int]]:
     return {i: (q, c) for i, (q, c) in stock.items() if q > 0}
 
 
+def _negative_days(con, item_id: int | None = None) -> list[tuple[int, str, int]]:
+    """(item, date, running quantity) for every event date on which an item's quantity is below zero."""
+    joins, event_date = _paths(con, "a")
+    return con.execute(
+        "WITH ev AS (SELECT item_id, d, sum(q) q FROM ("
+        "SELECT item_id, received_date AS d, qty_received AS q FROM cost_layers "
+        f"UNION ALL SELECT l.item_id, {event_date} AS d, -a.qty FROM cost_allocations a "
+        f"JOIN cost_layers l ON l.id = a.layer_id {joins}) WHERE d IS NOT NULL AND (? IS NULL OR item_id = ?) "
+        "GROUP BY item_id, d), run AS (SELECT item_id, d, sum(q) OVER (PARTITION BY item_id ORDER BY d) r FROM ev) "
+        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", (item_id, item_id)).fetchall()
+
+
 def first_shortfall(con, item_id: int, from_day: str) -> tuple[str, int] | None:
     """First date on/after from_day where the item's running quantity is negative, with it."""
-    joins, event_date = _paths(con, "a")
-    events = con.execute(
-        "SELECT d, sum(q) FROM (SELECT received_date AS d, qty_received AS q FROM cost_layers WHERE item_id = ? "
-        f"UNION ALL SELECT {event_date} AS d, -a.qty AS q FROM cost_allocations a "
-        f"JOIN cost_layers l ON l.id = a.layer_id {joins} WHERE l.item_id = ?) "
-        "WHERE d IS NOT NULL GROUP BY d ORDER BY d", (item_id, item_id)).fetchall()
-    running = 0
-    for day, qty in events:
-        running += qty
-        if day >= from_day and running < 0:
-            return day, running
-    return None
+    return next(((d, r) for _i, d, r in _negative_days(con, item_id) if d >= from_day), None)
+
+
+def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:
+    """Per item, the first date its quantity went below zero (on or before `through`), and the shortfall."""
+    first: dict[int, tuple[int, str, int]] = {}
+    for row in _negative_days(con):
+        first.setdefault(row[0], row)
+    return [row for row in first.values() if through is None or row[1] <= through]
 
 
 def _held_lots(con, end: str) -> dict[int, int]:
