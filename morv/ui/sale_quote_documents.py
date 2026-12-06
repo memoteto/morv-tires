@@ -157,12 +157,22 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
         self.quote = quote
         self.identity = identity if identity is not None else _identity(session.con)
         recipient = whatsapp_quote.recipient(session.con, session.user, quote["quote_id"], quote["revision_id"])
+        self._image_supported = printing.compact_document_image(self.identity, quote_document(quote)) is not None
         super().__init__(session, recipient, "معاينة واتساب — عرض سعر", "عرض السعر", parent)
 
     def _extra_attachment_actions(self):
         self.image_button = icon_button("حفظ صورة", "fa6-download")
         self.image_button.clicked.connect(self.save_image)
+        if not self._image_supported:
+            self.image_button.setToolTip("العرض طويل؛ احفظ PDF بدلًا من الصورة.")
         return (self.image_button,)
+
+    def refresh_preview(self, *_args):
+        super().refresh_preview()
+        if not self._image_supported:
+            self.image_button.setEnabled(False)
+            if self.prepared is not None:
+                self.notice.show_message("العرض طويل؛ احفظ PDF بدلًا من الصورة.", "warn")
 
     def _prepare(self, selected):
         data = whatsapp_quote.prepare(self.session.con, self.session.user, self.quote["quote_id"],
@@ -190,6 +200,9 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
             raise WhatsAppError(str(error)) from error
 
     def save_image(self):
+        if not self._image_supported:
+            self.notice.show_message("العرض طويل؛ احفظ PDF بدلًا من الصورة.", "warn")
+            return
         self._save_document(".png", self._write_image_attachment)
 
     def _write_image_attachment(self, data, destination):
