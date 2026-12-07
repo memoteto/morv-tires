@@ -1,0 +1,5 @@
+source_ref=fix/fqa04-frozen-table-layout
+source_sha=0d58d009b0ef555b547941697fa940db2b0f1354
+checkout_sha=8512962691606a82ceeb982c3b0436976929bab2
+run_id=47872426175
+run_attempt=1
