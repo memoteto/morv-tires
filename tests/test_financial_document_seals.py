@@ -1,7 +1,9 @@
 """Independent append, completeness, migration and rollback regressions for financial documents."""
 import sqlite3
 import tempfile
+import threading
 import unittest
+from queue import Queue
 from pathlib import Path
 from unittest.mock import patch
 
@@ -135,7 +137,7 @@ class FinancialDocumentSealsTest(unittest.TestCase):
         try:
             with self.assertRaisesRegex(sqlite3.IntegrityError, "مستند مالي مغلق"):
                 self.clone(other, "sale_payments")
-            with self.assertRaisesRegex(sqlite3.IntegrityError, "مستند مالي مغلق"):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "مستند مالي ناقص أو مغلق"):
                 other.execute("UPDATE financial_document_shapes SET sealed=0 WHERE kind='sale'")
             with self.assertRaisesRegex(sqlite3.IntegrityError, "مستند مالي مغلق"):
                 other.execute("INSERT OR REPLACE INTO financial_document_shapes "
@@ -143,3 +145,51 @@ class FinancialDocumentSealsTest(unittest.TestCase):
         finally:
             other.close()
         self.assertEqual(self.snapshot(), before)
+
+    def test_concurrent_writer_cannot_append_to_a_document_being_posted(self):
+        migrate(self.con)
+        self.buy()
+        ready, begin, attempting = threading.Event(), threading.Event(), threading.Event()
+        result = Queue()
+
+        def append():
+            try:
+                with_other = open_db(self.path)
+                try:
+                    ready.set()
+                    if not begin.wait(10):
+                        raise AssertionError("posting did not reach seal")
+                    attempting.set()
+                    with_other.execute(
+                        "INSERT INTO sale_payments(sale_id,method,amount,received) VALUES (1,'cash',100,100)")
+                finally:
+                    with_other.close()
+            except BaseException as exc:
+                result.put(exc)
+            else:
+                result.put(None)
+
+        thread = threading.Thread(target=append, daemon=True)
+        thread.start()
+        self.assertTrue(ready.wait(10))
+        real_seal = document_seals.seal
+
+        def seal(con, kind, document_id):
+            begin.set()
+            if not attempting.wait(10):
+                raise AssertionError("writer did not attempt append")
+            real_seal(con, kind, document_id)
+
+        try:
+            with patch.object(document_seals, "seal", side_effect=seal):
+                posted = self.sell()
+        finally:
+            begin.set()
+            thread.join(15)
+        self.assertFalse(thread.is_alive())
+        error = result.get_nowait()
+        self.assertIsInstance(error, sqlite3.IntegrityError)
+        self.assertIn("مستند مالي مغلق", str(error))
+        self.assertEqual(self.con.execute("SELECT sum(amount) FROM sale_payments WHERE sale_id=?",
+                                          (posted.id,)).fetchone()[0], posted.total)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
