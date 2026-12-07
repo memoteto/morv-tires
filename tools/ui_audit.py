@@ -308,10 +308,42 @@ def _save_png(image, path):
         raise RuntimeError(f"audit: cannot save {path}")
 
 
-def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None):
+def _table_capture_state(view):
+    """Snapshot layout and scroll ranges without judging whether the layout is correct."""
+    header = view.horizontalHeader()
+    return (view.viewport().size().toTuple(), header.length(),
+            tuple(header.sectionSize(i) for i in range(header.count())),
+            tuple((bar.minimum(), bar.maximum(), bar.value(), bar.isVisible())
+                  for bar in (view.horizontalScrollBar(), view.verticalScrollBar())),
+            view.visualRect(view.model().index(0, 0)).getRect())
+
+
+def _stable_grab(root, app, state):
+    """Accept unchanged geometry across a paint and an event-loop turn, not a desired value."""
+    import time
+
+    deadline = time.monotonic() + 3
+    while True:
+        _settle(app)
+        before = state()
+        image = root.grab()
+        _wait_for_events()
+        _settle(app)
+        after = state()
+        if before == after:
+            return image
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"audit: geometry did not settle across capture: {before!r} -> {after!r}")
+
+
+def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None, stable_table=None):
     """Capture an actual settled widget; a missing required screenshot is an audit failure."""
-    _settle(app)
-    if not root.isVisible() or not root.grab().save(str(out / f"{name}.png")):
+    if stable_table is None:
+        _settle(app)
+        image = root.grab() if root.isVisible() else None
+    else:
+        image = _stable_grab(root, app, lambda: _table_capture_state(stable_table))
+    if not root.isVisible() or image is None or not image.save(str(out / f"{name}.png")):
         raise RuntimeError(f"audit: cannot capture {name}")
     info = _measure(root)
     if dialog:
@@ -525,7 +557,8 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
             ("battery", f"AUDIT-MANUAL-{tag}", "بطارية إضافية", "بطارية إضافية")).lastrowid
         dlg.add_item(manual, "battery", "بطارية إضافية")
         dlg.editor.finish()
-        _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report, dialog=True, screen_h=screen_h)
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report,
+                         dialog=True, screen_h=screen_h, stable_table=dlg.view)
         header = dlg.view.horizontalHeader()
         row_rect = dlg.editor.check_indicator_rect(dlg.model.index(0, 0))
         row_x = dlg.view.viewport().mapToGlobal(row_rect.center()).x()
