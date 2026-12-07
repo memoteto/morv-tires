@@ -311,7 +311,7 @@ def _save_png(image, path):
 def _table_capture_state(view):
     """Snapshot layout and scroll ranges without judging whether the layout is correct."""
     header = view.horizontalHeader()
-    return (view.viewport().size().toTuple(), header.length(),
+    return ((view.viewport().width(), view.viewport().height()), header.length(),
             tuple(header.sectionSize(i) for i in range(header.count())),
             tuple((bar.minimum(), bar.maximum(), bar.value(), bar.isVisible())
                   for bar in (view.horizontalScrollBar(), view.verticalScrollBar())),
