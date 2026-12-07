@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from morv.core.sales_rules import Payment  # noqa: E402
-from morv.infra import (customer_receipts, items, purchase_returns, purchasing, reports, sale_returns, sales,  # noqa: E402
+from morv.infra import (customer_receipts, items, purchase_returns, purchasing, sale_returns, sales,  # noqa: E402
                         stock_adjustments, suppliers, treasury, users)
 from morv.infra.customers import Customer  # noqa: E402
 from morv.infra import customers  # noqa: E402

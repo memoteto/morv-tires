@@ -38,7 +38,7 @@ def main():
                 continue
             out["reports"][key] = {
                 "title": t.title, "subtitle": t.subtitle, "headers": list(t.headers), "param": param,
-                "rows": [[kind, [cell(k, v) for k, v in zip(t.kinds, cells)]] for kind, cells in t.rows[:14]], "count": len(t.rows)}
+                "rows": [[kind, [cell(k, v) for k, v in zip(t.kinds, cells, strict=True)]] for kind, cells in t.rows[:14]], "count": len(t.rows)}
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 

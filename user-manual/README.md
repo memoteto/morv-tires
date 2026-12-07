@@ -1,13 +1,13 @@
 # Morv Tires — Arabic offline manual (work in progress)
 
-Open `user-manual/index.html` directly in a browser, or from repository root run:
+Open `user-manual/morv-manual.html` directly in a browser. Alternatively, from the repository root run:
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1 --directory user-manual
 ```
 
-Open http://127.0.0.1:8765/. No application install, account, database or internet connection required for the manual itself. Stop server with Ctrl+C. Browser printing covers individual pages only; indexed complete PDF not yet produced.
+Open http://127.0.0.1:8765/morv-manual.html. No application install, account, database or internet connection is required to read the manual. Stop the server with Ctrl+C.
 
-Design choice: dependency-free static HTML pages with shared CSS and JS, rather than adding MkDocs dependencies before offline packaging and Arabic search could be verified. This is a provisional choice, not a completed comparison. Each page can be edited independently. Search index is generated from page bodies. Run `python3 user-manual/check.py --reindex --check-repo` from the repository after edits. No changes to the app or its requirements.
+The single-file HTML embeds CSS and JavaScript, including the offline navigation, search, theme and print controls. Edit the source fragments in `src/` and regenerate with `python3 user-manual/build.py`. Run `python3 user-manual/check.py --check-repo` to check fragment links and report catalog coverage. The optional example scripts in `tools/` require the application's Python environment and use temporary databases; their results must be verified independently.
 
-Status: partial, not ready for deployment as the comprehensive manual. 28 central report pages with initial source-based descriptions, navigation, glossary, conceptual accounting and a paper training exercise. No real screenshots, tested SQLite scenarios, full operational guide, complete PDF, or full review. See TECHNICAL.md and coverage.csv.
+Status: partial draft (40 sections, including 38 report sections), not a comprehensive approved user manual. The current HTML references commit `5c06b733`; this is a source reference, not proof that every statement has been reviewed. Real screenshots, complete operational coverage, verified examples, browser/print acceptance and a complete indexed PDF are not yet established. See TECHNICAL.md (historical initial review) and coverage.csv for limitations.
