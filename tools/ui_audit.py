@@ -495,6 +495,39 @@ def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
         settings.put(con, "tax.enabled", previous)
 
 
+def _purchase_request_geometry(dlg, tag, stage):
+    view = dlg.view
+    header = view.horizontalHeader()
+    index = dlg.model.index(0, 0)
+    row_rect = dlg.editor.check_indicator_rect(index)
+    cell = view.visualRect(index)
+    row_x = view.viewport().mapToGlobal(row_rect.center()).x()
+    header_x = header.checkbox.mapToGlobal(header.indicator_rect().center()).x()
+    print("PURCHASE_REQUEST_DIAG", tag, stage, {
+        "header_visible": header.checkbox.isVisibleTo(dlg),
+        "row_valid": row_rect.isValid(),
+        "header_logical_index": header.logicalIndexAt(header.checkbox.geometry().center().x()),
+        "header_x": header_x,
+        "row_x": row_x,
+        "header_delta": header_x - row_x,
+        "cell_delta": row_rect.center().x() - cell.center().x(),
+        "scroll_max": view.horizontalScrollBar().maximum(),
+        "notes_hidden": dlg.notes.isHidden(),
+        "row_rect": row_rect.getRect(),
+        "cell_rect": cell.getRect(),
+        "header_checkbox": header.checkbox.geometry().getRect(),
+        "header_indicator": header.indicator_rect().getRect(),
+        "header_section_pos": header.sectionViewportPosition(0),
+        "header_length": header.length(),
+        "viewport_width": view.viewport().width(),
+        "column_widths": [view.columnWidth(c) for c in range(dlg.model.columnCount())],
+        "compact_width": header.preferred_width(),
+        "row_count": dlg.model.rowCount(),
+        "vertical_scroll_visible": view.verticalScrollBar().isVisible(),
+        "reflow_pending": view.columns.timer.isActive(),
+    }, flush=True)
+
+
 def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
     from datetime import date
     from morv.infra import purchase_requests as requests
@@ -536,7 +569,19 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
                 or abs(row_rect.center().x() - dlg.view.visualRect(dlg.model.index(0, 0)).center().x()) > 2
                 or dlg.view.horizontalScrollBar().maximum() != 0
                 or not dlg.notes.isHidden()):
-            raise RuntimeError("audit: purchase request checkbox alignment, widths or collapsed notes")
+            print("PURCHASE_REQUEST_DIAG original coordinates", header_x, row_x, row_rect.getRect(), flush=True)
+            _purchase_request_geometry(dlg, tag, "failure")
+            try:
+                _settle(app)
+                _purchase_request_geometry(dlg, tag, "after_settle")
+                header._place()
+                _purchase_request_geometry(dlg, tag, "after_header_place")
+                dlg.view.columns.reflow()
+                _settle(app)
+                _purchase_request_geometry(dlg, tag, "after_column_reflow")
+            finally:
+                raise RuntimeError("audit: purchase request checkbox alignment, widths or collapsed notes")
+        _purchase_request_geometry(dlg, tag, "pass")
         dlg.notes_toggle.click()
         dlg.notes.setText("ملاحظات تجريبية")
         _capture_checked(dlg, app, out, f"dlg_purchase_request_notes_{tag}", report, dialog=True, screen_h=screen_h)
