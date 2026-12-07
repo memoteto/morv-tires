@@ -1,6 +1,10 @@
 name: Focused UI audit
 
 on:
+  pull_request:
+    paths:
+      - tools/ui_audit_parallel.py
+      - .github/workflows/ui-audit-focus.yml
   workflow_dispatch:
     inputs:
       size:
@@ -28,9 +32,9 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
-      AUDIT_SIZE: ${{ inputs.size }}
-      AUDIT_THEME: ${{ inputs.theme }}
-      AUDIT_REPEAT: ${{ inputs.repeat }}
+      AUDIT_SIZE: ${{ inputs.size || '1366x768' }}
+      AUDIT_THEME: ${{ inputs.theme || 'light' }}
+      AUDIT_REPEAT: ${{ github.event_name == 'pull_request' && 1 || inputs.repeat }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
