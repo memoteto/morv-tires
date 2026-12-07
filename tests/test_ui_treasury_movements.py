@@ -84,6 +84,47 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(dlg.saved.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 1000)
 
+    def test_bank_preview_remains_consistent_and_rejects_stale_saves(self):
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 2, "فاتورة بيع 2",
+                              [("1210", 30000, 0), ("4110", 0, 30000)])
+        dlg = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.statement.setText("290")
+        dlg.fee_box.setChecked(True)
+        self.assertEqual(dlg.program.text(), ltr(fmt(30000)))
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 3, "فاتورة بيع 3",
+                              [("1210", 2000, 0), ("4110", 0, 2000)])
+        dlg.statement.setText("280")
+        self.assertEqual(dlg.program.text(), ltr(fmt(30000)))
+        self.assertEqual(dlg.diff_label.text(), f"{ltr(fmt(-2000))} (الكشف أقل من البرنامج)")
+        before = tuple(self.con.iterdump())
+        for fee in (True, False):
+            with self.subTest(fee=fee):
+                dlg.fee_box.setChecked(fee)
+                dlg.memo.setText("فرق اختبار")
+                dlg.save()
+                self.assertIsNone(dlg.saved)
+                self.assertEqual(tuple(self.con.iterdump()), before)
+                self.assertFalse(self.con.in_transaction)
+        # A reopened dialog displays the new balance and saves only that preview.
+        fresh = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, fresh, self.app)
+        fresh.statement.setText("280")
+        self.assertEqual(fresh.program.text(), ltr(fmt(32000)))
+        self.assertEqual(fresh.diff_label.text(), f"{ltr(fmt(-4000))} (الكشف أقل من البرنامج)")
+        fresh.fee_box.setChecked(True)
+        fresh.save()
+        self.assertIsNotNone(fresh.saved)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 4000)
+
     def test_cashier_cannot_add_movements(self):
         self.assertFalse(self.page(self.cashier_session).can_edit())
         self.assertTrue(self.page().can_edit())
