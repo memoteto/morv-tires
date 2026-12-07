@@ -131,12 +131,20 @@ class CentralControlsTest(unittest.TestCase):
     def test_startup_database_error_uses_central_theme_before_the_message(self):
         from unittest.mock import patch
         from morv.app import main
-        with (patch("PySide6.QtWidgets.QApplication", return_value=self.app),
-              patch("morv.ui.widgets.info") as message,
-              patch("morv.ui.theme.load_bundled_fonts") as fonts,
-              patch("morv.ui.theme.apply") as apply):
-            self.assertEqual(main._cannot_open(["morv"], ValueError("خطأ تجريبي")), 1)
-            fonts.assert_called_once_with()
-            apply.assert_called_once_with(self.app)
-            self.assertTrue(message.call_args.kwargs["error"])
-            self.assertIn("لم يتغيّر شيء", message.call_args.args[2])
+        for existing in (None, self.app):
+            with self.subTest(existing=existing is not None):
+                with (patch("PySide6.QtWidgets.QApplication", return_value=self.app) as qt,
+                      patch("morv.ui.widgets.info") as message,
+                      patch("morv.ui.theme.load_bundled_fonts") as fonts,
+                      patch("morv.ui.theme.apply") as apply):
+                    qt.instance.return_value = existing
+                    self.assertEqual(main._cannot_open(["morv"], ValueError("خطأ تجريبي")), 1)
+                    qt.instance.assert_called_once_with()
+                    if existing is None:
+                        qt.assert_called_once_with(["morv"])
+                    else:
+                        qt.assert_not_called()
+                    fonts.assert_called_once_with()
+                    apply.assert_called_once_with(self.app)
+                    self.assertTrue(message.call_args.kwargs["error"])
+                    self.assertIn("لم يتغيّر شيء", message.call_args.args[2])

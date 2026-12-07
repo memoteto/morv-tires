@@ -299,6 +299,41 @@ class ShellSessionTest(unittest.TestCase):
             self.assertTrue(win.side.isAncestorOf(moved))
             self.assertFalse(bar.isAncestorOf(moved))
 
+    def test_commercial_topbar_keeps_bell_at_left_and_exposes_license_status(self):
+        from PySide6.QtWidgets import QToolButton
+
+        from morv.infra.license_gate import LicenseGate
+        from tests import test_license_state
+        from tests.test_licensing import DAY, START
+
+        clock = test_license_state.LicenseStateTest()
+        clock.setUp()
+        self.addCleanup(clock.doCleanups)
+        gate = LicenseGate(clock.store)
+        gate.activate(clock.token(days=7))
+        self.session.license_gate = gate
+        win = self.window()
+        win._license_timer.stop()
+        bar = win._topbar
+        self.assertEqual(bar.height(), 60)
+        self.assertCountEqual(bar.findChildren(QToolButton),
+                              [win.alert_button, win.search_button, win.license_button])
+        self.assertTrue(win.license_button.isVisible())
+        self.assertTrue(win.license_button.isEnabled())
+        self.assertFalse(win.license_button.icon().isNull())
+        self.assertLessEqual(win.alert_button.x() + win.alert_button.width(), win.search_button.x())
+        self.assertLessEqual(win.search_button.x() + win.search_button.width(), win.license_button.x())
+        self.assertLessEqual(win.license_button.x() + win.license_button.width(), win.title.x())
+        self.assertLessEqual(win.alert_button.x(), bar.layout().contentsMargins().left() + 1)
+        self.assertIn("7", win.license_button.toolTip())
+        clock.wall = START + 7 * DAY
+        clock.tick = 7 * DAY * 1_000_000_000
+        win._sync_license_mode()
+        self.assertIn("انتهت التجربة", win.license_button.toolTip())
+        gate.activate(clock.token(permanent=True, start=clock.wall))
+        win._sync_license_mode()
+        self.assertEqual(win.license_button.toolTip(), "ترخيص دائم")
+
     def test_session_area_is_pinned_below_the_navigation_open_and_collapsed(self):
         from PySide6.QtCore import QPoint
         from morv.ui.shell import SIDE_NARROW, SIDE_WIDE

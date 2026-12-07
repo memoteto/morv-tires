@@ -204,13 +204,14 @@ class MainWindow(QMainWindow):
         self.search_button.setToolTip("البحث العام (Ctrl+K)")
         self.search_button.setAccessibleName("البحث العام")
         self.search_button.clicked.connect(self.open_global_search)
-        self.license_button = QToolButton(bar)
-        self.license_button.setObjectName("topButton")
-        self.license_button.setIconSize(QSize(18, 18))
-        self.license_button.setAccessibleName("الترخيص")
-        self.license_button.clicked.connect(self.open_license)
-        self.license_button.setVisible(self.session.license_gate is not None)
-        lay.addWidget(self.license_button)
+        self.license_button = None
+        if self.session.license_gate is not None:
+            self.license_button = QToolButton(bar)
+            self.license_button.setObjectName("topButton")
+            self.license_button.setIconSize(QSize(18, 18))
+            self.license_button.setAccessibleName("الترخيص")
+            self.license_button.clicked.connect(self.open_license)
+            lay.addWidget(self.license_button)
         lay.addWidget(self.search_button)
         lay.addWidget(self.alert_button)
         return bar
@@ -447,7 +448,7 @@ class MainWindow(QMainWindow):
         layout = self._topbar_layout
         available = layout.contentsRect().size()
         widgets = (self.title, self.search_button, self.alert_button)
-        if self.session.license_gate is not None:
+        if self.license_button is not None:
             widgets += (self.license_button,)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
@@ -565,5 +566,6 @@ class MainWindow(QMainWindow):
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
         self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
-        self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
+        if self.license_button is not None:
+            self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
         self.backup_led.recolor(c)
