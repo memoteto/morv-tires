@@ -1,7 +1,8 @@
 """Device-bound activation and clear license status using the shared modal."""
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QPushButton
 
 from morv.core.licensing import LicenseError
+from morv.infra import license_transfer
 from morv.ui.modal import Modal
 from morv.ui.widgets import field, icon_button, ltr_edit, muted
 
@@ -38,6 +39,9 @@ class LicenseDialog(Modal):
         copy = QPushButton("نسخ")
         copy.clicked.connect(self.copy_device)
         row.addWidget(copy)
+        self.export_device_button = icon_button("حفظ الملف", "fa6-download")
+        self.export_device_button.clicked.connect(self.export_device)
+        row.addWidget(self.export_device_button)
         self.body.addWidget(muted("أرسل رمز الجهاز إلى Morv للحصول على ترخيص تجريبي أو دائم."))
         self.body.addWidget(muted("رمز الجهاز"))
         self.body.addLayout(row)
@@ -45,6 +49,9 @@ class LicenseDialog(Modal):
         self.code.setMaxLength(4096)
         self.code.setAccessibleName("رمز التفعيل")
         self.body.addWidget(field("رمز التفعيل", self.code))
+        self.import_license_button = icon_button("استيراد ملف الترخيص", "fa6-download")
+        self.import_license_button.clicked.connect(self.import_license)
+        self.body.addWidget(self.import_license_button)
         self.body.addWidget(muted("للحصول على الترخيص أو شراء النسخة الدائمة:"))
         contact = ltr_edit()
         contact.setReadOnly(True)
@@ -61,6 +68,30 @@ class LicenseDialog(Modal):
     def copy_device(self):
         QApplication.clipboard().setText(self.gate.device)
         self.notice.show_message("تم نسخ رمز الجهاز", "success")
+
+    def export_device(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "حفظ رمز الجهاز", f"Morv-{self.gate.device[:12]}.morvdevice", "Morv (*.morvdevice)")
+        if not path:
+            return
+        try:
+            license_transfer.write_device(path, self.gate.device)
+        except (LicenseError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ رمز الجهاز — أرسله للمالك", "success")
+
+    def import_license(self):
+        path, _ = QFileDialog.getOpenFileName(self, "استيراد ملف الترخيص", "", "Morv (*.morvlicense)")
+        if not path:
+            return
+        try:
+            token = license_transfer.read_license(path)
+        except (LicenseError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.code.setText(token)
+        self.activate()
 
     def activate(self):
         try:
