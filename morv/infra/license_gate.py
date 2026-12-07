@@ -45,6 +45,10 @@ class LicenseGate:
         self._store = store
         self._lock = RLock()
 
+    @property
+    def device(self) -> str:
+        return self._store.device
+
     def activate(self, token: str):
         with self._lock:
             return self._store.activate(token)

@@ -1542,6 +1542,35 @@ def _capture_login(win, app, out, tag, report, height):
         dispose(dlg, app)
 
 
+def _capture_license(win, app, out, tag, report, height):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from morv.infra.license_gate import LicenseGate
+    from morv.infra.license_state import LicenseStore
+    from morv.ui.license_dialog import LicenseDialog
+    from morv.ui.widgets import dispose
+    from tools.license_owner import issue_token
+
+    key = Ed25519PrivateKey.generate()
+    now = 1800000000
+    clock = [now]
+    with tempfile.TemporaryDirectory(prefix="morv-audit-license-") as folder:
+        store = LicenseStore(key.public_key().public_bytes_raw(), "a" * 64, Path(folder) / "activation.json",
+                             wall_clock=lambda: clock[0], monotonic_clock=lambda: 0)
+        gate = LicenseGate(store)
+        gate.activate(issue_token(key, gate.device, starts_at=now, days=14))
+        for name, elapsed in (("trial", 0), ("expired", 14 * 86400)):
+            clock[0] = now + elapsed
+            dlg = LicenseDialog(gate, win, allow_continue=name == "expired")
+            try:
+                dlg.show()
+                _capture_checked(dlg, app, out, f"dlg_license_{name}_{tag}", report,
+                                 dialog=True, screen_h=height)
+            finally:
+                dlg.close()
+                dispose(dlg, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1673,6 +1702,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     _settle(app)
             if not documents_only:
                 _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)

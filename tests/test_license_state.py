@@ -175,3 +175,11 @@ class LicenseStateTest(unittest.TestCase):
             self.path.write_text(json.dumps(data), encoding="ascii")
             with self.assertRaises(LicenseError):
                 self.store.check()
+
+    def test_permanent_cannot_be_downgraded_by_a_trial(self):
+        self.store.activate(self.token(permanent=True))
+        before = self.path.read_bytes()
+        with self.assertRaises(LicenseError):
+            self.store.activate(self.token(days=30))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.store.check().license.kind, "permanent")

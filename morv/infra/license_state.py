@@ -48,6 +48,10 @@ def state_path() -> Path:
     return base / "Morv Tires Licensing" / "activation.json"
 
 
+def trial_data_dir() -> Path:
+    return state_path().parent / "trial-shop"
+
+
 def _valid_time(value) -> bool:
     return type(value) is int and 0 <= value <= _MAX_TIME
 
@@ -72,6 +76,10 @@ class LicenseStore:
         self._anchor_ns = None
         self._verified_token: str | None = None
         self._verified_license: License | None = None
+
+    @property
+    def device(self) -> str:
+        return self._device
 
     def _verify(self, token: str) -> License:
         if self._verified_license is not None and token == self._verified_token:
@@ -143,11 +151,14 @@ class LicenseStore:
     def activate(self, token: str) -> LicenseStatus:
         license_ = self._verify(token)
         try:
-            _, last_seen, _ = self._read()
+            _, last_seen, previous = self._read()
         except LicenseError as e:
             if not isinstance(e.__cause__, FileNotFoundError):
                 raise
             last_seen = 0
+            previous = None
+        if previous is not None and previous.kind == "permanent" and license_.kind == "trial":
+            raise LicenseError("لا يمكن استبدال ترخيص دائم بترخيص تجريبي")
         status = self._evaluate(license_, last_seen)
         if status.state != "active":
             raise LicenseError("الترخيص غير ساري أو ساعة الجهاز تحتاج إلى التصحيح")

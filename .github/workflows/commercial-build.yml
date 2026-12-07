@@ -1,0 +1,52 @@
+name: Commercial Windows package (owner key)
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: "Owner Ed25519 PUBLIC key (64 hexadecimal characters; never the private key)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      OWNER_PUBLIC_KEY: ${{ inputs.public_key }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Validate public key
+        shell: pwsh
+        run: |
+          if ($env:OWNER_PUBLIC_KEY -cnotmatch '^[0-9a-fA-F]{64}$') { throw "Invalid public key" }
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Build pinned commercial package
+        shell: pwsh
+        run: |
+          python tools/build_exe.py --commercial-public-key $env:OWNER_PUBLIC_KEY
+          if ($LASTEXITCODE -ne 0) { throw "Commercial build failed" }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          python tools/build_installer.py --owner-public-key $env:OWNER_PUBLIC_KEY --iscc "$iscc"
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          $setups = @(Get-ChildItem dist\MorvTires-Setup-*.exe)
+          if ($setups.Count -ne 1) { throw "Expected one installer" }
+          $setup = $setups[0]
+          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
+          "commit: $env:GITHUB_SHA" | Out-File dist\SHA256.txt -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MorvTires-Commercial-${{ github.run_number }}
+          path: |
+            dist/MorvTires-Setup-*.exe
+            dist/SHA256.txt
+          retention-days: 14

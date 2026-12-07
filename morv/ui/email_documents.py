@@ -277,7 +277,7 @@ class EmailDocumentPicker(Modal):
 
 
 def can_open(session, scope, identity):
-    if session.readonly:
+    if session.readonly or session.trial_demo:
         return False
     try:
         return bool(email_documents.choices(session.con, session.user, scope, identity))
@@ -286,7 +286,7 @@ def can_open(session, scope, identity):
 
 
 def open_ref(parent, session, ref):
-    if session.readonly:
+    if session.readonly or session.trial_demo:
         return
     try:
         dlg = EmailComposeDialog(session, ref, parent)
@@ -300,7 +300,7 @@ def open_ref(parent, session, ref):
 
 
 def open_documents(parent, session, scope, identity, *, revision=None):
-    if session.readonly:
+    if session.readonly or session.trial_demo:
         return
     try:
         choices = email_documents.choices(session.con, session.user, scope, identity)
