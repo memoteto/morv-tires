@@ -138,3 +138,40 @@ class LicenseStateTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
         self.assertEqual(self.new_store().check().license.kind, "trial")
+
+
+    def test_verified_token_cache_does_not_cache_status_or_state_file(self):
+        self.store.activate(self.token(days=1))
+        store = self.new_store()
+        with patch.object(license_state, "verify_token", wraps=license_state.verify_token) as verify:
+            self.assertEqual(store.check().state, "active")
+            self.assertEqual(store.check().state, "active")
+            self.assertEqual(verify.call_count, 1)
+            self.wall = START + DAY
+            self.assertEqual(store.check().state, "expired")
+            self.assertEqual(verify.call_count, 1)
+            data = json.loads(self.path.read_text(encoding="ascii"))
+            original = data["token"]
+            body, signature = original.rsplit(".", 1)
+            data["token"] = body + "." + ("B" if signature[0] == "A" else "A") + signature[1:]
+            self.path.write_text(json.dumps(data), encoding="ascii")
+            with self.assertRaises(LicenseError):
+                store.check()
+            self.assertEqual(verify.call_count, 2)
+            self.path.unlink()
+            with self.assertRaises(LicenseError):
+                store.check()
+
+    def test_replacement_token_reverified_and_invalid_time_still_refused(self):
+        self.store.activate(self.token(days=1))
+        self.assertEqual(self.store.check().license.kind, "trial")
+        data = json.loads(self.path.read_text(encoding="ascii"))
+        data["token"] = self.token(permanent=True)
+        self.path.write_text(json.dumps(data), encoding="ascii")
+        with patch.object(license_state, "verify_token", wraps=license_state.verify_token) as verify:
+            self.assertEqual(self.store.check().license.kind, "permanent")
+            self.assertEqual(verify.call_count, 1)
+            data["last_seen"] = -1
+            self.path.write_text(json.dumps(data), encoding="ascii")
+            with self.assertRaises(LicenseError):
+                self.store.check()

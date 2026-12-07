@@ -48,9 +48,11 @@ class ScheduledBackupThreadTest(unittest.TestCase):
     def test_the_worker_is_handed_a_name_and_never_a_connection(self):
         import inspect
         from morv.ui.backup_runner import BackupRunner
-        self.assertEqual(["self", "username", "parent"],
-                         list(inspect.signature(BackupRunner.__init__).parameters),
+        parameters = inspect.signature(BackupRunner.__init__).parameters
+        self.assertEqual(["self", "username", "parent", "license_gate"], list(parameters),
                          "a sqlite connection must not cross a thread boundary")
+        self.assertEqual(parameters["license_gate"].kind, inspect.Parameter.KEYWORD_ONLY)
+        self.assertIsNone(parameters["license_gate"].default)
 
     def test_the_job_opens_and_closes_a_connection_of_its_own(self):
         import inspect

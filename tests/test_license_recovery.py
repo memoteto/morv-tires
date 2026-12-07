@@ -4,10 +4,11 @@ import unittest
 from contextlib import closing
 from statistics import median
 from time import perf_counter_ns
+from unittest.mock import patch
 
 from morv.core import security
 from morv.core.sales_rules import Payment
-from morv.infra import backup, inventory, settings, users, vault
+from morv.infra import backup, backup_job, inventory, sales, settings, users, vault
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import open_db
 from morv.infra.license_gate import LicenseGate
@@ -109,3 +110,42 @@ class LicenseRecoveryTest(unittest.TestCase):
         print(f"LIC01 SQLite benchmark median ns: 100 reads plain={plain[0]} guarded={guarded[0]}; "
               f"20 settings writes plain={plain[1]} guarded={guarded[1]}")
         self.assertEqual(inventory.reconcile(self.con), [])
+
+
+    def test_worker_uses_the_guard_and_refuses_expired_scheduling(self):
+        with patch.object(backup_job.paths, "db_path", return_value=self.path):
+            with patch.object(backup_job, "open_db", wraps=open_db) as opened:
+                backup_job.run_scheduled_alone(self.shop.admin.username, license_gate=self.gate)
+                opened.assert_called_once_with(self.path, license_gate=self.gate)
+            before = list(self.con.iterdump())
+            self.expire()
+            with patch.object(backup_job, "open_db", wraps=open_db) as opened:
+                result = backup_job.run_scheduled_alone(self.shop.admin.username, license_gate=self.gate)
+                opened.assert_not_called()
+            self.assertTrue(result)
+            self.assertEqual(list(self.con.iterdump()), before)
+
+    def test_sale_latency_from_equal_starting_snapshots(self):
+        self.shop.purchase(self.shop.tire, 40, 100000, "2024", "license-bench-buy")
+        timings = []
+        totals = []
+        for name, gate in (("plain", None), ("guarded", self.gate)):
+            target = self.shop.dir / f"{name}.db"
+            with closing(sqlite3.connect(target)) as dest:
+                self.con.backup(dest)
+            with closing(open_db(target, license_gate=gate)) as con:
+                values = []
+                for index in range(12):
+                    start = perf_counter_ns()
+                    sales.post_sale(con, self.shop.admin, request_key=f"lic-bench-sale-{index:04d}",
+                                    lines=[SaleLineIn(self.shop.tire, 1, 200000)],
+                                    payments=[Payment("cash", 200000, received=200000)],
+                                    customer_id=None, sale_date="2026-11-10")
+                    values.append(perf_counter_ns() - start)
+                timings.append(int(median(values)))
+                self.assertEqual(inventory.reconcile(con), [])
+                self.assertEqual(con.execute("SELECT sum(debit-credit) FROM journal_lines").fetchone()[0], 0)
+                totals.append((con.execute("SELECT count(*) FROM sales").fetchone()[0],
+                               con.execute("SELECT sum(debit),sum(credit) FROM journal_lines").fetchone()))
+        self.assertEqual(totals[0], totals[1])
+        print(f"LIC01 actual cash sale median ns: plain={timings[0]} guarded={timings[1]}")
