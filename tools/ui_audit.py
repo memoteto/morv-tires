@@ -563,12 +563,26 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
         row_rect = dlg.editor.check_indicator_rect(dlg.model.index(0, 0))
         row_x = dlg.view.viewport().mapToGlobal(row_rect.center()).x()
         header_x = header.checkbox.mapToGlobal(header.indicator_rect().center()).x()
-        if (not header.checkbox.isVisibleTo(dlg) or not row_rect.isValid()
-                or header.logicalIndexAt(header.checkbox.geometry().center().x()) != 0
-                or abs(header_x - row_x) > 1
-                or abs(row_rect.center().x() - dlg.view.visualRect(dlg.model.index(0, 0)).center().x()) > 2
-                or dlg.view.horizontalScrollBar().maximum() != 0
-                or not dlg.notes.isHidden()):
+        snapshot = {
+            "header_visible": header.checkbox.isVisibleTo(dlg),
+            "row_valid": row_rect.isValid(),
+            "header_logical_index": header.logicalIndexAt(header.checkbox.geometry().center().x()),
+            "header_delta": header_x - row_x,
+            "cell_delta": row_rect.center().x() - dlg.view.visualRect(dlg.model.index(0, 0)).center().x(),
+            "scroll_max": dlg.view.horizontalScrollBar().maximum(),
+            "notes_hidden": dlg.notes.isHidden(),
+        }
+        failed = [name for name, valid in (
+            ("header_visible", snapshot["header_visible"]),
+            ("row_valid", snapshot["row_valid"]),
+            ("header_logical_index", snapshot["header_logical_index"] == 0),
+            ("header_delta", abs(snapshot["header_delta"]) <= 1),
+            ("cell_delta", abs(snapshot["cell_delta"]) <= 2),
+            ("scroll_max", snapshot["scroll_max"] == 0),
+            ("notes_hidden", snapshot["notes_hidden"]),
+        ) if not valid]
+        print("PURCHASE_REQUEST_SNAPSHOT", tag, snapshot, "failed", failed, flush=True)
+        if failed:
             print("PURCHASE_REQUEST_DIAG original coordinates", header_x, row_x, row_rect.getRect(), flush=True)
             _purchase_request_geometry(dlg, tag, "failure")
             try:
