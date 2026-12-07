@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QItemSelectionModel, Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout,  # noqa: E402
                                QLabel, QLineEdit, QMainWindow, QSpinBox, QTableView, QVBoxLayout, QWidget)
 
+from morv.infra import license_transfer  # noqa: E402
 from morv.infra.db.connection import DatabaseFailure  # noqa: E402
 from morv.ui import icons, theme, tokens  # noqa: E402
 from morv.ui.modal import Modal  # noqa: E402
@@ -58,9 +59,18 @@ class IssueDialog(Modal):
         self.days.setValue(14)
         self.password = PasswordEdit("كلمة مرور مفتاح المالك")
         self.days_field = field("المدة بالأيام", self.days)
-        for title, control in (("اسم العميل أو المحل", self.customer), ("الهاتف", self.phone),
-                               ("رمز الجهاز", self.device), ("نوع الترخيص", self.kind)):
+        for title, control in (("اسم العميل أو المحل", self.customer), ("الهاتف", self.phone)):
             self.body.addWidget(field(title, control))
+        device_row = QWidget()
+        device_layout = QHBoxLayout(device_row)
+        device_layout.setContentsMargins(0, 0, 0, 0)
+        device_layout.addWidget(self.device, 1)
+        self.import_device_button = icon_button("استيراد ملف", "fa6-download")
+        self.import_device_button.clicked.connect(self.import_device)
+        device_layout.addWidget(self.import_device_button)
+        self.import_device_button.setVisible(record is None)
+        self.body.addWidget(field("رمز الجهاز", device_row))
+        self.body.addWidget(field("نوع الترخيص", self.kind))
         self.body.addWidget(self.days_field)
         self.body.addWidget(field("كلمة مرور المفتاح", self.password))
         self.body.addWidget(muted("تبدأ المدة عند الإصدار. لا يثبت السجل تفعيل العميل للرمز."))
@@ -75,6 +85,20 @@ class IssueDialog(Modal):
                 self.kind.setEnabled(False)
         self._kind_changed()
         self.add_footer("إصدار الترخيص", self.submit)
+
+    def import_device(self):
+        if self.device.isReadOnly():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "استيراد رمز الجهاز", "", "Morv (*.morvdevice)")
+        if not path:
+            return
+        try:
+            device = license_transfer.read_device(path)
+        except _ERRORS as error:
+            self.notice.show_message(_error_text(error))
+            return
+        self.device.setText(device)
+        self.notice.show_message("تم استيراد رمز الجهاز", "success")
 
     def _kind_changed(self):
         self.days_field.setVisible(self.kind.currentData() == "trial")
@@ -196,8 +220,9 @@ class LicenseManager(QMainWindow):
         self.renew_button = icon_button("تجديد", "fa6-clock-rotate-left")
         self.copy_button = icon_button("نسخ الرمز", "fa6-shield-halved")
         self.share_button = icon_button("نسخ رسالة للعميل", "fa6-shield-halved")
+        self.export_button = icon_button("حفظ ملف الترخيص", "fa6-download")
         for button, slot in ((self.renew_button, self.renew), (self.copy_button, self.copy_token),
-                             (self.share_button, self.copy_message)):
+                             (self.share_button, self.copy_message), (self.export_button, self.export_license)):
             button.clicked.connect(slot)
             actions.addWidget(button)
         actions.addStretch(1)
@@ -214,7 +239,8 @@ class LicenseManager(QMainWindow):
     def _refresh_icons(self):
         for button, name in ((self.theme_button, "fa6-shield-halved"), (self.key_button, "fa6-lock"),
                              (self.backup_button, "fa6-download"), (self.renew_button, "fa6-clock-rotate-left"),
-                             (self.copy_button, "fa6-shield-halved"), (self.share_button, "fa6-shield-halved")):
+                             (self.copy_button, "fa6-shield-halved"), (self.share_button, "fa6-shield-halved"),
+                             (self.export_button, "fa6-download")):
             button.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
         self.theme_button.setText("فاتح" if self.dark else "داكن")
 
@@ -238,7 +264,7 @@ class LicenseManager(QMainWindow):
 
     def _selection_changed(self, *_args):
         selected = self.selected() is not None
-        for button in (self.renew_button, self.copy_button, self.share_button):
+        for button in (self.renew_button, self.copy_button, self.share_button, self.export_button):
             button.setEnabled(selected)
 
     def refresh(self, *_args):
@@ -295,6 +321,22 @@ class LicenseManager(QMainWindow):
                 self.notice.show_message("تم حفظ الترخيص ونسخ رمز التفعيل", "success")
         finally:
             dlg.deleteLater()
+
+    def export_license(self):
+        row = self.selected()
+        if row is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "حفظ ملف الترخيص", f"Morv-{row.device[:12]}-{row.starts_at}.morvlicense",
+            "Morv (*.morvlicense)")
+        if not path:
+            return
+        try:
+            license_transfer.write_license(path, row.token)
+        except _ERRORS as error:
+            self.notice.show_message(_error_text(error))
+            return
+        self.notice.show_message("تم حفظ ملف الترخيص — أرسله للعميل", "success")
 
     def copy_token(self):
         row = self.selected()

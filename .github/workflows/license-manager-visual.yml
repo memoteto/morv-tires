@@ -6,6 +6,8 @@ on:
       - 'tools/license_manager*.py'
       - 'tools/license_owner.py'
       - 'tests/test_license_manager.py'
+      - 'tests/test_license_transfer.py'
+      - 'morv/infra/license_transfer.py'
       - 'morv/ui/**'
       - '.github/workflows/license-manager-visual.yml'
   push:
@@ -14,6 +16,8 @@ on:
       - 'tools/license_manager*.py'
       - 'tools/license_owner.py'
       - 'tests/test_license_manager.py'
+      - 'tests/test_license_transfer.py'
+      - 'morv/infra/license_transfer.py'
       - 'morv/ui/**'
       - '.github/workflows/license-manager-visual.yml'
 
@@ -41,4 +45,4 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Run focused owner-manager regression
-        run: python -m unittest -v tests.test_license_manager.OwnerManagerUITest.test_issue_dialog_history_search_renewal_and_copy
+        run: python -m unittest -v tests.test_license_manager tests.test_license_transfer
