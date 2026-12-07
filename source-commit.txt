@@ -1,0 +1,5 @@
+source_ref=docs/user-manual-ar
+source_sha=0b1224e7edc1758367015c8ae6c056d22d00c885
+checkout_sha=ccb1d6b53d101a4c4dd510ef0ba9d0b9c36b1be8
+run_id=47896638430
+run_attempt=1
