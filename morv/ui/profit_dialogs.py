@@ -108,7 +108,7 @@ class DistributionDialog(Modal):
         self.reverse_btn.clicked.connect(self.reverse_last)
         self.body.addWidget(self.reverse_btn)
         self._last = last
-        self.add_footer("توزيع", self.save)
+        self.add_footer("اعتماد التوزيع", self.save)
         self._refresh()
 
     def _refresh(self) -> None:

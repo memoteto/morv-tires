@@ -409,7 +409,7 @@ class PurchaseForm(QWidget):
         self._rows_container = self._line_table.rows
         ibody.addWidget(self._line_table, 1)
 
-        self._empty_lbl = muted("لا توجد أصناف بعد. ابحث عن صنف أو امسح الباركود، أو أضف صنفًا جديدًا.")
+        self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
         self._rows_container.addWidget(self._empty_lbl)
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.

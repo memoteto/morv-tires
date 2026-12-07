@@ -218,7 +218,7 @@ class NewPartnerDialog(Modal):
         self.created = None
         self.name = QLineEdit()
         self.body.addWidget(field("اسم الشريك *", self.name))
-        self.add_footer("حفظ", self.save)
+        self.add_footer("إضافة الشريك", self.save)
 
     def save(self) -> None:
         try:

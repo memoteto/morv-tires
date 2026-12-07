@@ -111,7 +111,7 @@ class SupplierQuoteDialog(Modal):
         body.addWidget(self.item_search)
         self.line_table = InvoiceLineTable(('#', 'الصنف', 'DOT', 'الكمية', 'السعر', 'الخصم', 'الإجمالي', ''),
                                            dot_column=True)
-        self.empty = muted('ابحث عن صنف لإضافته إلى عرض السعر.')
+        self.empty = muted('ابحث عن صنف.')
         self.line_table.rows.addWidget(self.empty)
         self.line_table.rows.addStretch(1)
         body.addWidget(self.line_table, 1)

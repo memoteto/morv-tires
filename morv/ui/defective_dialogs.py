@@ -178,7 +178,7 @@ class RepairDialog(DocumentDraftDialog):
         self.line = dd.RepairIn(self.segment_id, qty, nrv)
         self.line_model.reset_rows([(self.info["item"], ltr(self.info["dot"] or "—"), ltr(str(qty)), "يُحسب بالمعاينة")])
         self.columns.schedule()
-        self.summary.setText("اضغط معاينة القيد قبل الاعتماد")
+        self.summary.setText("عاين القيد قبل الاعتماد")
         self._invalidate()
 
     def review(self) -> None:
@@ -342,10 +342,10 @@ class ReverseDisposalDialog(Modal):
         self.session, self.disposal_id, self.saved = session, disposal_id, None
         self._key = uuid.uuid4().hex
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("سبب العكس (إلزامي)")
+        self.reason.setPlaceholderText("اكتب السبب")
         self.body.addWidget(muted("يُسجَّل مستند عكسي بتاريخ اليوم يعيد القيد والكميات والقيمة."))
         self.body.addWidget(field("سبب العكس *", self.reason))
-        self.add_footer("عكس المستند", self.save, danger=True)
+        self.add_footer("عكس مستند المعيب", self.save, danger=True)
 
     def save(self) -> None:
         try:

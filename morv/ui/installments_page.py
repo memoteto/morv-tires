@@ -713,7 +713,7 @@ class CollectPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setMinimumHeight(260)
         col.addWidget(self.table, 1)
-        col.addWidget(muted("المبلغ المحصَّل يُوزَّع تلقائيًا على الأقساط من الأقدم للأحدث."))
+        col.addWidget(muted("يُوزَّع التحصيل تلقائيًا من أقدم قسط."))
         return col
 
     def _right(self) -> QVBoxLayout:

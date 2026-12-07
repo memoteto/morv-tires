@@ -325,8 +325,8 @@ def capture(out):
                                 raise RuntimeError(f'{name}: fixed columns moved')
                             if table.summary.horizontalScrollBar().value()!=table.view.horizontalScrollBar().value():
                                 raise RuntimeError(f'{name}: supplier summary lost horizontal alignment')
-                            if root.approve_button.isEnabled():
-                                raise RuntimeError(f'{name}: unverified workspace approval enabled')
+                            if hasattr(root, 'approve_button') or root.close_button.isHidden():
+                                raise RuntimeError(f'{name}: workspace must offer close without approval')
                             if name=='workspace_suppliers':
                                 selection = root.parties.selection
                                 for row in range(root.parties.model.rowCount()):

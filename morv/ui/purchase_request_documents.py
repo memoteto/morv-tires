@@ -100,7 +100,7 @@ class _RecipientPicker(Modal):
         for recipient in recipients:
             self.combo.addItem(recipient.name, recipient)
         self.body.addWidget(field("المورد", self.combo))
-        button = self.add_footer("متابعة", self.choose)
+        button = self.add_footer("متابعة إلى المعاينة", self.choose)
         button.setEnabled(False)
         self.combo.currentIndexChanged.connect(lambda: button.setEnabled(self.combo.currentData() is not None))
 

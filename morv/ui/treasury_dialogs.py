@@ -251,7 +251,7 @@ class ReverseDialog(Modal):
         self.body.addWidget(muted("تُسجَّل حركة عكسية بتاريخ اليوم وتبقى الحركة الأصلية كما هي في السجل."))
         f = form()
         self.memo = QLineEdit()
-        self.memo.setPlaceholderText("سبب العكس (إلزامي)")
+        self.memo.setPlaceholderText("اكتب السبب")
         f.addRow("سبب العكس *", self.memo)
         self.body.addLayout(f)
         self.add_footer("عكس الحركة", self.save)
@@ -315,7 +315,7 @@ class CloseDialog(Modal):
         self.cancel_btn.setVisible(last is not None)
         self.cancel_btn.clicked.connect(self.cancel_last)
         self.body.addWidget(self.cancel_btn)
-        self.add_footer("إقفال", self.save)
+        self.add_footer("إقفال الصندوق", self.save)
         self.counted.setFocus()
 
     def _diff(self) -> None:

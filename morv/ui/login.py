@@ -94,7 +94,7 @@ class ChangePasswordDialog(Modal):
         f.addRow("الجديدة", self.new)
         f.addRow("تأكيدها", self.new2)
         lay.addLayout(f)
-        self.add_footer("حفظ", self.save)
+        self.add_footer("تغيير كلمة المرور", self.save)
 
     def save(self) -> None:
         if self.new.text() != self.new2.text():

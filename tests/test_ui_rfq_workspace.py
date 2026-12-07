@@ -28,6 +28,28 @@ class WorkspaceTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def assert_no_workspace_approval(self, window):
+        from PySide6.QtWidgets import QAbstractButton
+        self.assertFalse(hasattr(window, 'approve_button'))
+        self.assertNotIn('اعتماد الشراء', [b.text() for b in window.footer.findChildren(QAbstractButton)])
+        self.assertEqual(window.close_button.text(), 'إغلاق')
+        self.assertFalse(window.close_button.isHidden())
+
+    def test_workspace_close_preserves_unsaved_changes_confirmation(self):
+        from morv.ui.rfq_workspace import RfqWorkspace
+        window = own_widget(self, RfqWorkspace(self.session, self.request.request_id, editable=True))
+        window.show()
+        self.assertTrue(wait_until(lambda: not window._running))
+        self.assert_no_workspace_approval(window)
+        with patch.object(window.editing, 'confirm_leave', return_value=False) as confirm:
+            window.close_button.click()
+            confirm.assert_called_once()
+            self.assertTrue(window.isVisible())
+        with patch.object(window.editing, 'confirm_leave', return_value=True) as confirm:
+            window.close_button.click()
+            confirm.assert_called_once()
+            self.assertFalse(window.isVisible())
+
     def test_existing_request_is_read_only_and_unknown_is_not_zero(self):
         from PySide6.QtCore import Qt
         before = '\n'.join(self.fixture.con.iterdump())
@@ -38,7 +60,7 @@ class WorkspaceTest(unittest.TestCase):
         from morv.core.text import ltr
         self.assertEqual(window.matrix.index(0, 2).data(), '—\n'+ltr('0'))
         self.assertFalse(window.matrix.flags(window.matrix.index(0, 3)) & Qt.ItemFlag.ItemIsEditable)
-        self.assertFalse(window.approve_button.isEnabled())
+        self.assert_no_workspace_approval(window)
         self.assertEqual(before, '\n'.join(self.fixture.con.iterdump()))
 
     def test_search_fold_and_supplier_columns_keep_saved_data(self):
@@ -57,7 +79,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(window.totals.columnCount(), 5)
         window.parties.model.item(0).setCheckState(Qt.CheckState.Checked)
         self.assertEqual(window.matrix.columnCount(), 6)
-        self.assertFalse(window.approve_button.isEnabled())
+        self.assert_no_workspace_approval(window)
 
     def test_reloading_supplier_list_notifies_its_view_and_small_table_remains_usable(self):
         from PySide6.QtTest import QSignalSpy
@@ -135,7 +157,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(window.matrix.rowCount(), 0)
         self.assertIn('تعذر', window.meta.text())
         self.assertIn('denied', window.notice.text())
-        self.assertFalse(window.approve_button.isEnabled())
+        self.assert_no_workspace_approval(window)
         self.assertFalse(window.edit_button.isEnabled())
 
     def test_current_permission_is_rechecked_on_reload(self):
@@ -272,7 +294,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(con.execute('SELECT count(*) FROM stock_lots').fetchone()[0], 0)
         window.reload()
         self.assertTrue(wait_until(lambda: not window._running))
-        self.assertFalse(window.approve_button.isEnabled())
+        self.assert_no_workspace_approval(window)
         award = rfq_awards.get_awards(con, self.fixture.admin, self.request.request_id)[-1]
         for i, quantities, remaining, total_received in ((1, (4, 2), [10, 5], 6), (2, (6, 3), [6, 3], 15)):
             receive = own_widget(self, ReceiveDialog(self.session, award['id']))

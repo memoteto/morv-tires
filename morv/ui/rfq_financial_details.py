@@ -24,7 +24,7 @@ class FinancialDetailsDialog(DocumentTableDialog):
             super().__init__(title, parent)
         self.advisory = advisory
         self.rows = tuple(rows)
-        hint = muted('اختر سطرًا لعرض تفاصيله المالية. يظهر كل سعر من شرائح الكمية في سطر مستقل.')
+        hint = muted('اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
         hint.setWordWrap(True)
         self.body.addWidget(hint)
         self.model = TupleModel([

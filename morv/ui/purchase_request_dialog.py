@@ -116,9 +116,9 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.party.setMaxLength(200)
         self.notes = QLineEdit()
         self.notes.setMaxLength(2000)
-        self.notes.setPlaceholderText("ملاحظات عند الحاجة")
+        self.notes.setPlaceholderText("ملاحظات")
         self.search = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.add_item, allow_new=False)
-        self.search.setPlaceholderText("بحث وإضافة صنف بالاسم أو الكود أو المقاس")
+        self.search.setPlaceholderText("اسم الصنف أو الكود أو المقاس")
         self.body.addWidget(AdaptiveFields(
             (field("إضافة صنف", self.search), field("المورد (اختياري)", self.party)),
             column_weights=(2, 1)))

@@ -169,7 +169,7 @@ class ReverseOpeningDialog(Modal):
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند عكسي، ولا يُقبل إلا قبل بدء أي مستند آخر."))
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("سبب العكس (إلزامي)")
+        self.reason.setPlaceholderText("اكتب السبب")
         self.body.addWidget(field("سبب العكس *", self.reason))
         self.add_footer("عكس الأرصدة", self.save)
 

@@ -129,6 +129,7 @@ class DashboardTest(unittest.TestCase):
         page = self.page()
         page._on_data(self.view((100, 0, 250, 0, 0, 30, 400)))
         self.assertEqual(page.chart_total.text(), ltr(fmt(780)))
+        self.assertTrue(page.chart_hint.isHidden())
         self.assertEqual([p.value for p in page.chart.points], [100, 0, 250, 0, 0, 30, 400])
         self.assertEqual(page.chart.points[-1].label, "11-16")
         self.assertIn("عدد الفواتير: " + ltr("2"), page.chart.points[-1].tip)
@@ -211,11 +212,13 @@ class DashboardTest(unittest.TestCase):
             for value, sub in page.kpi_values.values():
                 self.assertEqual((value.text(), sub.text()), ("—", LOAD_FAILED))
             self.assertEqual(page.chart_hint.text(), LOAD_FAILED)
+            self.assertFalse(page.chart_hint.isHidden())
             self.assertEqual(page.chart.accessibleName(), "")
             page.period_buttons["week"].click()
             self.assertEqual(len(callbacks), 3)
             callbacks[2](replace(self.view(), period="week"), "")
             self.assertNotEqual(page.kpi_values["sales"][0].text(), "—")
+            self.assertTrue(page.chart_hint.isHidden())
 
     def test_dashboard_fits_without_vertical_scroll_at_1366_by_768(self):
         from PySide6.QtWidgets import QScrollArea

@@ -339,7 +339,7 @@ class ReversePurchaseReturnDialog(Modal):
         self.body.addWidget(muted("يعود الصنف إلى المخزون ويُسجَّل مستند عكسي بتاريخ اليوم."))
         f = form()
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("سبب العكس (إلزامي)")
+        self.reason.setPlaceholderText("اكتب السبب")
         f.addRow("سبب العكس *", self.reason)
         self.body.addLayout(f)
         self.add_footer("عكس المرتجع", self.save)
