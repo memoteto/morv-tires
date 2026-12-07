@@ -1,0 +1,5 @@
+source_ref=feat/lic03-owner-manager
+source_sha=af04c42640744fc669cb784ecf5dd249f712749e
+checkout_sha=2595c8596646aa5e3635cfd58000065fa24cda27
+run_id=47826556839
+run_attempt=1
