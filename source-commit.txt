@@ -1,0 +1,5 @@
+source_ref=ci/parallel-ui-audit
+source_sha=f912944f05bbd9f0fc6a2e80768869ca16e6a09b
+checkout_sha=a5a61dd58a6642233808000b7bbecb088b88c853
+run_id=47747843194
+run_attempt=1
