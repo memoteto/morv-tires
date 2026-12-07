@@ -1,0 +1,5 @@
+source_ref=feat/lic01-live-write-gate
+source_sha=7c0710212a464a6e6c87b1af48c5c386847c2e1a
+checkout_sha=dafa7dda754c3785fae4d79e4b76138a69774dcd
+run_id=47771616678
+run_attempt=1
