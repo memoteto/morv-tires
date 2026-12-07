@@ -8,6 +8,7 @@ from morv.core.sales_rules import Payment
 from morv.infra import installments, interest_recognition, interest_review, period_lock, sales, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleLineIn
+from tests.legacy_document_fixtures import seed_legacy_return
 
 R = interest_review
 
@@ -79,11 +80,9 @@ class InterestReviewTest(unittest.TestCase):
         self.assertNotIn(('old', 0), cache)
 
     def add_return(self):
-        sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales").fetchone()
-        self.con.execute(
-            "INSERT INTO sale_returns (number, request_key, payload_hash, sale_id, return_date, total, cost_total, "
-            "reason, refund_method, journal_entry_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            ("IR-RET-001", "irev-return-test", "legacy", sale_id, "2025-07-20", 0, 0, "synthetic", "installment", entry))
+        sale_id = self.con.execute("SELECT id FROM sales").fetchone()[0]
+        seed_legacy_return(self.con, sale_id, "IR-RET-001", "irev-return-test", "2025-07-20",
+                           "synthetic")
 
     def test_a_returned_sale_is_beyond_the_engine_with_its_reason_and_amount(self):
         self.add_return()

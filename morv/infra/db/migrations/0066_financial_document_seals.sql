@@ -68,7 +68,7 @@ CREATE TABLE financial_document_shapes (
   UNIQUE(kind,document_id,sealed),
   FOREIGN KEY(kind,document_id,required_sealed)
     REFERENCES financial_document_shapes(kind,document_id,sealed) DEFERRABLE INITIALLY DEFERRED
-);
+) WITHOUT ROWID;
 INSERT INTO financial_document_shapes(kind,document_id,line_count,payment_count,sealed)
 SELECT kind,document_id,line_count,payment_count,1 FROM financial_document_totals;
 

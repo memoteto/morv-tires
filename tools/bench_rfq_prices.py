@@ -50,13 +50,20 @@ def seed(con, admin, total):
     invoices = (total - n) // PER_INVOICE
     for i in range(invoices):
         day = (today - timedelta(days=i % 900)).isoformat()
-        inv = con.execute(
-            "INSERT INTO purchase_invoices(number,request_key,payload_hash,supplier_id,supplier_invoice_no,"
-            "invoice_date,received_date,total,journal_entry_id) VALUES(?,?,'h',?,?,?,?,100,?)",
-            (f"B-{i}", f"bench-invoice-{i:08d}", sup[i % SUPPLIERS], f"S{i}", day, day, i + 1)).lastrowid
+        inv = i + 1
+        # This isolated benchmark uses synthetic history without ledger/stock rows.
+        con.execute("INSERT INTO financial_document_shapes(kind,document_id,line_count,payment_count) "
+                    "VALUES ('purchase',?,?,0)", (inv, PER_INVOICE))
+        con.execute(
+            "INSERT INTO purchase_invoices(id,number,request_key,payload_hash,supplier_id,supplier_invoice_no,"
+            "invoice_date,received_date,total,journal_entry_id) VALUES(?,?,?,'h',?,?,?,?,?,?)",
+            (inv, f"B-{i}", f"bench-invoice-{i:08d}", sup[i % SUPPLIERS], f"S{i}", day, day,
+             PER_INVOICE * 1000, i + 1))
         con.executemany(
-            "INSERT INTO purchase_lines(invoice_id,line_no,item_id,qty,unit_cost,line_total) VALUES(?,?,?,2,500,1000)",
+            "INSERT INTO purchase_lines(invoice_id,line_no,item_id,qty,unit_cost,line_total,net_total) "
+            "VALUES(?,?,?,2,500,1000,1000)",
             [(inv, k + 1, items[(i + k) % ITEMS]) for k in range(PER_INVOICE)])
+        con.execute("UPDATE financial_document_shapes SET sealed=1 WHERE kind='purchase' AND document_id=?", (inv,))
     con.execute("PRAGMA foreign_keys=ON")
     return sup, items, n + invoices * PER_INVOICE
 

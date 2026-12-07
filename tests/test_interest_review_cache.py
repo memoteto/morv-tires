@@ -12,6 +12,7 @@ from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.sales import SaleLineIn
 from morv.infra.schedule_cache import SHARED, ScheduleCache
+from tests.legacy_document_fixtures import seed_legacy_return
 
 R = interest_review
 THROUGH = ("2025-06-30", "2025-07-31", "2025-08-31", "2025-10-31", "2025-12-31", "2026-06-30")
@@ -74,11 +75,9 @@ class ReviewCacheEquivalenceTest(unittest.TestCase):
         self.assert_same()
 
     def test_a_returned_sale_is_still_refused_with_its_reason(self):
-        sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales ORDER BY id LIMIT 1").fetchone()
-        self.con.execute(
-            "INSERT INTO sale_returns (number, request_key, payload_hash, sale_id, return_date, total, cost_total, reason, "
-            "refund_method, journal_entry_id) VALUES ('RC-RET-1','rc-return-test','legacy',?,?,0,0,'synthetic','installment',?)",
-            (sale_id, "2025-07-20", entry))
+        sale_id = self.con.execute("SELECT id FROM sales ORDER BY id LIMIT 1").fetchone()[0]
+        seed_legacy_return(self.con, sale_id, "RC-RET-1", "rc-return-test", "2025-07-20",
+                           "synthetic")
         self.assert_same()
         blocked = [i for i in R.review(self.con, "2025-12-31") if i.status == R.BLOCKED]
         self.assertEqual(len(blocked), 1)

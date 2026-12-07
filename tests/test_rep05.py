@@ -7,6 +7,7 @@ from morv.infra import (installment_report, installments, interest_recognition, 
                         users)
 from morv.infra.reports import ReportError
 from tests import test_installment_return_eir as fixture
+from tests.legacy_document_fixtures import seed_legacy_return
 
 KEYS = ("installment_expected", "installment_efficiency", "installment_late", "installment_interest")
 START = "2025-01-01"
@@ -156,11 +157,9 @@ class InterestTest(_Contract):
         self.assertEqual(installment_report.interest_register(self.con, "2025-08-31").register, before.register)
 
     def test_a_returned_sale_whose_deferred_interest_is_still_booked_shows_as_outside_the_tie(self):
-        sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales").fetchone()
-        self.con.execute(
-            "INSERT INTO sale_returns (number, request_key, payload_hash, sale_id, return_date, total, cost_total, "
-            "reason, refund_method, journal_entry_id) VALUES ('R5-RET-001','rep05-return-test','legacy',?,?,0,0,'synthetic',"
-            "'installment',?)", (sale_id, "2025-09-01", entry))
+        sale_id = self.con.execute("SELECT id FROM sales").fetchone()[0]
+        seed_legacy_return(self.con, sale_id, "R5-RET-001", "rep05-return-test", "2025-09-01",
+                           "synthetic")
         reg = installment_report.interest_register(self.con, "2025-12-31")
         self.assertEqual((reg.adjusted, reg.register, reg.scoped_ledger, reg.outside, reg.ledger), (1, 0, 0, 150000, 150000))
         table, _t = self.totals("2025-12-31")
