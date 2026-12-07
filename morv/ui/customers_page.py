@@ -16,6 +16,7 @@ from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.email_contact_field import EmailContactField
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
@@ -63,6 +64,8 @@ class CustomersPage(ListPage):
         contact.append(("العنوان", c.address))
         if c.work_place:
             contact.append(("جهة العمل", c.work_place))
+        if c.email:
+            contact.append(("البريد الإلكتروني", ltr(c.email)))
         self.summary_section("بيانات التواصل", "phone")
         self.summary_details(contact)
         self.summary_section("بيانات الائتمان", "cash")
@@ -107,6 +110,10 @@ class CustomersPage(ListPage):
             communication.append(("customer.whatsapp.statement", "كشف حساب واتساب",
                                   lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
                                   "fa6-whatsapp"))
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "customer", c.id):
+            communication.append(("customer.email.documents", "إرسال بالبريد",
+                                  lambda: open_documents(self, self.session, "customer", c.id), "fa6-envelope"))
         self.record_feature_actions(communication)
 
     def open_statement(self, c: Customer) -> None:
@@ -175,7 +182,7 @@ class CustomerDialog(SectionedFormModal):
             self.ctype.setCurrentIndex(list(customers.TYPES).index(c.customer_type))
         self.address = QLineEdit(c.address if c else "")
         self.notes = QPlainTextEdit(c.notes if c else "")
-        self.notes.setPlaceholderText("تظهر للكاشير تلقائيًا عند اختيار العميل في الفاتورة")
+        self.notes.setPlaceholderText("تظهر للكاشير عند اختيار العميل في الفاتورة")
         self.notes.setFixedHeight(64)
         lay.addWidget(AdaptiveFields([
             field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
@@ -183,6 +190,8 @@ class CustomerDialog(SectionedFormModal):
         ]))
         self.wa = ConsentCheckBox(session, "customer", c, self.mobile, self.mobile2)
         lay.addWidget(self.wa)
+        self.email_contact = EmailContactField(c)
+        lay.addWidget(self.email_contact)
         lay.addWidget(field("العنوان", self.address))
         lay.addWidget(field("ملاحظات", self.notes))
 
@@ -260,8 +269,9 @@ class CustomerDialog(SectionedFormModal):
                      self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
                      self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
                      True, self.vehicles)
+        c.email, c.email_ok = self.email_contact.values()
         try:
-            options = self.wa.save_options()
+            options = {**self.wa.save_options(), **self.email_contact.save_options()}
             self.saved = (customers.update if self.c else customers.create)(
                 self.session.con, self.session.user, c, **options)
         except (customers.CustomerError, WhatsAppError) as e:
@@ -292,7 +302,7 @@ class VehicleDialog(Modal):
             field("مقاس الإطار الأمامي", self.tire_f), field("مقاس الإطار الخلفي", self.tire_r),
             field("مقاس البطارية", self.battery), field("آخر عداد كم", self.odo),
         ]))
-        self.add_footer("إضافة", self.go)
+        self.add_footer("إضافة مركبة", self.go)
 
     def go(self) -> None:
         if not any((self.make.text().strip(), self.model.text().strip(), self.plate.text().strip())):

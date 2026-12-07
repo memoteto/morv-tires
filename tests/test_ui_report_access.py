@@ -318,5 +318,88 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertIsNone(page.table)
 
 
+    def test_inventory_reports_follow_their_rights_and_withdrawal_blocks_every_export(self):
+        for key in ("reorder_level", "dot_ages"):
+            page = self.page(self.user_session(f"inv_none_{key}", []), key)
+            self.assertIsNone(page.table)
+        for key in ("inventory_turnover", "count_variances"):
+            page = self.page(self.user_session(f"inv_view_{key}", ["reports.view"]), key)
+            self.assertIsNone(page.table)
+            self.assertFalse(page.export_csv_btn.isEnabled())
+        page = self.page(self.user_session("inv_view_ok", ["reports.view"]), "dot_ages")
+        self.assertEqual(page.table.key, "dot_ages")
+        page = self.page(self.user_session("inv_cost_ok", ["reports.view", "items.cost_view"]), "inventory_turnover")
+        self.assertEqual(page.table.key, "inventory_turnover")
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("it.csv", page.export_csv_to), ("it.xlsx", page.export_xlsx_to), ("it.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_profit_grouping_hides_cost_for_view_only_and_withdrawal_blocks_every_export(self):
+        page = self.page(self.user_session("prof_view", ["reports.view"]), "sales_profit")
+        for index in range(page.account_combo.count()):
+            page.account_combo.setCurrentIndex(index)
+            for word in ("التكلفة", "الربح", "الهامش"):
+                self.assertFalse([h for h in page.table.headers if word in h], page.table.headers)
+        page.compare_box.setChecked(True)
+        self.assertFalse([h for h in page.table.headers if "الربح" in h])
+        page = self.page(self.user_session("prof_cost", ["reports.view", "items.cost_view"]), "sales_profit")
+        page.compare_box.setChecked(True)
+        self.assertIn("فرق الربح", page.table.headers)
+        self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+        for name, export in (("pf.csv", page.export_csv_to), ("pf.xlsx", page.export_xlsx_to), ("pf.pdf", page.export_pdf_to)):
+            export(str(self.tmp / name))
+            self.assertFalse((self.tmp / name).exists(), name)
+        self.assertIsNone(page.table)
+
+    def test_installment_reports_open_for_a_view_only_reader_and_export_after_loading(self):
+        page = self.page(self.user_session("inst_view", ["reports.view"]), "installment_late")
+        for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
+            page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+            self.assertEqual(page.table.key, key)
+            page.export_csv_to(str(self.tmp / f"{key}.csv"))
+            self.assertTrue((self.tmp / f"{key}.csv").exists(), key)
+
+    def test_purchase_reports_hide_units_for_view_only_and_refuse_purchases_without_cost(self):
+        page = self.page(self.user_session("pur_view", ["reports.view"]), "supplier_performance")
+        self.assertNotIn("كمية مرتجعة", page.table.headers)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("purchase_returns"))
+        self.assertEqual(page.table.headers, ("البيان", "مرتجعات", "عكوس", "قيمة التسوية"))
+        page.export_csv_to(str(self.tmp / "pr.csv"))
+        self.assertTrue((self.tmp / "pr.csv").exists())
+        page.report_combo.setCurrentIndex(page.report_combo.findData("purchases"))
+        self.assertIsNone(page.table)
+        page = self.page(self.user_session("pur_cost", ["reports.view", "items.cost_view"]), "purchases")
+        page.compare_box.setChecked(True)
+        self.assertIn("تغير السعر", page.table.headers)
+
+    def test_every_report_shows_prints_and_exports_without_cost_for_a_view_only_reader(self):
+        from morv.core import report_access
+        from morv.infra import reports
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+        costly = ("التكلفة", "الربح", "الهامش", "القيمة الدفترية", "متوسط التكلفة", "متوسط تكلفة الاقتناء",
+                  "قيمة المخزون", "فرق التسوية", "متوسط سعر الشراء", "متوسط السعر السابق", "كمية مرتجعة")
+        page = self.page(self.user_session("all_view", ["reports.view"]), "daily_sales")
+        for key in reports.KEYS:
+            page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+            refused = report_access.requires_cost(key) or key in report_access.EXTRA_PERMISSION
+            with self.subTest(key=key):
+                if refused:
+                    self.assertIsNone(page.table)
+                    continue
+                if page.table is None or page.table.key != key:     # needs a chosen item or partner
+                    continue
+                self.assertFalse([h for h in page.table.headers if h in costly], page.table.headers)
+                for name, export in ((f"{key}.csv", page.export_csv_to), (f"{key}.xlsx", page.export_xlsx_to),
+                                     (f"{key}.pdf", page.export_pdf_to)):
+                    export(str(self.tmp / name))
+                    self.assertTrue((self.tmp / name).exists(), name)
+                shop = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
+                image = report_export.preview_image(page.table, shop=shop, printed_at="2026-12-01 10:00", operator="x")
+                self.assertFalse(image.isNull())
+
+
 if __name__ == "__main__":
     unittest.main()

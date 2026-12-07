@@ -114,6 +114,11 @@ def migrate(con: sqlite3.Connection, migrations=None, before_apply=None) -> list
                 con.execute("ROLLBACK")
             if isinstance(e, MigrationError):
                 raise
+            if mig.version == 66 and "financial_history_consistent" in str(e):
+                from morv.infra.document_seals import historical_anomalies
+                rows = historical_anomalies(con)
+                sample = ", ".join(f"{kind}:{doc}" for kind, doc, *_ in rows[:20])
+                raise MigrationError(f"مستندات مالية غير متطابقة ({len(rows)}): {sample}؛ لم تُعدّل البيانات") from e
             raise MigrationError(f"فشلت الترقية {mig.version:04d}_{mig.name}: {e}") from e
         finally:
             if rebuild_returns:

@@ -308,10 +308,42 @@ def _save_png(image, path):
         raise RuntimeError(f"audit: cannot save {path}")
 
 
-def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None):
+def _table_capture_state(view):
+    """Snapshot layout and scroll ranges without judging whether the layout is correct."""
+    header = view.horizontalHeader()
+    return ((view.viewport().width(), view.viewport().height()), header.length(),
+            tuple(header.sectionSize(i) for i in range(header.count())),
+            tuple((bar.minimum(), bar.maximum(), bar.value(), bar.isVisible())
+                  for bar in (view.horizontalScrollBar(), view.verticalScrollBar())),
+            view.visualRect(view.model().index(0, 0)).getRect())
+
+
+def _stable_grab(root, app, state):
+    """Accept unchanged geometry across a paint and an event-loop turn, not a desired value."""
+    import time
+
+    deadline = time.monotonic() + 3
+    while True:
+        _settle(app)
+        before = state()
+        image = root.grab()
+        _wait_for_events()
+        _settle(app)
+        after = state()
+        if before == after:
+            return image
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"audit: geometry did not settle across capture: {before!r} -> {after!r}")
+
+
+def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None, stable_table=None):
     """Capture an actual settled widget; a missing required screenshot is an audit failure."""
-    _settle(app)
-    if not root.isVisible() or not root.grab().save(str(out / f"{name}.png")):
+    if stable_table is None:
+        _settle(app)
+        image = root.grab() if root.isVisible() else None
+    else:
+        image = _stable_grab(root, app, lambda: _table_capture_state(stable_table))
+    if not root.isVisible() or image is None or not image.save(str(out / f"{name}.png")):
         raise RuntimeError(f"audit: cannot capture {name}")
     info = _measure(root)
     if dialog:
@@ -412,6 +444,48 @@ def _capture_pos_vat(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
+    from morv.infra import settings
+    from morv.ui.sale_quote_dialog import SaleQuoteDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    previous = settings.get(con, "tax.enabled", "0")
+    rate = settings.get(con, "tax.rate", "1400")
+    settings.put(con, "tax.enabled", "1")
+    settings.put(con, "tax.rate", "1400")
+    dlg = None
+    try:
+        tire = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-SEARCH-0'").fetchone()
+        service = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-SEARCH-4'").fetchone()
+        dlg = SaleQuoteDialog(session, parent=win)
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_empty_{tag}", report, dialog=True, screen_h=screen_h)
+        dlg._add_row(*tire)
+        dlg.details.setChecked(True)
+        row = dlg._rows[0]
+        if row["lot"].count() < 2:
+            raise RuntimeError("audit: quote requires a DOT reference")
+        row["lot"].setCurrentIndex(1)
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_one_{tag}", report, dialog=True, screen_h=screen_h)
+        if dlg._totals is None:
+            raise RuntimeError("audit: quote totals unavailable")
+        dlg.details.setChecked(False)
+        for _ in range(11):
+            dlg._add_row(*service)
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_many_{tag}", report, dialog=True, screen_h=screen_h)
+        bar = dlg.line_table.rows_area.verticalScrollBar()
+        if bar.maximum() <= 0:
+            raise RuntimeError("audit: quote rows did not overflow")
+        bar.setValue(bar.maximum())
+        _capture_checked(dlg, app, out, f"dlg_sale_quote_end_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        if dlg is not None:
+            dispose(dlg, app)
+        settings.put(con, "tax.enabled", previous)
+        settings.put(con, "tax.rate", rate)
+
+
 def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
     from morv.core.sales_rules import Payment
     from morv.infra import sale_view, sales, settings
@@ -451,6 +525,74 @@ def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
                 _settle(app)
     finally:
         settings.put(con, "tax.enabled", previous)
+
+
+def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
+    from datetime import date
+    from morv.infra import purchase_requests as requests
+    from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+    from morv.ui.purchase_request_documents import RequestPrintPreview
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    ids = []
+    for n, name in enumerate(("إطار Michelin 205/55R16", "إطار Bridgestone 195/65R15",
+                              "بطارية Varta 70 أمبير", "إطار Continental 225/45R17")):
+        code = f"AUDIT-NEED-{tag}-{n}"
+        ids.append(con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            ("battery" if n == 2 else "tire", code, name, name, n + 4, 100, 100, 100)).lastrowid)
+    dlg = PurchaseRequestDialog(session, parent=win)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_new_{tag}", report, dialog=True, screen_h=screen_h)
+        for i, row in enumerate(dlg.model.rows):
+            if row[0] in ids:
+                from PySide6.QtCore import Qt
+                dlg.model.setData(dlg.model.index(i, 0), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+        manual = con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+            " VALUES(?,?,?,?,0,100,100,100)",
+            ("battery", f"AUDIT-MANUAL-{tag}", "بطارية إضافية", "بطارية إضافية")).lastrowid
+        dlg.add_item(manual, "battery", "بطارية إضافية")
+        dlg.editor.finish()
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_selected_{tag}", report,
+                         dialog=True, screen_h=screen_h, stable_table=dlg.view)
+        header = dlg.view.horizontalHeader()
+        row_rect = dlg.editor.check_indicator_rect(dlg.model.index(0, 0))
+        row_x = dlg.view.viewport().mapToGlobal(row_rect.center()).x()
+        header_x = header.checkbox.mapToGlobal(header.indicator_rect().center()).x()
+        if (not header.checkbox.isVisibleTo(dlg) or not row_rect.isValid()
+                or header.logicalIndexAt(header.checkbox.geometry().center().x()) != 0
+                or abs(header_x - row_x) > 1
+                or abs(row_rect.center().x() - dlg.view.visualRect(dlg.model.index(0, 0)).center().x()) > 2
+                or dlg.view.horizontalScrollBar().maximum() != 0
+                or not dlg.notes.isHidden()):
+            raise RuntimeError("audit: purchase request checkbox alignment, widths or collapsed notes")
+        dlg.notes_toggle.click()
+        dlg.notes.setText("ملاحظات تجريبية")
+        _capture_checked(dlg, app, out, f"dlg_purchase_request_notes_{tag}", report, dialog=True, screen_h=screen_h)
+        if (not dlg.save_btn.isEnabled() or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())
+                or dlg.view.viewport().height() < dlg.view.rowHeight(0) or _clipped_buttons(dlg)):
+            raise RuntimeError("audit: purchase request controls or table are clipped")
+    finally:
+        dispose(dlg, app)
+    rid = requests.save(con, session.user, request_key=f"audit-request-{tag}", day=date.today().isoformat(),
+                        lines=tuple((identity, n + 4) for n, identity in enumerate(ids)))
+    win.go_key("purchases")
+    page = win.stack.currentWidget()
+    page.tabs.setCurrentIndex(1)
+    page.requests_page.reload(keep_id=rid)
+    _capture_checked(win, app, out, f"page_purchase_requests_{tag}", report)
+    doc = requests.get(con, session.user, rid)
+    preview = RequestPrintPreview(session, doc, win)
+    try:
+        preview.show()
+        _capture_checked(preview, app, out, f"dlg_purchase_request_print_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dispose(preview, app)
+    page.tabs.setCurrentIndex(0)
 
 
 def _capture_purchase_returns(win, session, app, out, tag, report, screen_h):
@@ -541,7 +683,7 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
-def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01"):
+def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01", group="", compare=False):
     """One report on its own fake ledger: top/mid/end scroll and the print preview."""
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db
@@ -567,18 +709,23 @@ def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01
         page.to_edit.setText(end)
         page.set_filter(CUSTOM)
         page.report_combo.setCurrentIndex(page.report_combo.findData(key))
+        if group:
+            page.account_combo.setCurrentIndex(page.account_combo.findData(group))
+        if compare:
+            page.compare_box.setChecked(True)
         _settle(app)
         if page.table is None or page.table.key != key:
             raise RuntimeError(f"audit: {key} unavailable")
+        name = f"{key}_{group}{'_compare' if compare else ''}".rstrip("_")
         bar = page.view.verticalScrollBar()
         for part, value in (("top", 0), ("mid", bar.maximum() // 2), ("end", bar.maximum())):
             bar.setValue(value)
-            _capture_checked(page, app, out, f"page_reports_{key}_{part}_{tag}", report)
+            _capture_checked(page, app, out, f"page_reports_{name}_{part}_{tag}", report)
         from morv.infra.shop import Shop
         from morv.ui import report_export
         sample = Shop(name="مورف للإطارات", phone="01000000000", tax_registered=True, tax_id="123-456-789")
         image = report_export.preview_image(page.table, shop=sample, printed_at="2026-12-01 19:45", operator="المدير")
-        if not image.save(str(out / f"print_report_{key}_{tag}.png")):
+        if not image.save(str(out / f"print_report_{name}_{tag}.png")):
             raise RuntimeError(f"audit: could not save {key} print preview")
     finally:
         if page is not None:
@@ -637,6 +784,19 @@ def _seed_deposits(con, admin):
                                        reason="خطأ إدخال")
 
 
+def _seed_inventory(con, admin):
+    from morv.infra import stock_adjustments as sa
+    con.execute("UPDATE items SET min_qty = coalesce((SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id = items.id), 0) + "
+                "2 + id % 5 WHERE id % 3 = 0 AND kind IN ('tire', 'battery')")
+    lots = con.execute("SELECT item_id, min(id) FROM stock_lots GROUP BY item_id ORDER BY item_id LIMIT 4").fetchall()
+    for n, (item, lot) in enumerate(lots):
+        adj = sa.post_adjustment(con, admin, request_key=f"audit-sa-{n:05d}", adjust_date="2026-11-2" + str(n),
+                                 reason="فرق جرد وهمي بسبب عد خاطئ في الرف",
+                                 lines=[sa.AdjustLine(item, "gain", 1 + n, source_lot_id=lot)])
+        if n == 0:
+            sa.reverse_adjustment(con, admin, request_key="audit-sar-0001", adjustment_id=adj.id, reason="عكس وهمي")
+
+
 def _seed_bank(con, admin):
     from morv.infra import bank_reconciliation as br
     _post_audit_entries(con, admin, (("1210", "3250", 500_000), ("1220", "3250", 90_000), ("1230", "3250", 40_000)))
@@ -678,6 +838,89 @@ def _capture_balance_sheet(win, app, out, tag, report):
 
 def _capture_cash_flow(win, app, out, tag, report):
     _capture_whole_report(win, app, out, tag, report, "cash_flow", _seed_cash_flow)
+
+
+def _seed_profit(con, admin):
+    """Brands, sizes, a named customer, a return and a December sale so every grouping has rows."""
+    from morv.infra import sale_returns
+    for n, (item,) in enumerate(con.execute("SELECT id FROM items WHERE kind = 'tire' ORDER BY id LIMIT 6").fetchall()):
+        con.execute("UPDATE items SET brand = ? WHERE id = ?", (("Michelin", "Pirelli", "Bridgestone")[n % 3], item))
+        con.execute("INSERT OR REPLACE INTO item_attrs (item_id, field_key, value) VALUES (?, 'size', ?)",
+                    (item, ("205/55R16", "195/65R15")[n % 2]))
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales
+    from morv.infra.sales import SaleLineIn
+    cust = con.execute("INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES "
+                       "('عميل وهمي','عميل وهمي','01000000011',50000000) RETURNING id").fetchone()[0]
+    item, price = con.execute("SELECT i.id, i.price_retail FROM items i JOIN stock_lots l ON l.item_id = i.id "
+                              "WHERE i.kind = 'tire' AND l.qty_on_hand >= 3 ORDER BY i.id LIMIT 1").fetchone()
+    sale = sales.post_sale(con, admin, request_key="audit-prof-sale1", customer_id=cust, lines=[SaleLineIn(item, 3, price)],
+                           payments=[Payment("credit", 3 * price)], sale_date="2026-11-20")
+    line = con.execute("SELECT id FROM sale_lines WHERE sale_id = ?", (sale.id,)).fetchone()[0]
+    sale_returns.post_return(con, admin, request_key="audit-prof-ret1", sale_id=sale.id,
+                             lines=[sale_returns.ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
+                             return_date="2026-11-25")
+
+
+def _seed_installments(con, admin):
+    from tools.bench_reports import seed_installments
+    seed_installments(con, 40)
+
+
+def _seed_purchases(con, admin):
+    """Thirty invoices over fifty fake suppliers with returns, and one reversal dated today."""
+    from morv.infra import purchase_returns
+    from tools.bench_reports import seed_purchases
+    seed_purchases(con, admin, 30)
+    first = con.execute("SELECT id FROM purchase_returns ORDER BY id LIMIT 1").fetchone()[0]
+    purchase_returns.reverse_return(con, admin, request_key="audit-pret-rev1", return_id=first, reason="رفض المورد")
+
+
+def _capture_purchase_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for group in ("supplier", "item", "brand"):
+        _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, group)
+    _capture_whole_report(win, app, out, tag, report, "purchases", _seed_purchases, end, "item", True)
+    for key in ("purchase_returns", "supplier_performance"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_purchases, end)
+
+
+def _seed_overview(con, admin):
+    """Credit sales with receipts and returns, expenses, cash closings, a partner and supplier purchases."""
+    from morv.infra import treasury
+    from tools.bench_reports import seed_dimensions, seed_installments, seed_purchases
+    seed_dimensions(con, admin, 40)
+    seed_purchases(con, admin, 30)
+    seed_installments(con, 20)
+    treasury.add_partner(con, admin, "شريك وهمي")
+
+
+def _capture_overview_reports(win, app, out, tag, report):
+    """The older catalogue reports that no phase captured yet, on one shared fake ledger shape."""
+    end = date.today().isoformat()
+    for key in ("income", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "daily_sales",
+                "stock_valuation", "slow_moving", "credit_aging", "aging", "suppliers", "supplier_aging", "collections",
+                "expenses", "cash_count_history", "item_card"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_overview, end)
+
+
+def _capture_installment_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_installments, end)
+
+
+def _capture_profit_reports(win, app, out, tag, report):
+    end = date.today().isoformat()
+    for group in ("item", "brand", "size", "customer"):
+        _capture_whole_report(win, app, out, tag, report, "sales_profit", _seed_profit, end, group)
+    _capture_whole_report(win, app, out, tag, report, "sales_profit", _seed_profit, end, "brand", True)
+    _capture_whole_report(win, app, out, tag, report, "returns", _seed_profit, end)
+
+
+def _capture_inventory_reports(win, app, out, tag, report):
+    for key in ("reorder_level", "top_items", "dot_ages", "inventory_turnover", "count_variances"):
+        _capture_whole_report(win, app, out, tag, report, key, _seed_inventory, date.today().isoformat())
 
 
 def _capture_deposit_balances(win, app, out, tag, report):
@@ -1284,6 +1527,50 @@ def _capture_global_search(win, app, out, tag, report, height):
         dispose(dlg, app)
 
 
+def _capture_login(win, app, out, tag, report, height):
+    from morv.ui.login import LoginDialog
+    from morv.ui.widgets import dispose
+
+    dlg = LoginDialog(win.session.con)
+    try:
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_login_normal_{tag}", report, dialog=True, screen_h=height)
+        dlg.notice.show_message("كلمة المرور غير صحيحة. المحاولات المتبقية: 4")
+        _capture_checked(dlg, app, out, f"dlg_login_error_{tag}", report, dialog=True, screen_h=height)
+    finally:
+        dlg.close()
+        dispose(dlg, app)
+
+
+def _capture_license(win, app, out, tag, report, height):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from morv.infra.license_gate import LicenseGate
+    from morv.infra.license_state import LicenseStore
+    from morv.ui.license_dialog import LicenseDialog
+    from morv.ui.widgets import dispose
+    from tools.license_owner import issue_token
+
+    key = Ed25519PrivateKey.generate()
+    now = 1800000000
+    clock = [now]
+    with tempfile.TemporaryDirectory(prefix="morv-audit-license-") as folder:
+        store = LicenseStore(key.public_key().public_bytes_raw(), "a" * 64, Path(folder) / "activation.json",
+                             wall_clock=lambda: clock[0], monotonic_clock=lambda: 0)
+        gate = LicenseGate(store)
+        gate.activate(issue_token(key, gate.device, starts_at=now, days=14))
+        for name, elapsed in (("trial", 0), ("expired", 14 * 86400)):
+            clock[0] = now + elapsed
+            dlg = LicenseDialog(gate, win, allow_continue=name == "expired")
+            try:
+                dlg.show()
+                _capture_checked(dlg, app, out, f"dlg_license_{name}_{tag}", report,
+                                 dialog=True, screen_h=height)
+            finally:
+                dlg.close()
+                dispose(dlg, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1378,6 +1665,20 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     win.toggle_sidebar()
                     _settle(app)
                     for route in page.destinations:
+                        if route == "audit":
+                            # The isolated audit database must show the real historical payload formats.
+                            for action, entity, payload in (
+                                ("tax.settings.change", "settings",
+                                 "السبب: مراجعة النسبة | tax.rate: 1400 ← 1200 | تأكيد صريح"),
+                                ("whatsapp.contact.sale", "customer",
+                                 '{"document_id":1,"reference":"SI-000001","row_no":null,"phone_suffix":"0011"}'),
+                                ("rfq.availability", "supplier_quote_lot",
+                                 '{"mode":"balance","quantity":12,"reason":"تأكيد الكمية من المورد"}'),
+                                ("rfq.open", "rfq_request", '{"revision":2,"reason":"إضافة أصناف مطلوبة"}'),
+                                ("rfq.quote.save", "supplier_quote", '{"previous":4,"reason":"تحديث أسعار العرض"}'),
+                                ("rfq.quote.save", "supplier_quote", '{"previous":null,"reason":""}'),
+                            ):
+                                users.audit(con, admin, action, entity, 1, payload)
                         if not page.open_page(route):
                             raise RuntimeError(f"audit: cannot open settings/{route}")
                         _settle(app)
@@ -1400,17 +1701,26 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     tabs.setCurrentIndex(0)
                     _settle(app)
             if not documents_only:
+                _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_deposit_balances(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)
                 _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
                 _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -1420,6 +1730,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
             _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
             from tools.whatsapp_samples import capture_consent_dialogs
             capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
+            from tools.email_samples import capture_email_composer
+            capture_email_composer(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
             for dname, make in _dialogs(session, item_id):
                 name = f"dlg_{dname}_{w}x{h}_{mode}"
                 try:
@@ -1453,9 +1765,13 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
 def validate_capture_report(out, report, size, *, documents_only=False):
     """Fail for capture errors or missing evidence, not informational geometry findings."""
     w, h = size
+    from tools.sale_quote_samples import QUOTE_CAPTURE_STATES
+
     required = set()
     for mode in ("light", "dark"):
         tag = f"{w}x{h}_{mode}"
+        required.update(f"dlg_sale_quote_{state}_{tag}" for state in QUOTE_CAPTURE_STATES)
+        required.update(f"dlg_email_{state}_{tag}" for state in ("manual", "saved", "sent"))
         for state in ("choose", "message"):
             required.add(f"dlg_whatsapp_sale_{state}_{tag}")
         for kind in ("customer", "supplier"):
@@ -1464,8 +1780,12 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             for state in ("folded", "expanded"):
                 required.add(f"dlg_whatsapp_card_{kind}_{state}_{tag}")
         if not documents_only:
+            for state in ("normal", "error"):
+                required.add(f"dlg_login_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
+            for state in ("empty", "one", "many", "end"):
+                required.add(f"dlg_sale_quote_{state}_{tag}")
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")
@@ -1479,6 +1799,13 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             path = out / f"{name}.png"
             if not path.is_file() or path.stat().st_size == 0:
                 errors.append(f"missing or empty PNG: {name}")
+    for mode in ("light", "dark"):
+        tag = f"{w}x{h}_{mode}"
+        export = entries.get(f"dlg_sale_quote_document_{tag}", {}).get("export_png", {})
+        path = out / f"sale_quote_export_{tag}.png"
+        if (not path.is_file() or not export or path.stat().st_size != export.get("bytes")
+                or export.get("width") != 1440 or not 0 < export.get("height", 0) <= 4320):
+            errors.append(f"missing or invalid quote PNG evidence: {tag}")
     if errors:
         raise RuntimeError("audit: incomplete capture report\n" + "\n".join(errors))
 
@@ -1521,6 +1848,108 @@ def _screen_config(w: int, h: int) -> str:
     name = f"ui_audit_screen_{w}x{h}.json"
     Path(name).write_text(json.dumps(cfg), encoding="utf-8")
     return name
+
+
+def benchmark_reports(out: Path):
+    """Time the reports page rendering prepared tables of growing size, apart from SQL and fixture cost."""
+    import ctypes
+    import gc
+    import time
+    from unittest.mock import patch
+
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from morv.infra import reports, users
+    from morv.infra.db.bootstrap import open_main_db
+    from morv.ui import theme, workers
+    from morv.ui.reports_page import CUSTOM, ReportsPage
+    from morv.ui.session import Session
+    from morv.ui.widgets import dispose
+
+    def rss_kib():
+        if sys.platform == "linux":
+            return int(next(ln.split()[1] for ln in Path("/proc/self/status").read_text().splitlines()
+                            if ln.startswith("VmRSS:")))
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", ctypes.c_ulong), ("faults", ctypes.c_ulong), ("peak", ctypes.c_size_t),
+                        ("working", ctypes.c_size_t), ("a", ctypes.c_size_t), ("b", ctypes.c_size_t),
+                        ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("pagefile", ctypes.c_size_t),
+                        ("peak_pagefile", ctypes.c_size_t)]
+        info = Counters()
+        info.cb = ctypes.sizeof(info)
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(info), info.cb)
+        return info.working // 1024
+
+    def table(count):
+        rows = []
+        for i in range(count):
+            if i % 15 == 0:
+                rows.append(("head", (f"استحقاق {2026 + i // 180}-{i // 15 % 12 + 1:02d}", "", "", "", "", "")))
+            rows.append(("line", (f"BN-{i:07d}", f"عميل تقسيط رقم {i}", "1", 9000 + i, 4000, 5000 + i)))
+        return reports.Table("installment_expected", "التحصيل المتوقع للأقساط", "بيانات قياس",
+                             ("العقد", "العميل", "الأقساط", "المستحق", "المحصَّل", "المتبقي"),
+                             (reports.CODE, reports.TEXT, reports.CODE, reports.MONEY, reports.MONEY, reports.MONEY),
+                             tuple(rows), 1)
+
+    app = QApplication.instance() or QApplication([])
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    results = []
+    with tempfile.TemporaryDirectory(prefix="morv-ui-benchmark-") as folder:
+        os.environ["MORV_DATA_DIR"] = folder
+        con = open_main_db(Path(folder) / "benchmark.db")
+        try:
+            user = users.create_user(con, None, "benchmark", "مدير تجريبي", "Admin12345", "manager")
+            session = Session(con, user)
+            workers.SYNC = False
+            for count in (1000, 10000, 79000):
+                prepared = table(count)
+                with patch.object(reports, "build_for", return_value=prepared):
+                    before = rss_kib()
+                    start = time.perf_counter()
+                    page = ReportsPage(session)
+                    page.resize(1366, 600)
+                    page.show()
+                    page.set_filter(CUSTOM)
+                    page.report_combo.setCurrentIndex(page.report_combo.findData("installment_expected"))
+                    gap, last = [0.0], [time.perf_counter()]
+                    wait, pulse = QEventLoop(), QTimer(interval=5)
+
+                    def tick(gap=gap, last=last, wait=wait, page=page, prepared=prepared, start=start):
+                        now = time.perf_counter()
+                        gap[0] = max(gap[0], (now - last[0]) * 1000)
+                        last[0] = now
+                        if len(page.model.rows) >= len(prepared.rows) or now > start + 120:
+                            wait.quit()
+
+                    pulse.timeout.connect(tick)
+                    pulse.start()
+                    wait.exec()
+                    pulse.stop()
+                    ready_ms = (time.perf_counter() - start) * 1000
+                    if len(page.model.rows) < len(prepared.rows):
+                        raise RuntimeError("reports benchmark did not render every row")
+                    bar = page.view.verticalScrollBar()
+                    tick_start = time.perf_counter()
+                    bar.setValue(bar.maximum())
+                    _settle(app)
+                    scroll_ms = (time.perf_counter() - tick_start) * 1000
+                    after = rss_kib()
+                    dispose(page, app)
+                    workers.wait_all()
+                    gc.collect()
+                results.append(dict(rows=len(prepared.rows), ready_ms=round(ready_ms, 1),
+                                    event_gap_max_ms=round(gap[0], 1), scroll_to_end_ms=round(scroll_ms, 1),
+                                    rss_before_kib=before, rss_after_kib=after))
+                print(f"reports-benchmark: {results[-1]}", flush=True)
+        finally:
+            con.close()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "reports_benchmark.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
 
 
 def benchmark_documents(out: Path):
@@ -1715,6 +2144,8 @@ def main() -> int:
     out = Path(args[0] if args else "ui_audit_out")
     if "--benchmark-documents" in sys.argv:
         return benchmark_documents(out)
+    if "--benchmark-reports" in sys.argv:
+        return benchmark_reports(out)
     native = "--native" in sys.argv
     one = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--size=")), None)
     if one:

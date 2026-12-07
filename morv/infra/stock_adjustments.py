@@ -269,6 +269,10 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
                 _write_gain(con, by, adj_id, number, no, p, day)
             else:
                 _write_loss(con, by, adj_id, no, p)
+                try:
+                    inventory.require_history(con, p.line.item_id, day)
+                except inventory.StockError as e:
+                    raise StockAdjustError(str(e)) from e
         audit(con, by, "stock.adjust", "stock_adjustment", adj_id, f"{number} · زيادة {gain} · عجز {loss}")
     return PostedAdjustment(adj_id, number, gain, loss, False)
 

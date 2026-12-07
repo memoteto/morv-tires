@@ -1,7 +1,7 @@
 """Shared live name and mobile lookup for invoice parties."""
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QSignalBlocker
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QStyle, QStylePainter, QVBoxLayout, QWidget)
 
 from morv.core.money import to_latin
@@ -29,7 +29,7 @@ class PartyPopup(QFrame):
         self.buttons = []
         self.selected = -1
 
-    def show_results(self, rows, pick, new, cash):
+    def show_results(self, rows, pick, new, cash, *, cash_label="عميل نقدي"):
         while self._layout.count():
             widget = self._layout.takeAt(0).widget()
             widget.hide()
@@ -49,7 +49,7 @@ class PartyPopup(QFrame):
                 layout.addWidget(label)
             layout.addStretch(1)
         if cash is not None:
-            self._button("عميل نقدي", cash)
+            self._button(cash_label, cash)
         if new is not None:
             text, callback = new
             button = self._button(text, callback)
@@ -86,13 +86,15 @@ class PartyPopup(QFrame):
 
 class PartySearch(QLineEdit):
     def __init__(self, parent, *, label, lookup, pick, new, can_new,
-                 cash=None, unresolved=None):
+                 cash=None, unresolved=None, default_empty=False, cash_label="عميل نقدي"):
         super().__init__(parent)
         self.lookup = lookup
         self.pick = pick
         self.new = new
         self.can_new = can_new
         self.cash = cash
+        self.default_empty = default_empty
+        self.cash_label = cash_label
         self.unresolved = unresolved
         self.label = label
         self.selected_text = ""
@@ -108,7 +110,10 @@ class PartySearch(QLineEdit):
         self.close_timer.timeout.connect(self.close_results)
         self.textChanged.connect(self._changed)
 
-    def _changed(self, _text):
+    def _changed(self, text):
+        if self.default_empty and self.cash is not None and not text.strip():
+            self.cash()
+            return
         self.pending = True
         self.close_results()
         if self.isVisible():
@@ -142,6 +147,9 @@ class PartySearch(QLineEdit):
         query = self._query()
         self.close_results()
         if self.can_new():
+            if query and self.lookup(query, 1):
+                self.search()
+                return
             self.new(query)
 
     def search(self):
@@ -150,8 +158,13 @@ class PartySearch(QLineEdit):
             return
         query = self._query()
         rows = self.lookup(query, 8)
-        new = (f"+ {self.label.removeprefix('ال')} جديد", self._new) if self.can_new() else None
-        self.popup.show_results(rows, self._pick, new, self.cash)
+        new = None
+        if self.can_new() and (not query or not rows):
+            label = f"إضافة {self.label.removeprefix('ال')} جديد"
+            if query:
+                label += " — " + query[:40] + ("…" if len(query) > 40 else "")
+            new = (label, self._new)
+        self.popup.show_results(rows, self._pick, new, self.cash, cash_label=self.cash_label)
         if not self.popup.buttons:
             return
         area = self.screen().availableGeometry()
@@ -172,7 +185,7 @@ class PartySearch(QLineEdit):
         if self.popup.isVisible() and self.popup.choose():
             return
         query = self._query()
-        if query == "عميل نقدي" and self.cash is not None:
+        if query == self.cash_label and self.cash is not None:
             self.cash()
             return
         if query:
@@ -188,6 +201,11 @@ class PartySearch(QLineEdit):
             if self.unresolved is not None:
                 self.unresolved(query, bool(rows))
         self.search()
+
+    def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        if not self.text().strip() and event.button() == Qt.MouseButton.LeftButton:
+            self.search()
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -217,7 +235,7 @@ class PartySearch(QLineEdit):
         super().hideEvent(event)
 
 
-def party_field(search, shortcut=None):
+def party_field(search, shortcut=None, *, required=True):
     """Identical field chrome; only the optional keyboard hint differs."""
     row = QWidget()
     layout = QHBoxLayout(row)
@@ -226,7 +244,7 @@ def party_field(search, shortcut=None):
     layout.addWidget(search, 1)
     if shortcut:
         layout.addWidget(kbd(shortcut))
-    return field(f"{search.label} *", row)
+    return field(f"{search.label} *" if required else search.label, row)
 
 
 class _ElidedSummary(QLabel):
@@ -358,16 +376,43 @@ class QuickPartyDialog(Modal):
         self.accept()
 
 
+def create_party_from_search(session, query, parent, *, kind):
+    if kind == "customer":
+        if not session.can("customers.manage"):
+            return None
+        from morv.ui.pos_page import QuickCustomerDialog
+        dialog = QuickCustomerDialog(session, query, parent=parent)
+    elif kind == "supplier":
+        if not session.can("suppliers.manage"):
+            return None
+        from morv.ui.purchases_page import _NewSupplierDialog
+        digits = phone_query(query)
+        dialog = _NewSupplierDialog("" if digits.isdigit() else query,
+                                    digits if digits.isdigit() else "", session, parent)
+    else:
+        raise ValueError("Unknown party kind")
+    try:
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.created:
+            party = dialog.created
+            if kind == "customer":
+                return (party.id, party.name, party.mobile, party.price_level,
+                        party.customer_type, "", party.active)
+            return (party.id, party.name, party.mobile)
+    finally:
+        dialog.deleteLater()
+    return None
+
+
 class MultiPartySearch(QWidget):
     """Reuse party lookup while keeping a stable, independently checkable selection."""
-    def __init__(self, parent, *, label, lookup):
+    def __init__(self, parent, *, label, lookup, new=None, can_new=lambda: False):
         super().__init__(parent)
         from PySide6.QtGui import QStandardItemModel, QShortcut, QKeySequence
         from PySide6.QtWidgets import QSizePolicy
         from PySide6.QtWidgets import QListView
         self.model = QStandardItemModel(self)
         self.search = PartySearch(self, label=label, lookup=lookup, pick=self.add_party,
-                                  new=lambda _query: None, can_new=lambda: False)
+                                  new=new, can_new=lambda: new is not None and can_new())
         self.selection = QListView(self)
         self.selection.setModel(self.model)
         self.selection.setMaximumHeight(72)

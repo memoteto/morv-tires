@@ -45,14 +45,15 @@ def _arguments(selection, needs, matches):
     return selection, needs, matches
 
 
-def load(con, by, selection, needs=(), matches=(), *, source_needs=(), today=None):
+def load(con, by, selection, needs=(), matches=(), *, source_needs=(), today=None, advisory=False):
     selection, needs, matches = _arguments(selection, needs, matches)
     source_needs = tuple(source_needs)
     with read_snapshot(con):
-        return _load(con, by, selection, needs, matches, today or date.today().isoformat(), source_needs)
+        return _load(con, by, selection, needs, matches, today or date.today().isoformat(), source_needs,
+                     advisory=advisory)
 
 
-def _load(con, by, selection, needs, matches, today, source_needs=()):
+def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisory=False):
     rfq._require(con, by, 'purchases.rfq.view')
     slots = ','.join('?' for _ in selection)
     headers = con.execute(
@@ -133,12 +134,18 @@ def _load(con, by, selection, needs, matches, today, source_needs=()):
             elif line.conformity != 'match':
                 raise RfqError('البديل أو المواصفات المتغيرة تحتاج ربطًا صريحًا وعرضًا مؤكد المطابقة')
         free = max(0, min(ceiling-used, group_ceiling-group_used)) if verified and group_verified and revision not in blocked else 0
+        # Advisory pricing uses the recorded quote, not a promise of free supplier stock.
+        capacity = (group, max(0, group_ceiling-group_used))
+        if advisory:
+            free = line.available_qty
+            capacity = (lid, line.available_qty)
         sources[lid] = dict(revision_id=revision, lot=lot, group=group, lot_token=lot_token, group_token=group_token,
                             used=used, group_used=group_used, item=json.loads(snapshot), line=line,
-                            available=free, verified=bool(verified and group_verified), blocked=revision in blocked)
+                            available=free, verified=advisory or bool(verified and group_verified),
+                            blocked=not advisory and revision in blocked)
         if target is not None:
             grouped.setdefault(revision, []).append((lid, replace(line, request_line_id=target,
-                available_qty=min(line.available_qty, free)), (group, max(0, group_ceiling-group_used))))
+                available_qty=min(line.available_qty, free)), capacity))
             links.append((lid, target))
     offers = []
     for header in headers:
@@ -146,9 +153,9 @@ def _load(con, by, selection, needs, matches, today, source_needs=()):
         lines = grouped.get(revision, [])
         offers.append(Offer(revision, supplier, f'{name} · عرض {identity}', decode_terms(terms),
             tuple(r[1] for r in lines), tuple(r[0] for r in lines), state, expires,
-            None if independent else supplier, tuple(r[2] for r in lines)))
+            supplier if advisory or not independent else None, tuple(r[2] for r in lines)))
     stamp = [(lid, v['lot_token'], v['group_token'], v['used'], v['group_used']) for lid, v in sources.items()]
-    token = rfq._hash('comparison-v1', selection, [(n.item_id,n.qty,n.minimum_year,n.notes) for n in needs],
+    token = rfq._hash('advisory-comparison-v1' if advisory else 'comparison-v1', selection, [(n.item_id,n.qty,n.minimum_year,n.notes) for n in needs],
                       sorted(links), stamp, commitments, need_items, origins, [tuple(h[8:]) for h in headers], today)
     return Comparison(selection, needs, tuple(offers), items, sources, tuple(sorted(links)), token, today,
         {h[1]:dict(offer_id=h[0],reference=h[11],issued=h[12],expires=h[6],independence=h[7]) for h in headers},

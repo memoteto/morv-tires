@@ -7,6 +7,33 @@ from morv.infra.purchasing import PurchaseError, PurchaseLine, compute_allocatio
 
 
 @dataclass(frozen=True)
+class FinancialSegment:
+    """One priced purchase segment in integer piasters, linked to its source line."""
+    owner: int
+    qty: int
+    dot: str | None
+    unit_price: int
+    line_discount: int
+    invoice_share: int
+    freight_share: int
+    tax: int
+    deductible_tax: int
+    economic: int
+
+    @property
+    def payable(self) -> int:
+        return self.economic + self.deductible_tax
+
+
+def financial_segments(owners, segments, allocations, taxes):
+    """Expose calculator results without recalculating or averaging tier prices."""
+    return tuple(FinancialSegment(owner, line.qty, line.dot, line.unit_cost, line.line_discount,
+                 allocation.invoice_share, allocation.freight_share, vat.tax_amount,
+                 vat.deductible_amount, vat.cost_amount)
+                 for owner, line, allocation, vat in zip(owners, segments, allocations, taxes, strict=True))
+
+
+@dataclass(frozen=True)
 class BasketPrice:
     economic: int
     payable: int
@@ -22,6 +49,11 @@ class BasketPrice:
     segments: tuple = ()
     owners: tuple = ()
     allocations: tuple = ()
+    taxes: tuple = ()
+
+    @property
+    def financial_lines(self):
+        return financial_segments(self.owners, self.segments, self.allocations, self.taxes)
 
 
 def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tuple[int, ...], *,
@@ -51,8 +83,8 @@ def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tu
         segment = len(segments)
         for (n, p), share in zip(parts, shares, strict=True):
             segments.append(PurchaseLine(line.offered_item_id or line.request_line_id, n, p, line.dot,
-                                         share, input_tax_rate=line.tax_rate_bp,
-                                         input_tax_deductible=line.deductible))
+                                         share, input_tax_rate=None if terms.price_mode == "none" else line.tax_rate_bp,
+                                         input_tax_deductible=None if terms.price_mode == "none" else line.deductible))
             owners.append(index)
         selected.append((index, segment, len(segments), qty, line.available_qty))
         supplied.append(manual_shares[index] if manual_shares is not None else line.freight_share)
@@ -129,4 +161,30 @@ def price_basket(lines: tuple[QuoteLine, ...], terms: QuoteTerms, quantities: tu
                        tuple(tuple(row) for row in rows), tuple(warnings), gross,
                        sum(ln.line_discount for ln in segments) + invoice_discount,
                        payable - sum(t.tax_amount for t in taxes),
-                       tuple(segments), tuple(owners), tuple(allocations))
+                       tuple(segments), tuple(owners), tuple(allocations), tuple(taxes))
+
+
+@dataclass(frozen=True)
+class QuoteAmounts:
+    gross: int
+    discounts: int
+    freight: int
+    before_tax: int
+    tax: int
+    payable: int
+    economic: int | None
+    warnings: tuple[str, ...]
+    line_payables: tuple[int, ...] = ()
+
+
+def quote_amounts(lines, terms, quantities):
+    """Read-only payable preview; unknown deduction never becomes an approved cost."""
+    unresolved = terms.price_mode in ('inclusive', 'exclusive') and any(
+        qty and line.deductible is None for line, qty in zip(lines, quantities, strict=True))
+    # Payable and VAT do not depend on deduction; never expose the provisional economic cost.
+    calculation = tuple(replace(line, deductible=False) if line.deductible is None else line
+                        for line in lines) if unresolved else tuple(lines)
+    result = price_basket(calculation, terms, quantities)
+    return QuoteAmounts(result.gross, result.discounts, result.freight, result.before_tax,
+                        result.tax, result.payable, None if unresolved else result.economic, result.warnings,
+                        tuple(row[1] for row in result.line_values))

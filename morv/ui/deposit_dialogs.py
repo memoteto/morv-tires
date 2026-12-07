@@ -49,11 +49,16 @@ class DepositDialog(Modal):
         self.body.addWidget(field("ملاحظات", self.notes))
         self.amount.textChanged.connect(lambda _text: self.amount_field.set_error())
         self.kind.currentIndexChanged.connect(self._kind_changed)
-        self.add_footer("تسجيل", self.save)
+        self.save_btn = self.add_footer("إيداع العربون", self.save)
+        self._kind_changed()
         self.amount.setFocus()
 
     def _kind_changed(self) -> None:
-        money = self.kind.currentData() != "apply"
+        kind = self.kind.currentData()
+        self.save_btn.setText({
+            "deposit": "إيداع العربون", "refund": "رد العربون", "apply": "اعتماد التسوية",
+        }[kind])
+        money = kind != "apply"
         self.method.setVisible(money)
         self.method_field.setVisible(money)
 
@@ -81,9 +86,9 @@ class ReverseDepositDialog(Modal):
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند عكسي بتاريخ اليوم ويبقى المستند الأصلي كما هو في السجل."))
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("سبب العكس (إلزامي)")
+        self.reason.setPlaceholderText("اكتب السبب")
         self.body.addWidget(field("سبب العكس *", self.reason))
-        self.add_footer("عكس المستند", self.save, danger=True)
+        self.add_footer("عكس مستند العربون", self.save, danger=True)
         self.reason.setFocus()
 
     def save(self) -> None:

@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
@@ -23,7 +23,7 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, party_field, phone_query)
+                                  QuickPartyDialog, create_party_from_search, party_field, phone_query)
 from morv.ui.notifications import notify
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
@@ -157,19 +157,19 @@ class PosPage(QWidget):
             pick=self._pick_customer, new=self._open_new_customer_dialog,
             can_new=lambda: self.session.can("customers.manage"),
             cash=lambda: self._pick_customer(CASH_CUSTOMER),
-            unresolved=self._unresolved_customer,
+            unresolved=self._unresolved_customer, default_empty=True,
         )
         self.customer.setToolTip("تغيير العميل (F4) — البحث بالاسم أو رقم الموبايل")
-        self.customer.commit_text(CASH_CUSTOMER[1])
+        self.customer.commit_text("")
         self.plate = ltr_edit("رقم اللوحة")
         trail_icon(self.plate, "car")
-        grid.addWidget(party_field(self.customer, "F4"), 0, 0, 1, 2)
+        grid.addWidget(party_field(self.customer, "F4", required=False), 0, 0, 1, 2)
         grid.addWidget(field("فئة السعر", self.tier_combo, locked=True), 0, 2)
         body.addLayout(grid)
 
         # Vehicle and note are occasional, so they stay folded and leave the room to the item rows
         self.note = QLineEdit()
-        self.note.setPlaceholderText("اختياري — تظهر في الطباعة")
+        self.note.setPlaceholderText("تظهر في الطباعة")
         self.extra_box = FoldableDetails(
             [("ملاحظة على الفاتورة", self.note), ("عداد الكيلومترات", self.odometer),
              ("المركبة / اللوحة", self.plate)],
@@ -233,7 +233,7 @@ class PosPage(QWidget):
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
 
-        self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود للبدء.")
+        self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.
@@ -587,7 +587,7 @@ class PosPage(QWidget):
     # ---------- Customer and items ----------
     def _pick_customer(self, row):
         self._customer = row
-        self.customer.commit_text(row[1])
+        self.customer.commit_text(row[1] if row[0] is not None else "")
         self._on_customer_changed()
         self.notice.show_message("")
 
@@ -597,16 +597,9 @@ class PosPage(QWidget):
         self.notice.show_message(message, "warn")
 
     def _open_new_customer_dialog(self, query):
-        if not self.session.can("customers.manage"):
-            return
-        dlg = QuickCustomerDialog(self.session, query, parent=self)
-        try:
-            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created:
-                c = dlg.created
-                self._pick_customer((c.id, c.name, c.mobile, c.price_level,
-                                     c.customer_type, "", c.active))
-        finally:
-            dlg.deleteLater()
+        row = create_party_from_search(self.session, query, self, kind="customer")
+        if row is not None:
+            self._pick_customer(row)
 
     def _on_customer_changed(self, *_args) -> None:
         cid, _name, mobile, level, _kind, vehicle, _active = self._customer

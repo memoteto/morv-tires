@@ -47,7 +47,7 @@ class VatReportTest(_Fixture, unittest.TestCase):
     def test_returns_report_ties_to_4190_without_output_vat(self):
         self.sale_and_return(True)
         table = reports.returns(self.con, self.start, self.end)
-        self.assertEqual([cells[-1] for kind, cells in table.rows if kind == "total"], [100000, 100000])
+        self.assertEqual([cells[-1] for kind, cells in table.rows if kind == "total"], [100000] * 3)  # by reason, by item, documents
         self.assertIn("يطابق الدفتر", table.subtitle)
 
     def purchase(self, inclusive):

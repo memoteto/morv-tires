@@ -3,6 +3,8 @@
 The original red regression assertions are retained unchanged.
 """
 
+from datetime import date
+
 from morv.core.sales_rules import Payment
 from morv.infra import inventory, ledger, purchase_returns, sales, settings, treasury
 from morv.infra.purchase_returns import ReturnLine
@@ -12,6 +14,8 @@ from tests.test_purchase_input_vat import Base
 
 
 class PurchaseReturnVatTest(Base):
+    day = "2026-11-28"
+
     def buy_one(self, *, deductible):
         self.enable_tax()
         invoice = self.buy(self.item(), 1, 100000, rate=1400, deductible=deductible)
@@ -36,7 +40,7 @@ class PurchaseReturnVatTest(Base):
         result = purchase_returns.post_return(
             self.con, self.admin, request_key="vat-return-full-001",
             supplier_id=self.sup, lines=[ReturnLine(line, 1)],
-            reason="عيب تصنيع", return_date="2026-11-28", **kwargs,
+            reason="عيب تصنيع", return_date=self.day, **kwargs,
         )
         self.assertEqual(self.con.execute(
             "SELECT qty_on_hand FROM stock_lots WHERE purchase_line_id=?", (line,),
@@ -86,10 +90,13 @@ class PurchaseReturnVatPartialTest(Base):
         self.n += 1
         return purchase_returns.post_return(
             self.con, self.admin, request_key=key or f"vat-part-{self.n:06d}", supplier_id=self.sup,
-            lines=[ReturnLine(line, qty, tax)], reason="عيب تصنيع", return_date="2026-11-28", **kwargs)
+            lines=[ReturnLine(line, qty, tax)], reason="عيب تصنيع", return_date=self.day, **kwargs)
+
+    day = "2026-11-28"      # a reversal posts today, so later returns cannot be dated before it
 
     def reverse(self, result):
         self.n += 1
+        self.day = date.today().isoformat()
         return purchase_returns.reverse_return(self.con, self.admin, request_key=f"vat-rev-{self.n:06d}",
                                                return_id=result.id, reason="تصحيح مرتجع")
 

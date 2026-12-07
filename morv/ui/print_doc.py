@@ -63,6 +63,7 @@ class Document:
     remarks: str = ""                # invoice notes, independent of the item table
     payment_details: list[tuple[str, str]] = field(default_factory=list)
     contact_in_header: bool = False
+    quantity_only: bool = False
 
 
 def _pt(shape: Shape, size: float) -> str:
@@ -205,9 +206,10 @@ def _has_vat_lines(doc: Document) -> bool:
 def _lines_table(doc: Document, shape: Shape) -> str:
     if not doc.lines:
         return ""
-    vat = _has_vat_lines(doc)
+    vat = not doc.quantity_only and _has_vat_lines(doc)
+    columns = (("الكمية", "16%"), ("الصنف", "78%"), ("م", "6%")) if doc.quantity_only else (_VAT_COLS if vat else _COLS)
     head = "".join(f"<td width='{w}' align='center' style='padding:4px;color:{MUTED};font-weight:bold'>{t}</td>"
-                   for t, w in (_VAT_COLS if vat else _COLS))
+                   for t, w in columns)
     body = ""
     for i, line in enumerate(doc.lines, 1):
         name = escape(line.name) + (f" <span style='color:{MUTED}'>&#183; {escape(line.detail)}</span>" if line.detail else "")
@@ -216,11 +218,12 @@ def _lines_table(doc: Document, shape: Shape) -> str:
             for value in (line.tax_amount, line.discount):
                 adjustments += (f"<td align='left' dir='ltr' style='padding:4px'>"
                                 f"{fmt(value) if value is not None else '—'}</td>")
-        body += (f"<tr>"
-                 f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.total)}</td>"
-                 f"{adjustments}"
-                 f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.price)}</td>"
-                 f"<td align='center' dir='ltr' style='padding:4px'>{line.qty}</td>"
+        amounts = "" if doc.quantity_only else (
+            f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.total)}</td>"
+            f"{adjustments}"
+            f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.price)}</td>")
+        body += (f"<tr>{amounts}"
+                 f"<td align='center' dir='ltr' style='padding:4px'>{escape(line.qty)}</td>"
                  f"<td dir='rtl' style='padding:4px'>{name}</td>"
                  f"<td align='center' dir='ltr' style='padding:4px;color:{MUTED}'>{i}</td></tr>")
     # Columns are emitted in visual left-to-right order inside an LTR table: Qt then puts
@@ -327,11 +330,14 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
         for line in doc.lines:
             name = escape(line.name) + (f" &#183; {escape(line.detail)}" if line.detail else "")
             out += (f"<div dir='rtl' style='font-size:{_pt(shape, 9.5)}'>{name}</div>")
-            out += row(f"{line.qty} &#215; {fmt(line.price)}", fmt(line.total))
-            if line.discount is not None:
-                out += row("الخصم", fmt(line.discount))
-            if line.tax_amount is not None:
-                out += row("الضريبة", fmt(line.tax_amount))
+            if doc.quantity_only:
+                out += row("الكمية", escape(line.qty))
+            else:
+                out += row(f"{line.qty} &#215; {fmt(line.price)}", fmt(line.total))
+                if line.discount is not None:
+                    out += row("الخصم", fmt(line.discount))
+                if line.tax_amount is not None:
+                    out += row("الضريبة", fmt(line.tax_amount))
     if doc.totals:
         out += rule()
         for i, (label, value) in enumerate(doc.totals):

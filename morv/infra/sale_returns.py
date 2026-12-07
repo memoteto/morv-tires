@@ -10,6 +10,7 @@ from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
                         inventory_writedowns, ledger)
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -423,6 +424,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if vat_schema:
             columns.append("tax_total")
             values.append(tax_total)
+        document_seals.prepare(con, "sale_return", return_id, len(shaped))
         con.execute(f"INSERT INTO sale_returns ({', '.join(columns)}) VALUES ({', '.join('?' * len(values))})", values)
         if settlement:
             con.execute(
@@ -466,4 +468,5 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                                         "return_line_id", cur.lastrowid)
                 _open_request(con, cur.lastrowid, item_id, day, part)
         audit(con, by, "sale.return", "sale_return", return_id, f"{number} · {total} · {why}")
+        document_seals.seal(con, "sale_return", return_id)
     return PostedReturn(return_id, number, total, False)

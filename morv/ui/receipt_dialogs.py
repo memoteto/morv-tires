@@ -66,7 +66,7 @@ class ReverseReceiptDialog(Modal):
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل سند عكسي بتاريخ اليوم ويبقى السند الأصلي كما هو في السجل."))
         self.reason = QLineEdit()
-        self.reason.setPlaceholderText("سبب العكس (إلزامي)")
+        self.reason.setPlaceholderText("اكتب السبب")
         self.body.addWidget(field("سبب العكس *", self.reason))
         self.add_footer("عكس السند", self.save, danger=True)
         self.reason.setFocus()

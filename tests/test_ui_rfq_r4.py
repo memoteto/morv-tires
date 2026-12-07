@@ -31,19 +31,47 @@ class ReceiptUiTest(unittest.TestCase):
 
     def test_receipt_requires_review_and_quantity_edit_clears_it(self):
         dialog = self.dialog()
-        self.assertIsNotNone(dialog.preview)
+        self.assertIsNone(dialog.preview)
+        self.assertEqual(dialog.model.quantities,[0])
+        self.assertFalse(dialog.financial_button.isEnabled())
+        self.assertEqual(dialog.financial_rows(), ())
         self.assertFalse(dialog.post_button.isEnabled())
         dialog.save()
         self.assertIsNone(dialog.saved)
+        dialog.model.setData(dialog.model.index(0, dialog.model.QTY), 1)
+        dialog.reviewed.setChecked(True)
+        self.assertFalse(dialog.post_button.isEnabled())
+        dialog.invoice_no.setText('IN-REVIEW')
         dialog.reviewed.setChecked(True)
         self.assertTrue(dialog.post_button.isEnabled())
         dialog.model.setData(dialog.model.index(0, dialog.model.QTY), 2)
         self.assertFalse(dialog.post_button.isEnabled())
         self.assertEqual(dialog.preview['payable'], 25000)
+        self.assertTrue(dialog.financial_button.isEnabled())
+        rows = dialog.financial_rows()
+        self.assertEqual(sum(r[3].qty for r in rows), 2)
+        self.assertEqual(sum(r[3].payable for r in rows), 25000)
         dialog.invoice_no.setText('IN-REVIEW')
         dialog.reviewed.setChecked(True)
         dialog.save()
         self.assertEqual(dialog.saved.invoice.total, 25000)
+
+    def test_graduated_receipt_distinguishes_proportional_reference_from_actual_price(self):
+        self.f.graduated_demo_award()
+        dialog = self.dialog()
+        for row in range(2):
+            self.assertTrue(dialog.model.setData(dialog.model.index(row, dialog.model.QTY), 3))
+        self.assertEqual(dialog.preview['difference'], 32361)
+        self.assertIn('الحصة النسبية من الاعتماد', dialog.summary.text())
+        self.assertIn('الفرق عنها', dialog.summary.text())
+        self.assertNotIn('فرق توزيع/تقريب', dialog.summary.text())
+        self.assertIn('شرائح الأسعار الفعلية', dialog.summary.toolTip())
+        self.assertIn('323.61', dialog.summary.text())
+        self.assertFalse(dialog.post_button.isEnabled())
+        dialog.model.setData(dialog.model.index(0, dialog.model.QTY), 0)
+        dialog.model.setData(dialog.model.index(1, dialog.model.QTY), 0)
+        self.assertIsNone(dialog.preview)
+        self.assertEqual(dialog.summary.toolTip(), '')
 
     def test_stale_receipt_and_database_failure_retain_inputs_and_require_new_review(self):
         from morv.infra import rfq_purchase
@@ -86,6 +114,7 @@ class ReceiptUiTest(unittest.TestCase):
 
         def post(receive):
             receive.invoice_no.setText('HISTORY-RECEIPT')
+            receive.model.setData(receive.model.index(0,receive.model.QTY),receive.model.lines[0]['remaining'])
             receive.reviewed.setChecked(True)
             receive.save()
             self.assertIsNotNone(receive.saved)
@@ -106,7 +135,8 @@ class ReceiptUiTest(unittest.TestCase):
                                             (data.offers[1].line_ids[0],2)))
         dialog = own_widget(self,ReceiveDialog(self.session,saved.award_id,offer_id=self.f.f.b.offer_id))
         self.assertEqual([b['offer_id'] for b in dialog.baskets],[self.f.f.b.offer_id])
-        self.assertEqual(dialog.model.quantities,[2])
+        self.assertEqual(dialog.model.quantities,[0])
+        self.assertEqual(dialog.model.lines[0]['remaining'],2)
         self.assertEqual(dialog.supplier.currentData(),self.f.f.b.revision_id)
         self.assertFalse(dialog.supplier.isEnabled())
 

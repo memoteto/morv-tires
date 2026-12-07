@@ -218,6 +218,39 @@ def amount_row(layout, caption, *, strong=False):
     return value
 
 
+def aligned_amount_rows(entries: list[tuple[str, bool]], *, headings=()):
+    group = QWidget()
+    grid = QGridLayout(group)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(LAYOUT["document_metric_gap"])
+    grid.setVerticalSpacing(LAYOUT["document_summary_spacing"])
+    rows = []
+    header_labels = [muted(text) for text in headings]
+    for col, header in enumerate(header_labels):
+        header.setWordWrap(False)
+        grid.addWidget(header, 0, col)
+    for i, (caption, strong) in enumerate(entries, start=bool(headings)):
+        label = QLabel(caption) if strong else muted(caption)
+        label.setWordWrap(False)
+        value = QLabel()
+        if strong:
+            label.setObjectName("cardTitle")
+            value.setObjectName("totalValue")
+        value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(label, i, 0)
+        grid.addWidget(value, i, 1)
+        extra_values = []
+        for col in range(2, len(headings)):
+            extra = QLabel()
+            extra.setAlignment(value.alignment())
+            if strong:
+                extra.setObjectName("totalValue")
+            grid.addWidget(extra, i, col)
+            extra_values.append(extra)
+        rows.append((label, value, *extra_values))
+    return group, rows, header_labels
+
+
 def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = False) -> str:
     text = str(value)
     if not one_line_dates and header == "التاريخ" and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text):

@@ -309,6 +309,21 @@ def post_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, a
                             day, reference, confirmed, False)
 
 
+def post_movement_in_transaction(con: sqlite3.Connection, by, *, request_key: str, kind: str, amount: int,
+                                 memo: str, money_account: str, other_account: str | None = None,
+                                 movement_date: str | None = None, reference: str | None = None,
+                                 confirmed: bool = False) -> PostedMovement:
+    """Post a manual movement inside the caller's open transaction so it rolls back with it."""
+    if not con.in_transaction:
+        raise TreasuryError("الترحيل هنا يلزمه معاملة مفتوحة من المنسق")
+    if kind not in KINDS:
+        raise TreasuryError("نوع الحركة غير صالح لهذا المستند")
+    key, memo, reference, day, partner_id, supplier_id = _prepare(
+        con, by, request_key, kind, amount, memo, money_account, other_account, None, None, movement_date, reference)
+    return _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
+                        day, reference, confirmed, False)
+
+
 def post_supplier_payment_in_transaction(con: sqlite3.Connection, by, *, request_key: str, amount: int, memo: str,
                                          money_account: str, supplier_id: int, movement_date: str | None = None,
                                          reference: str | None = None, confirmed: bool = False) -> PostedMovement:

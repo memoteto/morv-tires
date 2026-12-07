@@ -19,8 +19,13 @@ PERMISSIONS = {
     "purchases.rfq.quotes": "تسجيل وسحب عروض أسعار الموردين",
     "purchases.rfq.cancel": "إلغاء طلبات عروض الأسعار",
     "purchases.rfq.approve": "مقارنة عروض الموردين واعتماد خطة الشراء",
+    "purchases.requests.view": "عرض طلبات الشراء",
+    "purchases.requests.manage": "إنشاء وتعديل طلبات الشراء",
     "purchases.post": "ترحيل فواتير الشراء واستلام البضاعة",
     "sales.post": "ترحيل فواتير البيع",
+    "sales.quote.view": "عرض عروض أسعار المبيعات",
+    "sales.quote.manage": "إنشاء وتعديل عروض أسعار المبيعات",
+    "sales.quote.cancel": "إلغاء عروض أسعار المبيعات",
     "sales.return": "ترحيل مرتجعات البيع",
     "sales.price_override": "البيع بسعر غير أسعار الفئات",
     "sales.discount": "منح خصم على الفاتورة (بحد أقصى نسبة)",
@@ -46,6 +51,8 @@ PERMISSIONS = {
     "users.manage": "المستخدمون والصلاحيات",
     "settings.edit": "الإعدادات العامة",
     "whatsapp.communicate": "التواصل عبر واتساب",
+    "email.settings": "إعدادات حساب البريد الإلكتروني (للمدير فقط)",
+    "email.communicate": "إرسال المستندات بالبريد الإلكتروني",
     "tax.settings": "تعديل الإعدادات الضريبية (للمدير فقط)",
     "backup.restore": "الاستعادة من نسخة احتياطية",
 }
@@ -53,7 +60,8 @@ PERMISSIONS = {
 # Default permissions per role: a template applied at creation, editable after
 ROLE_DEFAULTS = {
     "manager": set(PERMISSIONS),
-    "cashier": {"customers.manage", "sales.post", "purchases.rfq.view", "purchases.rfq.approve"},
+    "cashier": {"customers.manage", "sales.post", "purchases.rfq.view", "purchases.rfq.approve",
+                "sales.quote.view", "sales.quote.manage"},
 }
 
 

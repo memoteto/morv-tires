@@ -97,6 +97,8 @@ class ShopTab(FormBody):
                                               Qt.TransformationMode.SmoothTransformation))
 
     def _require(self):
+        if self.session.readonly:
+            raise shop.ShopError("انتهت صلاحية الترخيص؛ البيانات للقراءة فقط")
         users.require(self.session.con, self.session.user, "settings.edit", shop.ShopError)
 
     def pick_logo(self):

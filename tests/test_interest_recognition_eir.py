@@ -14,6 +14,7 @@ from morv.infra.db.connection import open_db
 from morv.infra.db.migrator import current_version, load_migrations, migrate
 from morv.infra.interest_recognition import RecognitionError, recognise_month
 from morv.infra.sales import SaleLineIn
+from tests.legacy_document_fixtures import seed_legacy_return
 
 
 class EirPostingTest(unittest.TestCase):
@@ -151,16 +152,8 @@ class EirPostingTest(unittest.TestCase):
 
     def test_existing_returned_sale_is_refused_even_if_old_data_was_posted(self):
         contract, sale = self.contract()
-        sale_entry = self.con.execute(
-            "SELECT journal_entry_id FROM sales WHERE id=?", (sale.id,),
-        ).fetchone()[0]
-        self.con.execute(
-            "INSERT INTO sale_returns "
-            "(number, request_key, payload_hash, sale_id, return_date, total, cost_total, "
-            "reason, refund_method, journal_entry_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            ("LEGACY-RETURN-001", "legacy-return-test", "legacy", sale.id,
-             "2025-07-20", 0, 0, "synthetic legacy return", "installment", sale_entry),
-        )
+        seed_legacy_return(self.con, sale.id, "LEGACY-RETURN-001", "legacy-return-test", "2025-07-20",
+                           "synthetic legacy return")
         before = self.state()
         with self.assertRaisesRegex(RecognitionError, "مرتجع"):
             self.recognition(contract.id)

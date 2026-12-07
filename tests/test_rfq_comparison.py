@@ -33,6 +33,20 @@ class ComparisonTest(unittest.TestCase):
         args.update(changes)
         return rfq_comparison.approve(self.con,self.by,**args)
 
+    def test_advisory_comparison_uses_quote_quantities_without_reserving_or_authorizing(self):
+        from morv.core.rfq_compare import compare_offers
+        old = self.approve(self.load())
+        self.assertIsNotNone(old.award_id)
+        before = self.con.total_changes
+        data = rfq_comparison.load(self.con,self.by,self.selection,self.needs,advisory=True)
+        self.assertEqual(self.con.total_changes, before)
+        self.assertEqual(data.offers[0].lines[0].available_qty,10)
+        self.assertTrue(compare_offers(data.needs,data.offers,price_basket,data.today)[0].plan.complete)
+        self.assertNotEqual(data.token,self.load().token)
+        with self.assertRaisesRegex(RfqError,'تغيرت مصادر المقارنة'):
+            self.approve(data)
+        self.assertEqual(self.con.total_changes,before)
+
     def test_single_offer_direct_approval_receipt_and_replay_preserve_accounting(self):
         from datetime import date
         from morv.infra import rfq_purchase

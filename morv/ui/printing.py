@@ -1,6 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
-from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea
 
@@ -196,6 +196,46 @@ class _PagedPreview(Modal):
     def showEvent(self, event):
         super().showEvent(event)
         self._fit_timer.start()
+
+def write_document_image(image, destination):
+    target = QSaveFile(destination)
+    target.setDirectWriteFallback(False)
+    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise PrintError("تعذر فتح مسار حفظ الصورة")
+    try:
+        if not image.save(target, "PNG") or not target.commit():
+            raise PrintError("تعذر حفظ الصورة")
+    finally:
+        if target.isOpen():
+            target.cancelWriting()
+
+
+
+def compact_document_image(shop, doc, *, width=1440):
+    """Render a bounded full-width document without sheet whitespace, or request PDF for long ones."""
+    shape = print_doc.SHAPES["a4"]
+    content_width, _ = print_doc.content_px(shape)
+    text = print_doc.render(shop, doc, shape)
+    text.setPageSize(QSizeF(content_width, -1))
+    height = text.size().height()
+    margin = shape.margin_mm * 96 / 25.4
+    scale = width / (content_width + 2 * margin)
+    image_height = int((height + 2 * margin) * scale + 1)
+    if image_height > width * 3:
+        return None
+    image = QImage(width, image_height, QImage.Format.Format_RGB32)
+    if image.isNull():
+        raise PrintError("تعذر تجهيز صورة المستند")
+    image.fill(0xFFFFFFFF)
+    painter = QPainter(image)
+    try:
+        painter.scale(scale, scale)
+        painter.translate(margin, margin)
+        text.drawContents(painter, QRectF(0, 0, content_width, height))
+    finally:
+        painter.end()
+    return image
+
 
 class PrintPreview(_PagedPreview):
     def __init__(self, parent, shop, doc: print_doc.Document):

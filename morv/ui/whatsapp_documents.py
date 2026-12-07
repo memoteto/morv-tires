@@ -75,12 +75,15 @@ class _AttachmentWhatsAppPreview(Modal):
                                   "احفظ المستند وأرفقه يدويًا؛ الإرسال من واتساب فقط."))
         self.save_button = icon_button("حفظ PDF", "fa6-download")
         self.open_button = icon_button("فتح واتساب", "fa6-whatsapp")
-        self._actions = (self.invoice_button, self.save_button, self.open_button)
+        extra_actions = self._extra_attachment_actions()
+        self._actions = (self.invoice_button, self.save_button, self.open_button, *extra_actions)
         for action in self._actions:
             action.setEnabled(False)
             action.setAutoDefault(False)
             space_button_icon(action)
         self.add_footer_widget(self.save_button)
+        for action in extra_actions:
+            self.add_footer_widget(action)
         self.add_footer_widget(self.open_button)
         self.add_close_footer()
         self.phone.currentIndexChanged.connect(self.refresh_preview)
@@ -90,6 +93,9 @@ class _AttachmentWhatsAppPreview(Modal):
 
     def _extra_fields(self):
         pass
+
+    def _extra_attachment_actions(self):
+        return ()
 
     def refresh_preview(self, *_args):
         self.prepared = None
@@ -137,29 +143,39 @@ class _AttachmentWhatsAppPreview(Modal):
                 "تم طلب فتح المحادثة. أرفق المستند وأرسل الرسالة يدويًا.")
 
     def save_invoice(self):
+        self._save_document(".pdf", self._write_pdf_attachment)
+
+    def _save_document(self, suffix, writer):
         data = self._reviewed_preview(self.prepared)
         if data is None:
             return
+        label = suffix[1:].upper()
         destination, _ = QFileDialog.getSaveFileName(
-            self, "حفظ PDF للإرفاق اليدوي", f"{self._filename(data)}.pdf", "PDF (*.pdf)")
+            self, f"حفظ {label} للإرفاق اليدوي", self._filename(data) + suffix, f"{label} (*{suffix})")
         if not destination:
             return
-        if Path(destination).suffix.lower() != ".pdf":
-            self.notice.show_message("اختر اسم ملف ينتهي بـ .pdf")
+        if Path(destination).suffix.lower() != suffix:
+            self.notice.show_message(f"اختر اسم ملف ينتهي بـ {suffix}")
             return
         # A native file picker may run a nested event loop while the grant or document changes.
         if self._reviewed_preview(data) is None:
             return
         try:
-            with self._attachment(data) as (prepared, path):
-                if prepared != data or self._reviewed_preview(data) is None:
-                    self.notice.show_message("تغيرت بيانات المعاينة؛ راجع الرسالة ثم أعد المحاولة")
-                    return
-                _save_pdf(path, destination)
+            if not writer(data, destination):
+                return
         except WhatsAppError as error:
             self.notice.show_message(str(error))
             return
-        self.notice.show_message("تم حفظ PDF. أرفقه يدويًا في محادثة واتساب الصحيحة.", "success")
+        self.notice.show_message(f"تم حفظ {label}. أرفقه يدويًا في محادثة واتساب الصحيحة.", "success")
+
+    def _write_pdf_attachment(self, data, destination):
+        with self._attachment(data) as (prepared, path):
+            if prepared != data or self._reviewed_preview(data) is None:
+                self.notice.show_message("تغيرت بيانات المعاينة؛ راجع الرسالة ثم أعد المحاولة")
+                return False
+            _save_pdf(path, destination)
+        return True
+
 
 class SaleWhatsAppPreview(_AttachmentWhatsAppPreview):
     def __init__(self, session, sale_id, parent=None):
@@ -219,6 +235,8 @@ class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
+    if session.readonly:
+        return
     try:
         dlg = ReceiptWhatsAppPreview(session, kind, document_id, customer_id, parent)
     except WhatsAppError as error:
@@ -284,6 +302,8 @@ class ReturnWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def open_return_whatsapp(parent, session, kind, document_id, party_id):
+    if session.readonly:
+        return
     try:
         dlg = ReturnWhatsAppPreview(session, kind, document_id, party_id, parent)
     except WhatsAppError as error:
@@ -337,6 +357,8 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def can_preview_statement(session, kind, party_id):
+    if session.readonly:
+        return False
     try:
         statement_recipient(session.con, session.user, kind, party_id)
     except WhatsAppError:
@@ -345,6 +367,8 @@ def can_preview_statement(session, kind, party_id):
 
 
 def open_statement_whatsapp(parent, session, kind, party_id):
+    if session.readonly:
+        return
     try:
         dlg = StatementWhatsAppPreview(session, kind, party_id, parent)
     except WhatsAppError as error:

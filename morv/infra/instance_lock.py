@@ -1,6 +1,7 @@
 """Single running copy per data folder, via an OS file lock released when the process ends."""
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 _held = []          # the open handle must live as long as the process
@@ -18,6 +19,18 @@ def _try_lock(handle) -> bool:
         return True
     except OSError:
         return False
+
+
+@contextmanager
+def scoped_lock(folder, name: str, *, wait: float = 0.0):
+    """Non-blocking OS lock held only for the duration of the context."""
+    with open(Path(folder) / name, "a+") as handle:
+        deadline = time.monotonic() + wait
+        acquired = _try_lock(handle)
+        while not acquired and time.monotonic() < deadline:
+            time.sleep(0.2)
+            acquired = _try_lock(handle)
+        yield acquired
 
 
 def acquire(folder, wait: float = 0.0, name: str = "morv.lock") -> bool:

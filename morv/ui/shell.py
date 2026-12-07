@@ -19,7 +19,7 @@ from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
 from morv.ui.pos_page import PosPage
-from morv.ui.sales_page import SalesPage
+from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         self.pages = {}
         # Pages built on first navigation, not at startup. Only "home" is built immediately.
         self._builders = {"settings": SettingsPage, "customers": CustomersPage, "suppliers": SuppliersPage,
-                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesPage,
+                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesWorkspace,
                           "pos": PosPage, "installments": InstallmentsPage,
                           "treasury": TreasuryPage, "reports": ReportsPage}
         for key, _title, _icon, phase in NAV:
@@ -110,6 +110,10 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        if session.license_gate is not None:
+            self._license_timer = QTimer(self)
+            self._license_timer.timeout.connect(self._sync_license_mode)
+            self._license_timer.start(5_000)
         self.alert_feed = feed_for(self.session, self)
         self.alert_feed.changed.connect(self._alert_count_changed)
         self.alert_feed.refresh()
@@ -200,9 +204,52 @@ class MainWindow(QMainWindow):
         self.search_button.setToolTip("البحث العام (Ctrl+K)")
         self.search_button.setAccessibleName("البحث العام")
         self.search_button.clicked.connect(self.open_global_search)
+        self.license_button = None
+        if self.session.license_gate is not None:
+            self.license_button = QToolButton(bar)
+            self.license_button.setObjectName("topButton")
+            self.license_button.setIconSize(QSize(18, 18))
+            self.license_button.setAccessibleName("الترخيص")
+            self.license_button.clicked.connect(self.open_license)
+            lay.addWidget(self.license_button)
         lay.addWidget(self.search_button)
         lay.addWidget(self.alert_button)
         return bar
+
+    def _sync_license_mode(self) -> None:
+        gate = self.session.license_gate
+        readonly = self.session.readonly
+        title = APP_NAME + (" — بيانات وهمية" if self.session.trial_demo else "")
+        if gate is not None:
+            from morv.ui.license_dialog import license_summary
+            message = license_summary(gate)
+            self.license_button.setToolTip(message)
+            self.license_button.setAccessibleName("الترخيص — " + message)
+            title += " — " + message
+        self.setWindowTitle(title)
+        pos = self.nav.item(next(i for i, entry in enumerate(NAV) if entry[0] == "pos"))
+        flags = pos.flags()
+        pos.setFlags(flags & ~Qt.ItemFlag.ItemIsEnabled if readonly else flags | Qt.ItemFlag.ItemIsEnabled)
+
+    def open_license(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from morv.ui.license_dialog import LicenseDialog
+        from morv.ui.widgets import dispose
+
+        gate = self.session.license_gate
+        if gate is None:
+            return
+        was_readonly = self.session.readonly
+        dlg = LicenseDialog(gate, self, allow_continue=False)
+        try:
+            renewed = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            dispose(dlg, self.app)
+        self._sync_license_mode()
+        if renewed and was_readonly:
+            info(self, "الترخيص", "تم التفعيل. سجّل الدخول مجددًا لاستعادة جميع أدوات العمل.")
+            self.logout()
 
     def _shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
@@ -212,6 +259,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_global_search)
 
     def refresh_health(self) -> None:
+        self._sync_license_mode()
         status = backup_status.snapshot(self.con)
         lines = status.lines
         if not business_alerts.allowed(self.con, self.session.user, "backup"):
@@ -296,6 +344,8 @@ class MainWindow(QMainWindow):
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
                 or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+            return
         if alert.kind == 'backup':
             self.open_backup()
             return
@@ -324,6 +374,8 @@ class MainWindow(QMainWindow):
             page.open_filter('month')
 
     def open_contract(self, sale_id: int) -> None:
+        if self.session.readonly:
+            return
         self.go_key("installments")
         self.pages["installments"].open_form_for_sale(sale_id)
 
@@ -339,7 +391,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None)
+            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
             runner.start()
             # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
             while not runner.wait(50):
@@ -351,6 +403,9 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         key = NAV[row][0]
+        if key == "pos" and self.session.readonly:
+            self.nav.setCurrentRow(0)
+            return
         first_visit = key in self._builders
         # Build the page on first visit if it was deferred.
         if first_visit:
@@ -393,6 +448,8 @@ class MainWindow(QMainWindow):
         layout = self._topbar_layout
         available = layout.contentsRect().size()
         widgets = (self.title, self.search_button, self.alert_button)
+        if self.license_button is not None:
+            widgets += (self.license_button,)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -454,7 +511,7 @@ class MainWindow(QMainWindow):
                     page.open_filter("all")
             return
         self.go_key(key)
-        if key == "purchases":
+        if key == "purchases" and not self.session.readonly:
             self.pages["purchases"].open_form()
 
     def apply_theme(self) -> dict:
@@ -463,20 +520,20 @@ class MainWindow(QMainWindow):
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
-        settings.put(self.con, "ui.font_family", family)
-        settings.put(self.con, "ui.font_size", str(size))
+        settings.put_preference(self.con, "ui.font_family", family)
+        settings.put_preference(self.con, "ui.font_size", str(size))
         self.colors = self.apply_theme()
         self._refresh_icons()
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
         self.colors = self.apply_theme()
-        settings.put(self.con, "ui.theme", "dark" if self.dark else "light")
+        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light")
         self._refresh_icons()
 
     def toggle_sidebar(self) -> None:
         self.collapsed = not self.collapsed
-        settings.put(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
+        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
         self._apply_collapse()
         self._refresh_icons()
 
@@ -509,4 +566,6 @@ class MainWindow(QMainWindow):
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
         self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
+        if self.license_button is not None:
+            self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
         self.backup_led.recolor(c)

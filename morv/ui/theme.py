@@ -96,6 +96,8 @@ QToolButton#sessionButton:focus {{ border:1px solid {t['side_text']}; }}
 QWidget#topbar {{ background:{t['surface']}; border-bottom:1px solid {t['border']}; }}
 QLabel#pageTitle {{ font-size:{t['fs']+6}px; font-weight:700; }}
 QLabel#muted {{ color:{t['muted']}; }}
+QLabel#invoiceColumnHeading {{ color:{t['text']}; font-weight:600; }}
+QFrame#invoiceLineDivider {{ background:{t['border']}; border:0; }}
 QLabel#loginLogo {{ background:{t['primary']}; color:{t['on_primary']}; border-radius:14px;
                    font-size:24px; font-weight:700; }}
 QFrame#card {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:12px; }}
@@ -249,6 +251,7 @@ QTabBar::tab {{ padding:8px 16px; margin:0 2px; border:1px solid transparent; bo
 QTabBar::tab:selected {{ background:{t['surface']}; border-color:{t['border']}; color:{t['text']}; font-weight:600; }}
 QComboBox {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px;
              padding-left:24px; padding-right:8px; }}
+QComboBox#invoicePriceReference {{ background:{t['primary_soft']}; color:{t['total_text']}; font-weight:600; }}
 QComboBox::drop-down {{ subcontrol-origin:padding; subcontrol-position:center left; width:20px; border:0;
                        background:transparent; }}
 QComboBox::down-arrow {{ image:url({t.get('arrow', '')}); width:12px; height:12px; }}

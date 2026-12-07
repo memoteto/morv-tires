@@ -171,11 +171,10 @@ def _management_alerts(con, today, permitted, cache):
             alerts.append(Alert('warn', 'period_lock', 1, 0,
                                 f'نشاط في فترة منتهية لم تُقفل حتى {through}', 'treasury'))
     if permitted('interest'):
-        schedules = cache.setdefault('_eir_schedules', {}) if cache is not None else None
         items = _cached(con, cache, 'interest', through,
                         ('installment_contracts', 'installment_rows', 'interest_recognitions',
                          'sale_returns', 'installment_return_adjustments'), (),
-                        lambda: interest_review.review(con, through, schedule_cache=schedules))
+                        lambda: interest_review.review(con, through))
         if items:
             attention = sum(i.status != interest_review.READY for i in items)
             alerts.append(Alert('bad' if attention else 'warn', 'interest', len(items),

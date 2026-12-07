@@ -6,11 +6,14 @@ from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders, whatsapp_returns
+from morv.infra import whatsapp_quote
 from morv.infra.db.connection import read_snapshot, transaction
 
 _PREFIX = "whatsapp.contact."
 _KINDS = {
+    "purchase_request": ("supplier", "purchases.requests.view"),
     "sale": ("customer", "sales.post"),
+    "sale_quote": ("customer", "sales.quote.view"),
     "customer_statement": ("customer", "reports.view"),
     "supplier_statement": ("supplier", "reports.view"),
     "installment_reminder": ("customer", "installments.manage"),
@@ -38,6 +41,15 @@ class Contact:
 
 
 def _fresh(con, by, data):
+    from morv.infra import purchase_request_communication
+    if isinstance(data, purchase_request_communication.Preview):
+        doc = data.request
+        fresh = purchase_request_communication.prepare(con, by, doc.id, doc.revision_id, data.supplier_id, data.phone)
+        return fresh, "purchase_request", data.supplier_id, doc.id, f"{doc.number} / {doc.revision_no}", None
+    if isinstance(data, whatsapp_quote.QuotePreview):
+        quote = data.quote
+        fresh = whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], data.phone)
+        return fresh, "sale_quote", data.customer_id, quote["quote_id"], f"{quote['number']} / {quote['revision_no']}", None
     if isinstance(data, whatsapp_documents.SalePreview):
         fresh = whatsapp_documents.prepare_sale_preview(con, by, data.sale.id, data.customer_id, data.phone)
         return fresh, "sale", data.customer_id, data.sale.id, data.sale.number, None
@@ -160,6 +172,10 @@ def _history(con, by, party_kind, party_id, offset, reminder, limit):
     attempts = con.execute(
         f"SELECT id,at,user_id,username,action,detail FROM audit_log WHERE entity=? AND entity_id=? "
         f"AND action IN ({marks}){extra} ORDER BY id DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+    return _contacts(con, attempts)
+
+
+def _contacts(con, attempts):
     if not attempts:
         return ()
     marks = ",".join("?" for _ in attempts)

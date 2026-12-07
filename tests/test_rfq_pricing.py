@@ -11,6 +11,29 @@ class BasketPricingTest(unittest.TestCase):
     def line(self, price=10000, qty=10, **kw):
         return QuoteLine(1, "batch-a", qty, price, conformity="match", **kw)
 
+    def test_financial_segments_keep_graduated_prices_and_conserve_calculator_totals(self):
+        lines = (self.line(10000, 4, tier_mode='graduated', tiers=(QuantityPrice(3, 8000),),
+                           discount=Discount('amount', 103), tax_rate_bp=1400, deductible=True),
+                 replace(self.line(20000, 2, tax_rate_bp=500, deductible=False), request_line_id=2))
+        for mode in ('inclusive', 'exclusive'):
+            with self.subTest(mode=mode):
+                price = price_basket(lines, QuoteTerms(price_mode=mode, freight_amount=101,
+                                     freight_taxable=True, invoice_discount=Discount('amount', 99)), (4, 2))
+                details = price.financial_lines
+                self.assertEqual([(r.owner, r.qty, r.unit_price) for r in details],
+                                 [(0, 2, 10000), (0, 2, 8000), (1, 2, 20000)])
+                self.assertEqual(sum(r.line_discount for r in details), 103)
+                self.assertEqual(sum(r.invoice_share for r in details), 99)
+                self.assertEqual(sum(r.freight_share for r in details), 101)
+                self.assertEqual(sum(r.tax for r in details), price.tax)
+                self.assertEqual(sum(r.deductible_tax for r in details), price.deductible_tax)
+                self.assertEqual(sum(r.economic for r in details), price.economic)
+                self.assertEqual(sum(r.payable for r in details), price.payable)
+                for owner, expected in enumerate(price.line_values):
+                    rows = [r for r in details if r.owner == owner]
+                    self.assertEqual(tuple(sum(getattr(r, key) for r in rows)
+                                           for key in ('economic','payable','invoice_share','freight_share')), expected)
+
     def test_full_line_discount_can_be_offset_by_real_freight_as_in_purchase_engine(self):
         line = self.line(100, 1, discount=Discount("percent", 10000))
         terms = QuoteTerms(price_mode="none", freight_amount=100)
@@ -40,6 +63,25 @@ class BasketPricingTest(unittest.TestCase):
         self.assertEqual((a.economic, a.payable), (b.economic, b.payable))
         c = price_basket((replace(inclusive, deductible=False),), QuoteTerms(price_mode="inclusive"), (1,))
         self.assertEqual((c.economic, c.payable), (11400, 11400))
+
+    def test_payable_preview_does_not_invent_deductibility_and_none_ignores_retained_metadata(self):
+        from morv.infra.rfq_pricing import quote_amounts
+        line = self.line(10000,2,tax_rate_bp=1400)
+        terms = QuoteTerms(price_mode='exclusive',freight_amount=500)
+        for mode, price in (('exclusive',10000),('inclusive',11400)):
+            entry = replace(line,unit_price=price)
+            basis = replace(terms,price_mode=mode)
+            preview = quote_amounts((entry,),basis,(2,))
+            self.assertEqual((preview.payable,preview.tax,preview.economic),(23300,2800,None))
+            for deductible in (True,False):
+                strict = price_basket((replace(entry,deductible=deductible),),basis,(2,))
+                self.assertEqual(preview.payable,strict.payable)
+            with self.assertRaises(RfqError):
+                price_basket((entry,),basis,(2,))
+        none = price_basket((replace(line,deductible=True),),QuoteTerms(price_mode='none'),(2,))
+        self.assertEqual((none.payable,none.tax,none.economic),(20000,0,20000))
+        self.assertIsNone(none.segments[0].input_tax_rate)
+        self.assertIsNone(none.segments[0].input_tax_deductible)
 
     def test_unknown_price_or_tax_never_becomes_zero(self):
         for line, terms in ((self.line(None), QuoteTerms(price_mode="none")),

@@ -84,8 +84,9 @@ def choose_lots(window, index):
             return
         _,line = lines[row]
         source = window.data.sources[offer.line_ids[lines[row][0]]]
-        details.setPlainText('\n'.join([
-            f'هوية الدفعة: {source["lot"]} · مجموعة الإتاحة: {source["group"]} · مفتاح المورد: {line.lot_key}',
+        technical = [] if window.advisory else [
+            f'هوية الدفعة: {source["lot"]} · مجموعة الإتاحة: {source["group"]} · مفتاح المورد: {line.lot_key}']
+        details.setPlainText('\n'.join(technical + [
             f'المطابقة: {dict(match="مطابق",different="مختلف",unknown="غير مؤكد")[line.conformity]}',
             f'الخصم: {fmt(line.discount.value)} {"%" if line.discount.kind=="percent" else "ج.م"}',
             'معدل الضريبة: '+('غير محدد' if line.tax_rate_bp is None else fmt(line.tax_rate_bp)+'%'),
@@ -126,11 +127,14 @@ class MatchModel(TupleModel):
         self.pending = dict(window.matches)
         self.labels = {i:f'{i} · {e["item"]["name"]} · مطلوب {e["qty"]} · DOT {e["year"] or "دون شرط"}'
                        for i,e in enumerate((r for r in window.entries if r['qty']),1)}
+        linked = dict(window.data.matches)
         super().__init__([('العرض',lambda r:r[1]),('الصنف المعروض',lambda r:r[2]),
-            ('DOT',lambda r:r[3]),('الاحتياج المطابق',lambda r:self.labels.get(self.pending.get(r[0]),'تلقائي بالصنف'))])
+            ('DOT',lambda r:r[3]),('الاحتياج المطابق',lambda r:self.labels.get(self.pending.get(r[0]),
+                'تلقائي بالصنف' if not window.advisory or r[0] in linked else 'غير مرتبط'))])
         names = {o.quote_id:o.name for o in window.data.offers}
+        candidates = window.alternative_source_ids() if window.advisory else window.data.sources
         self.reset_rows([(lid,names[s['revision_id']],s['item']['name'],s['line'].dot or 'غير محدد')
-                         for lid,s in window.data.sources.items()])
+                         for lid,s in window.data.sources.items() if lid in candidates])
 
     def flags(self, index):
         flags = super().flags(index)
@@ -175,9 +179,12 @@ def edit_matches(window):
     if not window.wanted():
         window.notice.show_message('أدخل الاحتياج الفعلي أولًا')
         return
-    dialog = DocumentTableDialog('ربط الأصناف والبدائل بالاحتياج',window)
+    if window.advisory and not window.alternative_source_ids():
+        return
+    dialog = DocumentTableDialog('ربط البدائل' if window.advisory else 'ربط الأصناف والبدائل بالاحتياج',window)
     dialog.release_on_close = True
-    dialog.body.addWidget(muted('كل دفعة تخص احتياجًا واحدًا فقط؛ البديل يتطلب عرضًا مؤكد المطابقة. تغيير الربط يصفر كميات الشراء لإعادة الاختيار؛ لا يغير العرض.'))
+    dialog.body.addWidget(muted('اختر الصنف المطلوب لكل بديل.' if window.advisory else
+        'كل دفعة تخص احتياجًا واحدًا فقط؛ البديل يتطلب عرضًا مؤكد المطابقة. تغيير الربط يصفر كميات الشراء لإعادة الاختيار؛ لا يغير العرض.'))
     model = MatchModel(window)
     dialog.add_document_table(model,MatchEditor,stretch_column=1)
     result = {}
@@ -199,7 +206,65 @@ def edit_matches(window):
             return
         window.matches = result['matches']
         window.picks.clear()
-        window.invalidate('manual')
+        window.invalidate('suggestion' if window.advisory else 'manual')
+
+
+def advisory_term_details(offer, metadata):
+    return commercial_term_details(offer.terms, metadata)
+
+
+def commercial_term_details(terms, metadata=None):
+    from morv.core.money import fmt
+    from morv.core.text import ltr
+    from morv.ui.rfq_fields import BASES, CHOICES, PRICE_MODES
+
+    def amount(value):
+        return ltr(fmt(value)) + ' ج.م'
+
+    def discount(value):
+        return ltr(fmt(value.value) + '%') if value.kind == 'percent' else amount(value.value)
+
+    def choice(key):
+        return dict(CHOICES[key])[getattr(terms, key)]
+
+    rows = []
+    if metadata is not None:
+        if metadata['reference']:
+            rows.append(('رقم عرض المورد', ltr(metadata['reference'])))
+        rows.extend([('تاريخ العرض', ltr(metadata['issued'])),
+                     ('صالح حتى', ltr(metadata['expires']))])
+    rows.append(('الضريبة', dict(PRICE_MODES)[terms.price_mode]))
+    if terms.invoice_discount.value:
+        rows.extend([('خصم العرض', discount(terms.invoice_discount)),
+                     ('أساس الخصم', choice('discount_basis'))])
+    if terms.freight_amount:
+        rows.extend([('الشحن', amount(terms.freight_amount)),
+                     ('توزيع الشحن', choice('freight_basis'))])
+        if terms.price_mode in ('inclusive', 'exclusive'):
+            rows.append(('ضريبة الشحن', choice('freight_taxable')))
+    if terms.freight_scope == 'per_delivery':
+        rows.append(('نطاق الشحن', choice('freight_scope')))
+    if terms.free_freight_at is not None:
+        rows.extend([('شحن مجاني من', amount(terms.free_freight_at)),
+                     ('أساس حد الشحن', choice('freight_threshold_basis'))])
+    if terms.minimum_order:
+        rows.extend([('الحد الأدنى للطلب', amount(terms.minimum_order)),
+                     ('أساس الحد الأدنى', choice('minimum_order_basis'))])
+    if terms.payment_method.strip():
+        rows.append(('طريقة الدفع', terms.payment_method))
+    if terms.payment_days:
+        rows.append(('مدة الأجل', f'{ltr(str(terms.payment_days))} يوم · {choice("payment_from")}'))
+    if terms.lead_days is not None:
+        rows.append(('مدة التوريد', f'{ltr(str(terms.lead_days))} يوم'))
+    for caption, value in (('الضمان', terms.warranty), ('الملاحظات', terms.notes),
+                           ('شروط تحتاج مراجعة', terms.unmodeled_conditions)):
+        if value.strip():
+            rows.append((caption, value))
+    if terms.order_tiers:
+        rows.append(('أساس شرائح الخصم', dict(BASES)[terms.tier_basis]))
+        rows.extend(('شريحة خصم', f'من {ltr(str(tier.minimum_qty))} وحدة و{amount(tier.minimum_value)}: '
+                    f'{discount(tier.discount)}') for tier in terms.order_tiers)
+    return rows
 
 
 def show_offer_terms(window, offer_index):
@@ -210,6 +275,15 @@ def show_offer_terms(window, offer_index):
     from morv.ui.widgets import document_detail
     offer = window.data.offers[offer_index]
     metadata = window.data.metadata[offer.quote_id]
+    if window.advisory:
+        from morv.ui.summary_widgets import details
+        dialog = Modal('شروط عرض المورد',window)
+        dialog.release_on_close = True
+        dialog.body.addWidget(muted(offer.name))
+        dialog.body.addWidget(details(advisory_term_details(offer, metadata)))
+        dialog.add_close_footer()
+        dialog.exec()
+        return
     dialog = Modal('شروط العرض المحفوظ — للقراءة',window,size='large')
     dialog.release_on_close = True
     dialog.body.addWidget(muted(f'{offer.name}\nمرجع المورد: {metadata["reference"] or "غير محدد"} · '
@@ -238,11 +312,15 @@ def show_offer_terms(window, offer_index):
 
 def show_feedback(window, text):
     from morv.ui.widgets import document_detail
-    dialog = Modal('تفاصيل التحقق والتنبيهات',window,size='large')
+    dialog = Modal('تنبيهات المقارنة' if window.advisory else 'تفاصيل التحقق والتنبيهات',
+                   window,size='medium' if window.advisory else 'large')
     dialog.release_on_close = True
-    content = document_detail()
-    content.setPlainText(text)
-    dialog.body.addWidget(content)
+    if window.advisory:
+        dialog.body.addWidget(muted(text))
+    else:
+        content = document_detail()
+        content.setPlainText(text)
+        dialog.body.addWidget(content)
     dialog.add_close_footer()
     dialog.exec()
 

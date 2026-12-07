@@ -12,7 +12,7 @@ from morv.ui import printing, report_export
 
 
 class SupplierDocumentsDialog(Modal):
-    def __init__(self, whatsapp_ready: bool, parent=None):
+    def __init__(self, whatsapp_ready: bool, parent=None, *, email_ready=False):
         super().__init__("مستندات المورد", parent)
         self.choice = None
         pdf = icon_button("تصدير PDF للمورد", "fa6-calendar")
@@ -24,6 +24,10 @@ class SupplierDocumentsDialog(Modal):
         text.clicked.connect(lambda: self.pick("whatsapp"))
         for button in (pdf, template, text):
             self.body.addWidget(button)
+        if email_ready:
+            email = icon_button("إرسال طلب العرض بالبريد", "fa6-envelope")
+            email.clicked.connect(lambda: self.pick("email"))
+            self.body.addWidget(email)
         if not whatsapp_ready:
             self.body.addWidget(muted("نص واتساب يتطلب تفعيل النوع وموافقة سارية لرقم مورد مدعو."))
         self.add_close_footer()
@@ -57,7 +61,23 @@ class SavedDocumentsDialog(Modal):
             button = icon_button(label, symbol)
             button.clicked.connect(action)
             self.body.addWidget(button)
+        from morv.ui.email_documents import can_open
+        scope = "supplier_offer" if award_id is None else "supplier_award"
+        identity = offer_id if award_id is None else award_id
+        if can_open(session, scope, identity):
+            email = icon_button("إرسال بيان المورد بالبريد", "fa6-envelope")
+            email.clicked.connect(self.email)
+            self.body.addWidget(email)
         self.add_close_footer()
+
+    def email(self):
+        from morv.ui.email_documents import open_documents
+        if self.award_id is not None:
+            if self.source.currentData() is not None:
+                open_documents(self, self.session, "supplier_award", self.award_id,
+                               revision=self.source.currentData())
+        else:
+            open_documents(self, self.session, "supplier_offer", self.offer_id, revision=self.revision_id)
 
     def table(self):
         if self.award_id is not None:

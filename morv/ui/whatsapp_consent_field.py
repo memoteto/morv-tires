@@ -11,8 +11,8 @@ class ConsentCheckBox(QCheckBox):
         self.snapshot = (whatsapp_consents.card_state(session.con, session.user, kind, party.id)
                          if party else None)
         self.intent = None
-        scope = ("الفواتير والمرتجعات وكشوف الحساب وسندات القبض وإيصالات التحصيل وتذكيرات الأقساط"
-                 if kind == "customer" else "كشوف الحساب ومرتجعات المشتريات وطلبات عروض الأسعار")
+        scope = ("عروض الأسعار والفواتير والمرتجعات وكشوف الحساب وسندات القبض وإيصالات التحصيل وتذكيرات الأقساط"
+                 if kind == "customer" else "كشوف الحساب ومرتجعات المشتريات وطلبات عروض الأسعار وطلبات الشراء")
         self.setToolTip(f"{scope}، دون رسائل تسويقية.")
         if self.snapshot and self.snapshot.partial:
             self.setTristate(True)

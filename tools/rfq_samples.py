@@ -16,12 +16,13 @@ def capture(out):
     from PySide6.QtCore import QRect,QPoint,Qt
     from PySide6.QtWidgets import QApplication
     from morv.core.rfq import RequestLine,QuoteLine,QuoteTerms,Discount
-    from morv.infra import users,rfq,rfq_awards,purchasing
+    from morv.infra import users,rfq,rfq_awards,purchasing,supplier_offers
     from morv.infra.db.connection import open_db
     from morv.infra.db.migrator import migrate
     from morv.ui.session import Session
     from morv.ui import theme,workers
     from morv.ui.rfq_dialogs import RequestDialog,QuoteDialog,TierDialog
+    from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
     from morv.ui.rfq_decision import DecisionDialog
     from morv.ui.rfq_compare_dialog import CompareDialog
     from morv.ui.rfq_receive_dialog import ReceiveDialog
@@ -159,11 +160,9 @@ def capture(out):
                         request_key=f'r4-receipt-{r4_seq}',supplier_invoice_no=f'R4-IN-{r4_seq}',
                         invoice_date=today,received_date=today,receipts=((line,3),))
                 dialog=ReceiveDialog(session,saved.award_id)
-                if kind=='blocked':
-                    from morv.infra import settings
-                    settings.put(con,'tax.enabled','1')
-                    dialog.refresh_preview()
-                    settings.put(con,'tax.enabled','0')
+                if kind!='blocked':
+                    for index,line in enumerate(dialog.model.lines):
+                        dialog.model.setData(dialog.model.index(index,dialog.model.QTY),line['remaining'])
                 return dialog
 
             def workbench_award():
@@ -194,6 +193,9 @@ def capture(out):
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
                                   for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
+                                  ('advisory_empty',lambda:SupplierQuoteDialog(session)),
+                                  ('advisory_filled',lambda:SupplierQuoteDialog(session,supplier_offers.get_offer(con,user,incoming.offer_id))),
+                                  ('advisory_compare',lambda:DecisionDialog(session,decisions,advisory=True)),
                                   ('incoming_empty',lambda:QuoteDialog(session)),
                                   ('incoming_filled',lambda:QuoteDialog(session,None,incoming.revision_id)),
                                   ('incoming_search',lambda:QuoteDialog(session)),
@@ -238,7 +240,7 @@ def capture(out):
                             root.resize(width-40,height-60)
                         root.show()
                         _settle(app)
-                        if name.startswith('decision_'):
+                        if name.startswith('decision_') or name=='advisory_compare':
                             if root.data is None or root.running:
                                 raise RuntimeError(f'{name}: comparison did not finish loading')
                             if name!='decision_empty':
@@ -323,8 +325,8 @@ def capture(out):
                                 raise RuntimeError(f'{name}: fixed columns moved')
                             if table.summary.horizontalScrollBar().value()!=table.view.horizontalScrollBar().value():
                                 raise RuntimeError(f'{name}: supplier summary lost horizontal alignment')
-                            if root.approve_button.isEnabled():
-                                raise RuntimeError(f'{name}: unverified workspace approval enabled')
+                            if hasattr(root, 'approve_button') or root.close_button.isHidden():
+                                raise RuntimeError(f'{name}: workspace must offer close without approval')
                             if name=='workspace_suppliers':
                                 selection = root.parties.selection
                                 for row in range(root.parties.model.rowCount()):
@@ -358,7 +360,8 @@ def capture(out):
                                         raise RuntimeError(f'{name}: expanded editor is not fully visible')
                                 else:
                                     _capture_options(root.terms_dialog, app, out,
-                                        f'rfq_{name}_terms_{width}x{height}_{mode}', report, height)
+                                        f'rfq_{name}_terms_{width}x{height}_{mode}', report, height,
+                                        expect_folded=name.startswith('incoming_'))
                             if name=='incoming_details':
                                 _capture_options(root.details_dialog, app, out,
                                     f'rfq_{name}_tax_discount_{width}x{height}_{mode}', report, height)
@@ -366,18 +369,28 @@ def capture(out):
                             _capture_checked(root,app,out,tag,report,dialog=not (name.startswith('workbench') or name in ('incoming_list','incoming_selected')),screen_h=height)
                             info = report['pages' if name.startswith('workbench') or name in ('incoming_list','incoming_selected') else 'dialogs'][tag]
                             if name.startswith('r4_') and isinstance(root,ReceiveDialog):
-                                for widget in (root.post_button,root.reviewed,root.summary):
+                                for widget in (root.post_button,root.reviewed,root.summary,root.financial_button):
                                     bounds=QRect(widget.mapTo(root,QPoint()),widget.size())
                                     if not root.rect().contains(bounds) or not widget.visibleRegion():
                                         raise RuntimeError(f'{tag}: receipt review action is clipped')
                                 info['receipt_viewport_height']=root.view.viewport().height()
                                 if root.view.viewport().height()<root.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: receipt cannot show one complete row')
+                                if name=='r4_receive':
+                                    _capture_decision_option(root,root.show_financial_details,app,out,
+                                        tag+'_financial',report,height)
                             if name in ('r4_documents','r4_long_documents'):
                                 bounds=QRect(root.source.mapTo(root,QPoint()),root.source.size())
                                 if not root.rect().contains(bounds):
                                     raise RuntimeError(f'{tag}: supplier source is clipped')
                             if isinstance(root, DecisionDialog):
+                                if name in ('decision_best','advisory_compare'):
+                                    _capture_decision_option(root,root.financial_button.click,app,out,
+                                        tag+'_financial',report,height)
+                                if name=='advisory_compare':
+                                    from morv.ui import rfq_decision_options as options
+                                    _capture_decision_option(root,lambda root=root:options.show_offer_terms(root,0),app,out,
+                                        tag+'_terms',report,height)
                                 if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
@@ -387,12 +400,79 @@ def capture(out):
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
                                     _capture_decision_option(root,actions[name],app,out,tag+'_dialog',report,height)
                                 table=root.table
+                                if name in ('decision_best','decision_details','advisory_compare'):
+                                    _measure_decision_text(root, tag, info)
                                 info['matrix_viewport_height']=table.view.viewport().height()
                                 info['matrix_row_height']=table.view.rowHeight(0)
+                                if root.advisory:
+                                    rows_height = table.view.verticalHeader().length()
+                                    empty_height = max(0, table.view.viewport().height()-rows_height)
+                                    gap = root.result_card.geometry().top()-table.geometry().bottom()-1
+                                    info['advisory_layout'] = dict(rows_height=rows_height,
+                                        viewport_height=table.view.viewport().height(), empty_height=empty_height,
+                                        table_height=table.height(), result_height=root.result_card.height(),
+                                        result_gap=gap, single=root.single_total.text(),
+                                        distribution=root.distributed_total.text(), saving=root.saving_total.text() or root.saving_economic.text(),
+                                        single_economic=root.single_economic.text(),
+                                        distribution_economic=root.distributed_economic.text())
+                                    from morv.ui.tokens import LAYOUT
+                                    pairs = [(root.single_label, root.single_total),
+                                             (root.distributed_label, root.distributed_total),
+                                             (root.saving_label, root.saving_total)]
+                                    pairs = [(label, value) for label, value in pairs if value.isVisibleTo(root)]
+                                    label_rects = [label.geometry() for label, _ in pairs]
+                                    value_rects = [value.geometry() for _, value in pairs]
+                                    gaps = [max(l.left()-v.right()-1,v.left()-l.right()-1)
+                                            for l,v in zip(label_rects,value_rects,strict=True)]
+                                    info['advisory_layout'].update(
+                                        label_edges=[r.right() for r in label_rects],
+                                        value_edges=[r.right() for r in value_rects],
+                                        column_gaps=gaps,
+                                        currency=root.result_currency.text())
+                                    economic_values = [w for w in (root.single_economic, root.distributed_economic,
+                                                                   root.saving_economic) if w.isVisibleTo(root)]
+                                    info['advisory_layout']['economic_edges'] = [w.geometry().right() for w in economic_values]
+                                    info['advisory_layout']['header_height'] = root.payable_heading.height()
+                                    info['advisory_layout']['summary_left'] = root.result_amounts.mapTo(root.result_card,QPoint()).x()
+                                    info['advisory_layout']['summary_bottom_gap'] = root.body.contentsRect().bottom()-root.result_card.geometry().bottom()
+                                    if (not root.result_currency.isHidden() or root.result_currency.text() or
+                                            info['advisory_layout']['summary_left'] != 0 or
+                                            abs(info['advisory_layout']['summary_bottom_gap']) > LAYOUT['document_spacing']):
+                                        raise RuntimeError(f'{tag}: comparison summary not at bottom left: '+str(info['advisory_layout']))
+                                    print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
+                                    if len({w.geometry().right() for w in economic_values})>1:
+                                        raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')
+                                    for widget in (*economic_values, root.result_currency,
+                                                   root.payable_heading, root.economic_heading):
+                                        if widget.isVisibleTo(root) and widget.fontMetrics().horizontalAdvance(
+                                                widget.text())>widget.contentsRect().width():
+                                            raise RuntimeError(f'{tag}: tax amount or heading clipped: {widget.text()}')
+                                    if (len({r.right() for r in label_rects})>1 or
+                                            len({r.right() for r in value_rects})>1 or
+                                            any(gap!=LAYOUT['document_metric_gap'] for gap in gaps)):
+                                        raise RuntimeError(f'{tag}: comparison amounts not aligned: '+str(info['advisory_layout']))
+                                    for label,value in pairs:
+                                        for widget in (label,value):
+                                            if max((widget.fontMetrics().horizontalAdvance(line)
+                                                    for line in widget.text().splitlines()),default=0)>widget.contentsRect().width():
+                                                raise RuntimeError(f'{tag}: comparison amount text clipped: {widget.text()}')
+                                    if table.view.viewport().height()<min(rows_height,table.view.rowHeight(0)*2):
+                                        raise RuntimeError(f'{tag}: comparison cannot show two complete rows: '+str(info['advisory_layout']))
+                                    if not root.legend.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant comparison legend exposed')
+                                    if empty_height > table.view.horizontalScrollBar().sizeHint().height()+2*table.view.frameWidth()+table.layout().spacing():
+                                        raise RuntimeError(f'{tag}: unused comparison viewport height {empty_height}')
+                                    if not root.result_card.isVisibleTo(root) or not root.rect().contains(QRect(
+                                            root.result_card.mapTo(root,QPoint()),root.result_card.size())):
+                                        raise RuntimeError(f'{tag}: comparison result not visible inside window')
+                                    if not root.best_button.isHidden() or not root.suggest_button.isHidden():
+                                        raise RuntimeError(f'{tag}: redundant manual calculation buttons exposed')
+                                    if not root.approve_button.isHidden() or not root.conditions.isHidden() or not root.close_button.visibleRegion():
+                                        raise RuntimeError(f'{tag}: advisory comparison exposes approval controls or hides close')
+                                elif not root.approve_button.visibleRegion():
+                                    raise RuntimeError(f'{tag}: approval footer hidden')
                                 if table.view.viewport().height()<table.view.rowHeight(0):
                                     raise RuntimeError(f'{tag}: comparison cannot show one complete item row')
-                                if not root.approve_button.visibleRegion():
-                                    raise RuntimeError(f'{tag}: approval footer hidden')
                                 for col in range(3,root.matrix.columnCount()):
                                     if table.view.columnWidth(col)!=table.summary.columnWidth(col):
                                         raise RuntimeError(f'{tag}: supplier totals lost column alignment')
@@ -407,7 +487,14 @@ def capture(out):
                                 info['pinned_entry'] = list(root.pinned_entry.geometry().getRect())
                                 if name!='incoming_search' and info['header_scroll_max']:
                                     raise RuntimeError(f'{tag}: compact quote header needs scrolling')
-                                for action in (root.terms_button, root.details_button, root.add_button):
+                                expected_details = (root.request is not None or root.selected_item is not None
+                                                    or root.editing is not None or root.line_table.currentIndex().isValid())
+                                if root.details_button.isVisibleTo(root) != expected_details:
+                                    raise RuntimeError(f'{tag}: contextual line options visibility mismatch')
+                                actions = [root.terms_button, root.add_button]
+                                if expected_details:
+                                    actions.append(root.details_button)
+                                for action in actions:
                                     if not action.visibleRegion().contains(action.rect()):
                                         raise RuntimeError(f'{tag}: main action clipped: {action.text()}')
 
@@ -447,7 +534,11 @@ def capture(out):
                                     visible=label.visibleRegion().translated(label.mapTo(root,QPoint()))
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
-                            if not name.startswith(('workbench','workspace','decision','r4_')) and name not in ('receive','prices','whatsapp','documents','incoming_list','incoming_selected','incoming_availability') and not name.startswith('compare'):
+                            if isinstance(root,SupplierQuoteDialog):
+                                for button in (root.save_btn,root.cancel_btn):
+                                    if not button.visibleRegion().contains(button.rect()):
+                                        raise RuntimeError(f'{tag}: quotation footer action clipped')
+                            if isinstance(root, (RequestDialog, QuoteDialog, TierDialog)):
                                 point=root.add_button.mapTo(root,root.add_button.rect().topLeft())
                                 if not root.rect().contains(QRect(point,root.add_button.size())):
                                     raise RuntimeError(f'{tag}: line action outside frame')
@@ -462,35 +553,136 @@ def capture(out):
     (out/f'report_{width}x{height}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
-def _capture_options(dialog, app, out, tag, report, height):
+def _check_option_editors(dialog, app, tag, editors):
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QAbstractButton
-    from tools.ui_audit import _settle, _capture_checked
-    dialog.show()
-    _settle(app)
-    _capture_checked(dialog, app, out, tag, report, dialog=True, screen_h=height)
-    info = report['dialogs'][tag]
-    if info['outside_screen'] or dialog.scroll.widget().width() > dialog.scroll.viewport().width():
-        raise RuntimeError(f'{tag}: option dialog outside screen or clipped horizontally')
+    from tools.ui_audit import _settle
+
+    scroll = dialog.scroll
+    viewport = scroll.viewport()
+    if scroll.widget().width() > viewport.width():
+        raise RuntimeError(f'{tag}: option dialog clipped horizontally')
+    for editor in editors:
+        if not editor.isVisible():
+            raise RuntimeError(f'{tag}: expected option editor is hidden')
+        center = editor.mapTo(scroll.widget(), editor.rect().center())
+        scroll.ensureVisible(center.x(), center.y(),
+                             editor.width()//2+1, editor.height()//2+1)
+        _settle(app)
+        rect = QRect(editor.mapTo(viewport, editor.rect().topLeft()), editor.size())
+        if (not viewport.rect().contains(rect) or
+                editor.visibleRegion().boundingRect() != editor.rect()):
+            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
+                               f'{type(editor).__name__} {rect.getRect()} vs {viewport.rect().getRect()}')
     for button in dialog.footer.findChildren(QAbstractButton):
         point = button.mapTo(dialog, button.rect().topLeft())
         if not dialog.rect().contains(QRect(point, button.size())) or not button.visibleRegion():
             raise RuntimeError(f'{tag}: fixed footer action clipped')
-    for editor in dialog.editors:
-        center = editor.mapTo(dialog.scroll.widget(), editor.rect().center())
-        dialog.scroll.ensureVisible(center.x(), center.y(),
-                                    editor.width()//2+1, editor.height()//2+1)
+
+
+def _capture_options(dialog, app, out, tag, report, height, *, expect_folded=False):
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractButton
+    from tools.ui_audit import _settle, _capture_checked
+
+    dialog.show()
+    _settle(app)
+    _capture_checked(dialog, app, out, tag, report, dialog=True, screen_h=height)
+    info = report['dialogs'][tag]
+    if info['outside_screen']:
+        raise RuntimeError(f'{tag}: option dialog outside screen')
+    toggles = [button for button in dialog.findChildren(QAbstractButton)
+               if button.text().strip() == 'خيارات متقدمة' and button.isCheckable()]
+    if len(toggles) != int(expect_folded):
+        raise RuntimeError(f'{tag}: unexpected number of advanced option toggles')
+    folded = tuple(editor for editor in dialog.editors if editor.isVisible())
+    if expect_folded:
+        toggle = toggles[0]
+        if toggle.isChecked() or not 0 < len(folded) < len(dialog.editors):
+            raise RuntimeError(f'{tag}: expected collapsed advanced options')
+        _check_option_editors(dialog, app, tag, folded)
+        info['folded_editors_reachable'] = len(folded)
+        dialog.scroll.ensureWidgetVisible(toggle, 0, 0)
         _settle(app)
-        point = editor.mapTo(dialog.scroll.viewport(), editor.rect().topLeft())
-        if not dialog.scroll.viewport().rect().contains(QRect(point, editor.size())):
-            raise RuntimeError(f'{tag}: option editor cannot be reached without clipping: '
-                               f'{type(editor).__name__} {getattr(editor, "text", lambda: "")()} '
-                               f'{QRect(point, editor.size()).getRect()} vs {dialog.scroll.viewport().rect().getRect()}')
+        viewport = dialog.scroll.viewport()
+        bounds = QRect(toggle.mapTo(viewport, toggle.rect().topLeft()), toggle.size())
+        if (not toggle.isVisible() or not toggle.isEnabled() or
+                not viewport.rect().contains(bounds) or toggle.visibleRegion().boundingRect() != toggle.rect()):
+            raise RuntimeError(f'{tag}: advanced options toggle is unreachable')
+        QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        _settle(app)
+        if not toggle.isChecked() or not all(editor.isVisible() for editor in dialog.editors):
+            raise RuntimeError(f'{tag}: advanced options did not reveal all editors')
+        dialog.scroll.verticalScrollBar().setValue(0)
+        _settle(app)
+        expanded_tag = tag+'_expanded'
+        _capture_checked(dialog, app, out, expanded_tag, report, dialog=True, screen_h=height)
+        if report['dialogs'][expanded_tag]['outside_screen']:
+            raise RuntimeError(f'{expanded_tag}: option dialog outside screen')
+    _check_option_editors(dialog, app, tag, dialog.editors)
     info['all_editors_reachable'] = True
+    info['expanded_editors_reachable'] = len(dialog.editors)
+    print(f'audit: {tag}: folded={len(folded)}, reachable={len(dialog.editors)}', flush=True)
     dialog.scroll.verticalScrollBar().setValue(dialog.scroll.verticalScrollBar().maximum())
     _settle(app)
     _capture_checked(dialog, app, out, tag+'_scroll_end', report, dialog=True, screen_h=height)
+    if expect_folded:
+        dialog.scroll.ensureWidgetVisible(toggle, 0, 0)
+        _settle(app)
+        QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        _settle(app)
+        if toggle.isChecked() or tuple(editor for editor in dialog.editors if editor.isVisible()) != folded:
+            raise RuntimeError(f'{tag}: advanced options did not return to their folded state')
+        _check_option_editors(dialog, app, tag, folded)
     dialog.hide()
+
+
+def _measure_decision_text(root, tag, info):
+    """Measure current native style contents, actual checked fonts and fixed header section widths."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QFont, QFontMetrics
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton, QStyleOptionHeader
+
+    buttons = []
+    for button in (root.search_button, root.best_button, root.suggest_button,
+                   root.details_button, root.financial_button, root.options_button, root.reload_button):
+        if not button.isVisible():
+            continue
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)
+        if button.objectName() == 'choice':
+            font = QFont(button.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            required = QFontMetrics(font).horizontalAdvance(button.text()) + button.iconSize().width() + 4
+            if contents.width() < required:
+                raise RuntimeError(f'{tag}: choice text/icon content {contents.width()} < {required}: {button.text()}')
+        buttons.append(dict(text=button.text(), checked=button.isChecked(),
+            width=button.width(), hint=button.sizeHint().width(), contents=contents.width(),
+            text_width=button.fontMetrics().horizontalAdvance(button.text()),
+            icon_width=button.iconSize().width(), bold=button.font().bold()))
+    header = root.table.fixed.horizontalHeader()
+    sections = []
+    for col in range(3):
+        if header.isSectionHidden(col):
+            continue
+        title = root.matrix.headerData(col, Qt.Orientation.Horizontal)
+        option = QStyleOptionHeader()
+        option.initFrom(header)
+        option.rect = QRect(0, 0, header.sectionSize(col), header.height())
+        option.text = title
+        label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel, option, header)
+        font = QFont(header.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        required = max(QFontMetrics(font).horizontalAdvance(line) for line in title.splitlines())
+        if label.width() < required:
+            raise RuntimeError(f'{tag}: fixed header text {label.width()} < {required}: {title}')
+        sections.append(dict(text=title, width=header.sectionSize(col),
+            hint=header.sectionSizeHint(col), label_width=label.width(),
+            text_width=required, bold=header.font().bold()))
+    info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
+    print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 
 
 def _capture_decision_option(owner, open_dialog, app, out, tag, report, height):

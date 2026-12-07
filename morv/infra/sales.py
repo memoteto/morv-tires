@@ -10,6 +10,7 @@ from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
 from morv.infra import customer_receipts, defective_disposals, inventory, ledger, lot_prices, settings
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
 
@@ -301,6 +302,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
         if totals.tax_enabled:
             columns += ", tax_enabled, prices_tax_inclusive, tax_total"
             values += (1, int(totals.prices_tax_inclusive), totals.tax_total)
+        document_seals.prepare(con, "sale", sale_id, len(shaped), len(payments))
         con.execute(f"INSERT INTO sales ({columns}) VALUES ({','.join('?' for _ in values)})", values)
         defect_rows, defect_cogs = [], {}
         for no, (ln, amounts) in enumerate(zip(shaped, totals.lines, strict=True), start=1):
@@ -352,4 +354,5 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                         (sale_id, p.method, p.amount, p.received, (p.reference or "").strip() or None))
         audit(con, by, "sale.post", "sale", sale_id,
               f"{number} · {total}" + ("".join(f" · {n}" for n in notes_audit)))
+        document_seals.seal(con, "sale", sale_id)
     return PostedSale(sale_id, number, total, False)

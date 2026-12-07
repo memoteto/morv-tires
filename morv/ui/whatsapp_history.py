@@ -1,20 +1,41 @@
-"""Shared manual handoff logging and party contact history."""
+"""Shared WhatsApp handoff and unified party communication history."""
+from PySide6.QtWidgets import QComboBox
+
+from morv.core.email_policy import EmailError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import whatsapp_history
+from morv.infra import communication_history, email_documents, whatsapp_history
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import ask, icon_button, info, muted
+from morv.ui.widgets import ask, field, icon_button, info, muted
 
 _STATUS = {"opened": "تم طلب فتح المحادثة", "failed": "تعذر الفتح",
            "confirmed": "أُرسل بتأكيد الموظف", "unknown": "نتيجة الفتح غير معروفة"}
-_KINDS = {"sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل",
+_KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
           "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات"}
 
+_EMAIL_STATUS = {"accepted": "قبله خادم البريد", "rejected": "رفضه خادم البريد",
+                 "not_sent": "لم يُرسل", "unknown": "نتيجة الإرسال غير مؤكدة", "pending": "محاولة قائمة"}
+_CHANNEL = {"whatsapp": "واتساب", "email": "البريد الإلكتروني"}
+
+
+def _document_label(row):
+    return _KINDS[row.kind] if row.channel == "whatsapp" else email_documents.KINDS[row.kind][2]
+
+
+def _status_label(row):
+    return (_STATUS if row.channel == "whatsapp" else _EMAIL_STATUS)[row.status]
+
 
 def handoff(session, data, open_url, notice, success_text):
+    if session.trial_demo:
+        notice.show_message("لا يُرسل التواصل الخارجي من مساحة البيانات الوهمية")
+        return
+    if session.readonly:
+        notice.show_message("انتهت صلاحية الترخيص؛ البيانات للقراءة فقط")
+        return
     by = session.user
     try:
         attempt = whatsapp_history.begin(session.con, by, data)
@@ -38,7 +59,7 @@ def handoff(session, data, open_url, notice, success_text):
 
 
 def can_view_history(session, kind):
-    return whatsapp_history.can_view(session.con, session.user, kind)
+    return communication_history.can_view(session.con, session.user, kind)
 
 
 def last_reminder_text(session, data):
@@ -56,13 +77,24 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
     def __init__(self, session, kind, party_id, name, parent=None):
         super().__init__(f"سجل التواصل — {name}", parent)
         self.session, self.kind, self.party_id, self.offset = session, kind, party_id, 0
-        self.body.addWidget(muted("طلب فتح واتساب لا يثبت الإرسال أو وصول الرسالة. التأكيد مسؤولية الموظف."))
+        self.body.addWidget(muted("قبول البريد لدى الخادم أو فتح واتساب لا يثبت وصول الرسالة."))
+        self.channel = QComboBox()
+        self.channel.addItem("كل وسائل التواصل", "all")
+        available = communication_history.channels(session.con, session.user, kind)
+        for channel in available:
+            self.channel.addItem(_CHANNEL[channel], channel)
+        if len(available) > 1:
+            self.body.addWidget(field("وسيلة التواصل", self.channel))
+        else:
+            self.channel.hide()
+            self.channel.setParent(self)
         self.count = muted("")
         self.body.addWidget(self.count)
         self.model = TupleModel([
             ("الوقت", lambda r: ltr(r.at)), ("الموظف", lambda r: r.username),
-            ("المستند", lambda r: _KINDS[r.kind]), ("المرجع", lambda r: ltr(r.reference)),
-            ("آخر 4 أرقام", lambda r: ltr(r.phone_suffix)), ("الحالة", lambda r: _STATUS[r.status]),
+            ("المستند / الوسيلة", lambda r: f"{_document_label(r)} · {_CHANNEL[r.channel]}"),
+            ("المرجع", lambda r: ltr(r.reference)),
+            ("المستلم", lambda r: ltr(r.destination)), ("الحالة", _status_label),
         ])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 1, 2: 2, 3: 2, 4: 1, 5: 2})
         self.detail = muted("")
@@ -78,6 +110,7 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
             self.add_footer_widget(button)
         self.add_close_footer()
         self.view.selectionModel().selectionChanged.connect(self.update_selection)
+        self.channel.currentIndexChanged.connect(self.change_channel)
         self.reload()
 
     def selected(self):
@@ -86,18 +119,25 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
 
     def update_selection(self, *_args):
         row = self.selected()
-        self.confirm_button.setEnabled(bool(row and row.status == "opened" and row.user_id == self.session.user.id))
-        self.detail.setText(f"وقت تأكيد الإرسال: {ltr(row.confirmed_at)}" if row and row.confirmed_at
-                            else "حدّد محاولة لتسجيل تأكيد الإرسال إن كنت قد أرسلت الرسالة.")
+        self.confirm_button.setEnabled(bool(row and row.channel == "whatsapp" and row.status == "opened"
+                                            and row.user_id == self.session.user.id))
+        if row and row.channel == "email":
+            self.detail.setText("نطاق بريد المستلم فقط؛ قبول الخادم لا يثبت وصول الرسالة.")
+        elif row and row.confirmed_at:
+            self.detail.setText(f"وقت تأكيد الإرسال: {ltr(row.confirmed_at)}")
+        elif row:
+            self.detail.setText("تأكيد الإرسال متاح للموظف الذي فتح محادثة واتساب.")
+        else:
+            self.detail.setText("حدّد محاولة لعرض تفاصيل حالتها.")
 
     def reload(self):
         self.notice.show_message("")
         self.view.clearSelection()
         self.model.reset_rows([])
         try:
-            rows = whatsapp_history.history(self.session.con, self.session.user, self.kind, self.party_id,
-                                            offset=self.offset)
-        except WhatsAppError as error:
+            rows = communication_history.history(self.session.con, self.session.user, self.kind, self.party_id,
+                                                 channel=self.channel.currentData(), offset=self.offset)
+        except EmailError as error:
             self.notice.show_message(str(error))
             rows = ()
         self.model.reset_rows(rows)
@@ -107,13 +147,17 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
         self.update_selection()
         self.view.columns.schedule()
 
+    def change_channel(self, *_args):
+        self.offset = 0
+        self.reload()
+
     def move_page(self, delta):
         self.offset = max(0, self.offset + delta)
         self.reload()
 
     def confirm_selected(self):
         row = self.selected()
-        if not row or not self.confirm_button.isEnabled():
+        if not row or row.channel != "whatsapp" or not self.confirm_button.isEnabled():
             return
         if not ask(self, "تأكيد الإرسال", "هل أرسلت هذه الرسالة بالفعل من واتساب؟ لا يثبت التأكيد وصولها."):
             return
@@ -129,7 +173,7 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
 
 def open_history(parent, session, kind, party_id, name):
     if not can_view_history(session, kind):
-        info(parent, "واتساب", "لا تملك صلاحية الاطلاع على سجل التواصل", error=True)
+        info(parent, "سجل التواصل", "لا تملك صلاحية الاطلاع على سجل التواصل", error=True)
         return
     dlg = WhatsAppHistoryDialog(session, kind, party_id, name, parent)
     try:

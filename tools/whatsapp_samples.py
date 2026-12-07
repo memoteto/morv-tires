@@ -27,6 +27,8 @@ def capture_consent_dialogs(win, session, app, out, tag, report, screen_h, captu
 
     _capture_quick(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_sale(win, session, app, out, tag, report, screen_h, capture, _settle)
+    from tools.sale_quote_samples import capture_quote_documents
+    capture_quote_documents(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_statements(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_reminder(win, session, app, out, tag, report, screen_h, capture, _settle)
     _capture_receipts(win, session, app, out, tag, report, screen_h, capture, _settle)
@@ -324,6 +326,22 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         from morv.ui.whatsapp_history import WhatsAppHistoryDialog
 
         data = whatsapp_reminders.prepare_reminder_preview(con, by, contract_id, party.id, row.no, party.mobile)
+        # This is a synthetic audit fixture, not a real SMTP attempt.
+        import json
+
+        from morv.infra import users
+        from morv.infra.db.connection import transaction
+
+        with transaction(con):
+            users.audit(con, by, "email.send.begin", "email.delivery", "ui-audit-email",
+                        json.dumps(dict(kind="installment_reminder", reference="TEST-1",
+                                        party_kind="customer", party_id=party.id, domain="example.com",
+                                        process="ui-audit", pdf_sha256="0" * 64,
+                                        message_id="<ui-audit@example.com>")))
+            email_attempt = con.execute("SELECT last_insert_rowid()").fetchone()[0]
+            users.audit(con, by, "email.send.result", "email.attempt", email_attempt,
+                        json.dumps(dict(status="accepted", kind="installment_reminder",
+                                        reference="TEST-1", domain="example.com")))
         attempt = whatsapp_history.begin(con, by, data)
         whatsapp_history.finish(con, by, attempt, True)
         history = WhatsAppHistoryDialog(session, "customer", party.id, party.name, win)
@@ -341,6 +359,15 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
             if not history.confirm_button.isEnabled() or selected is None or selected.id != attempt:
                 raise RuntimeError(f"audit: missing confirmation action at {tag}: {selection_evidence(history)}")
             capture(history, app, out, f"dlg_whatsapp_history_{tag}", report, dialog=True, screen_h=screen_h)
+            if not any(row.channel == "email" and row.id == email_attempt for row in history.model.rows):
+                raise RuntimeError(f"audit: email attempt missing from mixed history at {tag}")
+            history.channel.setCurrentIndex(history.channel.findData("email"))
+            settle(app)
+            click_history_row(history, 0)
+            settle(app)
+            if history.selected() is None or history.selected().id != email_attempt or history.confirm_button.isEnabled():
+                raise RuntimeError(f"audit: incorrect email selection at {tag}")
+            capture(history, app, out, f"dlg_email_history_{tag}", report, dialog=True, screen_h=screen_h)
         finally:
             history.close()
             history.deleteLater()

@@ -5,17 +5,22 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from morv import APP_ID
+from morv.core.licensing import LicenseError
 from morv.core.text import ltr
-from morv.infra import keystore, paths, settings, vault
+from morv.infra import instance_lock, keystore, paths, settings, vault
 from morv.infra.db import migrator
-from morv.infra.db.connection import open_db, transaction
+from morv.infra.db.connection import (_license_maintenance, db_path, license_readonly, open_db, open_reader,
+                                     read_snapshot, require_connection_write, resolve_license_gate, transaction)
+from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
 from morv.infra.users import audit
 
@@ -102,6 +107,11 @@ def verify_db_file(path) -> tuple:
 
 
 def _record(con, action, kind, started, result: BackupResult, username=None) -> None:
+    with _license_maintenance(con, "backup_record"):
+        _record_run(con, action, kind, started, result, username)
+
+
+def _record_run(con, action, kind, started, result: BackupResult, username=None) -> None:
     has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='backup_runs'").fetchone()
     if not has:
         return
@@ -119,6 +129,20 @@ def _record(con, action, kind, started, result: BackupResult, username=None) -> 
             "VALUES (?,?,?,?,?,?,?,?,?)",
             (action, kind, started, _now_s(), result.path.name if result.path else None,
              result.size_bytes, result.sha256 or None, "ok" if result.ok else "failed", result.detail))
+
+
+def _put_backup_status(con, key: str, value: str) -> None:
+    if key not in ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at"):
+        raise ValueError("not a backup status key")
+    with _license_maintenance(con, "backup_setting"):
+        settings.put(con, key, value)
+
+
+def _require_key_change(con) -> None:
+    try:
+        require_connection_write(con)
+    except LicenseError as e:
+        raise BackupError(str(e)) from e
 
 
 # ---------- Encryption: setup and keys ----------
@@ -156,6 +180,7 @@ def store_keyring(con, ring: dict, scheme: str) -> None:
 
 
 def setup_encryption(con, password: str, recovery_key: str) -> None:
+    _require_key_change(con)
     ring, scheme = prepare_keyring(password, recovery_key)
     with transaction(con):
         store_keyring(con, ring, scheme)
@@ -186,7 +211,8 @@ def _prove_legacy_key(con, ring: dict, dek: bytes) -> bool:
             continue
         tried += 1
         if vault.opens_with(b.path, dek):
-            settings.put(con, "backup.keyring", json.dumps(vault.with_fingerprint(ring, dek)))
+            with _license_maintenance(con, "backup_setting"):
+                settings.put(con, "backup.keyring", json.dumps(vault.with_fingerprint(ring, dek)))
             return True
     return False
 
@@ -205,6 +231,7 @@ def _checked_device_dek(con) -> bytes:
 
 
 def relink_device(con, secret: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, secret)
     scheme = _save_device_key(dek)
@@ -213,6 +240,7 @@ def relink_device(con, secret: str) -> None:
 
 
 def change_backup_password(con, current_secret: str, new_password: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     scheme = _save_device_key(dek)
@@ -221,6 +249,7 @@ def change_backup_password(con, current_secret: str, new_password: str) -> None:
 
 
 def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
@@ -236,6 +265,30 @@ def _snapshot(con, dest: Path) -> None:
         target.close()
 
 
+def _write_backup(con, kind, dest, key_material) -> BackupResult:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    encrypted = key_material is not None
+    final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
+    tmp = dest / f"{final.name}.snapshot"
+    mine = {tmp.resolve(), vault.part_path(final).resolve()}
+    _in_flight.update(mine)
+    try:
+        _snapshot(con, tmp)
+        ok, detail = verify_db_file(tmp)
+        if not ok:
+            raise BackupError(detail)
+        if encrypted:
+            dek, ring = key_material()
+            vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
+            detail += " · مشفّرة"
+        else:
+            tmp.replace(final)
+        return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
+    finally:
+        _discard(tmp)
+        _in_flight.difference_update(mine)
+
+
 def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, username: str | None = None,
                   plain: bool = False) -> BackupResult:
     if kind not in KINDS:
@@ -243,34 +296,51 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
     dest.mkdir(parents=True, exist_ok=True)
     started = _now_s()
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = is_encryption_ready(con) and not plain
-    final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
-    tmp = dest / f"{final.name}.snapshot"
-    mine = {tmp.resolve(), vault.part_path(final).resolve()}
-    _in_flight.update(mine)                 # Claimed before the files exist, so a sweep can never see them unclaimed
+    if not encrypted and license_readonly(con):
+        raise BackupError("في وضع القراءة فقط يلزم إنشاء نسخة احتياطية مشفّرة")
+
+    def keys():
+        return _checked_device_dek(con), _keyring(con)
+
     try:
-        _snapshot(con, tmp)
-        ok, detail = verify_db_file(tmp)
-        if not ok:
-            raise BackupError(detail)
-        if encrypted:
-            dek = _checked_device_dek(con)
-            vault.seal(tmp, final, dek, _keyring(con), {"kind": kind, "db_detail": detail})
-            detail += " · مشفّرة"
-        else:
-            tmp.replace(final)
-        result = BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
+        result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
         result = BackupResult(False, None, 0, "", str(e))
         _record(con, "backup", kind, started, result, username)
         raise BackupError(f"فشلت النسخة الاحتياطية: {e}") from e
-    finally:
-        _discard(tmp)                       # Snapshot plus its -wal/-shm, which hold plain database pages
-        _in_flight.difference_update(mine)
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
-        settings.put(con, "backup.last_ok_at", _now_s())
+        _put_backup_status(con, "backup.last_ok_at", _now_s())
+    return result
+
+
+def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
+    """Export with the existing backup secret without changing the shop or its audit metadata."""
+    if not isinstance(secret, str) or not secret:
+        raise BackupError("أدخل كلمة مرور النسخ الاحتياطي أو مفتاح الاسترداد")
+    try:
+        with closing(open_reader(source)) as con, read_snapshot(con):
+            ring = _keyring(con)
+            dek = vault.unlock(ring, secret)
+            if vault.matches(ring, dek) is False:
+                raise BackupError("مفتاح النسخة لا يخص هذه البيانات")
+            dest = Path(dest_dir)
+            dest.mkdir(parents=True, exist_ok=True)
+            return _write_backup(con, "manual", dest, lambda: (dek, ring))
+    except (OSError, sqlite3.Error, vault.VaultError, BackupError) as e:
+        raise BackupError(f"تعذّر تصدير النسخة المشفّرة: {e}") from e
+
+
+def backup_with_secret(con, secret: str, username: str | None = None) -> BackupResult:
+    started = _now_s()
+    try:
+        result = export_encrypted_readonly(db_path(con), paths.backups_dir(), secret)
+    except BackupError as e:
+        _record(con, "backup", "manual", started, BackupResult(False, None, 0, "", str(e)), username)
+        raise
+    _record(con, "backup", "manual", started, result, username)
+    _put_backup_status(con, "backup.last_ok_at", _now_s())
     return result
 
 
@@ -353,6 +423,27 @@ def usb_available(con) -> bool:
     return bool(d) and d.exists()
 
 
+def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
+    """Check the recorded successful copy by file metadata, not by reading the entire backup."""
+    row = con.execute(
+        "SELECT file_name, size_bytes FROM backup_runs WHERE action=? AND status='ok' "
+        "AND kind IN ('daily','manual') ORDER BY id DESC LIMIT 1", (action,)).fetchone()
+    if not row or not row[0] or not row[1] or row[1] <= 0:
+        return "warn", "لا يوجد سجل كافٍ للتحقق من النسخة"
+    match = _NAME.fullmatch(row[0])
+    if not match or match.group(4) != "mtb":
+        return "warn", "النسخة المسجّلة ليست نسخة مشفّرة معتمدة"
+    try:
+        info = (folder / row[0]).stat()
+    except FileNotFoundError:
+        return "danger", "النسخة المسجّلة غير موجودة في المجلد"
+    except OSError:
+        return "warn", "تعذّر الوصول إلى النسخة المسجّلة"
+    if not stat.S_ISREG(info.st_mode) or info.st_size != row[1]:
+        return "danger", "النسخة المسجّلة ليست ملفًا صالحًا أو تغيّر حجمها"
+    return "ok", ""
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -364,6 +455,11 @@ def off_device_state(con) -> tuple[str, str]:
     days = (datetime.now() - last).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
+    if not folder.is_dir():
+        return "warn", "مجلد النسخ الخارجي غير متاح؛ تعذّر التحقق من النسخة"
+    copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
+    if copy_state != "ok":
+        return copy_state, copy_text
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if same_drive_as_data(folder):
@@ -371,10 +467,106 @@ def off_device_state(con) -> tuple[str, str]:
     return "ok", ""
 
 
+_USB_STAGE_LOCK = "usb-copy.lock"
+
+
+def _usb_stage_records() -> Path:
+    return paths.data_dir() / "usb-staging"
+
+
+def _forget_usb_stage(record: Path) -> None:
+    try:
+        record.unlink(missing_ok=True)
+        _fsync_dir(record.parent)
+    except OSError:
+        log.warning("تعذر حذف سجل ملف النسخ المؤقت: %s", record)
+
+
+def _reserve_usb_stage(target: Path) -> tuple[Path, Path]:
+    # Record ownership before creating the external file, so process death cannot hide it.
+    records = _usb_stage_records()
+    records.mkdir(exist_ok=True)
+    token = uuid4().hex
+    staged = target.with_name(f".{target.name}.{token}.part")
+    record = records / f"{token}.json"
+    with record.open("x", encoding="utf-8") as out:
+        json.dump({"folder": str(target.parent.resolve()), "name": staged.name}, out)
+        out.flush()
+        os.fsync(out.fileno())
+    _fsync_dir(records)
+    try:
+        with staged.open("xb"):
+            pass
+    except FileExistsError:
+        _forget_usb_stage(record)
+        raise
+    return record, staged
+
+
+def _remove_usb_stage(record: Path, staged: Path) -> bool:
+    try:
+        if not stat.S_ISREG(staged.lstat().st_mode):
+            return False
+        staged.unlink()
+    except OSError:
+        # Keep the record when a removable destination is absent or inaccessible.
+        return False
+    _forget_usb_stage(record)
+    return True
+
+
+def _sweep_usb_stages(con) -> list[Path]:
+    folder = usb_dir(con)
+    if not folder:
+        return []
+    removed = []
+    try:
+        if not folder.is_dir():
+            return []
+        with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
+            records = _usb_stage_records()
+            if not locked or not records.is_dir():
+                return []
+            resolved = folder.resolve()
+            for record in records.glob("*.json"):
+                if not re.fullmatch(r"[0-9a-f]{32}", record.stem):
+                    continue
+                try:
+                    if not stat.S_ISREG(record.lstat().st_mode):
+                        continue
+                    entry = json.loads(record.read_text(encoding="utf-8"))
+                    if not isinstance(entry, dict) or entry.get("folder") != str(resolved):
+                        continue
+                    name = entry.get("name")
+                    suffix = f".{record.stem}.part"
+                    if not isinstance(name, str) or not name.startswith(".") or not name.endswith(suffix):
+                        continue
+                    match = _NAME.fullmatch(name[1:-len(suffix)])
+                    if not match or match.group(4) != "mtb" or match.group(3) not in ("daily", "manual"):
+                        continue
+                    staged = resolved / name
+                    if _remove_usb_stage(record, staged):
+                        removed.append(staged)
+                except (OSError, ValueError):
+                    continue
+    except OSError:
+        log.warning("تعذر فحص ملفات النسخ الخارجية المؤقتة")
+    return removed
+
+
 def copy_to_usb(con, username: str | None = None) -> BackupResult:
+    with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
+        if not locked:
+            raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
+        return _copy_to_usb(con, username)
+
+
+def _copy_to_usb(con, username: str | None = None) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
     latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
+    record = staged = None
+    published = False
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -385,17 +577,31 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
         if not latest.encrypted:
             raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
         target = d / latest.path.name
-        shutil.copy2(latest.path, target)
-        if _sha256(target) != _sha256(latest.path):
-            target.unlink(missing_ok=True)
+        if target.exists() and target.samefile(latest.path):
+            raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
+        # Only a completely written and verified sibling may replace the published copy.
+        record, staged = _reserve_usb_stage(target)
+        shutil.copy2(latest.path, staged)
+        _fsync(staged)
+        digest = _sha256(staged)
+        if digest != _sha256(latest.path):
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
-        result = BackupResult(True, target, target.stat().st_size, _sha256(target), "نُسخت إلى الفلاشة")
+        result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
+        os.replace(staged, target)
+        published = True
+        _fsync_dir(d)
     except (OSError, BackupError) as e:
         result = BackupResult(False, latest.path if latest else None, 0, "", str(e))
         _record(con, "usb_copy", "manual", started, result, username)
         raise BackupError(str(e)) from e
+    finally:
+        if record is not None:
+            if published:
+                _forget_usb_stage(record)
+            elif not _remove_usb_stage(record, staged):
+                log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
-    settings.put(con, "backup.last_usb_at", _now_s())
+    _put_backup_status(con, "backup.last_usb_at", _now_s())
     return result
 
 
@@ -425,7 +631,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
         shutil.rmtree(tmp, ignore_errors=True)
     _record(con, "restore_test", "manual", started, result, username)
     if result.ok:
-        settings.put(con, "backup.last_test_at", _now_s())
+        _put_backup_status(con, "backup.last_test_at", _now_s())
     return result
 
 
@@ -516,7 +722,40 @@ def _protect_restored_consents(staged: Path) -> None:
         raise BackupError(detail)
 
 
-def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None) -> Path | None:
+def _protect_restored_email(staged: Path) -> None:
+    from morv.infra import email_config, email_contacts
+
+    with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        if 64 not in migrator.applied(con):
+            return
+        if not email_config.credential_token(con) and not con.execute(
+                "SELECT 1 FROM customers WHERE email_ok=1 UNION ALL "
+                "SELECT 1 FROM suppliers WHERE email_ok=1 LIMIT 1").fetchone():
+            return
+    with closing(open_db(staged)) as con:
+        with transaction(con):
+            email_contacts.revoke_restored(con)
+            if email_config.invalidate_credential(con):
+                audit(con, None, "email.credential.restore", detail="إبطال اعتماد البريد المستعاد")
+    if not _settle_live_db(staged):
+        raise BackupError("تعذر تثبيت حماية موافقات البريد في النسخة المستعادة")
+    ok, detail = verify_db_file(staged)
+    if not ok:
+        raise BackupError(detail)
+
+
+def _require_restore_license(license_gate: LicenseGate | None) -> None:
+    if license_gate is not None:
+        try:
+            license_gate.require_write()
+        except LicenseError as e:
+            raise BackupError(str(e)) from e
+
+
+def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
+                 *, license_gate: LicenseGate | None = None) -> Path | None:
+    license_gate = resolve_license_gate(db_path, license_gate)
+    _require_restore_license(license_gate)
     db = Path(db_path)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
@@ -537,9 +776,12 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         if not ok:
             raise BackupError(detail)
         _protect_restored_consents(staged)
+        _protect_restored_email(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
         _fsync(staged)
+        # Admit the replacement before touching live files; once admitted, complete it atomically.
+        _require_restore_license(license_gate)
         if db.exists():
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)
@@ -598,7 +840,7 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
 
 def run_scheduled(con, username: str | None = None) -> list[str]:
     done = []
-    stray = sweep_leftovers()
+    stray = sweep_leftovers() + _sweep_usb_stages(con)
     if stray:
         done.append(f"تنظيف ملفات مؤقتة من عملية متوقفة: {ltr(str(len(stray)))}")
     if not is_encryption_ready(con):
@@ -608,7 +850,7 @@ def run_scheduled(con, username: str | None = None) -> list[str]:
     if last is None or last.date() < today:
         try:
             create_backup(con, "daily", username=username)
-            settings.put(con, "backup.last_daily_at", _now_s())
+            _put_backup_status(con, "backup.last_daily_at", _now_s())
             done.append("نسخة يومية")
             for p in prune():
                 done.append(f"حُذفت نسخة قديمة {p.name}")
@@ -644,11 +886,22 @@ def health(con) -> tuple[str, str]:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
+    local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
+    if local_state == "danger":
+        return "danger", f"النسخة المحلية: {local_text}"
     off_state, off_text = off_device_state(con)
     if off_state == "danger":
         return "danger", off_text
+    last_test = con.execute("SELECT status FROM backup_runs WHERE action='restore_test' "
+                            "ORDER BY id DESC LIMIT 1").fetchone()
+    if last_test and last_test[0] == "failed":
+        return "danger", "فشل آخر اختبار استعادة؛ راجع النسخة وأعد الاختبار"
+    if local_state != "ok":
+        return local_state, f"النسخة المحلية: {local_text}"
     if key_state == "missing":
         return "warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات"
     if off_state == "warn":
         return "warn", off_text
-    return "ok", f"آخر نسخة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"
+    if not last_test:
+        return "warn", "لم يُجرَ اختبار استعادة بعد"
+    return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"

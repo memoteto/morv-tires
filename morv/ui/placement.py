@@ -14,7 +14,7 @@ SECTIONS = (
 SECTION_OWNER = {
     "home": "DashboardPage",
     "pos": "PosPage",
-    "sales": "SalesPage",
+    "sales": "SalesWorkspace",
     "purchases": "PurchasesPage",
     "inventory": "InventoryPage",
     "customers": "CustomersPage",
@@ -41,16 +41,25 @@ SLOTS = (
 
 # Placement decisions for the current costing phases; no feature is implemented by this data.
 FEATURE_SLOT = {
+    **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
     "purchase.rfq.prices": "page_actions",
     "purchase.offers.clear": "page_actions",
     "purchase.offers.compare": "page_actions",
+    "purchase.offers.legacy": "page_actions",
     **{f"purchase.offers.{name}": "record_actions" for name in ("edit","history","withdraw","availability","awards","documents")},
     "purchase.acquisition_cost.create": "record_actions",
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.quote.edit": "record_actions",
+    **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
+    "sale.email.documents": "record_actions",
+    "purchase.email.documents": "record_actions",
+    "customer.email.documents": "record_actions",
+    "supplier.email.documents": "record_actions",
+    "installment.email.documents": "record_actions",
     "sale.whatsapp.preview": "record_actions",
     "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
@@ -83,9 +92,11 @@ FEATURE_SLOT = {
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
 LIST_HOSTS = {
+    ("purchase_requests_page", "PurchaseRequestsPage"): "purchases",
     ("rfq_page", "RfqPage"): "purchases",
     ("purchases_page", "PurchasesListPage"): "purchases",
     ("sales_page", "SalesPage"): "sales",
+    ("sale_quotes_page", "SaleQuotesPage"): "sales",
     ("inventory_page", "ItemsPage"): "inventory",
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
@@ -98,6 +109,16 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
+       for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
+    "sale.email.documents": ("sales_page", "SalesPage"),
+    "purchase.email.documents": ("purchases_page", "PurchasesListPage"),
+    "customer.email.documents": ("customers_page", "CustomersPage"),
+    "supplier.email.documents": ("suppliers_page", "SuppliersPage"),
+    "installment.email.documents": ("installments_page", "ContractsPage"),
+    "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
+    **{f"sale.quote.{name}": ("sale_quotes_page", "SaleQuotesPage")
+       for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
     "purchase.acquisition_cost.create": ("purchases_page", "PurchasesListPage"),
     "purchase.acquisition_cost.history": ("purchases_page", "PurchasesListPage"),
     "inventory.valuation.create": ("stock_pages", "StockPage"),

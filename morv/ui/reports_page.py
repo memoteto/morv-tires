@@ -19,6 +19,7 @@ from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
 CUSTOM = "custom"
+COMPARABLE = ("income", "sales_profit", "purchases")
 
 
 class _Rows(list):
@@ -144,7 +145,7 @@ class ReportsPage(ListPage):
         self.account_combo.clear()
         for value, label in reports.param_choices(self.session.con, key):
             self.account_combo.addItem(label, value)
-        default = {"account": "1110", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
+        default = {"account": "1110", "group": "item", "purchase_group": "supplier", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
         self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
         self.account_combo.blockSignals(False)
 
@@ -153,7 +154,7 @@ class ReportsPage(ListPage):
         if key in reports.NEEDS_PARAM:
             self._fill_params(key)
         self.account_combo.setVisible(key in reports.NEEDS_PARAM)
-        self.compare_box.setVisible(key == "income")
+        self.compare_box.setVisible(key in COMPARABLE)
         custom = self.filter_key == CUSTOM
         for w in (self.from_edit, self.to_edit, *self.range_labels):
             w.setVisible(custom)
@@ -173,7 +174,7 @@ class ReportsPage(ListPage):
         self._check_access()
         # Read the controls on the UI thread: fetch runs on a worker.
         self._params = (self._key(), self.account_combo.currentData() or "", self.from_edit.text(), self.to_edit.text(),
-                        self.compare_box.isChecked() and self._key() == "income")
+                        self.compare_box.isChecked() and self._key() in COMPARABLE)
         super().reload(keep_id)
 
     def can_edit(self) -> bool:

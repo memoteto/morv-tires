@@ -37,12 +37,13 @@ class CancelPlanDialog(Modal):
 
 class OfferAwardsDialog(HistoryDialog):
     def __init__(self, session, offer_id, parent=None):
-        super().__init__('اعتمادات خطط الشراء المرتبطة بالعرض',parent,
-            headings=['الاعتماد','التاريخ','اقتصادي الخطة','مستحق الخطة','متبقي العرض'],
+        super().__init__('اعتمادات الشراء',parent,
+            headings=['الاعتماد','التاريخ','تكلفة الخطة','مستحق الخطة','متبقي العرض'],
             money_columns=(2,3),reverse_text='إلغاء متبقي الخطة')
         self.session, self.offer_id = session, offer_id
         self.changed = False
-        self.receive_button = icon_button('استلام وتحويل لفاتورة', 'fa6-boxes-stacked')
+        self.reverse_btn.setToolTip('يلغي جميع الكميات غير المستلمة في الخطة لجميع الموردين')
+        self.receive_button = icon_button('تسجيل الاستلام', 'fa6-boxes-stacked')
         self.documents_button = icon_button('بيان اعتماد المورد', 'fa6-download')
         self.receive_button.clicked.connect(self.receive_selected)
         self.documents_button.clicked.connect(self.documents_selected)
@@ -58,11 +59,11 @@ class OfferAwardsDialog(HistoryDialog):
 
         def fetch(con):
             awards = rfq_awards.get_awards(con,user,offer_id=offer_id)
-            return [HistoryRecord(a['id'],[str(a['id']),a['created_at'],a['economic'],a['payable'],
+            return [HistoryRecord(a['id'],[str(a['id']),a['created_at'].replace('T',' ').removesuffix('Z'),a['economic'],a['payable'],
                 str(sum(line['remaining'] for basket in rfq_purchase.receivable(con,user,a['id'])
                         if basket['offer_id']==offer_id for line in basket['lines']))],
                 a['effective'] and self.session.can('purchases.rfq.cancel',con),
-                '\n'.join([f'سبب القرار: {a["reason"]}',
+                '\n'.join([*([f'سبب القرار: {a["reason"]}'] if a['reason'] else []),
                     *[f'{line["supplier"]} · كمية {line["qty"]} · مستلم {line["received"]} · ملغى {line["cancelled"]} · متبقٍ {line["remaining"]}'
                       for line in a['lines']]])) for a in awards]
 
@@ -77,6 +78,8 @@ class OfferAwardsDialog(HistoryDialog):
             record = self.selected_record()
             self.receive_button.setEnabled(bool(record and not self._loading and int(record.cells[4]) > 0)
                 and self.session.can('purchases.post'))
+            self.receive_button.setToolTip('حدد اعتمادًا له كميات متبقية لهذا العرض'
+                if not self.receive_button.isEnabled() else 'استلام الكميات المتبقية لهذا المورد فقط')
             self.documents_button.setEnabled(bool(record) and not self._loading)
 
     def receive_selected(self):
