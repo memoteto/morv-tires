@@ -11,10 +11,11 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from morv import APP_ID
 from morv.core.text import ltr
-from morv.infra import keystore, paths, settings, vault
+from morv.infra import instance_lock, keystore, paths, settings, vault
 from morv.infra.db import migrator
 from morv.infra.db.connection import open_db, transaction
 from morv.infra.logs import log
@@ -398,11 +399,106 @@ def off_device_state(con) -> tuple[str, str]:
     return "ok", ""
 
 
+_USB_STAGE_LOCK = "usb-copy.lock"
+
+
+def _usb_stage_records() -> Path:
+    return paths.data_dir() / "usb-staging"
+
+
+def _forget_usb_stage(record: Path) -> None:
+    try:
+        record.unlink(missing_ok=True)
+        _fsync_dir(record.parent)
+    except OSError:
+        log.warning("تعذر حذف سجل ملف النسخ المؤقت: %s", record)
+
+
+def _reserve_usb_stage(target: Path) -> tuple[Path, Path]:
+    # Record ownership before creating the external file, so process death cannot hide it.
+    records = _usb_stage_records()
+    records.mkdir(exist_ok=True)
+    token = uuid4().hex
+    staged = target.with_name(f".{target.name}.{token}.part")
+    record = records / f"{token}.json"
+    with record.open("x", encoding="utf-8") as out:
+        json.dump({"folder": str(target.parent.resolve()), "name": staged.name}, out)
+        out.flush()
+        os.fsync(out.fileno())
+    _fsync_dir(records)
+    try:
+        with staged.open("xb"):
+            pass
+    except FileExistsError:
+        _forget_usb_stage(record)
+        raise
+    return record, staged
+
+
+def _remove_usb_stage(record: Path, staged: Path) -> bool:
+    try:
+        if not stat.S_ISREG(staged.lstat().st_mode):
+            return False
+        staged.unlink()
+    except OSError:
+        # Keep the record when a removable destination is absent or inaccessible.
+        return False
+    _forget_usb_stage(record)
+    return True
+
+
+def _sweep_usb_stages(con) -> list[Path]:
+    folder = usb_dir(con)
+    if not folder:
+        return []
+    removed = []
+    try:
+        if not folder.is_dir():
+            return []
+        with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
+            records = _usb_stage_records()
+            if not locked or not records.is_dir():
+                return []
+            resolved = folder.resolve()
+            for record in records.glob("*.json"):
+                if not re.fullmatch(r"[0-9a-f]{32}", record.stem):
+                    continue
+                try:
+                    if not stat.S_ISREG(record.lstat().st_mode):
+                        continue
+                    entry = json.loads(record.read_text(encoding="utf-8"))
+                    if not isinstance(entry, dict) or entry.get("folder") != str(resolved):
+                        continue
+                    name = entry.get("name")
+                    suffix = f".{record.stem}.part"
+                    if not isinstance(name, str) or not name.startswith(".") or not name.endswith(suffix):
+                        continue
+                    match = _NAME.fullmatch(name[1:-len(suffix)])
+                    if not match or match.group(4) != "mtb" or match.group(3) not in ("daily", "manual"):
+                        continue
+                    staged = resolved / name
+                    if _remove_usb_stage(record, staged):
+                        removed.append(staged)
+                except (OSError, ValueError):
+                    continue
+    except OSError:
+        log.warning("تعذر فحص ملفات النسخ الخارجية المؤقتة")
+    return removed
+
+
 def copy_to_usb(con, username: str | None = None) -> BackupResult:
+    with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
+        if not locked:
+            raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
+        return _copy_to_usb(con, username)
+
+
+def _copy_to_usb(con, username: str | None = None) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
     latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
-    staged = None
+    record = staged = None
+    published = False
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -416,9 +512,7 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
         if target.exists() and target.samefile(latest.path):
             raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
         # Only a completely written and verified sibling may replace the published copy.
-        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".part", dir=d)
-        staged = Path(name)
-        os.close(fd)
+        record, staged = _reserve_usb_stage(target)
         shutil.copy2(latest.path, staged)
         _fsync(staged)
         digest = _sha256(staged)
@@ -426,16 +520,17 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
         result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
         os.replace(staged, target)
+        published = True
         _fsync_dir(d)
     except (OSError, BackupError) as e:
         result = BackupResult(False, latest.path if latest else None, 0, "", str(e))
         _record(con, "usb_copy", "manual", started, result, username)
         raise BackupError(str(e)) from e
     finally:
-        if staged is not None:
-            try:
-                staged.unlink(missing_ok=True)
-            except OSError:
+        if record is not None:
+            if published:
+                _forget_usb_stage(record)
+            elif not _remove_usb_stage(record, staged):
                 log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     settings.put(con, "backup.last_usb_at", _now_s())
@@ -664,7 +759,7 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
 
 def run_scheduled(con, username: str | None = None) -> list[str]:
     done = []
-    stray = sweep_leftovers()
+    stray = sweep_leftovers() + _sweep_usb_stages(con)
     if stray:
         done.append(f"تنظيف ملفات مؤقتة من عملية متوقفة: {ltr(str(len(stray)))}")
     if not is_encryption_ready(con):
