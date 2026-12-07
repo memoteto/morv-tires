@@ -1,0 +1,43 @@
+name: FQA04 layout diagnostic 392
+on:
+  push:
+    branches: [diag/fqa04-layout-392]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, mask: 0}
+          - {os: windows-latest, mask: 1}
+          - {os: windows-latest, mask: 2}
+          - {os: windows-latest, mask: 4}
+          - {os: windows-latest, mask: 7}
+          - {os: ubuntu-latest, mask: 0}
+          - {os: ubuntu-latest, mask: 7}
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python tools/fqa04_activation_diag.py ${{ matrix.mask }}
+      - name: Original and new scroll regression
+        run: python -m unittest -v tests.test_ui_rfq_workspace.WorkspaceTest.test_ten_supplier_scroll_keeps_summary_under_its_supplier tests.test_ui_rfq_workspace.WorkspaceTest.test_ten_supplier_scroll_keeps_geometry_and_range_stable
+      - name: Exact RFQ sample sequence with measurements
+        if: success() || failure()
+        run: python tools/rfq_samples.py fqa04-visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fqa04-${{ matrix.os }}-${{ matrix.mask }}
+          path: fqa04-visual
+          if-no-files-found: warn
+          retention-days: 30

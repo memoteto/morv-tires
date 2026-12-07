@@ -10,6 +10,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.ui_audit import SIZES, _screen_config
 
 
+def _fqa04_snapshot(root, name, stage):
+    """Report measured geometry without changing the layout or assertion."""
+    if name != 'workspace_entry_terms':
+        return
+    table = root.table
+    def widget(w):
+        return dict(rect=w.geometry().getRect(), visible=w.isVisible(),
+                    hidden=w.isHidden(), hint=w.sizeHint().toTuple())
+    def bar(b):
+        return dict(value=b.value(), minimum=b.minimum(), maximum=b.maximum(),
+                    page=b.pageStep(), visible=b.isVisible(), rect=b.geometry().getRect())
+    def view(v):
+        return dict(widget=widget(v), viewport=widget(v.viewport()),
+                    horizontal=bar(v.horizontalScrollBar()), vertical=bar(v.verticalScrollBar()),
+                    columns=[v.columnWidth(i) for i in range(v.model().columnCount())])
+    print('FQA04_MEASURE', json.dumps(dict(
+        stage=stage, screen=root.screen().availableGeometry().getRect(),
+        root=widget(root), panel=widget(root.editing.panel), table=widget(table),
+        fixed_box=widget(table._fixed_box), summary_box=widget(table._summary_box),
+        bottom_gap=widget(table._bottom_gap), side_gap=widget(table._side_gap),
+        fixed=view(table.fixed), moving=view(table.view), summary=view(table.summary),
+        pending_fit=table._fit_timer.isActive()), ensure_ascii=True), flush=True)
+
+
 def capture(out):
     from datetime import date,timedelta
     from dataclasses import replace
@@ -302,7 +326,9 @@ def capture(out):
                         if name=='workspace_entry_add':
                             root.search_button.click()
                         if name=='workspace_entry_terms':
+                            _fqa04_snapshot(root, name, 'before_open')
                             root.editing.show_quote(sids[0])
+                            _fqa04_snapshot(root, name, 'after_open')
                         if name=='workspace_entry_lots':
                             root.editing.show_line(root.matrix.index(0,3))
                         if name=='workspace_search':
@@ -319,8 +345,11 @@ def capture(out):
                             if table.fixed.horizontalScrollBar().maximum():
                                 raise RuntimeError(f'{name}: fixed columns are clipped')
                             before = table.fixed.geometry()
+                            _fqa04_snapshot(root, name, 'before_scroll')
                             table.view.horizontalScrollBar().setValue(table.view.horizontalScrollBar().maximum())
+                            _fqa04_snapshot(root, name, 'immediate_scroll')
                             _settle(app)
+                            _fqa04_snapshot(root, name, 'after_settle')
                             if table.fixed.geometry()!=before:
                                 raise RuntimeError(f'{name}: fixed columns moved')
                             if table.summary.horizontalScrollBar().value()!=table.view.horizontalScrollBar().value():
