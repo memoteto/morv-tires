@@ -167,6 +167,17 @@ class BankReconciliationTest(unittest.TestCase):
                 self.fee("fee-key-0001", balance, reference, day)
         self.assertEqual(self.snapshot(), before)
 
+    def test_orphan_fee_scan_finds_only_fees_without_a_record(self):
+        from morv.infra import treasury
+        from tools.orphan_bank_fees import orphans
+        self.fee("fee-key-0001", 695000)
+        with transaction(self.con):
+            treasury.post_movement_in_transaction(self.con, self.admin, request_key="lost-key-1-fee", kind="expense",
+                amount=1000, memo="رسوم", money_account="1210", other_account="5260",
+                movement_date="2026-10-30", confirmed=True)
+        found = orphans(str(self.dir / "br.db"))
+        self.assertEqual([row[4] for row in found], ["lost-key-1-fee"])
+
     def test_fee_failure_after_the_expense_leaves_nothing_behind(self):
         before = self.snapshot()
         original = br._record
