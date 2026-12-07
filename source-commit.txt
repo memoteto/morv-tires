@@ -1,0 +1,5 @@
+source_ref=diag/purchase-request-audit-375
+source_sha=703b5a661c4fec980ded849ff7ab167d28661eca
+checkout_sha=584604ec122256410854f490974758d0f3ebce3f
+run_id=47743824227
+run_attempt=2
