@@ -1,0 +1,48 @@
+"""Checks the manual: headers, unique ids, internal links, no external resources, report coverage."""
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build  # noqa: E402
+
+
+def main(check_repo: bool) -> int:
+    problems = []
+    pages = build.load()
+    ids = [p["id"] for p in pages]
+    problems += [f"duplicate page id {i}" for i in {i for i in ids if ids.count(i) > 1}]
+    anchors = set(ids)
+    for p in pages:
+        if "<h1" not in p["body"]:
+            problems.append(f"{p['id']}: no h1")
+        if re.search(r"TODO|FIXME|lorem", p["body"], re.I):
+            problems.append(f"{p['id']}: placeholder text")
+        anchors |= set(re.findall(r'id="([^"]+)"', p["body"]))
+    for p in pages:
+        for href in re.findall(r'href="([^"]+)"', p["body"]):
+            if href.startswith("#"):
+                if href[1:] not in anchors:
+                    problems.append(f"{p['id']}: broken link {href}")
+            else:
+                problems.append(f"{p['id']}: external or file link {href}")
+        if re.search(r'(src|href)="https?:', p["body"]):
+            problems.append(f"{p['id']}: external resource")
+    if check_repo:
+        sys.path.insert(0, str(HERE.parent))
+        from morv.infra import reports
+        for key in reports.KEYS:
+            page = next((p for p in pages if p["id"] == f"r-{key}"), None)
+            if page is None:
+                problems.append(f"report {key}: no page r-{key}")
+            elif reports.TITLES[key] not in page["body"]:
+                problems.append(f"report {key}: title {reports.TITLES[key]!r} not on page")
+    for line in problems:
+        print("PROBLEM", line)
+    print(f"{len(pages)} pages, {len(problems)} problems")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main("--check-repo" in sys.argv))
