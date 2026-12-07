@@ -17,7 +17,7 @@ VIEW_PERMS = ("reports.view", "inventory.defective.classify", "inventory.defecti
 
 
 def can_view(session) -> bool:
-    return any(session.can(p) for p in VIEW_PERMS)
+    return any(session.can_read(p) for p in VIEW_PERMS)
 
 
 class DefectivePage(ListPage):

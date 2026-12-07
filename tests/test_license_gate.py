@@ -105,3 +105,19 @@ class LicenseWriteGateTest(unittest.TestCase):
         with self.assertRaises(LicenseError):
             open_db(missing_db, create=True, license_gate=self.gate)
         self.assertFalse(missing_db.exists())
+
+    def test_maintenance_cannot_admit_business_transaction(self):
+        from morv.infra.db.connection import NestedTransaction, _license_maintenance
+        before = list(self.con.iterdump())
+        self.expire()
+        for scope in ("login", "password", "backup_record", "backup_setting", "preference"):
+            with _license_maintenance(self.con, scope):
+                with self.assertRaises(sqlite3.DatabaseError):
+                    self.con.execute("UPDATE items SET price_retail=0")
+                with self.assertRaises(sqlite3.DatabaseError):
+                    self.con.execute("UPDATE users SET role='manager'")
+        with read_snapshot(self.con):
+            with self.assertRaises(NestedTransaction):
+                with _license_maintenance(self.con, "login"):
+                    self.fail("maintenance admitted an existing transaction")
+        self.assertEqual(list(self.con.iterdump()), before)

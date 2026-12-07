@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from morv.core.email_policy import EmailError
 from morv.infra import email_config, email_credentials, email_documents, email_transport, users
-from morv.infra.db.connection import db_path, open_db, read_snapshot, transaction
+from morv.infra.db.connection import db_path, open_db, read_snapshot, require_connection_write, transaction
 
 
 _PROCESS = uuid4().hex
@@ -132,6 +132,7 @@ def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=Fa
         raise EmailError("تعذر تسجيل محاولة البريد؛ لم يُطلب الإرسال") from error
 
     def authorize():
+        require_connection_write(con)
         with read_snapshot(con):
             _review(con, by, expected, credential_token)
 

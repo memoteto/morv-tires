@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from morv.core import security
-from morv.infra.db.connection import transaction
+from morv.infra.db.connection import _license_maintenance, transaction
 
 _TS = "%Y-%m-%d %H:%M:%S"
 
@@ -250,10 +250,16 @@ def change_own_password(con, user: User, old_password: str, new_password: str) -
     # Found in testing: the temporary password was accepted again, so the manager still knew it
     if new_password == old_password:
         raise AuthError("كلمة المرور الجديدة يجب أن تختلف عن الحالية")
-    set_password(con, user, user.id, new_password, must_change=False)
+    with _license_maintenance(con, "password"):
+        set_password(con, user, user.id, new_password, must_change=False)
 
 
 def login(con, username: str, password: str) -> User:
+    with _license_maintenance(con, "login"):
+        return _login(con, username, password)
+
+
+def _login(con, username: str, password: str) -> User:
     con.row_factory = sqlite3.Row
     r = con.execute("SELECT * FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
     con.row_factory = None

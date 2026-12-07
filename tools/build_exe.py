@@ -1,6 +1,8 @@
 """Build MorvTires.exe with PyInstaller in onedir mode."""
+import argparse
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,8 +16,27 @@ EXCLUDES = ["PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt
 DROP_AFTER = ["opengl32sw.dll"]
 
 
-def main() -> int:
+def _commercial_entry(directory: Path, public_key: str) -> Path:
+    key = bytes.fromhex(public_key)
+    if len(key) != 32:
+        raise ValueError("commercial public key must be 32 bytes")
+    entry = directory / "morv_commercial.py"
+    entry.write_text(
+        '"""Commercial Morv Tires launcher with the owner public key pinned at build time."""\n'
+        'import sys\nfrom morv.app.main import commercial_main\n'
+        f'if __name__ == "__main__":\n    sys.exit(commercial_main(bytes.fromhex({key.hex()!r})))\n',
+        encoding="utf-8")
+    return entry
+
+
+def main(argv=None) -> int:
     import PyInstaller.__main__
+
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--development", action="store_true", help="Development/CI build; not for distribution")
+    mode.add_argument("--commercial-public-key", help="Owner Ed25519 public key, 64 hexadecimal characters")
+    options = parser.parse_args(argv)
 
     sep = ";" if sys.platform == "win32" else ":"
     migrations = ROOT / "morv" / "infra" / "db" / "migrations"
@@ -29,9 +50,19 @@ def main() -> int:
             "--add-data", f"{ROOT / 'morv' / 'ui' / 'fonts'}{sep}morv/ui/fonts"]
     for mod in EXCLUDES:
         args += ["--exclude-module", mod]
-    PyInstaller.__main__.run(args)
+    with tempfile.TemporaryDirectory(prefix="morv-build-entry-") as folder:
+        if options.commercial_public_key is not None:
+            try:
+                args[0] = str(_commercial_entry(Path(folder), options.commercial_public_key))
+            except ValueError as e:
+                parser.error(str(e))
+            args += ["--paths", str(ROOT)]
+        PyInstaller.__main__.run(args)
 
     out = ROOT / "dist" / "MorvTires"
+    (out / "BUILD_MODE.txt").write_text(
+        "commercial\n" if options.commercial_public_key is not None else "development - not for distribution\n",
+        encoding="utf-8")
     for name in DROP_AFTER:
         for f in out.rglob(name):
             f.unlink()

@@ -110,6 +110,10 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        if session.license_gate is not None:
+            self._license_timer = QTimer(self)
+            self._license_timer.timeout.connect(self._sync_license_mode)
+            self._license_timer.start(5_000)
         self.alert_feed = feed_for(self.session, self)
         self.alert_feed.changed.connect(self._alert_count_changed)
         self.alert_feed.refresh()
@@ -204,6 +208,13 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.alert_button)
         return bar
 
+    def _sync_license_mode(self) -> None:
+        readonly = self.session.readonly
+        self.setWindowTitle(f"{APP_NAME} — قراءة فقط" if readonly else APP_NAME)
+        pos = self.nav.item(next(i for i, entry in enumerate(NAV) if entry[0] == "pos"))
+        flags = pos.flags()
+        pos.setFlags(flags & ~Qt.ItemFlag.ItemIsEnabled if readonly else flags | Qt.ItemFlag.ItemIsEnabled)
+
     def _shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
         QShortcut(QKeySequence("Ctrl+D"), self, activated=self.toggle_theme)
@@ -212,6 +223,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_global_search)
 
     def refresh_health(self) -> None:
+        self._sync_license_mode()
         status = backup_status.snapshot(self.con)
         lines = status.lines
         if not business_alerts.allowed(self.con, self.session.user, "backup"):
@@ -296,6 +308,8 @@ class MainWindow(QMainWindow):
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
                 or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+            return
         if alert.kind == 'backup':
             self.open_backup()
             return
@@ -324,6 +338,8 @@ class MainWindow(QMainWindow):
             page.open_filter('month')
 
     def open_contract(self, sale_id: int) -> None:
+        if self.session.readonly:
+            return
         self.go_key("installments")
         self.pages["installments"].open_form_for_sale(sale_id)
 
@@ -351,6 +367,9 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         key = NAV[row][0]
+        if key == "pos" and self.session.readonly:
+            self.nav.setCurrentRow(0)
+            return
         first_visit = key in self._builders
         # Build the page on first visit if it was deferred.
         if first_visit:
@@ -454,7 +473,7 @@ class MainWindow(QMainWindow):
                     page.open_filter("all")
             return
         self.go_key(key)
-        if key == "purchases":
+        if key == "purchases" and not self.session.readonly:
             self.pages["purchases"].open_form()
 
     def apply_theme(self) -> dict:
@@ -463,20 +482,20 @@ class MainWindow(QMainWindow):
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
-        settings.put(self.con, "ui.font_family", family)
-        settings.put(self.con, "ui.font_size", str(size))
+        settings.put_preference(self.con, "ui.font_family", family)
+        settings.put_preference(self.con, "ui.font_size", str(size))
         self.colors = self.apply_theme()
         self._refresh_icons()
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
         self.colors = self.apply_theme()
-        settings.put(self.con, "ui.theme", "dark" if self.dark else "light")
+        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light")
         self._refresh_icons()
 
     def toggle_sidebar(self) -> None:
         self.collapsed = not self.collapsed
-        settings.put(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
+        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
         self._apply_collapse()
         self._refresh_icons()
 

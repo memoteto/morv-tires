@@ -112,18 +112,20 @@ class LicenseRecoveryTest(unittest.TestCase):
         self.assertEqual(inventory.reconcile(self.con), [])
 
 
-    def test_worker_uses_the_guard_and_refuses_expired_scheduling(self):
+    def test_worker_uses_the_guard_and_preserves_backup_after_expiry(self):
         with patch.object(backup_job.paths, "db_path", return_value=self.path):
-            with patch.object(backup_job, "open_db", wraps=open_db) as opened:
-                backup_job.run_scheduled_alone(self.shop.admin.username, license_gate=self.gate)
-                opened.assert_called_once_with(self.path, license_gate=self.gate)
-            before = list(self.con.iterdump())
             self.expire()
+            before = self.shop.counts()
             with patch.object(backup_job, "open_db", wraps=open_db) as opened:
                 result = backup_job.run_scheduled_alone(self.shop.admin.username, license_gate=self.gate)
-                opened.assert_not_called()
-            self.assertTrue(result)
-            self.assertEqual(list(self.con.iterdump()), before)
+                opened.assert_called_once_with(self.path, license_gate=self.gate)
+            self.assertIn("نسخة يومية", result)
+            self.assertEqual(self.shop.counts(), before)
+            self.assertTrue(settings.get(self.con, "backup.last_daily_at"))
+            self.assertTrue(backup.list_backups()[0].encrypted)
+            with self.assertRaises(sqlite3.DatabaseError):
+                self.post()
+            self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_sale_latency_from_equal_starting_snapshots(self):
         self.shop.purchase(self.shop.tire, 40, 100000, "2024", "license-bench-buy")

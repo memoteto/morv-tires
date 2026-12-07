@@ -103,6 +103,8 @@ class PurchasesPage(QWidget):
         self.invoice_stack.setCurrentWidget(widget)
 
     def open_form(self) -> None:
+        if self.session.readonly:
+            return
         if self.form_page is not None:
             old = self.form_page
             if not confirm_discard_invoice(
@@ -168,7 +170,7 @@ class PurchasesListPage(ListPage):
         self.reload(keep_id=self.current_id)
 
     def can_view(self, con=None) -> bool:
-        return self.session.can("purchases.post", con) or self.session.can("items.cost_view", con)
+        return self.session.can_read("purchases.post", con) or self.session.can("items.cost_view", con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -221,6 +223,8 @@ class PurchasesListPage(ListPage):
                                        lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
 
     def open_return(self, inv) -> None:
+        if self.session.readonly:
+            return
         dlg = PurchaseReturnDialog(self.session, inv.supplier_id, inv.supplier_name, self, invoice_id=inv.id)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=inv.id)

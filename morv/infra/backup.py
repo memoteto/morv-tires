@@ -18,7 +18,8 @@ from morv.core.licensing import LicenseError
 from morv.core.text import ltr
 from morv.infra import instance_lock, keystore, paths, settings, vault
 from morv.infra.db import migrator
-from morv.infra.db.connection import open_db, open_reader, transaction
+from morv.infra.db.connection import (_license_maintenance, db_path, license_readonly, open_db, open_reader,
+                                     read_snapshot, require_connection_write, resolve_license_gate, transaction)
 from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
 from morv.infra.users import audit
@@ -106,6 +107,11 @@ def verify_db_file(path) -> tuple:
 
 
 def _record(con, action, kind, started, result: BackupResult, username=None) -> None:
+    with _license_maintenance(con, "backup_record"):
+        _record_run(con, action, kind, started, result, username)
+
+
+def _record_run(con, action, kind, started, result: BackupResult, username=None) -> None:
     has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='backup_runs'").fetchone()
     if not has:
         return
@@ -123,6 +129,20 @@ def _record(con, action, kind, started, result: BackupResult, username=None) -> 
             "VALUES (?,?,?,?,?,?,?,?,?)",
             (action, kind, started, _now_s(), result.path.name if result.path else None,
              result.size_bytes, result.sha256 or None, "ok" if result.ok else "failed", result.detail))
+
+
+def _put_backup_status(con, key: str, value: str) -> None:
+    if key not in ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at"):
+        raise ValueError("not a backup status key")
+    with _license_maintenance(con, "backup_setting"):
+        settings.put(con, key, value)
+
+
+def _require_key_change(con) -> None:
+    try:
+        require_connection_write(con)
+    except LicenseError as e:
+        raise BackupError(str(e)) from e
 
 
 # ---------- Encryption: setup and keys ----------
@@ -160,6 +180,7 @@ def store_keyring(con, ring: dict, scheme: str) -> None:
 
 
 def setup_encryption(con, password: str, recovery_key: str) -> None:
+    _require_key_change(con)
     ring, scheme = prepare_keyring(password, recovery_key)
     with transaction(con):
         store_keyring(con, ring, scheme)
@@ -190,7 +211,8 @@ def _prove_legacy_key(con, ring: dict, dek: bytes) -> bool:
             continue
         tried += 1
         if vault.opens_with(b.path, dek):
-            settings.put(con, "backup.keyring", json.dumps(vault.with_fingerprint(ring, dek)))
+            with _license_maintenance(con, "backup_setting"):
+                settings.put(con, "backup.keyring", json.dumps(vault.with_fingerprint(ring, dek)))
             return True
     return False
 
@@ -209,6 +231,7 @@ def _checked_device_dek(con) -> bytes:
 
 
 def relink_device(con, secret: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, secret)
     scheme = _save_device_key(dek)
@@ -217,6 +240,7 @@ def relink_device(con, secret: str) -> None:
 
 
 def change_backup_password(con, current_secret: str, new_password: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     scheme = _save_device_key(dek)
@@ -225,6 +249,7 @@ def change_backup_password(con, current_secret: str, new_password: str) -> None:
 
 
 def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str) -> None:
+    _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
@@ -272,6 +297,8 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     dest.mkdir(parents=True, exist_ok=True)
     started = _now_s()
     encrypted = is_encryption_ready(con) and not plain
+    if not encrypted and license_readonly(con):
+        raise BackupError("في وضع القراءة فقط يلزم إنشاء نسخة احتياطية مشفّرة")
 
     def keys():
         return _checked_device_dek(con), _keyring(con)
@@ -284,7 +311,7 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
         raise BackupError(f"فشلت النسخة الاحتياطية: {e}") from e
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
-        settings.put(con, "backup.last_ok_at", _now_s())
+        _put_backup_status(con, "backup.last_ok_at", _now_s())
     return result
 
 
@@ -293,7 +320,7 @@ def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
     if not isinstance(secret, str) or not secret:
         raise BackupError("أدخل كلمة مرور النسخ الاحتياطي أو مفتاح الاسترداد")
     try:
-        with closing(open_reader(source)) as con:
+        with closing(open_reader(source)) as con, read_snapshot(con):
             ring = _keyring(con)
             dek = vault.unlock(ring, secret)
             if vault.matches(ring, dek) is False:
@@ -303,6 +330,18 @@ def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
             return _write_backup(con, "manual", dest, lambda: (dek, ring))
     except (OSError, sqlite3.Error, vault.VaultError, BackupError) as e:
         raise BackupError(f"تعذّر تصدير النسخة المشفّرة: {e}") from e
+
+
+def backup_with_secret(con, secret: str, username: str | None = None) -> BackupResult:
+    started = _now_s()
+    try:
+        result = export_encrypted_readonly(db_path(con), paths.backups_dir(), secret)
+    except BackupError as e:
+        _record(con, "backup", "manual", started, BackupResult(False, None, 0, "", str(e)), username)
+        raise
+    _record(con, "backup", "manual", started, result, username)
+    _put_backup_status(con, "backup.last_ok_at", _now_s())
+    return result
 
 
 # ---------- Listing and retention ----------
@@ -562,7 +601,7 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
             elif not _remove_usb_stage(record, staged):
                 log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
-    settings.put(con, "backup.last_usb_at", _now_s())
+    _put_backup_status(con, "backup.last_usb_at", _now_s())
     return result
 
 
@@ -592,7 +631,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
         shutil.rmtree(tmp, ignore_errors=True)
     _record(con, "restore_test", "manual", started, result, username)
     if result.ok:
-        settings.put(con, "backup.last_test_at", _now_s())
+        _put_backup_status(con, "backup.last_test_at", _now_s())
     return result
 
 
@@ -715,6 +754,7 @@ def _require_restore_license(license_gate: LicenseGate | None) -> None:
 
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
                  *, license_gate: LicenseGate | None = None) -> Path | None:
+    license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
     db = Path(db_path)
     src = Path(backup_path)
@@ -810,7 +850,7 @@ def run_scheduled(con, username: str | None = None) -> list[str]:
     if last is None or last.date() < today:
         try:
             create_backup(con, "daily", username=username)
-            settings.put(con, "backup.last_daily_at", _now_s())
+            _put_backup_status(con, "backup.last_daily_at", _now_s())
             done.append("نسخة يومية")
             for p in prune():
                 done.append(f"حُذفت نسخة قديمة {p.name}")

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from morv.core.email_policy import EmailError
 from morv.infra import email_config, settings, users
-from morv.infra.db.connection import db_path, open_db, read_snapshot, transaction
+from morv.infra.db.connection import db_path, open_db, read_snapshot, require_connection_write, transaction
 
 
 UNAVAILABLE = "تعذر الوصول إلى مخزن كلمات المرور الآمن؛ استخدم الإدخال اليدوي"
@@ -71,6 +71,7 @@ def _current(con, by, config):
 
 
 def test_and_remember(reader, by, config, password):
+    require_connection_write(reader)
     old = _current(reader, by, config)
     if not isinstance(password, str) or not password or len(password) > 4096:
         raise EmailError("أدخل كلمة مرور تطبيق البريد")
@@ -79,6 +80,7 @@ def test_and_remember(reader, by, config, password):
     path = db_path(reader)
     slot = _slot(reader)
     with closing(open_db(path)) as con:
+        require_connection_write(con)
         if _current(con, by, config) != old:
             raise EmailError(CHANGED)
         token = uuid4().hex
