@@ -1,0 +1,5 @@
+source_ref=fix/purchase-audit-capture-stability
+source_sha=bbd18e8ca5f6b35d00d8140ed78b9d047e3a92a2
+checkout_sha=9800b598218109ac935f6898235f68baad5888b0
+run_id=47755156135
+run_attempt=1
