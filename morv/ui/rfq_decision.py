@@ -1,12 +1,12 @@
 """Independent need entry and supplier decision matrix with centrally priced purchase plans."""
-from dataclasses import replace
 
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit
 
 from morv.core.money import fmt
-from morv.core.rfq_compare import Pick, build_plan, compare_offers, dot_notes, line_issues, offer_issues, search
+from morv.core.rfq_compare import dot_notes
+from morv.core.rfq_decide import decide
 from morv.core.text import ltr
 from morv.infra import rfq_comparison
 from morv.infra.db.connection import DatabaseFailure
@@ -272,71 +272,10 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             button.setEnabled(False)
 
         def load(con):
-            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=self.advisory)
-            ranking, plan, note, method = {}, None, '', 'manual'
-            found = None
-            cells, eligible = {}, {}
-            by_need = {n.request_line_id:n for n in data.needs}
-            for oi,offer in enumerate(data.offers):
-                issues = offer_issues(offer,data.today)
-                for li,line in enumerate(offer.lines):
-                    key = (line.request_line_id,oi)
-                    cells.setdefault(key,[]).append((li,line))
-                    need = by_need[line.request_line_id]
-                    if not issues and not line_issues(need,line,offer.terms) and line.available_qty>=need.qty:
-                        eligible.setdefault(key,[]).append(line)
-            if data.needs:
-                ranked = compare_offers(data.needs,data.offers,price_basket,data.today,cancelled=cancelled,
-                                        prefer_warning_free=self.advisory)
-                ranking = {r.offer_index:r for r in ranked}
-                if self.advisory or operation=='suggestion':
-                    found = search(data.needs,data.offers,price_basket,data.today,cancelled=cancelled,
-                                   prefer_warning_free=self.advisory)
-                    if self.advisory and not found.proven:
-                        # A bounded distribution must not discard a known feasible single-supplier plan.
-                        baseline = next((r.plan for r in ranked if r.plan and r.plan.complete), None)
-                        def plan_key(candidate):
-                            return bool(candidate.warnings), candidate.economic, candidate.payable
-                        if baseline and (not found.plan or plan_key(baseline) < plan_key(found.plan)):
-                            found = replace(found, plan=baseline)
-                if operation=='best_complete':
-                    full = [r for r in ranked if r.plan and r.plan.complete]
-                    if full:
-                        proven = all(r.proven for r in ranked)
-                        plan, method = full[0].plan, 'best_complete' if proven and len(selection)>1 else 'manual'
-                        if len(selection)==1:
-                            note = ('النتيجة التقديرية للعرض المحدد' if self.advisory else
-                                    'كميات الشراء محسوبة من العرض المحدد؛ راجعها واكتب سبب الاعتماد.')
-                        else:
-                            note = ('أفضل مورد واحد بالتكلفة الاقتصادية' if proven else
-                                    'عرض كامل عُثر عليه دون إثبات الأمثلية' if self.advisory else
-                                    'عرض كامل عُثر عليه دون إثبات الأمثلية؛ يلزم اعتماد يدوي مع سبب')
-                    else:
-                        note = 'لا يوجد عرض كامل متحقق آليًا؛ راجع الاشتراطات أو اختر يدويًا.'
-                elif operation=='suggestion':
-                    plan, method = found.plan, 'suggestion'
-                    note = (('أقل تكلفة محسوبة بين الموردين' if self.advisory else 'أفضل توزيع للشراء') if found.proven else
-                            'اقتراح محدود؛ لم تثبت الأمثلية') if plan else (
-                                'لا توجد تغطية كاملة مؤهلة' if found.proven else
-                                'لم يعثر البحث المحدود على تغطية كاملة؛ لا يعني ذلك تعذرها')
-                    if not plan and found.reasons:
-                        note += ': '+' · '.join(found.reasons)
-                    if self.advisory and plan and plan.warnings:
-                        note = 'نتيجة تقديرية تحتاج مراجعة التنبيهات'
-                elif any(picks.values()):
-                    chosen = [Pick(oi,li,picks[lid]) for oi,o in enumerate(data.offers)
-                              for li,lid in enumerate(o.line_ids) if picks.get(lid)]
-                    where = {lid for offer in data.offers for lid in offer.line_ids}
-                    if any(qty and lid not in where for lid,qty in picks.items()):
-                        note = 'بعض الدفعات المختارة لم تعد مربوطة بالاحتياج؛ راجع الربط أو صفّر كميات الشراء.'
-                    else:
-                        try:
-                            plan = build_plan(data.needs,data.offers,chosen,price_basket,data.today)
-                        except ValueError as error:
-                            note = str(error)
-            if not wanted:
-                note = 'أدخل الكميات المطلوبة؛ المتاح ليس هو الاحتياج.'
-            return data, ranking, plan, note, method, cells, eligible, found
+            advisory = self.advisory
+            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory)
+            return (data, *decide(data,operation=operation,picks=picks,wanted=wanted,selection=selection,
+                                  advisory=advisory,price=price_basket,cancelled=cancelled))
 
         run_async(load,lambda result,error:self.loaded(serial,result,error),self,self.session.con)
 
@@ -350,20 +289,39 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         for button in (self.best_button,self.suggest_button,self.reload_button):
             button.setEnabled(True)
         if error:
-            self.plan = None
-            self.ranking.clear()
-            self.eligible_cells.clear()
-            self.totals.beginResetModel()
-            self.totals.endResetModel()
-            self.plan_model.reset_rows([])
-            self.total.setText('لا يوجد حساب محدث؛ راجع مصادر المقارنة')
-            self.approve_button.setEnabled(False)
-            self.set_feedback('تعذر تحديث المقارنة: '+error)
-            if self.advisory:
-                self.advisory_alert = True
-                self.update_advisory_options()
+            self._load_failed(error)
             return
         data, self.ranking, plan, note, self.method, self.cells, self.eligible_cells, found = result
+        self._adopt(serial,data,plan)
+        self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
+        self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
+        if self.advisory:
+            self.references.clear()
+        self.references.ensure([r['item_id'] for r in self.entries])
+        self._show_message(data,plan,note)
+        self._show_plan(data,plan)
+        self.financial_button.setEnabled(bool(self.financial_rows()))
+        self.update_savings()
+        self.show_advisory_result(found)
+        self._advisory_tail(plan,found)
+        self.fit_plan_details()
+        self.update_approval()
+
+    def _load_failed(self, error):
+        self.plan = None
+        self.ranking.clear()
+        self.eligible_cells.clear()
+        self.totals.beginResetModel()
+        self.totals.endResetModel()
+        self.plan_model.reset_rows([])
+        self.total.setText('لا يوجد حساب محدث؛ راجع مصادر المقارنة')
+        self.approve_button.setEnabled(False)
+        self.set_feedback('تعذر تحديث المقارنة: '+error)
+        if self.advisory:
+            self.advisory_alert = True
+            self.update_advisory_options()
+
+    def _adopt(self, serial, data, plan):
         self.matrix.beginResetModel()
         self.totals.beginResetModel()
         self.data, self.plan = data, plan
@@ -388,11 +346,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.ready_serial = serial
         self.matrix.endResetModel()
         self.totals.endResetModel()
-        self.best_button.setChecked(bool(plan) and self.operation=='best_complete')
-        self.suggest_button.setChecked(bool(plan) and self.operation=='suggestion')
-        if self.advisory:
-            self.references.clear()
-        self.references.ensure([r['item_id'] for r in self.entries])
+
+    def _show_message(self, data, plan, note):
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
                            'حدد كميات الشراء أو اضغط حساب المطلوب.' if self.single_offer else
                            'اختر عرضًا كاملًا أو اقتراحًا أو أدخل كميات الشراء يدويًا.')
@@ -410,6 +365,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.conditions.setVisible(not self.advisory and
             (self.reason_field.isVisibleTo(self.conditions) or self.shortfall_field.isVisibleTo(self.conditions)))
         self.shortfall.setChecked(False)
+
+    def _show_plan(self, data, plan):
         rows = []
         if plan:
             for index, price in plan.baskets:
@@ -431,9 +388,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         else:
             self.total.setText('أدخل الكميات المطلوبة للمقارنة' if self.advisory else 'لم تحدد خطة شراء صالحة بعد.')
         self.plan_model.reset_rows(rows)
-        self.financial_button.setEnabled(bool(self.financial_rows()))
-        self.update_savings()
-        self.show_advisory_result(found)
+
+    def _advisory_tail(self, plan, found):
         if self.advisory:
             self.advisory_alert = bool(self.wanted() and (
                 not plan or not plan.complete or plan.warnings or
@@ -441,8 +397,6 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             if self.advisory_proven and self.operation=='suggestion':
                 self.status.hide()
             self.update_advisory_options()
-        self.fit_plan_details()
-        self.update_approval()
 
     def clear_picks(self):
         self.finish_editors()
