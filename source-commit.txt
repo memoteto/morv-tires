@@ -1,0 +1,5 @@
+source_ref=feat/lic01-protected-startup-restore
+source_sha=ee1358609109716be891fcff0eb2a3e84fdbd521
+checkout_sha=1a519ded263a9c2759b80ed5de810639b8934977
+run_id=47776077304
+run_attempt=1
