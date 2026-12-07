@@ -1,0 +1,5 @@
+source_ref=feat/lic01-readonly-recovery-verification
+source_sha=eb1f20eed2cf5da944dc9ecb0beb2236fac38028
+checkout_sha=a11c681c4c4ff1b6a5889b1053700cdefffdd97d
+run_id=47782148248
+run_attempt=1
