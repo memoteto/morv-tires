@@ -116,8 +116,44 @@ class OwnerManagerUITest(unittest.TestCase):
         win.refresh()
         self.assertEqual(win.model.rowCount(), 1)
         win.table.selectRow(0)
+        selected_before = win.selected()
+        enabled_before = win.copy_button.isEnabled()
         win.copy_token()
-        self.assertEqual(app.clipboard().text(), dlg.record.token)
+        copied = app.clipboard().text()
+        if copied != dlg.record.token:
+            from PySide6.QtCore import QItemSelectionModel
+            from PySide6.QtTest import QTest
+
+            index = win.model.index(0, 0)
+            print("LIC03_COPY_DIAG initial",
+                  {"selected": selected_before == dlg.record, "enabled": enabled_before,
+                   "index_valid": index.isValid(), "flags": str(win.model.flags(index)),
+                   "current_valid": win.table.currentIndex().isValid(),
+                   "selected_indexes": len(win.table.selectionModel().selectedIndexes()),
+                   "view_visible": win.table.isVisible(), "notice": win.notice.text(),
+                   "clipboard_empty": not copied}, flush=True)
+            app.processEvents()
+            win.copy_token()
+            print("LIC03_COPY_DIAG after_events",
+                  {"selected": win.selected() == dlg.record,
+                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
+            app.clipboard().setText("LIC03 clipboard probe")
+            print("LIC03_COPY_DIAG clipboard_roundtrip",
+                  app.clipboard().text() == "LIC03 clipboard probe", flush=True)
+            win.table.selectionModel().setCurrentIndex(
+                index, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+            win.copy_token()
+            print("LIC03_COPY_DIAG explicit_selection",
+                  {"selected": win.selected() == dlg.record, "enabled": win.copy_button.isEnabled(),
+                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
+            win.table.clearSelection()
+            QTest.mouseClick(win.table.viewport(), Qt.MouseButton.LeftButton,
+                             pos=win.table.visualRect(index).center())
+            win.copy_token()
+            print("LIC03_COPY_DIAG mouse_selection",
+                  {"selected": win.selected() == dlg.record, "enabled": win.copy_button.isEnabled(),
+                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
+        self.assertEqual(copied, dlg.record.token)
         win.copy_message()
         self.assertIn(dlg.record.token, app.clipboard().text())
         win.search.setText("missing")
