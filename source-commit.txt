@@ -1,0 +1,5 @@
+source_ref=fix/financial-document-seals
+source_sha=db62c9e7551e934460d4974165488ecc206abeda
+checkout_sha=c02aa90fb062d6d5ca9996504b4676bc800c46c9
+run_id=47856542221
+run_attempt=1
