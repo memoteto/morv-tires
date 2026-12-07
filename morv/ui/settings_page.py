@@ -88,7 +88,8 @@ class SettingsPage(PageFrame):
 
         cards = []
         for title, icon_name, routes in SETTINGS_GROUPS:
-            allowed = [r for r in routes if (r[3] is None or session.can(r[3]))
+            allowed = [r for r in routes if (r[3] is None or
+                       (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
                        and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
             if not allowed:
                 continue
@@ -164,7 +165,8 @@ class SettingsPage(PageFrame):
         if key not in self.destinations:
             return False
         title, permission = self._routes[key]
-        if permission is not None and not self.session.can(permission):
+        allowed = self.session.can_read if key == "audit" else self.session.can
+        if permission is not None and not allowed(permission):
             return False
         if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
             return False
@@ -525,7 +527,7 @@ class AuditTab(QWidget):
             field("إلى تاريخ", self.to_date),
         ], max_columns=3)
         inner.addWidget(self.filters)
-        self.model = AuditModel(session.con, can_read=lambda: session.can("users.manage"))
+        self.model = AuditModel(session.con, can_read=lambda: session.can_read("users.manage"))
         self.view = _table(self.model)
         self.view.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.columns = AdaptiveTableColumns(self.view, {0: 200, 1: 170, 2: 220, 3: 448}, {})
@@ -563,7 +565,7 @@ class AuditTab(QWidget):
         self.filter_timer.start()
 
     def _fill_choices(self):
-        allowed = self.session.can("users.manage")
+        allowed = self.session.can_read("users.manage")
         names, actions = users.audit_filter_choices(self.session.con) if allowed else ([], [])
         for combo, label, choices in (
                 (self.user_filter, "كل المستخدمين", [(n or "بلا مستخدم مسجل", n) for n in names]),
@@ -587,7 +589,7 @@ class AuditTab(QWidget):
 
     def apply_filters(self):
         self.filter_timer.stop()
-        if not self.session.can("users.manage"):
+        if not self.session.can_read("users.manage"):
             self._fill_choices()
             self.model.clear()
             self.count.setText("لا تملك صلاحية الاطلاع على سجل العمليات")
@@ -601,7 +603,7 @@ class AuditTab(QWidget):
             self.count.setText(str(exc))
 
     def _show_reference(self, index, *_args):
-        visible = index.isValid() and self.session.can("users.manage") and index.row() < len(self.model.rows)
+        visible = index.isValid() and self.session.can_read("users.manage") and index.row() < len(self.model.rows)
         entity, entity_id = self.model.rows[index.row()][4:6] if visible else (None, None)
         self.record_ref.setText(f"مرجع السجل: {entity_label(entity)} · الرقم الداخلي {ltr(entity_id)}"
                                 if entity and entity_id else "")
@@ -614,7 +616,7 @@ class AuditTab(QWidget):
         self.more_btn.setEnabled(count > 0)
 
     def load_older(self) -> None:
-        if self.filter_timer.isActive() or not self.session.can("users.manage"):
+        if self.filter_timer.isActive() or not self.session.can_read("users.manage"):
             self.apply_filters()
             return
         if not self.model.load_more():
@@ -736,7 +738,7 @@ class BackupTab(QWidget):
 
     def open_security_settings(self) -> None:
         self._refresh_permissions()
-        self.relink_btn.setVisible(backup.device_dek(self.session.con) is None)
+        self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(self.session.con) is None)
         self.security_dialog.open()
 
     @staticmethod
@@ -752,7 +754,7 @@ class BackupTab(QWidget):
 
     def _refresh_permissions(self) -> None:
         # The tab can outlive the role or permission it was built with.
-        manager = users.is_active_manager(self.session.con, self.session.user)
+        manager = not self.session.readonly and users.is_active_manager(self.session.con, self.session.user)
         for widget in (self.usb_dir, self.pick_btn, self.save_usb_btn):
             widget.setEnabled(manager)
         self.pw_btn.setVisible(manager)
@@ -761,7 +763,7 @@ class BackupTab(QWidget):
 
     def _allow_sensitive(self, *, restore: bool = False) -> bool:
         allowed = (self.session.can("backup.restore") if restore
-                   else users.is_active_manager(self.session.con, self.session.user))
+                   else not self.session.readonly and users.is_active_manager(self.session.con, self.session.user))
         if not allowed:
             self._refresh_permissions()
             self.notice.show_message("لا تملك صلاحية تنفيذ هذه العملية")
@@ -786,7 +788,7 @@ class BackupTab(QWidget):
         self.stat_test[2].setText("يُجرى تلقائيًا كل 7 أيام")
         level, text = backup.health(con)
         self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
-        self.relink_btn.setVisible(backup.device_dek(con) is None)
+        self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(con) is None)
         self.columns.schedule()
 
     def _selected(self) -> backup.BackupInfo | None:
@@ -799,7 +801,14 @@ class BackupTab(QWidget):
 
     def backup_now(self) -> None:
         try:
-            r = backup.create_backup(self.session.con, "manual", username=self.session.user.username)
+            con = self.session.con
+            if self.session.readonly and backup.is_encryption_ready(con) and backup.device_key_state(con) != "ok":
+                dlg = SecretDialog("نسخة احتياطية مشفّرة", "كلمة مرور النسخ أو مفتاح الاسترداد", parent=self)
+                if dlg.exec() != QDialog.DialogCode.Accepted:
+                    return
+                r = backup.backup_with_secret(con, dlg.secret, self.session.user.username)
+            else:
+                r = backup.create_backup(con, "manual", username=self.session.user.username)
             self.notice.show_message(f"تمت النسخة: {r.path.name} · {r.detail}", "success")
         except backup.BackupError as e:
             self.notice.show_message(str(e))
@@ -881,8 +890,12 @@ class BackupTab(QWidget):
         self.notice.show_message("أُنشئ مفتاح استرداد جديد. المفتاح القديم يفتح النسخ القديمة فقط.", "success")
 
     def relink(self) -> None:
+        if self.session.readonly:
+            return
         dlg = SecretDialog("إعادة ربط الجهاز", "كلمة مرور النسخ أو مفتاح الاسترداد", parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        if self.session.readonly:
             return
         try:
             backup.relink_device(self.session.con, dlg.secret)

@@ -30,6 +30,9 @@ def _status_label(row):
 
 
 def handoff(session, data, open_url, notice, success_text):
+    if session.readonly:
+        notice.show_message("انتهت صلاحية الترخيص؛ البيانات للقراءة فقط")
+        return
     by = session.user
     try:
         attempt = whatsapp_history.begin(session.con, by, data)

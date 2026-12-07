@@ -78,8 +78,56 @@ def _restore_allowed(license_gate, warn) -> bool:
     return True
 
 
+def commercial_main(trusted_public_key: bytes, argv: list[str] | None = None) -> int:
+    """The commercial launcher pins the public key and never falls back to unlicensed operation."""
+    from contextlib import ExitStack
+
+    from morv.core.licensing import LicenseError
+    from morv.infra.license_gate import owned_gate
+
+    argv = list(sys.argv if argv is None else argv)
+    if EIR_PREPARE in argv[1:]:
+        return main(argv)
+    if not isinstance(trusted_public_key, bytes) or len(trusted_public_key) != 32:
+        return _startup_error(argv, "الترخيص", "مفتاح التحقق الخاص بالإصدار غير صالح")
+    with ExitStack() as stack:
+        try:
+            gate = stack.enter_context(owned_gate(trusted_public_key, wait=4.0))
+        except (LicenseError, OSError) as e:
+            return _startup_error(argv, "الترخيص", str(e))
+        return main(argv, license_gate=gate)
+
+
+def _license_open_error(argv, error) -> int:
+    """Older schemas must not migrate without a license, but encrypted recovery stays available."""
+    from morv.infra import backup, paths
+
+    source = paths.db_path()
+    if not source.is_file() or source.stat().st_size == 0:
+        return _startup_error(argv, "الترخيص", str(error))
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from morv.ui import theme, widgets
+    from morv.ui.settings_page import SecretDialog
+
+    app = QApplication(argv)
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    if widgets.ask(None, "الترخيص", f"{error}\n\nهل تريد حفظ نسخة مشفّرة من بياناتك الحالية؟"):
+        dlg = SecretDialog("حفظ نسخة مشفّرة", "كلمة مرور النسخ أو مفتاح الاسترداد")
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            try:
+                result = backup.export_encrypted_readonly(source, paths.backups_dir(), dlg.secret)
+            except backup.BackupError as e:
+                widgets.info(None, "النسخ الاحتياطي", str(e), error=True)
+            else:
+                widgets.info(None, "النسخ الاحتياطي", f"حُفظت النسخة المشفّرة: {result.path.name}")
+        widgets.dispose(dlg, app)
+    del app
+    return 1
+
+
 def main(argv: list[str] | None = None, *, license_gate=None) -> int:
-    """The injected gate is for integration validation; release activation is not enabled yet."""
     argv = list(sys.argv if argv is None else argv)
     if EIR_PREPARE in argv[1:]:     # background helper: no instance lock, no migrations, no Qt
         from morv.infra import eir_worker
@@ -89,6 +137,14 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
         if sys.stderr is not None:      # A windowed build has no streams; writing to one would hang it
             sys.stderr.write("وسيطة غير معروفة: " + " ".join(unknown) + "\n")
         return 2
+    from morv.infra import paths
+    from morv.infra.db.connection import bind_live_license
+
+    with bind_live_license(paths.db_path(), license_gate):
+        return _run(argv, license_gate)
+
+
+def _run(argv, license_gate) -> int:
     selfcheck = SELFCHECK in argv
     import sqlite3
 
@@ -117,11 +173,9 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
     except WhatsAppError:
         log.warning("تعذر تنظيف بعض ملفات واتساب المؤقتة؛ لم تُمس ملفات المستخدم")
     try:
-        if license_gate is not None:
-            license_gate.require_write()
         con = open_main_db(license_gate=license_gate)
     except LicenseError as e:
-        return _startup_error(argv, "الترخيص", str(e))
+        return _license_open_error(argv, e)
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
         return _cannot_open(argv, e)
@@ -160,6 +214,11 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
 
     # First run, or restore on a new device; resumes an interrupted one
     if not setup.is_complete(con):
+        if license_gate is not None and not license_gate.can_write():
+            from morv.ui.widgets import info
+            info(None, "الترخيص", "يلزم ترخيص سارٍ لإكمال إعداد المحل. لم تتغير بياناتك.", error=True)
+            con.close()
+            return 1
         wiz = SetupWizard(con)
         if wiz.exec() != QDialog.DialogCode.Accepted:
             con.close()
@@ -260,7 +319,14 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
 
     show_login()
     code = app.exec()
+    from morv.ui import workers
     from morv.ui.widgets import dispose
+    runner = state.get("runner")
+    if runner is not None:
+        from shiboken6 import isValid
+        if isValid(runner):
+            runner.wait()
+    workers.wait_all()
     dispose(state.get("window"), app)
     state["window"] = None
     state["eir"].stop()

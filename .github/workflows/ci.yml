@@ -183,7 +183,7 @@ jobs:
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: بناء MorvTires.exe
-        run: python tools/build_exe.py
+        run: python tools/build_exe.py --development
       - name: قائمة المكونات (SBOM) داخل الحزمة
         shell: pwsh
         run: |

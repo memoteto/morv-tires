@@ -37,6 +37,8 @@ class InstallmentsPage(QStackedWidget):
         self.addWidget(self.list_page)
 
     def open_form(self, sale: tuple) -> None:
+        if self.session.readonly:
+            return
         if self.form_page is not None:
             self.removeWidget(self.form_page)
             self.form_page.deleteLater()
@@ -54,6 +56,8 @@ class InstallmentsPage(QStackedWidget):
         self.open_form(sale)
 
     def open_collect(self, contract_id: int) -> None:
+        if self.session.readonly:
+            return
         if self.collect_page is not None:
             self.removeWidget(self.collect_page)
             self.collect_page.deleteLater()
@@ -151,7 +155,7 @@ class ContractsPage(ListPage):
         super().set_filter(key, **kwargs)
 
     def fetch(self, con, query, filter_key, offset):
-        if not self.can_edit(con):
+        if not self.session.can_read("installments.manage", con):
             return []
         if filter_key == "reminders":
             view = whatsapp_reminders.reminder_list_view(con, self.session.user, query=query,
@@ -181,7 +185,7 @@ class ContractsPage(ListPage):
         self._kpi_values["active"][1].setText(f"{k.active_count} عقدًا")
 
     def total(self) -> str:
-        if not self.can_edit():
+        if not self.session.can_read("installments.manage"):
             return "لا تملك صلاحية الاطلاع على عقود التقسيط"
         if self.filter_key == "reminders" and self._reminder_count is not None:
             return f"{ltr(str(self._reminder_count))} عقد للتذكير اليوم"

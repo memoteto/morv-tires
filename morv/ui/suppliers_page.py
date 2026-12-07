@@ -78,7 +78,7 @@ class SuppliersPage(ListPage):
         if extra:
             self.summary_section("بيانات إضافية", "truck")
             self.summary_details(extra)
-        if self.session.can("purchases.post") or self.session.can("items.cost_view"):
+        if self.session.can_read("purchases.post") or self.session.can("items.cost_view"):
             count, total = purchase_view.supplier_totals(self.session.con, s.id)
             self.summary_metrics([("فواتير الشراء", ltr(str(count))),
                                   ("إجمالي الفواتير", f"{ltr(fmt(total))} جنيه")])

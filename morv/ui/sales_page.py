@@ -35,7 +35,7 @@ class SalesPage(ListPage):
         self.add_btn.setVisible(False)      # starting a sale from here is not built; unbuilt actions are hidden
 
     def can_view(self, con=None) -> bool:
-        return self.session.can("sales.post", con)
+        return self.session.can_read("sales.post", con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -108,6 +108,8 @@ class SalesPage(ListPage):
             btn.clicked.connect(lambda: self.open_return(row_id))
             buttons.append(btn)
         self.actions(*buttons)
+        if self.session.readonly:
+            return
         from morv.ui.email_documents import can_open, open_documents
         if can_open(self.session, "sale", row_id):
             self.record_feature_action("sale.email.documents", "إرسال بالبريد",
@@ -180,6 +182,8 @@ class SalesPage(ListPage):
         return self.session.can("sales.return")
 
     def open_return(self, sale_id: int) -> None:
+        if not self.can_return():
+            return
         con = self.session.con
         dlg = SaleReturnDialog(self.session, sale_view.get_sale(con, sale_id),
                                sale_view.returnable_lines(con, sale_id),

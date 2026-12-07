@@ -22,10 +22,15 @@ def _try_lock(handle) -> bool:
 
 
 @contextmanager
-def scoped_lock(folder, name: str):
+def scoped_lock(folder, name: str, *, wait: float = 0.0):
     """Non-blocking OS lock held only for the duration of the context."""
     with open(Path(folder) / name, "a+") as handle:
-        yield _try_lock(handle)
+        deadline = time.monotonic() + wait
+        acquired = _try_lock(handle)
+        while not acquired and time.monotonic() < deadline:
+            time.sleep(0.2)
+            acquired = _try_lock(handle)
+        yield acquired
 
 
 def acquire(folder, wait: float = 0.0, name: str = "morv.lock") -> bool:

@@ -235,6 +235,8 @@ class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
+    if session.readonly:
+        return
     try:
         dlg = ReceiptWhatsAppPreview(session, kind, document_id, customer_id, parent)
     except WhatsAppError as error:
@@ -300,6 +302,8 @@ class ReturnWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def open_return_whatsapp(parent, session, kind, document_id, party_id):
+    if session.readonly:
+        return
     try:
         dlg = ReturnWhatsAppPreview(session, kind, document_id, party_id, parent)
     except WhatsAppError as error:
@@ -353,6 +357,8 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
 
 
 def can_preview_statement(session, kind, party_id):
+    if session.readonly:
+        return False
     try:
         statement_recipient(session.con, session.user, kind, party_id)
     except WhatsAppError:
@@ -361,6 +367,8 @@ def can_preview_statement(session, kind, party_id):
 
 
 def open_statement_whatsapp(parent, session, kind, party_id):
+    if session.readonly:
+        return
     try:
         dlg = StatementWhatsAppPreview(session, kind, party_id, parent)
     except WhatsAppError as error:

@@ -277,6 +277,8 @@ class EmailDocumentPicker(Modal):
 
 
 def can_open(session, scope, identity):
+    if session.readonly:
+        return False
     try:
         return bool(email_documents.choices(session.con, session.user, scope, identity))
     except (EmailError, ValueError, LookupError, DatabaseFailure):
@@ -284,6 +286,8 @@ def can_open(session, scope, identity):
 
 
 def open_ref(parent, session, ref):
+    if session.readonly:
+        return
     try:
         dlg = EmailComposeDialog(session, ref, parent)
     except (EmailError, DatabaseFailure) as error:
@@ -296,6 +300,8 @@ def open_ref(parent, session, ref):
 
 
 def open_documents(parent, session, scope, identity, *, revision=None):
+    if session.readonly:
+        return
     try:
         choices = email_documents.choices(session.con, session.user, scope, identity)
         if revision is not None:
