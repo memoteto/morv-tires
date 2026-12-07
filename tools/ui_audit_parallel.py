@@ -95,7 +95,7 @@ def child_env(size):
 
 def capture(out, size):
     subprocess.run([sys.executable, str(ROOT / "tools/ui_audit.py"), str(out.resolve()),
-                    f"--size={size}"], cwd=ROOT, env=child_env(size), check=True)
+                    f"--size={size}"], env=child_env(size), check=True)
 
 
 def focus_purchase_requests(out, size, theme_name):
@@ -151,9 +151,8 @@ def focus(out, size, theme_name, repeat):
     failed = 0
     for n in range(1, repeat + 1):
         path = out / f"repeat-{n:03d}"
-        result = subprocess.run([sys.executable, __file__, "focus-child", str(path.resolve()),
-                                 "--size", size, "--theme", theme_name], cwd=ROOT,
-                                env=child_env(size), check=False)
+        result = subprocess.run([sys.executable, str(ROOT / "tools/ui_audit_parallel.py"), "focus-child", str(path.resolve()),
+                                 "--size", size, "--theme", theme_name], env=child_env(size), check=False)
         failed += result.returncode != 0
         print(f"focus: {n}/{repeat} exit={result.returncode}", flush=True)
     print(f"focus: {repeat - failed} passed, {failed} failed", flush=True)
