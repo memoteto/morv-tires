@@ -18,7 +18,7 @@ from morv.core.licensing import LicenseError
 from morv.core.text import ltr
 from morv.infra import instance_lock, keystore, paths, settings, vault
 from morv.infra.db import migrator
-from morv.infra.db.connection import open_db, transaction
+from morv.infra.db.connection import open_db, open_reader, transaction
 from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
 from morv.infra.users import audit
@@ -240,6 +240,30 @@ def _snapshot(con, dest: Path) -> None:
         target.close()
 
 
+def _write_backup(con, kind, dest, key_material) -> BackupResult:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    encrypted = key_material is not None
+    final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
+    tmp = dest / f"{final.name}.snapshot"
+    mine = {tmp.resolve(), vault.part_path(final).resolve()}
+    _in_flight.update(mine)
+    try:
+        _snapshot(con, tmp)
+        ok, detail = verify_db_file(tmp)
+        if not ok:
+            raise BackupError(detail)
+        if encrypted:
+            dek, ring = key_material()
+            vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
+            detail += " · مشفّرة"
+        else:
+            tmp.replace(final)
+        return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
+    finally:
+        _discard(tmp)
+        _in_flight.difference_update(mine)
+
+
 def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, username: str | None = None,
                   plain: bool = False) -> BackupResult:
     if kind not in KINDS:
@@ -247,35 +271,38 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
     dest.mkdir(parents=True, exist_ok=True)
     started = _now_s()
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = is_encryption_ready(con) and not plain
-    final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
-    tmp = dest / f"{final.name}.snapshot"
-    mine = {tmp.resolve(), vault.part_path(final).resolve()}
-    _in_flight.update(mine)                 # Claimed before the files exist, so a sweep can never see them unclaimed
+
+    def keys():
+        return _checked_device_dek(con), _keyring(con)
+
     try:
-        _snapshot(con, tmp)
-        ok, detail = verify_db_file(tmp)
-        if not ok:
-            raise BackupError(detail)
-        if encrypted:
-            dek = _checked_device_dek(con)
-            vault.seal(tmp, final, dek, _keyring(con), {"kind": kind, "db_detail": detail})
-            detail += " · مشفّرة"
-        else:
-            tmp.replace(final)
-        result = BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
+        result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
         result = BackupResult(False, None, 0, "", str(e))
         _record(con, "backup", kind, started, result, username)
         raise BackupError(f"فشلت النسخة الاحتياطية: {e}") from e
-    finally:
-        _discard(tmp)                       # Snapshot plus its -wal/-shm, which hold plain database pages
-        _in_flight.difference_update(mine)
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         settings.put(con, "backup.last_ok_at", _now_s())
     return result
+
+
+def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
+    """Export with the existing backup secret without changing the shop or its audit metadata."""
+    if not isinstance(secret, str) or not secret:
+        raise BackupError("أدخل كلمة مرور النسخ الاحتياطي أو مفتاح الاسترداد")
+    try:
+        with closing(open_reader(source)) as con:
+            ring = _keyring(con)
+            dek = vault.unlock(ring, secret)
+            if vault.matches(ring, dek) is False:
+                raise BackupError("مفتاح النسخة لا يخص هذه البيانات")
+            dest = Path(dest_dir)
+            dest.mkdir(parents=True, exist_ok=True)
+            return _write_backup(con, "manual", dest, lambda: (dek, ring))
+    except (OSError, sqlite3.Error, vault.VaultError, BackupError) as e:
+        raise BackupError(f"تعذّر تصدير النسخة المشفّرة: {e}") from e
 
 
 # ---------- Listing and retention ----------
