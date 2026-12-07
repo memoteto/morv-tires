@@ -135,10 +135,50 @@ class BankReconciliationTest(unittest.TestCase):
         self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
         self.assertEqual(br.program_balance(self.con, "1210", "2026-10-31"), 695000)
         again = br.reconcile_fee(self.con, self.admin, request_key="fee-key-0001", account="1210",
-                                 statement_date="2026-10-31", statement_balance=695000)
+                                 statement_date="2026-10-31", statement_balance=695000, reference="كشف أكتوبر")
         self.assertTrue(again.replayed)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
         self.assertFalse(br.drifted(self.con, "1210"))
+
+    def fee(self, key, balance, reference=None, day="2026-10-31"):
+        return br.reconcile_fee(self.con, self.admin, request_key=key, account="1210", statement_date=day,
+                                statement_balance=balance, reference=reference)
+
+    def snapshot(self):
+        return (ledger.account_balance(self.con, "5260"), br.program_balance(self.con, "1210", "2026-10-31"),
+                self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0],
+                self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0],
+                self.con.execute("SELECT count(*) FROM audit_log").fetchone()[0])
+
+    def test_duplicate_date_fee_rolls_back_the_expense_completely(self):
+        self.fee("fee-key-0001", 695000)
+        before = self.snapshot()
+        with self.assertRaises(ReconciliationError):
+            self.fee("fee-key-0002", 694000)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_fee_key_replay_with_a_changed_payload_is_refused_without_writes(self):
+        self.fee("fee-key-0001", 695000, "كشف أكتوبر")
+        before = self.snapshot()
+        for balance, reference, day in ((694000, "كشف أكتوبر", "2026-10-31"), (695000, "غيره", "2026-10-31"),
+                                        (695000, "كشف أكتوبر", "2026-10-30")):
+            with self.assertRaises(ReconciliationError):
+                self.fee("fee-key-0001", balance, reference, day)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fee_failure_after_the_expense_leaves_nothing_behind(self):
+        before = self.snapshot()
+        original = br._record
+        def boom(*args, **kwargs):
+            raise ReconciliationError("عطل مقصود")
+        br._record = boom
+        try:
+            with self.assertRaises(ReconciliationError):
+                self.fee("fee-key-0001", 695000)
+        finally:
+            br._record = original
+        self.assertEqual(self.snapshot(), before)
 
     def test_fee_booking_refuses_a_statement_that_is_not_lower(self):
         with self.assertRaises(ReconciliationError):
