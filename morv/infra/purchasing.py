@@ -9,6 +9,7 @@ from morv.core import dot as dotmod
 from morv.core import money
 from morv.core import tax as taxmod
 from morv.infra import ledger, settings
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -358,11 +359,13 @@ def _post_checked(con: sqlite3.Connection, by, c: _Checked) -> PostedInvoice:
     if c.payment_days is not None:    # extra columns only for term-bound invoices, so older schemas still post
         columns += ["payment_days_snapshot", "due_date"]
         values += [c.payment_days, (date.fromisoformat(recv_date) + timedelta(days=c.payment_days)).isoformat()]
+    document_seals.prepare(con, "purchase", inv_id, len(clean))
     con.execute(f"INSERT INTO purchase_invoices ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
                 values)
     for no, (ln, a, c) in enumerate(zip(clean, allocations, tax_calcs, strict=True), start=1):
         _receive_line(con, by, inv_id, number, no, ln, recv_date, a.invoice_share, a.freight_share, a.net_total, c)
     audit(con, by, "purchase.post", "purchase_invoice", inv_id, f"{number} · {total}")
+    document_seals.seal(con, "purchase", inv_id)
     return PostedInvoice(inv_id, number, total, False)
 
 

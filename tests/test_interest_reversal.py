@@ -10,6 +10,7 @@ from morv.infra import installments, interest_recognition, interest_reversal, in
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.interest_reversal import ReversalError
 from morv.infra.sales import SaleLineIn
+from tests.legacy_document_fixtures import seed_legacy_return
 
 R = interest_review
 
@@ -112,11 +113,9 @@ class InterestReversalTest(unittest.TestCase):
 
     def test_contract_with_a_return_is_refused(self):
         rec = self.recognise("2025-07", "2025-07-31")
-        sale_id, entry = self.con.execute("SELECT id, journal_entry_id FROM sales").fetchone()
-        self.con.execute(
-            "INSERT INTO sale_returns (number, request_key, payload_hash, sale_id, return_date, total, cost_total, "
-            "reason, refund_method, journal_entry_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            ("IRS-RET-001", "irs-return-test", "legacy", sale_id, "2025-07-20", 0, 0, "synthetic", "installment", entry))
+        sale_id = self.con.execute("SELECT id FROM sales").fetchone()[0]
+        seed_legacy_return(self.con, sale_id, "IRS-RET-001", "irs-return-test", "2025-07-20",
+                           "synthetic")
         with self.assertRaises(ReversalError):
             self.reverse(rec)
         self.assertEqual(interest_reversal.reversible(self.con), [])

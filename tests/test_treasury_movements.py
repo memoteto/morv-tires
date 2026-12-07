@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from morv.infra import ledger, treasury, treasury_view, users
+from morv.infra import ledger, purchasing, treasury, treasury_view, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
@@ -41,13 +41,13 @@ class TreasuryMovementsTest(unittest.TestCase):
 
     def invoice(self, supplier_id, total):
         self.n += 1
-        with transaction(self.con):
-            e = ledger.post_entry(self.con, self.admin, "2026-11-02", "purchase_invoice", self.n + 500, "فاتورة وهمية",
-                                  [("1410", total, 0), ("2110", 0, total)])
-            self.con.execute(
-                "INSERT INTO purchase_invoices (number, request_key, payload_hash, supplier_id, supplier_invoice_no, "
-                "invoice_date, received_date, total, journal_entry_id) VALUES (?,?,?,?,?,?,?,?,?)",
-                (f"PI-{self.n}", f"inv-key-{self.n:04d}", "h", supplier_id, f"S-{self.n}", "2026-11-02", "2026-11-02", total, e))
+        item = self.con.execute("INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                                "VALUES ('tire',?,?,?,100,100,100) RETURNING id",
+                                (f"fixture-{self.n}", f"fixture {self.n}", f"fixture {self.n}")).fetchone()[0]
+        purchasing.post_invoice(self.con, self.admin, request_key=f"inv-key-{self.n:04d}",
+                                supplier_id=supplier_id, supplier_invoice_no=f"S-{self.n}",
+                                invoice_date="2026-11-02",
+                                lines=[purchasing.PurchaseLine(item, 1, total, "2324")])
 
     def lines(self, movement_id):
         return self.con.execute(

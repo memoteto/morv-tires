@@ -7,6 +7,7 @@ from datetime import date
 
 from morv.core import costing, inventory_nrv
 from morv.infra import defective_disposals, inventory, inventory_writedowns, ledger
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -337,6 +338,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             entry_id = ledger.post_entry(con, by, day, "purchase_return", return_id, memo, je_lines)
         except ledger.LedgerError as e:
             raise PurchaseReturnError(str(e)) from e
+        document_seals.prepare(con, "purchase_return", return_id, len(shaped))
         con.execute("INSERT INTO purchase_returns (id, number, request_key, payload_hash, supplier_id, kind, "
                     "return_date, total, settlement_amount, reason, journal_entry_id, user_id, "
                     "tax_total, deductible_tax_total, credit_note_ref, settlement_reason) "
@@ -375,6 +377,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
                                             reference=number, entry_id=entry_id, purchase_return_id=return_id,
                                             reverses_id=None, rows=moved, restore=False)
         audit(con, by, "purchase.return", "purchase_return", return_id, f"{number} · {total} · {reason}")
+        document_seals.seal(con, "purchase_return", return_id)
     return PostedReturn(return_id, number, total, False)
 
 
@@ -447,6 +450,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                                          f"عكس مرتجع مورد {src[0]} {number}: {reason}", je_lines)
         except ledger.LedgerError as e:
             raise PurchaseReturnError(str(e)) from e
+        document_seals.prepare(con, "purchase_return", new_id, len(originals))
         con.execute("INSERT INTO purchase_returns (id, number, request_key, payload_hash, supplier_id, kind, "
                     "return_date, total, settlement_amount, reason, reverses_id, journal_entry_id, user_id, "
                     "tax_total, deductible_tax_total, credit_note_ref, settlement_reason) "
@@ -485,6 +489,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                                             purchase_return_id=new_id, reverses_id=original, rows=restored,
                                             restore=True)
         audit(con, by, "purchase.return.reverse", "purchase_return", new_id, f"{number} عكس {src[0]}")
+        document_seals.seal(con, "purchase_return", new_id)
     return PostedReturn(new_id, number, src[2], False)
 
 

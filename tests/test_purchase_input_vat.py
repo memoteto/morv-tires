@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from morv.infra import inventory, ledger, purchasing, settings, treasury, users
+from morv.infra import document_seals, inventory, ledger, purchasing, settings, treasury, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.purchasing import PurchaseLine
@@ -273,14 +273,16 @@ class ReplayBackwardCompatibilityTest(Base):
         with transaction(self.con):
             entry_id = ledger.post_entry(self.con, self.admin, "2026-11-27", "purchase_invoice", 1,
                                          "فاتورة شراء PI-000001", [("1410", 10000, 0), ("2110", 0, 10000)])
+            document_seals.prepare(self.con, "purchase", 1, 1)
             inv_id = self.con.execute(
-                "INSERT INTO purchase_invoices (number, request_key, payload_hash, supplier_id, "
+                "INSERT INTO purchase_invoices (id, number, request_key, payload_hash, supplier_id, "
                 "supplier_invoice_no, invoice_date, received_date, total, journal_entry_id, user_id) "
-                "VALUES ('PI-000001', 'replay-key-01', ?, ?, 's-replay', '2026-11-27', '2026-11-27', "
+                "VALUES (1, 'PI-000001', 'replay-key-01', ?, ?, 's-replay', '2026-11-27', '2026-11-27', "
                 "10000, ?, ?) RETURNING id", (old_hash, self.sup, entry_id, self.admin.id)).fetchone()[0]
             self.con.execute(
                 "INSERT INTO purchase_lines (invoice_id, line_no, item_id, dot, qty, unit_cost, line_total, "
                 "net_total) VALUES (?, 1, ?, '2324', 2, 5000, 10000, 10000)", (inv_id, item_id))
+            document_seals.seal(self.con, "purchase", inv_id)
         replayed = purchasing.post_invoice(
             self.con, self.admin, request_key="replay-key-01", supplier_id=self.sup,
             supplier_invoice_no="s-replay", invoice_date="2026-11-27", lines=clean)
@@ -295,11 +297,15 @@ class ReplayBackwardCompatibilityTest(Base):
         with transaction(self.con):
             entry_id = ledger.post_entry(self.con, self.admin, "2026-11-27", "purchase_invoice", 1,
                                          "فاتورة شراء PI-000002", [("1410", 10000, 0), ("2110", 0, 10000)])
+            document_seals.prepare(self.con, "purchase", 1, 1)
             self.con.execute(
-                "INSERT INTO purchase_invoices (number, request_key, payload_hash, supplier_id, "
+                "INSERT INTO purchase_invoices (id, number, request_key, payload_hash, supplier_id, "
                 "supplier_invoice_no, invoice_date, received_date, total, journal_entry_id, user_id) "
-                "VALUES ('PI-000002', 'replay-key-02', ?, ?, 's-replay-2', '2026-11-27', '2026-11-27', "
+                "VALUES (1, 'PI-000002', 'replay-key-02', ?, ?, 's-replay-2', '2026-11-27', '2026-11-27', "
                 "10000, ?, ?)", (old_hash, self.sup, entry_id, self.admin.id))
+            self.con.execute("INSERT INTO purchase_lines (invoice_id,line_no,item_id,dot,qty,unit_cost,line_total,net_total) "
+                             "VALUES (1,1,?,'2324',2,5000,10000,10000)", (item_id,))
+            document_seals.seal(self.con, "purchase", 1)
         with self.assertRaises(purchasing.PurchaseError):
             purchasing.post_invoice(
                 self.con, self.admin, request_key="replay-key-02", supplier_id=self.sup,
