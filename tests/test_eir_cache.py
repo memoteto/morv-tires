@@ -461,6 +461,7 @@ class ProcessTest(unittest.TestCase):
     def test_restore_and_logout_stop_the_helper_before_the_database_closes(self):
         source = (ROOT / "morv/app/main.py").read_text(encoding="utf-8")
         restore = source[source.index("def do_restore"):source.index("def do_logout")]
+        self.assertLess(restore.index("_restore_allowed("), restore.index('state["eir"].stop()'))
         self.assertLess(restore.index('state["eir"].stop()'), restore.index('state["con"].close()'))
         self.assertLess(restore.rindex('state["eir"].start()'), restore.index("return\n", restore.index("except")) + 10)
         logout = source[source.index("def do_logout"):source.index("def show_login")]
@@ -469,7 +470,7 @@ class ProcessTest(unittest.TestCase):
                         source.index('state["con"].close()', source.index("app.exec()")))
         self.assertTrue(re.search(r'if EIR_PREPARE in argv\[1:\]', source))
         self.assertLess(source.index("EIR_PREPARE in argv[1:]"), source.index("instance_lock.acquire"))
-        self.assertLess(source.index("EIR_PREPARE in argv[1:]"), source.index("open_main_db()"))
+        self.assertLess(source.index("EIR_PREPARE in argv[1:]"), source.index("open_main_db("))
 
 
 if __name__ == "__main__":

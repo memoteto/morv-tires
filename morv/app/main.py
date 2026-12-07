@@ -66,6 +66,18 @@ def _mark(log, label: str) -> None:
     log.info("startup %s %.0fms", label, (time.perf_counter() - T_START) * 1000)
 
 
+def _restore_allowed(license_gate, warn) -> bool:
+    from morv.core.licensing import LicenseError
+
+    if license_gate is not None:
+        try:
+            license_gate.require_write()
+        except LicenseError as e:
+            warn(str(e))
+            return False
+    return True
+
+
 def main(argv: list[str] | None = None, *, license_gate=None) -> int:
     """The injected gate is for integration validation; release activation is not enabled yet."""
     argv = list(sys.argv if argv is None else argv)
@@ -175,13 +187,10 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
     state = {"con": con, "window": None, "code": 0, "eir": eir_worker.Preparer()}
 
     def do_restore(path: str, secret: str | None) -> None:
-        if license_gate is not None:
-            try:
-                license_gate.require_write()
-            except LicenseError as e:
-                from morv.ui.widgets import info
-                info(state["window"], "الترخيص", str(e), error=True)
-                return
+        from morv.ui.widgets import info
+
+        if not _restore_allowed(license_gate, lambda message: info(state["window"], "الترخيص", message, error=True)):
+            return
         dek = keystore.load_dek() if secret is None else None
         if dek is None and secret is None:
             from morv.ui.widgets import info
