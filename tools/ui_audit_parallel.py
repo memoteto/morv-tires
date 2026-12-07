@@ -99,19 +99,19 @@ def capture(out, size):
 
 
 def focus_purchase_requests(out, size, theme_name):
-    from PySide6.QtWidgets import QApplication
-    from morv.infra import users
-    from morv.infra.db.bootstrap import open_main_db
-    from morv.ui import theme
-    from morv.ui.session import Session
-    from morv.ui.shell import MainWindow
-    from tools.defective_demo import seed_defective
-    from tools.seed_fake import seed
-
     w, h = SIZES[size]
     out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="morv-ui-focus-") as data:
         os.environ["MORV_DATA_DIR"] = data
+        from PySide6.QtWidgets import QApplication
+        from morv.infra import users
+        from morv.infra.db.bootstrap import open_main_db
+        from morv.ui import theme
+        from morv.ui.session import Session
+        from morv.ui.shell import MainWindow
+        from tools.defective_demo import seed_defective
+        from tools.seed_fake import seed
+
         app = QApplication.instance() or QApplication([])
         theme.load_bundled_fonts()
         con = open_main_db(Path(data) / "audit.db")
