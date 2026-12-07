@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from morv import APP_ID
+from morv.infra.license_gate import LicenseGate
 
 FORBIDDEN_NAMES = {"tire_shop_live.db"}
 
@@ -78,7 +79,7 @@ def _is_empty(path: Path) -> bool:
         ro.close()
 
 
-def open_db(path, create: bool = False) -> sqlite3.Connection:
+def open_db(path, create: bool = False, *, license_gate: LicenseGate | None = None) -> sqlite3.Connection:
     p = Path(path)
     if p.name.lower() in FORBIDDEN_NAMES:
         raise UnsafeDatabase(f"رفض فتح قاعدة البرنامج القديم: {p}")
@@ -88,9 +89,19 @@ def open_db(path, create: bool = False) -> sqlite3.Connection:
     # A file with no tables is a creation that failed before; only create may finish it
     if exists and read_app_id(p) != APP_ID and not (create and _is_empty(p)):
         raise UnsafeDatabase(f"هذه ليست قاعدة Morv Tires، تم الرفض: {p}")
-    con = sqlite3.connect(p, isolation_level=None)
-    _apply_pragmas(con)
-    return con
+    if license_gate is not None and not exists:
+        license_gate.require_write()
+    options = {"cached_statements": 0} if license_gate is not None else {}
+    con = sqlite3.connect(p, isolation_level=None, **options)
+    try:
+        _apply_pragmas(con)
+        if license_gate is not None:
+            # Authorization happens at prepare time, so guarded statements must never be cached.
+            con.set_authorizer(license_gate.authorize)
+        return con
+    except BaseException:
+        con.close()
+        raise
 
 
 def db_path(con: sqlite3.Connection) -> str:
