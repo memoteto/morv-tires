@@ -339,7 +339,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None)
+            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
             runner.start()
             # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
             while not runner.wait(50):

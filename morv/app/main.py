@@ -66,7 +66,20 @@ def _mark(log, label: str) -> None:
     log.info("startup %s %.0fms", label, (time.perf_counter() - T_START) * 1000)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _restore_allowed(license_gate, warn) -> bool:
+    from morv.core.licensing import LicenseError
+
+    if license_gate is not None:
+        try:
+            license_gate.require_write()
+        except LicenseError as e:
+            warn(str(e))
+            return False
+    return True
+
+
+def main(argv: list[str] | None = None, *, license_gate=None) -> int:
+    """The injected gate is for integration validation; release activation is not enabled yet."""
     argv = list(sys.argv if argv is None else argv)
     if EIR_PREPARE in argv[1:]:     # background helper: no instance lock, no migrations, no Qt
         from morv.infra import eir_worker
@@ -79,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     selfcheck = SELFCHECK in argv
     import sqlite3
 
+    from morv.core.licensing import LicenseError
     from morv.infra import paths
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
@@ -103,7 +117,11 @@ def main(argv: list[str] | None = None) -> int:
     except WhatsAppError:
         log.warning("تعذر تنظيف بعض ملفات واتساب المؤقتة؛ لم تُمس ملفات المستخدم")
     try:
-        con = open_main_db()
+        if license_gate is not None:
+            license_gate.require_write()
+        con = open_main_db(license_gate=license_gate)
+    except LicenseError as e:
+        return _startup_error(argv, "الترخيص", str(e))
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
         return _cannot_open(argv, e)
@@ -149,14 +167,15 @@ def main(argv: list[str] | None = None) -> int:
         if wiz.result_kind == "restore":
             con.close()
             try:
-                safety = backup.restore_file(paths.db_path(), wiz.restore_path, secret=wiz.restore_secret)
+                safety = backup.restore_file(paths.db_path(), wiz.restore_path, secret=wiz.restore_secret,
+                                             license_gate=license_gate)
             except (backup.BackupError, vault.VaultError) as e:
                 # Restore is atomic: nothing changed. Close; the wizard returns on next start.
                 log.exception("فشلت الاستعادة على جهاز جديد")
                 from morv.ui.widgets import info
                 info(None, "الاستعادة", f"لم تتم الاستعادة ولم يتغير شيء: {e}\nافتح البرنامج وأعد المحاولة.", error=True)
                 return 1
-            con = open_main_db()
+            con = open_main_db(license_gate=license_gate)
             try:
                 backup.relink_device(con, wiz.restore_secret)   # Writes the key fingerprint into an old keyring
             except (backup.BackupError, vault.VaultError) as e:
@@ -168,6 +187,10 @@ def main(argv: list[str] | None = None) -> int:
     state = {"con": con, "window": None, "code": 0, "eir": eir_worker.Preparer()}
 
     def do_restore(path: str, secret: str | None) -> None:
+        from morv.ui.widgets import info
+
+        if not _restore_allowed(license_gate, lambda message: info(state["window"], "الترخيص", message, error=True)):
+            return
         dek = keystore.load_dek() if secret is None else None
         if dek is None and secret is None:
             from morv.ui.widgets import info
@@ -179,12 +202,12 @@ def main(argv: list[str] | None = None) -> int:
         state["eir"].stop()
         state["con"].close()
         try:
-            backup.restore_file(paths.db_path(), path, secret=secret, dek=dek)
+            backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate)
             log.info("تمت الاستعادة من %s", path)
         except Exception as e:   # noqa: BLE001 - any failure here must reach the user
             # restore_file is atomic: a failure lands before the swap, so the database stands
             log.exception("فشلت الاستعادة")
-            state["con"] = open_main_db()
+            state["con"] = open_main_db(license_gate=license_gate)
             win.session.con = state["con"]
             from morv.ui.widgets import info
             info(None, "الاستعادة", f"لم تتم الاستعادة، والبيانات الحالية كما هي: {e}", error=True)
@@ -211,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
             return
         user = dlg.user
         _mark(log, "login_accepted")
-        session = Session(state["con"], user, on_logout=do_logout, on_restore=do_restore)
+        session = Session(state["con"], user, on_logout=do_logout, on_restore=do_restore,
+                          license_gate=license_gate)
         window = MainWindow(session, app)
         _mark(log, "window_built")
         state["window"] = window
@@ -223,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def _scheduled(window, session) -> None:
         from morv.ui.backup_runner import BackupRunner
-        runner = BackupRunner(session.user.username, window)
+        runner = BackupRunner(session.user.username, window, license_gate=license_gate)
         state["runner"] = runner
         runner.done.connect(lambda lines: _scheduled_done(window, lines))
         runner.start()

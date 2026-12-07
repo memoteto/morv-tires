@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from morv.infra import users
+from morv.infra.license_gate import LicenseGate
 
 
 @dataclass
@@ -11,6 +12,7 @@ class Session:
     user: users.User
     on_logout: Callable[[], None] = field(default=lambda: None)
     on_restore: Callable[[str, str], None] = field(default=lambda path, secret: None)
+    license_gate: LicenseGate | None = None
 
     def can(self, perm: str, con=None) -> bool:
         return users.has_permission(con or self.con, self.user, perm)

@@ -70,8 +70,17 @@ class LicenseStore:
         self._mono = monotonic_clock if monotonic_clock is not None else time.monotonic_ns
         self._anchor = None
         self._anchor_ns = None
+        self._verified_token: str | None = None
+        self._verified_license: License | None = None
 
-    def _read(self) -> tuple[str, int]:
+    def _verify(self, token: str) -> License:
+        if self._verified_license is not None and token == self._verified_token:
+            return self._verified_license
+        verified = verify_token(token, self._key, self._device)
+        self._verified_token, self._verified_license = token, verified
+        return verified
+
+    def _read(self) -> tuple[str, int, License]:
         try:
             with self._path.open("rb") as source:
                 raw = source.read(_MAX_STATE + 1)
@@ -81,8 +90,7 @@ class LicenseStore:
             if (not isinstance(data, dict) or data.keys() != {"token", "last_seen"} or
                     not isinstance(data["token"], str) or not _valid_time(data["last_seen"])):
                 raise ValueError("invalid state")
-            verify_token(data["token"], self._key, self._device)
-            return data["token"], data["last_seen"]
+            return data["token"], data["last_seen"], self._verify(data["token"])
         except FileNotFoundError as e:
             raise LicenseError("لا يوجد ترخيص محفوظ") from e
         except (OSError, ValueError, UnicodeError, RecursionError) as e:
@@ -133,9 +141,9 @@ class LicenseStore:
         return LicenseStatus(license_, license_.state_at(effective), effective)
 
     def activate(self, token: str) -> LicenseStatus:
-        license_ = verify_token(token, self._key, self._device)
+        license_ = self._verify(token)
         try:
-            _, last_seen = self._read()
+            _, last_seen, _ = self._read()
         except LicenseError as e:
             if not isinstance(e.__cause__, FileNotFoundError):
                 raise
@@ -144,11 +152,12 @@ class LicenseStore:
         if status.state != "active":
             raise LicenseError("الترخيص غير ساري أو ساعة الجهاز تحتاج إلى التصحيح")
         self._save(token, status.effective_now)
+        self._verified_token, self._verified_license = token, license_
         return status
 
     def check(self) -> LicenseStatus:
-        token, last_seen = self._read()
-        status = self._evaluate(verify_token(token, self._key, self._device), last_seen)
+        token, last_seen, license_ = self._read()
+        status = self._evaluate(license_, last_seen)
         if status.effective_now > last_seen:
             self._save(token, status.effective_now)
         return status
