@@ -472,7 +472,7 @@ class NewUserDialog(Modal):
         f.addRow("الدور", self.role)
         lay.addLayout(f)
         lay.addWidget(muted("يُطلب من المستخدم تغيير كلمة المرور عند أول دخول."))
-        self.add_footer("حفظ", self.save)
+        self.add_footer("إنشاء المستخدم", self.save)
 
     def save(self) -> None:
         try:

@@ -106,7 +106,7 @@ class SaleQuoteDialog(Modal):
         head.addWidget(self.details)
         self.line_table = InvoiceLineTable(
             ("#", "الصنف / الخدمة", "الكمية", "السعر", "الخصم", "الإجمالي", ""), scroll_rows=True)
-        self.empty = muted("ابحث عن صنف لإضافته إلى عرض السعر.")
+        self.empty = muted("ابحث عن صنف.")
         self.line_table.rows.addWidget(self.empty)
         self.line_table.rows.addStretch(1)
         body.addWidget(self.line_table, 1)

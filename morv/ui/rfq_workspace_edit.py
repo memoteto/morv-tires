@@ -388,7 +388,6 @@ class WorkspaceEditor(QWidget):
         self.version += 1
         dirty = self.state.dirty or self.line_dirty
         self.save_button.setEnabled(self.ready and dirty and not self.busy)
-        self.w.approve_button.setEnabled(False)
         self.w.hint.setText('تغييرات غير محفوظة — لا اعتماد قبل الحفظ وإعادة المقارنة' if dirty
                             else 'المبالغ معاينة عروض؛ الاعتماد والاستلام لا يتغيران تلقائيًا')
         self.w.matrix.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.w.matrix.columnCount()-1)

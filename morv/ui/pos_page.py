@@ -169,7 +169,7 @@ class PosPage(QWidget):
 
         # Vehicle and note are occasional, so they stay folded and leave the room to the item rows
         self.note = QLineEdit()
-        self.note.setPlaceholderText("اختياري — تظهر في الطباعة")
+        self.note.setPlaceholderText("تظهر في الطباعة")
         self.extra_box = FoldableDetails(
             [("ملاحظة على الفاتورة", self.note), ("عداد الكيلومترات", self.odometer),
              ("المركبة / اللوحة", self.plate)],
@@ -233,7 +233,7 @@ class PosPage(QWidget):
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
 
-        self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود للبدء.")
+        self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.

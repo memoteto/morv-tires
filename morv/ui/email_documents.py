@@ -251,7 +251,7 @@ class EmailDocumentPicker(Modal):
         layout.addWidget(field("من", self.start))
         layout.addWidget(field("إلى", self.end))
         self.body.addWidget(self.dates)
-        self.body.addWidget(muted("تظهر آخر 100 حركة من كل نوع؛ المستندات مرتبطة بالسجل المحدد فقط."))
+        self.body.addWidget(muted("آخر 100 حركة لكل نوع؛ المستند مرتبط بالسجل المحدد فقط."))
         self.next_btn = self.add_footer("متابعة إلى المعاينة", self.choose)
         self.choice.currentIndexChanged.connect(self._sync)
         self._sync()

@@ -185,7 +185,8 @@ class DashboardPage(QWidget):
         self.chart_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
         side.addWidget(title)
         side.addWidget(self.chart_total)
-        self.chart_hint = muted("إجمالي الأيام السبعة")
+        self.chart_hint = muted("")
+        self.chart_hint.hide()
         side.addWidget(self.chart_hint)
         side.addStretch(1)
         row.addLayout(side)
@@ -222,6 +223,7 @@ class DashboardPage(QWidget):
             self.chart.set_points(())
             self.chart_total.setText("—")
             self.chart_hint.setText(message)
+            self.chart_hint.show()
         for key, layout in (("recent", self.recent_col), ("coll", self.pay_col), ("coll", self.top_col)):
             if key in groups:
                 self._clear(layout)
@@ -264,7 +266,8 @@ class DashboardPage(QWidget):
         if "sales" in allowed:
             self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
             self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
-            self.chart_hint.setText("إجمالي الأيام السبعة")
+            self.chart_hint.clear()
+            self.chart_hint.hide()
             self._fill_chart(v)
         if "coll" in allowed:
             self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
@@ -341,7 +344,7 @@ class DashboardPage(QWidget):
             w.setLayout(row)
             self.top_col.addWidget(w)
         if not top_month:
-            self.top_col.addWidget(muted("لا توجد كميات مبيعة صافية موجبة هذا الشهر."))
+            self.top_col.addWidget(muted("لا توجد كميات مبيعة صافية موجبة."))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

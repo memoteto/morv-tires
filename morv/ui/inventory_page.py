@@ -282,7 +282,7 @@ class ItemDialog(Modal):
             pending.append(field(label, w))
             if fld.key == "code":
                 flush_fields()
-                hint = muted("الاسم والكود يُقترحان تلقائيًا من الماركة والمقاس؛ اتركهما فارغين لقبول المقترح أو اكتب ما تريد")
+                hint = muted("يُقترح الاسم والكود من الماركة والمقاس عند تركهما فارغين، أو أدخلهما يدويًا.")
                 hint.setWordWrap(True)
                 f.addWidget(hint)
             if self._vat_enabled and fld.key == last_price:
@@ -551,7 +551,7 @@ class CustomFieldDialog(Modal):
         self.body.addWidget(self.options_field)
         self.type.currentIndexChanged.connect(self._type_changed)
         self._type_changed()
-        self.add_footer("إضافة", self.go)
+        self.add_footer("إضافة الحقل", self.go)
 
     def _type_changed(self):
         self.options_field.setVisible(self.type.currentData() == "sel")

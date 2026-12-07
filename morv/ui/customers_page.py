@@ -182,7 +182,7 @@ class CustomerDialog(SectionedFormModal):
             self.ctype.setCurrentIndex(list(customers.TYPES).index(c.customer_type))
         self.address = QLineEdit(c.address if c else "")
         self.notes = QPlainTextEdit(c.notes if c else "")
-        self.notes.setPlaceholderText("تظهر للكاشير تلقائيًا عند اختيار العميل في الفاتورة")
+        self.notes.setPlaceholderText("تظهر للكاشير عند اختيار العميل في الفاتورة")
         self.notes.setFixedHeight(64)
         lay.addWidget(AdaptiveFields([
             field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
@@ -302,7 +302,7 @@ class VehicleDialog(Modal):
             field("مقاس الإطار الأمامي", self.tire_f), field("مقاس الإطار الخلفي", self.tire_r),
             field("مقاس البطارية", self.battery), field("آخر عداد كم", self.odo),
         ]))
-        self.add_footer("إضافة", self.go)
+        self.add_footer("إضافة مركبة", self.go)
 
     def go(self) -> None:
         if not any((self.make.text().strip(), self.model.text().strip(), self.plate.text().strip())):
