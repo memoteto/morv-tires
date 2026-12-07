@@ -231,17 +231,34 @@ class BankReconciliationTest(unittest.TestCase):
     def test_records_created_before_the_fix_still_replay_and_conflict_correctly(self):
         self.legacy_fee("old-fee-key1", 695000, "كشف أكتوبر")
         before = self.snapshot()
-        again = self.fee("old-fee-key1", 695000, "كشف أكتوبر", expected=695000)
+        again = self.fee("old-fee-key1", 695000, "كشف أكتوبر", expected=700000)
         self.assertTrue(again.replayed)
+        for changed in (695000, 700001, 699999):
+            with self.assertRaises(ReconciliationError):
+                self.fee("old-fee-key1", 695000, "كشف أكتوبر", expected=changed)
         with self.assertRaises(ReconciliationError):
-            self.fee("old-fee-key1", 694000, "كشف أكتوبر", expected=695000)
+            self.fee("old-fee-key1", 694000, "كشف أكتوبر", expected=700000)
         with self.assertRaises(ReconciliationError):
-            self.fee("old-fee-key1", 695000, "غيره", expected=695000)
+            self.fee("old-fee-key1", 695000, "غيره", expected=700000)
         with self.assertRaises(ReconciliationError):
             br.reconcile(self.con, self.admin, request_key="old-fee-key1", account="1210",
                          statement_date="2026-10-31", statement_balance=695000, expected_program=695000,
                          reference="كشف أكتوبر")
         self.assertEqual(self.snapshot(), before)
+
+    def test_unrelated_fee_suffix_does_not_identify_a_legacy_fee_record(self):
+        from morv.infra import treasury
+        self.rec_with("plain-key-01", 700000, 700000)
+        with transaction(self.con):
+            treasury.post_movement_in_transaction(
+                self.con, self.admin, request_key="plain-key-01-fee", kind="expense",
+                amount=1000, memo="رسوم بنكية حسب كشف الحساب", money_account="1230",
+                other_account="5260", movement_date="2026-10-31", confirmed=True)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            self.fee("plain-key-01", 700000, expected=701000)
+        self.assertTrue(self.rec_with("plain-key-01", 700000, 700000).replayed)
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_a_plain_record_is_not_taken_for_a_fee_record(self):
         self.rec_with("plain-key-01", 700000, 700000)

@@ -65,18 +65,38 @@ def drifted(con: sqlite3.Connection, account: str) -> bool:
     return last is not None and program_balance(con, account, last[2]) != last[4]
 
 
-def _existing(con, key, h, *, fee, legacy=None) -> Reconciled | None:
+def _legacy_fee_amount(con, key, account, day, reference) -> int | None:
+    """Recognize the exact historical fee movement, not merely its request-key suffix."""
+    row = con.execute(
+        "SELECT amount FROM treasury_movements WHERE request_key=? AND kind='expense' "
+        "AND debit_account='5260' AND credit_account=? AND movement_date=? "
+        "AND reference IS ? AND memo=? AND amount>0",
+        (f"{key}-fee", account, day, reference, "رسوم بنكية حسب كشف الحساب"),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _existing(con, key, h, *, fee, legacy=None, expected_program=None) -> Reconciled | None:
     """Replays a same-payload, same-operation record; any other use of the key is a conflict."""
-    old = con.execute("SELECT id, number, difference, payload_hash FROM bank_reconciliations "
-                      "WHERE request_key=?", (key,)).fetchone()
+    old = con.execute(
+        "SELECT id, number, difference, payload_hash, account_code, statement_date, "
+        "statement_balance, program_balance, reference, memo, kind FROM bank_reconciliations "
+        "WHERE request_key=?", (key,)
+    ).fetchone()
     if old is None:
         return None
-    # Records saved before the atomic fix have no operation tag; their fee movement marks them as fee records.
-    fee_posted = con.execute("SELECT 1 FROM treasury_movements WHERE request_key=?", (f"{key}-fee",)).fetchone()
+    # The old fee digest stored the balance AFTER the fee. Recover the original
+    # preview from the matching immutable expense amount; never use today's balance.
+    amount = None
+    if old[10] == "reconciliation" and old[6] == old[7] and old[9] is None:
+        amount = _legacy_fee_amount(con, key, old[4], old[5], old[8])
     if fee:
-        same = old[3] == h or (legacy is not None and old[3] == legacy and fee_posted is not None)
+        same = old[3] == h or (
+            legacy is not None and old[3] == legacy and amount is not None
+            and expected_program == old[6] + amount
+        )
     else:
-        same = old[3] == h and fee_posted is None
+        same = old[3] == h and amount is None
     if not same:
         raise ReconciliationError("مفتاح الطلب سبق استخدامه لمحضر بمحتوى مختلف")
     return Reconciled(old[0], old[1], old[2], True)
@@ -144,7 +164,7 @@ def reconcile_fee(con: sqlite3.Connection, by, *, request_key: str, account: str
     # Pre-fix fee records stored the plain reconcile digest with the post-fee balance and no memo.
     legacy = _digest("reconcile", account, day, statement_balance, statement_balance, reference, None)
     with transaction(con):
-        replay = _existing(con, key, h, fee=True, legacy=legacy)
+        replay = _existing(con, key, h, fee=True, legacy=legacy, expected_program=expected_program)
         if replay:
             return replay
         if program_balance(con, account, day) != expected_program:
