@@ -1,0 +1,5 @@
+source_ref=fix/issue-149-ui-text-clarity
+source_sha=9e6667519f896a6d700c6e4c950ee5003d303c3f
+checkout_sha=51cc295bd11f4191c020d25a5d68d86b9eabd7b3
+run_id=47856091328
+run_attempt=1
