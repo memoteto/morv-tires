@@ -80,7 +80,7 @@ class ReconciliationDialog(Modal):
         self._diff()
 
     def _diff(self) -> None:
-        book = self._program()
+        book = self._shown_book = self._program()
         try:
             diff = parse_money(self.statement.text()) - book
         except (MoneyError, TypeError):
@@ -107,7 +107,7 @@ class ReconciliationDialog(Modal):
                 self.saved = br.reconcile_fee(
                     self.session.con, self.session.user, request_key=self._key, account=self.account.currentData(),
                     statement_date=self.date.text().strip(), statement_balance=statement,
-                    reference=self.reference.text())
+                    expected_program=self._shown_book, reference=self.reference.text())
             else:
                 self.saved = br.reconcile(
                     self.session.con, self.session.user, request_key=self._key, account=self.account.currentData(),

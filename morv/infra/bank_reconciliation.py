@@ -65,19 +65,25 @@ def drifted(con: sqlite3.Connection, account: str) -> bool:
     return last is not None and program_balance(con, account, last[2]) != last[4]
 
 
-def _payload_hash(account, day, statement_balance, expected_program, reference, memo) -> str:
-    return _digest("reconcile", account, day, statement_balance, expected_program, reference, memo)
-
-
-def _record(con, by, key, account, day, statement_balance, expected_program, reference, memo) -> Reconciled:
-    """Saves the record inside the caller's open transaction."""
-    h = _payload_hash(account, day, statement_balance, expected_program, reference, memo)
+def _existing(con, key, h, *, fee, legacy=None) -> Reconciled | None:
+    """Replays a same-payload, same-operation record; any other use of the key is a conflict."""
     old = con.execute("SELECT id, number, difference, payload_hash FROM bank_reconciliations "
                       "WHERE request_key=?", (key,)).fetchone()
-    if old:
-        if old[3] != h:
-            raise ReconciliationError("مفتاح الطلب سبق استخدامه لمحضر بمحتوى مختلف")
-        return Reconciled(old[0], old[1], old[2], True)
+    if old is None:
+        return None
+    # Records saved before the atomic fix have no operation tag; their fee movement marks them as fee records.
+    fee_posted = con.execute("SELECT 1 FROM treasury_movements WHERE request_key=?", (f"{key}-fee",)).fetchone()
+    if fee:
+        same = old[3] == h or (legacy is not None and old[3] == legacy and fee_posted is not None)
+    else:
+        same = old[3] == h and fee_posted is None
+    if not same:
+        raise ReconciliationError("مفتاح الطلب سبق استخدامه لمحضر بمحتوى مختلف")
+    return Reconciled(old[0], old[1], old[2], True)
+
+
+def _record(con, by, key, h, account, day, statement_balance, expected_program, reference, memo) -> Reconciled:
+    """Saves the record inside the caller's open transaction."""
     book = program_balance(con, account, day)
     if book != expected_program:
         raise ReconciliationError("تغيّر رصيد البرنامج في هذا التاريخ؛ أعد فتح المحضر")
@@ -98,8 +104,6 @@ def _record(con, by, key, account, day, statement_balance, expected_program, ref
     return Reconciled(new_id, number, difference, False)
 
 
-
-
 def reconcile(con: sqlite3.Connection, by, *, request_key: str, account: str, statement_date: str,
               statement_balance: int, expected_program: int, reference: str | None = None,
               memo: str | None = None) -> Reconciled:
@@ -116,32 +120,36 @@ def reconcile(con: sqlite3.Connection, by, *, request_key: str, account: str, st
         raise ReconciliationError(str(e)) from e
     reference = (reference or "").strip() or None
     memo = (memo or "").strip() or None
+    h = _digest("reconcile", account, day, statement_balance, expected_program, reference, memo)
     with transaction(con):
-        return _record(con, by, key, account, day, statement_balance, expected_program, reference, memo)
+        replay = _existing(con, key, h, fee=False)
+        if replay:
+            return replay
+        return _record(con, by, key, h, account, day, statement_balance, expected_program, reference, memo)
 
 
 def reconcile_fee(con: sqlite3.Connection, by, *, request_key: str, account: str, statement_date: str,
-                  statement_balance: int, reference: str | None = None) -> Reconciled:
-    """Books a statement shortfall as a bank-fee expense and saves the record in one transaction."""
+                  statement_balance: int, expected_program: int, reference: str | None = None) -> Reconciled:
+    """Books the shortfall the user saw as a bank fee and saves the record in one transaction."""
     _require(con, by)
     key = _key(request_key)
     try:
         day = ledger.valid_date(statement_date, "تاريخ الرصيد")
     except ledger.LedgerError as e:
         raise ReconciliationError(str(e)) from e
-    if account not in ACCOUNTS or type(statement_balance) is not int:
+    if account not in ACCOUNTS or type(statement_balance) is not int or type(expected_program) is not int:
         raise ReconciliationError("بيانات المطابقة غير صالحة")
     reference = (reference or "").strip() or None
+    h = _digest("reconcile_fee", account, day, statement_balance, expected_program, reference)
+    # Pre-fix fee records stored the plain reconcile digest with the post-fee balance and no memo.
+    legacy = _digest("reconcile", account, day, statement_balance, statement_balance, reference, None)
     with transaction(con):
-        # After the fee the program balance equals the statement, so the hash is known before posting.
-        h = _payload_hash(account, day, statement_balance, statement_balance, reference, None)
-        old = con.execute("SELECT id, number, difference, payload_hash FROM bank_reconciliations "
-                          "WHERE request_key=?", (key,)).fetchone()
-        if old:
-            if old[3] != h:
-                raise ReconciliationError("مفتاح الطلب سبق استخدامه لمحضر بمحتوى مختلف")
-            return Reconciled(old[0], old[1], old[2], True)
-        shortfall = program_balance(con, account, day) - statement_balance
+        replay = _existing(con, key, h, fee=True, legacy=legacy)
+        if replay:
+            return replay
+        if program_balance(con, account, day) != expected_program:
+            raise ReconciliationError("تغيّر رصيد البرنامج في هذا التاريخ؛ أعد فتح المحضر")
+        shortfall = expected_program - statement_balance
         if shortfall <= 0:
             raise ReconciliationError("الكشف ليس أقل من البرنامج؛ لا يوجد مصروف يُسجَّل")
         try:
@@ -151,7 +159,7 @@ def reconcile_fee(con: sqlite3.Connection, by, *, request_key: str, account: str
                 movement_date=day, reference=reference, confirmed=True)
         except (treasury.TreasuryError, ledger.LedgerError) as e:
             raise ReconciliationError(str(e)) from e
-        return _record(con, by, key, account, day, statement_balance, statement_balance, reference, None)
+        return _record(con, by, key, h, account, day, statement_balance, statement_balance, reference, None)
 
 
 def cancel(con: sqlite3.Connection, by, *, request_key: str, reconciliation_id: int, memo: str) -> Reconciled:
