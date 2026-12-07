@@ -1,4 +1,5 @@
 """App entry: logging, database, first-run setup, login, main window."""
+import os
 import subprocess
 import sys
 import time
@@ -40,7 +41,7 @@ def _startup_error(argv, title, message) -> int:
     from PySide6.QtWidgets import QApplication
     from morv.ui import theme, widgets
 
-    app = QApplication(argv)
+    app = QApplication.instance() or QApplication(argv)
     theme.load_bundled_fonts()
     theme.apply(app)
     widgets.info(None, title, message, error=True)
@@ -95,7 +96,41 @@ def commercial_main(trusted_public_key: bytes, argv: list[str] | None = None) ->
             gate = stack.enter_context(owned_gate(trusted_public_key, wait=4.0))
         except (LicenseError, OSError) as e:
             return _startup_error(argv, "الترخيص", str(e))
-        return main(argv, license_gate=gate)
+        if "--trial-demo" not in argv[1:]:
+            return main(argv, license_gate=gate)
+        from morv.infra.license_state import trial_data_dir
+
+        folder = trial_data_dir()
+        if folder.is_symlink() or (folder / "morv_tires.db").is_symlink():
+            return _startup_error(argv, "مساحة العرض", "مسار البيانات التجريبية غير آمن")
+        previous = os.environ.get("MORV_DATA_DIR")
+        os.environ["MORV_DATA_DIR"] = str(folder)
+        try:
+            return main([arg for arg in argv if arg != "--trial-demo"], license_gate=gate)
+        finally:
+            if previous is None:
+                os.environ.pop("MORV_DATA_DIR", None)
+            else:
+                os.environ["MORV_DATA_DIR"] = previous
+
+
+def _activation_prompt(argv, gate, allow_continue):
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from morv.ui import theme
+    from morv.ui.license_dialog import LicenseDialog
+    from morv.ui.widgets import dispose
+
+    app = QApplication.instance() or QApplication(argv)
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    dlg = LicenseDialog(gate, allow_continue=allow_continue)
+    try:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        proceed = accepted or dlg.continue_readonly
+    finally:
+        dispose(dlg, app)
+    return app, proceed
 
 
 def _license_open_error(argv, error) -> int:
@@ -110,7 +145,7 @@ def _license_open_error(argv, error) -> int:
     from morv.ui import theme, widgets
     from morv.ui.settings_page import SecretDialog
 
-    app = QApplication(argv)
+    app = QApplication.instance() or QApplication(argv)
     theme.load_bundled_fonts()
     theme.apply(app)
     if widgets.ask(None, "الترخيص", f"{error}\n\nهل تريد حفظ نسخة مشفّرة من بياناتك الحالية؟"):
@@ -163,6 +198,14 @@ def _run(argv, license_gate) -> int:
                               "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
                               "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
+    from morv.infra.license_state import trial_data_dir
+
+    trial_demo = license_gate is not None and paths.data_dir().resolve() == trial_data_dir().resolve()
+    activation_app = None
+    if license_gate is not None and not selfcheck and not license_gate.can_write():
+        activation_app, proceed = _activation_prompt(argv, license_gate, paths.db_path().is_file())
+        if not proceed:
+            return 0
     from morv.core.whatsapp import WhatsAppError
     from morv.infra.whatsapp_attachments import cleanup_abandoned_pdfs
 
@@ -175,6 +218,8 @@ def _run(argv, license_gate) -> int:
     try:
         con = open_main_db(license_gate=license_gate)
     except LicenseError as e:
+        if selfcheck:
+            return 1
         return _license_open_error(argv, e)
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
@@ -199,7 +244,7 @@ def _run(argv, license_gate) -> int:
     _mark(log, "imports_done")
 
     QLocale.setDefault(QLocale("en_US"))   # Latin digits whatever the system locale
-    app = QApplication(argv)
+    app = activation_app or QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(QIcon(str(theme.ASSETS_DIR / "app_icon.ico")))
     theme.apply(app, False)
@@ -219,7 +264,7 @@ def _run(argv, license_gate) -> int:
             info(None, "الترخيص", "يلزم ترخيص سارٍ لإكمال إعداد المحل. لم تتغير بياناتك.", error=True)
             con.close()
             return 1
-        wiz = SetupWizard(con)
+        wiz = SetupWizard(con, trial_demo=trial_demo)
         if wiz.exec() != QDialog.DialogCode.Accepted:
             con.close()
             return 0
@@ -248,6 +293,9 @@ def _run(argv, license_gate) -> int:
     def do_restore(path: str, secret: str | None) -> None:
         from morv.ui.widgets import info
 
+        if trial_demo:
+            info(state["window"], "الاستعادة", "لا تُستعاد بيانات المحل في مساحة العرض التجريبية.", error=True)
+            return
         if not _restore_allowed(license_gate, lambda message: info(state["window"], "الترخيص", message, error=True)):
             return
         dek = keystore.load_dek() if secret is None else None
@@ -294,7 +342,7 @@ def _run(argv, license_gate) -> int:
         user = dlg.user
         _mark(log, "login_accepted")
         session = Session(state["con"], user, on_logout=do_logout, on_restore=do_restore,
-                          license_gate=license_gate)
+                          license_gate=license_gate, trial_demo=trial_demo)
         window = MainWindow(session, app)
         _mark(log, "window_built")
         state["window"] = window

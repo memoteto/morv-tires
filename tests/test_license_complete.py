@@ -223,9 +223,9 @@ class CommercialLauncherTest(unittest.TestCase):
                 "morv.infra.logs.setup_logging"), patch(
                 "morv.infra.whatsapp_attachments.cleanup_abandoned_pdfs", return_value=0), patch(
                 "morv.infra.paths.db_path", return_value=missing), patch.object(
-                app_main, "_license_open_error", return_value=1) as denied:
-            self.assertEqual(app_main.commercial_main(clock.key, ["morv"]), 1)
-            denied.assert_called_once()
+                app_main, "_activation_prompt", return_value=(None, False)) as denied:
+            self.assertEqual(app_main.commercial_main(clock.key, ["morv"]), 0)
+            denied.assert_called_once_with(["morv"], gate, False)
             self.assertFalse(missing.exists())
 
     def test_build_pins_only_the_public_key(self):

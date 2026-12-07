@@ -15,9 +15,10 @@ STEPS_RESTORE = ["البداية", "ملف النسخة"]
 
 
 class SetupWizard(QDialog):
-    def __init__(self, con, parent=None):
+    def __init__(self, con, parent=None, *, trial_demo=False):
         super().__init__(parent)
         self.con = con
+        self.trial_demo = trial_demo
         self.setWindowTitle(f"{APP_NAME} — الإعداد لأول مرة")
         self.setMinimumSize(900, 600)
         self.result_kind = None
@@ -133,7 +134,8 @@ class SetupWizard(QDialog):
         h = QLabel("مرحبًا بك في Morv Tires")
         h.setObjectName("pageTitle")
         lay.addWidget(h)
-        lay.addWidget(muted("هل هذا محل جديد على البرنامج، أم تستعيد بيانات محفوظة من جهاز سابق؟"))
+        lay.addWidget(muted("هذه مساحة منفصلة للتجربة ببيانات وهمية فقط." if self.trial_demo else
+                            "هل هذا محل جديد على البرنامج، أم تستعيد بيانات محفوظة من جهاز سابق؟"))
         self.btn_new = QPushButton("محل جديد — أبدأ الإعداد من الصفر")
         self.btn_restore = QPushButton("استعادة من نسخة احتياطية — من فلاشة أو جهاز سابق")
         for b, m in ((self.btn_new, "new"), (self.btn_restore, "restore")):
@@ -143,10 +145,15 @@ class SetupWizard(QDialog):
             b.clicked.connect(lambda _=False, mode=m: self._pick_mode(mode))
             lay.addWidget(b)
         self.btn_new.setChecked(True)
+        if self.trial_demo:
+            self.btn_new.setText("بدء التجربة — بيانات وهمية منفصلة عن بيانات المحل")
+            self.btn_restore.hide()
         lay.addStretch(1)
         return w
 
     def _pick_mode(self, mode: str) -> None:
+        if self.trial_demo and mode != "new":
+            return
         self.btn_new.setChecked(mode == "new")
         self.btn_restore.setChecked(mode == "restore")
         self._set_mode(mode)
@@ -166,6 +173,9 @@ class SetupWizard(QDialog):
         self.shop_name = QLineEdit()
         self.shop_name.setPlaceholderText("مثال: مورف للإطارات والبطاريات")
         self.shop_phone = ltr_edit("01xxxxxxxxx")
+        if self.trial_demo:
+            self.shop_name.setText("Morv Tires — محل تجريبي")
+            self.shop_phone.setText("01000000000")
         self.shop_addr = QLineEdit()
         self.shop_addr.setPlaceholderText("المدينة — الشارع")
         f.addRow("اسم المحل *", self.shop_name)
@@ -375,6 +385,9 @@ class SetupWizard(QDialog):
     # ---------- Finishing ----------
     def _finish(self) -> None:
         if self.mode == "restore":
+            if self.trial_demo:
+                self.notice.show_message("مساحة العرض لا تستعيد بيانات المحل")
+                return
             self.result_kind = "restore"
             self.restore_path = self.restore_file.text()
             self.restore_secret = self.restore_pw.text()
@@ -391,6 +404,16 @@ class SetupWizard(QDialog):
         except (users.AuthError, shop.ShopError, backup.BackupError, setup.SetupError) as e:
             self.notice.show_message(str(e))
             return
+        if self.trial_demo:
+            from morv.infra import trial_examples
+            from morv.infra.db.connection import DatabaseFailure
+            from morv.infra.logs import log
+            try:
+                trial_examples.seed(self.con, admin)
+            except (ValueError, RuntimeError, DatabaseFailure) as e:
+                log.exception("تعذر تجهيز أمثلة العرض")
+                from morv.ui.widgets import info
+                info(self, "البيانات التجريبية", f"تم إعداد الحساب، لكن تعذّر إكمال أمثلة العرض: {e}", error=True)
         try:
             backup.create_backup(self.con, "manual", username=admin.username)
         except backup.BackupError as e:

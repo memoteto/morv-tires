@@ -204,16 +204,51 @@ class MainWindow(QMainWindow):
         self.search_button.setToolTip("البحث العام (Ctrl+K)")
         self.search_button.setAccessibleName("البحث العام")
         self.search_button.clicked.connect(self.open_global_search)
+        self.license_button = QToolButton(bar)
+        self.license_button.setObjectName("topButton")
+        self.license_button.setIconSize(QSize(18, 18))
+        self.license_button.setAccessibleName("الترخيص")
+        self.license_button.clicked.connect(self.open_license)
+        self.license_button.setVisible(self.session.license_gate is not None)
+        lay.addWidget(self.license_button)
         lay.addWidget(self.search_button)
         lay.addWidget(self.alert_button)
         return bar
 
     def _sync_license_mode(self) -> None:
+        gate = self.session.license_gate
         readonly = self.session.readonly
-        self.setWindowTitle(f"{APP_NAME} — قراءة فقط" if readonly else APP_NAME)
+        title = APP_NAME + (" — بيانات وهمية" if self.session.trial_demo else "")
+        if gate is not None:
+            from morv.ui.license_dialog import license_summary
+            message = license_summary(gate)
+            self.license_button.setToolTip(message)
+            self.license_button.setAccessibleName("الترخيص — " + message)
+            title += " — " + message
+        self.setWindowTitle(title)
         pos = self.nav.item(next(i for i, entry in enumerate(NAV) if entry[0] == "pos"))
         flags = pos.flags()
         pos.setFlags(flags & ~Qt.ItemFlag.ItemIsEnabled if readonly else flags | Qt.ItemFlag.ItemIsEnabled)
+
+    def open_license(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from morv.ui.license_dialog import LicenseDialog
+        from morv.ui.widgets import dispose
+
+        gate = self.session.license_gate
+        if gate is None:
+            return
+        was_readonly = self.session.readonly
+        dlg = LicenseDialog(gate, self, allow_continue=False)
+        try:
+            renewed = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            dispose(dlg, self.app)
+        self._sync_license_mode()
+        if renewed and was_readonly:
+            info(self, "الترخيص", "تم التفعيل. سجّل الدخول مجددًا لاستعادة جميع أدوات العمل.")
+            self.logout()
 
     def _shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
@@ -412,6 +447,8 @@ class MainWindow(QMainWindow):
         layout = self._topbar_layout
         available = layout.contentsRect().size()
         widgets = (self.title, self.search_button, self.alert_button)
+        if self.session.license_gate is not None:
+            widgets += (self.license_button,)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -528,4 +565,5 @@ class MainWindow(QMainWindow):
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
         self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
+        self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
         self.backup_led.recolor(c)

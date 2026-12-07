@@ -16,7 +16,11 @@ DefaultDirName={autopf}\MorvTires
 DefaultGroupName=Morv Tires
 DisableProgramGroupPage=yes
 OutputDir=..\dist
+#ifdef ReleaseBuild
 OutputBaseFilename=MorvTires-Setup-{#AppVersion}
+#else
+OutputBaseFilename=MorvTires-Setup-TEST-ONLY-{#AppVersion}
+#endif
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -42,8 +46,10 @@ Source: "..\dist\MorvTires\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 
 [Icons]
 Name: "{group}\Morv Tires"; Filename: "{app}\MorvTires.exe"
+Name: "{group}\Morv Tires - Trial sample shop"; Filename: "{app}\MorvTires.exe"; Parameters: "--trial-demo"
 Name: "{group}\{cm:UninstallProgram,Morv Tires}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Morv Tires"; Filename: "{app}\MorvTires.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Morv Tires - Trial sample shop"; Filename: "{app}\MorvTires.exe"; Parameters: "--trial-demo"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\MorvTires.exe"; Description: "{cm:LaunchProgram,Morv Tires}"; Flags: nowait postinstall skipifsilent

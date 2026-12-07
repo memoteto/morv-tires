@@ -182,8 +182,14 @@ jobs:
           cache: pip
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - name: بناء MorvTires.exe
-        run: python tools/build_exe.py --development
+      - name: بناء النسخة التجارية بمفتاح CI مؤقت
+        shell: pwsh
+        run: |
+          python tools/ci_commercial.py prepare
+          if ($LASTEXITCODE -ne 0) { throw "تعذّر تجهيز ترخيص الاختبار" }
+          $key = Get-Content "$env:RUNNER_TEMP\morv-license-ci\public.hex" -Raw
+          python tools/build_exe.py --commercial-public-key ($key.Trim())
+          if ($LASTEXITCODE -ne 0) { throw "فشل بناء النسخة التجارية" }
       - name: قائمة المكونات (SBOM) داخل الحزمة
         shell: pwsh
         run: |
@@ -193,6 +199,7 @@ jobs:
       - name: تشغيل النسخة المبنية (فحص ذاتي)
         shell: pwsh
         run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
           $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_smoke"
           $env:QT_QPA_PLATFORM = "offscreen"
           $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--selfcheck" -PassThru
@@ -206,6 +213,7 @@ jobs:
       - name: عملية تجهيز EIR الفرعية داخل النسخة المبنية
         shell: pwsh
         run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
           $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_eir"
           $env:QT_QPA_PLATFORM = "offscreen"
           python tools/eir_exe_check.py seed 6
@@ -226,6 +234,7 @@ jobs:
       - name: النسخة الموزّعة لا تُنشئ حسابًا ثابتًا
         shell: pwsh
         run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
           $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_smoke"
           $env:QT_QPA_PLATFORM = "offscreen"
           $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--smoke" -PassThru
@@ -250,17 +259,19 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           if (-not (Test-Path $iscc)) { throw "تعذّر تجهيز Inno Setup على المشغّل" }
-          & $iscc "/DAppVersion=$v" tools\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "فشل بناء المثبِّت" }
+          python tools/build_installer.py --test --iscc "$iscc"
+          if ($LASTEXITCODE -ne 0) { throw "فشل بناء المثبِّت الاختباري" }
           $setup = Get-ChildItem dist\MorvTires-Setup-*.exe | Select-Object -First 1
           Get-FileHash $setup.FullName -Algorithm SHA256 |
             ForEach-Object { "setup sha256: $($_.Hash)" } |
             Out-File -FilePath dist\MorvTires\RELEASE.txt -Append -Encoding utf8
           Get-Content dist\MorvTires\RELEASE.txt
-      - name: رفع المثبِّت
+      - name: اختبار التثبيت والتحديث والإزالة والترخيص
+        run: python tools/ci_commercial.py verify-install
+      - name: رفع المثبِّت الاختباري فقط
         uses: actions/upload-artifact@v4
         with:
-          name: MorvTires-Setup-${{ github.run_number }}
+          name: MorvTires-Setup-TEST-ONLY-${{ github.run_number }}
           path: dist/MorvTires-Setup-*.exe
           retention-days: 14
       - name: اسم الأرتيفكت الآمن
@@ -269,7 +280,7 @@ jobs:
         # اسم الفرع يحمل "/" في تشغيلات الدمج (3/merge) فيرفضه الرفع؛ نستبدلها بـ "-"
         run: |
           $safe = $env:GITHUB_REF_NAME -replace '/', '-'
-          "name=MorvTires-$safe-$env:GITHUB_RUN_NUMBER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "name=MorvTires-TEST-ONLY-$safe-$env:GITHUB_RUN_NUMBER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.art.outputs.name }}

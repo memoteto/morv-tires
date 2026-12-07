@@ -10,6 +10,7 @@ from uuid import uuid4
 from morv.core.email_policy import EmailError
 from morv.infra import email_config, email_credentials, email_documents, email_transport, users
 from morv.infra.db.connection import db_path, open_db, read_snapshot, require_connection_write, transaction
+from morv.infra.license_state import trial_data_dir
 
 
 _PROCESS = uuid4().hex
@@ -115,6 +116,9 @@ def finish(con, by, attempt_id, status):
 
 
 def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=False, credential_token=None):
+    from pathlib import Path
+    if Path(db_path(con)).resolve().parent == trial_data_dir().resolve():
+        raise EmailError("لا يُرسل البريد من مساحة البيانات الوهمية")
     if not isinstance(expected, email_documents.Preview):
         raise EmailError("معاينة المستند غير صالحة")
     if not isinstance(password, str) or not password or len(password) > 4096:

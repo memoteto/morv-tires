@@ -63,6 +63,9 @@ def main(argv=None) -> int:
     (out / "BUILD_MODE.txt").write_text(
         "commercial\n" if options.commercial_public_key is not None else "development - not for distribution\n",
         encoding="utf-8")
+    if options.commercial_public_key is not None:
+        (out / "PUBLIC_KEY.txt").write_text(bytes.fromhex(options.commercial_public_key).hex() + "\n",
+                                            encoding="ascii")
     for name in DROP_AFTER:
         for f in out.rglob(name):
             f.unlink()

@@ -30,6 +30,9 @@ def _status_label(row):
 
 
 def handoff(session, data, open_url, notice, success_text):
+    if session.trial_demo:
+        notice.show_message("لا يُرسل التواصل الخارجي من مساحة البيانات الوهمية")
+        return
     if session.readonly:
         notice.show_message("انتهت صلاحية الترخيص؛ البيانات للقراءة فقط")
         return

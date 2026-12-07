@@ -17,6 +17,7 @@ class Session:
     on_logout: Callable[[], None] = field(default=lambda: None)
     on_restore: Callable[[str, str], None] = field(default=lambda path, secret: None)
     license_gate: LicenseGate | None = None
+    trial_demo: bool = False
 
     @property
     def readonly(self) -> bool:
@@ -26,6 +27,8 @@ class Session:
         return users.has_permission(con or self.con, self.user, perm)
 
     def can(self, perm: str, con=None) -> bool:
+        if self.trial_demo and perm in ("backup.restore", "email.communicate", "email.settings", "whatsapp.communicate"):
+            return False
         return self.can_read(perm, con) and (perm in _READ_PERMISSIONS or not self.readonly)
 
     def refresh_user(self) -> None:
