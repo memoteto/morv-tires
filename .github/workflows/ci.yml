@@ -276,11 +276,14 @@ jobs:
           path: dist/MorvTires
           retention-days: 14
 
-  ui-audit:
-    permissions:
-      contents: write
-    # لقطات الصفحات والنوافذ على Windows بدقتين وبالوضعين، وتقرير قياس (معلوماتي، لا يفشل على الملاحظات)
+  ui-audit-parts:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1366x768", "1920x1080", "1093x614", "samples"]
     runs-on: windows-latest
+    permissions:
+      contents: read
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
@@ -293,22 +296,58 @@ jobs:
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt
       - name: لقطات وقياسات الواجهة
-        run: python tools/ui_audit.py ui_audit_out
+        if: matrix.part != 'samples'
+        run: python tools/ui_audit_parallel.py capture ui_audit_out --size ${{ matrix.part }}
       - name: لقطات عروض الأسعار
+        if: matrix.part == 'samples'
         run: python tools/rfq_samples.py ui_audit_out/rfq
       - name: قياس السجلات والمسودات والخمول دون زمن تجهيز البيانات
+        if: matrix.part == 'samples'
         run: python tools/ui_audit.py ui_audit_out --benchmark-documents
       - name: قياس عرض جدول تقارير كبير (حتى 79 ألف صف)
+        if: matrix.part == 'samples'
         run: python tools/ui_audit.py ui_audit_out --benchmark-reports
       - name: مركز الإشعارات بالثيمين والمقاسين المعتمدين
+        if: matrix.part == 'samples'
         run: python tools/w7_visual.py ui_audit_out/w7
       - name: نماذج المستندات المطبوعة
+        if: matrix.part == 'samples'
         run: python tools/print_samples.py ui_audit_out/print
+      - name: Record successful part
+        run: python tools/ui_audit_parallel.py mark ui_audit_out --part ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-audit-part-${{ matrix.part }}
+          path: ui_audit_out
+          overwrite: true
+          if-no-files-found: error
+
+  ui-audit:
+    needs: ui-audit-parts
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-audit-part-*
+          path: ui_audit_parts
+      - name: Validate and combine all visual evidence
+        run: python tools/ui_audit_parallel.py collect ui_audit_out --parts ui_audit_parts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-audit
           path: ui_audit_out
+          overwrite: true
           if-no-files-found: error
       - name: رفع الصور إلى فرع مستقل لكل تشغيل ومحاولة
         if: always()
@@ -318,6 +357,11 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           AUDIT_TOKEN: ${{ github.token }}
         run: bash tools/publish_ci_images.sh ui_audit_out ui-audit-images ui-audit
+      - name: Require every audit part to succeed
+        if: always()
+        env:
+          PARTS_RESULT: ${{ needs.ui-audit-parts.result }}
+        run: test "$PARTS_RESULT" = success
 
   notification-demo-linux:
     if: github.head_ref == 'ui/w7-live-alert-center' || github.head_ref == 'ui/w8-centrality-audit-1'
