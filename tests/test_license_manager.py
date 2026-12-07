@@ -115,45 +115,19 @@ class OwnerManagerUITest(unittest.TestCase):
         self.assertEqual(dlg.password.text(), "")
         win.refresh()
         self.assertEqual(win.model.rowCount(), 1)
-        win.table.selectRow(0)
-        selected_before = win.selected()
-        enabled_before = win.copy_button.isEnabled()
-        win.copy_token()
-        copied = app.clipboard().text()
-        if copied != dlg.record.token:
-            from PySide6.QtCore import QItemSelectionModel
-            from PySide6.QtTest import QTest
+        from PySide6.QtTest import QTest
 
-            index = win.model.index(0, 0)
-            print("LIC03_COPY_DIAG initial",
-                  {"selected": selected_before == dlg.record, "enabled": enabled_before,
-                   "index_valid": index.isValid(), "flags": str(win.model.flags(index)),
-                   "current_valid": win.table.currentIndex().isValid(),
-                   "selected_indexes": len(win.table.selectionModel().selectedIndexes()),
-                   "view_visible": win.table.isVisible(), "notice": win.notice.text(),
-                   "clipboard_empty": not copied}, flush=True)
-            app.processEvents()
-            win.copy_token()
-            print("LIC03_COPY_DIAG after_events",
-                  {"selected": win.selected() == dlg.record,
-                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
-            app.clipboard().setText("LIC03 clipboard probe")
-            print("LIC03_COPY_DIAG clipboard_roundtrip",
-                  app.clipboard().text() == "LIC03 clipboard probe", flush=True)
-            win.table.selectionModel().setCurrentIndex(
-                index, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
-            win.copy_token()
-            print("LIC03_COPY_DIAG explicit_selection",
-                  {"selected": win.selected() == dlg.record, "enabled": win.copy_button.isEnabled(),
-                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
-            win.table.clearSelection()
-            QTest.mouseClick(win.table.viewport(), Qt.MouseButton.LeftButton,
-                             pos=win.table.visualRect(index).center())
-            win.copy_token()
-            print("LIC03_COPY_DIAG mouse_selection",
-                  {"selected": win.selected() == dlg.record, "enabled": win.copy_button.isEnabled(),
-                   "copy_matches": app.clipboard().text() == dlg.record.token}, flush=True)
-        self.assertEqual(copied, dlg.record.token)
+        app.processEvents()
+        QTest.mouseClick(win.table.viewport(), Qt.MouseButton.LeftButton,
+                         pos=win.table.visualRect(win.model.index(0, 0)).center())
+        self.assertEqual(win.selected(), dlg.record)
+        self.assertTrue(win.copy_button.isEnabled())
+        win.refresh()
+        self.assertEqual(win.selected(), dlg.record)
+        self.assertTrue(win.copy_button.isEnabled())
+        app.clipboard().clear()
+        win.copy_button.click()
+        self.assertEqual(app.clipboard().text(), dlg.record.token)
         win.copy_message()
         self.assertIn(dlg.record.token, app.clipboard().text())
         win.search.setText("missing")
@@ -174,3 +148,41 @@ class OwnerManagerUITest(unittest.TestCase):
         win.toggle_theme()
         self.assertTrue(win.dark)
         win.toggle_theme()
+
+    def test_issue_new_selects_saved_license_and_keeps_copy_available(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import Qt
+        from morv.ui import theme
+        from tools.license_manager import IssueDialog, LicenseManager
+
+        app = get_app()
+        self.addCleanup(app.setLayoutDirection, app.layoutDirection())
+        app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        theme.apply(app)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store = OwnerHistory(Path(folder.name) / "owner")
+        store.generate_key(PASSWORD)
+        win = own_widget(self, LicenseManager(store))
+        win.show()
+        app.processEvents()
+        self.assertFalse(win.copy_button.isEnabled())
+
+        def submit_dialog(dialog):
+            dialog.customer.setText("عميل وهمي")
+            dialog.device.setText(DEVICE)
+            dialog.password.setText(PASSWORD)
+            dialog.submit()
+            return dialog.result()
+
+        with patch.object(IssueDialog, "exec", autospec=True, side_effect=submit_dialog):
+            win.new_button.click()
+        saved = store.history()[0]
+        self.assertEqual(win.selected(), saved)
+        self.assertTrue(win.copy_button.isEnabled())
+        self.assertTrue(win.renew_button.isEnabled())
+        self.assertEqual(app.clipboard().text(), saved.token)
+        app.clipboard().clear()
+        win.copy_button.click()
+        self.assertEqual(app.clipboard().text(), saved.token)

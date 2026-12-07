@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QItemSelectionModel, Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout,  # noqa: E402
                                QLabel, QLineEdit, QMainWindow, QSpinBox, QTableView, QVBoxLayout, QWidget)
 
@@ -227,6 +227,15 @@ class LicenseManager(QMainWindow):
         indexes = self.table.selectionModel().selectedRows()
         return self.model.rows[indexes[0].row()] if indexes else None
 
+    def _select_token(self, token):
+        for index, row in enumerate(self.model.rows):
+            if row.token == token:
+                self.table.selectionModel().setCurrentIndex(
+                    self.model.index(index, 0),
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows,
+                )
+                break
+
     def _selection_changed(self, *_args):
         selected = self.selected() is not None
         for button in (self.renew_button, self.copy_button, self.share_button):
@@ -251,10 +260,7 @@ class LicenseManager(QMainWindow):
         visible = search_history(rows if self.scope.currentData() else latest, self.search.text())
         self.model.reset_rows(visible)
         if selected is not None:
-            for index, row in enumerate(visible):
-                if row.token == selected.token:
-                    self.table.selectRow(index)
-                    break
+            self._select_token(selected.token)
         self._selection_changed()
 
     def manage_key(self):
@@ -284,10 +290,7 @@ class LicenseManager(QMainWindow):
         try:
             if dlg.exec():
                 self.refresh()
-                for index, row in enumerate(self.model.rows):
-                    if row.token == dlg.record.token:
-                        self.table.selectRow(index)
-                        break
+                self._select_token(dlg.record.token)
                 QApplication.clipboard().setText(dlg.record.token)
                 self.notice.show_message("تم حفظ الترخيص ونسخ رمز التفعيل", "success")
         finally:
