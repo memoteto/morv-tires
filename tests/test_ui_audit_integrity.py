@@ -67,12 +67,45 @@ class AuditEvidenceTest(unittest.TestCase):
     def test_visual_workflow_commands_have_independent_exit_status(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text(
             encoding="utf-8")
-        scripts = ("tools/ui_audit.py", "tools/rfq_samples.py", "tools/w7_visual.py",
-                   "tools/print_samples.py")
+        scripts = ("tools/ui_audit.py", "tools/ui_audit_parallel.py", "tools/rfq_samples.py",
+                   "tools/w7_visual.py", "tools/print_samples.py")
         calls = [line.strip() for line in workflow.splitlines()
                  if any(f"python {script} " in line for script in scripts)]
-        self.assertEqual(len(calls), 8, calls)
-        self.assertTrue(all(line.startswith("run: python ") for line in calls), calls)
+        expected = [
+            "run: python tools/print_samples.py print_win",
+            "run: python tools/rfq_samples.py print_win/rfq",
+            "run: python tools/ui_audit_parallel.py capture ui_audit_out --size ${{ matrix.part }}",
+            "run: python tools/rfq_samples.py ui_audit_out/rfq",
+            "run: python tools/ui_audit.py ui_audit_out --benchmark-documents",
+            "run: python tools/ui_audit.py ui_audit_out --benchmark-reports",
+            "run: python tools/w7_visual.py ui_audit_out/w7",
+            "run: python tools/print_samples.py ui_audit_out/print",
+            "run: python tools/ui_audit_parallel.py mark ui_audit_out --part ${{ matrix.part }}",
+            "run: python tools/ui_audit_parallel.py collect ui_audit_out --parts ui_audit_parts",
+        ]
+        self.assertCountEqual(calls, expected)
+        self.assertIn('part: ["1366x768", "1920x1080", "1093x614", "samples"]', workflow)
+        self.assertIn("needs: ui-audit-parts", workflow)
+        self.assertIn('run: test "$PARTS_RESULT" = success', workflow)
+
+    def test_parallel_capture_preserves_original_child_and_exit_status(self):
+        import os
+        import subprocess
+        import sys
+        from tools import ui_audit_parallel
+
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen:configfile=screen.json")
+            with patch.object(ui_audit_parallel, "child_env", return_value=env) as child_env, \
+                    patch.object(ui_audit_parallel.subprocess, "run") as run:
+                run.side_effect = subprocess.CalledProcessError(1, "ui_audit")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ui_audit_parallel.capture(out, "1093x614")
+                child_env.assert_called_once_with("1093x614")
+                run.assert_called_once_with(
+                    [sys.executable, str(ui_audit_parallel.ROOT / "tools/ui_audit.py"),
+                     str(out.resolve()), "--size=1093x614"], env=env, check=True)
 
 
 @require_qt()
