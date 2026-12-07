@@ -14,10 +14,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from morv import APP_ID
+from morv.core.licensing import LicenseError
 from morv.core.text import ltr
 from morv.infra import instance_lock, keystore, paths, settings, vault
 from morv.infra.db import migrator
 from morv.infra.db.connection import open_db, transaction
+from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
 from morv.infra.users import audit
 
@@ -676,7 +678,17 @@ def _protect_restored_email(staged: Path) -> None:
         raise BackupError(detail)
 
 
-def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None) -> Path | None:
+def _require_restore_license(license_gate: LicenseGate | None) -> None:
+    if license_gate is not None:
+        try:
+            license_gate.require_write()
+        except LicenseError as e:
+            raise BackupError(str(e)) from e
+
+
+def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
+                 *, license_gate: LicenseGate | None = None) -> Path | None:
+    _require_restore_license(license_gate)
     db = Path(db_path)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
@@ -701,6 +713,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
         _fsync(staged)
+        # Admit the replacement before touching live files; once admitted, complete it atomically.
+        _require_restore_license(license_gate)
         if db.exists():
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)

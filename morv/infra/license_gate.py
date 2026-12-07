@@ -1,8 +1,10 @@
 """Authorize live SQLite writes only while a signed license permits them."""
 import sqlite3
+from contextlib import contextmanager
 from threading import RLock
 
 from morv.core.licensing import LicenseError
+from morv.infra import instance_lock, license_state
 from morv.infra.license_state import LicenseStore
 
 _READ_ACTIONS = frozenset((sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
@@ -48,3 +50,17 @@ class LicenseGate:
         except (LicenseError, OSError):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
+
+
+@contextmanager
+def owned_gate(trusted_public_key: bytes):
+    """Keep a single runtime owner of activation state, independent of the shop folder."""
+    path = license_state.state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError as e:
+        raise LicenseError("تعذّر فتح مجلد الترخيص") from e
+    with instance_lock.scoped_lock(path.parent, "activation.lock") as acquired:
+        if not acquired:
+            raise LicenseError("نسخة أخرى من البرنامج تتحقق من الترخيص على هذا الجهاز")
+        yield LicenseGate(LicenseStore(trusted_public_key, license_state.device_code(), path))
