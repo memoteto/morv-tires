@@ -73,7 +73,7 @@ def collect(parts, out, sha):
             report[kind].update(part[kind])
     if len(hashes) != 1:
         raise RuntimeError("audit: inconsistent application source hashes")
-    for name in ("document-benchmark.json", "report-benchmark.json"):
+    for name in ("document-benchmark.json", "reports_benchmark.json"):
         path = out / name
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError(f"audit: missing sample evidence {name}")
