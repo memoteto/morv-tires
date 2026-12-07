@@ -12,7 +12,7 @@ from tools.ui_audit import SIZES, _screen_config
 
 def _fqa04_snapshot(root, name, stage):
     """Report measured geometry without changing the layout or assertion."""
-    if name != 'workspace_entry_terms':
+    if name not in ('workspace_entry_terms', 'workspace_entry_lots'):
         return
     table = root.table
     def widget(w):
@@ -26,7 +26,7 @@ def _fqa04_snapshot(root, name, stage):
                     horizontal=bar(v.horizontalScrollBar()), vertical=bar(v.verticalScrollBar()),
                     columns=[v.columnWidth(i) for i in range(v.model().columnCount())])
     print('FQA04_MEASURE', json.dumps(dict(
-        stage=stage, screen=root.screen().availableGeometry().getRect(),
+        name=name, stage=stage, screen=root.screen().availableGeometry().getRect(),
         root=widget(root), panel=widget(root.editing.panel), table=widget(table),
         fixed_box=widget(table._fixed_box), summary_box=widget(table._summary_box),
         bottom_gap=widget(table._bottom_gap), side_gap=widget(table._side_gap),
@@ -330,7 +330,9 @@ def capture(out):
                             root.editing.show_quote(sids[0])
                             _fqa04_snapshot(root, name, 'after_open')
                         if name=='workspace_entry_lots':
+                            _fqa04_snapshot(root, name, 'before_open')
                             root.editing.show_line(root.matrix.index(0,3))
+                            _fqa04_snapshot(root, name, 'after_open')
                         if name=='workspace_search':
                             root.search_button.click()
                         if name=='workspace_suppliers':
