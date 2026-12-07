@@ -1,0 +1,38 @@
+name: Purchase request geometry replay
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/purchase-request-replay.yml
+      - tools/ui_audit.py
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.head_ref == 'diag/purchase-request-audit-375'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3, 4, 5, 6]
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen:configfile=ui_audit_screen_1093x614.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Configure exact original offscreen screen
+        run: python -c "from tools.ui_audit import _screen_config; _screen_config(1093, 614)"
+      - name: Replay original full audit sequence with geometry measurements
+        run: python tools/ui_audit.py replay_out --size=1093x614
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: purchase-request-replay-${{ matrix.trial }}
+          path: replay_out
+          if-no-files-found: error
