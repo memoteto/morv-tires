@@ -31,6 +31,8 @@ def _value(amount):
 class SupplierQuoteDialog(Modal):
     """Capture a commercial snapshot; never confirm availability or post a purchase."""
 
+    release_on_close = True
+
     def __init__(self, session, quote=None, parent=None):
         super().__init__('تعديل عرض السعر' if quote else 'عرض سعر جديد', parent, size='table')
         self.session, self.quote = session, quote
