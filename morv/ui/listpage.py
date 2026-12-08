@@ -374,7 +374,6 @@ class ListPage(QWidget):
         self.empty_label.setText(getattr(self, "empty_message", "لا توجد نتائج"))
         self.model.reset_rows(rows)
         self.on_loaded(rows)
-        self.view.resizeColumnsToContents()
         self.more_btn.setVisible(len(rows) == PAGE)
         self.empty_label.setVisible(not rows)
         self.count_label.setText(self.total())
