@@ -105,7 +105,7 @@ class AdvisoryMixin:
 
     def show_advisory_amounts(self, single, current, single_proven, current_proven):
         tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
-        self.payable_heading.setVisible(tax_columns)
+        self.payable_heading.setVisible(tax_columns or self.data.payable_only)
         self.economic_heading.setVisible(tax_columns)
         self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل مؤهل')
         self.distributed_total.setText(self.advisory_amount(current, current_proven)
@@ -114,7 +114,8 @@ class AdvisoryMixin:
                                      (self.distributed_economic, current, not self.single_offer)):
             value.setText(ltr(fmt(plan.economic)) if plan else '—')
             value.setVisible(tax_columns and visible)
-        self.saving_label.setText('التوفير في التكلفة' if tax_columns else 'التوفير')
+        self.saving_label.setText('التوفير في التكلفة' if tax_columns else
+                                  'التوفير في المبلغ المستحق' if self.data.payable_only else 'التوفير')
         return tax_columns
 
     def show_advisory_result(self, found):
@@ -153,7 +154,8 @@ class AdvisoryMixin:
             if delta > 0:
                 saving = self.saving_economic if tax_columns else self.saving_total
                 saving.setText(ltr(fmt(delta)))
-                saving.setToolTip('فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
+                saving.setToolTip('فرق المبلغ المستحق لنفس الكميات المطلوبة' if self.data.payable_only else
+                                  'فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
                 self.saving_label.show()
                 saving.show()
         self.fit_advisory_table()

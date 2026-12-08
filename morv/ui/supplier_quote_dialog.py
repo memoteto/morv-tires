@@ -252,8 +252,6 @@ class SupplierQuoteDialog(Modal):
         discount_kind.setCurrentIndex(discount_kind.findData(line.discount.kind))
         deduction = combo([(None, 'غير محددة'), (True, 'قابلة للخصم'), (False, 'غير قابلة للخصم')])
         deduction.setCurrentIndex(deduction.findData(line.deductible))
-        rate = ltr_edit()
-        rate.setText(_value(line.tax_rate_bp if line.tax_rate_bp is not None else self.default_tax))
         notes = QLineEdit(line.notes)
         share = ltr_edit()
         share.setText(_value(line.freight_share))
@@ -268,14 +266,13 @@ class SupplierQuoteDialog(Modal):
                 staged[:] = [tuple(dialog.tiers), dialog.mode.currentData()]
         tier.clicked.connect(edit_tiers)
         dialog = QuoteOptionsDialog('تفاصيل الصنف', [('الخصم والضريبة', [
-            ('نوع الخصم', discount_kind), ('نسبة الضريبة %', rate), ('قابلية خصم الضريبة', deduction)]),
+            ('نوع الخصم', discount_kind), ('قابلية خصم الضريبة', deduction)]),
             ('شروط إضافية', [('شرائح الأسعار', tier), ('المطابقة', conformity),
                              ('حصة الشحن اليدوي', share), ('ملاحظات', notes)])], self)
         try:
             if dialog.exec():
                 try:
                     updated = replace(line, discount=Discount(discount_kind.currentData(), line.discount.value),
-                        tax_rate_bp=parse_money(rate.text()) if rate.text().strip() else None,
                         deductible=deduction.currentData(), conformity=conformity.currentData(),
                         freight_share=parse_money(share.text()) if share.text().strip() else None,
                         notes=notes.text(), tiers=staged[0], tier_mode=staged[1])
