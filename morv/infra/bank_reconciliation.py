@@ -50,13 +50,13 @@ def program_balance(con: sqlite3.Connection, account: str, day: str) -> int:
         (account, day)).fetchone()[0]
 
 
-def latest(con: sqlite3.Connection, account: str) -> tuple | None:
-    """Newest live record of the account: (id, number, date, statement, program, difference, at)."""
+def latest(con: sqlite3.Connection, account: str, *, through: str = "9999-12-31") -> tuple | None:
+    """Newest live record at or before the requested statement date."""
     return con.execute(
         "SELECT id, number, statement_date, statement_balance, program_balance, difference, at "
-        "FROM bank_reconciliations r WHERE kind = 'reconciliation' AND account_code = ? "
+        "FROM bank_reconciliations r WHERE kind = 'reconciliation' AND account_code = ? AND statement_date <= ? "
         "AND NOT EXISTS (SELECT 1 FROM bank_reconciliations x WHERE x.cancels_id = r.id) "
-        "ORDER BY statement_date DESC, id DESC LIMIT 1", (account,)).fetchone()
+        "ORDER BY statement_date DESC, id DESC LIMIT 1", (account, through)).fetchone()
 
 
 def drifted(con: sqlite3.Connection, account: str) -> bool:
@@ -233,12 +233,12 @@ def gaps(con: sqlite3.Connection, through: str) -> list[str]:
             "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date <= ?", (code, through)).fetchone()[0]
         if last_move is None:
             continue
-        last = latest(con, code)
+        last = latest(con, code, through=through)
         if last is None:
-            out.append(f"{names[code]}: لم تُطابَق قط وآخر حركة {last_move}")
+            out.append(f"{names[code]}: لم تُطابَق قط حتى {through} وآخر حركة {last_move}")
         elif last[2] < last_move:
             out.append(f"{names[code]}: آخر مطابقة {last[2]} تسبق آخر حركة {last_move}")
-        elif drifted(con, code):
+        elif program_balance(con, code, last[2]) != last[4]:
             out.append(f"{names[code]}: تغيّر رصيد البرنامج بعد مطابقة {last[2]}")
         elif last[5]:
             out.append(f"{names[code]}: مطابقة {last[2]} بها فرق غير مسوّى {fmt(last[5])}")

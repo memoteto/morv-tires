@@ -120,6 +120,29 @@ class BankReconciliationTest(unittest.TestCase):
         self.post("2026-10-05", "1230", 1000)
         self.assertIn("تغيّر رصيد البرنامج", br.gaps(self.con, "2026-10-31")[1])
 
+    def test_gaps_use_only_live_reconciliations_covering_the_requested_period(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        later = self.rec(700000, day="2026-11-30")
+        cutoff = "2026-10-31"
+        before = tuple(self.con.iterdump())
+        self.assertEqual(br.latest(self.con, "1210")[0], later.id)
+        self.assertIsNone(br.latest(self.con, "1210", through=cutoff))
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, cutoff)[0])
+        self.assertEqual(len(br.gaps(self.con, cutoff)), 1)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        earlier = self.rec(700000, day="2026-10-31")
+        self.assertEqual(br.latest(self.con, "1210", through=cutoff)[0], earlier.id)
+        self.assertEqual(br.gaps(self.con, cutoff), [])
+        self.post("2026-11-15", "1210", 1000)
+        self.assertTrue(br.drifted(self.con, "1210"))
+        self.assertEqual(br.gaps(self.con, cutoff), [])
+        self.post("2026-10-15", "1210", 1000)
+        self.assertIn("تغيّر رصيد البرنامج", br.gaps(self.con, cutoff)[0])
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=later.id, memo="تصحيح")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=earlier.id, memo="تصحيح")
+        self.assertIsNone(br.latest(self.con, "1210", through=cutoff))
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, cutoff)[0])
+
     def test_unsettled_difference_is_reported_and_warnings_never_block_a_lock(self):
         self.rec(695000, day="2026-10-20", memo="رسوم")
         self.rec(90000, day="2026-10-10", account="1230")
