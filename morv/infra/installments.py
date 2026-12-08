@@ -105,6 +105,8 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         raise ContractError("طريقة تحصيل ضريبة الفوائد غير معروفة")
 
     with transaction(con):
+        if by is None or not has_permission(con, by, "installments.manage"):
+            raise ContractError("لا تملك صلاحية اعتماد عقود التقسيط")
         h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method, tax_collection)
         old = con.execute("SELECT id, number, months, instalments_total, contract_total, payload_hash "
                           "FROM installment_contracts WHERE request_key=?", (key,)).fetchone()
@@ -222,6 +224,8 @@ def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_i
         raise ContractError(str(e)) from e
 
     with transaction(con):
+        if by is None or not has_permission(con, by, "installments.manage"):
+            raise ContractError("لا تملك صلاحية تحصيل أقساط التقسيط")
         h = _payment_hash(contract_id, day, amount, method)
         old = con.execute("SELECT id, number, amount, payload_hash FROM installment_payments WHERE request_key=?",
                           (key,)).fetchone()

@@ -132,6 +132,7 @@ def post_receipt(con: sqlite3.Connection, by, *, request_key: str, customer_id: 
     notes = (notes or "").strip() or None
 
     with transaction(con):
+        _require(con, by)
         h = _digest("receipt", customer_id, day, amount, method, notes)
         old = con.execute("SELECT id, number, amount, payload_hash FROM customer_receipts WHERE request_key=?",
                           (key,)).fetchone()
@@ -172,6 +173,7 @@ def reverse_receipt(con: sqlite3.Connection, by, *, request_key: str, receipt_id
     if not reason:
         raise ReceiptError("سبب العكس مطلوب")
     with transaction(con):
+        _require(con, by)
         h = _digest("reversal", receipt_id, reason)
         old = con.execute("SELECT id, number, amount, payload_hash FROM customer_receipts WHERE request_key=?",
                           (key,)).fetchone()
