@@ -1301,8 +1301,9 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
     after = con.execute("SELECT coalesce(sum(qty), 0) FROM stock_movements WHERE item_id = ? AND date(at) > ?",
                         (item[0], end)).fetchone()[0]
     tie = "يطابق رصيد الدفعات" if closing + after == on_hand else f"تحذير: رصيد الدفعات الحالي = {on_hand}"
-    return Table("item_card", TITLES["item_card"], f"{item[1]} · {item[2]} · من {start} إلى {end} · {tie}",
-                 ("التاريخ", "الحركة", "الدفعة", "المرجع", "الكمية", "الرصيد"),
+    return Table("item_card", TITLES["item_card"],
+                 f"{item[1]} · {item[2]} · تاريخ التسجيل من {start} إلى {end} · {tie}",
+                 ("تاريخ التسجيل", "الحركة", "الدفعة", "المرجع", "الكمية", "الرصيد"),
                  (DATE, TEXT, CODE, CODE, CODE, CODE), tuple(rows), 1)
 
 

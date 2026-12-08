@@ -121,6 +121,11 @@ def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id:
             raise DepositError("المبلغ أكبر من عربون العميل المتاح")
         if kind == "apply" and amount > customer_receipts.customer_balance(con, customer_id):
             raise DepositError("المبلغ أكبر من دين العميل الآجل المتبقي")
+        if day < date.today().isoformat():
+            if kind in ("refund", "apply") and amount > customer_receipts.historical_deposit_room(con, customer_id, day):
+                raise DepositError("المبلغ أكبر من العربون المتاح في تاريخ المستند أو بعده")
+            if kind == "apply" and amount > customer_receipts.historical_debt_room(con, customer_id, day):
+                raise DepositError("المبلغ أكبر من الدين المتاح في تاريخ المستند أو بعده")
         if kind == "refund":
             _check_backing(con, customer_id, held - amount)
         return _post(con, by, key=key, digest=digest, customer_id=customer_id, kind=kind, amount=amount,

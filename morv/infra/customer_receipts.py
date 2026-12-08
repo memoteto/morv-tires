@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import ledger
+from morv.infra import customer_statement, ledger
 from morv.infra.customer_statement import CUSTOMER_ACCOUNT
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -59,14 +59,37 @@ def customer_balance(con: sqlite3.Connection, customer_id: int) -> int:
 
 
 _DEPOSIT_JOIN = "FROM customer_deposits d LEFT JOIN customer_deposits o ON o.id = d.reverses_id WHERE d.customer_id=?"
+_DEPOSIT_EFFECT = ("CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
+                   "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END")
+
+
+def _minimum_since(events, day: str) -> int:
+    """Smallest end-of-day balance from day onward, including a day with no movement."""
+    balance = 0
+    low = None
+    for event_day, effect in events:
+        if event_day > day and low is None:
+            low = balance
+        balance += effect
+        if event_day >= day:
+            low = balance if low is None else min(low, balance)
+    return balance if low is None else low
+
+
+def historical_debt_room(con, customer_id: int, day: str) -> int:
+    return _minimum_since(customer_statement.daily_debt_movements(con, customer_id), day)
+
+
+def historical_deposit_room(con, customer_id: int, day: str) -> int:
+    return _minimum_since(con.execute(
+        f"SELECT d.doc_date, sum({_DEPOSIT_EFFECT}) " + _DEPOSIT_JOIN
+        + " GROUP BY d.doc_date ORDER BY d.doc_date", (customer_id,)), day)
 
 
 def deposit_balance(con: sqlite3.Connection, customer_id: int) -> int:
     """Customer deposit still held: deposits minus refunds and applications, reversals undone."""
     return con.execute(
-        "SELECT coalesce(sum(CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
-        "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END), 0) "
-        + _DEPOSIT_JOIN, (customer_id,)).fetchone()[0]
+        f"SELECT coalesce(sum({_DEPOSIT_EFFECT}), 0) " + _DEPOSIT_JOIN, (customer_id,)).fetchone()[0]
 
 
 def applied_deposits(con: sqlite3.Connection, customer_id: int) -> int:
@@ -141,14 +164,13 @@ def post_receipt(con: sqlite3.Connection, by, *, request_key: str, customer_id: 
             return PostedReceipt(old[0], old[1], old[2], True)
         if not con.execute("SELECT 1 FROM customers WHERE id=?", (customer_id,)).fetchone():
             raise ReceiptError("العميل غير موجود")
-        if day < (con.execute("SELECT min(sale_date) FROM sales WHERE customer_id=?", (customer_id,)).fetchone()[0]
-                  or day):
-            raise ReceiptError("تاريخ القبض قبل أول فاتورة للعميل")
         owed = customer_balance(con, customer_id)
         if owed <= 0:
             raise ReceiptError("لا يوجد دين آجل على هذا العميل")
         if amount > owed:
             raise ReceiptError("مبلغ القبض أكبر من دين العميل")
+        if day < date.today().isoformat() and amount > historical_debt_room(con, customer_id, day):
+            raise ReceiptError("مبلغ القبض أكبر من الدين المتاح في تاريخ القبض أو بعده")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM customer_receipts").fetchone()[0]
         number = f"CR-{day[:4]}-{new_id:06d}"
         try:

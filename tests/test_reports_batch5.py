@@ -86,6 +86,8 @@ class ItemCardTest(Base):
         self.assertEqual([x[1] for x in lines], ["استلام شراء", "صرف", "مرتجع للمورد"])
         self.assertEqual([x[5] for x in lines], ["4", "3", "1"])
         self.assertEqual(t.rows[-1][1][4], "1")
+        self.assertEqual(t.headers[0], "تاريخ التسجيل")
+        self.assertIn("تاريخ التسجيل", t.subtitle)
         for _kind, cells in t.rows:
             self.assertEqual(len(cells), len(t.headers))
         self.assertIn("يطابق رصيد الدفعات", t.subtitle)

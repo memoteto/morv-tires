@@ -74,6 +74,34 @@ class CustomerReceiptsTest(unittest.TestCase):
             self.receipt(100001)
         self.assertEqual(ledger.account_balance(self.con, "1310"), 100000)
 
+    def test_backdated_receipt_cannot_collect_future_debt(self):
+        self.credit_sale(10000)
+        self.credit_sale(90000, day="2026-02-20")
+        snapshot = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(ReceiptError, "الدين المتاح"):
+            self.receipt(40000)
+        self.assertEqual(tuple(self.con.iterdump()), snapshot)
+        doc = self.receipt(10000)
+        self.assertEqual(customer_statement.statement(self.con, self.cust, date_to="2026-02-10").closing, 0)
+        self.assertEqual(cr.customer_balance(self.con, self.cust), 90000)
+        self.assertEqual(ledger.account_balance(self.con, "1310"), 90000)
+        snapshot = tuple(self.con.iterdump())
+        self.assertEqual(self.receipt(10000).id, doc.id)
+        self.assertEqual(tuple(self.con.iterdump()), snapshot)
+
+    def test_backdated_receipt_must_not_overdraw_a_later_historical_day(self):
+        self.credit_sale(100000)
+        self.receipt(80000, day="2026-02-15")
+        self.credit_sale(90000, day="2026-02-20")
+        snapshot = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(ReceiptError, "الدين المتاح"):
+            self.receipt(30000, key="earlier-receipt-01")
+        self.assertEqual(tuple(self.con.iterdump()), snapshot)
+        self.receipt(20000, key="earlier-receipt-01")
+        self.assertEqual(customer_statement.statement(self.con, self.cust, date_to="2026-02-15").closing, 0)
+        self.assertEqual(cr.customer_balance(self.con, self.cust), 90000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_other_customers_debt_is_not_collectable(self):
         self.credit_sale(100000)
         with self.assertRaises(ReceiptError):
