@@ -3,7 +3,7 @@ import unittest
 
 from morv.core.sales_rules import Payment
 from morv.infra import customer_deposits, customer_receipts, customer_statement
-from morv.infra import installment_report, installments, inventory, ledger, sales
+from morv.infra import installment_report, installments, inventory, ledger, sale_returns, sales
 from tests import test_customer_receipts
 
 
@@ -79,6 +79,46 @@ class FinancialChronologyTest(unittest.TestCase):
         self.assertEqual(self._debt("2026-02-15"), 200000)
         self.assertEqual(ledger.account_balance(self.con, "1310"), 200000)
         self._sound()
+
+    def _credit_return(self, sale, day):
+        line_id = self.con.execute(
+            "SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        return sale_returns.post_return(
+            self.con, self.shop.admin, request_key="chronology-credit-return",
+            sale_id=sale.id, lines=[sale_returns.ReturnLineIn(line_id, 1)],
+            reason="إلغاء الخدمة", refund_method="credit", return_date=day)
+
+    def _refuse_credit_return(self, sale, day, allowed_day):
+        self.assertEqual(customer_receipts.customer_balance(self.con, self.shop.cust), 100000)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(sale_returns.ReturnError):
+            self._credit_return(sale, day)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self._sound()
+        returned = self._credit_return(sale, allowed_day)
+        self.assertEqual(returned.total, 100000)
+        self.assertEqual(self._debt(allowed_day), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1310"), 0)
+        before = tuple(self.con.iterdump())
+        replay = self._credit_return(sale, allowed_day)
+        self.assertEqual((replay.id, replay.replayed), (returned.id, True))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self._sound()
+
+    def test_credit_return_cannot_settle_a_debt_that_arose_later(self):
+        sale = self.shop.credit_sale(100000, day="2026-02-01")
+        self.shop.receipt(100000, method="transfer", day="2026-02-05")
+        self.shop.credit_sale(100000, day="2026-02-20")
+        self.assertEqual(self._debt("2026-02-10"), 0)
+        self._refuse_credit_return(sale, "2026-02-10", "2026-02-20")
+
+    def test_credit_return_cannot_consume_debt_needed_by_later_receipt(self):
+        sale = self.shop.credit_sale(100000, day="2026-02-01")
+        self.shop.receipt(100000, method="transfer", day="2026-02-20")
+        self.shop.credit_sale(100000, day="2026-02-25")
+        self.assertEqual(self._debt("2026-02-10"), 100000)
+        self.assertEqual(self._debt("2026-02-20"), 0)
+        self._refuse_credit_return(sale, "2026-02-10", "2026-02-25")
 
     def _contract(self):
         sale = sales.post_sale(

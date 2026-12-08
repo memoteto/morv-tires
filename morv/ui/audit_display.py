@@ -38,6 +38,7 @@ EXTRA_ACTIONS = {
     "purchase.request.save": "حفظ طلب شراء",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
+    "sales.settings.change": "تغيير طرق الدفع وفئات الأسعار",
     "inventory.writedown.prepare": "إعداد تخفيض قيمة المخزون",
     "inventory.writedown.approve": "اعتماد تخفيض قيمة المخزون",
     "inventory.writedown.reject": "رفض تخفيض قيمة المخزون",
@@ -299,6 +300,16 @@ def _item_detail(action, parts):
 def _additional_detail(action, detail, parts):
     if action == "tax.settings.change":
         return _tax_settings_detail(detail)
+    if action == "sales.settings.change":
+        from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS
+        try:
+            values = json.loads(detail)
+            return " · ".join(f"{label}: من {'، '.join(labels[k] for k in values['before'][key])} "
+                              f"إلى {'، '.join(labels[k] for k in values['after'][key])}"
+                              for key, label, labels in (("payment_methods", "طرق الدفع", POS_PAYMENT_LABELS),
+                                                         ("price_tiers", "فئات الأسعار", TIER_LABELS)))
+        except (ValueError, TypeError, KeyError):
+            return detail
     if action == "items.fields":
         changes = detail.split(", ")
         if all(change in _FIELD_CHANGES for change in changes):
