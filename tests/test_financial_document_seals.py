@@ -86,7 +86,10 @@ class FinancialDocumentSealsTest(unittest.TestCase):
         self.seed()
         before = self.business_rows()
         self.assertEqual(document_seals.historical_anomalies(self.con), [])
-        self.assertEqual(migrate(self.con), [66])
+        expected = [migration.version for migration in self.migs[65:]]
+        self.assertEqual(expected[0], 66)
+        self.assertEqual(migrate(self.con), expected)
+        self.assertEqual(current_version(self.con), expected[-1])
         self.assertEqual(self.business_rows(), before)
         self.assert_protected()
         self.assertTrue(self.buy().replayed)

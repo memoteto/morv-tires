@@ -20,11 +20,11 @@ class PurchasePaymentTest(Base):
         args.update(kw)
         return purchasing.PurchaseRequest(**args)
 
-    def fund(self, account="1130", amount=1_000_000):
+    def fund(self, account="1130", amount=1_000_000, movement_date=None):
         partner = treasury.add_partner(self.con, self.admin, "شريك وهمي")
         treasury.post_movement(self.con, self.admin, request_key=f"fund-{account}-{self.n:06d}",
                                kind="partner_capital", amount=amount, memo="تمويل اختبار", money_account=account,
-                               partner_id=partner.id)
+                               partner_id=partner.id, movement_date=movement_date)
 
     def snapshot(self):
         return {t: self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
@@ -40,6 +40,57 @@ class PurchasePaymentTest(Base):
         for permission in permissions:
             users.set_permission(self.con, self.admin, user.id, permission, True)
         return user
+
+    def test_personal_funding_purchase_posts_claim_and_stock_atomically(self):
+        person = treasury.add_personal_creditor(self.con, self.admin, "مسؤول")
+        req = self.request()
+        funding = treasury.SupplementalFunding(TOTAL, creditor_id=person)
+        before = self.snapshot()
+        with mock.patch.object(treasury, "_personal_post_locked", side_effect=treasury.TreasuryError("fixture")), \
+                self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertEqual(self.snapshot(), before)
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertIsNotNone(done.payment.personal_funding_id)
+        replay = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertEqual(done.payment.personal_funding_id, replay.payment.personal_funding_id)
+        self.assertEqual(treasury.personal_claims(self.con, self.admin), [(person, "مسؤول", TOTAL)])
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "2360"), -TOTAL)
+        self.assertReconciled()
+
+    def test_supplementary_funding_posts_purchase_and_payment_atomically_and_replays(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        req = self.request()
+        funding = treasury.SupplementalFunding(TOTAL, partner_id=partner.id)
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL,
+                                         money_account="1130", funding=funding)
+        before = self.snapshot()
+        replay = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL,
+                                           money_account="1130", funding=funding)
+        self.assertEqual((replay.payment.id, replay.payment.funding_id, replay.payment.replayed),
+                         (done.payment.id, done.payment.funding_id, True))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), TOTAL)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertReconciled()
+        with self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_invalid_supplementary_funding_rolls_back_purchase_and_stock(self):
+        req = self.request()
+        before = self.snapshot()
+        with self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130",
+                                      funding=treasury.SupplementalFunding(TOTAL, source_account="1210"),
+                                      confirmed=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
 
     def test_full_payment_posts_invoice_and_payment_with_the_supplier_balance_cleared(self):
         self.fund()
@@ -108,16 +159,19 @@ class PurchasePaymentTest(Base):
             post_invoice_with_payment(self.con, buyer, self.request(), paid=1000, money_account="1130")
         self.assertEqual(self.snapshot(), before)
 
-    def test_unfunded_account_needs_confirmation_and_writes_nothing_until_confirmed(self):
+    def test_unfunded_safe_payment_rolls_back_invoice_even_with_confirmation(self):
         before = self.snapshot()
         req = self.request()
-        with self.assertRaises(treasury.NeedsConfirmation) as caught:
-            post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130")
-        self.assertTrue(caught.exception.warnings)
-        self.assertEqual(self.snapshot(), before)
-        done = post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130", confirmed=True)
+        for confirmed in (False, True):
+            with self.assertRaisesRegex(PurchaseError, "لا يكفي"):
+                post_invoice_with_payment(self.con, self.admin, req, paid=1000,
+                                          money_account="1130", confirmed=confirmed)
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.fund()
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130")
         self.assertEqual(done.payment.amount, 1000)
-        self.assertEqual(ledger.account_balance(self.con, "1130"), -1000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_a_failure_after_the_invoice_posts_rolls_the_invoice_back(self):
         self.fund()
@@ -167,7 +221,7 @@ class PurchasePaymentTest(Base):
             def today(cls):
                 return cls.fromisoformat(cls.current)
 
-        self.fund()
+        self.fund(movement_date="2026-11-01")
         req = self.request()
         with mock.patch.object(purchase_payment, "date", Day):
             first = post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")
@@ -251,7 +305,7 @@ class PurchasePaymentTest(Base):
             def today(cls):
                 return cls.fromisoformat("2026-11-03")
 
-        self.fund()
+        self.fund(movement_date="2026-11-01")
         req = self.request()
         with mock.patch.object(purchase_payment, "date", Day):
             post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")

@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import unittest
 
-from morv.core.rfq import QuoteLine, RfqError
+from morv.core.rfq import QuoteLine, QuoteTerms, RfqError
 from morv.core.rfq_compare import compare_offers
 from morv.infra import rfq, rfq_awards, rfq_comparison, rfq_identity, supplier_offers
 from morv.infra.rfq_pricing import price_basket
@@ -46,6 +46,31 @@ class ComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(RfqError,'تغيرت مصادر المقارنة'):
             self.approve(data)
         self.assertEqual(self.con.total_changes,before)
+
+    def test_advisory_unknown_deduction_ranks_all_offers_on_payable_without_writes(self):
+        item = self.f.f.items[0]
+        choices = []
+        for i, (mode, price, deductible) in enumerate((
+                ('exclusive', 10000, True), ('inclusive', 10500, None))):
+            saved = rfq.save_quote(self.con, self.by, **self.f.args(
+                supplier_id=self.f.f.suppliers[i], terms=QuoteTerms(price_mode=mode),
+                lines=(QuoteLine(None, 'tax-test', 10, price, offered_item_id=item,
+                                 tax_rate_bp=1400, deductible=deductible),)))
+            choices.append((saved.offer_id, saved.revision_id))
+        before = self.con.total_changes
+        data = rfq_comparison.load(self.con, self.by, choices, self.needs, advisory=True)
+        self.assertTrue(data.payable_only)
+        ranking = compare_offers(data.needs, data.offers, price_basket, data.today)
+        self.assertEqual([(r.plan.payable, r.plan.economic) for r in ranking],
+                         [(42000, 42000), (45600, 45600)])
+        self.assertEqual(data.offers[ranking[0].offer_index].quote_id, choices[1][1])
+        self.assertEqual({v['line'].deductible for v in data.sources.values()}, {True, None})
+        strict = rfq_comparison.load(self.con, self.by, choices, self.needs)
+        self.assertFalse(strict.payable_only)
+        ranking = compare_offers(strict.needs, strict.offers, price_basket, strict.today)
+        self.assertEqual(ranking[0].plan.economic, 40000)
+        self.assertIsNone(ranking[1].plan)
+        self.assertEqual(self.con.total_changes, before)
 
     def test_single_offer_direct_approval_receipt_and_replay_preserve_accounting(self):
         from datetime import date

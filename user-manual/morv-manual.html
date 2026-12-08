@@ -1,0 +1,756 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>دليل استخدام Morv Tires</title><style>:root{color-scheme:light dark;--bg:#eef2f5;--paper:#fff;--text:#16212c;--muted:#52606d;--line:#d5dde5;--accent:#0b5c8a;--accent-2:#e8f3fa;--warn:#8a4b00;--warn-bg:#fff4e0;--bad:#9b1c1c;--bad-bg:#fdecec;--ok:#14633a;--ok-bg:#e6f6ec;--code:#f1f4f7}
+html[data-theme=dark]{--bg:#12181f;--paper:#1b242e;--text:#e8eef4;--muted:#aab6c3;--line:#394857;--accent:#7cc7f2;--accent-2:#1d3445;--warn:#ffc46b;--warn-bg:#3a2d14;--bad:#ff9a9a;--bad-bg:#3b1d1d;--ok:#7fe0a6;--ok-bg:#16301f;--code:#222d38}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:18px/2 "Segoe UI",Tahoma,system-ui,sans-serif}
+a{color:var(--accent)}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:12px;align-items:center;padding:10px 22px;background:var(--paper);border-bottom:1px solid var(--line)}
+.top .brand{font-weight:800;font-size:1.1rem;margin-inline-end:auto}
+button,input{font:inherit;color:var(--text);background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:7px 14px;cursor:pointer}
+input{cursor:text;width:100%}
+.wrap{display:grid;grid-template-columns:310px minmax(0,1fr);gap:22px;max-width:1500px;margin:auto;padding:22px}
+nav{position:sticky;top:64px;align-self:start;max-height:calc(100vh - 84px);overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px}
+nav details{margin-top:8px}nav summary{font-weight:700;cursor:pointer;padding:4px 6px}
+nav a{display:block;padding:3px 10px;text-decoration:none;color:var(--text);border-radius:8px;font-size:.95rem;line-height:1.7}
+nav a:hover{background:var(--accent-2)}nav a.on{background:var(--accent-2);font-weight:700;border-inline-start:4px solid var(--accent)}
+#results a{border-bottom:1px dashed var(--line)}#results small{color:var(--muted);display:block}
+main{min-width:0}
+section.page{display:none;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,4vw,46px)}
+section.page.on{display:block}
+h1{font-size:1.9rem;line-height:1.5;margin:.2em 0 .4em}h2{font-size:1.4rem;margin:1.8em 0 .4em;padding-bottom:6px;border-bottom:2px solid var(--accent-2)}h3{font-size:1.15rem;margin:1.4em 0 .2em}
+.lead{font-size:1.15rem;color:var(--muted)}
+.crumb{font-size:.85rem;color:var(--muted)}
+.toc{background:var(--accent-2);border-radius:12px;padding:10px 18px;margin:18px 0}.toc strong{display:block}.toc a{display:inline-block;margin-inline-end:16px}
+.box{border-radius:12px;padding:12px 18px;margin:16px 0;border-inline-start:6px solid var(--accent);background:var(--accent-2)}
+.box.warn{border-color:var(--warn);background:var(--warn-bg)}.box.bad{border-color:var(--bad);background:var(--bad-bg)}.box.ok{border-color:var(--ok);background:var(--ok-bg)}
+.box>b:first-child{display:block;margin-bottom:2px}
+ol.steps{counter-reset:s;list-style:none;padding:0}ol.steps>li{counter-increment:s;position:relative;padding:8px 54px 8px 8px;margin:8px 0;border:1px solid var(--line);border-radius:12px}
+ol.steps>li::before{content:counter(s);position:absolute;inset-inline-start:auto;right:10px;top:8px;width:32px;height:32px;border-radius:50%;background:var(--accent);color:var(--paper);display:grid;place-items:center;font-weight:700}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:.95rem;display:block;overflow-x:auto}th,td{border:1px solid var(--line);padding:6px 10px;text-align:start;vertical-align:top}th{background:var(--accent-2)}
+.btn{display:inline-block;padding:0 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-2);font-weight:700;line-height:1.7;white-space:nowrap}
+code,.num{background:var(--code);padding:1px 6px;border-radius:6px;direction:ltr;unicode-bidi:embed;font-family:Consolas,monospace;font-size:.92em}
+.scn{border:1px solid var(--line);border-radius:12px;margin:12px 0}.scn>summary{cursor:pointer;font-weight:700;padding:10px 16px;background:var(--accent-2);border-radius:12px}.scn>div{padding:4px 18px 12px}
+.stamp{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);font-size:.82rem;color:var(--muted)}
+.pgnav{display:flex;justify-content:space-between;margin-top:26px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}nav{position:static;max-height:none}}
+@media print{body{font-size:12pt;background:#fff}.top,nav,.pgnav{display:none}.wrap{display:block;padding:0}section.page{display:block!important;border:0;page-break-before:always;padding:0}details.scn>*{display:block}.box,table{page-break-inside:avoid}}
+
+.tbl{overflow-x:auto;margin:.8em 0}
+.tbl table{border-collapse:collapse;width:100%;font-size:.92em}
+.tbl th,.tbl td{border:1px solid var(--line,#d8dee6);padding:.4em .6em;text-align:start}
+.tbl th{background:var(--soft,#eef2f7)}
+.tbl tr.tot td{font-weight:700;background:var(--soft,#eef2f7)}
+.tbl tr.hd td{font-weight:700;color:var(--accent,#1f5fa8)}
+.note{font-size:.9em;opacity:.8}
+@media print{.tbl{overflow:visible}}
+</style></head><body><div class="top"><span class="brand">Morv Tires · دليل الاستخدام</span><button id="theme" type="button">تبديل المظهر</button><button id="print" type="button">طباعة الدليل كاملًا</button></div><div class="wrap"><nav aria-label="فهرس الدليل"><label for="q">ابحث في الدليل</label><input id="q" type="search" placeholder="مثال: مرتجع، DOT، قفل الفترة"><div id="results" aria-live="polite"></div><details open><summary>البدء والإعدادات</summary><a data-p="first-setup" href="#first-setup">الإعداد لأول مرة</a><a data-p="login-users" href="#login-users">الدخول والمستخدمون والأدوار</a><a data-p="permissions" href="#permissions">جدول الصلاحيات كاملًا</a><a data-p="settings-map" href="#settings-map">خريطة الإعدادات</a><a data-p="backup" href="#backup">النسخ الاحتياطي والاستعادة</a><a data-p="license" href="#license">الترخيص والتفعيل</a></details><details ><summary>الأطراف والأصناف</summary><a data-p="suppliers" href="#suppliers">تسجيل مورد</a><a data-p="customers" href="#customers">تسجيل عميل</a><a data-p="items" href="#items">تسجيل صنف</a><a data-p="dot-lots" href="#dot-lots">الدفعات ورمز DOT</a><a data-p="opening-balances" href="#opening-balances">الأرصدة الافتتاحية</a></details><details ><summary>التقارير</summary><a data-p="reports-basics" href="#reports-basics">شاشة التقارير: الأساسيات</a><a data-p="reports-chooser" href="#reports-chooser">أي تقرير أفتح؟</a></details><details ><summary>التقارير — المالية</summary><a data-p="r-income" href="#r-income">قائمة الدخل</a><a data-p="r-balance_sheet" href="#r-balance_sheet">قائمة المركز المالي</a><a data-p="r-cash_flow" href="#r-cash_flow">قائمة التدفقات النقدية</a><a data-p="r-trial" href="#r-trial">ميزان المراجعة</a><a data-p="r-journal" href="#r-journal">دفتر اليومية</a><a data-p="r-ledger" href="#r-ledger">كشف حساب</a><a data-p="r-partner" href="#r-partner">كشف حساب الشريك</a><a data-p="r-suspended" href="#r-suspended">الأرصدة المعلّقة</a><a data-p="r-vat" href="#r-vat">ضريبة القيمة المضافة</a><a data-p="r-vat_differences" href="#r-vat_differences">تفاصيل فروق الضريبة</a><a data-p="r-partner_distributions" href="#r-partner_distributions">توزيعات أرباح الشركاء</a></details><details ><summary>التقارير — المبيعات</summary><a data-p="r-daily_sales" href="#r-daily_sales">ملخص المبيعات اليومي</a><a data-p="r-sales_profit" href="#r-sales_profit">المبيعات وربحية الأصناف</a><a data-p="r-top_items" href="#r-top_items">الأصناف الأكثر مبيعًا</a><a data-p="r-returns" href="#r-returns">مرتجعات البيع</a></details><details ><summary>التقارير — المشتريات والمخزون</summary><a data-p="r-purchases" href="#r-purchases">المشتريات حسب المورد والصنف</a><a data-p="r-purchase_returns" href="#r-purchase_returns">مرتجعات المشتريات</a><a data-p="r-supplier_performance" href="#r-supplier_performance">أداء الموردين</a><a data-p="r-stock_valuation" href="#r-stock_valuation">تقييم المخزون</a><a data-p="r-reorder_level" href="#r-reorder_level">حد إعادة الطلب</a><a data-p="r-slow_moving" href="#r-slow_moving">الأصناف بطيئة الحركة</a><a data-p="r-dot_ages" href="#r-dot_ages">أعمار DOT للإطارات</a><a data-p="r-inventory_turnover" href="#r-inventory_turnover">دوران المخزون</a><a data-p="r-count_variances" href="#r-count_variances">فروقات تسويات الجرد</a><a data-p="r-item_card" href="#r-item_card">كارت الصنف</a></details><details ><summary>التقارير — ذمم العملاء والموردين</summary><a data-p="r-credit_aging" href="#r-credit_aging">أعمار البيع الآجل</a><a data-p="r-aging" href="#r-aging">أعمار ديون التقسيط</a><a data-p="r-installment_expected" href="#r-installment_expected">التحصيل المتوقع للأقساط</a><a data-p="r-installment_efficiency" href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a><a data-p="r-installment_late" href="#r-installment_late">العقود المتأخرة</a><a data-p="r-installment_interest" href="#r-installment_interest">الفوائد غير المعترف بها</a><a data-p="r-deposit_balances" href="#r-deposit_balances">أرصدة عربون العملاء</a><a data-p="r-suppliers" href="#r-suppliers">أرصدة الموردين</a><a data-p="r-supplier_aging" href="#r-supplier_aging">أعمار مستحقات الموردين</a></details><details ><summary>التقارير — الخزينة</summary><a data-p="r-collections" href="#r-collections">المقبوضات</a><a data-p="r-expenses" href="#r-expenses">المصروفات حسب البند</a><a data-p="r-cash_count_history" href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a><a data-p="r-bank_reconciliations" href="#r-bank_reconciliations">سجل المطابقات البنكية</a></details></nav><main><section class="page" id="first-setup" data-title="الإعداد لأول مرة"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الإعداد لأول مرة</h1>
+<p class="lead">عند أول تشغيل يفتح معالج من 6 خطوات. لا تستعجل: خطوتان فيهما كلمات مرور لا يمكن استرجاعها إن ضاعت.</p>
+<div class="box"><b>أول سؤال:</b> «محل جديد — أبدأ الإعداد من الصفر» أو «استعادة من نسخة احتياطية — من فلاشة أو جهاز سابق». اختر الاستعادة فقط إن كان لديك ملف نسخة (.mtb) من جهاز سابق.</div>
+<ol class="steps">
+<li><b>البداية:</b> اختر محل جديد.</li>
+<li><b>بيانات المحل:</b> «اسم المحل *» و«رقم الهاتف *» إلزاميان، و«العنوان» اختياري. تظهر في ترويسة الفواتير والإيصالات ويمكن تعديلها لاحقًا من الإعدادات.</li>
+<li><b>حساب المدير:</b> «اسمك *» (يظهر على الفواتير)، «اسم الدخول *»، «كلمة المرور *» و«تأكيد كلمة المرور *». كلمة المرور 8 أحرف على الأقل، ويُفضّل خلط حروف وأرقام. تظهر بجانبها كلمة تقيّمها: ضعيفة، متوسطة، قوية، قوية جدًا. المدير يملك كل الصلاحيات ومنه تُنشأ حسابات الكاشير لاحقًا.</li>
+<li><b>كلمة مرور النسخ الاحتياطي:</b> كل النسخ مشفّرة. هذه الكلمة تفتحها على أي جهاز وهي غير كلمة مرور الدخول (يرفض البرنامج أن تكونا واحدة). 12 حرفًا على الأقل فيها حروف وأرقام. يمكنك اختيار «مجلد الفلاشة» (اختياري).</li>
+<li><b>مفتاح الاسترداد:</b> يظهر مرة واحدة فقط ولا يُحفظ في أي مكان. اكتبه بخط اليد وضعه خارج المحل بعيدًا عن الفلاشة، ثم أعد كتابته كاملًا في خانة «للتأكيد، اكتب المفتاح *». إن لم يطابق يرفض البرنامج المتابعة.</li>
+<li><b>مراجعة وإنهاء:</b> راجع الملخص ثم «إنهاء الإعداد وبدء العمل».</li>
+</ol>
+<div class="box bad"><b>تحذير:</b> لو ضاع مفتاح الاسترداد وكلمة مرور النسخ معًا، لا يمكن لأحد فتح النسخ الاحتياطية.</div>
+<h2>الاستعادة بدل الإعداد</h2>
+<p>خطوتان فقط: «ملف النسخة» (اختر ملف .mtb من الفلاشة ثم اكتب كلمة مرور النسخ أو مفتاح الاسترداد) ثم «استعادة». تعود البيانات كما كانت وقت أخذ النسخة.</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="login-users" data-title="الدخول والمستخدمون والأدوار"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الدخول والمستخدمون والأدوار</h1>
+<h2>تسجيل الدخول</h2>
+<p>اختر «المستخدم» واكتب «كلمة المرور» ثم «دخول».</p>
+<div class="box warn"><b>القفل:</b> بعد <b>5</b> محاولات خاطئة يُوقَف الدخول <b>5</b> دقائق. قبلها تظهر رسالة «كلمة المرور غير صحيحة. المحاولات المتبقية: ...».</div>
+<h2>الدوران</h2>
+<div class="tbl"><table><thead><tr><th>الدور</th><th>ما يملكه افتراضيًا</th></tr></thead><tbody>
+<tr><td>مدير</td><td>كل الصلاحيات الـ46.</td></tr>
+<tr><td>كاشير</td><td>إضافة وتعديل العملاء، ترحيل فواتير البيع، عرض طلبات عروض الأسعار واعتماد مقارنتها، عرض وإنشاء عروض أسعار المبيعات.</td></tr>
+</tbody></table></div>
+<p>الدور قالب يُطبَّق عند إنشاء المستخدم، ويمكن تعديل صلاحيات كل مستخدم بعده.</p>
+<h2>إنشاء مستخدم</h2>
+<p class="note">الإعدادات ← الأمان والبيانات ← «المستخدمون والصلاحيات» (تحتاج صلاحية «المستخدمون والصلاحيات»).</p>
+<ol class="steps">
+<li>اضغط «مستخدم جديد».</li>
+<li>املأ «الاسم *» و«اسم الدخول *» (3 أحرف على الأقل) و«كلمة مرور مؤقتة *» (8 أحرف على الأقل) واختر «الدور».</li>
+<li>اضغط «إنشاء المستخدم». يُطلب منه تغيير كلمة المرور عند أول دخول («يجب تغيير كلمة المرور المؤقتة قبل المتابعة»).</li>
+</ol>
+<h2>تعديل مستخدم</h2>
+<ul><li>«الحد الأقصى للخصم (٪)»: أعلى خصم يمنحه على الفاتورة (المدير: غير محدود).</li>
+<li>«إعادة تعيين كلمة المرور»: تعيّن كلمة مؤقتة جديدة ويُطلب تغييرها عند الدخول.</li>
+<li>«إيقاف الحساب» / «تفعيل الحساب»: الحساب لا يُحذف، يُوقف فقط، ويظهر في القائمة «(موقوف)».</li></ul>
+<h2>سجل العمليات</h2>
+<p>الإعدادات ← «سجل العمليات»: من الأحدث إلى الأقدم، مع بحث وتصفية بالمستخدم والعملية والتاريخ، و«تحميل الأقدم». لمن يملك صلاحية المستخدمين.</p><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="permissions" data-title="جدول الصلاحيات كاملًا"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>جدول الصلاحيات كاملًا</h1>
+<p class="lead">46 صلاحية. المدير يملكها كلها؛ العمود الأخير يبيّن ما يأخذه الكاشير افتراضيًا.</p>
+<div class="tbl"><table><thead><tr><th>الصلاحية</th><th>المعرّف</th><th>كاشير</th></tr></thead><tbody><tr><td>إضافة وتعديل العملاء</td><td><code>customers.manage</code></td><td>✓</td></tr><tr><td>إضافة وتعديل الموردين</td><td><code>suppliers.manage</code></td><td>—</td></tr><tr><td>إضافة وتعديل الأصناف</td><td><code>items.manage</code></td><td>—</td></tr><tr><td>تعديل أسعار البيع</td><td><code>items.prices</code></td><td>—</td></tr><tr><td>رؤية التكلفة والهامش</td><td><code>items.cost_view</code></td><td>—</td></tr><tr><td>عرض طلبات عروض الأسعار وإصدارات الموردين</td><td><code>purchases.rfq.view</code></td><td>✓</td></tr><tr><td>إنشاء وتعديل طلبات عروض الأسعار</td><td><code>purchases.rfq.manage</code></td><td>—</td></tr><tr><td>تسجيل وسحب عروض أسعار الموردين</td><td><code>purchases.rfq.quotes</code></td><td>—</td></tr><tr><td>إلغاء طلبات عروض الأسعار</td><td><code>purchases.rfq.cancel</code></td><td>—</td></tr><tr><td>مقارنة عروض الموردين واعتماد خطة الشراء</td><td><code>purchases.rfq.approve</code></td><td>✓</td></tr><tr><td>عرض طلبات الشراء</td><td><code>purchases.requests.view</code></td><td>—</td></tr><tr><td>إنشاء وتعديل طلبات الشراء</td><td><code>purchases.requests.manage</code></td><td>—</td></tr><tr><td>ترحيل فواتير الشراء واستلام البضاعة</td><td><code>purchases.post</code></td><td>—</td></tr><tr><td>ترحيل فواتير البيع</td><td><code>sales.post</code></td><td>✓</td></tr><tr><td>عرض عروض أسعار المبيعات</td><td><code>sales.quote.view</code></td><td>✓</td></tr><tr><td>إنشاء وتعديل عروض أسعار المبيعات</td><td><code>sales.quote.manage</code></td><td>✓</td></tr><tr><td>إلغاء عروض أسعار المبيعات</td><td><code>sales.quote.cancel</code></td><td>—</td></tr><tr><td>ترحيل مرتجعات البيع</td><td><code>sales.return</code></td><td>—</td></tr><tr><td>البيع بسعر غير أسعار الفئات</td><td><code>sales.price_override</code></td><td>—</td></tr><tr><td>منح خصم على الفاتورة (بحد أقصى نسبة)</td><td><code>sales.discount</code></td><td>—</td></tr><tr><td>البيع بأقل من التكلفة</td><td><code>sales.below_cost</code></td><td>—</td></tr><tr><td>اعتماد عقود التقسيط</td><td><code>installments.manage</code></td><td>—</td></tr><tr><td>سندات قبض العملاء وعكسها</td><td><code>receipts.post</code></td><td>—</td></tr><tr><td>الاطلاع على الخزينة وحركة الأموال</td><td><code>treasury.view</code></td><td>—</td></tr><tr><td>تسجيل حركات الخزينة وإدارة الشركاء</td><td><code>treasury.manage</code></td><td>—</td></tr><tr><td>الاطلاع على التقارير المالية</td><td><code>reports.view</code></td><td>—</td></tr><tr><td>حصص الشركاء وتوزيع الأرباح</td><td><code>profit.manage</code></td><td>—</td></tr><tr><td>قفل الفترة المالية وفتحها</td><td><code>period.lock</code></td><td>—</td></tr><tr><td>إقفال الصندوق اليومي وإلغاء الإقفال</td><td><code>treasury.close</code></td><td>—</td></tr><tr><td>اختيار دفعة DOT غير الأقدم عند الصرف</td><td><code>stock.pick_lot</code></td><td>—</td></tr><tr><td>تسوية الجرد (زيادة وعجز) وعكسها</td><td><code>stock.adjust</code></td><td>—</td></tr><tr><td>إعداد مستند تقييم المخزون بصافي القيمة البيعية</td><td><code>inventory.writedown.prepare</code></td><td>—</td></tr><tr><td>اعتماد مستند تقييم المخزون أو رفضه</td><td><code>inventory.writedown.approve</code></td><td>—</td></tr><tr><td>إبطال مستند تقييم مخزون مرحّل</td><td><code>inventory.writedown.reverse</code></td><td>—</td></tr><tr><td>تصرفات المخزون المعيب: هبوط واسترداد وغيرها</td><td><code>inventory.defective.dispose</code></td><td>—</td></tr><tr><td>تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)</td><td><code>inventory.defective.classify</code></td><td>—</td></tr><tr><td>عكس تصرف في المخزون المعيب</td><td><code>inventory.defective.reverse</code></td><td>—</td></tr><tr><td>ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع</td><td><code>inventory.defective.backfill</code></td><td>—</td></tr><tr><td>إدخال الأرصدة الافتتاحية وعكسها</td><td><code>opening.post</code></td><td>—</td></tr><tr><td>المستخدمون والصلاحيات</td><td><code>users.manage</code></td><td>—</td></tr><tr><td>الإعدادات العامة</td><td><code>settings.edit</code></td><td>—</td></tr><tr><td>التواصل عبر واتساب</td><td><code>whatsapp.communicate</code></td><td>—</td></tr><tr><td>إعدادات حساب البريد الإلكتروني (للمدير فقط)</td><td><code>email.settings</code></td><td>—</td></tr><tr><td>إرسال المستندات بالبريد الإلكتروني</td><td><code>email.communicate</code></td><td>—</td></tr><tr><td>تعديل الإعدادات الضريبية (للمدير فقط)</td><td><code>tax.settings</code></td><td>—</td></tr><tr><td>الاستعادة من نسخة احتياطية</td><td><code>backup.restore</code></td><td>—</td></tr></tbody></table></div>
+<div class="box">إن ظهر لك زر معطّل أو غاب قسم، فالسبب الأرجح صلاحية ناقصة. اطلبها من المدير.</div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="settings-map" data-title="خريطة الإعدادات"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>خريطة الإعدادات</h1>
+<p class="lead">من القائمة الجانبية «الإعدادات». مقسّمة إلى أربع مجموعات؛ كل بند يحتاج الصلاحية المذكورة.</p>
+<div class="tbl"><table><thead><tr><th>المجموعة</th><th>البند</th><th>الصلاحية</th></tr></thead><tbody>
+<tr><td rowspan="5">إدارة المحل</td><td>بيانات المحل</td><td>الإعدادات العامة</td></tr>
+<tr><td>المستندات والطباعة (A4، A5، رول 80مم، رول 58مم)</td><td>الإعدادات العامة</td></tr>
+<tr><td>واتساب والرسائل</td><td>الإعدادات العامة</td></tr>
+<tr><td>البريد الإلكتروني</td><td>إعدادات حساب البريد (للمدير)</td></tr>
+<tr><td>حقول بطاقة الصنف</td><td>الإعدادات العامة</td></tr>
+<tr><td rowspan="3">الإدارة المالية</td><td>الشركاء</td><td>تسجيل حركات الخزينة وإدارة الشركاء</td></tr>
+<tr><td>الأرصدة الافتتاحية</td><td>إدخال الأرصدة الافتتاحية</td></tr>
+<tr><td>الضريبة</td><td>تعديل الإعدادات الضريبية (للمدير)</td></tr>
+<tr><td rowspan="3">الأمان والبيانات</td><td>المستخدمون والصلاحيات</td><td>المستخدمون والصلاحيات</td></tr>
+<tr><td>سجل العمليات</td><td>المستخدمون والصلاحيات</td></tr>
+<tr><td>النسخ الاحتياطي والاستعادة</td><td>بلا شرط</td></tr>
+<tr><td rowspan="2">تفضيلات البرنامج</td><td>المظهر والخطوط</td><td>بلا شرط</td></tr>
+<tr><td>اختصارات لوحة المفاتيح</td><td>بلا شرط</td></tr>
+</tbody></table></div>
+<h2>بيانات المحل</h2>
+<p>المعلومات الأساسية (اسم المحل *، النشاط، العنوان، مواعيد العمل)، بيانات الاتصال (هاتف 1 *، هاتف 2، واتساب المحل، فيسبوك أو موقع)، البيانات القانونية («المحل مسجل ضريبيًا»، الرقم الضريبي، السجل التجاري)، وشعار المحل (اختيار شعار / إزالة؛ png أو jpg).</p>
+<h2>الضريبة</h2>
+<p>«تفعيل ضريبة القيمة المضافة» مع «النسبة %»؛ التغيير يسري على المستندات الجديدة فقط. كذلك «ضريبة فوائد التقسيط» مع السعر المرجعي وتاريخ سريانه وأساس حساب الحد المعفى (سعر البضاعة قبل الضريبة وهو الافتراضي، أو شاملًا الضريبة).</p>
+<h2>المظهر</h2>
+<p>الوضع الفاتح/الداكن من زر الشمس أو القمر في الشريط العلوي (Ctrl+D)، ونوع الخط وحجمه ثم «تطبيق».</p>
+<h2>الاختصارات</h2>
+<div class="tbl"><table><tbody>
+<tr><td>F2</td><td>البحث في القوائم أو عن صنف في نقطة البيع</td></tr>
+<tr><td>Ctrl+N</td><td>إضافة جديد في القوائم عند توفر الصلاحية</td></tr>
+<tr><td>Esc</td><td>إغلاق النافذة أو إخفاء ملخص القائمة</td></tr>
+<tr><td>Ctrl+S</td><td>تنفيذ الإجراء الرئيسي في النوافذ التي تدعمه</td></tr>
+<tr><td>F4 / F8 / F9</td><td>نقطة البيع: اختيار العميل / طريقة الدفع / اعتماد الفاتورة</td></tr>
+<tr><td>Ctrl+B</td><td>طي الشريط الجانبي أو فتحه</td></tr>
+<tr><td>Ctrl+D</td><td>التبديل بين الفاتح والداكن</td></tr>
+<tr><td>Ctrl+L</td><td>تسجيل الخروج</td></tr>
+<tr><td>Ctrl+Q</td><td>إغلاق البرنامج</td></tr>
+</tbody></table></div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="backup" data-title="النسخ الاحتياطي والاستعادة"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>النسخ الاحتياطي والاستعادة</h1>
+<p class="lead">قاعدة بيانات واحدة فيها كل المحل. فقدها يعني فقد المحل محاسبيًا، لذلك النسخ مشفّرة وعلى ثلاث طبقات.</p>
+<div class="tbl"><table><thead><tr><th>الطبقة</th><th>أين ومتى</th></tr></thead><tbody>
+<tr><td>نسخة محلية مشفّرة</td><td>على نفس الجهاز، يوميًا عند أول تشغيل، وقبل تحديث البرنامج، وقبل أي استعادة.</td></tr>
+<tr><td>نسخة الفلاشة</td><td>مجلد خارجي تحدده؛ تُنسخ إليه عند الطلب وعند إغلاق البرنامج متى كانت موصولة.</td></tr>
+<tr><td>مفتاح الاسترداد</td><td>ورقة خارج المحل بعيدًا عن الجهاز والفلاشة؛ يُكتب مرة عند الإعداد.</td></tr>
+</tbody></table></div>
+<h2>الشاشة: الإعدادات ← النسخ الاحتياطي والاستعادة</h2>
+<ul>
+<li>مؤشرات: «آخر نسخة على الجهاز» و«نسخة الفلاشة» و«آخر اختبار استعادة».</li>
+<li>«نسخ الآن»: نسخة يدوية فورية. «مجلد الفلاشة». «الأمان والاسترداد».</li>
+<li>«النسخ المحفوظة»: القائمة، مع «اختبار النسخة المختارة» و«نسخ أحدث نسخة للفلاشة».</li>
+</ul>
+<h2>الاحتفاظ</h2>
+<p>يبقى آخر 14 نسخة يومية، وآخر نسخة من كل شهر لآخر 12 شهرًا، وحتى 5 من كل نوع آخر (يدوية، قبل تحديث البرنامج، أمان قبل الاستعادة).</p>
+<h2>متى تتحول الحالة إلى تنبيه</h2>
+<ul><li>نسخة محلية أقدم من يومين: أحمر.</li>
+<li>الفلاشة: أصفر بعد 7 أيام بلا نسخة، وأحمر بعد 14. وإن لم تُحدَّد فلاشة أصلًا يبقى تنبيه دائم.</li>
+<li>اختبار استعادة تلقائي كل 7 أيام.</li></ul>
+<h2>الاستعادة</h2>
+<p>على جهاز جديد: افتح البرنامج واختر «استعادة من نسخة احتياطية»، اختر ملف .mtb، واكتب كلمة مرور النسخ أو مفتاح الاسترداد. تحتاج صلاحية «الاستعادة من نسخة احتياطية». قبل الاستعادة يأخذ البرنامج نسخة أمان.</p>
+<div class="box bad">لا تضع المجلد الخارجي على قرص الجهاز نفسه. ولو ضاع المفتاح وكلمة المرور معًا فلا استعادة؛ التشفير بلا باب خلفي.</div>
+<div class="box ok"><b>جرّب مرة:</b> استعد نسخة فعلية على جهاز ثانٍ كل فترة. الاختبار الآلي يثبت سلامة الملف لا جاهزية جهاز بديل.</div><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="license" data-title="الترخيص والتفعيل"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الترخيص والتفعيل</h1>
+<ol class="steps">
+<li>افتح نافذة «تفعيل Morv Tires».</li>
+<li>انسخ «رمز الجهاز» (زر «نسخ») أو احفظه كملف («حفظ الملف») وأرسله إلى Morv للحصول على ترخيص تجريبي أو دائم.</li>
+<li>أدخل «رمز التفعيل» أو اضغط «استيراد ملف الترخيص».</li>
+</ol>
+<div class="tbl"><table><thead><tr><th>الحالة المعروضة</th><th>المعنى</th></tr></thead><tbody>
+<tr><td>ترخيص دائم</td><td>يعمل البرنامج كاملًا.</td></tr>
+<tr><td>التجربة: N يوم متبقٍ</td><td>تعمل ثم تنتهي.</td></tr>
+<tr><td>انتهت التجربة — قراءة فقط</td><td>تبقى البيانات للاطلاع ولا يمكن الترحيل.</td></tr>
+<tr><td>صحّح ساعة الجهاز — قراءة فقط</td><td>ساعة الجهاز غير منطقية؛ صححها.</td></tr>
+<tr><td>الترخيص غير ساري / غير متاح — قراءة فقط</td><td>فعّل ترخيصًا صالحًا.</td></tr>
+</tbody></table></div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="suppliers" data-title="تسجيل مورد"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل مورد</h1>
+<p class="lead">كل فاتورة شراء ومرتجع ودفعة تُربط بمورد، فسجّله أولًا.</p>
+<div class="box"><b>أين؟</b> القائمة الجانبية ← «الموردون» ← «مورد جديد» (أو Ctrl+N). تحتاج صلاحية «إضافة وتعديل الموردين».</div>
+<h2>الحقول</h2>
+<div class="tbl"><table><thead><tr><th>الحقل</th><th>الشرح</th></tr></thead><tbody>
+<tr><td>اسم المورد *</td><td>إلزامي. رسالة الخطأ: «اسم المورد مطلوب».</td></tr>
+<tr><td>رقم الموبايل *</td><td>إلزامي: 11 رقمًا يبدأ بـ 01. وإلا: «رقم الموبايل 11 رقمًا يبدأ بـ 01».</td></tr>
+<tr><td>العنوان، ملاحظات</td><td>اختياريان.</td></tr>
+<tr><td>اسم المسؤول / المندوب، هاتف إضافي</td><td>للتواصل.</td></tr>
+<tr><td>مدة السداد (أيام)</td><td>صفر = نقدي. تُستخدم في تقرير أعمار ديون الموردين.</td></tr>
+<tr><td>حد الائتمان الممنوح لنا</td><td>سقف الدين الذي يقبله المورد منك. لا يكون سالبًا.</td></tr>
+<tr><td>نوع التوريد</td><td>إطارات، بطاريات، إطارات وبطاريات، أخرى.</td></tr>
+<tr><td>طريقة السداد المفضلة</td><td>نقدي، تحويل بنكي، InstaPay / محفظة.</td></tr>
+<tr><td>السجل التجاري، رقم التسجيل الضريبي، بيانات التحويل</td><td>اختيارية. حالة القيمة المضافة: غير محدد، غير مسجل، مسجل.</td></tr>
+</tbody></table></div>
+<h2>رسائل قد تظهر</h2>
+<ul><li>«يوجد مورد مسجّل بنفس الرقم: ...» لا يُسجَّل موردان بنفس الموبايل.</li>
+<li>«مدة السداد وحد الائتمان لا يكونان سالبين».</li>
+<li>«للمورد مستندات مسجّلة؛ أوقفه بدل حذفه».</li></ul>
+<h2>بعد الحفظ</h2>
+<p>اضغط صف المورد لترى بطاقته: بيانات التواصل والسداد، عدد فواتير الشراء وإجماليها. الأزرار: «تعديل»، «إيقاف» / «تفعيل»، «مرتجع للمورد»، «مرتجعات المورد»، وسجل التواصل وكشف الحساب (واتساب) والإرسال بالبريد. المورد الموقوف لا يُحذف ويمكن إعادة تفعيله. المرشحات: «الكل» و«الموقوفون».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="customers" data-title="تسجيل عميل"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل عميل</h1>
+<div class="box"><b>أين؟</b> «العملاء» ← «عميل جديد». صلاحية «إضافة وتعديل العملاء» (الكاشير يملكها افتراضيًا).</div>
+<div class="tbl"><table><thead><tr><th>الحقل</th><th>الشرح</th></tr></thead><tbody>
+<tr><td>اسم العميل *</td><td>إلزامي («اسم العميل مطلوب»). الخانة تقترح اسمًا ثلاثيًا على الأقل.</td></tr>
+<tr><td>رقم الموبايل *</td><td>11 رقمًا يبدأ بـ 01، ولا يتكرر: «يوجد عميل مسجّل بنفس الرقم: ...».</td></tr>
+<tr><td>فئة السعر</td><td>قطاعي، جملة، جملة الجملة. تغييرها يحتاج صلاحية «تعديل أسعار البيع». تحدد أي سعر للصنف يُطبَّق عليه.</td></tr>
+<tr><td>نوع العميل</td><td>فرد، ورشة / مركز صيانة، شركة / أسطول، تاجر.</td></tr>
+<tr><td>حد البيع الآجل</td><td>0 = «لا يُسمح بالآجل».</td></tr>
+<tr><td>مدة السداد (أيام)</td><td>مدة الائتمان. لا يكون حد الآجل ولا مدته سالبًا.</td></tr>
+<tr><td>الرقم القومي</td><td>اختياري، 14 رقمًا يبدأ بـ 2 أو 3 وتُفحص خانات الميلاد والمحافظة. <b>إلزامي عند إنشاء عقد تقسيط</b>، ويُعرض مخفيًا بعد الحفظ (آخر 4 أرقام فقط).</td></tr>
+<tr><td>جهة العمل، هاتف إضافي، الرقم الضريبي / السجل</td><td>اختيارية. الرقم الضريبي للشركات.</td></tr>
+<tr><td>ملاحظات</td><td>تظهر للكاشير عند اختيار العميل في الفاتورة.</td></tr>
+<tr><td>المركبات</td><td>«إضافة مركبة» و«حذف المختارة»: الماركة والموديل واللوحة. يمكن البحث بالعميل من رقم اللوحة.</td></tr>
+</tbody></table></div>
+<h2>من بطاقة العميل</h2>
+<p>زر «الحساب» فيه: «سند قبض»، «عربون»، «سجل السندات»، «كشف الحساب». وكذلك «تعديل» و«إيقاف» / «تفعيل» (يخفيه من البيع دون حذفه). لا يُحذف عميل له مستندات: «للعميل مستندات مسجّلة؛ أوقفه بدل حذفه».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="items" data-title="تسجيل صنف"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل صنف</h1>
+<div class="box"><b>أين؟</b> «المخزون» ← تبويب «الأصناف» ← «صنف جديد». صلاحية «إضافة وتعديل الأصناف».</div>
+<p>أنواع الصنف: <b>إطار</b>، <b>بطارية</b>، <b>خدمة</b> (الخدمة لا مخزون لها ولا حد طلب).</p>
+<ol class="steps">
+<li>اختر «نوع الصنف». تتغير الحقول بحسب النوع.</li>
+<li>الماركة مطلوبة («الماركة مطلوبة»). للإطار اكتب المقاس مثل <code>205/55R16</code> ويُفحص تنسيقه. إن تركت الاسم والكود فارغين يُقترحان من الماركة والمقاس.</li>
+<li>«الكود الداخلي» مطلوب ولا يتكرر («الكود مستخدم للصنف: ...»). الباركود اختياري، 4 خانات على الأقل ولا يتكرر.</li>
+<li>الأسعار: «قطاعي» مطلوب وأكبر من صفر، ثم «جملة» و«جملة الجملة». كلها أكبر من صفر.</li>
+<li>«حد الطلب»: الكمية التي عندها يظهر الصنف في تقرير حد الطلب. لا يكون سالبًا.</li>
+<li>المعاملة الضريبية: خاضع للضريبة، معفى، أو خاضع بنسبة صفر. «نسبة خاصة (%)» للصنف الخاضع فقط وتركها فارغة تعني النسبة العامة، وتعديلها للمدير فقط.</li>
+<li>«حفظ».</li>
+</ol>
+<div class="box warn"><b>انتبه:</b> لا يمكن تغيير نوع صنف له حركات («أنشئ صنفًا جديدًا»)، ولا حذفه: يُوقف فقط.</div>
+<h2>حقول مخصصة</h2>
+<p>«الإعدادات ← حقول بطاقة الصنف»: لكل مجموعة (مشترك، إطار، بطارية، خدمة) تحدد: إظهار، إلزامي، في الطباعة، فلتر بحث. «إضافة حقل مخصص» بنوع نص أو رقم أو قائمة اختيارات (مفصولة بـ |) أو نعم/لا. الحقول الأساسية لا تُخفى.</p>
+<h2>البحث</h2>
+<p>الشاشة تبحث بالاسم والكود والمقاس والباركود (F2)، وبمرشحات: الكل، إطارات، بطاريات، خدمات، الموقوفون.</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="dot-lots" data-title="الدفعات ورمز DOT"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>الدفعات ورمز DOT</h1>
+<p class="lead">DOT أربع خانات: أسبوع التصنيع ثم السنة. مثال <code>2324</code> = الأسبوع 23 من 2024. كل استلام إطارات يُسجَّل دفعة بـ DOT وتكلفتها.</p>
+<ul>
+<li>الأسبوع من 01 إلى 53، والأسبوع 1 يبدأ أول يوم أحد من السنة. رمز غير صالح: «رمز DOT غير صالح (المطلوب أسبوع وسنة مثل 2324)».</li>
+<li>تاريخ تصنيع في المستقبل يُرفض.</li>
+<li>الصرف يتم من <b>الأقدم أولًا</b> (FIFO)؛ اختيار دفعة أحدث يحتاج صلاحية «اختيار دفعة DOT غير الأقدم عند الصرف».</li>
+</ul>
+<h2>الشاشة</h2>
+<p>«المخزون» ← «الدفعات (DOT)»: الصنف، الدفعة، الاستلام، المستلم، المتبقي، تكلفة الوحدة. مرشح «بها رصيد» أو «كل الدفعات». بطاقة الدفعة فيها «أسعار بيع الدفعة» إن أردت سعرًا خاصًا لها، وإلا فالسعر يتبع الصنف، وحركات الدفعة (استلام، صرف، مرتجع، زيادة/عجز جرد، رصيد افتتاحي).</p>
+<h2>الجرد والتسويات</h2>
+<p>تبويب «الجرد والتسويات»: الرصيد والدفعات وحد الطلب والقيمة الدفترية (لمن يملك رؤية التكلفة)، وأزرار «تشغيل المطابقة» و«سجل التسويات».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="opening-balances" data-title="الأرصدة الافتتاحية"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>الأرصدة الافتتاحية</h1>
+<p class="lead">لتبدأ على البرنامج وعندك نقد وبضاعة وديون سابقة. تُدخل مرة واحدة، وتتوازن: <b>الأصول − الالتزامات = حقوق الملكية</b>.</p>
+<div class="box"><b>أين؟</b> الإعدادات ← الإدارة المالية ← «الأرصدة الافتتاحية» ← «إدخال الأرصدة الافتتاحية». صلاحية «إدخال الأرصدة الافتتاحية وعكسها».</div>
+<ol class="steps">
+<li>حدّد «تاريخ بدء التشغيل *» (لا يكون بعده مستند أسبق منه: «يوجد مستند بتاريخ ... أسبق من تاريخ بدء التشغيل»).</li>
+<li>أضف أسطرًا بحسب «النوع *»: نقدية/بنك/أصل/التزام، رصيد عميل، رصيد مورد، رأس مال شريك، جاري شريك، أرباح مرحّلة، أو مخزون (الصنف + الكمية + تكلفة الوحدة + DOT).</li>
+<li>راقب إجماليات الأصول والالتزامات وحقوق الملكية و«الفرق». الحالة تظهر «غير متوازن: راجع الفرق» أو «متوازن — جاهز للاعتماد».</li>
+<li>«اعتماد الأرصدة» (يلزم معاينة القيود والتوازن أولًا).</li>
+</ol>
+<h2>الحسابات المسموحة</h2>
+<ul><li>أصول: الصندوق 1110، العهد 1120، بنك التحويلات 1210، بنك البطاقات 1220، المحافظ 1230، مصروفات مقدمة 1510، الأصول الثابتة 1610.</li>
+<li>التزامات: مصروفات مستحقة 2310. وأرصدة العملاء (1310) والموردين (2110) تدخل بأسمائهم.</li>
+<li>حقوق الملكية: رأس مال الشريك، جاري الشريك (الموجب للشريك)، الأرباح المرحلة.</li></ul>
+<h2>القواعد</h2>
+<ul><li>سطر واحد لكل حساب أو طرف: «مكرر».</li>
+<li>رصيد العميل أو المورد موجب، ورأس المال موجب.</li>
+<li>الأصناف: الكمية عدد صحيح موجب، والصنف نشط ومخزّن.</li>
+<li>لا يُقبل ما دام الحساب الانتقالي 3500 غير مصفّر.</li>
+<li>لا يُدخَل رصيد ثانٍ والأول ساري: «اعكسه أولًا».</li></ul>
+<h2>العكس</h2>
+<p>«عكس الأرصدة الافتتاحية» بإدخال «سبب العكس *». يُسجَّل مستند عكسي ولا يُقبل إلا قبل بدء أي مستند آخر. وإن كانت وحدات من المخزون الافتتاحي قد صُرفت: «لا يمكن عكس المخزون الافتتاحي: بعض وحداته صُرفت».</p><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="reports-basics" data-title="شاشة التقارير: الأساسيات"><p class="crumb">دليل Morv Tires / التقارير</p><h1>شاشة التقارير: الأساسيات</h1>
+<p class="lead">كل التقارير تُفتح من مكان واحد وتعمل بالطريقة نفسها. التقارير للقراءة والتصدير فقط؛ لا تغيّر أي رصيد ولا ترحّل أي حركة.</p>
+<ol class="steps">
+<li>من القائمة الجانبية اختر «التقارير».</li>
+<li>من قائمة «التقرير» اختر التقرير المطلوب (مرتبة في مجموعات: المالية، المبيعات، المشتريات والمخزون، ذمم العملاء والموردين، الخزينة).</li>
+<li>إن احتاج التقرير حسابًا أو صنفًا أو عميلًا ستظهر قائمة اختيار إضافية بجانبه؛ اختر منها.</li>
+<li>اختر الفترة: هذا الشهر، الشهر الماضي، هذه السنة، السنة الماضية، كل الفترات، أو «فترة مخصصة» ثم حدّد «من» و«إلى».</li>
+<li>لمقارنة الأداء بالفترة السابقة فعّل «مقارنة بالفترة السابقة» (تتوفر في التقارير التي تدعمها مثل قائمة الدخل).</li>
+</ol>
+<h2>الأزرار</h2>
+<div class="tbl"><table><tbody>
+<tr><td><b>تصدير Excel</b></td><td>يحفظ الجدول المعروض كما هو في ملف Excel.</td></tr>
+<tr><td><b>طباعة / PDF</b></td><td>يفتح الطباعة أو الحفظ كملف PDF.</td></tr>
+<tr><td><b>بحث في البنود (F2)</b></td><td>يبحث داخل أسطر التقرير المعروض فقط. اضغط F2 للوصول السريع.</td></tr>
+</tbody></table></div>
+<div class="box warn"><b>انتبه:</b> التقارير لا تعرض إلا ما رُحِّل فعلًا. فاتورة محفوظة كمسودة لا تظهر. والتواريخ المستقبلية لا تُحسب.</div>
+<div class="box"><b>الصلاحيات:</b> تحتاج صلاحية «الاطلاع على التقارير المالية». التقارير التي تكشف التكلفة تحتاج أيضًا «رؤية التكلفة والهامش»، وتقرير المطابقات البنكية يحتاج «الاطلاع على الخزينة وحركة الأموال». يذكر كل تقرير ما يلزمه في صفحته.</div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="reports-chooser" data-title="أي تقرير أفتح؟"><p class="crumb">دليل Morv Tires / التقارير</p><h1>أي تقرير أفتح؟</h1>
+<p class="lead">اختر حسب سؤالك:</p><h3>المالية</h3><ul><li><a href="#r-income">قائمة الدخل</a></li><li><a href="#r-balance_sheet">قائمة المركز المالي</a></li><li><a href="#r-cash_flow">قائمة التدفقات النقدية</a></li><li><a href="#r-trial">ميزان المراجعة</a></li><li><a href="#r-journal">دفتر اليومية</a></li><li><a href="#r-ledger">كشف حساب</a></li><li><a href="#r-partner">كشف حساب الشريك</a></li><li><a href="#r-suspended">الأرصدة المعلّقة</a></li><li><a href="#r-vat">ضريبة القيمة المضافة</a></li><li><a href="#r-vat_differences">تفاصيل فروق الضريبة</a></li><li><a href="#r-partner_distributions">توزيعات أرباح الشركاء</a></li></ul><h3>المبيعات</h3><ul><li><a href="#r-daily_sales">ملخص المبيعات اليومي</a></li><li><a href="#r-sales_profit">المبيعات وربحية الأصناف</a></li><li><a href="#r-top_items">الأصناف الأكثر مبيعًا</a></li><li><a href="#r-returns">مرتجعات البيع</a></li></ul><h3>المشتريات والمخزون</h3><ul><li><a href="#r-purchases">المشتريات حسب المورد والصنف</a></li><li><a href="#r-purchase_returns">مرتجعات المشتريات</a></li><li><a href="#r-supplier_performance">أداء الموردين</a></li><li><a href="#r-stock_valuation">تقييم المخزون</a></li><li><a href="#r-reorder_level">حد إعادة الطلب</a></li><li><a href="#r-slow_moving">الأصناف بطيئة الحركة</a></li><li><a href="#r-dot_ages">أعمار DOT للإطارات</a></li><li><a href="#r-inventory_turnover">دوران المخزون</a></li><li><a href="#r-count_variances">فروقات تسويات الجرد</a></li><li><a href="#r-item_card">كارت الصنف</a></li></ul><h3>ذمم العملاء والموردين</h3><ul><li><a href="#r-credit_aging">أعمار البيع الآجل</a></li><li><a href="#r-aging">أعمار ديون التقسيط</a></li><li><a href="#r-installment_expected">التحصيل المتوقع للأقساط</a></li><li><a href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a></li><li><a href="#r-installment_late">العقود المتأخرة</a></li><li><a href="#r-installment_interest">الفوائد غير المعترف بها</a></li><li><a href="#r-deposit_balances">أرصدة عربون العملاء</a></li><li><a href="#r-suppliers">أرصدة الموردين</a></li><li><a href="#r-supplier_aging">أعمار مستحقات الموردين</a></li></ul><h3>الخزينة</h3><ul><li><a href="#r-collections">المقبوضات</a></li><li><a href="#r-expenses">المصروفات حسب البند</a></li><li><a href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a></li><li><a href="#r-bank_reconciliations">سجل المطابقات البنكية</a></li></ul><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-income" data-title="قائمة الدخل"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>قائمة الدخل</h1>
+<p class="lead">هل ربحت المحل أم خسر في هذه الفترة؟ وما مصدر الربح؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «قائمة الدخل» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>يبدأ بالإيرادات (مبيعات الإطارات والبطاريات والخدمات وفوائد التقسيط المعترف بها) ثم يطرح مردودات المبيعات فيظهر «صافي الإيرادات». بعده «تكلفة المبيعات» وهي تكلفة البضاعة التي خرجت فعلًا من المخزن. الفرق بينهما «مجمل الربح». ثم المصروفات التشغيلية، وآخر سطر «صافي الربح أو الخسارة». اختر «مقارنة بالفترة السابقة» لتظهر أعمدة الفترة السابقة والتغيّر والنسبة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الحساب</th><th>البند</th><th>المبلغ</th></tr></thead><tbody><tr class="hd"><td></td><td>الإيرادات</td><td></td></tr><tr><td>4110</td><td>مبيعات الإطارات</td><td>48,000.00</td></tr><tr><td>4140</td><td>إيراد فوائد التقسيط</td><td>79.94</td></tr><tr><td>4190</td><td>مردودات المبيعات</td><td>-4,200.00</td></tr><tr class="tot"><td></td><td>صافي الإيرادات</td><td>43,879.94</td></tr><tr class="hd"><td></td><td>تكلفة المبيعات</td><td></td></tr><tr><td>5110</td><td>تكلفة الإطارات</td><td>33,675.00</td></tr><tr class="tot"><td></td><td>إجمالي تكلفة المبيعات</td><td>33,675.00</td></tr><tr class="tot"><td></td><td>مجمل الربح</td><td>10,204.94</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 16 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>الحساب</b></td><td>رقم الحساب في دليل الحسابات</td></tr><tr><td><b>البند</b></td><td>اسم البند</td></tr><tr><td><b>المبلغ</b></td><td>المبلغ بالجنيه للفترة المختارة</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> الربح هنا ليس هو النقد الموجود في الصندوق: مبيعات التقسيط والآجل تدخل الربح قبل أن تُحصَّل. ولا تدخل فوائد التقسيط إلا بعد «الاعتراف» بها شهرًا بشهر (انظر صفحة التقسيط). والأرصدة المعلّقة ليست حركة فترة فلا تدخل المقارنة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-cash_flow">قائمة التدفقات النقدية</a> <a href="#r-balance_sheet">قائمة المركز المالي</a> <a href="#r-sales_profit">المبيعات وربحية الأصناف</a> <a href="#r-expenses">المصروفات حسب البند</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-balance_sheet" data-title="قائمة المركز المالي"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>قائمة المركز المالي</h1>
+<p class="lead">ماذا يملك المحل وماذا عليه في تاريخ معيّن؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «قائمة المركز المالي» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>الأصول (النقد والبنوك والذمم والمخزون) يجب أن تساوي الالتزامات (الموردون والعربون والفوائد المؤجلة…) + حقوق الملكية (رأس المال والأرباح والجاري). السطر الرمادي في العنوان يقول «متوازنة حسابيًا» إذا تساوى الطرفان، وإلا يذكر الفرق. عمود «ملاحظة» يحمل تنبيهًا محاسبيًا إن وُجد.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · متوازنة حسابيًا: الأصول = الالتزامات + حقوق الملكية). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الحساب</th><th>البند</th><th>المبلغ</th><th>ملاحظة</th></tr></thead><tbody><tr class="hd"><td></td><td>الأصول</td><td></td><td></td></tr><tr class="hd"><td></td><td>النقدية والعهد</td><td></td><td></td></tr><tr><td>1110</td><td>الصندوق</td><td>43,800.00</td><td></td></tr><tr class="hd"><td></td><td>البنوك والمحافظ</td><td></td><td></td></tr><tr><td>1210</td><td>بنك التحويلات</td><td>9,950.00</td><td></td></tr><tr class="hd"><td></td><td>الذمم المدينة</td><td></td><td></td></tr><tr><td>1310</td><td>العملاء</td><td>2,000.00</td><td></td></tr><tr><td>1320</td><td>عملاء التقسيط</td><td>8,510.00</td><td></td></tr><tr class="tot"><td></td><td>إجمالي الذمم المدينة</td><td>10,510.00</td><td></td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 27 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>ملاحظة</b></td><td>تنبيه محاسبي مرتبط بالبند إن وُجد</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> إذا ظهر تنبيه في العنوان فلا تعتمد القائمة قبل مراجعته. المركز المالي «حتى تاريخ» وليس «عن فترة»؛ لذلك لا يوجد فيه تاريخ بداية.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-trial">ميزان المراجعة</a> <a href="#r-income">قائمة الدخل</a> <a href="#r-stock_valuation">تقييم المخزون</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-cash_flow" data-title="قائمة التدفقات النقدية"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>قائمة التدفقات النقدية</h1>
+<p class="lead">من أين جاء النقد وأين ذهب في هذه الفترة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «قائمة التدفقات النقدية» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>ثلاثة أعمدة: مقبوضات، مدفوعات، والصافي. تُجمع الأنشطة التشغيلية (مبيعات نقدية، تحصيل عملاء، مقدم تقسيط، عربون، سداد موردين، مصروفات، فروق الإقفال) ثم الاستثمارية والتمويلية (رأس مال الشركاء والسحوبات). أول سطر هو النقد أول الفترة وآخر سطر النقد آخر الفترة، والعنوان يقول «يطابق الدفتر» إذا تطابق مع أرصدة الصندوق والبنوك.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البند</th><th>مقبوضات</th><th>مدفوعات</th><th>الصافي</th></tr></thead><tbody><tr><td>grand</td><td>[&#x27;النقد وما في حكمه أول الفترة&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;0.00&#x27;]</td></tr><tr class="hd"><td>الأنشطة التشغيلية</td><td></td><td></td><td></td></tr><tr><td>المبيعات (نقدًا وبطاقة ومحفظة)</td><td>33,600.00</td><td>0.00</td><td>33,600.00</td></tr><tr><td>تحصيل ذمم العملاء</td><td>4,000.00</td><td>0.00</td><td>4,000.00</td></tr><tr><td>مقدم عقود التقسيط</td><td>1,000.00</td><td>0.00</td><td>1,000.00</td></tr><tr><td>عربون العملاء (مقبوض ومردود)</td><td>1,000.00</td><td>0.00</td><td>1,000.00</td></tr><tr><td>مردودات المبيعات المدفوعة</td><td>0.00</td><td>4,200.00</td><td>-4,200.00</td></tr><tr><td>سداد الموردين</td><td>0.00</td><td>30,000.00</td><td>-30,000.00</td></tr><tr><td>المصروفات التشغيلية</td><td>0.00</td><td>1,550.00</td><td>-1,550.00</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 21 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>مقبوضات</b></td><td>ما دخل الصندوق والبنوك</td></tr><tr><td><b>مدفوعات</b></td><td>ما خرج منها</td></tr><tr><td><b>الصافي</b></td><td>مقبوضات − مدفوعات</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> المبيعات الآجلة والتقسيط لا تظهر هنا إلا عند تحصيلها. فرق الربح عن حركة النقد طبيعي، ولا تخلط بينهما.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-income">قائمة الدخل</a> <a href="#r-collections">المقبوضات</a> <a href="#r-expenses">المصروفات حسب البند</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-trial" data-title="ميزان المراجعة"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>ميزان المراجعة</h1>
+<p class="lead">هل الدفتر متزن؟ وما رصيد كل حساب؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «ميزان المراجعة» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل حساب إجمالي مدين وإجمالي دائن حتى التاريخ. مجموع عمود المدين يجب أن يساوي مجموع عمود الدائن، والعنوان يقول «متوازن». هذا أسرع اختبار لسلامة الدفتر.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · متوازن). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الحساب</th><th>اسم الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody><tr><td>1110</td><td>الصندوق</td><td>43,800.00</td><td>0.00</td></tr><tr><td>1210</td><td>بنك التحويلات</td><td>9,950.00</td><td>0.00</td></tr><tr><td>1310</td><td>العملاء</td><td>2,000.00</td><td>0.00</td></tr><tr><td>1320</td><td>عملاء التقسيط</td><td>8,510.00</td><td>0.00</td></tr><tr><td>1410</td><td>مخزون الإطارات والبطاريات</td><td>70,350.00</td><td>0.00</td></tr><tr><td>2110</td><td>الموردون</td><td>0.00</td><td>76,350.00</td></tr><tr><td>2340</td><td>عربون العملاء</td><td>0.00</td><td>1,000.00</td></tr><tr><td>2410</td><td>فوائد تقسيط مؤجلة</td><td>0.00</td><td>1,030.06</td></tr><tr><td>3101</td><td>رأس مال الشريك أحمد</td><td>0.00</td><td>50,000.00</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 20 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>مدين</b></td><td>إجمالي المدين حتى التاريخ</td></tr><tr><td><b>دائن</b></td><td>إجمالي الدائن حتى التاريخ</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> التوازن لا يثبت صحة كل قيد، لكن عدم التوازن يعني مشكلة تستوجب التوقف وإبلاغ الدعم.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-ledger">كشف حساب</a> <a href="#r-journal">دفتر اليومية</a> <a href="#r-balance_sheet">قائمة المركز المالي</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-journal" data-title="دفتر اليومية"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>دفتر اليومية</h1>
+<p class="lead">ما القيود المحاسبية التي رحّلها البرنامج؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «دفتر اليومية» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>كل قيد يظهر بسطوره: التاريخ، المستند المصدر (بيع، شراء، سند…)، البيان، الحساب، المدين، الدائن. مجموع مدين كل قيد = مجموع دائنه. الشاشة تتوقف عند حد من السطور (3000)، أما التصدير إلى CSV فيشمل الدفتر كاملًا.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · 21 قيدًا). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المستند</th><th>البيان</th><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody><tr class="hd"><td>2026-11-01</td><td>حركة خزينة #1</td><td>زيادة رأس مال شريك TM-2026-000001: رأس مال مبدئي</td><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td><td>1110 الصندوق</td><td>50,000.00</td><td>0.00</td></tr><tr><td></td><td></td><td></td><td>3101 رأس مال الشريك أحمد</td><td>0.00</td><td>50,000.00</td></tr><tr class="hd"><td>2026-11-02</td><td>فاتورة شراء #1</td><td>فاتورة شراء PI-000001</td><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td><td>1410 مخزون الإطارات والبطاريات</td><td>111,000.00</td><td>0.00</td></tr><tr><td></td><td></td><td></td><td>2110 الموردون</td><td>0.00</td><td>111,000.00</td></tr><tr class="hd"><td>2026-11-05</td><td>بيع #1</td><td>فاتورة بيع SI-000001</td><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td><td>1110 الصندوق</td><td>33,600.00</td><td>0.00</td></tr><tr><td></td><td></td><td></td><td>4110 مبيعات الإطارات</td><td>0.00</td><td>33,600.00</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 68 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>المستند</b></td><td>نوع المستند ورقمه</td></tr><tr><td><b>البيان</b></td><td>وصف القيد</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> لا تعدّل ولا تحذف: التصحيح يكون بمستند عكسي ينشئ قيدًا عكسيًا جديدًا.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-trial">ميزان المراجعة</a> <a href="#r-ledger">كشف حساب</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-ledger" data-title="كشف حساب"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>كشف حساب</h1>
+<p class="lead">ما حركات حساب معيّن ورصيده يومًا بيوم؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «كشف حساب» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر الحساب من القائمة (مثل 1110 الصندوق). تظهر كل الحركات بالتاريخ والمستند والبيان، ثم عمود «الرصيد» التراكمي. أول سطر هو الرصيد الافتتاحي قبل بداية الفترة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المستند</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody><tr class="hd"><td></td><td></td><td>رصيد افتتاحي</td><td>0.00</td><td>0.00</td><td>0.00</td></tr><tr><td>2026-11-01</td><td>treasury_movement#1</td><td>زيادة رأس مال شريك TM-2026-000001: رأس مال مبدئي</td><td>50,000.00</td><td>0.00</td><td>50,000.00</td></tr><tr><td>2026-11-05</td><td>sale#1</td><td>فاتورة بيع SI-000001</td><td>33,600.00</td><td>0.00</td><td>83,600.00</td></tr><tr><td>2026-11-09</td><td>sale_return#1</td><td>مرتجع بيع SR-000001 على SI-000001</td><td>0.00</td><td>4,200.00</td><td>79,400.00</td></tr><tr><td>2026-11-12</td><td>customer_receipt#1</td><td>سند قبض CR-2026-000001</td><td>4,000.00</td><td>0.00</td><td>83,400.00</td></tr><tr><td>2026-11-15</td><td>treasury_movement#2</td><td>مصروف TM-2026-000002: إيجار نوفمبر</td><td>0.00</td><td>1,500.00</td><td>81,900.00</td></tr><tr><td>2026-11-18</td><td>treasury_movement#3</td><td>سداد مورد TM-2026-000003: دفعة للمورد</td><td>0.00</td><td>30,000.00</td><td>51,900.00</td></tr><tr><td>2026-11-21</td><td>customer_deposit#1</td><td>إيداع عربون CD-2026-000001</td><td>1,000.00</td><td>0.00</td><td>52,900.00</td></tr><tr><td>2026-11-22</td><td>installment_contract#1</td><td>عقد تقسيط IC-2026-000001 على SI-000003</td><td>1,000.00</td><td>0.00</td><td>53,900.00</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 12 سطرًا؛ المعروض أول 9.</p>
+<h3>معنى الأعمدة</h3><div class="tbl"><table><tbody><tr><td><b>الرصيد</b></td><td>الرصيد التراكمي بعد كل حركة</td></tr></tbody></table></div>
+<div class="box warn"><b>انتبه:</b> الرصيد الظاهر يسير مع طبيعة الحساب (الأصول بالمدين، الالتزامات بالدائن).</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-trial">ميزان المراجعة</a> <a href="#r-journal">دفتر اليومية</a> <a href="#r-partner">كشف حساب الشريك</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-partner" data-title="كشف حساب الشريك"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>كشف حساب الشريك</h1>
+<p class="lead">كم للشريك على المحل أو عليه؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «كشف حساب الشريك» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>حساب جاري الشريك: الموجب مستحق للشريك على المحل (مثلًا بعد توزيع أرباح أو إيداع تمويل منه)، وسحب الشريك للنقد يخفضه. العنوان يعرض رأس مال الشريك أيضًا. اختر الشريك من القائمة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · رأس المال 50,000.00 · الرصيد الموجب مستحق للشريك على المحل). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المستند</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody><tr class="hd"><td></td><td></td><td>رصيد افتتاحي</td><td>0.00</td><td>0.00</td><td>0.00</td></tr><tr><td>2026-12-07</td><td>profit_distribution#1</td><td>توزيع أرباح PD-2026-000001 عن 2026-11-01 إلى 2026-11-30: توزيع نوفمبر</td><td>0.00</td><td>6,229.94</td><td>6,229.94</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;&#x27;, &#x27;الإجمالي والرصيد الختامي&#x27;, &#x27;0.00&#x27;, &#x27;6,229.94&#x27;, &#x27;6,229.94&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> رأس المال حساب مستقل عن الجاري؛ سحب النقد لا يخفض رأس المال بل الجاري.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-partner_distributions">توزيعات أرباح الشركاء</a> <a href="#r-ledger">كشف حساب</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-suspended" data-title="الأرصدة المعلّقة"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>الأرصدة المعلّقة</h1>
+<p class="lead">هل توجد فروق في الصندوق أو الخزنة لم تُشرح بعد؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «الأرصدة المعلّقة» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>تقرير للقراءة فقط عن الفروق غير المسوّاة: عجز أو زيادة إقفال الصندوق وجرد الخزنة (بتاريخها ورقم المستند ومبلغها وسببها)، وأسماء الشركاء الذين أصبح جاريهم مدينًا للمحل. لا يغيّر أي رصيد.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (للقراءة فقط). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المصدر</th><th>المرجع</th><th>التفاصيل</th></tr></thead><tbody><tr class="hd"><td></td><td></td><td></td><td>عجز غير مسوّى (مصروف): 100.00</td></tr><tr><td>2026-11-30</td><td>إقفال الصندوق</td><td>CC-2026-000001</td><td>100.00 · عجز بسيط عند العد</td></tr><tr class="hd"><td></td><td></td><td></td><td>زيادة قيد التحقيق (التزام): 0.00</td></tr><tr class="hd"><td></td><td></td><td></td><td>شركاء جاريهم مدين: لا يوجد</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> الزيادة تُقيَّد «قيد التحقيق» كالتزام حتى تُعرف، والعجز يُقيَّد مصروفًا. وجودها لا يمنع العمل لكنه ينبّه لفرق لم يُشرح بعد.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-income">قائمة الدخل</a> <a href="#r-balance_sheet">قائمة المركز المالي</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-vat" data-title="ضريبة القيمة المضافة"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>ضريبة القيمة المضافة</h1>
+<p class="lead">كم ضريبة القيمة المضافة المستحقة أو القابلة للخصم؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «ضريبة القيمة المضافة» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>ضريبة المخرجات (من المبيعات ناقص مرتجعاتها) مقابل ضريبة المدخلات القابلة للخصم (من المشتريات). الموجب مستحق السداد، والسالب رصيد مدين لمصلحة المحل. يقارن البرنامج كل مستند بقيده المحاسبي ويقول «مستندات الفترة تطابق الدفتر».</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · مستندات الفترة تطابق الدفتر · الموجب مستحق والسالب رصيد مدين في الصافي). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البيان</th><th>المبلغ</th></tr></thead><tbody><tr class="hd"><td>ضريبة المخرجات</td><td></td></tr><tr><td>ضريبة المبيعات</td><td>0.00</td></tr><tr><td>ضريبة مرتجعات البيع</td><td>0.00</td></tr><tr class="tot"><td>صافي ضريبة المخرجات</td><td>0.00</td></tr><tr class="hd"><td>ضريبة المدخلات القابلة للخصم</td><td></td></tr><tr><td>ضريبة المشتريات القابلة للخصم</td><td>0.00</td></tr><tr><td>ضريبة مرتجعات الشراء القابلة للخصم</td><td>0.00</td></tr><tr><td>ضريبة عكس مرتجعات الشراء</td><td>0.00</td></tr><tr class="tot"><td>صافي ضريبة المدخلات</td><td>0.00</td></tr></tbody></table></div><p class="note">الجدول الحقيقي فيه 20 سطرًا؛ المعروض أول 9.</p>
+
+<div class="box warn"><b>انتبه:</b> حركات تسوية وسداد الضريبة تظهر لكن لا تُفترض ولا تُخصم تلقائيًا من ضريبة المستندات. إن ظهرت فروق فافتح «تفاصيل فروق الضريبة».</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-vat_differences">تفاصيل فروق الضريبة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-vat_differences" data-title="تفاصيل فروق الضريبة"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>تفاصيل فروق الضريبة</h1>
+<p class="lead">أين الفرق بين ضريبة المستند وضريبة قيده؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «تفاصيل فروق الضريبة» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>لا تظهر صفوف إلا عند وجود فرق: التاريخ، المستند، القيد، الحساب، ضريبة المستند، ضريبة القيد، والفرق = القيد − المستند. عندما لا توجد فروق يقول العنوان ذلك.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · لا توجد فروق في مطابقة القيود المرتبطة بالمستندات · الفرق = القيد − المستند؛ الفراغ يعني قيدًا غير مصنف). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المستند / المصدر</th><th>القيد</th><th>الحساب</th><th>ضريبة المستند</th><th>ضريبة القيد</th><th>الفرق</th></tr></thead><tbody></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> لا يُجمع فرق حساب مع فرق حساب آخر؛ كل حساب يُعرض مستقلًا.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-vat">ضريبة القيمة المضافة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-partner_distributions" data-title="توزيعات أرباح الشركاء"><p class="crumb">دليل Morv Tires / التقارير — المالية</p><h1>توزيعات أرباح الشركاء</h1>
+<p class="lead">ما الأرباح التي وُزّعت على الشركاء وكم الاحتياطي؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «توزيعات أرباح الشركاء» (تحت مجموعة «المالية»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل مستند توزيع: رقمه وتاريخه والنوع (توزيع أو عكس) والفترة وصافي ربحها، ثم سطر لكل شريك بنسبته ومبلغه. آخر الجدول: صافي الموزَّع بعد العكس وصافي الاحتياطي وصافي حصة كل شريك.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · 1 مستند · القيود تطابق المستندات). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المستند</th><th>التاريخ</th><th>النوع</th><th>الفترة</th><th>صافي الفترة</th><th>البند</th><th>النسبة</th><th>المبلغ</th></tr></thead><tbody><tr class="hd"><td>PD-2026-000001</td><td>2026-12-07</td><td>توزيع</td><td>2026-11-01 → 2026-11-30</td><td>6,229.94</td><td></td><td></td><td>6,229.94</td></tr><tr><td></td><td></td><td></td><td></td><td></td><td>الشريك أحمد</td><td>100.00%</td><td>6,229.94</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;صافي الموزَّع بعد العكس&#x27;, &#x27;&#x27;, &#x27;6,229.94&#x27;]</td></tr><tr class="tot"><td></td><td></td><td></td><td></td><td></td><td>صافي الاحتياطي</td><td></td><td>0.00</td></tr><tr class="tot"><td></td><td></td><td></td><td></td><td></td><td>صافي حصة الشريك أحمد</td><td></td><td>6,229.94</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> التوزيع حركة في حساب الشريك وليس خروج نقد؛ النقد يخرج حين يسحب الشريك فعلًا (حركة «سحب شريك»).</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-partner">كشف حساب الشريك</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-daily_sales" data-title="ملخص المبيعات اليومي"><p class="crumb">دليل Morv Tires / التقارير — المبيعات</p><h1>ملخص المبيعات اليومي</h1>
+<p class="lead">كم بعنا كل يوم وبأي طريقة دفع؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «ملخص المبيعات اليومي» (تحت مجموعة «المبيعات»).</div>
+<h2>كيف أقرأه</h2>
+<p>سطر لكل يوم: عدد الفواتير والمبيعات والمرتجعات والصافي، ثم توزيع المبيعات: نقدي، بطاقة وتحويل ومحفظة، آجل وتقسيط. المبالغ شاملة الضريبة إن وُجدت، والصافي بعد المرتجعات.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>الفواتير</th><th>المبيعات</th><th>المرتجعات</th><th>الصافي</th><th>نقدي</th><th>بطاقة وتحويل ومحفظة</th><th>آجل وتقسيط</th></tr></thead><tbody><tr><td>2026-11-05</td><td>1</td><td>33,600.00</td><td>0.00</td><td>33,600.00</td><td>33,600.00</td><td>0.00</td><td>0.00</td></tr><tr><td>2026-11-08</td><td>1</td><td>6,000.00</td><td>0.00</td><td>6,000.00</td><td>0.00</td><td>0.00</td><td>6,000.00</td></tr><tr><td>2026-11-09</td><td>0</td><td>0.00</td><td>4,200.00</td><td>-4,200.00</td><td>0.00</td><td>0.00</td><td>0.00</td></tr><tr><td>2026-11-22</td><td>1</td><td>8,400.00</td><td>0.00</td><td>8,400.00</td><td>0.00</td><td>8,400.00</td><td>0.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;3&#x27;, &#x27;48,000.00&#x27;, &#x27;4,200.00&#x27;, &#x27;43,800.00&#x27;, &#x27;33,600.00&#x27;, &#x27;8,400.00&#x27;, &#x27;6,000.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> لا يعرض ربحًا ولا تكلفة (يظهر لمن لا يملك صلاحية التكلفة). للربح استخدم «المبيعات وربحية الأصناف».</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-sales_profit">المبيعات وربحية الأصناف</a> <a href="#r-collections">المقبوضات</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-sales_profit" data-title="المبيعات وربحية الأصناف"><p class="crumb">دليل Morv Tires / التقارير — المبيعات</p><h1>المبيعات وربحية الأصناف</h1>
+<p class="lead">أي الأصناف أو الماركات تربح أكثر؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «المبيعات وربحية الأصناف» (تحت مجموعة «المبيعات»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر التجميع: حسب الصنف أو الماركة أو النوع. لكل مجموعة: الكمية الصافية والمبيعات والمرتجعات والتكلفة والربح والهامش والخصومات. المبالغ دون ضريبة، والتكلفة من طبقات المخزون الفعلية التي خرجت بها الأصناف (وليس من سعر الشراء الأخير). «مقارنة» تضيف الفترة السابقة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · المبيعات والمرتجعات والخصومات دون الضريبة · التكلفة من تخصيص طبقات المخزون الفعلية). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الكود</th><th>الصنف</th><th>الكمية الصافية</th><th>المبيعات</th><th>المرتجعات</th><th>التكلفة</th><th>الربح</th><th>الهامش</th><th>الخصومات</th></tr></thead><tbody><tr><td>HK-19565R15</td><td>إطار هانكوك 195/65R15</td><td>2</td><td>6,000.00</td><td>0.00</td><td>4,650.00</td><td>1,350.00</td><td>22.5%</td><td>0.00</td></tr><tr><td>MI-20555R16</td><td>إطار ميشلان 205/55R16</td><td>9</td><td>42,000.00</td><td>4,200.00</td><td>29,025.00</td><td>8,775.00</td><td>23.2%</td><td>0.00</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;&#x27;, &#x27;48,000.00&#x27;, &#x27;4,200.00&#x27;, &#x27;33,675.00&#x27;, &#x27;10,125.00&#x27;, &#x27;23.1%&#x27;, &#x27;0.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> أعمدة التكلفة والربح والهامش تختفي لمن لا يملك صلاحية «الاطلاع على التكلفة».</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul><p class="note">من لا يملك رؤية التكلفة يرى التقرير لكن تختفي أعمدة: التكلفة، الربح، الهامش، الربح السابق، فرق الربح، تغير الربح.</p>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-top_items">الأصناف الأكثر مبيعًا</a> <a href="#r-daily_sales">ملخص المبيعات اليومي</a> <a href="#r-stock_valuation">تقييم المخزون</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-top_items" data-title="الأصناف الأكثر مبيعًا"><p class="crumb">دليل Morv Tires / التقارير — المبيعات</p><h1>الأصناف الأكثر مبيعًا</h1>
+<p class="lead">أي أصناف تصنع معظم المبيعات؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «الأصناف الأكثر مبيعًا» (تحت مجموعة «المبيعات»).</div>
+<h2>كيف أقرأه</h2>
+<p>تصنيف ABC: فئة A هي الأصناف التي تكوّن أول 80% من المبيعات الصافية، وB حتى 95%، وC الباقي. «التراكمي» نسبة الجمع حتى هذا الصنف.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (أي الأصناف تصنع معظم المبيعات: A أول 80% وB حتى 95% وC الباقي · من 2026-11-01 إلى 2026-12-07 · صافي بعد المرتجعات دون الضريبة · المتساوون يتشاركون الفئة). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الترتيب</th><th>الكود</th><th>الصنف</th><th>الكمية الصافية</th><th>المبيعات الصافية</th><th>النسبة</th><th>التراكمي</th><th>الفئة</th></tr></thead><tbody><tr><td>1</td><td>MI-20555R16</td><td>إطار ميشلان 205/55R16</td><td>9</td><td>37,800.00</td><td>86.3%</td><td>86.3%</td><td>A</td></tr><tr><td>2</td><td>HK-19565R15</td><td>إطار هانكوك 195/65R15</td><td>2</td><td>6,000.00</td><td>13.7%</td><td>100.0%</td><td>B</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;&#x27;, &#x27;الإجمالي الفعلي&#x27;, &#x27;11&#x27;, &#x27;43,800.00&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> الأصناف ذات الصافي صفر أو سالب تبقى بلا فئة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-sales_profit">المبيعات وربحية الأصناف</a> <a href="#r-slow_moving">الأصناف بطيئة الحركة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-returns" data-title="مرتجعات البيع"><p class="crumb">دليل Morv Tires / التقارير — المبيعات</p><h1>مرتجعات البيع</h1>
+<p class="lead">لماذا يرجع العملاء الأصناف؟ وكم رجع سليمًا وكم معيبًا؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «مرتجعات البيع» (تحت مجموعة «المبيعات»).</div>
+<h2>كيف أقرأه</h2>
+<p>مرتجعات البيع حسب السبب وحسب الصنف، مع فصل السليم عن المعيب والقيمة دون ضريبة. العنوان يقول «يطابق الدفتر» (حساب 4190).</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · القيمة دون الضريبة · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البيان</th><th>المرتجعات</th><th>سليم</th><th>معيب</th><th>القيمة</th></tr></thead><tbody><tr class="hd"><td>حسب السبب</td><td></td><td></td><td></td><td></td></tr><tr><td>العميل غيّر رأيه</td><td>1</td><td>1</td><td>0</td><td>4,200.00</td></tr><tr class="tot"><td>المجموع</td><td></td><td>1</td><td>0</td><td>4,200.00</td></tr><tr class="hd"><td>حسب الصنف</td><td></td><td></td><td></td><td></td></tr><tr><td>MI-20555R16 · إطار ميشلان 205/55R16</td><td>1</td><td>1</td><td>0</td><td>4,200.00</td></tr><tr class="tot"><td>المجموع</td><td></td><td>1</td><td>0</td><td>4,200.00</td></tr><tr class="hd"><td>قائمة المستندات</td><td></td><td></td><td></td><td></td></tr><tr><td>SR-000001 · 2026-11-09 · بيع بلا عميل · فاتورة SI-000001 · العميل غيّر رأيه</td><td>1</td><td>1</td><td>0</td><td>4,200.00</td></tr><tr class="tot"><td>المجموع</td><td></td><td>1</td><td>0</td><td>4,200.00</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> المرتجع المعيب لا يعود لمخزون البيع بل لمسار المعيب (انظر صفحة المخزون المعيب).</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-purchase_returns">مرتجعات المشتريات</a> <a href="#r-daily_sales">ملخص المبيعات اليومي</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-purchases" data-title="المشتريات حسب المورد والصنف"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>المشتريات حسب المورد والصنف</h1>
+<p class="lead">كم اشترينا ومن أي مورد وصنف؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «المشتريات حسب المورد والصنف» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر التجميع: حسب المورد ثم الصنف، أو الصنف، أو الماركة. «المستحق شامل الضريبة» هو ما يُقيَّد على المورد، و«متوسط تكلفة الاقتناء» يشمل نصيب الصنف من الشحن والخصم.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المورد / الصنف</th><th>الكود</th><th>الكمية</th><th>المستحق شامل الضريبة</th><th>متوسط تكلفة الاقتناء</th></tr></thead><tbody><tr class="hd"><td>شركة النيل للإطارات</td><td></td><td></td><td>111,000.00</td><td></td></tr><tr><td>إطار هانكوك 195/65R15</td><td>HK-19565R15</td><td>20</td><td>46,500.00</td><td>2,325.00</td></tr><tr><td>إطار ميشلان 205/55R16</td><td>MI-20555R16</td><td>20</td><td>64,500.00</td><td>3,225.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;111,000.00&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> التقرير محجوب عمّن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-suppliers">أرصدة الموردين</a> <a href="#r-supplier_performance">أداء الموردين</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-purchase_returns" data-title="مرتجعات المشتريات"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>مرتجعات المشتريات</h1>
+<p class="lead">ما الذي أرجعناه للموردين؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «مرتجعات المشتريات» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>حسب المورد والسبب والمستند. «مرتجعات» و«عكوس» عدد المستندات، «قيمة التسوية» ما اتفقنا عليه مع المورد، «قيمة المخزون» تكلفة ما خرج من المخزن، و«فرق التسوية» بينهما. العكس يُطرح بتاريخ ترحيله هو.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · بتاريخ ترحيل المستند وبقيمة التسوية مع المورد · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البيان</th><th>مرتجعات</th><th>عكوس</th><th>الكمية</th><th>قيمة التسوية</th><th>قيمة المخزون</th><th>فرق التسوية</th></tr></thead><tbody><tr class="hd"><td>حسب المورد</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>شركة النيل للإطارات</td><td>1</td><td>0</td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr><tr class="tot"><td>المجموع</td><td>1</td><td>0</td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr><tr class="hd"><td>حسب السبب</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>عيب تصنيع</td><td>1</td><td>0</td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr><tr class="tot"><td>المجموع</td><td>1</td><td>0</td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr><tr class="hd"><td>قائمة المستندات</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>PRT-2026-000001 · 2026-11-20 · شركة النيل للإطارات · عيب تصنيع</td><td>1</td><td></td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr><tr class="tot"><td>المجموع</td><td>1</td><td>0</td><td>2</td><td>4,650.00</td><td>4,650.00</td><td>0.00</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> الكمية وقيمة المخزون وفرق التسوية تختفي لمن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul><p class="note">من لا يملك رؤية التكلفة يرى التقرير لكن تختفي أعمدة: الكمية، قيمة المخزون، فرق التسوية.</p>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-supplier_performance">أداء الموردين</a> <a href="#r-purchases">المشتريات حسب المورد والصنف</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-supplier_performance" data-title="أداء الموردين"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>أداء الموردين</h1>
+<p class="lead">أي مورد نشتري منه أكثر وأي مورد مرتجعاته عالية؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أداء الموردين» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل مورد: عدد الفواتير والمشتريات وحصته من الإجمالي ومرتجعات التسوية ونسبة المرتجع وكمية المرتجع، ومنها كم يخص فواتير قبل الفترة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · المرتجعات بتاريخ ترحيلها وتشمل فواتير الفترات السابقة، والنسبة = تسوية المرتجعات الصافية ÷ مشتريات الفترة نفسها (فارغة بلا مشتريات) · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المورد</th><th>الفواتير</th><th>المشتريات</th><th>حصة المورد</th><th>مرتجعات التسوية</th><th>نسبة المرتجع</th><th>كمية مرتجعة</th><th>منها لفواتير قبل الفترة</th></tr></thead><tbody><tr><td>شركة النيل للإطارات</td><td>1</td><td>111,000.00</td><td>100.0%</td><td>4,650.00</td><td>4.2%</td><td>2</td><td>0</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;1&#x27;, &#x27;111,000.00&#x27;, &#x27;100.0%&#x27;, &#x27;4,650.00&#x27;, &#x27;4.2%&#x27;, &#x27;2&#x27;, &#x27;0&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> المرتجعات بتاريخ ترحيلها وقد تخص فواتير أقدم، لذلك نسبة المرتجع تُقرأ بحذر في فترة قصيرة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul><p class="note">من لا يملك رؤية التكلفة يرى التقرير لكن تختفي أعمدة: كمية مرتجعة، منها لفواتير قبل الفترة.</p>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-purchases">المشتريات حسب المورد والصنف</a> <a href="#r-purchase_returns">مرتجعات المشتريات</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-stock_valuation" data-title="تقييم المخزون"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>تقييم المخزون</h1>
+<p class="lead">كم قيمة المخزون الآن وبأي تكلفة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «تقييم المخزون» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل صنف: الكمية والقيمة الدفترية ومتوسط التكلفة وأقدم DOT وعمر الدفعة. القيمة من طبقات FIFO (الأقدم يخرج أولًا) في تاريخ التقرير، وتطابق حساب المخزون 1410.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (الرصيد الحالي بتكلفة طبقات FIFO · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الكود</th><th>الصنف</th><th>الكمية</th><th>القيمة الدفترية</th><th>متوسط التكلفة</th><th>أقدم DOT</th><th>عمر الدفعة</th></tr></thead><tbody><tr><td>HK-19565R15</td><td>إطار هانكوك 195/65R15</td><td>15</td><td>34,875.00</td><td>2,325.00</td><td>2025</td><td>1 سنة و29 أسبوع</td></tr><tr><td>MI-20555R16</td><td>إطار ميشلان 205/55R16</td><td>11</td><td>35,475.00</td><td>3,225.00</td><td>1025</td><td>1 سنة و39 أسبوع</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;26&#x27;, &#x27;70,350.00&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> القيمة الدفترية تكلفة الشراء مع الشحن، وليست سعر البيع. محجوب عمّن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-slow_moving">الأصناف بطيئة الحركة</a> <a href="#r-dot_ages">أعمار DOT للإطارات</a> <a href="#r-item_card">كارت الصنف</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-reorder_level" data-title="حد إعادة الطلب"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>حد إعادة الطلب</h1>
+<p class="lead">ما الأصناف التي نزلت عن حدها الأدنى؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «حد إعادة الطلب» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>الأصناف التي رصيدها المتاح أقل من «الحد الأدنى» المحدد في بطاقة الصنف الآن. «العجز» ما ينقص للوصول للحد وليس كمية الشراء الموصى بها.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (أصناف رصيدها المتاح تحت حدها الأدنى الآن (العجز ما ينقص للوصول للحد وليس كمية شراء) · 0 صنف بتاريخ 2026-12-07 · دون المعيب والموقوف وعروض الموردين). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الكود</th><th>الصنف</th><th>الرصيد المتاح</th><th>الحد الأدنى</th><th>العجز</th></tr></thead><tbody></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> الحد الأدنى هو الإعداد الحالي، فلا يوجد تاريخ سابق لهذا التقرير.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-slow_moving">الأصناف بطيئة الحركة</a> <a href="#r-purchases">المشتريات حسب المورد والصنف</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-slow_moving" data-title="الأصناف بطيئة الحركة"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>الأصناف بطيئة الحركة</h1>
+<p class="lead">ما الأصناف الراكدة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «الأصناف بطيئة الحركة» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر عدد الأيام (30 إلى 365). يعرض الأصناف التي لم تُبَع منذ هذه المدة (أو منذ أول استلام إن لم تُبَع قط)، مع الرصيد والقيمة وآخر بيع وأيام بلا بيع.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · بلا بيع منذ 30 يومًا فأكثر · الرصيد والقيمة حاليان). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الكود</th><th>الصنف</th><th>الرصيد</th><th>القيمة الدفترية</th><th>آخر بيع</th><th>أيام بلا بيع</th></tr></thead><tbody><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;&#x27;, &#x27;0.00&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> العمود «القيمة الدفترية» يختفي لمن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul><p class="note">من لا يملك رؤية التكلفة يرى التقرير لكن تختفي أعمدة: القيمة الدفترية.</p>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-dot_ages">أعمار DOT للإطارات</a> <a href="#r-top_items">الأصناف الأكثر مبيعًا</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-dot_ages" data-title="أعمار DOT للإطارات"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>أعمار DOT للإطارات</h1>
+<p class="lead">كم إطارًا قديم التصنيع عندي؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أعمار DOT للإطارات» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>كل إطار له رمز DOT (أسبوع وسنة التصنيع). التقرير يجمع الكميات في شرائح عمر، ويذكر الأصناف والدفعات في كل شريحة. هدفه أن تقرر تصريف الأقدم أولًا.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (كم إطارًا في كل عمر تصنيع لتقرر تصريف الأقدم · الرصيد الحالي · العمر حتى 2026-12-07 · العمر وحده لا يعني عدم صلاحية الإطار). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الشريحة / الصنف</th><th>الدفعة</th><th>DOT</th><th>سنة التصنيع</th><th>العمر</th><th>الكمية</th><th>النسبة</th></tr></thead><tbody><tr class="hd"><td>سنة إلى أقل من سنتين</td><td></td><td></td><td></td><td></td><td>26</td><td>100.0%</td></tr><tr><td>MI-20555R16 · إطار ميشلان 205/55R16</td><td>PI-000001/1</td><td>1025</td><td>2025</td><td>1 سنة و39 أسبوع</td><td>11</td><td>42.3%</td></tr><tr><td>HK-19565R15 · إطار هانكوك 195/65R15</td><td>PI-000001/2</td><td>2025</td><td>2025</td><td>1 سنة و29 أسبوع</td><td>15</td><td>57.7%</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;26&#x27;, &#x27;100.0%&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> لا يعرض قيمًا مالية.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-slow_moving">الأصناف بطيئة الحركة</a> <a href="#r-stock_valuation">تقييم المخزون</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-inventory_turnover" data-title="دوران المخزون"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>دوران المخزون</h1>
+<p class="lead">كم مرة دار المخزون خلال الفترة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «دوران المخزون» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>تكلفة المبيعات الصافية ÷ متوسط المخزون للفترة المختارة فقط، ولا يُحوَّل لسنوي. ارتفاع الدوران يعني بيعًا أسرع.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (كم مرة دار المخزون خلال الفترة المختارة فقط (ليس سنويًا) · من 2026-11-01 إلى 2026-12-07 · 37 يومًا · الأول قبل البداية والآخر حتى النهاية · مخزون 1410 بعد مخصص 1490 دون 1420 و1430 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البند</th><th>المبلغ</th><th>القيمة</th></tr></thead><tbody><tr><td>قيمة المخزون أول الفترة</td><td>0.00</td><td></td></tr><tr><td>قيمة المخزون آخر الفترة</td><td>70,350.00</td><td></td></tr><tr><td>متوسط قيمة المخزون</td><td>35,175.00</td><td></td></tr><tr><td>تكلفة الإطارات 5110</td><td>33,675.00</td><td></td></tr><tr><td>تكلفة البطاريات 5120</td><td>0.00</td><td></td></tr><tr class="tot"><td>صافي تكلفة المبيعات</td><td>33,675.00</td><td></td></tr><tr><td>grand</td><td>[&#x27;معدل دوران المخزون مرة خلال الفترة&#x27;, &#x27;&#x27;, &#x27;0.96&#x27;]</td></tr><tr><td>grand</td><td>[&#x27;متوسط أيام بقاء المخزون&#x27;, &#x27;&#x27;, &#x27;39&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> فترة قصيرة تعطي رقمًا صغيرًا لا يصح مقارنته برقم سنوي.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-stock_valuation">تقييم المخزون</a> <a href="#r-sales_profit">المبيعات وربحية الأصناف</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-count_variances" data-title="فروقات تسويات الجرد"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>فروقات تسويات الجرد</h1>
+<p class="lead">ما فروق الجرد؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «فروقات تسويات الجرد» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>كل مستند تسوية جرد: الصنف وزيادة/عجز الكمية والقيمة والسبب والمستخدم. يطابق حساب المخزون 1410 ويظهر العكس.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (فروق تسويات الجرد بالزيادة والعجز وعكسها دون إصلاح المعيب · من 2026-11-01 إلى 2026-12-07 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المستند</th><th>التاريخ</th><th>النوع</th><th>الصنف</th><th>زيادة (كمية)</th><th>عجز (كمية)</th><th>زيادة (قيمة)</th><th>عجز (قيمة)</th><th>السبب</th><th>المستخدم</th></tr></thead><tbody><tr><td>SA-000001</td><td>2026-11-30</td><td>تسوية</td><td>HK-19565R15 · إطار هانكوك 195/65R15</td><td></td><td>1</td><td>0.00</td><td>2,325.00</td><td>عجز جرد</td><td>المدير</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;0&#x27;, &#x27;1&#x27;, &#x27;0.00&#x27;, &#x27;2,325.00&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr><tr class="tot"><td>صافي الفروقات</td><td></td><td></td><td></td><td>-1</td><td></td><td>-2,325.00</td><td></td><td></td><td></td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> محجوب عمّن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-stock_valuation">تقييم المخزون</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-item_card" data-title="كارت الصنف"><p class="crumb">دليل Morv Tires / التقارير — المشتريات والمخزون</p><h1>كارت الصنف</h1>
+<p class="lead">ماذا حدث لصنف واحد من أول الفترة لآخرها؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «كارت الصنف» (تحت مجموعة «المشتريات والمخزون»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر الصنف. كل حركة: استلام شراء، صرف، مرتجع، عكس مرتجع مورد، تسوية… مع الدفعة والمرجع والكمية والرصيد الجاري. أول سطر الرصيد الافتتاحي.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (HK-19565R15 · إطار هانكوك 195/65R15 · من 2026-11-01 إلى 2026-12-07 · يطابق رصيد الدفعات). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>الدفعة</th><th>المرجع</th><th>الكمية</th><th>الرصيد</th></tr></thead><tbody><tr class="hd"><td></td><td>رصيد أول الفترة</td><td></td><td></td><td>0</td><td></td></tr><tr><td>2026-12-07</td><td>استلام شراء</td><td>PI-000001/2 · DOT 2025</td><td></td><td>20</td><td>20</td></tr><tr><td>2026-12-07</td><td>صرف</td><td>PI-000001/2 · DOT 2025</td><td>SI-000002</td><td>-2</td><td>18</td></tr><tr><td>2026-12-07</td><td>مرتجع للمورد</td><td>PI-000001/2 · DOT 2025</td><td></td><td>-2</td><td>16</td></tr><tr><td>2026-12-07</td><td>عجز جرد</td><td>PI-000001/2 · DOT 2025</td><td></td><td>-1</td><td>15</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;رصيد آخر الفترة&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;15&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> محجوب عمّن لا يملك صلاحية التكلفة.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «رؤية التكلفة والهامش» (<code>items.cost_view</code>)؛ بدونها لا يُفتح التقرير أصلًا لأنه يكشف التكلفة</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-stock_valuation">تقييم المخزون</a> <a href="#r-dot_ages">أعمار DOT للإطارات</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-credit_aging" data-title="أعمار البيع الآجل"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>أعمار البيع الآجل</h1>
+<p class="lead">من يتأخر في السداد من عملاء الآجل؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أعمار البيع الآجل» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الفواتير الآجلة المفتوحة لكل عميل موزعة بحسب أيام التأخر عن تاريخ استحقاقها: لم يحل، 1-30، 31-60، 61-90، أكثر من 90. يُسدَّد الأقدم أولًا بالسندات.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · حسب تاريخ استحقاق الفاتورة · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العميل</th><th>لم يحل</th><th>1-30 يومًا</th><th>31-60 يومًا</th><th>61-90 يومًا</th><th>أكثر من 90</th><th>الإجمالي</th></tr></thead><tbody><tr><td>محمود سعيد</td><td>2,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>2,000.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;2,000.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;2,000.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> لا يخص التقسيط؛ له تقريره.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-aging">أعمار ديون التقسيط</a> <a href="#r-supplier_aging">أعمار مستحقات الموردين</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-aging" data-title="أعمار ديون التقسيط"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>أعمار ديون التقسيط</h1>
+<p class="lead">من يتأخر في أقساطه؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أعمار ديون التقسيط» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الأقساط غير المسددة لكل عقد حسب أيام التأخر.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · حسب عمر القسط المستحق). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>لم يحل</th><th>1-30 يومًا</th><th>31-60 يومًا</th><th>61-90 يومًا</th><th>أكثر من 90</th><th>الإجمالي</th></tr></thead><tbody><tr><td>IC-2026-000001</td><td>محمود سعيد</td><td>8,510.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>8,510.00</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;8,510.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;8,510.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> العمود «لم يحل» أقساط لم يحن موعدها بعد.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-installment_late">العقود المتأخرة</a> <a href="#r-installment_expected">التحصيل المتوقع للأقساط</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-installment_expected" data-title="التحصيل المتوقع للأقساط"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>التحصيل المتوقع للأقساط</h1>
+<p class="lead">كم أتوقع تحصيله من الأقساط؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «التحصيل المتوقع للأقساط» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الأقساط المستحقة في الفترة بحسب العقد، وما تم تحصيله منها وما بقي حتى تاريخ التقرير بعد المرتجعات.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (أقساط تستحق من 2026-11-01 إلى 2026-12-07 · المحصَّل والمتبقي محسوبان حتى 2026-12-07 بعد المرتجعات). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>الأقساط</th><th>المستحق</th><th>المحصَّل</th><th>المتبقي</th></tr></thead><tbody><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;0&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-installment_efficiency" data-title="كفاءة تحصيل الأقساط"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>كفاءة تحصيل الأقساط</h1>
+<p class="lead">هل نحصّل ما يستحق؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «كفاءة تحصيل الأقساط» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الكفاءة = المحصَّل ÷ المطلوب تحصيله من مستحقات الفترة نفسها. المتأخرات والسداد المبكر يظهران منفصلين.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · الأرصدة حتى 2026-12-07 · الكفاءة = المحصَّل ÷ المطلوب تحصيله · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>البند</th><th>المبلغ</th><th>الكفاءة</th></tr></thead><tbody><tr><td>مستحقات الفترة بعد المرتجعات</td><td>0.00</td><td></td></tr><tr><td>مسدّد قبل بداية الفترة</td><td>0.00</td><td></td></tr><tr><td>المطلوب تحصيله في الفترة</td><td>0.00</td><td></td></tr><tr><td>محصَّل من مستحقات الفترة</td><td>0.00</td><td>غير منطبقة</td></tr><tr><td>متبقٍ من مستحقات الفترة</td><td>0.00</td><td></td></tr><tr><td>تحصيل متأخرات من فترات سابقة</td><td>0.00</td><td></td></tr><tr><td>سداد مبكر لأقساط لاحقة</td><td>0.00</td><td></td></tr><tr class="tot"><td>إجمالي التحصيل في الفترة</td><td>0.00</td><td></td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-installment_late">العقود المتأخرة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-installment_late" data-title="العقود المتأخرة"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>العقود المتأخرة</h1>
+<p class="lead">أي العقود متأخرة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «العقود المتأخرة» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>العقود التي لها أقساط استحقت قبل التاريخ ولم تُسدَّد، الأقدم تأخرًا أولًا، مع عدد الأقساط والمبلغ وأقدم استحقاق وأيام التأخر وآخر سداد.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (الأرصدة حتى 2026-12-07 · أقساط استحقت قبل هذا التاريخ ولم تُسدَّد بعد المرتجعات). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>الأقساط المتأخرة</th><th>المبلغ المتأخر</th><th>أقدم استحقاق</th><th>أيام التأخر</th><th>آخر سداد</th></tr></thead><tbody><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;0&#x27;, &#x27;0.00&#x27;, &#x27;&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-aging">أعمار ديون التقسيط</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-installment_interest" data-title="الفوائد غير المعترف بها"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>الفوائد غير المعترف بها</h1>
+<p class="lead">هل هناك فوائد لم نعترف بها؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «الفوائد غير المعترف بها» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الفائدة تُحصَّل مقدمًا على العقد وتبقى في «فوائد تقسيط مؤجلة» (2410) ولا تصير إيرادًا إلا بالاعتراف بها شهرًا بشهر. هذا التقرير يعرض الأشهر التي انتهت ولم تُرحَّل فوائدها.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · أشهر انتهت ولم تُرحَّل فوائدها · مطابقة 2410 جزئية: القسم الأخير يبيّن ما لا يطابَق مستقلًا). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>الشهر</th><th>الفائدة</th><th>الحالة</th><th>السبب</th></tr></thead><tbody><tr class="tot"><td></td><td>إجمالي غير المعترف به</td><td></td><td>0.00</td><td></td><td></td></tr><tr class="hd"><td>مطابقة الحساب 2410</td><td></td><td></td><td></td><td></td><td></td></tr><tr><td></td><td>من سجلات العقود (فوائد العقود − المعترف به)</td><td></td><td>1,030.06</td><td></td><td></td></tr><tr><td></td><td>من قيود الدفتر لتلك العقود نفسها</td><td></td><td>1,030.06</td><td></td><td></td></tr><tr class="tot"><td></td><td>فرق المطابقة</td><td></td><td>0.00</td><td>يطابق</td><td></td></tr><tr><td></td><td>خارج المطابقة المستقلة (0 عقدًا بمرتجع أو تعديل، وأي قيد آخر)</td><td></td><td>0.00</td><td>من الدفتر فقط</td><td></td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;رصيد الحساب 2410 في الدفتر&#x27;, &#x27;&#x27;, &#x27;1,030.06&#x27;, &#x27;&#x27;, &#x27;&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> وجود فوائد غير معترف بها يمنع قفل الفترة (انظر صفحة قفل الفترة).</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-income">قائمة الدخل</a> <a href="#r-aging">أعمار ديون التقسيط</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-deposit_balances" data-title="أرصدة عربون العملاء"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>أرصدة عربون العملاء</h1>
+<p class="lead">كم عربون عند كل عميل؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أرصدة عربون العملاء» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل عميل: المحصَّل والمطبَّق على فواتير والمردود وأثر العكس والرصيد. يطابق حساب 2340.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · يطابق حساب 2340). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>العميل</th><th>المحصَّل</th><th>المطبَّق</th><th>المردود</th><th>أثر العكس</th><th>الرصيد</th></tr></thead><tbody><tr><td>محمود سعيد</td><td>1,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1,000.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;1,000.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;1,000.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> العربون التزام على المحل وليس إيرادًا حتى يُطبَّق.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-collections">المقبوضات</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-suppliers" data-title="أرصدة الموردين"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>أرصدة الموردين</h1>
+<p class="lead">كم علينا لكل مورد؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أرصدة الموردين» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>الفواتير ناقص المرتجعات، والمسدَّد، والمتبقي. يطابق حساب الموردين 2110.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المورد</th><th>الفواتير</th><th>المسدَّد</th><th>المتبقي</th></tr></thead><tbody><tr><td>شركة النيل للإطارات</td><td>106,350.00</td><td>30,000.00</td><td>76,350.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;106,350.00&#x27;, &#x27;30,000.00&#x27;, &#x27;76,350.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-supplier_aging">أعمار مستحقات الموردين</a> <a href="#r-purchases">المشتريات حسب المورد والصنف</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-supplier_aging" data-title="أعمار مستحقات الموردين"><p class="crumb">دليل Morv Tires / التقارير — ذمم العملاء والموردين</p><h1>أعمار مستحقات الموردين</h1>
+<p class="lead">أي مستحقات للموردين تأخرنا فيها؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «أعمار مستحقات الموردين» (تحت مجموعة «ذمم العملاء والموردين»).</div>
+<h2>كيف أقرأه</h2>
+<p>المتبقي لكل مورد موزعًا بحسب أيام التأخر عن تاريخ الاستحقاق (مدة السداد في بطاقة المورد). المرتجعات والمدفوعات تُسدّد الأقدم أولًا. عمود «رصيد لنا» لو زادت مدفوعاتنا على فواتيرنا.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · حسب تاريخ استحقاق الفاتورة · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المورد</th><th>لم يحل</th><th>1-30 يومًا</th><th>31-60 يومًا</th><th>61-90 يومًا</th><th>أكثر من 90</th><th>رصيد لنا</th><th>الإجمالي</th></tr></thead><tbody><tr><td>شركة النيل للإطارات</td><td>0.00</td><td>76,350.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>76,350.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;0.00&#x27;, &#x27;76,350.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;0.00&#x27;, &#x27;76,350.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-suppliers">أرصدة الموردين</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-collections" data-title="المقبوضات"><p class="crumb">دليل Morv Tires / التقارير — الخزينة</p><h1>المقبوضات</h1>
+<p class="lead">ماذا قبضنا في الفترة وبأي وسيلة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «المقبوضات» (تحت مجموعة «الخزينة»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل يوم: سندات القبض، أقساط التقسيط، عربون (صافٍ)، الإجمالي، نقدًا وغير نقدي. يطابق الدفتر.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · يطابق الدفتر). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>سندات القبض</th><th>أقساط التقسيط</th><th>عربون (صافٍ)</th><th>الإجمالي</th><th>نقدًا</th><th>غير نقدي</th></tr></thead><tbody><tr><td>2026-11-12</td><td>4,000.00</td><td>0.00</td><td>0.00</td><td>4,000.00</td><td>4,000.00</td><td>0.00</td></tr><tr><td>2026-11-21</td><td>0.00</td><td>0.00</td><td>1,000.00</td><td>1,000.00</td><td>1,000.00</td><td>0.00</td></tr><tr><td>grand</td><td>[&#x27;الإجمالي&#x27;, &#x27;4,000.00&#x27;, &#x27;0.00&#x27;, &#x27;1,000.00&#x27;, &#x27;5,000.00&#x27;, &#x27;5,000.00&#x27;, &#x27;0.00&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> لا يشمل المبيعات النقدية المباشرة؛ هي في «ملخص المبيعات اليومي».</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-daily_sales">ملخص المبيعات اليومي</a> <a href="#r-cash_flow">قائمة التدفقات النقدية</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-expenses" data-title="المصروفات حسب البند"><p class="crumb">دليل Morv Tires / التقارير — الخزينة</p><h1>المصروفات حسب البند</h1>
+<p class="lead">أين تذهب مصروفاتنا؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «المصروفات حسب البند» (تحت مجموعة «الخزينة»).</div>
+<h2>كيف أقرأه</h2>
+<p>حسابات المصروفات التشغيلية (52xx) مع نسبة كل بند من الإجمالي، دون تكلفة المبيعات.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · حسابات 52 (دون تكلفة المبيعات)). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>الحساب</th><th>البند</th><th>المبلغ</th><th>النسبة</th></tr></thead><tbody><tr><td>5210</td><td>الإيجار</td><td>1,500.00</td><td>37.7%</td></tr><tr><td>5260</td><td>مصروفات بنكية</td><td>50.00</td><td>1.3%</td></tr><tr><td>5270</td><td>فروق الجرد</td><td>2,325.00</td><td>58.5%</td></tr><tr><td>5291</td><td>عجز الصندوق</td><td>100.00</td><td>2.5%</td></tr><tr><td>grand</td><td>[&#x27;&#x27;, &#x27;الإجمالي&#x27;, &#x27;3,975.00&#x27;, &#x27;100.0%&#x27;]</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-income">قائمة الدخل</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-cash_count_history" data-title="سجل إقفال الصندوق وجرد الخزنة"><p class="crumb">دليل Morv Tires / التقارير — الخزينة</p><h1>سجل إقفال الصندوق وجرد الخزنة</h1>
+<p class="lead">ما نتائج إقفال الصندوق وجرد الخزنة؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «سجل إقفال الصندوق وجرد الخزنة» (تحت مجموعة «الخزينة»).</div>
+<h2>كيف أقرأه</h2>
+<p>لكل مستند: الدفتري والفعلي والفرق والحالة (قائم أو ملغى) والتفاصيل، مع التحقق أن قيد الفرق يطابق المستند.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · قيود الفروق تطابق المستندات · الحالة الحالية؛ التاريخ تاريخ الإقفال أو الجرد، والفرق = العد − الرصيد الدفتري؛ الإلغاء لا يكرر مبالغ الأصل). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>التاريخ</th><th>المستند</th><th>الحالة</th><th>الدفتري</th><th>الفعلي</th><th>الفرق</th><th>التفاصيل</th></tr></thead><tbody><tr><td>2026-11-30</td><td>CC-2026-000001</td><td>ساري</td><td>43,900.00</td><td>43,800.00</td><td>-100.00</td><td>إقفال الصندوق · المستخدم: admin1 · وقت التسجيل: 2026-12-07 21:21:05 · السبب: عجز بسيط عند العد</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> </div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-bank_reconciliations">سجل المطابقات البنكية</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="r-bank_reconciliations" data-title="سجل المطابقات البنكية"><p class="crumb">دليل Morv Tires / التقارير — الخزينة</p><h1>سجل المطابقات البنكية</h1>
+<p class="lead">هل البنك مطابق لدفاتري؟</p>
+<div class="box"><b>أين أفتحه؟</b> من القائمة الجانبية اختر «التقارير»، ثم من قائمة «التقرير» اختر «سجل المطابقات البنكية» (تحت مجموعة «الخزينة»).</div>
+<h2>كيف أقرأه</h2>
+<p>اختر حسابًا بنكيًا أو الثلاثة. لكل محضر: النوع وتاريخ الكشف وتاريخ التسجيل ورصيد الكشف ورصيد البرنامج وقت الحفظ والفرق وما يلغيه والمرجع. يتطلب أيضًا صلاحية عرض الخزينة.</p>
+<h2>مثال حقيقي</h2>
+<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (من 2026-11-01 إلى 2026-12-07 · 1 سجل · الأرصدة كما حُفظت وقت المطابقة). الأرقام تجريبية وليست من أي عميل.</p>
+<div class="tbl"><table><thead><tr><th>المستند</th><th>الحساب</th><th>النوع</th><th>تاريخ الكشف</th><th>تاريخ التسجيل</th><th>رصيد الكشف</th><th>رصيد البرنامج</th><th>الفرق</th><th>يلغي</th><th>المرجع والبيان</th></tr></thead><tbody><tr><td>BR-2026-000001</td><td>بنك التحويلات</td><td>مطابقة</td><td>2026-11-30</td><td>2026-12-07</td><td>9,950.00</td><td>9,950.00</td><td>0.00</td><td></td><td>كشف نوفمبر</td></tr></tbody></table></div>
+
+<div class="box warn"><b>انتبه:</b> الأرصدة كما حُفظت وقت المطابقة وقد تختلف عن اليوم.</div>
+<h2>من يستطيع فتحه</h2>
+<ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «الاطلاع على الخزينة وحركة الأموال» (<code>treasury.view</code>) إضافة إلى ما سبق</li></ul>
+<h2>تقارير مرتبطة</h2>
+<p><a href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section></main></div><script>"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const norm=s=>s.normalize("NFKD").replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ة/g,"ه").toLowerCase();
+const pages=$$("section.page"),links=$$("nav a[data-p]");
+const index=pages.map(p=>({id:p.id,title:p.dataset.title,text:norm(p.dataset.title+" "+p.textContent)}));
+function show(id,jump){const p=document.getElementById(id)&&document.getElementById(id).classList.contains("page")?document.getElementById(id):pages[0];pages.forEach(x=>x.classList.toggle("on",x===p));links.forEach(a=>a.classList.toggle("on",a.dataset.p===p.id));document.title=p.dataset.title+" — دليل Morv Tires";if(jump!==false)window.scrollTo(0,0)}
+function route(){const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);if(t&&!t.classList.contains("page")){const pg=t.closest("section.page");show(pg.id,false);t.scrollIntoView();}else show(h||pages[0].id)}
+addEventListener("hashchange",route);route();
+$("#q").addEventListener("input",e=>{const r=$("#results");r.replaceChildren();const terms=norm(e.target.value).trim().split(/\s+/).filter(Boolean);if(!terms.length)return;const hits=index.filter(p=>terms.every(t=>p.text.includes(t))).slice(0,25);if(!hits.length){r.textContent="لا توجد نتائج";return}for(const h of hits){const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.title;r.append(a)}});
+const root=document.documentElement;let th;try{th=localStorage.getItem("morv-manual-theme")}catch{}root.dataset.theme=th||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+$("#theme").addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem("morv-manual-theme",root.dataset.theme)}catch{}});
+$("#print").addEventListener("click",()=>print());
+$$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.className="pgnav";const a=pages[i-1],b=pages[i+1];n.innerHTML=(a?`<a href="#${a.id}">→ ${a.dataset.title}</a>`:"<span></span>")+(b?`<a href="#${b.id}">${b.dataset.title} ←</a>`:"<span></span>");p.append(n)});
+</script></body></html>

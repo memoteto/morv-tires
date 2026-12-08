@@ -62,6 +62,20 @@ class AuditDisplayTest(unittest.TestCase):
                 self.assertEqual(detail_text("sale.quote." + state, '{"revision_id":7,"reason":"تجربة"}'),
                                  f"مرجع الإصدار: {ltr(7)} · السبب: تجربة")
 
+    def test_quote_storage_details_keep_revision_event_and_reason(self):
+        from morv.ui.audit_display import EXTRA_ACTIONS
+
+        for action, label in (("archive", "أرشفة عرض السعر"), ("trash", "نقل عرض السعر إلى المحذوفات"),
+                              ("restore", "استعادة عرض السعر")):
+            with self.subTest(action=action):
+                key = "sale.quote." + action
+                self.assertEqual(EXTRA_ACTIONS[key], label)
+                raw = '{"revision_id":7,"reason":"تجربة","storage_event_id":12}'
+                self.assertEqual(detail_text(key, raw),
+                                 f"مرجع الإصدار: {ltr(7)} · مرجع عملية النقل: {ltr(12)} · السبب: تجربة")
+                invalid = '{"revision_id":7,"reason":"تجربة","storage_event_id":true}'
+                self.assertEqual(detail_text(key, invalid), invalid)
+
     def test_whatsapp_attempt_keeps_reference_and_only_the_saved_phone_suffix(self):
         raw = '{"document_id":9,"reference":"IC-2026-000001 / 2","row_no":2,"phone_suffix":"0011"}'
         expected = (f"المرجع: {ltr('IC-2026-000001 / 2')} · رقم المستند الداخلي: {ltr(9)}"

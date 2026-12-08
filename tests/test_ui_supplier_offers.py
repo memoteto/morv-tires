@@ -28,12 +28,13 @@ class IncomingUiTest(unittest.TestCase):
         return window
 
     def test_central_supplier_editor_revision_preserves_terms_and_no_posting(self):
-        from morv.core.rfq import Discount, QuantityPrice
+        from morv.core.rfq import Discount, OrderDiscount, QuantityPrice
         from morv.infra import rfq, supplier_offers
         from morv.ui.adaptive_layout import InvoiceWorkspace
         from morv.ui.invoice_lines import InvoiceLineTable
         from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
         args = self.f.args()
+        args['terms'] = replace(args['terms'], order_tiers=(OrderDiscount(10000,1,Discount('percent',500)),))
         args['lines'] = (replace(args['lines'][0],discount=Discount('percent',500),
                                  tiers=(QuantityPrice(5,11000),),notes='existing commercial terms'),)
         saved = rfq.save_quote(self.f.con,self.f.by,**args)
@@ -49,6 +50,8 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.supplier_id,original['supplier_id'])
         self.assertEqual(window.lines(),original['lines'])
         self.assertEqual(window.read_terms(),original['terms'])
+        self.assertFalse(hasattr(window, 'edit_order_tiers'))
+        self.assertFalse(hasattr(window, 'order_tiers_button'))
         window._rows[0]['qty'].setText('12')
         window._rows[0]['price'].setText('150.00')
         window.refresh()
@@ -59,6 +62,85 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(current['lines'][0],replace(original['lines'][0],available_qty=12,unit_price=15000))
         self.assertEqual(current['terms'],original['terms'])
         self.assertEqual(before,{table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in before})
+
+    def test_shared_discount_controls_preserve_tax_and_switch_exact_amounts(self):
+        from morv.core.rfq import Discount, QuoteTerms, QuantityPrice
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.discount_input import AmountOrPercentRow
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args(terms=QuoteTerms(price_mode='exclusive', invoice_discount=Discount('percent', 500)))
+        args['lines'] = (replace(args['lines'][0], discount=Discount('percent', 1000),
+                                 tax_rate_bp=1400, deductible=True, conformity='match',
+                                 notes='historical conditions', tiers=(QuantityPrice(5, 11000),)),)
+        saved = rfq.save_quote(self.f.con, self.f.by, **args)
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        row = window._rows[0]
+        unit = row['discount_unit']
+        total_unit = window.term_editors['invoice_discount_kind'][0]
+        self.assertIsInstance(unit.parentWidget(), AmountOrPercentRow)
+        self.assertIsInstance(total_unit.parentWidget(), AmountOrPercentRow)
+        self.assertEqual((unit.text(), total_unit.text()), ('%', '%'))
+        self.assertEqual(window.lines(), original['lines'])
+        self.assertEqual(window.read_terms(), original['terms'])
+
+        self.assertNotIn('options', row)
+        self.assertFalse(hasattr(window, 'edit_line'))
+        self.assertEqual(window.term_editors['freight_basis'][0].findData('manual'), -1)
+        self.assertEqual(window.lines(), original['lines'])
+        before = self.f.con.total_changes
+        unit.click()
+        total_unit.click()
+        row['discount'].setText('10.00')
+        window.term_editors['invoice_discount'][0].setText('5.00')
+        self.assertEqual((unit.text(), total_unit.text()), ('ج.م', 'ج.م'))
+        self.assertEqual(window.lines()[0].discount, Discount('amount', 1000))
+        self.assertEqual(window.read_terms().invoice_discount, Discount('amount', 500))
+        self.assertTrue(window.lines()[0].deductible)
+        self.assertEqual(window.lines()[0], replace(original['lines'][0], discount=Discount('amount', 1000)))
+        window.refresh()
+        self.assertEqual(self.f.con.total_changes, before)
+
+    def test_removed_line_details_keep_historical_manual_freight_without_reinterpreting(self):
+        from morv.core.rfq import QuoteTerms
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args(terms=QuoteTerms(price_mode='none', freight_amount=500,
+                                           freight_basis='manual'))
+        args['lines'] = (replace(args['lines'][0], freight_share=500),)
+        saved = rfq.save_quote(self.f.con, self.f.by, **args)
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        self.assertEqual(window.term_editors['freight_basis'][0].currentData(), 'manual')
+        self.assertEqual(window.read_terms(), original['terms'])
+        self.assertEqual(window.lines(), original['lines'])
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        self.assertEqual(window.total.value.text(), ltr(fmt(125500)))
+        self.assertNotIn('options', window._rows[0])
+
+    def test_daily_terms_show_only_relevant_controls_and_preserve_values(self):
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        window = own_widget(self, SupplierQuoteDialog(self.session))
+        window.show()
+        field = lambda key: window.term_editors[key][0].parentWidget()
+        keys = ('freight_basis', 'freight_scope', 'freight_taxable', 'free_freight_at',
+                'freight_threshold_basis', 'discount_basis', 'payment_from', 'minimum_order_basis')
+        self.assertTrue(all(field(key).isHidden() for key in keys))
+        window.mode.setCurrentIndex(window.mode.findData('exclusive'))
+        for key, value in (('freight_amount', '10'), ('free_freight_at', '100'),
+                           ('invoice_discount', '5'), ('payment_days', '30'), ('minimum_order', '20')):
+            window.term_editors[key][0].setText(value)
+        self.assertTrue(all(not field(key).isHidden() for key in keys))
+        terms = window.read_terms()
+        self.assertEqual((terms.freight_amount, terms.free_freight_at, terms.payment_days), (1000, 10000, 30))
+        window.term_editors['freight_amount'][0].setText('0')
+        self.assertTrue(field('freight_basis').isHidden())
+        self.assertTrue(field('freight_taxable').isHidden())
+        self.assertFalse(field('free_freight_at').isHidden())
+        self.assertEqual(window.read_terms().free_freight_at, 10000)
 
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog
@@ -470,7 +552,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(window.reuse_button.isVisibleTo(window))
         outcomes = []
 
-        def choose(copy_qty, accept=True):
+        def choose(select_all, accept=True):
             modal = self.app.activeModalWidget()
             try:
                 if isinstance(modal, ReuseOfferItemsDialog):
@@ -481,13 +563,12 @@ class IncomingUiTest(unittest.TestCase):
                         outcomes.append(('source identity not unique', matches))
                         return
                     modal.source_table.setCurrentIndex(modal.source_model.index(matches[0],0))
-                    outcomes.append((modal.selected_source(), len(modal.model.rows),
-                                     modal.copy_quantities.isChecked()))
+                    outcomes.append((modal.selected_source(), len(modal.model.rows)))
+                    self.assertFalse(hasattr(modal, 'copy_quantities'))
                     if not accept:
                         return
-                    if not copy_qty:
+                    if not select_all:
                         modal.model.setData(modal.model.index(1, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
-                    modal.copy_quantities.setChecked(copy_qty)
                     modal.apply_selection()
             finally:
                 if modal is not None and modal.isVisible():
@@ -496,17 +577,17 @@ class IncomingUiTest(unittest.TestCase):
         identity = (source.offer_id, source.revision_id)
         QTimer.singleShot(0, lambda: choose(False, False))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False)])
+        self.assertEqual(outcomes, [(identity, 2)])
         self.assertEqual(window.lines, [])
         QTimer.singleShot(0, lambda: choose(False))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False)])
+        self.assertEqual(outcomes, [(identity, 2), (identity, 2)])
         self.assertEqual(len(window.lines), 1)
-        self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 0,
+        self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 4,
                                                    offered_item_id=self.f.f.items[0]))
         QTimer.singleShot(0, lambda: choose(True))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False), (identity, 1, False)])
+        self.assertEqual(outcomes, [(identity, 2), (identity, 2), (identity, 1)])
         self.assertEqual(len(window.lines), 2)
         self.assertEqual(window.lines[1], QuoteLine(None, window.lines[1].lot_key, 3,
                                                    offered_item_id=self.f.f.items[1]))
@@ -519,7 +600,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(supplier_offers.get_offer(self.f.con, self.f.by, source.offer_id), old)
         saved = supplier_offers.get_offer(self.f.con, self.f.by, window.saved.offer_id)
         self.assertEqual(saved['supplier_id'], self.f.f.suppliers[1])
-        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, saved['line_details'][0]['lot_id'])['available'], 0)
+        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, saved['line_details'][0]['lot_id'])['available'], 4)
 
     def test_reuse_does_not_overwrite_pending_line_or_saved_offer(self):
         from morv.infra import rfq
@@ -657,7 +738,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(new['reason'], 'supplier confirmed new price')
         self.assertEqual(new['lines'][0].unit_price, 15000)
 
-    def test_page_selects_five_of_ten_across_paging_filters_and_keeps_rfqs_optional(self):
+    def test_page_keeps_five_selected_across_paging_filters_and_embedded_price_history(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq,supplier_offers
         from morv.ui.rfq_page import RfqPage
@@ -677,10 +758,25 @@ class IncomingUiTest(unittest.TestCase):
         page.search.setText('offer-0');page.reload()
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.selected_quotes,expected)
-        page.mode.setCurrentIndex(1)
-        self.assertTrue(page.requests_mode)
-        self.assertIsNone(page.model.checked_ids)
-        page.mode.setCurrentIndex(0)
+        self.assertFalse(hasattr(page, 'mode'))
+        self.assertEqual(page.price_button.text(), 'العروض السابقة')
+        page.price_button.click()
+        self.assertIs(page.price_stack.currentWidget(), page.price_panel)
+        self.assertEqual(page.count_label.text(), 'العروض السابقة')
+        self.assertEqual(page.price_button.text(), 'العروض المحفوظة')
+        self.assertTrue(page.price_button.isChecked())
+        self.assertFalse(page.price_panel.isWindow())
+        self.assertTrue(page.compare_button.isHidden())
+        self.assertTrue(page.add_btn.isHidden())
+        self.assertEqual(page.selected_quotes, expected)
+        self.assertTrue(wait_until(lambda: bool(page.price_panel.model.rows)))
+        page.price_button.click()
+        self.assertIs(page.price_stack.currentWidget(), page.offers_panel)
+        self.assertFalse(page.price_button.isChecked())
+        self.assertFalse(page.compare_button.isHidden())
+        self.assertEqual(page.model.rowCount(), 1)
+        page.search.clear()
+        page.reload()
         self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
         self.assertEqual(page.selected_quotes,expected)
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
@@ -800,22 +896,22 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.model.index(0,page.model.columnCount()-1).data(),'ملغى')
 
-    def test_reuse_search_and_quantity_requirement(self):
+    def test_reuse_search_copies_quantity_without_supplier_selection(self):
         from morv.infra import rfq
         from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
         saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='special source'))
         rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='another source'))
-        dialog=own_widget(self,ReuseOfferItemsDialog(self.session,set(),allow_quantities=False))
+        dialog=own_widget(self,ReuseOfferItemsDialog(self.session,set()))
         dialog.show()
         dialog.search.setText('special source')
         self.assertTrue(wait_until(lambda:dialog.source_model.rowCount()==1))
         dialog.source_table.setCurrentIndex(dialog.source_model.index(0,0))
         self.assertEqual(dialog.selected_source(),(saved.offer_id,saved.revision_id))
         self.assertTrue(dialog.apply_button.isEnabled())
-        self.assertFalse(dialog.copy_quantities.isEnabled())
-        self.assertIn('المورد الجديد',dialog.quantity_hint.text())
+        self.assertFalse(hasattr(dialog, 'copy_quantities'))
+        self.assertFalse(hasattr(dialog, 'quantity_hint'))
         dialog.apply_selection()
-        self.assertEqual(dialog.result_items[0][2],0)
+        self.assertEqual(dialog.result_items[0][2],10)
 
     def test_hidden_selection_clear_keeps_visible_selection_and_hides_redundant_action(self):
         from PySide6.QtCore import Qt

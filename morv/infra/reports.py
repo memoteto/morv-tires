@@ -893,9 +893,8 @@ def supplier_balances(con, end: str) -> Table:
             "WHERE o.opening_date <= ? GROUP BY s.id", (end,)):
         per.setdefault(sid, [name, 0, 0])[1] += opening
     for sid, name, paid in con.execute(
-            "SELECT s.id, s.name, sum(CASE m.kind WHEN 'supplier_payment' THEN m.amount ELSE -m.amount END) "
-            "FROM treasury_movements m JOIN suppliers s ON s.id = m.supplier_id "
-            "JOIN journal_entries e ON e.id = m.journal_entry_id WHERE e.entry_date <= ? GROUP BY s.id", (end,)):
+            "SELECT s.id, s.name, sum(m.effect) FROM supplier_payment_events m "
+            "JOIN suppliers s ON s.id=m.supplier_id WHERE m.payment_date<=? GROUP BY s.id", (end,)):
         per.setdefault(sid, [name, 0, 0])[2] = paid
     rows = [("line", (name, invoiced, paid, invoiced - paid)) for name, invoiced, paid in sorted((labels[sid], v[1], v[2]) for sid, v in per.items())
             if invoiced or paid]
@@ -1219,9 +1218,8 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
             "WHERE e.entry_date <= ? GROUP BY r.supplier_id", (end,)):
         settled[sid] = net
     for sid, net in con.execute(
-            "SELECT m.supplier_id, sum(CASE m.kind WHEN 'supplier_payment' THEN m.amount ELSE -m.amount END) "
-            "FROM treasury_movements m JOIN journal_entries e ON e.id = m.journal_entry_id "
-            "WHERE m.supplier_id IS NOT NULL AND e.entry_date <= ? GROUP BY m.supplier_id", (end,)):
+            "SELECT supplier_id,sum(effect) FROM supplier_payment_events "
+            "WHERE payment_date<=? GROUP BY supplier_id", (end,)):
         settled[sid] = settled.get(sid, 0) + net
     names = purchase_report.supplier_labels(con)
     rows = []

@@ -1,0 +1,40 @@
+key,title,group,source_inventory,documentation,db_test,screenshot,worked_example
+income,قائمة الدخل,المالية,verified,partial,not_run,missing,missing
+balance_sheet,قائمة المركز المالي,المالية,verified,partial,not_run,missing,missing
+cash_flow,قائمة التدفقات النقدية,المالية,verified,partial,not_run,missing,missing
+trial,ميزان المراجعة,المالية,verified,partial,not_run,missing,missing
+journal,دفتر اليومية,المالية,verified,partial,not_run,missing,missing
+ledger,كشف حساب,المالية,verified,partial,not_run,missing,missing
+partner,كشف حساب الشريك,المالية,verified,partial,not_run,missing,missing
+suspended,الأرصدة المعلّقة,المالية,verified,partial,not_run,missing,missing
+vat,ضريبة القيمة المضافة,المالية,verified,partial,not_run,missing,missing
+vat_differences,تفاصيل فروق الضريبة,المالية,verified,partial,not_run,missing,missing
+partner_distributions,توزيعات أرباح الشركاء,المالية,verified,partial,not_run,missing,missing
+daily_sales,ملخص المبيعات اليومي,المبيعات,verified,partial,not_run,missing,missing
+sales_profit,المبيعات وربحية الأصناف,المبيعات,verified,partial,not_run,missing,missing
+top_items,الأصناف الأكثر مبيعًا,المبيعات,verified,partial,not_run,missing,missing
+returns,مرتجعات البيع,المبيعات,verified,partial,not_run,missing,missing
+purchases,المشتريات حسب المورد والصنف,المشتريات والمخزون,verified,partial,not_run,missing,missing
+stock_valuation,تقييم المخزون,المشتريات والمخزون,verified,partial,not_run,missing,missing
+slow_moving,الأصناف بطيئة الحركة,المشتريات والمخزون,verified,partial,not_run,missing,missing
+item_card,كارت الصنف,المشتريات والمخزون,verified,partial,not_run,missing,missing
+credit_aging,أعمار البيع الآجل,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
+aging,أعمار ديون التقسيط,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
+deposit_balances,أرصدة عربون العملاء,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
+suppliers,أرصدة الموردين,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
+supplier_aging,أعمار مستحقات الموردين,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
+collections,المقبوضات,الخزينة,verified,partial,not_run,missing,missing
+expenses,المصروفات حسب البند,الخزينة,verified,partial,not_run,missing,missing
+cash_count_history,سجل إقفال الصندوق وجرد الخزنة,الخزينة,verified,partial,not_run,missing,missing
+bank_reconciliations,سجل المطابقات البنكية,الخزينة,verified,partial,not_run,missing,missing
+home,الرئيسية,screen,verified,partial,not_run,missing,missing
+pos,نقطة البيع,screen,verified,partial,not_run,missing,missing
+sales,المبيعات,screen,verified,partial,not_run,missing,missing
+purchases_page,المشتريات,screen,verified,partial,not_run,missing,missing
+inventory,المخزون,screen,verified,partial,not_run,missing,missing
+customers,العملاء,screen,verified,partial,not_run,missing,missing
+suppliers_page,الموردون,screen,verified,partial,not_run,missing,missing
+installments,التقسيط,screen,verified,partial,not_run,missing,missing
+treasury,الخزينة,screen,verified,partial,not_run,missing,missing
+reports_page,التقارير,screen,verified,partial,not_run,missing,missing
+settings,الإعدادات,screen,verified,partial,not_run,missing,missing

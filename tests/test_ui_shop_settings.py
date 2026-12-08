@@ -47,10 +47,11 @@ class ShopSettingsTest(unittest.TestCase):
         from morv.infra import shop
         from morv.ui import print_doc
         page = self.make_page()
-        identity, printing = page.shop_tab, page.printing_tab
         self.assertTrue(page.open_page("shop"))
+        identity = page.shop_tab
         identity.name.setText("New identity")
         self.assertTrue(page.open_page("printing"))
+        printing = page.printing_tab
         printing.thanks.setText("New thanks")
         printing.sizes.setCurrentIndex(printing.sizes.findData("a5"))
         self.assertEqual(printing.collect().name, "Original")
@@ -100,8 +101,11 @@ class ShopSettingsTest(unittest.TestCase):
     def test_trial_print_uses_saved_identity_and_print_draft(self):
         from morv.ui import print_doc
         page = self.make_page()
-        page.shop_tab.name.setText("Unsaved identity")
+        self.assertTrue(page.open_page("printing"))
         printing = page.printing_tab
+        self.assertTrue(page.open_page("shop"))
+        page.shop_tab.name.setText("Unsaved identity")
+        self.assertTrue(page.open_page("printing"))
         printing.thanks.setText("Draft thanks")
         printing.printer.setCurrentIndex(0)
         with patch("PySide6.QtPrintSupport.QPrinterInfo") as printers, \
@@ -124,6 +128,7 @@ class ShopSettingsTest(unittest.TestCase):
         image.fill(0xFF336699)
         self.assertTrue(image.save(str(source)))
         page = self.make_page()
+        self.assertTrue(page.open_page("shop"))
         with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=(str(source), "")):
             page.shop_tab.pick_logo()
         self.assertIsNotNone(shop.Shop().logo_path)
@@ -132,6 +137,7 @@ class ShopSettingsTest(unittest.TestCase):
         users.set_permission(self.con, self.admin, cashier.id, "settings.edit", True)
         other = SettingsPage(Session(self.con, cashier))
         self.addCleanup(dispose, other, self.app)
+        self.assertTrue(other.open_page("shop"))
         users.set_permission(self.con, self.admin, cashier.id, "settings.edit", False)
         other.shop_tab.remove_logo()
         self.assertIsNotNone(shop.Shop().logo_path)

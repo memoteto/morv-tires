@@ -10,7 +10,8 @@ SOURCE_NAMES = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_
                 "purchase_return": "مرتجع شراء", "customer_receipt": "سند قبض", "customer_deposit": "عربون",
                 "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
                 "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
-                "opening_balance": "أرصدة افتتاحية", "profit_distribution": "توزيع أرباح"}
+                "opening_balance": "أرصدة افتتاحية", "profit_distribution": "توزيع أرباح",
+                "personal_funding": "مستحقات المسؤولين"}
 
 
 def source_name(source: str) -> str:

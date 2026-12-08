@@ -41,6 +41,8 @@ def quote_document(quote, *, historical=False):
         info.append(("نسخة", "إصدار سابق"))
     if quote["state"] in inactive:
         info.append(("الحالة", inactive[quote["state"]]))
+    if quote["location"] != "active":
+        info.append(("موضع العرض", {"archive": "مؤرشف", "trash": "في المحذوفات"}[quote["location"]]))
     amounts = [("الإجمالي قبل الخصم", fmt(totals["subtotal"])),
                ("الخصم", fmt(totals["line_discount"] + totals["invoice_discount"]))]
     if tax:
@@ -98,28 +100,48 @@ class QuoteDocumentPreview(printing._PagedPreview):
         self.save_btn = icon_button("حفظ صورة" if self.image is not None else "حفظ PDF", "fa6-download")
         self.save_btn.clicked.connect(self.save_document)
         self.add_footer_widget(self.save_btn)
+        active = quote["location"] == "active"
+        self.save_btn.setEnabled(active)
+        if not active:
+            self.save_btn.setToolTip("استعد العرض قبل حفظ نسخة منه")
         if self.image is not None:
             pdf = icon_button("حفظ PDF", "fa6-download")
             pdf.clicked.connect(lambda: self.save_document(pdf=True))
+            pdf.setEnabled(active)
+            if not active:
+                pdf.setToolTip("استعد العرض قبل حفظ نسخة منه")
             self.add_footer_widget(pdf)
-        if (not historical and quote["state"] in ("draft", "sent", "accepted") and not quote["expired"]
+        if (active and not historical and quote["state"] in ("draft", "sent", "accepted") and not quote["expired"]
                 and quote["customer_id"] is not None and session.can("whatsapp.communicate")):
             button = icon_button("واتساب", "fa6-whatsapp")
             button.clicked.connect(self.share)
             self.add_footer_widget(button)
-        from morv.ui.email_documents import can_open, open_ref
-        from morv.infra.email_documents import Ref
-        if not historical and can_open(session, "sale_quote", quote["quote_id"]):
+        from morv.ui.email_documents import can_open
+        if active and not historical and can_open(session, "sale_quote", quote["quote_id"]):
             email = icon_button("البريد الإلكتروني", "fa6-envelope")
-            email.clicked.connect(lambda: open_ref(
-                self, self.session, Ref("sale_quote", self.quote["quote_id"], self.quote["revision_id"])))
+            email.clicked.connect(self.share_email)
             self.add_footer_widget(email)
+        if not active:
+            self.notice.show_message("عرض محفوظ للمعاينة فقط؛ استعده قبل التصدير أو المشاركة", "warn")
 
     def _review(self):
         current = sale_quotes.get_quote(self.session.con, self.session.user, self.quote["quote_id"],
                                         revision_id=self.quote["revision_id"] if self.historical else None)
+        if current["location"] != "active":
+            raise sale_quotes.QuoteError("استعد العرض قبل التصدير أو المشاركة")
         if current != self.quote or _identity(self.session.con) != self.identity:
             raise sale_quotes.QuoteError("تغير العرض أو بيانات المحل؛ أعد فتح المعاينة")
+
+    def share_email(self):
+        from morv.infra.email_documents import Ref
+        from morv.ui.email_documents import open_ref
+
+        try:
+            self._review()
+        except sale_quotes.QuoteError as error:
+            self.notice.show_message(str(error))
+            return
+        open_ref(self, self.session, Ref("sale_quote", self.quote["quote_id"], self.quote["revision_id"]))
 
     def save_document(self, _checked=False, *, pdf=False):
         try:

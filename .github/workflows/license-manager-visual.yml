@@ -1,0 +1,48 @@
+name: Owner license manager visual audit
+
+on:
+  pull_request:
+    paths:
+      - 'tools/license_manager*.py'
+      - 'tools/license_owner.py'
+      - 'tests/test_license_manager.py'
+      - 'tests/test_license_transfer.py'
+      - 'morv/infra/license_transfer.py'
+      - 'morv/ui/**'
+      - '.github/workflows/license-manager-visual.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/license_manager*.py'
+      - 'tools/license_owner.py'
+      - 'tests/test_license_manager.py'
+      - 'tests/test_license_transfer.py'
+      - 'morv/infra/license_transfer.py'
+      - 'morv/ui/**'
+      - '.github/workflows/license-manager-visual.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  owner-visual:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python tools/license_manager_preview.py --output owner-visual
+      - uses: actions/upload-artifact@v4
+        with:
+          name: owner-license-manager-visual
+          path: owner-visual
+          if-no-files-found: error
+          retention-days: 30
+      - name: Run focused owner-manager regression
+        run: python -m unittest -v tests.test_license_manager tests.test_license_transfer

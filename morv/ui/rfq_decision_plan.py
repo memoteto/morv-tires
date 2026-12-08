@@ -30,10 +30,8 @@ class PlanMixin:
             return
         baseline = min(candidates, key=lambda p:p.economic)
         delta = baseline.economic - plan.economic
-        if self.advisory and not delta:
-            return
         label = ('توفير اقتصادي' if delta >= 0 else 'زيادة في التكلفة الاقتصادية')
-        prefix = 'الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.'
+        prefix = 'الأخضر ✓: مختار للشراء.'
         self.legend.setText(f'{prefix} · {label}: {ltr(fmt(abs(delta)))} ج.م '
                             'مقارنة بأقل تكلفة محسوبة لمورد واحد')
         self.legend.setToolTip(f'المرجع الاقتصادي: {ltr(fmt(baseline.economic))} ج.م؛ '
@@ -105,7 +103,8 @@ class PlanMixin:
             return
         title = ('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة') if self.advisory else 'التفاصيل المالية لخطة الشراء'
         FinancialDetailsDialog(title,
-                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory).exec()
+                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory,
+                               payable_only=self.data.payable_only).exec()
 
     def approve(self):
         if self.advisory:

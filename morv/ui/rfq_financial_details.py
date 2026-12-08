@@ -17,16 +17,20 @@ class FinancialDetailsDialog(DocumentTableDialog):
     """Keep tier segments distinct and show their existing calculator results on row selection."""
     release_on_close = True
 
-    def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False):
+    def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False, payable_only=False):
         if advisory:
             Modal.__init__(self, title, parent, size='large')
         else:
             super().__init__(title, parent)
         self.advisory = advisory
+        self.payable_only = payable_only
         self.rows = tuple(rows)
-        hint = muted('اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
-        hint.setWordWrap(True)
-        self.body.addWidget(hint)
+        hint_text = ('المبلغ المستحق فقط؛ قابلية خصم الضريبة غير محددة.' if payable_only else
+                     '' if advisory else 'اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
+        if hint_text:
+            hint = muted(hint_text)
+            hint.setWordWrap(True)
+            self.body.addWidget(hint)
         self.model = TupleModel([
             ('المورد / العرض', lambda r:r[0]), ('الصنف', lambda r:r[1]),
             ('الكمية', lambda r:ltr(str(r[3].qty))), ('DOT', lambda r:ltr(r[3].dot) if r[3].dot else 'غير محدد'),
@@ -43,7 +47,7 @@ class FinancialDetailsDialog(DocumentTableDialog):
             for key, label in (('basis','أساس الضريبة'),('line_discount','خصم الصنف'),
                                ('invoice_share','خصم العرض'),('freight_share','الشحن'),('tax','الضريبة'),
                                ('deductible_tax','الضريبة القابلة للخصم'),('economic','التكلفة الاقتصادية'),
-                               ('payable','المبلغ المتوقع')):
+                               ('payable','المبلغ المستحق' if payable_only else 'المبلغ المتوقع')):
                 value = QLabel('—')
                 field_row = kv_row(label, value)
                 body.addWidget(field_row)
@@ -52,7 +56,7 @@ class FinancialDetailsDialog(DocumentTableDialog):
             self.totals = InvoiceTotal('إجمالي المقارنة', compact=True)
             self.totals.value.setText(_amount(payable))
             self.body.addWidget(self.totals)
-            if economic != payable:
+            if not payable_only and economic != payable:
                 self.body.addWidget(kv_row('إجمالي التكلفة الاقتصادية', QLabel(_amount(economic))))
         else:
             self.totals = muted(f'إجمالي التكلفة الاقتصادية: {_amount(economic)} · إجمالي المستحق: {_amount(payable)}')
@@ -77,7 +81,8 @@ class FinancialDetailsDialog(DocumentTableDialog):
             for key, (row,value) in self.values.items():
                 amount = basis if key=='basis' else getattr(line,key)
                 value.setText(amount if key=='basis' else _amount(amount))
-                row.setVisible(bool(amount) and (key!='economic' or line.economic!=line.payable))
+                row.setVisible(bool(amount) and (key!='economic' or line.economic!=line.payable)
+                               and not (self.payable_only and key in ('deductible_tax', 'economic')))
             return
         self.details.setText(
             f'أساس سعر الوحدة: {basis}\n'

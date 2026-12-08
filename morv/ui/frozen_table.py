@@ -4,11 +4,14 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QTableView
 
 
 class FrozenDocumentTable(QWidget):
-    def __init__(self, model, summary_model, widths, parent=None, *, summary_caption='', hidden_prefix_columns=()):
+    def __init__(self, model, summary_model, widths, parent=None, *, summary_caption='',
+                 hidden_prefix_columns=(), fit_all_suppliers=False):
         super().__init__(parent)
         self.model, self.prefix = model, len(widths)
         self.widths = tuple(widths)
         self.hidden_prefix_columns = frozenset(hidden_prefix_columns)
+        self.fit_all_suppliers = fit_all_suppliers
+        self.supplier_minimum = 180
         self.fixed = self._view(model)
         self.view = self._view(model)
         self.summary = self._view(summary_model)
@@ -108,7 +111,8 @@ class FrozenDocumentTable(QWidget):
     def _fit(self):
         count = self.model.columnCount() - self.prefix
         if count:
-            width = max(180, self.view.viewport().width() // min(3, count))
+            visible_count = count if self.fit_all_suppliers else min(3, count)
+            width = max(self.supplier_minimum, self.view.viewport().width() // visible_count)
             for col in range(self.prefix, self.model.columnCount()):
                 for view in (self.view, self.summary):
                     if view.columnWidth(col) != width:
@@ -140,18 +144,23 @@ class FrozenDocumentTable(QWidget):
             index = watched.currentIndex()
             row, col = index.row(), index.column()
             key = event.key()
-            count = self.model.columnCount()
+            columns = [c for c in range(self.model.columnCount()) if c not in self.hidden_prefix_columns]
+            count = len(columns)
+            if col not in columns:
+                return super().eventFilter(watched, event)
+            position = columns.index(col)
             backwards = key == Qt.Key.Key_Backtab or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
-                pos = row*count+col+(-1 if backwards else 1)
+                pos = row*count+position+(-1 if backwards else 1)
                 if not 0 <= pos < self.model.rowCount()*count:
                     return self._leave_table(watched, backwards)
-                row, col = divmod(pos, count)
+                row, position = divmod(pos, count)
+                col = columns[position]
             elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
                 step = 1 if key == Qt.Key.Key_Right else -1
                 if self.layoutDirection() == Qt.LayoutDirection.RightToLeft:
                     step = -step
-                col = max(0, min(count-1, col+step))
+                col = columns[max(0, min(count-1, position+step))]
             else:
                 return super().eventFilter(watched, event)
             if index.isValid():

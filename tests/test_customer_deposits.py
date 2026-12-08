@@ -8,7 +8,7 @@ from pathlib import Path
 
 from morv.core.sales_rules import Payment
 from morv.infra import customer_deposits as cd
-from morv.infra import customer_receipts, customer_statement, ledger, reports, sale_returns, sales, users
+from morv.infra import customer_receipts, customer_statement, ledger, reports, sale_returns, sales, treasury, users
 from morv.infra.customer_deposits import DepositError
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sale_returns import ReturnLineIn
@@ -59,10 +59,41 @@ class CustomerDepositsTest(unittest.TestCase):
         self.doc("deposit", 80000, "transfer")
         self.assertEqual((ledger.account_balance(self.con, "2340"), ledger.account_balance(self.con, "1210")),
                          (-80000, 80000))
-        self.doc("refund", 30000, "cash")
+        tables = ("customer_deposits", "journal_entries", "journal_lines", "audit_log")
+        before = {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables}
+        key = self.key()
+        with self.assertRaisesRegex(DepositError, "رصيد الحساب الدافع لا يكفي"):
+            self.doc("refund", 30000, "cash", key=key)
+        self.assertEqual(before, {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables})
+        self.assertEqual(self.held(), 80000)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        treasury.post_movement(self.con, self.admin, request_key="refund-fund-001", kind="transfer",
+                               amount=30000, memo="تمويل فعلي للرد", money_account="1210",
+                               other_account="1110", movement_date="2026-02-05")
+        self.doc("refund", 30000, "cash", key=key)
         self.assertEqual(self.held(), 50000)
-        self.assertEqual(ledger.account_balance(self.con, "1110"), -30000)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 50000)
         self.assertEqual(ledger.account_balance(self.con, "4110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_spent_deposit_cannot_be_reversed_without_actual_funding(self):
+        dep = self.doc("deposit", 40000)
+        treasury.post_movement(self.con, self.admin, request_key="deposit-spent-001", kind="transfer",
+                               amount=40000, memo="تحويل فعلي", money_account="1110", other_account="1210")
+        before = self.con.execute("SELECT * FROM journal_entries ORDER BY id").fetchall()
+        args = dict(request_key="deposit-reverse-001", document_id=dep.id, reason="تصحيح")
+        with self.assertRaisesRegex(DepositError, "رصيد الحساب الدافع لا يكفي"):
+            cd.reverse_document(self.con, self.admin, **args)
+        self.assertEqual(self.con.execute("SELECT * FROM journal_entries ORDER BY id").fetchall(), before)
+        self.assertEqual(self.held(), 40000)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        treasury.post_movement(self.con, self.admin, request_key="deposit-fund-001", kind="transfer",
+                               amount=40000, memo="تمويل فعلي", money_account="1210", other_account="1110")
+        rev = cd.reverse_document(self.con, self.admin, **args)
+        self.assertEqual(cd.reverse_document(self.con, self.admin, **args).id, rev.id)
+        self.assertEqual(self.held(), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
 
     def test_refund_and_apply_are_capped_by_the_held_deposit_and_the_debt(self):
         self.doc("deposit", 50000)

@@ -132,6 +132,18 @@ class Modal(QDialog):
         else:
             self.setMaximumHeight(limit)
 
+    def set_table_content_size(self, width, height):
+        if not self.table_mode:
+            raise ValueError('Table content sizing requires a table modal')
+        if (width, height)==(self._preferred_width, self._preferred_height):
+            return
+        center = self.frameGeometry().center()
+        self._preferred_width, self._preferred_height = width, height
+        self._apply_screen_limits(self.screen())
+        if self.isVisible():
+            self.move(center-self.rect().center())
+            self._clamp_position()
+
     def set_form_size(self, size: str) -> None:
         if self.table_mode or size not in ("small", "medium", "large"):
             raise ValueError(f"Unknown form modal size: {size}")

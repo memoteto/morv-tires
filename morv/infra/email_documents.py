@@ -204,7 +204,8 @@ def _document(con, by, ref, party_kind):
         return cid, doc.number, doc
     if kind == "sale_quote":
         doc = sale_quotes.get_quote(con, by, identity)
-        if doc["revision_id"] != ref.revision or doc["expired"] or doc["state"] not in ("draft", "sent", "accepted"):
+        if (doc["revision_id"] != ref.revision or doc["location"] != "active" or doc["expired"]
+                or doc["state"] not in ("draft", "sent", "accepted")):
             raise EmailError("تغير إصدار العرض أو لم يعد صالحًا للمشاركة")
         return doc["customer_id"], f"{doc['number']}-R{doc['revision_no']}", doc
     if kind == "purchase_request":

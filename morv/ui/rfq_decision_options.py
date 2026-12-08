@@ -3,10 +3,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox
 
 from morv.core.rfq import integer
-from morv.core.rfq_compare import line_issues, offer_issues
 from morv.ui.document_table import DocumentTableDialog, HistoryDialog
 from morv.ui.modal import Modal
-from morv.ui.rfq_compare_dialog import CompareModel, QuantityEditor, Row
+from morv.ui.rfq_compare_dialog import QuantityEditor
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import field, icon_button, ltr_edit, muted
 
@@ -45,80 +44,6 @@ def edit_need(window, row):
     dialog.add_footer_widget(button)
     if dialog.exec():
         window.change_need(row,year=result.get('year'),set_year=True,notes=result.get('notes'),remove=result.get('remove',False))
-
-
-class ChoiceQuantityEditor(QuantityEditor):
-    def __init__(self, parent):
-        super().__init__(parent,consume_return=True)
-
-
-def choose_lots(window, index):
-    need = window.matrix.need(index.row())
-    if need is None:
-        window.notice.show_message('حدد الكمية المطلوبة أولًا')
-        return
-    oi = index.column()-3
-    offer = window.data.offers[oi]
-    lines = window.matrix.lines(index)
-    dialog = DocumentTableDialog('دفعات العرض وكميات الشراء',window)
-    dialog.release_on_close = True
-    dialog.body.addWidget(muted(f'{offer.name} · المطلوب {need.qty} · لا يغير الاختيار سعر العرض أو كمياته'))
-    rows = []
-    for li,line in lines:
-        issues = [*offer_issues(offer,window.data.today),*line_issues(need,line,offer.terms)]
-        rows.append(Row(oi,li,offer.name,window.entries[index.row()]['item']['name'],line.available_qty,
-            line.unit_price,f'DOT {line.dot or "غير محدد"} · '+ ' · '.join(i.reason for i in issues),
-            any(i.hard for i in issues)))
-    model = CompareModel(rows)
-    model.quantities = [window.picks.get(offer.line_ids[li],0) for li,_ in lines]
-    view = dialog.add_document_table(model,ChoiceQuantityEditor,stretch_column=CompareModel.ITEM)
-    from morv.core.money import fmt
-    from morv.ui.widgets import document_detail
-    details = document_detail()
-    dialog.body.addWidget(details)
-
-    def selected(current, previous=None):
-        row = current.row()
-        if not 0 <= row < len(lines):
-            details.clear()
-            return
-        _,line = lines[row]
-        source = window.data.sources[offer.line_ids[lines[row][0]]]
-        technical = [] if window.advisory else [
-            f'هوية الدفعة: {source["lot"]} · مجموعة الإتاحة: {source["group"]} · مفتاح المورد: {line.lot_key}']
-        details.setPlainText('\n'.join(technical + [
-            f'المطابقة: {dict(match="مطابق",different="مختلف",unknown="غير مؤكد")[line.conformity]}',
-            f'الخصم: {fmt(line.discount.value)} {"%" if line.discount.kind=="percent" else "ج.م"}',
-            'معدل الضريبة: '+('غير محدد' if line.tax_rate_bp is None else fmt(line.tax_rate_bp)+'%'),
-            'خصم الضريبة: '+{None:'غير محدد',True:'قابلة للخصم',False:'غير قابلة للخصم'}[line.deductible],
-            'نصيب الشحن اليدوي: '+('وفق شروط العرض' if line.freight_share is None else fmt(line.freight_share)+' ج.م'),
-            'شرائح السعر: '+('لكل الوحدات' if line.tier_mode=='all_units' else 'تدريجية')+' · '+
-                '، '.join(f'من {tier.minimum}: {fmt(tier.unit_price)} ج.م' for tier in line.tiers),
-            'الملاحظات: '+(line.notes or 'لا توجد')]))
-
-    view.selectionModel().currentRowChanged.connect(selected)
-    if rows:
-        view.setCurrentIndex(model.index(0,0))
-
-    if not rows:
-        dialog.body.addWidget(muted('لا توجد دفعات مربوطة؛ استخدم ربط الأصناف والبدائل عند الحاجة.'))
-    result = {}
-
-    def apply():
-        dialog.editor.finish()
-        result['picks'] = {offer.line_ids[p.line_index]:p.qty for p in model.picks()}
-        dialog.accept()
-
-    dialog.add_footer('تطبيق',apply)
-    if dialog.exec():
-        current = {offer.line_ids[li]:window.picks[offer.line_ids[li]] for li,_ in lines
-                   if window.picks.get(offer.line_ids[li])}
-        if current==result['picks']:
-            return
-        for li,_ in lines:
-            window.picks.pop(offer.line_ids[li],None)
-        window.picks.update(result['picks'])
-        window.invalidate('manual')
 
 
 class MatchModel(TupleModel):
@@ -216,7 +141,7 @@ def advisory_term_details(offer, metadata):
 def commercial_term_details(terms, metadata=None):
     from morv.core.money import fmt
     from morv.core.text import ltr
-    from morv.ui.rfq_fields import BASES, CHOICES, PRICE_MODES
+    from morv.ui.rfq_fields import CHOICES, PRICE_MODES, order_tier_rows
 
     def amount(value):
         return ltr(fmt(value)) + ' ج.م'
@@ -242,7 +167,7 @@ def commercial_term_details(terms, metadata=None):
                      ('توزيع الشحن', choice('freight_basis'))])
         if terms.price_mode in ('inclusive', 'exclusive'):
             rows.append(('ضريبة الشحن', choice('freight_taxable')))
-    if terms.freight_scope == 'per_delivery':
+    if terms.freight_amount and terms.freight_scope == 'per_delivery':
         rows.append(('نطاق الشحن', choice('freight_scope')))
     if terms.free_freight_at is not None:
         rows.extend([('شحن مجاني من', amount(terms.free_freight_at)),
@@ -253,22 +178,18 @@ def commercial_term_details(terms, metadata=None):
     if terms.payment_method.strip():
         rows.append(('طريقة الدفع', terms.payment_method))
     if terms.payment_days:
-        rows.append(('مدة الأجل', f'{ltr(str(terms.payment_days))} يوم · {choice("payment_from")}'))
+        rows.append(('مدة السداد', f'{ltr(str(terms.payment_days))} يوم · {choice("payment_from")}'))
     if terms.lead_days is not None:
         rows.append(('مدة التوريد', f'{ltr(str(terms.lead_days))} يوم'))
     for caption, value in (('الضمان', terms.warranty), ('الملاحظات', terms.notes),
                            ('شروط تحتاج مراجعة', terms.unmodeled_conditions)):
         if value.strip():
             rows.append((caption, value))
-    if terms.order_tiers:
-        rows.append(('أساس شرائح الخصم', dict(BASES)[terms.tier_basis]))
-        rows.extend(('شريحة خصم', f'من {ltr(str(tier.minimum_qty))} وحدة و{amount(tier.minimum_value)}: '
-                    f'{discount(tier.discount)}') for tier in terms.order_tiers)
+    rows.extend(order_tier_rows(terms))
     return rows
 
 
 def show_offer_terms(window, offer_index):
-    from PySide6.QtWidgets import QComboBox
     from morv.core.money import fmt
     from morv.ui.adaptive_layout import AdaptiveFields
     from morv.ui.rfq_fields import BASES, PRICE_MODES, combo, term_fields
@@ -316,7 +237,10 @@ def show_feedback(window, text):
                    window,size='medium' if window.advisory else 'large')
     dialog.release_on_close = True
     if window.advisory:
-        dialog.body.addWidget(muted(text))
+        message = muted(text)
+        message.setTextFormat(Qt.TextFormat.PlainText)
+        message.setWordWrap(True)
+        dialog.body.addWidget(message)
     else:
         content = document_detail()
         content.setPlainText(text)
