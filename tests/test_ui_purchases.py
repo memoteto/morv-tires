@@ -390,12 +390,12 @@ class PurchasesUiTest(unittest.TestCase):
         page.open_dialog(None)       # opens no form; one would hang the test if it tried exec
 
     def test_new_supplier_dialog_saves_and_is_picked(self):
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         dlg = self.dialog()
         new_dlg = self.destroy_on_cleanup(
             _NewSupplierDialog(name_hint="مورد ثاني", mobile_hint="", session=self.session, parent=dlg))
         new_dlg.mobile_edit.setText("01099998888")
-        new_dlg._save()
+        new_dlg.save()
         self.assertIsNotNone(new_dlg.created)
         self.assertEqual(new_dlg.created.name, "مورد ثاني")
         dlg._pick_supplier(new_dlg.created.id, new_dlg.created.name, new_dlg.created.mobile)
@@ -677,7 +677,7 @@ class PurchasesUiTest(unittest.TestCase):
 
     def test_full_and_quick_supplier_vat_defaults_are_saved(self):
         from morv.infra import suppliers
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         from morv.ui.suppliers_page import SupplierDialog
 
         full = self.destroy_on_cleanup(SupplierDialog(self.session, suppliers.get(self.con, self.sup)))

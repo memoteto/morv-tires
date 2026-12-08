@@ -8,10 +8,7 @@ from morv.core.money import fmt
 from morv.infra.whatsapp_receipts import METHOD_LABELS
 from morv.ui import print_doc, report_export
 from morv.ui.modal import Modal
-
-PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
-                  "credit": "آجل", "installment": "تقسيط", "deposit": "من العربون"}
-
+from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
 class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
@@ -22,7 +19,7 @@ def shape_for(shop) -> print_doc.Shape:
 
 
 def sale_document(sale, shop) -> print_doc.Document:
-    paid = " + ".join(PAYMENT_LABELS.get(p[0], p[0]) for p in sale.payments)
+    paid = " + ".join(PRINT_PAYMENT_LABELS.get(p[0], p[0]) for p in sale.payments)
     info = [("العميل", sale.customer_name)]
     for label, value in (
         ("الكاشير", sale.cashier_name),
@@ -41,7 +38,7 @@ def sale_document(sale, shop) -> print_doc.Document:
         date += " " + sale.recorded_at[len(date) + 1:len(date) + 6]
     payment_details = []
     for method, amount, received, reference in sale.payments:
-        label = PAYMENT_LABELS.get(method, method)
+        label = PRINT_PAYMENT_LABELS.get(method, method)
         if len(sale.payments) > 1 or sale.returned:
             payment_details.append((label, fmt(amount)))
         if method == "cash" and received is not None and received != amount:

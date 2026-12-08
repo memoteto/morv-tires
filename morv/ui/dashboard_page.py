@@ -10,7 +10,7 @@ from morv.core.text import ltr
 from morv.infra import dashboard_view
 from morv.ui import icons, tokens
 from morv.ui.line_chart import ChartPoint, LineChart
-from morv.ui.pos_page import PAYMENT_LABELS
+from morv.ui.sales_presentation import POS_PAYMENT_LABELS
 from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
 
@@ -306,7 +306,7 @@ class DashboardPage(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(ltr(number)))
             row.addWidget(QLabel(cust), 1)
-            labels = "، ".join(PAYMENT_LABELS.get(m, "أخرى") for m in (methods or "").split(",") if m)
+            labels = "، ".join(POS_PAYMENT_LABELS.get(m, "أخرى") for m in (methods or "").split(",") if m)
             row.addWidget(muted(labels or "—"))
             row.addWidget(QLabel(ltr(fmt(total))))
             row.addWidget(muted(ltr(sale_date)))
@@ -320,7 +320,7 @@ class DashboardPage(QWidget):
         for method, amount in pay_today:
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
-            row.addWidget(QLabel(PAYMENT_LABELS.get(method, method)), 1)
+            row.addWidget(QLabel(POS_PAYMENT_LABELS.get(method, method)), 1)
             bar = QFrame()
             bar.setObjectName("barFill")
             bar.setFixedHeight(10)

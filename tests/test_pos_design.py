@@ -27,8 +27,9 @@ PAYMENT = ["طريقة الدفع", "نقدي", "بطاقة / ماكينة POS",
 
 
 class PosDesignV1Test(unittest.TestCase):
-    def assert_present(self, group: str, labels: list[str]) -> None:
-        missing = [t for t in labels if t not in SOURCE]
+    def assert_present(self, group: str, labels: list[str], shared_labels=()) -> None:
+        source = SOURCE + "\n" + "\n".join(shared_labels)
+        missing = [t for t in labels if t not in source]
         self.assertEqual(missing, [], f"عناصر من التصميم المعتمد اختفت من {group}: {missing}")
 
     def test_sections(self):
@@ -38,7 +39,11 @@ class PosDesignV1Test(unittest.TestCase):
         self.assert_present("ترويسة الشاشة", HEADER)
 
     def test_invoice_and_customer(self):
-        self.assert_present("بيانات الفاتورة والعميل", INVOICE)
+        from morv.ui.sales_presentation import TIER_LABELS, TIER_SHORT
+        self.assertIn("for key, label in TIER_LABELS.items():", SOURCE)
+        self.assertIn("self.tier_combo.addItem(label, key)", SOURCE)
+        self.assert_present("بيانات الفاتورة والعميل", INVOICE,
+                            (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
     def test_items(self):
         self.assert_present("الأصناف والخدمات", ITEMS)
@@ -47,7 +52,10 @@ class PosDesignV1Test(unittest.TestCase):
         self.assert_present("ملخص الفاتورة", SUMMARY)
 
     def test_payment(self):
-        self.assert_present("الدفع", PAYMENT)
+        from morv.ui.sales_presentation import POS_PAYMENT_LABELS
+        self.assertIn("for key, label in POS_PAYMENT_LABELS.items():", SOURCE)
+        self.assertIn('c.addItem(icons.icon("cash", ICON_PRIMARY, 20), label, key)', SOURCE)
+        self.assert_present("الدفع", PAYMENT, POS_PAYMENT_LABELS.values())
 
     def test_deferred_parts_stay_marked_and_disabled(self):
         # The marking moved to the shared widgets.deferred_button; POS must keep using it

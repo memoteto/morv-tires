@@ -123,8 +123,6 @@ class FrozenDocumentTable(QWidget):
         self.summary.horizontalScrollBar().setValue(hbar.value())
         # Commit the gap geometry before the next scroll event can observe stale layout.
         self.layout().activate()
-        self._fixed_box.layout().activate()
-        self._summary_box.layout().activate()
 
     def _leave_table(self, watched, backwards):
         candidate = watched.previousInFocusChain() if backwards else watched.nextInFocusChain()
