@@ -137,6 +137,7 @@ class PurchasesPage(QWidget):
 
 
 class PurchasesListPage(ListPage):
+    cache_column_widths = True
     title = "المشتريات"
     add_label = "فاتورة شراء جديدة"
     search_placeholder = "رقم الفاتورة، المورد، أو رقم فاتورة المورد (F2)"

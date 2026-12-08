@@ -4,12 +4,55 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 from tests.qt_app import require_qt
 
 
 @require_qt()
 class AuditEventWaitTest(unittest.TestCase):
+    def test_initial_reader_wait_does_not_consume_layout_budget(self):
+        for completes in (True, False):
+            with self.subTest(completes=completes):
+                self._assert_layout_budget(completes)
+
+    def _assert_layout_budget(self, completes):
+        from morv.ui import workers
+        from tools import ui_audit
+
+        # Replay the measured first blocking read and a due zero-delay timer.
+        # A controlled clock makes both the successful and failure cases deterministic.
+        clock = [0.0]
+        app, timer = Mock(), Mock()
+        app.topLevelWidgets.return_value = [Mock()]
+        app.topLevelWidgets.return_value[0].findChildren.return_value = [timer]
+        timer.isActive.return_value = True
+        timer.isSingleShot.return_value = True
+        timer.interval.return_value = 0
+
+        def initial_read():
+            clock[0] += 7.109
+
+        def turn():
+            clock[0] += 1.0
+            if completes:
+                timer.isActive.return_value = False
+
+        with patch.object(workers, "_LIVE", set()), \
+                patch.object(workers, "wait_all", side_effect=[None]) as wait:
+            wait.side_effect = lambda: initial_read() if wait.call_count == 1 else None
+            with patch("time.monotonic", side_effect=lambda: clock[0]), \
+                    patch.object(ui_audit, "_wait_for_events", side_effect=turn) as deliver:
+                if completes:
+                    ui_audit._settle(app)
+                    deliver.assert_called_once_with()
+                    self.assertFalse(timer.isActive())
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "layout/read work did not settle"):
+                        ui_audit._settle(app)
+                    self.assertEqual(deliver.call_count, 3)
+                    self.assertTrue(timer.isActive())
+
     def test_reader_completion_and_deferred_thread_deletion_keep_progressing(self):
         code = """
 import os

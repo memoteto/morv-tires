@@ -231,6 +231,82 @@ class PartyColumnSizingTest(_Base):
                 reference.hide()
 
 
+class InvoiceColumnSizingTest(_Base):
+    def test_invoice_lists_reuse_central_sizing(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.ui import theme
+        from morv.ui.purchases_page import PurchasesListPage
+        from morv.ui.sales_page import SalesPage
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 2, 4)
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        def geometry(page):
+            h = page.view.horizontalHeader()
+            return (tuple(h.sectionSize(i) for i in range(h.count())),
+                    page.view.viewport().width(), page.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            h = page.view.horizontalHeader()
+            rh = reference.view.horizontalHeader()
+            rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (h.resizeContentsPrecision(), tuple(page.model.rows))
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(h.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, h.count()):
+                self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+        for cls in (SalesPage, PurchasesListPage):
+            with self.subTest(page=cls.__name__):
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                self.assertTrue(page.model.rows)
+                settled(page, reference)
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference)
+                    fit.assert_not_called()
+
+                    for query in ("no-such-invoice", ""):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference)
+                        self.assertEqual(bool(page.model.rows), not query)
+
+                    page.show_preview_id(page.model.rows[0][0])
+                    page.hide_preview()
+                    settled(page, reference)
+                    for widget in (page, reference):
+                        widget.resize(1000, 600)
+                    settled(page, reference)
+                    fit.reset_mock()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    settled(page, reference)
+                    self.assertGreater(fit.call_count, 0)
+                page.hide()
+                reference.hide()
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+
 class InventoryPageTest(_Base):
     def test_items_columns_follow_rows_without_manual_resize(self):
         from unittest.mock import patch
