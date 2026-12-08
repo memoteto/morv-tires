@@ -1,0 +1,5 @@
+source_ref=diag/rel-readiness-81d64919
+source_sha=2038d771dba052c392db96f34a19dea6da83aacc
+checkout_sha=73a94cb9fe05095cbe7ff4105bc51aec39c1b423
+run_id=48017644160
+run_attempt=1
