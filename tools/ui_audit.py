@@ -208,9 +208,11 @@ def _settle(app) -> None:
     from PySide6.QtCore import QEvent, QTimer
     from morv.ui import workers
 
+    # The initial read barrier is blocking and may outlast the layout budget.
+    # Start that budget after the barrier, not before the result can reach Qt.
+    workers.wait_all()
     deadline = time.monotonic() + 3
     while True:
-        workers.wait_all()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         app.processEvents()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
@@ -223,6 +225,7 @@ def _settle(app) -> None:
         # On Windows processEvents() alone can return before a zero timer is delivered.
         # Poll a completion condition, not a guessed paint duration or a desired geometry.
         _wait_for_events()
+        workers.wait_all()
 
 
 def _flush_deleted(app) -> None:
