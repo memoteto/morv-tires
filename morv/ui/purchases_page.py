@@ -20,7 +20,6 @@ from morv.infra.logs import log
 from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
 from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
-from morv.infra import suppliers as sup_infra
 from morv.ui import guidance_dialog, icons
 from morv.ui.funding_dialog import post_with_funding
 from morv.ui.tokens import LAYOUT
@@ -29,12 +28,12 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, create_party_from_search, party_field)
+                                  create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
-from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
+from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
@@ -243,28 +242,6 @@ class PurchasesListPage(ListPage):
 # ---------------------------------------------------------------------------
 # Supplier search popup (live search, shown below the supplier field)
 # ---------------------------------------------------------------------------
-
-class _NewSupplierDialog(QuickPartyDialog):
-    def __init__(self, name_hint: str, mobile_hint: str, session, parent=None):
-        super().__init__(session, "المورد", name_hint, mobile_hint, sup_infra.SupplierError,
-                         consent_kind="supplier", optional=True, parent=parent)
-        self.tax_id = ltr_edit("")
-        self.body.addWidget(field("رقم التسجيل الضريبي", self.tax_id))
-        self.vat_fields = SupplierVatFields(self.body)
-
-    def _create_party(self, name, mobile):
-        return sup_infra.create(self.session.con, self.session.user,
-                                sup_infra.Supplier(id=None, name=name, mobile=mobile,
-                                                   address=self.addr_edit.text().strip(),
-                                                   notes=self.notes_edit.text().strip(),
-                                                   tax_id=self.tax_id.text().strip(),
-                                                   vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
-                                **self.wa.save_options())
-
-    def _save(self):
-        self.save()
-
 
 def _resolve_amount_or_percent(edit: QLineEdit, unit_btn: QPushButton, base: int) -> int | None:
     """None means the field could not be parsed; caller decides how to surface that."""

@@ -23,7 +23,7 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, create_party_from_search, party_field, phone_query)
+                                  create_party_from_search, party_field)
 from morv.ui.notifications import notify
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
@@ -35,18 +35,6 @@ KIND_TABS = (("الكل", None), ("إطارات", "tire"), ("بطاريات", "b
 
 
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
-
-
-class QuickCustomerDialog(QuickPartyDialog):
-    def __init__(self, session, query, parent=None):
-        digits = phone_query(query)
-        super().__init__(session, "العميل", "" if digits.isdigit() else query,
-                         digits if digits.isdigit() else "", customers.CustomerError,
-                         consent_kind="customer", parent=parent)
-
-    def _create_party(self, name, mobile):
-        return customers.create(self.session.con, self.session.user,
-                                customers.Customer(None, name, mobile), **self.wa.save_options())
 
 
 class PosPage(QWidget):
