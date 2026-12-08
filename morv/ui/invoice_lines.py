@@ -22,9 +22,11 @@ def wrapping_line_label(text=""):
 class InvoiceLineTable(QWidget):
     """Only the name column stretches; all other columns share measured widths."""
 
-    def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False):
+    def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False,
+                 measured_numeric=False):
         super().__init__()
         self.purchase = purchase
+        self.measured_numeric = measured_numeric
         # A sale may carry one fixed-width DOT column right after the name; indexes below shift by it.
         self.lead = 1 if dot_column else 0
         self._sale_tax_header = None
@@ -318,7 +320,10 @@ class InvoiceLineTable(QWidget):
 
         for cells in cells_by_row[1:]:
             widths[0] = max(widths[0], self._text_width(cells[0], cells[0].text()) + 2)
-            widths[qty_col] = max(widths[qty_col], cells[qty_col].minimumSizeHint().width())
+            qty = cells[qty_col]
+            quantity_width = (max(self._text_width(qty, value) for value in ('999999', qty.text()[:17])) + inset
+                              if self.measured_numeric else qty.minimumSizeHint().width())
+            widths[qty_col] = max(widths[qty_col], quantity_width)
             for column in (price_col, disc_col):
                 cell = cells[column]
                 compound = isinstance(cell, AmountOrPercentRow)
@@ -330,7 +335,8 @@ class InvoiceLineTable(QWidget):
                 values = (*samples, editor.placeholderText(), editor.text()[:17])
                 measured = max(self._text_width(editor, value) for value in values) + inset
                 if compound:
-                    measured = max(measured, editor.minimumSizeHint().width())
+                    if not self.measured_numeric:
+                        measured = max(measured, editor.minimumSizeHint().width())
                     measured += cell.unit_button.minimumWidth() + cell.layout().spacing()
                 widths[column] = max(widths[column], measured)
             if self.purchase:
@@ -378,6 +384,10 @@ class InvoiceLineTable(QWidget):
                 self._place_sale_compact(widget)
         for cells in cells_by_row:
             for column, cell in enumerate(cells):
+                if self.measured_numeric and isinstance(cell, AmountOrPercentRow):
+                    edit_width = widths[column] - cell.unit_button.minimumWidth() - cell.layout().spacing()
+                    if cell.edit.minimumWidth() != edit_width or cell.edit.maximumWidth() != edit_width:
+                        cell.edit.setFixedWidth(edit_width)
                 if column == 1:
                     if cell.minimumWidth() != name_min:
                         cell.setMinimumWidth(name_min)

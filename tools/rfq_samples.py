@@ -10,6 +10,107 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.ui_audit import SIZES, _screen_config
 
 
+def _measure_supplier_editor(root):
+    from PySide6.QtCore import QPoint
+    from morv.ui.tokens import LAYOUT
+
+    def measure(widget):
+        return dict(rect=[*widget.mapTo(root, QPoint()).toTuple(), widget.width(), widget.height()],
+                    minimum=list(widget.minimumSizeHint().toTuple()),
+                    hint=list(widget.sizeHint().toTuple()), minimum_width=widget.minimumWidth(),
+                    visible=widget.isVisibleTo(root),
+                    fully_visible=widget.visibleRegion().contains(widget.rect()))
+
+    workspace = root.workspace
+    table = root.line_table
+    rows = []
+    for row in root._rows:
+        measured = {key: measure(row[key]) for key in
+                    ('qty', 'price', 'discount', 'discount_unit', 'dot', 'total')}
+        measured['discount_cell'] = measure(row['discount'].parentWidget())
+        measured['name'] = measure(row['widget']._invoice_cells[1])
+        for key, sample in (('qty', '999999'), ('price', '999,999.99'),
+                            ('discount', '999,999.99'), ('dot', 'WWYY')):
+            editor = row[key]
+            measured[key]['current_text_width'] = editor.fontMetrics().horizontalAdvance(editor.text())
+            measured[key]['sample_width'] = editor.fontMetrics().horizontalAdvance(sample)
+        rows.append(measured)
+    summary = workspace.summary_area
+    return dict(workspace=measure(workspace), columns=workspace.columns,
+                column_minima=list(workspace._column_minima()),
+                table=measure(table), table_budget=table._discount_budget,
+                wide_minimum=table.sale_min_width, compact_dot=table.compact_sale_dot,
+                compact_discount=table.compact_sale_discount,
+                edit_inset=LAYOUT['invoice_line_edit_inset'],
+                headers=[measure(header) for header in table.headers], rows=rows,
+                summary_viewport=measure(summary.viewport()),
+                summary_content=measure(summary.widget()),
+                summary_scroll_max=summary.verticalScrollBar().maximum(),
+                summary_footer=measure(workspace.footer),
+                summary_rows={name: measure(getattr(root, name)) for name in
+                              ('subtotal_row', 'discount_total_row', 'before_tax_row',
+                               'tax_row', 'economic_row', 'terms_button', 'terms_hint')})
+
+
+def _check_supplier_editor(root, geometry, tag, width, height):
+    inset = geometry['edit_inset']
+    for row in geometry['rows']:
+        for key in ('qty', 'discount', 'price', 'dot'):
+            cell = row[key]
+            required = max(cell['current_text_width'], cell['sample_width']) + inset
+            if cell['rect'][2] < required:
+                raise RuntimeError(f'{tag}: {key} width {cell["rect"][2]} < {required}')
+        if row['discount_cell']['rect'][2] < row['discount']['rect'][2] + row['discount_unit']['rect'][2]:
+            raise RuntimeError(f'{tag}: compound discount overlaps')
+    if width >= 1366 and height >= 768 and root._rows:
+        if geometry['compact_dot'] or geometry['compact_discount']:
+            raise RuntimeError(f'{tag}: DOT or discount left the main row: {geometry}')
+        if geometry['summary_scroll_max']:
+            raise RuntimeError(f'{tag}: ordinary summary still scrolls: {geometry}')
+        for row in geometry['rows']:
+            if row['qty']['rect'][1] != row['dot']['rect'][1]:
+                raise RuntimeError(f'{tag}: DOT and quantity are not aligned')
+            if row['qty']['rect'][2] >= row['qty']['minimum'][0]:
+                raise RuntimeError(f'{tag}: quantity still uses generic minimum')
+            if row['discount']['rect'][2] >= row['discount']['minimum'][0]:
+                raise RuntimeError(f'{tag}: discount still uses generic minimum')
+
+
+def _check_supplier_long_values(root, app, tag):
+    from morv.core.rfq import Discount
+    from morv.ui.tokens import LAYOUT
+    from tools.ui_audit import _settle
+
+    row = root._rows[0]
+    controls = [row[key] for key in ('qty', 'price', 'discount')]
+    previous = [editor.text() for editor in controls]
+    unit = row['discount_unit']
+    checked = unit.isChecked()
+    original = root.lines()
+    try:
+        unit.setChecked(False)
+        for editor, value in zip(controls, ('12345678', '10.00', '1234567.89'), strict=True):
+            editor.setText(value)
+        root.refresh()
+        _settle(app)
+        line = root.lines()[0]
+        if line.available_qty != 12345678 or line.discount != Discount('amount', 123456789):
+            raise RuntimeError(f'{tag}: large input values changed')
+        for editor in (row['qty'], row['discount']):
+            required = editor.fontMetrics().horizontalAdvance(editor.text()) + LAYOUT['invoice_line_edit_inset']
+            if editor.width() < required:
+                raise RuntimeError(f'{tag}: long numeric input clipped')
+        return _measure_supplier_editor(root)
+    finally:
+        unit.setChecked(checked)
+        for editor, value in zip(controls, previous, strict=True):
+            editor.setText(value)
+        root.refresh()
+        _settle(app)
+        if root.lines() != original:
+            raise RuntimeError(f'{tag}: layout check changed original lines')
+
+
 def capture(out):
     from datetime import date,timedelta
     from dataclasses import replace
@@ -535,7 +636,11 @@ def capture(out):
                                     if not visible.intersected(entry).isEmpty():
                                         raise RuntimeError(f'{tag}: terms label paints over pinned entry')
                             if isinstance(root,SupplierQuoteDialog):
-                                for button in (root.save_btn,root.cancel_btn):
+                                info['editor_geometry'] = _measure_supplier_editor(root)
+                                _check_supplier_editor(root, info['editor_geometry'], tag, width, height)
+                                if name == 'advisory_filled' and width >= 1366 and height >= 768:
+                                    info['editor_long_values'] = _check_supplier_long_values(root, app, tag)
+                                for button in (root.save_btn,root.cancel_btn,root.terms_button):
                                     if not button.visibleRegion().contains(button.rect()):
                                         raise RuntimeError(f'{tag}: quotation footer action clipped')
                             if isinstance(root, (RequestDialog, QuoteDialog, TierDialog)):
