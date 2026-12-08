@@ -8,7 +8,7 @@ from pathlib import Path
 
 from morv.core.sales_rules import Payment
 from morv.infra import customer_receipts as cr
-from morv.infra import customer_statement, ledger, period_lock, reports, sale_returns, sale_view, sales, users
+from morv.infra import customer_statement, ledger, period_lock, reports, sale_returns, sale_view, sales, treasury, users
 from morv.infra.customer_receipts import ReceiptError
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sale_returns import ReturnLineIn
@@ -121,6 +121,25 @@ class CustomerReceiptsTest(unittest.TestCase):
         with self.assertRaises(ReceiptError):
             cr.post_receipt(self.con, self.clerk, request_key="clerk-key-01", customer_id=self.cust,
                             amount=1000, method="cash")
+
+    def test_spent_receipt_reversal_is_atomic_until_cash_is_funded(self):
+        self.credit_sale(100000)
+        doc = self.receipt(40000)
+        treasury.post_movement(self.con, self.admin, request_key="receipt-spent-001", kind="transfer",
+                               amount=40000, memo="تحويل فعلي", money_account="1110", other_account="1210")
+        tables = ("customer_receipts", "journal_entries", "journal_lines", "audit_log")
+        before = {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables}
+        args = dict(request_key="receipt-reverse-001", receipt_id=doc.id, reason="تصحيح")
+        with self.assertRaisesRegex(ReceiptError, "رصيد الحساب الدافع لا يكفي"):
+            cr.reverse_receipt(self.con, self.admin, **args)
+        self.assertEqual(before, {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables})
+        self.assertEqual(cr.customer_balance(self.con, self.cust), 60000)
+        treasury.post_movement(self.con, self.admin, request_key="receipt-fund-001", kind="transfer",
+                               amount=40000, memo="تمويل فعلي", money_account="1210", other_account="1110")
+        rev = cr.reverse_receipt(self.con, self.admin, **args)
+        self.assertEqual(cr.reverse_receipt(self.con, self.admin, **args).id, rev.id)
+        self.assertEqual(cr.customer_balance(self.con, self.cust), 100000)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
 
     def test_reversal_restores_the_debt_once(self):
         self.credit_sale(100000)

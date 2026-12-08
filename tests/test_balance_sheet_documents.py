@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from morv.core.sales_rules import Payment
 from morv.infra import (customer_deposits, defective_disposals as dd, installments, interest_recognition,
-                        inventory_writedowns as nw, purchasing, sale_returns, sales, settings)
+                        inventory_writedowns as nw, purchasing, sale_returns, sales, settings, treasury)
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
@@ -157,5 +157,8 @@ class DocumentsTest(SheetChecks, base._Base):
         line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
         sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=sale.id,
                                  lines=[ReturnLineIn(line, 1)], reason="إلغاء", return_date="2026-11-08")
+        treasury.post_movement(self.con, self.admin, request_key=self.key("fund"), kind="transfer",
+                               amount=80_000, memo="تمويل فعلي للرد", money_account="1210",
+                               other_account="1110", movement_date="2026-11-09")
         doc("refund", 80_000, "2026-11-09")
         self.sweep()

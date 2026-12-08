@@ -6,6 +6,12 @@ from morv.core.money import MAX_MINOR
 from morv.infra.users import audit
 
 
+PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1230")
+# These operational documents post directly, bypassing treasury's funding workflow.
+_PROTECTED_OUTFLOW_SOURCES = frozenset(("customer_deposit", "customer_receipt", "sale_return",
+                                        "cash_closing", "safe_count"))
+
+
 class LedgerError(ValueError):
     """Entry refused: unbalanced, or an invalid amount or account."""
 
@@ -27,6 +33,36 @@ def locked_through(con: sqlite3.Connection) -> str | None:
         "AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id = l.id)").fetchone()[0]
 
 
+def available_for_debit(con, account: str, day: str) -> int:
+    """Lowest posted balance from the proposed posting date onward, before the new outflow."""
+    balance = con.execute(
+        "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
+        "JOIN journal_entries e ON e.id=l.entry_id "
+        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date<=?",
+        (account, day)).fetchone()[0]
+    available = balance
+    for (delta,) in con.execute(
+        "SELECT sum(l.debit-l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id "
+        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date>? "
+        "GROUP BY e.entry_date, e.id ORDER BY e.entry_date, e.id", (account, day)):
+        balance += delta
+        available = min(available, balance)
+    return available
+
+
+def _guard_operational_outflow(con, source_type, day, lines):
+    if source_type not in _PROTECTED_OUTFLOW_SOURCES:
+        return
+    net = {account: 0 for account in PROTECTED_MONEY_ACCOUNTS}
+    for account, debit, credit in lines:
+        if account in net:
+            net[account] += credit - debit
+    for account, outflow in net.items():
+        if outflow > 0 and available_for_debit(con, account, day) < outflow:
+            # Do not disclose balances to callers without treasury-view permission.
+            raise LedgerError("رصيد الحساب الدافع لا يكفي؛ سجّل تمويلًا فعليًا أو اختر حسابًا آخر")
+
+
 def post_entry(con: sqlite3.Connection, by, entry_date: str, source_type: str, source_id: int,
                memo: str, lines: list) -> int:
     if not con.in_transaction:
@@ -40,6 +76,7 @@ def post_entry(con: sqlite3.Connection, by, entry_date: str, source_type: str, s
             raise LedgerError("المبلغ أكبر من الحد المسموح")
     if sum(d for _, d, _ in lines) != sum(c for _, _, c in lines):
         raise LedgerError("القيد غير متوازن")
+    _guard_operational_outflow(con, source_type, entry_date, lines)
     total = sum(d for _, d, _ in lines)
     try:
         cur = con.execute(
