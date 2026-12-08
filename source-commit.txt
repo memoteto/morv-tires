@@ -1,0 +1,5 @@
+source_ref=refactor/rel01-shared-sales-dependencies
+source_sha=8a96e9bf7e7b9744ddafec7a19a1631a72ec85b5
+checkout_sha=8837f84d02fec2e2864e39302e7424b96365487f
+run_id=48026088256
+run_attempt=1
