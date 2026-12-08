@@ -1,0 +1,5 @@
+source_ref=feat/doc01-purchase-originals
+source_sha=b7090ff257345e512fb63dafbf77e04645c7c085
+checkout_sha=7a7b5288664337d6658f7a7f2307dfe614a3710b
+run_id=48133244493
+run_attempt=1
