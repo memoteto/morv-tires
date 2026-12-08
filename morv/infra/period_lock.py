@@ -146,7 +146,7 @@ def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: 
         _require(con, by)
         approvals = _normalize_approvals(bank_approvals, day)
         if approvals and not is_active_manager(con, by):
-            raise LockError("اعتماد فرق المطابقة للمدير النشط فقط")
+            raise LockError("المدير النشط وحده يمكنه اعتماد فرق المطابقة")
         h = (_digest("lock", day, memo, sorted(approvals.items())) if approvals else _digest("lock", day, memo))
         old = con.execute("SELECT id, number, through_date, payload_hash FROM period_locks WHERE request_key=?",
                           (key,)).fetchone()
