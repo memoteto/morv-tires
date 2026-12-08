@@ -17,7 +17,8 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class VatCrossPathReconciliationTest(_Fixture, unittest.TestCase):
-    version = 51
+    # This exercises current posting services, not a historical migration boundary.
+    version = None
 
     def scalar(self, sql, args=()):
         return self.con.execute(sql, args).fetchone()[0]
