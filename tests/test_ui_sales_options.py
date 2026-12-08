@@ -34,6 +34,27 @@ class SalesOptionsUiTest(_Fixture, unittest.TestCase):
         self.assertEqual(sales_options.load(self.con), saved)
         self.assertIn("فعّل خيارًا واحدًا", tab.notice.text())
 
+    def test_default_choices_keep_approved_labels_and_shell_import(self):
+        from morv.ui.dashboard_page import POS_PAYMENT_LABELS as dashboard_labels
+        from morv.ui.pos_page import PosPage
+        from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS
+        from morv.ui.shell import MainWindow
+
+        self.assertIs(dashboard_labels, POS_PAYMENT_LABELS)
+        self.assertTrue(callable(MainWindow))
+        page = self.destroy_on_cleanup(PosPage(self.session))
+        self.assertEqual(
+            [(page.tier_combo.itemData(i), page.tier_combo.itemText(i))
+             for i in range(page.tier_combo.count())], list(TIER_LABELS.items()))
+        self.assertEqual(
+            [(page.pay1_method.itemData(i), page.pay1_method.itemText(i))
+             for i in range(page.pay1_method.count())], list(POS_PAYMENT_LABELS.items()))
+        self.assertEqual(
+            [page.pay2_method.itemData(i) for i in range(page.pay2_method.count())],
+            [None, "cash", "card", "transfer", "wallet", "credit"])
+        self.assertFalse(page.tier_field.isHidden())
+        self.assertFalse(page.split_btn.isHidden())
+
     def test_single_tier_and_payment_are_used_and_reset(self):
         from morv.ui.pos_page import PosPage
         self.configure(("wallet",), ("wholesale",))
