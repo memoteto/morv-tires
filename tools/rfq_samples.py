@@ -292,7 +292,7 @@ def capture(out):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
-                                  for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
+                                  for state in ('empty','best','suggestion','partial','details','search','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
                                   ('advisory_empty',lambda:SupplierQuoteDialog(session)),
                                   ('advisory_filled',lambda:SupplierQuoteDialog(session,supplier_offers.get_offer(con,user,incoming.offer_id))),
@@ -492,10 +492,9 @@ def capture(out):
                                     from morv.ui import rfq_decision_options as options
                                     _capture_decision_option(root,lambda root=root:options.show_offer_terms(root,0),app,out,
                                         tag+'_terms',report,height)
-                                if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
+                                if name in ('decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
-                                        'decision_lots':lambda root=root:options.choose_lots(root,root.matrix.index(0,3)),
                                         'decision_terms':lambda root=root:options.show_offer_terms(root,0),
                                         'decision_needs':lambda root=root:options.edit_need(root,0),
                                         'decision_matches':lambda root=root:options.edit_matches(root)}

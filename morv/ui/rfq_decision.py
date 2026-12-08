@@ -77,9 +77,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.financial_button.clicked.connect(self.show_financial_details)
         self.details_button.setCheckable(True)
         self.details_button.setObjectName('choice')
-        options = [('اختيار الدفعات والكميات',
-            lambda:self.open_lots(self.table.view.currentIndex()),True),
-            ('ربط الأصناف والبدائل',self.edit_matches,True),
+        options = [('ربط الأصناف والبدائل',self.edit_matches,True),
             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
             ('شروط العرض المحدد',self.show_offer_terms,True),
             ('التفاصيل المالية للخطة',self.show_financial_details,True),
@@ -91,11 +89,10 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
             ('استيراد احتياج من طلب RFQ',self.import_needs,True)]
         if advisory:
-            options = [options[i] for i in (3,5)]
+            options = [options[i] for i in (2,4)]
             options.extend([('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
                             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
                             ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
-                            ('اختيار الدفعات والكميات',lambda:self.open_lots(self.table.view.currentIndex()),True),
                             ('ربط البدائل',self.edit_matches,True),
                             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
                             ('تفاصيل التنبيهات',self.show_feedback,True)])
@@ -155,11 +152,17 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         triggers = (QAbstractItemView.EditTrigger.CurrentChanged | QAbstractItemView.EditTrigger.SelectedClicked |
                     QAbstractItemView.EditTrigger.EditKeyPressed | QAbstractItemView.EditTrigger.AnyKeyPressed)
         self.table.fixed.setEditTriggers(triggers)
-        self.table.view.setEditTriggers(triggers)
+        self.table.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers if advisory else triggers)
         self.body.addWidget(self.table,1)
         self.references = RfqReferences(self)
         self.matrix.references = self.references
-        self.table.view.doubleClicked.connect(self.open_lots)
+        if advisory:
+            self.table.view.clicked.connect(self.choose_cell)
+            self.table.view.activated.connect(self.choose_cell)
+            self.table.view.horizontalHeader().setSectionsClickable(True)
+            self.table.view.horizontalHeader().sectionClicked.connect(self.choose_supplier)
+        else:
+            self.table.view.doubleClicked.connect(self.choose_cell)
         self.table.fixed.doubleClicked.connect(self.edit_need)
 
     def _build_fields(self):
@@ -236,7 +239,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             button.setFont(font)
             button.setMinimumWidth(button.sizeHint().width()+2)
 
-    def invalidate(self, operation):
+    def invalidate(self, operation, *, direct_choice=None):
+        self.direct_choice = direct_choice
         self.serial += 1
         self.ready_serial = -1
         self.operation = operation
@@ -268,7 +272,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             return
         self.running = True
         serial, wanted, matches = self.serial, self.wanted(), tuple(sorted(self.matches.items()))
-        operation, picks = self.operation, dict(self.picks)
+        operation, picks, direct_choice = self.operation, dict(self.picks), self.direct_choice
         selection, user = self.selection, self.session.user
         origins = self.need_origins()
         cancelled = lambda:self._closed or self.serial!=serial
@@ -279,7 +283,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             advisory = self.advisory
             data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory)
             return (data, *decide(data,operation=operation,picks=picks,wanted=wanted,selection=selection,
-                                  advisory=advisory,price=price_basket,cancelled=cancelled))
+                                  advisory=advisory,price=price_basket,cancelled=cancelled,direct_choice=direct_choice))
 
         run_async(load,lambda result,error:self.loaded(serial,result,error),self,self.session.con)
 
@@ -473,7 +477,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         suffix = f' · {max(0,len(lines)-2)} تنبيه — الخيارات: تفاصيل التنبيهات' if len(lines)>1 else ''
         if self.advisory and not text.startswith('تعذر'):
             if not self.wanted():
-                headline = 'انقر على الصنف لتحديد الكمية المطلوبة؛ تُحسب النتيجة تلقائيًا.'
+                headline = 'حدد المطلوب أسفل اسم الصنف، ثم انقر على عرض المورد لتبديل الاختيار.'
         self.status.setText(headline+suffix)
         self.status.show()
 

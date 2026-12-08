@@ -116,8 +116,6 @@ class AdvisoryMixin:
         if not self.advisory:
             return
         ready = self.data is not None and self.ready_serial == self.serial
-        index = self.table.view.currentIndex()
-        supplier_cell = ready and index.isValid() and index.column() >= 3
         appearances = {}
         if ready:
             for source in self.data.sources.values():
@@ -129,7 +127,6 @@ class AdvisoryMixin:
                 entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
                 for entry in self.entries),
             'كل الأصناف المعروضة': bool(appearances.keys() - current),
-            'اختيار الدفعات والكميات': bool(supplier_cell and self.matrix.lines(self.proxy.mapToSource(index))),
             'ربط البدائل': bool(self.alternative_source_ids()),
             'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
             'تفاصيل التنبيهات': self.advisory_alert,
@@ -183,7 +180,9 @@ class AdvisoryMixin:
         tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
         if not single and any(not r.proven for r in self.ranking.values()):
             self.single_total.setText('لم يُعثر على عرض كامل')
-        if not complete and found and not found.proven:
+        if not complete and self.operation=='manual':
+            self.distributed_total.setText('الاختيار لا يغطي المطلوب' if plan else 'لا يوجد اختيار صالح')
+        elif not complete and found and not found.proven:
             self.distributed_total.setText('البحث المحدود لم يجد تغطية')
         self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
         self.distributed_total.setToolTip('\n'.join(complete.warnings) if complete else '')

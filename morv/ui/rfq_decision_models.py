@@ -45,6 +45,12 @@ class DecisionMatrix(QAbstractTableModel):
                 return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
         offer = self.w.data.offers[section-3]
+        if self.w.advisory:
+            if role==Qt.ItemDataRole.ToolTipRole:
+                return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
+            selected = (self.w.ready_serial==self.w.serial and self.w.plan and self.w.plan.complete and
+                        all(p.offer_index==section-3 for p in self.w.plan.picks))
+            return f'{"☑" if selected else "☐"} {offer.name}\n{BASIS[offer.terms.price_mode]}'
         return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
 
     def need(self, row):
@@ -211,7 +217,8 @@ class DecisionMatrix(QAbstractTableModel):
                          f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
             if any(line.tiers for _,line in lines):
                 notes.append('السعر قبل الاختيار أساسي، وبعد الاختيار بحسب الكمية؛ التفاصيل المالية تعرض كل شريحة.')
-            notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
+            notes.append('انقر لاختيار المورد لهذا الصنف بالكامل؛ سعر العرض للقراءة فقط.' if self.w.advisory else
+                         'عدّل كمية الشراء؛ انقر مرتين على خلية متعددة الدفعات لتوزيع الكمية المطلوبة.')
             return '\n'.join(notes)
         if role == Qt.ItemDataRole.EditRole:
             return selected
@@ -257,7 +264,7 @@ class DecisionMatrix(QAbstractTableModel):
             return flags
         if index.column()==self.quantity_column:
             return flags | Qt.ItemFlag.ItemIsEditable
-        if not self.w.running and self.w.ready_serial==self.w.serial and index.column()>=3 and len(self.lines(index))==1:
+        if not self.w.advisory and not self.w.running and self.w.ready_serial==self.w.serial and index.column()>=3 and len(self.lines(index))==1:
             offer = self.w.data.offers[index.column()-3]
             _,line = self.lines(index)[0]
             issues = [*offer_issues(offer,self.w.data.today),*line_issues(self.need(index.row()),line,offer.terms)]
@@ -272,7 +279,7 @@ class DecisionMatrix(QAbstractTableModel):
             if value!=self.w.entries[index.row()]['qty']:
                 self.w.change_need(index.row(),qty=value)
             return True
-        elif index.column()>=3 and len(self.lines(index))==1:
+        elif not self.w.advisory and index.column()>=3 and len(self.lines(index))==1:
             oi = index.column()-3
             li,line = self.lines(index)[0]
             if value>line.available_qty:
@@ -294,6 +301,9 @@ class DecisionEditor(DocumentEditor):
         self.w = window
 
     def paint(self, painter, option, index):
+        if self.w.advisory and index.column()>=3:
+            option = QStyleOptionViewItem(option)
+            option.state &= ~QStyle.StateFlag.State_Selected
         if not index.data(DOT_WARNING_ROLE):
             return super().paint(painter, option, index)
         box = QStyleOptionViewItem(option)

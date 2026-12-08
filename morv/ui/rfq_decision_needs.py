@@ -103,12 +103,31 @@ class NeedsMixin:
             from morv.ui.rfq_decision_options import edit_need
             edit_need(self,self.proxy.mapToSource(index).row())
 
-    def open_lots(self, index):
-        if not index.isValid() or index.column()<3 or not self.data:
+    def choose_cell(self, index):
+        if not index.isValid() or index.column()<3 or not self.data or self.ready_serial!=self.serial:
             return
-        from morv.ui.rfq_decision_options import choose_lots
+        source = self.proxy.mapToSource(index)
+        if not self.advisory and len(self.matrix.lines(source))<=1:
+            return
         self.finish_editors()
-        choose_lots(self,self.proxy.mapToSource(index))
+        if self.ready_serial!=self.serial:
+            return
+        need = self.matrix.need(source.row())
+        if need is None:
+            self.notice.show_message('حدد الكمية المطلوبة أسفل اسم الصنف أولًا')
+            return
+        self.invalidate('manual',direct_choice=(need.request_line_id,self.data.offers[source.column()-3].quote_id))
+
+    def choose_supplier(self, column):
+        if column<3 or not self.data or self.ready_serial!=self.serial:
+            return
+        self.finish_editors()
+        if self.ready_serial!=self.serial:
+            return
+        if not self.wanted():
+            self.notice.show_message('حدد الكميات المطلوبة أولًا')
+            return
+        self.invalidate('manual',direct_choice=(None,self.data.offers[column-3].quote_id))
 
     def edit_matches(self):
         if self.data:

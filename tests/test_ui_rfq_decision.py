@@ -562,25 +562,62 @@ class DecisionUiTest(unittest.TestCase):
         if errors:
             raise errors[0]
 
-    def test_lot_dialog_details_and_cancel_do_not_change_choices(self):
-        from PySide6.QtWidgets import QTableView,QPlainTextEdit
-        from morv.ui.rfq_decision_options import choose_lots
-        window = self.dialog()
-        self.quantity(window,4)
-        index = window.matrix.index(0,3)
-        before = dict(window.picks)
-
-        def inspect(dialog):
-            view = dialog.findChild(QTableView)
-            view.model().quantities[0] = 2
-            text = dialog.findChild(QPlainTextEdit).toPlainText()
-            self.assertIn('هوية الدفعة',text)
-            self.assertIn('خصم الضريبة',text)
-            self.assertIn('نصيب الشحن',text)
-            dialog.reject()
-
-        self.in_modal(window,lambda:choose_lots(window,index),inspect)
-        self.assertEqual(window.picks,before)
+    def test_direct_advisory_cell_and_header_switch_without_dialog_or_writes(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui import rfq_decision_options
+        tire, battery = self.f.f.items[:2]
+        selection = []
+        for i, lines in enumerate((
+                (QuoteLine(None,'tire',10,10000,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,20000,offered_item_id=battery)),
+                (QuoteLine(None,'tire-a',2,12500,offered_item_id=tire),
+                 QuoteLine(None,'tire-b',2,12500,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,10000,offered_item_id=battery)),
+                (QuoteLine(None,'tire',1,15000,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,25000,offered_item_id=battery)))):
+            saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i],reference=f'direct-{i}',lines=lines))
+            selection.append((saved.offer_id,saved.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertNotIn('اختيار الدفعات والكميات',window.advisory_actions)
+        self.assertFalse(hasattr(rfq_decision_options,'choose_lots'))
+        for row,entry in enumerate(window.entries):
+            window.change_need(row,qty=4 if entry['item_id']==tire else 2)
+            self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,60000)
+        before = self.f.con.total_changes
+        row = next(i for i,e in enumerate(window.entries) if e['item_id']==tire)
+        def click(col):
+            index = window.proxy.index(row,col)
+            window.table.view.scrollTo(index)
+            QTest.mouseClick(window.table.view.viewport(),Qt.MouseButton.LeftButton,
+                             pos=window.table.view.visualRect(index).center())
+            self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+            self.assertIn(self.app.activeModalWidget(),(None,window))
+        click(4)
+        self.assertEqual(window.plan.payable,70000)
+        self.assertEqual(len([p for p in window.plan.picks if p.offer_index==1]),3)
+        previous = dict(window.picks)
+        click(5)
+        self.assertEqual(window.picks,previous)
+        self.assertIn('بقي الاختيار السابق',window.feedback)
+        header = window.table.view.horizontalHeader()
+        x = header.sectionViewportPosition(3)+header.sectionSize(3)//2
+        QTest.mouseClick(header.viewport(),Qt.MouseButton.LeftButton,pos=QPoint(x,header.height()//2))
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,80000)
+        self.assertTrue(all(p.offer_index==0 for p in window.plan.picks))
+        self.assertIn('☑',window.matrix.headerData(3,Qt.Orientation.Horizontal))
+        window.reload_button.click()
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,60000)
+        self.assertEqual(self.f.con.total_changes,before)
 
     def test_need_requirements_cancel_and_apply_are_draft_only(self):
         from PySide6.QtWidgets import QAbstractButton,QPlainTextEdit
