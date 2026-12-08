@@ -1,0 +1,5 @@
+source_ref=diag/rfq-editor-geometry-baseline
+source_sha=08a0b6b8c60a23ef686da5dc18d8615bc18c2498
+checkout_sha=c9bd07c55415687b96879319e3023fdb24b8904f
+run_id=48020236853
+run_attempt=1
