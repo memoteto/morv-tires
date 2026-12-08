@@ -28,6 +28,7 @@ class AuditModel(QAbstractTableModel):
         "purchase.return": "مرتجع شراء", "purchase.return.reverse": "عكس مرتجع شراء",
         "partner.add": "إضافة شريك", "partner.activate": "تفعيل شريك", "partner.deactivate": "إيقاف شريك",
         "treasury.movement": "حركة خزينة", "treasury.reverse": "عكس حركة خزينة",
+        "treasury.funding_link": "ربط التمويل التكميلي بحركة الصرف",
         "opening.post": "اعتماد الأرصدة الافتتاحية", "opening.reverse": "عكس الأرصدة الافتتاحية",
         "installment.contract": "عقد تقسيط", "installment.payment": "تحصيل قسط",
         "installment.interest_recognise": "إثبات فوائد التقسيط",
