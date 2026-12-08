@@ -1,4 +1,5 @@
 """Advisory (single-supplier vs distributed) result cards of the decision dialog."""
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
@@ -38,6 +39,9 @@ class AdvisoryMixin:
         self.body.addWidget(self.result_card)
         self.result_card.hide()
         self.advisory_proven = False
+        self._comparison_fit_timer = QTimer(self, singleShot=True, interval=0)
+        self._comparison_fit_timer.timeout.connect(self.fit_comparison_content)
+        self.matrix.dataChanged.connect(self.schedule_comparison_fit)
 
     def fit_advisory_table(self, *_):
         if not self.advisory or not hasattr(self, 'result_card'):
@@ -49,6 +53,49 @@ class AdvisoryMixin:
         height = (view.horizontalHeader().height() + rows + summary
                   + view.horizontalScrollBar().sizeHint().height() + 2 * view.frameWidth())
         self.table.setMaximumHeight(height)
+        self.schedule_comparison_fit()
+
+    def schedule_comparison_fit(self, *_):
+        if hasattr(self, '_comparison_fit_timer') and not self._comparison_fit_timer.isActive():
+            self._comparison_fit_timer.start()
+
+    def fit_comparison_content(self):
+        if not self.isVisible() or not self.data or self._closed:
+            return
+        table = self.table
+        metrics = table.view.fontMetrics()
+        # Include the displayed values, not an arbitrary fraction of the screen.
+        required = 180
+        for col in range(3,self.matrix.columnCount()):
+            heading = self.matrix.headerData(col,Qt.Orientation.Horizontal)
+            required = max(required, *(metrics.horizontalAdvance(s)+24 for s in heading.splitlines()))
+            for row in range(self.matrix.rowCount()):
+                text = self.matrix.index(row,col).data() or ''
+                required = max(required, *(metrics.horizontalAdvance(s)+24 for s in text.splitlines())) if text else required
+        if table.supplier_minimum != required:
+            table.supplier_minimum = required
+            table._schedule()
+        margins = self.body.contentsMargins()
+        count = len(self.data.offers)
+        fixed = table._fixed_box.width()
+        width = max(LAYOUT['document_dialog_width'], fixed+count*required+margins.left()+margins.right()+
+                    table.view.verticalScrollBar().sizeHint().width()+2*table.view.frameWidth())
+        # Layout hints exclude the stretch; retain the measured table height and visible controls.
+        heights = []
+        for i in range(self.body.count()):
+            item = self.body.itemAt(i)
+            widget = item.widget()
+            if widget is table:
+                heights.append(table.maximumHeight())
+            elif widget is not None and widget.isVisibleTo(self):
+                hint = widget.sizeHint().height()
+                heights.append(max(hint, widget.heightForWidth(widget.width())) if widget.hasHeightForWidth() else hint)
+            elif item.layout() is not None:
+                heights.append(item.layout().sizeHint().height())
+        chrome = self.height()-self.body.parentWidget().height()
+        height = (chrome+margins.top()+margins.bottom()+sum(heights)+
+                  max(0,len(heights)-1)*self.body.spacing())
+        self.set_table_content_size(width, height)
 
     def alternative_source_ids(self):
         if not self.data or self.ready_serial != self.serial or not self.wanted():
@@ -69,8 +116,6 @@ class AdvisoryMixin:
         if not self.advisory:
             return
         ready = self.data is not None and self.ready_serial == self.serial
-        index = self.table.view.currentIndex()
-        supplier_cell = ready and index.isValid() and index.column() >= 3
         appearances = {}
         if ready:
             for source in self.data.sources.values():
@@ -82,20 +127,12 @@ class AdvisoryMixin:
                 entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
                 for entry in self.entries),
             'كل الأصناف المعروضة': bool(appearances.keys() - current),
-            'اختيار الدفعات والكميات': bool(supplier_cell and self.matrix.lines(self.proxy.mapToSource(index))),
             'ربط البدائل': bool(self.alternative_source_ids()),
             'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
             'تفاصيل التنبيهات': self.advisory_alert,
         }
         for label, visible in visibility.items():
             self.advisory_actions[label].setVisible(visible)
-
-    def show_item_history(self):
-        index = self.table.fixed.currentIndex()
-        if index.isValid():
-            self.references.open_history(index.siblingAtColumn(2))
-        else:
-            self.notice.show_message('حدد الصنف لعرض تاريخ أسعاره')
 
     @staticmethod
     def advisory_amount(plan, proven=True):
@@ -105,6 +142,7 @@ class AdvisoryMixin:
 
     def show_advisory_amounts(self, single, current, single_proven, current_proven):
         tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
+        self.payable_heading.setText('المبلغ المستحق' if self.data.payable_only else 'المبلغ المتوقع')
         self.payable_heading.setVisible(tax_columns or self.data.payable_only)
         self.economic_heading.setVisible(tax_columns)
         self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل مؤهل')
@@ -143,7 +181,9 @@ class AdvisoryMixin:
         tax_columns = self.show_advisory_amounts(single, complete, proven_single, self.advisory_proven)
         if not single and any(not r.proven for r in self.ranking.values()):
             self.single_total.setText('لم يُعثر على عرض كامل')
-        if not complete and found and not found.proven:
+        if not complete and self.operation=='manual':
+            self.distributed_total.setText('الاختيار لا يغطي المطلوب' if plan else 'لا يوجد اختيار صالح')
+        elif not complete and found and not found.proven:
             self.distributed_total.setText('البحث المحدود لم يجد تغطية')
         self.single_total.setToolTip(self.data.offers[best.offer_index].name if best else '')
         self.distributed_total.setToolTip('\n'.join(complete.warnings) if complete else '')
