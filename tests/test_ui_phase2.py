@@ -134,8 +134,17 @@ class PartyColumnSizingTest(_Base):
                 self.assertEqual(reference_header.sectionResizeMode(i), QHeaderView.ResizeMode.ResizeToContents)
             # Reapply the existing mode to schedule Qt's native mixed-mode resize.
             reference_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-            self.assertTrue(wait_until(lambda: widths(page) == widths(reference)),
-                            (widths(page), widths(reference)))
+            # Closing the preview posts a layout update; equal column widths alone
+            # do not establish that the viewport and scroll range have settled.
+            self.assertTrue(wait_until(
+                lambda: widths(page) == widths(reference)
+                and page.view.viewport().width() == reference.view.viewport().width()
+                and page.view.horizontalScrollBar().maximum() == reference.view.horizontalScrollBar().maximum()),
+                (widths(page), widths(reference),
+                 page.view.viewport().width(), reference.view.viewport().width(),
+                 page.view.horizontalScrollBar().maximum(), reference.view.horizontalScrollBar().maximum()))
+            self.assertEqual(widths(page), widths(reference))
+            self.assertEqual(page.view.viewport().width(), reference.view.viewport().width())
             self.assertEqual(page.model.rows, reference.model.rows)
             self.assertEqual(page.view.horizontalScrollBar().maximum(),
                              reference.view.horizontalScrollBar().maximum())
