@@ -1,5 +1,5 @@
 {
-  "source_commit": "5c06b73323948e5dbbdc02b90e41aa514dbb0a19",
+  "source_commit": "c4bd60de6b1253ff2868cc27b044433141a65b1e",
   "source_scope": "morv/",
   "graphify_version": "0.9.120",
   "mode": "code-only / no-label",
@@ -7,26 +7,26 @@
     "input": 0,
     "output": 0
   },
-  "nodes": 5806,
-  "links": 12961,
-  "source_files": 319,
-  "sql_files_expected": 66,
-  "sql_files_covered": 66,
+  "nodes": 5833,
+  "links": 13028,
+  "source_files": 320,
+  "sql_files_expected": 67,
+  "sql_files_covered": 67,
   "relations": {
-    "calls": 3617,
-    "contains": 2439,
+    "calls": 3644,
+    "contains": 2457,
     "imports": 245,
     "imports_from": 1570,
-    "indexes": 105,
+    "indexes": 106,
     "indirect_call": 57,
-    "inherits": 291,
-    "method": 1755,
+    "inherits": 295,
+    "method": 1762,
     "rationale_for": 812,
     "reads_from": 18,
-    "references": 1001,
-    "triggers": 311,
-    "uses": 740
+    "references": 1004,
+    "triggers": 316,
+    "uses": 742
   },
-  "run_id": "47872943495",
+  "run_id": "48000346307",
   "limitations": "Static navigation aid; not proof of complete dependencies or current business semantics."
 }
