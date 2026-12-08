@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineE
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import customers, inventory, lot_prices, sale_quotes, settings, users
+from morv.infra import customers, inventory, lot_prices, sale_quotes, sales_options, settings, users
 from morv.ui.adaptive_layout import AdaptiveFields, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
@@ -38,6 +38,7 @@ class SaleQuoteDialog(Modal):
         self._loading = True
         self._dirty = False
         self._customer_id = None
+        self._sales_options = sales_options.load(session.con)
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
 
         primary = QWidget()
@@ -75,10 +76,12 @@ class SaleQuoteDialog(Modal):
             unresolved=lambda _q, _matches: self.notice.show_message("اختر العميل أو سجله قبل الحفظ", "warn"))
         self.customer_field = party_field(self.customer, required=False)
         self.tier = QComboBox()
-        for key, label in TIER_LABELS.items():
-            self.tier.addItem(label, key)
+        for key in self._sales_options.price_tiers:
+            self.tier.addItem(TIER_LABELS[key], key)
         self.tier.setEnabled(users.is_active_manager(self.session.con, self.session.user))
-        body.addWidget(AdaptiveFields([self.customer_field, field("فئة السعر", self.tier),
+        self.tier_field = field("فئة السعر", self.tier)
+        self.tier_field.setVisible(len(self._sales_options.price_tiers) > 1)
+        body.addWidget(AdaptiveFields([self.customer_field, self.tier_field,
                                       field("تاريخ العرض", self.issued), field("صالح حتى", self.expires)]))
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("اختياري")
@@ -172,8 +175,7 @@ class SaleQuoteDialog(Modal):
         self._mark_dirty()
 
     def _tier_price(self, retail, wholesale, super_price):
-        tier = self.tier.currentData()
-        return tier_price(tier if tier in TIER_LABELS else "retail", retail, wholesale, super_price)
+        return tier_price(self._sales_options.choose_tier(self.tier.currentData()), retail, wholesale, super_price)
 
     def _tier_changed(self, *_):
         self._mark_dirty()

@@ -40,8 +40,8 @@ class PosDesignV1Test(unittest.TestCase):
 
     def test_invoice_and_customer(self):
         from morv.ui.sales_presentation import TIER_LABELS, TIER_SHORT
-        self.assertIn("for key, label in TIER_LABELS.items():", SOURCE)
-        self.assertIn("self.tier_combo.addItem(label, key)", SOURCE)
+        self.assertIn("for key in self._sales_options.price_tiers:", SOURCE)
+        self.assertIn("self.tier_combo.addItem(TIER_LABELS[key], key)", SOURCE)
         self.assert_present("بيانات الفاتورة والعميل", INVOICE,
                             (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
@@ -53,8 +53,8 @@ class PosDesignV1Test(unittest.TestCase):
 
     def test_payment(self):
         from morv.ui.sales_presentation import POS_PAYMENT_LABELS
-        self.assertIn("for key, label in POS_PAYMENT_LABELS.items():", SOURCE)
-        self.assertIn('c.addItem(icons.icon("cash", ICON_PRIMARY, 20), label, key)', SOURCE)
+        self.assertIn("for key in self._sales_options.payment_methods:", SOURCE)
+        self.assertIn('c.addItem(icons.icon("cash", ICON_PRIMARY, 20), POS_PAYMENT_LABELS[key], key)', SOURCE)
         self.assert_present("الدفع", PAYMENT, POS_PAYMENT_LABELS.values())
 
     def test_deferred_parts_stay_marked_and_disabled(self):
