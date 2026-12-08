@@ -312,9 +312,14 @@ class IdentityMigrationTest(unittest.TestCase):
             receipts=[(self.lines[0]['id'],4),(self.lines[1]['id'],2)])
         self.posted=rfq_purchase.convert(self.con,self.by,**self.convert_args)
 
+    @staticmethod
+    def snapshot_order(table):
+        # Financial seals use a composite primary key instead of a rowid.
+        return 'kind,document_id' if table=='financial_document_shapes' else 'rowid'
+
     def snapshot(self):
         names=[r[0] for r in self.con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-        return {t:(tuple(r[1] for r in self.con.execute(f'PRAGMA table_info({t})')),self.con.execute(f'SELECT * FROM {t} ORDER BY rowid').fetchall()) for t in names}
+        return {t:(tuple(r[1] for r in self.con.execute(f'PRAGMA table_info({t})')),self.con.execute(f'SELECT * FROM {t} ORDER BY {self.snapshot_order(t)}').fetchall()) for t in names}
 
     def test_lossless_upgrade_preserves_receipts_hashes_ids_and_old_replay(self):
         before=self.snapshot()
@@ -350,7 +355,7 @@ class IdentityMigrationTest(unittest.TestCase):
         before_personal=self.snapshot()
         self.assertEqual(migrate(self.con),[m.version for m in load_migrations()[67:]])
         for table,(cols,rows) in before_personal.items():
-            got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall()
+            got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY {self.snapshot_order(table)}').fetchall()
             if table=='accounts':
                 self.assertEqual([r for r in got if r[0]=='2360'],
                                  [('2360','مستحقات المسؤولين','23','liability','credit',1,1,1)])
