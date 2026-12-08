@@ -1,6 +1,6 @@
 """Select catalog items from an earlier offer without copying supplier commercial terms."""
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QCheckBox, QLineEdit
+from PySide6.QtWidgets import QLineEdit
 
 from morv.core.rfq import RfqError, integer
 from morv.infra import supplier_offers
@@ -14,10 +14,9 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
     release_on_close = True
     PAGE = 50
 
-    def __init__(self, session, existing, parent=None, *, allow_quantities=False):
+    def __init__(self, session, existing, parent=None):
         super().__init__('استدعاء أصناف من عرض سابق', parent)
         self.session, self.existing = session, set(existing)
-        self.allow_quantities = allow_quantities
         self.result_items = ()
         self.offset = 0
         self.query = ''
@@ -41,11 +40,6 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.model = TupleModel([('الصنف', lambda r: r[1]), ('كمية العرض السابق', lambda r: str(r[2]))])
         self.model.checked_ids = set()
         self.table = self.read_only_table(self.model, self.body, {0: 3, 1: 1})
-        self.copy_quantities = QCheckBox('نقل الكميات السابقة أيضًا بعد تأكيدها من المورد')
-        self.copy_quantities.setToolTip('لا تنقل الأسعار أو شروط العرض أو بيانات الدفعات. بدونه تبدأ الكميات بصفر.')
-        self.body.addWidget(self.copy_quantities)
-        self.quantity_hint = muted('')
-        self.body.addWidget(self.quantity_hint)
         self.apply_button = self.add_footer('استدعاء المحدد', self.apply_selection)
         self.source_table.selectionModel().currentRowChanged.connect(self.load_items)
         self.model.checkedChanged.connect(lambda *_: self.update_actions())
@@ -87,7 +81,6 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.more_button.setVisible(len(rows)>self.PAGE)
 
     def load_items(self, *_):
-        self.copy_quantities.setChecked(False)
         self.model.checked_ids.clear()
         rows = ()
         source = self.selected_source()
@@ -106,12 +99,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.update_actions()
 
     def update_actions(self):
-        selected = bool(self.model.checked_ids)
-        self.apply_button.setEnabled(selected)
-        self.copy_quantities.setEnabled(selected and self.allow_quantities)
-        self.quantity_hint.setText('اختر المورد الجديد في نافذة العرض أولًا لتفعيل نقل الكميات.'
-            if not self.allow_quantities else 'اختر الأصناف ثم فعّل نقل الكميات إذا أكدها المورد الجديد.'
-            if not selected else 'يمكن نقل الأصناف فقط أو نقل كمياتها أيضًا؛ الأسعار تبقى فارغة.')
+        self.apply_button.setEnabled(bool(self.model.checked_ids))
 
     def apply_selection(self):
         source = self.selected_source()
@@ -123,8 +111,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
                 self.session.con, self.session.user, *source)}
             if any(current.get(row[0]) != row for row in wanted):
                 raise RfqError('تغيرت بيانات الأصناف؛ أعد اختيار العرض')
-            copy = self.allow_quantities and self.copy_quantities.isChecked()
-            self.result_items = tuple((iid, name, integer(qty, 'الكمية المتاحة') if copy else 0)
+            self.result_items = tuple((iid, name, integer(qty, 'الكمية المتاحة'))
                                       for iid, name, qty, _ in wanted)
         except (ValueError, DatabaseFailure) as error:
             self.notice.show_message(str(error))

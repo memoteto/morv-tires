@@ -470,7 +470,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(window.reuse_button.isVisibleTo(window))
         outcomes = []
 
-        def choose(copy_qty, accept=True):
+        def choose(select_all, accept=True):
             modal = self.app.activeModalWidget()
             try:
                 if isinstance(modal, ReuseOfferItemsDialog):
@@ -481,13 +481,12 @@ class IncomingUiTest(unittest.TestCase):
                         outcomes.append(('source identity not unique', matches))
                         return
                     modal.source_table.setCurrentIndex(modal.source_model.index(matches[0],0))
-                    outcomes.append((modal.selected_source(), len(modal.model.rows),
-                                     modal.copy_quantities.isChecked()))
+                    outcomes.append((modal.selected_source(), len(modal.model.rows)))
+                    self.assertFalse(hasattr(modal, 'copy_quantities'))
                     if not accept:
                         return
-                    if not copy_qty:
+                    if not select_all:
                         modal.model.setData(modal.model.index(1, 0), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
-                    modal.copy_quantities.setChecked(copy_qty)
                     modal.apply_selection()
             finally:
                 if modal is not None and modal.isVisible():
@@ -496,17 +495,17 @@ class IncomingUiTest(unittest.TestCase):
         identity = (source.offer_id, source.revision_id)
         QTimer.singleShot(0, lambda: choose(False, False))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False)])
+        self.assertEqual(outcomes, [(identity, 2)])
         self.assertEqual(window.lines, [])
         QTimer.singleShot(0, lambda: choose(False))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False)])
+        self.assertEqual(outcomes, [(identity, 2), (identity, 2)])
         self.assertEqual(len(window.lines), 1)
-        self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 0,
+        self.assertEqual(window.lines[0], QuoteLine(None, window.lines[0].lot_key, 4,
                                                    offered_item_id=self.f.f.items[0]))
         QTimer.singleShot(0, lambda: choose(True))
         window.reuse_offer_items()
-        self.assertEqual(outcomes, [(identity, 2, False), (identity, 2, False), (identity, 1, False)])
+        self.assertEqual(outcomes, [(identity, 2), (identity, 2), (identity, 1)])
         self.assertEqual(len(window.lines), 2)
         self.assertEqual(window.lines[1], QuoteLine(None, window.lines[1].lot_key, 3,
                                                    offered_item_id=self.f.f.items[1]))
@@ -519,7 +518,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(supplier_offers.get_offer(self.f.con, self.f.by, source.offer_id), old)
         saved = supplier_offers.get_offer(self.f.con, self.f.by, window.saved.offer_id)
         self.assertEqual(saved['supplier_id'], self.f.f.suppliers[1])
-        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, saved['line_details'][0]['lot_id'])['available'], 0)
+        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, saved['line_details'][0]['lot_id'])['available'], 4)
 
     def test_reuse_does_not_overwrite_pending_line_or_saved_offer(self):
         from morv.infra import rfq
@@ -657,7 +656,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(new['reason'], 'supplier confirmed new price')
         self.assertEqual(new['lines'][0].unit_price, 15000)
 
-    def test_page_selects_five_of_ten_across_paging_filters_and_keeps_rfqs_optional(self):
+    def test_page_keeps_five_selected_across_paging_filters_and_embedded_price_history(self):
         from PySide6.QtCore import Qt
         from morv.infra import rfq,supplier_offers
         from morv.ui.rfq_page import RfqPage
@@ -677,10 +676,22 @@ class IncomingUiTest(unittest.TestCase):
         page.search.setText('offer-0');page.reload()
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.selected_quotes,expected)
-        page.mode.setCurrentIndex(1)
-        self.assertTrue(page.requests_mode)
-        self.assertIsNone(page.model.checked_ids)
-        page.mode.setCurrentIndex(0)
+        self.assertFalse(hasattr(page, 'mode'))
+        page.price_button.click()
+        self.assertIs(page.price_stack.currentWidget(), page.price_panel)
+        self.assertTrue(page.price_button.isChecked())
+        self.assertFalse(page.price_panel.isWindow())
+        self.assertTrue(page.compare_button.isHidden())
+        self.assertTrue(page.add_btn.isHidden())
+        self.assertEqual(page.selected_quotes, expected)
+        self.assertTrue(wait_until(lambda: bool(page.price_panel.model.rows)))
+        page.price_button.click()
+        self.assertIs(page.price_stack.currentWidget(), page.offers_panel)
+        self.assertFalse(page.price_button.isChecked())
+        self.assertFalse(page.compare_button.isHidden())
+        self.assertEqual(page.model.rowCount(), 1)
+        page.search.clear()
+        page.reload()
         self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
         self.assertEqual(page.selected_quotes,expected)
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
@@ -800,22 +811,22 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.model.index(0,page.model.columnCount()-1).data(),'ملغى')
 
-    def test_reuse_search_and_quantity_requirement(self):
+    def test_reuse_search_copies_quantity_without_supplier_selection(self):
         from morv.infra import rfq
         from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
         saved=rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='special source'))
         rfq.save_quote(self.f.con,self.f.by,**self.f.args(reference='another source'))
-        dialog=own_widget(self,ReuseOfferItemsDialog(self.session,set(),allow_quantities=False))
+        dialog=own_widget(self,ReuseOfferItemsDialog(self.session,set()))
         dialog.show()
         dialog.search.setText('special source')
         self.assertTrue(wait_until(lambda:dialog.source_model.rowCount()==1))
         dialog.source_table.setCurrentIndex(dialog.source_model.index(0,0))
         self.assertEqual(dialog.selected_source(),(saved.offer_id,saved.revision_id))
         self.assertTrue(dialog.apply_button.isEnabled())
-        self.assertFalse(dialog.copy_quantities.isEnabled())
-        self.assertIn('المورد الجديد',dialog.quantity_hint.text())
+        self.assertFalse(hasattr(dialog, 'copy_quantities'))
+        self.assertFalse(hasattr(dialog, 'quantity_hint'))
         dialog.apply_selection()
-        self.assertEqual(dialog.result_items[0][2],0)
+        self.assertEqual(dialog.result_items[0][2],10)
 
     def test_hidden_selection_clear_keeps_visible_selection_and_hides_redundant_action(self):
         from PySide6.QtCore import Qt

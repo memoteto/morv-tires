@@ -241,9 +241,7 @@ class SupplierQuoteDialog(Modal):
 
     def reuse_items(self):
         from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
-        dialog = ReuseOfferItemsDialog(self.session, {r['line'].offered_item_id for r in self._rows},
-                                       self, allow_quantities=self.supplier_id is not None and
-                                       (self.supplier is None or not self.supplier.pending))
+        dialog = ReuseOfferItemsDialog(self.session, {r['line'].offered_item_id for r in self._rows}, self)
         if dialog.exec():
             for iid, name, qty in dialog.result_items:
                 self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty, offered_item_id=iid))
