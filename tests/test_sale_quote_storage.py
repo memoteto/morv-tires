@@ -196,6 +196,8 @@ class QuoteStorageCommunicationTest(unittest.TestCase):
         with self.assertRaises(EmailError):
             f.prepare()
         self.move(f.con, f.admin, q, "active", "restore-email")
+        with self.assertRaises(EmailError):
+            email_delivery.begin(f.con, f.admin, data, f.pdf, "<stale@example.com>", prior=None, confirmed=False)
         fresh = f.prepare()
         email_delivery.begin(f.con, f.admin, fresh, f.pdf, "<test@example.com>", prior=None, confirmed=False)
         with self.assertRaises(sale_quotes.QuoteError):
