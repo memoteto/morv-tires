@@ -24,6 +24,7 @@ from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_b
 
 
 class CustomersPage(ListPage):
+    cache_column_widths = True
     title = "العملاء"
     add_label = "عميل جديد"
     search_placeholder = "الاسم، الموبايل، أو رقم اللوحة (F2)"
