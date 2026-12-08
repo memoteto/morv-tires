@@ -151,6 +151,65 @@ class BankReconciliationTest(unittest.TestCase):
         self.assertEqual(period_lock.blockers(self.con, "2026-10-31"), [])
         period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
 
+    def _assert_bank_blocks_lock(self, message):
+        cutoff = "2026-10-31"
+        self.assertTrue(any(message in gap for gap in br.gaps(self.con, cutoff)))
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(period_lock.LockError) as caught:
+            period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=cutoff)
+        self.assertIn(message, str(caught.exception))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_lock_refuses_missing_bank_and_wallet_reconciliation(self):
+        self.assertEqual(len(br.gaps(self.con, "2026-10-31")), 2)
+        self._assert_bank_blocks_lock("لم تُطابَق قط")
+
+    def test_lock_refuses_reconciliation_dated_after_cutoff(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000, day="2026-11-30")
+        self._assert_bank_blocks_lock("لم تُطابَق قط")
+
+    def test_lock_refuses_reconciliation_older_than_latest_movement(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000, day="2026-10-20")
+        self.post("2026-10-28", "1210", 1000)
+        self._assert_bank_blocks_lock("تسبق آخر حركة")
+
+    def test_lock_refuses_reconciliation_with_changed_book_balance(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000)
+        self.post("2026-10-15", "1210", 1000)
+        self._assert_bank_blocks_lock("تغيّر رصيد البرنامج")
+
+    def test_lock_refuses_unapproved_reconciliation_difference(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(695000, memo="فرق في الكشف")
+        self._assert_bank_blocks_lock("فرق غير مسوّى")
+
+    def test_lock_allows_no_activity_and_then_matched_accounts(self):
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-01")
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000)
+        before = self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall()
+        self.assertEqual(br.gaps(self.con, "2026-10-31"), [])
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
+        self.assertEqual(self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall(), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_reconciliation_supporting_a_lock_cannot_be_cancelled(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        doc = self.rec(700000)
+        lock = period_lock.lock_period(
+            self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=doc.id, memo="تصحيح")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="تصحيح")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=doc.id, memo="تصحيح")
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, "2026-10-31")[0])
+
     def test_statement_shortfall_can_be_booked_as_a_bank_fee_and_reconciled_in_one_call(self):
         doc = br.reconcile_fee(self.con, self.admin, request_key="fee-key-0001", account="1210",
                                statement_date="2026-10-31", statement_balance=695000, expected_program=700000,
