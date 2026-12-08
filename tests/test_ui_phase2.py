@@ -102,6 +102,58 @@ class SuppliersPageTest(_Base):
 
 
 class InventoryPageTest(_Base):
+    def test_items_columns_follow_rows_without_manual_resize(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import items
+        from morv.infra.items import Item
+        from morv.ui import theme
+        from morv.ui.inventory_page import ItemsPage
+        from tests.qt_app import wait_until
+
+        short = items.create(self.con, self.admin, Item(None, "service", "S1", "Service", price_retail=1000))
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        page = self.destroy_on_cleanup(ItemsPage(self.session))
+        page.resize(1200, 600)
+        page.show()
+        header = page.view.horizontalHeader()
+        self.app.processEvents()
+        self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+        for column in range(1, header.count()):
+            self.assertEqual(header.sectionResizeMode(column), QHeaderView.ResizeMode.ResizeToContents)
+        short_width = header.sectionSize(2)
+        with patch.object(page.view, "resizeColumnsToContents", wraps=page.view.resizeColumnsToContents) as manual:
+            page.reload()
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            short.code = "SERVICE-" + "W" * 24
+            items.update(self.con, self.admin, short)
+            page.reload()
+            self.assertEqual(page.model.rows[0][2], short.code)
+            self.assertTrue(wait_until(lambda: header.sectionSize(2) > short_width))
+            page.open_filter("tire")
+            self.assertEqual(page.model.rows, [])
+            page.open_filter("service")
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            page.search.setText("does-not-exist")
+            page._debounce.stop()
+            page.reload()
+            self.assertEqual(page.model.rows, [])
+            page.open_filter("service")
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            manual.assert_not_called()
+
+        for dark, font_size in ((False, 13), (True, 18)):
+            with self.subTest(dark=dark, font_size=font_size):
+                theme.apply(self.app, dark, theme.DEFAULT_FONT, font_size)
+                page.reload()
+                self.app.processEvents()
+                auto = [header.sectionSize(i) for i in range(1, header.count())]
+                page.view.resizeColumnsToContents()
+                self.app.processEvents()
+                self.assertEqual(auto, [header.sectionSize(i) for i in range(1, header.count())])
+                self.assertEqual(page.model.rows[0][2], short.code)
+
     def test_tabs_and_item_dialog_from_fields(self):
         from morv.infra import items
         from morv.ui.inventory_page import InventoryPage, ItemDialog
