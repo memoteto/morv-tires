@@ -1,0 +1,5 @@
+source_ref=feat/rfq-comparison-reference-and-fit
+source_sha=0ab490bf9a367895548dcd44373b397b42f053d6
+checkout_sha=1783a193c71b82026963ee9b542994583857ed96
+run_id=48042132152
+run_attempt=1
