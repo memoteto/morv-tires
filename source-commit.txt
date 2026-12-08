@@ -1,0 +1,5 @@
+source_ref=feat/rfq-daily-simplification-dec08
+source_sha=a2890ed1ffe633d1a41d6120b53fb990b9cadf5b
+checkout_sha=d1e999784f7046d598bbfd9509db8fc78159b3e3
+run_id=47997316730
+run_attempt=1
