@@ -108,16 +108,19 @@ class PurchasePaymentTest(Base):
             post_invoice_with_payment(self.con, buyer, self.request(), paid=1000, money_account="1130")
         self.assertEqual(self.snapshot(), before)
 
-    def test_unfunded_account_needs_confirmation_and_writes_nothing_until_confirmed(self):
+    def test_unfunded_safe_payment_rolls_back_invoice_even_with_confirmation(self):
         before = self.snapshot()
         req = self.request()
-        with self.assertRaises(treasury.NeedsConfirmation) as caught:
-            post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130")
-        self.assertTrue(caught.exception.warnings)
-        self.assertEqual(self.snapshot(), before)
-        done = post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130", confirmed=True)
+        for confirmed in (False, True):
+            with self.assertRaisesRegex(treasury.TreasuryError, "لا يكفي"):
+                post_invoice_with_payment(self.con, self.admin, req, paid=1000,
+                                          money_account="1130", confirmed=confirmed)
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.fund()
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=1000, money_account="1130")
         self.assertEqual(done.payment.amount, 1000)
-        self.assertEqual(ledger.account_balance(self.con, "1130"), -1000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_a_failure_after_the_invoice_posts_rolls_the_invoice_back(self):
         self.fund()
