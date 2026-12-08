@@ -42,7 +42,194 @@ code,.num{background:var(--code);padding:1px 6px;border-radius:6px;direction:ltr
 .tbl tr.hd td{font-weight:700;color:var(--accent,#1f5fa8)}
 .note{font-size:.9em;opacity:.8}
 @media print{.tbl{overflow:visible}}
-</style></head><body><div class="top"><span class="brand">Morv Tires · دليل الاستخدام</span><button id="theme" type="button">تبديل المظهر</button><button id="print" type="button">طباعة الدليل كاملًا</button></div><div class="wrap"><nav aria-label="فهرس الدليل"><label for="q">ابحث في الدليل</label><input id="q" type="search" placeholder="مثال: مرتجع، DOT، قفل الفترة"><div id="results" aria-live="polite"></div><details open><summary>التقارير</summary><a data-p="reports-basics" href="#reports-basics">شاشة التقارير: الأساسيات</a><a data-p="reports-chooser" href="#reports-chooser">أي تقرير أفتح؟</a></details><details ><summary>التقارير — المالية</summary><a data-p="r-income" href="#r-income">قائمة الدخل</a><a data-p="r-balance_sheet" href="#r-balance_sheet">قائمة المركز المالي</a><a data-p="r-cash_flow" href="#r-cash_flow">قائمة التدفقات النقدية</a><a data-p="r-trial" href="#r-trial">ميزان المراجعة</a><a data-p="r-journal" href="#r-journal">دفتر اليومية</a><a data-p="r-ledger" href="#r-ledger">كشف حساب</a><a data-p="r-partner" href="#r-partner">كشف حساب الشريك</a><a data-p="r-suspended" href="#r-suspended">الأرصدة المعلّقة</a><a data-p="r-vat" href="#r-vat">ضريبة القيمة المضافة</a><a data-p="r-vat_differences" href="#r-vat_differences">تفاصيل فروق الضريبة</a><a data-p="r-partner_distributions" href="#r-partner_distributions">توزيعات أرباح الشركاء</a></details><details ><summary>التقارير — المبيعات</summary><a data-p="r-daily_sales" href="#r-daily_sales">ملخص المبيعات اليومي</a><a data-p="r-sales_profit" href="#r-sales_profit">المبيعات وربحية الأصناف</a><a data-p="r-top_items" href="#r-top_items">الأصناف الأكثر مبيعًا</a><a data-p="r-returns" href="#r-returns">مرتجعات البيع</a></details><details ><summary>التقارير — المشتريات والمخزون</summary><a data-p="r-purchases" href="#r-purchases">المشتريات حسب المورد والصنف</a><a data-p="r-purchase_returns" href="#r-purchase_returns">مرتجعات المشتريات</a><a data-p="r-supplier_performance" href="#r-supplier_performance">أداء الموردين</a><a data-p="r-stock_valuation" href="#r-stock_valuation">تقييم المخزون</a><a data-p="r-reorder_level" href="#r-reorder_level">حد إعادة الطلب</a><a data-p="r-slow_moving" href="#r-slow_moving">الأصناف بطيئة الحركة</a><a data-p="r-dot_ages" href="#r-dot_ages">أعمار DOT للإطارات</a><a data-p="r-inventory_turnover" href="#r-inventory_turnover">دوران المخزون</a><a data-p="r-count_variances" href="#r-count_variances">فروقات تسويات الجرد</a><a data-p="r-item_card" href="#r-item_card">كارت الصنف</a></details><details ><summary>التقارير — ذمم العملاء والموردين</summary><a data-p="r-credit_aging" href="#r-credit_aging">أعمار البيع الآجل</a><a data-p="r-aging" href="#r-aging">أعمار ديون التقسيط</a><a data-p="r-installment_expected" href="#r-installment_expected">التحصيل المتوقع للأقساط</a><a data-p="r-installment_efficiency" href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a><a data-p="r-installment_late" href="#r-installment_late">العقود المتأخرة</a><a data-p="r-installment_interest" href="#r-installment_interest">الفوائد غير المعترف بها</a><a data-p="r-deposit_balances" href="#r-deposit_balances">أرصدة عربون العملاء</a><a data-p="r-suppliers" href="#r-suppliers">أرصدة الموردين</a><a data-p="r-supplier_aging" href="#r-supplier_aging">أعمار مستحقات الموردين</a></details><details ><summary>التقارير — الخزينة</summary><a data-p="r-collections" href="#r-collections">المقبوضات</a><a data-p="r-expenses" href="#r-expenses">المصروفات حسب البند</a><a data-p="r-cash_count_history" href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a><a data-p="r-bank_reconciliations" href="#r-bank_reconciliations">سجل المطابقات البنكية</a></details></nav><main><section class="page" id="reports-basics" data-title="شاشة التقارير: الأساسيات"><p class="crumb">دليل Morv Tires / التقارير</p><h1>شاشة التقارير: الأساسيات</h1>
+</style></head><body><div class="top"><span class="brand">Morv Tires · دليل الاستخدام</span><button id="theme" type="button">تبديل المظهر</button><button id="print" type="button">طباعة الدليل كاملًا</button></div><div class="wrap"><nav aria-label="فهرس الدليل"><label for="q">ابحث في الدليل</label><input id="q" type="search" placeholder="مثال: مرتجع، DOT، قفل الفترة"><div id="results" aria-live="polite"></div><details open><summary>البدء والإعدادات</summary><a data-p="first-setup" href="#first-setup">الإعداد لأول مرة</a><a data-p="login-users" href="#login-users">الدخول والمستخدمون والأدوار</a><a data-p="permissions" href="#permissions">جدول الصلاحيات كاملًا</a><a data-p="settings-map" href="#settings-map">خريطة الإعدادات</a><a data-p="backup" href="#backup">النسخ الاحتياطي والاستعادة</a><a data-p="license" href="#license">الترخيص والتفعيل</a></details><details ><summary>الأطراف والأصناف</summary><a data-p="suppliers" href="#suppliers">تسجيل مورد</a><a data-p="customers" href="#customers">تسجيل عميل</a><a data-p="items" href="#items">تسجيل صنف</a><a data-p="dot-lots" href="#dot-lots">الدفعات ورمز DOT</a><a data-p="opening-balances" href="#opening-balances">الأرصدة الافتتاحية</a></details><details ><summary>التقارير</summary><a data-p="reports-basics" href="#reports-basics">شاشة التقارير: الأساسيات</a><a data-p="reports-chooser" href="#reports-chooser">أي تقرير أفتح؟</a></details><details ><summary>التقارير — المالية</summary><a data-p="r-income" href="#r-income">قائمة الدخل</a><a data-p="r-balance_sheet" href="#r-balance_sheet">قائمة المركز المالي</a><a data-p="r-cash_flow" href="#r-cash_flow">قائمة التدفقات النقدية</a><a data-p="r-trial" href="#r-trial">ميزان المراجعة</a><a data-p="r-journal" href="#r-journal">دفتر اليومية</a><a data-p="r-ledger" href="#r-ledger">كشف حساب</a><a data-p="r-partner" href="#r-partner">كشف حساب الشريك</a><a data-p="r-suspended" href="#r-suspended">الأرصدة المعلّقة</a><a data-p="r-vat" href="#r-vat">ضريبة القيمة المضافة</a><a data-p="r-vat_differences" href="#r-vat_differences">تفاصيل فروق الضريبة</a><a data-p="r-partner_distributions" href="#r-partner_distributions">توزيعات أرباح الشركاء</a></details><details ><summary>التقارير — المبيعات</summary><a data-p="r-daily_sales" href="#r-daily_sales">ملخص المبيعات اليومي</a><a data-p="r-sales_profit" href="#r-sales_profit">المبيعات وربحية الأصناف</a><a data-p="r-top_items" href="#r-top_items">الأصناف الأكثر مبيعًا</a><a data-p="r-returns" href="#r-returns">مرتجعات البيع</a></details><details ><summary>التقارير — المشتريات والمخزون</summary><a data-p="r-purchases" href="#r-purchases">المشتريات حسب المورد والصنف</a><a data-p="r-purchase_returns" href="#r-purchase_returns">مرتجعات المشتريات</a><a data-p="r-supplier_performance" href="#r-supplier_performance">أداء الموردين</a><a data-p="r-stock_valuation" href="#r-stock_valuation">تقييم المخزون</a><a data-p="r-reorder_level" href="#r-reorder_level">حد إعادة الطلب</a><a data-p="r-slow_moving" href="#r-slow_moving">الأصناف بطيئة الحركة</a><a data-p="r-dot_ages" href="#r-dot_ages">أعمار DOT للإطارات</a><a data-p="r-inventory_turnover" href="#r-inventory_turnover">دوران المخزون</a><a data-p="r-count_variances" href="#r-count_variances">فروقات تسويات الجرد</a><a data-p="r-item_card" href="#r-item_card">كارت الصنف</a></details><details ><summary>التقارير — ذمم العملاء والموردين</summary><a data-p="r-credit_aging" href="#r-credit_aging">أعمار البيع الآجل</a><a data-p="r-aging" href="#r-aging">أعمار ديون التقسيط</a><a data-p="r-installment_expected" href="#r-installment_expected">التحصيل المتوقع للأقساط</a><a data-p="r-installment_efficiency" href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a><a data-p="r-installment_late" href="#r-installment_late">العقود المتأخرة</a><a data-p="r-installment_interest" href="#r-installment_interest">الفوائد غير المعترف بها</a><a data-p="r-deposit_balances" href="#r-deposit_balances">أرصدة عربون العملاء</a><a data-p="r-suppliers" href="#r-suppliers">أرصدة الموردين</a><a data-p="r-supplier_aging" href="#r-supplier_aging">أعمار مستحقات الموردين</a></details><details ><summary>التقارير — الخزينة</summary><a data-p="r-collections" href="#r-collections">المقبوضات</a><a data-p="r-expenses" href="#r-expenses">المصروفات حسب البند</a><a data-p="r-cash_count_history" href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a><a data-p="r-bank_reconciliations" href="#r-bank_reconciliations">سجل المطابقات البنكية</a></details></nav><main><section class="page" id="first-setup" data-title="الإعداد لأول مرة"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الإعداد لأول مرة</h1>
+<p class="lead">عند أول تشغيل يفتح معالج من 6 خطوات. لا تستعجل: خطوتان فيهما كلمات مرور لا يمكن استرجاعها إن ضاعت.</p>
+<div class="box"><b>أول سؤال:</b> «محل جديد — أبدأ الإعداد من الصفر» أو «استعادة من نسخة احتياطية — من فلاشة أو جهاز سابق». اختر الاستعادة فقط إن كان لديك ملف نسخة (.mtb) من جهاز سابق.</div>
+<ol class="steps">
+<li><b>البداية:</b> اختر محل جديد.</li>
+<li><b>بيانات المحل:</b> «اسم المحل *» و«رقم الهاتف *» إلزاميان، و«العنوان» اختياري. تظهر في ترويسة الفواتير والإيصالات ويمكن تعديلها لاحقًا من الإعدادات.</li>
+<li><b>حساب المدير:</b> «اسمك *» (يظهر على الفواتير)، «اسم الدخول *»، «كلمة المرور *» و«تأكيد كلمة المرور *». كلمة المرور 8 أحرف على الأقل، ويُفضّل خلط حروف وأرقام. تظهر بجانبها كلمة تقيّمها: ضعيفة، متوسطة، قوية، قوية جدًا. المدير يملك كل الصلاحيات ومنه تُنشأ حسابات الكاشير لاحقًا.</li>
+<li><b>كلمة مرور النسخ الاحتياطي:</b> كل النسخ مشفّرة. هذه الكلمة تفتحها على أي جهاز وهي غير كلمة مرور الدخول (يرفض البرنامج أن تكونا واحدة). 12 حرفًا على الأقل فيها حروف وأرقام. يمكنك اختيار «مجلد الفلاشة» (اختياري).</li>
+<li><b>مفتاح الاسترداد:</b> يظهر مرة واحدة فقط ولا يُحفظ في أي مكان. اكتبه بخط اليد وضعه خارج المحل بعيدًا عن الفلاشة، ثم أعد كتابته كاملًا في خانة «للتأكيد، اكتب المفتاح *». إن لم يطابق يرفض البرنامج المتابعة.</li>
+<li><b>مراجعة وإنهاء:</b> راجع الملخص ثم «إنهاء الإعداد وبدء العمل».</li>
+</ol>
+<div class="box bad"><b>تحذير:</b> لو ضاع مفتاح الاسترداد وكلمة مرور النسخ معًا، لا يمكن لأحد فتح النسخ الاحتياطية.</div>
+<h2>الاستعادة بدل الإعداد</h2>
+<p>خطوتان فقط: «ملف النسخة» (اختر ملف .mtb من الفلاشة ثم اكتب كلمة مرور النسخ أو مفتاح الاسترداد) ثم «استعادة». تعود البيانات كما كانت وقت أخذ النسخة.</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="login-users" data-title="الدخول والمستخدمون والأدوار"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الدخول والمستخدمون والأدوار</h1>
+<h2>تسجيل الدخول</h2>
+<p>اختر «المستخدم» واكتب «كلمة المرور» ثم «دخول».</p>
+<div class="box warn"><b>القفل:</b> بعد <b>5</b> محاولات خاطئة يُوقَف الدخول <b>5</b> دقائق. قبلها تظهر رسالة «كلمة المرور غير صحيحة. المحاولات المتبقية: ...».</div>
+<h2>الدوران</h2>
+<div class="tbl"><table><thead><tr><th>الدور</th><th>ما يملكه افتراضيًا</th></tr></thead><tbody>
+<tr><td>مدير</td><td>كل الصلاحيات الـ46.</td></tr>
+<tr><td>كاشير</td><td>إضافة وتعديل العملاء، ترحيل فواتير البيع، عرض طلبات عروض الأسعار واعتماد مقارنتها، عرض وإنشاء عروض أسعار المبيعات.</td></tr>
+</tbody></table></div>
+<p>الدور قالب يُطبَّق عند إنشاء المستخدم، ويمكن تعديل صلاحيات كل مستخدم بعده.</p>
+<h2>إنشاء مستخدم</h2>
+<p class="note">الإعدادات ← الأمان والبيانات ← «المستخدمون والصلاحيات» (تحتاج صلاحية «المستخدمون والصلاحيات»).</p>
+<ol class="steps">
+<li>اضغط «مستخدم جديد».</li>
+<li>املأ «الاسم *» و«اسم الدخول *» (3 أحرف على الأقل) و«كلمة مرور مؤقتة *» (8 أحرف على الأقل) واختر «الدور».</li>
+<li>اضغط «إنشاء المستخدم». يُطلب منه تغيير كلمة المرور عند أول دخول («يجب تغيير كلمة المرور المؤقتة قبل المتابعة»).</li>
+</ol>
+<h2>تعديل مستخدم</h2>
+<ul><li>«الحد الأقصى للخصم (٪)»: أعلى خصم يمنحه على الفاتورة (المدير: غير محدود).</li>
+<li>«إعادة تعيين كلمة المرور»: تعيّن كلمة مؤقتة جديدة ويُطلب تغييرها عند الدخول.</li>
+<li>«إيقاف الحساب» / «تفعيل الحساب»: الحساب لا يُحذف، يُوقف فقط، ويظهر في القائمة «(موقوف)».</li></ul>
+<h2>سجل العمليات</h2>
+<p>الإعدادات ← «سجل العمليات»: من الأحدث إلى الأقدم، مع بحث وتصفية بالمستخدم والعملية والتاريخ، و«تحميل الأقدم». لمن يملك صلاحية المستخدمين.</p><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="permissions" data-title="جدول الصلاحيات كاملًا"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>جدول الصلاحيات كاملًا</h1>
+<p class="lead">46 صلاحية. المدير يملكها كلها؛ العمود الأخير يبيّن ما يأخذه الكاشير افتراضيًا.</p>
+<div class="tbl"><table><thead><tr><th>الصلاحية</th><th>المعرّف</th><th>كاشير</th></tr></thead><tbody><tr><td>إضافة وتعديل العملاء</td><td><code>customers.manage</code></td><td>✓</td></tr><tr><td>إضافة وتعديل الموردين</td><td><code>suppliers.manage</code></td><td>—</td></tr><tr><td>إضافة وتعديل الأصناف</td><td><code>items.manage</code></td><td>—</td></tr><tr><td>تعديل أسعار البيع</td><td><code>items.prices</code></td><td>—</td></tr><tr><td>رؤية التكلفة والهامش</td><td><code>items.cost_view</code></td><td>—</td></tr><tr><td>عرض طلبات عروض الأسعار وإصدارات الموردين</td><td><code>purchases.rfq.view</code></td><td>✓</td></tr><tr><td>إنشاء وتعديل طلبات عروض الأسعار</td><td><code>purchases.rfq.manage</code></td><td>—</td></tr><tr><td>تسجيل وسحب عروض أسعار الموردين</td><td><code>purchases.rfq.quotes</code></td><td>—</td></tr><tr><td>إلغاء طلبات عروض الأسعار</td><td><code>purchases.rfq.cancel</code></td><td>—</td></tr><tr><td>مقارنة عروض الموردين واعتماد خطة الشراء</td><td><code>purchases.rfq.approve</code></td><td>✓</td></tr><tr><td>عرض طلبات الشراء</td><td><code>purchases.requests.view</code></td><td>—</td></tr><tr><td>إنشاء وتعديل طلبات الشراء</td><td><code>purchases.requests.manage</code></td><td>—</td></tr><tr><td>ترحيل فواتير الشراء واستلام البضاعة</td><td><code>purchases.post</code></td><td>—</td></tr><tr><td>ترحيل فواتير البيع</td><td><code>sales.post</code></td><td>✓</td></tr><tr><td>عرض عروض أسعار المبيعات</td><td><code>sales.quote.view</code></td><td>✓</td></tr><tr><td>إنشاء وتعديل عروض أسعار المبيعات</td><td><code>sales.quote.manage</code></td><td>✓</td></tr><tr><td>إلغاء عروض أسعار المبيعات</td><td><code>sales.quote.cancel</code></td><td>—</td></tr><tr><td>ترحيل مرتجعات البيع</td><td><code>sales.return</code></td><td>—</td></tr><tr><td>البيع بسعر غير أسعار الفئات</td><td><code>sales.price_override</code></td><td>—</td></tr><tr><td>منح خصم على الفاتورة (بحد أقصى نسبة)</td><td><code>sales.discount</code></td><td>—</td></tr><tr><td>البيع بأقل من التكلفة</td><td><code>sales.below_cost</code></td><td>—</td></tr><tr><td>اعتماد عقود التقسيط</td><td><code>installments.manage</code></td><td>—</td></tr><tr><td>سندات قبض العملاء وعكسها</td><td><code>receipts.post</code></td><td>—</td></tr><tr><td>الاطلاع على الخزينة وحركة الأموال</td><td><code>treasury.view</code></td><td>—</td></tr><tr><td>تسجيل حركات الخزينة وإدارة الشركاء</td><td><code>treasury.manage</code></td><td>—</td></tr><tr><td>الاطلاع على التقارير المالية</td><td><code>reports.view</code></td><td>—</td></tr><tr><td>حصص الشركاء وتوزيع الأرباح</td><td><code>profit.manage</code></td><td>—</td></tr><tr><td>قفل الفترة المالية وفتحها</td><td><code>period.lock</code></td><td>—</td></tr><tr><td>إقفال الصندوق اليومي وإلغاء الإقفال</td><td><code>treasury.close</code></td><td>—</td></tr><tr><td>اختيار دفعة DOT غير الأقدم عند الصرف</td><td><code>stock.pick_lot</code></td><td>—</td></tr><tr><td>تسوية الجرد (زيادة وعجز) وعكسها</td><td><code>stock.adjust</code></td><td>—</td></tr><tr><td>إعداد مستند تقييم المخزون بصافي القيمة البيعية</td><td><code>inventory.writedown.prepare</code></td><td>—</td></tr><tr><td>اعتماد مستند تقييم المخزون أو رفضه</td><td><code>inventory.writedown.approve</code></td><td>—</td></tr><tr><td>إبطال مستند تقييم مخزون مرحّل</td><td><code>inventory.writedown.reverse</code></td><td>—</td></tr><tr><td>تصرفات المخزون المعيب: هبوط واسترداد وغيرها</td><td><code>inventory.defective.dispose</code></td><td>—</td></tr><tr><td>تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)</td><td><code>inventory.defective.classify</code></td><td>—</td></tr><tr><td>عكس تصرف في المخزون المعيب</td><td><code>inventory.defective.reverse</code></td><td>—</td></tr><tr><td>ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع</td><td><code>inventory.defective.backfill</code></td><td>—</td></tr><tr><td>إدخال الأرصدة الافتتاحية وعكسها</td><td><code>opening.post</code></td><td>—</td></tr><tr><td>المستخدمون والصلاحيات</td><td><code>users.manage</code></td><td>—</td></tr><tr><td>الإعدادات العامة</td><td><code>settings.edit</code></td><td>—</td></tr><tr><td>التواصل عبر واتساب</td><td><code>whatsapp.communicate</code></td><td>—</td></tr><tr><td>إعدادات حساب البريد الإلكتروني (للمدير فقط)</td><td><code>email.settings</code></td><td>—</td></tr><tr><td>إرسال المستندات بالبريد الإلكتروني</td><td><code>email.communicate</code></td><td>—</td></tr><tr><td>تعديل الإعدادات الضريبية (للمدير فقط)</td><td><code>tax.settings</code></td><td>—</td></tr><tr><td>الاستعادة من نسخة احتياطية</td><td><code>backup.restore</code></td><td>—</td></tr></tbody></table></div>
+<div class="box">إن ظهر لك زر معطّل أو غاب قسم، فالسبب الأرجح صلاحية ناقصة. اطلبها من المدير.</div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="settings-map" data-title="خريطة الإعدادات"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>خريطة الإعدادات</h1>
+<p class="lead">من القائمة الجانبية «الإعدادات». مقسّمة إلى أربع مجموعات؛ كل بند يحتاج الصلاحية المذكورة.</p>
+<div class="tbl"><table><thead><tr><th>المجموعة</th><th>البند</th><th>الصلاحية</th></tr></thead><tbody>
+<tr><td rowspan="5">إدارة المحل</td><td>بيانات المحل</td><td>الإعدادات العامة</td></tr>
+<tr><td>المستندات والطباعة (A4، A5، رول 80مم، رول 58مم)</td><td>الإعدادات العامة</td></tr>
+<tr><td>واتساب والرسائل</td><td>الإعدادات العامة</td></tr>
+<tr><td>البريد الإلكتروني</td><td>إعدادات حساب البريد (للمدير)</td></tr>
+<tr><td>حقول بطاقة الصنف</td><td>الإعدادات العامة</td></tr>
+<tr><td rowspan="3">الإدارة المالية</td><td>الشركاء</td><td>تسجيل حركات الخزينة وإدارة الشركاء</td></tr>
+<tr><td>الأرصدة الافتتاحية</td><td>إدخال الأرصدة الافتتاحية</td></tr>
+<tr><td>الضريبة</td><td>تعديل الإعدادات الضريبية (للمدير)</td></tr>
+<tr><td rowspan="3">الأمان والبيانات</td><td>المستخدمون والصلاحيات</td><td>المستخدمون والصلاحيات</td></tr>
+<tr><td>سجل العمليات</td><td>المستخدمون والصلاحيات</td></tr>
+<tr><td>النسخ الاحتياطي والاستعادة</td><td>بلا شرط</td></tr>
+<tr><td rowspan="2">تفضيلات البرنامج</td><td>المظهر والخطوط</td><td>بلا شرط</td></tr>
+<tr><td>اختصارات لوحة المفاتيح</td><td>بلا شرط</td></tr>
+</tbody></table></div>
+<h2>بيانات المحل</h2>
+<p>المعلومات الأساسية (اسم المحل *، النشاط، العنوان، مواعيد العمل)، بيانات الاتصال (هاتف 1 *، هاتف 2، واتساب المحل، فيسبوك أو موقع)، البيانات القانونية («المحل مسجل ضريبيًا»، الرقم الضريبي، السجل التجاري)، وشعار المحل (اختيار شعار / إزالة؛ png أو jpg).</p>
+<h2>الضريبة</h2>
+<p>«تفعيل ضريبة القيمة المضافة» مع «النسبة %»؛ التغيير يسري على المستندات الجديدة فقط. كذلك «ضريبة فوائد التقسيط» مع السعر المرجعي وتاريخ سريانه وأساس حساب الحد المعفى (سعر البضاعة قبل الضريبة وهو الافتراضي، أو شاملًا الضريبة).</p>
+<h2>المظهر</h2>
+<p>الوضع الفاتح/الداكن من زر الشمس أو القمر في الشريط العلوي (Ctrl+D)، ونوع الخط وحجمه ثم «تطبيق».</p>
+<h2>الاختصارات</h2>
+<div class="tbl"><table><tbody>
+<tr><td>F2</td><td>البحث في القوائم أو عن صنف في نقطة البيع</td></tr>
+<tr><td>Ctrl+N</td><td>إضافة جديد في القوائم عند توفر الصلاحية</td></tr>
+<tr><td>Esc</td><td>إغلاق النافذة أو إخفاء ملخص القائمة</td></tr>
+<tr><td>Ctrl+S</td><td>تنفيذ الإجراء الرئيسي في النوافذ التي تدعمه</td></tr>
+<tr><td>F4 / F8 / F9</td><td>نقطة البيع: اختيار العميل / طريقة الدفع / اعتماد الفاتورة</td></tr>
+<tr><td>Ctrl+B</td><td>طي الشريط الجانبي أو فتحه</td></tr>
+<tr><td>Ctrl+D</td><td>التبديل بين الفاتح والداكن</td></tr>
+<tr><td>Ctrl+L</td><td>تسجيل الخروج</td></tr>
+<tr><td>Ctrl+Q</td><td>إغلاق البرنامج</td></tr>
+</tbody></table></div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="backup" data-title="النسخ الاحتياطي والاستعادة"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>النسخ الاحتياطي والاستعادة</h1>
+<p class="lead">قاعدة بيانات واحدة فيها كل المحل. فقدها يعني فقد المحل محاسبيًا، لذلك النسخ مشفّرة وعلى ثلاث طبقات.</p>
+<div class="tbl"><table><thead><tr><th>الطبقة</th><th>أين ومتى</th></tr></thead><tbody>
+<tr><td>نسخة محلية مشفّرة</td><td>على نفس الجهاز، يوميًا عند أول تشغيل، وقبل تحديث البرنامج، وقبل أي استعادة.</td></tr>
+<tr><td>نسخة الفلاشة</td><td>مجلد خارجي تحدده؛ تُنسخ إليه عند الطلب وعند إغلاق البرنامج متى كانت موصولة.</td></tr>
+<tr><td>مفتاح الاسترداد</td><td>ورقة خارج المحل بعيدًا عن الجهاز والفلاشة؛ يُكتب مرة عند الإعداد.</td></tr>
+</tbody></table></div>
+<h2>الشاشة: الإعدادات ← النسخ الاحتياطي والاستعادة</h2>
+<ul>
+<li>مؤشرات: «آخر نسخة على الجهاز» و«نسخة الفلاشة» و«آخر اختبار استعادة».</li>
+<li>«نسخ الآن»: نسخة يدوية فورية. «مجلد الفلاشة». «الأمان والاسترداد».</li>
+<li>«النسخ المحفوظة»: القائمة، مع «اختبار النسخة المختارة» و«نسخ أحدث نسخة للفلاشة».</li>
+</ul>
+<h2>الاحتفاظ</h2>
+<p>يبقى آخر 14 نسخة يومية، وآخر نسخة من كل شهر لآخر 12 شهرًا، وحتى 5 من كل نوع آخر (يدوية، قبل تحديث البرنامج، أمان قبل الاستعادة).</p>
+<h2>متى تتحول الحالة إلى تنبيه</h2>
+<ul><li>نسخة محلية أقدم من يومين: أحمر.</li>
+<li>الفلاشة: أصفر بعد 7 أيام بلا نسخة، وأحمر بعد 14. وإن لم تُحدَّد فلاشة أصلًا يبقى تنبيه دائم.</li>
+<li>اختبار استعادة تلقائي كل 7 أيام.</li></ul>
+<h2>الاستعادة</h2>
+<p>على جهاز جديد: افتح البرنامج واختر «استعادة من نسخة احتياطية»، اختر ملف .mtb، واكتب كلمة مرور النسخ أو مفتاح الاسترداد. تحتاج صلاحية «الاستعادة من نسخة احتياطية». قبل الاستعادة يأخذ البرنامج نسخة أمان.</p>
+<div class="box bad">لا تضع المجلد الخارجي على قرص الجهاز نفسه. ولو ضاع المفتاح وكلمة المرور معًا فلا استعادة؛ التشفير بلا باب خلفي.</div>
+<div class="box ok"><b>جرّب مرة:</b> استعد نسخة فعلية على جهاز ثانٍ كل فترة. الاختبار الآلي يثبت سلامة الملف لا جاهزية جهاز بديل.</div><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="license" data-title="الترخيص والتفعيل"><p class="crumb">دليل Morv Tires / البدء والإعدادات</p><h1>الترخيص والتفعيل</h1>
+<ol class="steps">
+<li>افتح نافذة «تفعيل Morv Tires».</li>
+<li>انسخ «رمز الجهاز» (زر «نسخ») أو احفظه كملف («حفظ الملف») وأرسله إلى Morv للحصول على ترخيص تجريبي أو دائم.</li>
+<li>أدخل «رمز التفعيل» أو اضغط «استيراد ملف الترخيص».</li>
+</ol>
+<div class="tbl"><table><thead><tr><th>الحالة المعروضة</th><th>المعنى</th></tr></thead><tbody>
+<tr><td>ترخيص دائم</td><td>يعمل البرنامج كاملًا.</td></tr>
+<tr><td>التجربة: N يوم متبقٍ</td><td>تعمل ثم تنتهي.</td></tr>
+<tr><td>انتهت التجربة — قراءة فقط</td><td>تبقى البيانات للاطلاع ولا يمكن الترحيل.</td></tr>
+<tr><td>صحّح ساعة الجهاز — قراءة فقط</td><td>ساعة الجهاز غير منطقية؛ صححها.</td></tr>
+<tr><td>الترخيص غير ساري / غير متاح — قراءة فقط</td><td>فعّل ترخيصًا صالحًا.</td></tr>
+</tbody></table></div><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="suppliers" data-title="تسجيل مورد"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل مورد</h1>
+<p class="lead">كل فاتورة شراء ومرتجع ودفعة تُربط بمورد، فسجّله أولًا.</p>
+<div class="box"><b>أين؟</b> القائمة الجانبية ← «الموردون» ← «مورد جديد» (أو Ctrl+N). تحتاج صلاحية «إضافة وتعديل الموردين».</div>
+<h2>الحقول</h2>
+<div class="tbl"><table><thead><tr><th>الحقل</th><th>الشرح</th></tr></thead><tbody>
+<tr><td>اسم المورد *</td><td>إلزامي. رسالة الخطأ: «اسم المورد مطلوب».</td></tr>
+<tr><td>رقم الموبايل *</td><td>إلزامي: 11 رقمًا يبدأ بـ 01. وإلا: «رقم الموبايل 11 رقمًا يبدأ بـ 01».</td></tr>
+<tr><td>العنوان، ملاحظات</td><td>اختياريان.</td></tr>
+<tr><td>اسم المسؤول / المندوب، هاتف إضافي</td><td>للتواصل.</td></tr>
+<tr><td>مدة السداد (أيام)</td><td>صفر = نقدي. تُستخدم في تقرير أعمار ديون الموردين.</td></tr>
+<tr><td>حد الائتمان الممنوح لنا</td><td>سقف الدين الذي يقبله المورد منك. لا يكون سالبًا.</td></tr>
+<tr><td>نوع التوريد</td><td>إطارات، بطاريات، إطارات وبطاريات، أخرى.</td></tr>
+<tr><td>طريقة السداد المفضلة</td><td>نقدي، تحويل بنكي، InstaPay / محفظة.</td></tr>
+<tr><td>السجل التجاري، رقم التسجيل الضريبي، بيانات التحويل</td><td>اختيارية. حالة القيمة المضافة: غير محدد، غير مسجل، مسجل.</td></tr>
+</tbody></table></div>
+<h2>رسائل قد تظهر</h2>
+<ul><li>«يوجد مورد مسجّل بنفس الرقم: ...» لا يُسجَّل موردان بنفس الموبايل.</li>
+<li>«مدة السداد وحد الائتمان لا يكونان سالبين».</li>
+<li>«للمورد مستندات مسجّلة؛ أوقفه بدل حذفه».</li></ul>
+<h2>بعد الحفظ</h2>
+<p>اضغط صف المورد لترى بطاقته: بيانات التواصل والسداد، عدد فواتير الشراء وإجماليها. الأزرار: «تعديل»، «إيقاف» / «تفعيل»، «مرتجع للمورد»، «مرتجعات المورد»، وسجل التواصل وكشف الحساب (واتساب) والإرسال بالبريد. المورد الموقوف لا يُحذف ويمكن إعادة تفعيله. المرشحات: «الكل» و«الموقوفون».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="customers" data-title="تسجيل عميل"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل عميل</h1>
+<div class="box"><b>أين؟</b> «العملاء» ← «عميل جديد». صلاحية «إضافة وتعديل العملاء» (الكاشير يملكها افتراضيًا).</div>
+<div class="tbl"><table><thead><tr><th>الحقل</th><th>الشرح</th></tr></thead><tbody>
+<tr><td>اسم العميل *</td><td>إلزامي («اسم العميل مطلوب»). الخانة تقترح اسمًا ثلاثيًا على الأقل.</td></tr>
+<tr><td>رقم الموبايل *</td><td>11 رقمًا يبدأ بـ 01، ولا يتكرر: «يوجد عميل مسجّل بنفس الرقم: ...».</td></tr>
+<tr><td>فئة السعر</td><td>قطاعي، جملة، جملة الجملة. تغييرها يحتاج صلاحية «تعديل أسعار البيع». تحدد أي سعر للصنف يُطبَّق عليه.</td></tr>
+<tr><td>نوع العميل</td><td>فرد، ورشة / مركز صيانة، شركة / أسطول، تاجر.</td></tr>
+<tr><td>حد البيع الآجل</td><td>0 = «لا يُسمح بالآجل».</td></tr>
+<tr><td>مدة السداد (أيام)</td><td>مدة الائتمان. لا يكون حد الآجل ولا مدته سالبًا.</td></tr>
+<tr><td>الرقم القومي</td><td>اختياري، 14 رقمًا يبدأ بـ 2 أو 3 وتُفحص خانات الميلاد والمحافظة. <b>إلزامي عند إنشاء عقد تقسيط</b>، ويُعرض مخفيًا بعد الحفظ (آخر 4 أرقام فقط).</td></tr>
+<tr><td>جهة العمل، هاتف إضافي، الرقم الضريبي / السجل</td><td>اختيارية. الرقم الضريبي للشركات.</td></tr>
+<tr><td>ملاحظات</td><td>تظهر للكاشير عند اختيار العميل في الفاتورة.</td></tr>
+<tr><td>المركبات</td><td>«إضافة مركبة» و«حذف المختارة»: الماركة والموديل واللوحة. يمكن البحث بالعميل من رقم اللوحة.</td></tr>
+</tbody></table></div>
+<h2>من بطاقة العميل</h2>
+<p>زر «الحساب» فيه: «سند قبض»، «عربون»، «سجل السندات»، «كشف الحساب». وكذلك «تعديل» و«إيقاف» / «تفعيل» (يخفيه من البيع دون حذفه). لا يُحذف عميل له مستندات: «للعميل مستندات مسجّلة؛ أوقفه بدل حذفه».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="items" data-title="تسجيل صنف"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>تسجيل صنف</h1>
+<div class="box"><b>أين؟</b> «المخزون» ← تبويب «الأصناف» ← «صنف جديد». صلاحية «إضافة وتعديل الأصناف».</div>
+<p>أنواع الصنف: <b>إطار</b>، <b>بطارية</b>، <b>خدمة</b> (الخدمة لا مخزون لها ولا حد طلب).</p>
+<ol class="steps">
+<li>اختر «نوع الصنف». تتغير الحقول بحسب النوع.</li>
+<li>الماركة مطلوبة («الماركة مطلوبة»). للإطار اكتب المقاس مثل <code>205/55R16</code> ويُفحص تنسيقه. إن تركت الاسم والكود فارغين يُقترحان من الماركة والمقاس.</li>
+<li>«الكود الداخلي» مطلوب ولا يتكرر («الكود مستخدم للصنف: ...»). الباركود اختياري، 4 خانات على الأقل ولا يتكرر.</li>
+<li>الأسعار: «قطاعي» مطلوب وأكبر من صفر، ثم «جملة» و«جملة الجملة». كلها أكبر من صفر.</li>
+<li>«حد الطلب»: الكمية التي عندها يظهر الصنف في تقرير حد الطلب. لا يكون سالبًا.</li>
+<li>المعاملة الضريبية: خاضع للضريبة، معفى، أو خاضع بنسبة صفر. «نسبة خاصة (%)» للصنف الخاضع فقط وتركها فارغة تعني النسبة العامة، وتعديلها للمدير فقط.</li>
+<li>«حفظ».</li>
+</ol>
+<div class="box warn"><b>انتبه:</b> لا يمكن تغيير نوع صنف له حركات («أنشئ صنفًا جديدًا»)، ولا حذفه: يُوقف فقط.</div>
+<h2>حقول مخصصة</h2>
+<p>«الإعدادات ← حقول بطاقة الصنف»: لكل مجموعة (مشترك، إطار، بطارية، خدمة) تحدد: إظهار، إلزامي، في الطباعة، فلتر بحث. «إضافة حقل مخصص» بنوع نص أو رقم أو قائمة اختيارات (مفصولة بـ |) أو نعم/لا. الحقول الأساسية لا تُخفى.</p>
+<h2>البحث</h2>
+<p>الشاشة تبحث بالاسم والكود والمقاس والباركود (F2)، وبمرشحات: الكل، إطارات، بطاريات، خدمات، الموقوفون.</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="dot-lots" data-title="الدفعات ورمز DOT"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>الدفعات ورمز DOT</h1>
+<p class="lead">DOT أربع خانات: أسبوع التصنيع ثم السنة. مثال <code>2324</code> = الأسبوع 23 من 2024. كل استلام إطارات يُسجَّل دفعة بـ DOT وتكلفتها.</p>
+<ul>
+<li>الأسبوع من 01 إلى 53، والأسبوع 1 يبدأ أول يوم أحد من السنة. رمز غير صالح: «رمز DOT غير صالح (المطلوب أسبوع وسنة مثل 2324)».</li>
+<li>تاريخ تصنيع في المستقبل يُرفض.</li>
+<li>الصرف يتم من <b>الأقدم أولًا</b> (FIFO)؛ اختيار دفعة أحدث يحتاج صلاحية «اختيار دفعة DOT غير الأقدم عند الصرف».</li>
+</ul>
+<h2>الشاشة</h2>
+<p>«المخزون» ← «الدفعات (DOT)»: الصنف، الدفعة، الاستلام، المستلم، المتبقي، تكلفة الوحدة. مرشح «بها رصيد» أو «كل الدفعات». بطاقة الدفعة فيها «أسعار بيع الدفعة» إن أردت سعرًا خاصًا لها، وإلا فالسعر يتبع الصنف، وحركات الدفعة (استلام، صرف، مرتجع، زيادة/عجز جرد، رصيد افتتاحي).</p>
+<h2>الجرد والتسويات</h2>
+<p>تبويب «الجرد والتسويات»: الرصيد والدفعات وحد الطلب والقيمة الدفترية (لمن يملك رؤية التكلفة)، وأزرار «تشغيل المطابقة» و«سجل التسويات».</p><p class="stamp">مصدر المعلومات: مبني على قراءة الكود · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="opening-balances" data-title="الأرصدة الافتتاحية"><p class="crumb">دليل Morv Tires / الأطراف والأصناف</p><h1>الأرصدة الافتتاحية</h1>
+<p class="lead">لتبدأ على البرنامج وعندك نقد وبضاعة وديون سابقة. تُدخل مرة واحدة، وتتوازن: <b>الأصول − الالتزامات = حقوق الملكية</b>.</p>
+<div class="box"><b>أين؟</b> الإعدادات ← الإدارة المالية ← «الأرصدة الافتتاحية» ← «إدخال الأرصدة الافتتاحية». صلاحية «إدخال الأرصدة الافتتاحية وعكسها».</div>
+<ol class="steps">
+<li>حدّد «تاريخ بدء التشغيل *» (لا يكون بعده مستند أسبق منه: «يوجد مستند بتاريخ ... أسبق من تاريخ بدء التشغيل»).</li>
+<li>أضف أسطرًا بحسب «النوع *»: نقدية/بنك/أصل/التزام، رصيد عميل، رصيد مورد، رأس مال شريك، جاري شريك، أرباح مرحّلة، أو مخزون (الصنف + الكمية + تكلفة الوحدة + DOT).</li>
+<li>راقب إجماليات الأصول والالتزامات وحقوق الملكية و«الفرق». الحالة تظهر «غير متوازن: راجع الفرق» أو «متوازن — جاهز للاعتماد».</li>
+<li>«اعتماد الأرصدة» (يلزم معاينة القيود والتوازن أولًا).</li>
+</ol>
+<h2>الحسابات المسموحة</h2>
+<ul><li>أصول: الصندوق 1110، العهد 1120، بنك التحويلات 1210، بنك البطاقات 1220، المحافظ 1230، مصروفات مقدمة 1510، الأصول الثابتة 1610.</li>
+<li>التزامات: مصروفات مستحقة 2310. وأرصدة العملاء (1310) والموردين (2110) تدخل بأسمائهم.</li>
+<li>حقوق الملكية: رأس مال الشريك، جاري الشريك (الموجب للشريك)، الأرباح المرحلة.</li></ul>
+<h2>القواعد</h2>
+<ul><li>سطر واحد لكل حساب أو طرف: «مكرر».</li>
+<li>رصيد العميل أو المورد موجب، ورأس المال موجب.</li>
+<li>الأصناف: الكمية عدد صحيح موجب، والصنف نشط ومخزّن.</li>
+<li>لا يُقبل ما دام الحساب الانتقالي 3500 غير مصفّر.</li>
+<li>لا يُدخَل رصيد ثانٍ والأول ساري: «اعكسه أولًا».</li></ul>
+<h2>العكس</h2>
+<p>«عكس الأرصدة الافتتاحية» بإدخال «سبب العكس *». يُسجَّل مستند عكسي ولا يُقبل إلا قبل بدء أي مستند آخر. وإن كانت وحدات من المخزون الافتتاحي قد صُرفت: «لا يمكن عكس المخزون الافتتاحي: بعض وحداته صُرفت».</p><p class="stamp">مصدر المعلومات: قراءة الكود + تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>5c06b733</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section><section class="page" id="reports-basics" data-title="شاشة التقارير: الأساسيات"><p class="crumb">دليل Morv Tires / التقارير</p><h1>شاشة التقارير: الأساسيات</h1>
 <p class="lead">كل التقارير تُفتح من مكان واحد وتعمل بالطريقة نفسها. التقارير للقراءة والتصدير فقط؛ لا تغيّر أي رصيد ولا ترحّل أي حركة.</p>
 <ol class="steps">
 <li>من القائمة الجانبية اختر «التقارير».</li>

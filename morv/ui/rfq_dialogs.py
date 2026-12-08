@@ -648,8 +648,7 @@ class QuoteDialog(DocumentDraftDialog):
         from morv.core.rfq import QuoteLine
         from morv.ui.rfq_reuse_dialog import ReuseOfferItemsDialog
         existing = {line.offered_item_id for line in self.lines}
-        dialog = ReuseOfferItemsDialog(self.session, existing, self,
-                                       allow_quantities=self.supplier_id is not None and not self.supplier.pending)
+        dialog = ReuseOfferItemsDialog(self.session, existing, self)
         if not dialog.exec():
             return
         try:

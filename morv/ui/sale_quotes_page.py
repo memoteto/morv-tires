@@ -13,12 +13,18 @@ STATE_LABELS = {
 }
 
 
+STORAGE_LABELS = {"active": "العروض", "archive": "الأرشيف", "trash": "المحذوفات"}
+STORAGE_PERMISSIONS = {"archive": "sales.quote.archive", "trash": "sales.quote.delete",
+                       "active": "sales.quote.restore"}
+
+
 class SaleQuotesPage(ListPage):
     title = "عروض أسعار المبيعات"
     add_label = "عرض سعر جديد"
     search_placeholder = "رقم العرض أو اسم العميل"
     filters_as_dropdown = True
-    filters = [("all", "كل الحالات"), *STATE_LABELS.items()]
+    filters = [("all", "كل الحالات"), *STATE_LABELS.items(),
+               ("archive", "الأرشيف"), ("trash", "المحذوفات")]
     columns = [
         ("رقم العرض", lambda r: ltr(r[1])),
         ("العميل", lambda r: r[2]),
@@ -37,8 +43,10 @@ class SaleQuotesPage(ListPage):
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
             return []
+        location = filter_key if filter_key in ("archive", "trash") else "active"
+        state = (filter_key or "all") if location == "active" else "all"
         return sale_quotes.list_quotes(con, self.session.user, query=query,
-                                       state=filter_key or "all", offset=offset)
+                                       state=state, location=location, offset=offset)
 
     def refresh(self):
         self.add_btn.setEnabled(self.can_edit())
@@ -50,6 +58,8 @@ class SaleQuotesPage(ListPage):
     def total(self):
         if not self.can_view():
             return "لا تملك صلاحية الاطلاع على عروض الأسعار"
+        if self.filter_key in ("archive", "trash"):
+            return STORAGE_LABELS[self.filter_key] + " · اختر عرضًا لمعاينته"
         return "عروض أسعار المبيعات · اختر عرضًا لمعاينته"
 
     def _on_fetch_done(self, rows, err, keep_id, gen):
@@ -73,6 +83,8 @@ class SaleQuotesPage(ListPage):
         self.summary_section("بيانات العرض", "calendar")
         details = [("تاريخ العرض", ltr(quote["issued"])), ("صالح حتى", ltr(quote["expires"])),
                    ("الإصدار", ltr(str(quote["revision_no"])))]
+        if quote["location"] != "active":
+            details.append(("موضع العرض", STORAGE_LABELS[quote["location"]]))
         if quote["notes"]:
             details.append(("ملاحظات", quote["notes"]))
         if quote["reason"]:
@@ -104,20 +116,27 @@ class SaleQuotesPage(ListPage):
                         ("ضريبة القيمة المضافة", ltr(fmt(totals["tax_total"])))]
         details.append(("الإجمالي النهائي", ltr(fmt(totals["total"]))))
         self.summary_details(details)
-        from morv.ui.sale_quote_actions import STATE_ACTIONS, QuoteHistoryDialog, QuoteStateDialog
+        from morv.ui.sale_quote_actions import (STATE_ACTIONS, STORAGE_ACTIONS, QuoteHistoryDialog,
+                                                QuoteStateDialog, QuoteStorageDialog)
         from morv.ui.sale_quote_documents import open_document
 
         revision = quote["revision_id"]
-        menu = [("sale.quote.history", "سجل العرض",
+        menu = [("sale.quote.history", "سجل الإصدارات والحالات",
                  lambda: self._show_history(QuoteHistoryDialog, row_id), True)]
-        if self.can_edit() and quote["state"] != "cancelled":
-            label = "تجديد العرض" if quote["expired"] else "تعديل العرض"
+        if self.can_edit() and quote["location"] == "active" and quote["state"] != "cancelled":
+            label = "تجديد عرض منتهي" if quote["expired"] else "تعديل عرض السعر"
             menu.insert(0, ("sale.quote.edit", label, lambda: self.open_dialog(row_id), True))
             for target in sale_quotes.allowed_states(quote["state"]):
                 if target == "cancelled" and not self.session.can("sales.quote.cancel"):
                     continue
                 menu.append(("sale.quote." + target, STATE_ACTIONS[target],
                              lambda state=target: self._change_state(QuoteStateDialog, quote, state), True))
+        if self.can_edit():
+            for target in sale_quotes.storage_actions(self.session.con, self.session.user, row_id):
+                if self.session.can(STORAGE_PERMISSIONS[target]):
+                    menu.append(("sale.quote.storage." + target, STORAGE_ACTIONS[target],
+                                 lambda location=target: self._move_storage(QuoteStorageDialog, quote, location),
+                                 True))
         self.record_feature_actions(
             [("sale.quote.document", "معاينة العرض",
               lambda: open_document(self, self.session, row_id, revision), "fa6-eye")],
@@ -147,6 +166,18 @@ class SaleQuotesPage(ListPage):
         finally:
             dlg.deleteLater()
 
+    def _move_storage(self, dialog_class, quote, location):
+        if not self.can_edit() or not self.session.can(STORAGE_PERMISSIONS[location]):
+            return
+        dlg = dialog_class(self.session, quote, location, self)
+        try:
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self.hide_preview()
+                self.open_filter("all" if location == "active" else location)
+                notify(self, "تم نقل العرض" if location != "active" else "تم استعادة العرض")
+        finally:
+            dlg.deleteLater()
+
     def open_dialog(self, row_id):
         if not self.can_edit():
             return
@@ -156,7 +187,7 @@ class SaleQuotesPage(ListPage):
         try:
             quote = (sale_quotes.get_quote(self.session.con, self.session.user, row_id)
                      if row_id is not None else None)
-            if quote is not None and quote["state"] == "cancelled":
+            if quote is not None and (quote["state"] == "cancelled" or quote["location"] != "active"):
                 self.show_preview_id(row_id)
                 return
             dlg = SaleQuoteDialog(self.session, quote, self)

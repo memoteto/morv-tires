@@ -1,13 +1,14 @@
 """Read-only supplier price history: quotes and actual purchases side by side, never averaged."""
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import rfq_prices, suppliers
 from morv.ui.document_table import DocumentTableDialog
 from morv.ui.table_model import TupleModel
+from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import DateEdit, muted, muted_icon
 from morv.ui.workers import run_async
 
@@ -15,9 +16,8 @@ PAGE = 100
 SOURCES = (("الكل", None), ("عروض الموردين", "quote"), ("فواتير الشراء الفعلية", "invoice"))
 
 
-class PriceHistoryDialog(DocumentTableDialog):
-    def __init__(self, session, parent=None, *, item_id=None, item_name='', source=None):
-        super().__init__("تاريخ أسعار الموردين", parent)
+class _PriceHistoryContent:
+    def _build_history(self, session, *, item_id=None, item_name='', source=None):
         self.session, self.page, self._serial = session, 0, 0
         self.item_id = item_id
         self.item = QLineEdit()
@@ -43,7 +43,7 @@ class PriceHistoryDialog(DocumentTableDialog):
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.start)
         row.addWidget(self.end)
-        self.body.addWidget(self.fields([("الصنف", self.item), ("المورد", self.supplier), ("المصدر", self.source),
+        self.body.addWidget(DocumentTableDialog.fields([("الصنف", self.item), ("المورد", self.supplier), ("المصدر", self.source),
                                          ("الفترة: من — إلى", period)]))
         self.note = muted("")
         self.body.addWidget(self.note)
@@ -53,7 +53,7 @@ class PriceHistoryDialog(DocumentTableDialog):
             ("سعر الوحدة", lambda p: ltr(fmt(p.unit_price)) if p.unit_price is not None else "غير مقدم"),
             ("أساس السعر", lambda p: p.basis), ("DOT", lambda p: ltr(p.dot) if p.dot else "—"),
             ("الحالة", lambda p: p.status), ("المرجع", lambda p: ltr(p.ref))])
-        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 1, 2: 3, 3: 4, 4: 1, 5: 2, 6: 2, 7: 1, 8: 2, 9: 2})
+        self.view = DocumentTableDialog.read_only_table(self.model, self.body, {0: 2, 1: 1, 2: 3, 3: 4, 4: 1, 5: 2, 6: 2, 7: 1, 8: 2, 9: 2})
         self.view.setWordWrap(True)
         self.view.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.view.columns.multiline_rows = True
@@ -65,7 +65,6 @@ class PriceHistoryDialog(DocumentTableDialog):
             paging.addWidget(widget)
         paging.addStretch(1)
         self.body.addLayout(paging)
-        self.add_close_footer()
         self.previous.clicked.connect(lambda: self.load(self.page - 1))
         self.next.clicked.connect(lambda: self.load(self.page + 1))
         self.item.textChanged.connect(lambda *_:self.search_timer.start())
@@ -132,3 +131,19 @@ class PriceHistoryDialog(DocumentTableDialog):
                 self.model.reset_rows(visible)
                 self.note.setText('تغيرت صلاحية العرض؛ حُجبت البيانات غير المسموح بها.')
         return False
+
+
+class PriceHistoryPanel(_PriceHistoryContent, QWidget):
+    def __init__(self, session, parent=None):
+        super().__init__(parent)
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(LAYOUT['document_spacing'])
+        self._build_history(session)
+
+
+class PriceHistoryDialog(_PriceHistoryContent, DocumentTableDialog):
+    def __init__(self, session, parent=None, *, item_id=None, item_name='', source=None):
+        super().__init__('تاريخ أسعار الموردين', parent)
+        self._build_history(session, item_id=item_id, item_name=item_name, source=source)
+        self.add_close_footer()

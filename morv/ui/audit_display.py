@@ -70,6 +70,8 @@ EXTRA_ACTIONS.update({
     "sale.quote.save": "حفظ عرض سعر", "sale.quote.sent": "تسجيل إرسال العرض",
     "sale.quote.accepted": "قبول العرض", "sale.quote.rejected": "رفض العرض",
     "sale.quote.cancelled": "إلغاء العرض", "whatsapp.contact.sale_quote": "محاولة تواصل واتساب: عرض سعر للعميل",
+    "sale.quote.archive": "أرشفة عرض السعر", "sale.quote.trash": "نقل عرض السعر إلى المحذوفات",
+    "sale.quote.restore": "استعادة عرض السعر",
     "email.send.begin": "محاولة إرسال بريد إلكتروني", "email.send.result": "نتيجة إرسال البريد الإلكتروني",
     "email.credential.save": "حفظ اعتماد البريد على الجهاز",
     "email.credential.remove": "إبطال اعتماد البريد على الجهاز",
@@ -106,6 +108,8 @@ _JSON_FIELDS = {
     "rfq.availability": ("mode", "quantity", "reason"),
     "sale.quote.save": ("revision", "reason"),
     **{f"sale.quote.{state}": ("revision_id", "reason") for state in ("sent", "accepted", "rejected", "cancelled")},
+    **{f"sale.quote.{action}": ("revision_id", "reason", "storage_event_id")
+       for action in ("archive", "trash", "restore")},
 }
 _CONTACT_FIELDS = ("document_id", "reference", "row_no", "phone_suffix")
 _AWARD_METHODS = {"best_complete": "أفضل عرض كامل", "suggestion": "الاختيار المقترح", "manual": "اختيار يدوي"}
@@ -203,6 +207,8 @@ def _json_detail(action, detail):
             parts = [mode, f"الكمية: {ref('quantity')}"]
         else:
             parts = [f"مرجع الإصدار: {ref('revision_id')}"]
+        if "storage_event_id" in fields:
+            parts.append(f"مرجع عملية النقل: {ref('storage_event_id')}")
         if "reason" in fields and string("reason"):
             parts.append(f"السبب: {string('reason')}")
         return " · ".join(parts)

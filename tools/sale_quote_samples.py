@@ -1,7 +1,8 @@
 """Capture real saved sales quotes and their central WhatsApp workflow with fake data."""
 
 QUOTE_CAPTURE_STATES = ("document", "historical", "history", "state", "wa_choose", "wa_message",
-                        "wa_long", "document_long")
+                        "wa_long", "document_long", "storage_trash", "storage_archive",
+                        "storage_restore", "storage_hidden")
 
 
 def capture_quote_documents(win, session, app, out, tag, report, screen_h, capture, settle):
@@ -13,7 +14,7 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
     from morv.core.whatsapp import WhatsAppError
     from morv.infra import sale_quotes, shop, whatsapp, whatsapp_quote
     from morv.infra.db.connection import transaction
-    from morv.ui.sale_quote_actions import QuoteHistoryDialog, QuoteStateDialog
+    from morv.ui.sale_quote_actions import QuoteHistoryDialog, QuoteStateDialog, QuoteStorageDialog
     from morv.ui.sale_quote_documents import QuoteDocumentPreview, QuoteShareDialog, _write_image
     from morv.ui.widgets import dispose
 
@@ -150,6 +151,44 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
                         raise RuntimeError(f"audit: quote WhatsApp horizontal overflow at {tag}/{state}")
             finally:
                 dispose(dlg, app)
+        disposable = save("storage", (line,))
+        draft = sale_quotes.get_quote(con, by, disposable.quote_id)
+
+        def moved(data, target):
+            sale_quotes.move_quote(
+                con, by, quote_id=data["quote_id"], expected_revision=data["revision_id"],
+                expected_state=data["state"], expected_storage_event=data["storage_event_id"],
+                request_key=f"audit-sq-{tag}-storage-{target}", location=target, reason="اختبار الأرشفة")
+            return sale_quotes.get_quote(con, by, data["quote_id"])
+
+        def capture_move(data, target, name):
+            dialog = QuoteStorageDialog(session, data, target, win)
+            try:
+                dialog.show()
+                shot(dialog, name)
+                if not dialog.save_btn.isVisibleTo(dialog):
+                    raise RuntimeError(f"audit: storage confirm unreachable at {tag}/{name}")
+            finally:
+                dispose(dialog, app)
+
+        capture_move(draft, "trash", "storage_trash")
+        hidden = moved(draft, "trash")
+        capture_move(hidden, "active", "storage_restore")
+        dlg = QuoteDocumentPreview(session, hidden, win)
+        try:
+            dlg.show()
+            shot(dlg, "storage_hidden")
+            if dlg.save_btn.isEnabled():
+                raise RuntimeError("audit: hidden quote export must be disabled")
+        finally:
+            dispose(dlg, app)
+        restored = moved(hidden, "active")
+        sale_quotes.set_state(con, by, quote_id=restored["quote_id"], expected_revision=restored["revision_id"],
+                              request_key=f"audit-sq-{tag}-storage-cancel", state="cancelled", reason="اختبار")
+        cancelled = sale_quotes.get_quote(con, by, disposable.quote_id)
+        capture_move(cancelled, "archive", "storage_archive")
+        moved(cancelled, "archive")
+
         after = {table: con.execute(f"SELECT * FROM {table}").fetchall() for table in before}
         if before != after:
             raise RuntimeError("audit: quote workflow changed financial or stock records")
