@@ -17,6 +17,7 @@ ENTITIES = {
     "stock_lot": "دفعة مخزون", "stock_adjustment": "تسوية مخزون", "item": "صنف",
     "customer": "عميل", "supplier": "مورد", "user": "مستخدم", "partner": "شريك",
     "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
+    "personal_creditor": "مسؤول مموّل", "personal_funding": "مستحقات مسؤول",
     "bank_reconciliation": "مطابقة بنك", "installment_contract": "عقد تقسيط",
     "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل",
     "customer_deposit": "عربون عميل", "interest_recognition": "إثبات فوائد التقسيط",

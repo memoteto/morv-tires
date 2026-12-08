@@ -52,6 +52,10 @@ class LiveAlertsTest(_Base):
         self.buy('2026-10-21', 100000)
         self.buy('2026-11-10', 50000)
         self.assertEqual(self.alerts()['supplier_due'].amount, 100000)
+        funder = treasury.add_partner(self.con, self.admin, 'ممول الاختبار')
+        treasury.post_movement(self.con, self.admin, request_key=self.key('fund'), kind='partner_deposit',
+                               amount=180000, memo='تمويل اختبار', money_account='1110',
+                               partner_id=funder.id, movement_date=self.day)
         treasury.post_movement(self.con, self.admin, request_key=self.key('pay'), kind='supplier_payment',
                                amount=30000, memo='سداد', money_account='1110', supplier_id=self.sup,
                                movement_date=self.day, confirmed=True)

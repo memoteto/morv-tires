@@ -99,6 +99,22 @@ class SafeCountTest(unittest.TestCase):
         self.assertEqual(ledger.account_balance(self.con, "2330"), 0)
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
+    def test_spent_safe_overage_cannot_be_cancelled_until_funded(self):
+        first = self.count(counted=81_000, memo="زيادة")
+        self.post("1210", "1130", 81_000)
+        before = safe_count.latest_count(self.con)
+        args = dict(request_key="safe-cancel-001", count_id=first.id, memo="تصحيح")
+        with self.assertRaisesRegex(ledger.LedgerError, "رصيد الحساب الدافع لا يكفي"):
+            safe_count.cancel_count(self.con, self.admin, **args)
+        self.assertEqual(safe_count.latest_count(self.con), before)
+        self.assertEqual(ledger.account_balance(self.con, "2330"), -1000)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.post("1130", "1210", 1000)
+        safe_count.cancel_count(self.con, self.admin, **args)
+        self.assertIsNone(safe_count.latest_count(self.con))
+        self.assertEqual(ledger.account_balance(self.con, "2330"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+
     def test_counts_are_immutable(self):
         self.count()
         for sql in ("UPDATE safe_counts SET counted = 1", "DELETE FROM safe_counts"):

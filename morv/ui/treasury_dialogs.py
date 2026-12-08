@@ -9,7 +9,9 @@ from morv.core.text import ltr
 from morv.infra import cash_closing, ledger, safe_count, suppliers, treasury, treasury_view
 from morv.infra.cash_closing import ClosingError
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
+from morv.ui import guidance_dialog
 from morv.ui.guidance_dialog import confirm_warnings
+from morv.ui.funding_dialog import post_with_funding
 from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted
 
@@ -226,12 +228,14 @@ class MovementDialog(Modal):
                         expected=self._vat_position, reference=self.reference.text(),
                         money_account=None if kind == "vat_settlement" else self.money.currentData())
         try:
-            try:
-                self.saved = post(self.session.con, self.session.user, **args)
-            except NeedsConfirmation as e:
-                if not confirm_warnings(self, e, "تأكيد حركة الخزينة", ask):
-                    return
-                self.saved = post(self.session.con, self.session.user, confirmed=True, **args)
+            self.saved = post_with_funding(
+                self, self.session, lambda **extra: post(self.session.con, self.session.user, **args, **extra),
+                lambda e: confirm_warnings(self, e, "تأكيد حركة الخزينة", ask))
+            if self.saved is None:
+                return
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (TreasuryError, ledger.LedgerError) as e:
             if kind in treasury.VAT_KINDS:
                 current = self._vat_position
@@ -261,6 +265,9 @@ class ReverseDialog(Modal):
         try:
             self.saved = treasury.reverse_movement(self.session.con, self.session.user, request_key=self._key,
                                                    movement_id=self.movement_id, memo=self.memo.text())
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (TreasuryError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
@@ -348,6 +355,9 @@ class CloseDialog(Modal):
                 self.saved = cash_closing.close_day(self.session.con, self.session.user, **args)
             else:
                 self.saved = self._close_and_hand_over(args, handover)
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (ClosingError, TreasuryError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return

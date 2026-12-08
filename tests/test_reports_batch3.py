@@ -152,6 +152,10 @@ class SupplierBalancesTest(_Shop):
         t = reports.supplier_balances(self.con, "2026-12-31")
         self.assertEqual(t.rows[0][1][1:], (530000, 0, 530000))
         self.assertIn("يطابق الدفتر", t.subtitle)
+        funder = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        treasury.post_movement(self.con, self.admin, request_key=self.key("fund"), kind="partner_deposit",
+                               amount=100000, memo="تمويل اختبار", money_account="1230",
+                               partner_id=funder.id, movement_date="2026-11-14")
         moved = treasury.post_movement(self.con, self.admin, request_key=self.key("pay"), kind="supplier_payment",
                                        amount=100000, memo="سداد", money_account="1230", supplier_id=self.sup,
                                        movement_date="2026-11-15", confirmed=True)

@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from morv.core.guidance import Guidance
 from morv.core.text import ltr
@@ -61,10 +61,11 @@ class GuidanceDialog(Modal):
         self.primary.clicked.connect(self.reject)
         self.add_footer_widget(self.primary)
         if guidance.proceed_label:
-            self.proceed = danger_button(guidance.proceed_label)
+            self.proceed = (QPushButton(guidance.proceed_label) if guidance.split_actions
+                            else danger_button(guidance.proceed_label))
             self.proceed.setAutoDefault(False)          # Enter must never post a warned operation
             self.proceed.clicked.connect(self._proceed)
-            self.add_footer_widget(self.proceed)
+            self.add_footer_widget(self.proceed, trailing=guidance.split_actions)
 
     def _tiles(self) -> QWidget:
         box = QWidget()

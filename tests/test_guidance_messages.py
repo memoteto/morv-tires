@@ -10,7 +10,7 @@ from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleError, SaleLineIn
-from morv.infra.treasury import NeedsConfirmation
+from morv.infra.treasury import FundingRequired, NeedsConfirmation
 
 
 class GuidanceDataTest(unittest.TestCase):
@@ -106,26 +106,29 @@ class TreasuryBalanceWarningTest(_Base):
         base.update(kw)
         return treasury.post_movement(self.con, by, **base)
 
-    def test_the_warning_names_the_account_balance_request_and_shortfall(self):
-        with self.assertRaises(NeedsConfirmation) as ctx:
+    def test_the_refusal_names_the_account_balance_request_and_shortfall(self):
+        with self.assertRaises(FundingRequired) as ctx:
             self.move(self.admin)
-        warning = ctx.exception.warnings[0]
+        warning = str(ctx.exception)
         self.assertIn("رصيد الحساب الدافع لا يكفي", warning)
         for part in ("3,500.00", "5,000.00", "1,500.00"):
             self.assertIn(part, warning)
         self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
-        detail, = ctx.exception.guidances
+        detail = ctx.exception.guidance
         self.assertEqual((detail.kind, detail.headline, detail.proceed_label),
-                         ("warning", "رصيد الصندوق غير كافٍ", "متابعة رغم العجز"))
+                         ("error", "رصيد الصندوق غير كافٍ", ""))
         self.assertEqual([(f.label, f.value, f.emphasis) for f in detail.facts],
                          [("الرصيد المتاح", "3,500.00 ج.م", False), ("المبلغ المطلوب", "5,000.00 ج.م", False),
                           ("العجز", "1,500.00 ج.م", True)])
-        self.move(self.admin, confirmed=True)        # still a warning, never a refusal
+        with self.assertRaises(FundingRequired):
+            self.move(self.admin, confirmed=True)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 350_000)
 
     def test_other_warnings_travel_with_the_short_cash_guidance(self):
-        self.move(self.admin, confirmed=True)
+        bank = dict(money_account="1210", other_account="1110")
+        self.move(self.admin, confirmed=True, **bank)
         with self.assertRaises(NeedsConfirmation) as ctx:
-            self.move(self.admin)
+            self.move(self.admin, **bank)
         self.assertEqual(len(ctx.exception.warnings), 2)
         detail, = ctx.exception.guidances
         self.assertEqual(detail.notes, (ctx.exception.warnings[1],))
@@ -134,14 +137,15 @@ class TreasuryBalanceWarningTest(_Base):
     def test_a_user_without_treasury_view_gets_no_balance_figures(self):
         helper = users.create_user(self.con, self.admin, "helper", "مساعد", "Helper12345", "cashier")
         users.set_permission(self.con, self.admin, helper.id, "treasury.manage", True)
-        with self.assertRaises(NeedsConfirmation) as ctx:
+        with self.assertRaises(FundingRequired) as ctx:
             self.move(helper)
-        warning = ctx.exception.warnings[0]
+        warning = str(ctx.exception)
         self.assertIn("رصيد الحساب الدافع لا يكفي", warning)
         for figure in ("3,500.00", "1,500.00"):
             self.assertNotIn(figure, warning)
-        detail, = ctx.exception.guidances
+        detail = ctx.exception.guidance
         self.assertEqual(detail.facts, ())
+        self.assertEqual(detail.proceed_label, "")
         self.assertNotIn("3,500.00", detail.text())
 
 

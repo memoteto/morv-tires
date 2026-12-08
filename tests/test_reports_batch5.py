@@ -13,6 +13,10 @@ class SupplierAgingTest(Base):
     def setUp(self):
         super().setUp()
         self.con.execute("UPDATE suppliers SET payment_days = 30")
+        funder = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        treasury.post_movement(self.con, self.admin, request_key="aging-fund-0001", kind="partner_deposit",
+                               amount=130000, memo="تمويل اختبار", money_account="1110",
+                               partner_id=funder.id, movement_date="2026-11-01")
 
     def pay(self, amount, day="2026-11-15"):
         self.n += 1
