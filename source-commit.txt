@@ -1,0 +1,5 @@
+source_ref=fix/rel02-atomic-customer-authorization
+source_sha=12dcb13f7c54eaa4876a11220cd2834e79cdbc2a
+checkout_sha=ca88b55888cdae5ee9555bcd398a70665ad98d13
+run_id=48063248439
+run_attempt=1
