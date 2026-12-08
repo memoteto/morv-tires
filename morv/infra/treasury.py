@@ -156,7 +156,8 @@ def personal_history(con, by, creditor_id: int) -> list[tuple]:
     if not has_permission(con, by, "treasury.view"):
         raise TreasuryError("لا تملك صلاحية عرض المستحقات")
     return con.execute(
-        "SELECT id,number,kind,movement_date,amount,effect,money_account,memo,reverses_id,"
+        "SELECT id,number,kind,movement_date,amount,effect,"
+        "coalesce(money_account,(SELECT name FROM suppliers WHERE id=d.supplier_id)),memo,reverses_id,"
         "(SELECT r.id FROM personal_funding_documents r WHERE r.reverses_id=d.id) "
         "FROM personal_funding_documents d WHERE creditor_id=? ORDER BY movement_date DESC,id DESC",
         (creditor_id,)).fetchall()
@@ -186,7 +187,7 @@ def _personal_replay(con, key, digest):
 
 
 def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, effect, account, memo,
-                          reverses=None) -> PostedPersonalFunding:
+                          reverses=None, *, supplier_id=None) -> PostedPersonalFunding:
     _require_personal(con, by)
     if not con.in_transaction:
         raise TreasuryError("مستند المستحقات يحتاج معاملة مفتوحة")
@@ -196,9 +197,21 @@ def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, 
     if type(creditor_id) is not int or not con.execute("SELECT 1 FROM personal_creditors WHERE id=?",
                                                        (creditor_id,)).fetchone():
         raise TreasuryError("المسؤول غير موجود")
-    if type(amount) is not int or not 0 < amount <= MAX_MINOR or account not in MONEY_ACCOUNTS or not memo:
+    if type(amount) is not int or not 0 < amount <= MAX_MINOR or not memo:
         raise TreasuryError("بيانات مستحقات المسؤول غير صالحة")
-    _account_ok(con, account, "حساب الخزينة")
+    if supplier_id is None:
+        if account not in MONEY_ACCOUNTS or kind == "supplier_direct":
+            raise TreasuryError("حساب الخزينة غير صالح")
+        counterpart = account
+    else:
+        if account is not None or kind not in ("supplier_direct", "reversal"):
+            raise TreasuryError("السداد المباشر لا يتضمن حساب خزينة")
+        if type(supplier_id) is not int or not con.execute(
+                "SELECT 1 FROM suppliers WHERE id=? AND (active=1 OR ?='reversal')",
+                (supplier_id, kind)).fetchone():
+            raise TreasuryError("المورد غير موجود أو موقوف")
+        counterpart = SUPPLIERS_ACCOUNT
+    _account_ok(con, counterpart, "الحساب المقابل")
     _account_ok(con, PERSONAL_ACCOUNT, "حساب المستحقات")
     try:
         day = ledger.valid_date(day)
@@ -210,18 +223,53 @@ def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, 
     if effect < 0:
         if _personal_floor(con, creditor_id, day) < amount:
             raise TreasuryError("المبلغ يتجاوز مستحقات هذا المسؤول")
-        _require_funded(con, by, account, day, amount, protect_bank=True)
+        if supplier_id is None:
+            _require_funded(con, by, account, day, amount, protect_bank=True)
     new_id = con.execute("SELECT coalesce(max(id),0)+1 FROM personal_funding_documents").fetchone()[0]
     number = f"PF-{day[:4]}-{new_id:06d}"
-    lines = [(account, amount, 0), (PERSONAL_ACCOUNT, 0, amount)] if effect > 0 else [
-        (PERSONAL_ACCOUNT, amount, 0), (account, 0, amount)]
+    lines = [(counterpart, amount, 0), (PERSONAL_ACCOUNT, 0, amount)] if effect > 0 else [
+        (PERSONAL_ACCOUNT, amount, 0), (counterpart, 0, amount)]
     entry = ledger.post_entry(con, by, day, "personal_funding", new_id, f"{number}: {memo}", lines)
     con.execute("INSERT INTO personal_funding_documents (id,number,request_key,payload_hash,creditor_id,kind,"
-                "movement_date,amount,effect,money_account,memo,reverses_id,journal_entry_id,user_id) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (new_id,number,key,digest,creditor_id,kind,day,amount,effect,account,memo,reverses,entry,by.id))
+                "movement_date,amount,effect,money_account,supplier_id,memo,reverses_id,journal_entry_id,user_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (new_id, number, key, digest, creditor_id, kind, day, amount, effect, account,
+                 supplier_id, memo, reverses, entry, by.id))
     audit(con, by, "personal.funding_document", "personal_funding", new_id, f"{number} · {memo}")
     return PostedPersonalFunding(new_id, number, amount, False)
+
+
+def pay_supplier_personal(con, by, *, request_key: str, creditor_id: int, supplier_id: int,
+                          amount: int, memo: str, confirmed: bool = False) -> PostedPersonalFunding:
+    """Record an actual third-party supplier payment without any cash movement."""
+    key, memo = _key(request_key), (memo or "").strip()
+    with transaction(con):
+        _require_personal(con, by)
+        if type(amount) is not int or not 0 < amount <= MAX_MINOR or not memo:
+            raise TreasuryError("بيانات السداد المباشر غير صالحة")
+        if type(creditor_id) is not int or type(supplier_id) is not int:
+            raise TreasuryError("اختر المسؤول والمورد")
+        digest = _digest("supplier_direct", creditor_id, supplier_id, amount, memo)
+        old = _personal_replay(con, key, digest)
+        if old is not None:
+            return old
+        if not con.execute("SELECT 1 FROM personal_creditors WHERE id=?", (creditor_id,)).fetchone():
+            raise TreasuryError("المسؤول غير موجود")
+        if not con.execute("SELECT 1 FROM suppliers WHERE id=? AND active=1", (supplier_id,)).fetchone():
+            raise TreasuryError("المورد غير موجود أو موقوف")
+        day = date.today().isoformat()
+        warnings, guidances = _warnings(con, by, "supplier_payment", day, amount,
+                                        SUPPLIERS_ACCOUNT, PERSONAL_ACCOUNT, None, supplier_id)
+        if con.execute(
+                "SELECT 1 FROM personal_funding_documents d WHERE d.kind='supplier_direct' "
+                "AND d.creditor_id=? AND d.supplier_id=? AND d.amount=? AND d.movement_date=? "
+                "AND NOT EXISTS (SELECT 1 FROM personal_funding_documents r WHERE r.reverses_id=d.id)",
+                (creditor_id, supplier_id, amount, day)).fetchone():
+            warnings.append("سُجّل سداد مباشر مماثل من قبل")
+        if warnings and not confirmed:
+            raise NeedsConfirmation(warnings, guidances)
+        return _personal_post_locked(con, by, key, digest, creditor_id, "supplier_direct", day,
+                                     amount, amount, None, memo, supplier_id=supplier_id)
 
 
 def repay_personal(con, by, *, request_key: str, creditor_id: int, amount: int, money_account: str,
@@ -241,7 +289,7 @@ def reverse_personal(con, by, *, request_key: str, document_id: int, memo: str) 
         old = _personal_replay(con, key, digest)
         if old is not None:
             return old
-        src = con.execute("SELECT creditor_id,kind,amount,effect,money_account FROM personal_funding_documents "
+        src = con.execute("SELECT creditor_id,kind,amount,effect,money_account,supplier_id FROM personal_funding_documents "
                           "WHERE id=?", (document_id,)).fetchone()
         if not src or src[1] == "reversal":
             raise TreasuryError("المستند الأصلي غير موجود أو عكسي")
@@ -252,7 +300,7 @@ def reverse_personal(con, by, *, request_key: str, document_id: int, memo: str) 
                        (document_id,)).fetchone():
             raise TreasuryError("اعكس حركة الصرف المرتبطة أولًا أو سجّل سدادًا فعليًا للمسؤول")
         return _personal_post_locked(con, by, key, digest, src[0], "reversal", date.today().isoformat(),
-                                     src[2], -src[3], src[4], memo, reverses=document_id)
+                                     src[2], -src[3], src[4], memo, reverses=document_id, supplier_id=src[5])
 
 
 # ---------- Partners ----------
@@ -313,8 +361,7 @@ def supplier_owed(con: sqlite3.Connection, supplier_id: int) -> int:
         "SELECT coalesce(sum(CASE kind WHEN 'return' THEN settlement_amount ELSE -settlement_amount END), 0) "
         "FROM purchase_returns WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
     paid = con.execute(
-        "SELECT coalesce(sum(CASE kind WHEN 'supplier_payment' THEN amount ELSE -amount END), 0) "
-        "FROM treasury_movements WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
+        "SELECT coalesce(sum(effect),0) FROM supplier_payment_events WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
     opening = con.execute("SELECT coalesce(sum(amount), 0) FROM active_opening_lines WHERE supplier_id=?",
                           (supplier_id,)).fetchone()[0]
     return opening + invoiced - paid

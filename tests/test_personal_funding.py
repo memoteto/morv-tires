@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from morv.infra import balance_sheet, cash_flow, ledger, treasury, users
+from morv.infra import balance_sheet, cash_flow, ledger, reports, supplier_statement, suppliers, treasury, users
 from morv.infra.db.connection import open_db, transaction
 from morv.infra.db.migrator import load_migrations, migrate, pending
 from tests.test_purchasing import Base
@@ -45,6 +45,79 @@ class PersonalFundingTest(Base):
         return treasury.repay_personal(self.con, self.admin, request_key=key,
                                        creditor_id=self.person if creditor is None else creditor,
                                        amount=amount, money_account=account, memo="رد أموال فعلية")
+
+    def direct(self, amount=4000, key="direct-supplier-0001", **extra):
+        args = dict(request_key=key, creditor_id=self.person, supplier_id=self.sup,
+                    amount=amount, memo="إيصال دفع فعلي")
+        args.update(extra)
+        return treasury.pay_supplier_personal(self.con, self.admin, **args)
+
+    def test_direct_supplier_payment_reconciles_every_balance_without_cash(self):
+        invoice = self.buy(self.tire, 1, 10000)
+        initial = treasury.supplier_owed(self.con, self.sup)
+        self.assertEqual(initial, invoice.total)
+        cash_before = {code: ledger.account_balance(self.con, code) for code in treasury.MONEY_ACCOUNTS}
+        flow_before = cash_flow.build(self.con, DAY, DAY)
+        before = self.con.execute("SELECT * FROM stock_lots ORDER BY id").fetchall()
+        direct = self.direct()
+        snapshot = self.snapshot()
+        self.assertEqual(self.direct().id, direct.id)
+        self.assertEqual(self.snapshot(), snapshot)
+        with self.assertRaises(treasury.TreasuryError):
+            self.direct(4001)
+        self.assertEqual(self.snapshot(), snapshot)
+        self.assertEqual(self.claims(), {self.person: 4000, self.other: 0})
+        self.assertEqual(ledger.account_balance(self.con, "2360"), -4000)
+        self.assertEqual(ledger.account_balance(self.con, "2110"), -(initial - 4000))
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), initial - 4000)
+        self.assertEqual(supplier_statement.statement(self.con, self.sup, "2026-11-01", DAY).closing,
+                         initial - 4000)
+        self.assertEqual(reports.supplier_balances(self.con, DAY).rows[-1][1][1:],
+                         (initial, 4000, initial - 4000))
+        self.assertEqual(reports.supplier_aging(self.con, DAY).rows[-1][1][-1], initial - 4000)
+        self.assertEqual(cash_flow.build(self.con, DAY, DAY), flow_before)
+        self.assertEqual({code: ledger.account_balance(self.con, code) for code in treasury.MONEY_ACCOUNTS},
+                         cash_before)
+        self.assertEqual(self.con.execute("SELECT * FROM stock_lots ORDER BY id").fetchall(), before)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertEqual(balance_sheet.build(self.con, DAY).difference, 0)
+        rev_args = dict(request_key="direct-reversal-001", document_id=direct.id, memo="تصحيح")
+        rev = treasury.reverse_personal(self.con, self.admin, **rev_args)
+        self.assertEqual(treasury.reverse_personal(self.con, self.admin, **rev_args).id, rev.id)
+        self.assertEqual(self.claims()[self.person], 0)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), initial)
+        self.assertEqual(supplier_statement.statement(self.con, self.sup, "2026-11-01", DAY).closing, initial)
+        self.assertEqual(reports.supplier_balances(self.con, DAY).rows[-1][1][1:], (initial, 0, initial))
+        self.assertEqual(reports.supplier_aging(self.con, DAY).rows[-1][1][-1], initial)
+        self.assertEqual(cash_flow.build(self.con, DAY, DAY), flow_before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_direct_supplier_payment_requires_permission_and_explicit_advance_confirmation(self):
+        before = self.snapshot()
+        with self.assertRaises(treasury.NeedsConfirmation):
+            self.direct()
+        self.assertEqual(self.snapshot(), before)
+        with self.assertRaises(treasury.TreasuryError):
+            treasury.pay_supplier_personal(self.con, self.cashier, request_key="unauthorized-001",
+                                           creditor_id=self.person, supplier_id=self.sup, amount=4000,
+                                           memo="x", confirmed=True)
+        self.assertEqual(self.snapshot(), before)
+        with mock.patch.object(treasury, "audit", side_effect=RuntimeError("rollback fixture")):
+            with self.assertRaises(RuntimeError):
+                self.direct(confirmed=True)
+        self.assertEqual(self.snapshot(), before)
+        direct = self.direct(confirmed=True)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), -4000)
+        self.assertTrue(suppliers.has_documents(self.con, self.sup))
+        self.cash(4000)
+        self.repay(4000)
+        before = self.snapshot()
+        with self.assertRaises(treasury.TreasuryError):
+            treasury.reverse_personal(self.con, self.admin, request_key="direct-reversal-002",
+                                      document_id=direct.id, memo="تصحيح")
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_actual_funding_and_expense_are_one_transaction_and_replay_once(self):
         done = self.expense()

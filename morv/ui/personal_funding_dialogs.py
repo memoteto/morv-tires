@@ -1,17 +1,19 @@
 """Manage named personal funding claims through the shared treasury dialogs."""
 import uuid
 
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QPushButton
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import ledger, treasury, treasury_view
+from morv.infra import ledger, suppliers, treasury, treasury_view
 from morv.ui import guidance_dialog
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
-from morv.ui.widgets import form, ltr_edit, muted
+from morv.ui.party_search import PartySearch
+from morv.ui.widgets import ask, form, ltr_edit, muted
 
-LABELS = {"funding": "تمويل فعلي", "repayment": "سداد مستحقات", "reversal": "عكس مستند"}
+LABELS = {"funding": "تمويل فعلي", "repayment": "سداد مستحقات", "supplier_direct": "سداد مباشر لمورد",
+          "reversal": "عكس مستند"}
 
 
 class PersonalCreditorDialog(Modal):
@@ -64,6 +66,54 @@ class PersonalRepaymentDialog(Modal):
         except treasury.FundingRequired as error:
             guidance_dialog.show_guidance(self, error.guidance)
             return
+        except (MoneyError, treasury.TreasuryError, ledger.LedgerError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
+
+
+class PersonalSupplierPaymentDialog(Modal):
+    def __init__(self, session, creditor_id, name, parent=None):
+        super().__init__("سداد مباشر لمورد", parent, size="small")
+        self.session, self.creditor_id, self.saved = session, creditor_id, None
+        self._key = uuid.uuid4().hex
+        self.supplier_id = None
+        self.supplier = PartySearch(self, label="المورد",
+                                    lookup=lambda q, limit: suppliers.search(session.con, q, limit=limit),
+                                    pick=self.pick_supplier, new=None, can_new=lambda: False)
+        self.amount = ltr_edit("0.00")
+        self.memo = QLineEdit()
+        self.memo.setPlaceholderText("مرجع السداد أو البيان")
+        self.actual = QCheckBox("تم السداد للمورد فعليًا من مال المسؤول")
+        fields = form()
+        fields.addRow("المسؤول", muted(name))
+        fields.addRow("المورد *", self.supplier)
+        fields.addRow("المبلغ *", self.amount)
+        fields.addRow("البيان *", self.memo)
+        self.body.addLayout(fields)
+        self.body.addWidget(self.actual)
+        self.body.addWidget(muted("ينخفض دين المورد ويزيد مستحق المسؤول دون حركة خزينة."))
+        self.add_footer("تسجيل السداد", self.save)
+
+    def pick_supplier(self, row):
+        self.supplier_id = row[0]
+        self.supplier.commit_text(row[1])
+
+    def save(self):
+        try:
+            if self.supplier_id is None or self.supplier.pending:
+                raise treasury.TreasuryError("اختر موردًا مسجلًا")
+            if not self.actual.isChecked():
+                raise treasury.TreasuryError("أكّد السداد الفعلي أولًا")
+            args = dict(request_key=self._key, creditor_id=self.creditor_id, supplier_id=self.supplier_id,
+                        amount=parse_money(self.amount.text()), memo=self.memo.text())
+            try:
+                self.saved = treasury.pay_supplier_personal(self.session.con, self.session.user, **args)
+            except treasury.NeedsConfirmation as error:
+                if not ask(self, "تأكيد السداد", str(error), danger=True):
+                    return
+                self.saved = treasury.pay_supplier_personal(self.session.con, self.session.user,
+                                                            **args, confirmed=True)
         except (MoneyError, treasury.TreasuryError, ledger.LedgerError) as error:
             self.notice.show_message(str(error))
             return
@@ -133,9 +183,10 @@ class PersonalClaimsDialog(Modal):
         self.body.addWidget(muted("حقوق المسؤولين التزامات على المحل، منفصلة عن رأس المال وجاري الشركاء."))
         self.add_btn = QPushButton("تسجيل مسؤول")
         self.repay_btn = QPushButton("سداد المستحقات")
+        self.direct_btn = QPushButton("سداد مباشر لمورد")
         self.history_btn = QPushButton("كشف الحساب")
-        for button, action in ((self.add_btn, self.add_person), (self.repay_btn, self.repay),
-                               (self.history_btn, self.history)):
+        for button, action in ((self.add_btn, self.add_person), (self.direct_btn, self.direct_payment),
+                               (self.repay_btn, self.repay), (self.history_btn, self.history)):
             button.clicked.connect(action)
             self.body.addWidget(button)
         self.add_close_footer()
@@ -162,6 +213,7 @@ class PersonalClaimsDialog(Modal):
         self.balance.setText(ltr(fmt(row[1]) + " ج.م") if row else "—")
         editable = self.session.can("treasury.manage") and self.session.can("treasury.view")
         self.add_btn.setEnabled(editable)
+        self.direct_btn.setEnabled(bool(editable and row))
         self.repay_btn.setEnabled(bool(editable and row and row[1] > 0))
         self.history_btn.setEnabled(bool(row and self.session.can("treasury.view")))
 
@@ -173,6 +225,18 @@ class PersonalClaimsDialog(Modal):
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 self.changed = True
                 self.reload(dialog.saved)
+        finally:
+            dialog.deleteLater()
+
+    def direct_payment(self):
+        if not self.direct_btn.isEnabled():
+            return
+        cid = self.person.currentData()
+        dialog = PersonalSupplierPaymentDialog(self.session, cid, self.rows[cid][0], self)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self.changed = True
+                self.reload(cid)
         finally:
             dialog.deleteLater()
 

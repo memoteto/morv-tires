@@ -140,7 +140,7 @@ def has_documents(con, supplier_id: int) -> bool:
             return True
     return con.execute(
         "SELECT EXISTS(SELECT 1 FROM purchase_invoices WHERE supplier_id=?) "
-        "OR EXISTS(SELECT 1 FROM treasury_movements WHERE supplier_id=?) "
+        "OR EXISTS(SELECT 1 FROM supplier_payment_events WHERE supplier_id=?) "
         "OR EXISTS(SELECT 1 FROM rfq_invites WHERE supplier_id=?)", (supplier_id,) * 3).fetchone()[0] == 1
 
 
