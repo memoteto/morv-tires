@@ -112,7 +112,7 @@ class PurchasePaymentTest(Base):
         before = self.snapshot()
         req = self.request()
         for confirmed in (False, True):
-            with self.assertRaisesRegex(treasury.TreasuryError, "لا يكفي"):
+            with self.assertRaisesRegex(PurchaseError, "لا يكفي"):
                 post_invoice_with_payment(self.con, self.admin, req, paid=1000,
                                           money_account="1130", confirmed=confirmed)
             self.assertEqual(self.snapshot(), before)
