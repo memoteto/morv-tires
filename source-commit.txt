@@ -1,0 +1,5 @@
+source_ref=fix/fqa08-inventory-column-fit
+source_sha=1bb379ecf8e0bb703d6ea5288bf29a4a1c1b95cb
+checkout_sha=dbd545aaf25588be6e4e914e405e75aa8865017b
+run_id=48043599447
+run_attempt=1
