@@ -54,6 +54,79 @@ class TreasuryMovementsTest(unittest.TestCase):
             "SELECT account_code, debit, credit FROM journal_lines l JOIN treasury_movements m "
             "ON m.journal_entry_id = l.entry_id WHERE m.id = ? ORDER BY l.line_no", (movement_id,)).fetchall()
 
+    # ---------- supplementary funding ----------
+
+    def test_supplementary_partner_funding_is_atomic_and_replayed_once(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        key = self.key()
+        args = dict(request_key=key, kind="expense", amount=1_000_001, other_account="5210",
+                    funding=treasury.SupplementalFunding(1, partner_id=partner.id))
+        posted = self.move(**args)
+        replay = self.move(**args)
+        self.assertEqual((replay.id, replay.funding_id, replay.replayed), (posted.id, posted.funding_id, True))
+        self.assertEqual(self.lines(posted.funding_id), [("1110", 1, 0), (partner.account, 0, 1)])
+        self.assertEqual(self.lines(posted.id), [("5210", 1_000_001, 0), ("1110", 0, 1_000_001)])
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        for funding in (None, treasury.SupplementalFunding(2, partner_id=partner.id)):
+            with self.assertRaises(TreasuryError):
+                self.move(**(args | {"funding": funding}))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
+
+    def test_supplementary_transfer_uses_only_actual_source_balance(self):
+        self.fund("1210", 100)
+        posted = self.move(kind="expense", amount=1_000_100, other_account="5210",
+                           funding=treasury.SupplementalFunding(100, source_account="1210"))
+        self.assertEqual(self.lines(posted.funding_id), [("1110", 100, 0), ("1210", 0, 100)])
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_supplementary_transfer_cannot_create_bank_overdraft(self):
+        with self.assertRaises(treasury.FundingRequired):
+            self.move(kind="expense", amount=1_000_001, other_account="5210", confirmed=True,
+                      funding=treasury.SupplementalFunding(1, source_account="1210"))
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 1_000_000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+
+    def test_supplementary_funding_rolls_back_if_outflow_needs_confirmation(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        supplier = self.supplier()
+        args = dict(request_key=self.key(), kind="supplier_payment", amount=1_000_001, supplier_id=supplier,
+                    funding=treasury.SupplementalFunding(1, partner_id=partner.id))
+        with self.assertRaises(NeedsConfirmation):
+            self.move(**args)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 1_000_000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+        self.move(confirmed=True, **args)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 1)
+        self.assertEqual(treasury.supplier_owed(self.con, supplier), -1_000_001)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+
+    def test_stale_or_invalid_funding_is_refused_without_writes(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        for funding in (treasury.SupplementalFunding(2, partner_id=partner.id),
+                        treasury.SupplementalFunding(1, source_account="1110"),
+                        treasury.SupplementalFunding(1, partner_id=partner.id, source_account="1210"),
+                        treasury.SupplementalFunding(True, partner_id=partner.id)):
+            with self.assertRaises(TreasuryError):
+                self.move(kind="expense", amount=1_000_001, other_account="5210", funding=funding)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 1_000_000)
+
+    def test_supplementary_funding_requires_live_treasury_permission(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        with self.assertRaises(TreasuryError):
+            treasury.post_movement(self.con, self.cashier, request_key=self.key(), kind="expense",
+                                   amount=1_000_001, memo="بيان", money_account="1110", other_account="5210",
+                                   funding=treasury.SupplementalFunding(1, partner_id=partner.id))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 0)
+
     # ---------- partners ----------
 
     def test_new_database_retires_the_shared_capital_and_owner_accounts(self):

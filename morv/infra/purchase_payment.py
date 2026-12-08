@@ -24,10 +24,13 @@ class PostedPurchase:
 
 
 def post_invoice_with_payment(con, by, request: PurchaseRequest, *, paid: int = 0, money_account: str | None = None,
-                              confirmed: bool = False) -> PostedPurchase:
+                              confirmed: bool = False,
+                              funding: treasury.SupplementalFunding | None = None) -> PostedPurchase:
     """The invoice and its payment commit together or not at all; paid never exceeds the invoice total."""
     if type(paid) is not int or paid < 0:
         raise PurchaseError("المدفوع الآن عدد صحيح بالقرش لا يقل عن صفر")
+    if paid == 0 and funding is not None:
+        raise PurchaseError("لا تمويل تكميلي دون دفعة")
     pay_key = f"{(request.request_key or '').strip()}{PAYMENT_KEY_SUFFIX}"
     with transaction(con):
         invoice = post_invoice_in_transaction(con, by, request)
@@ -47,7 +50,7 @@ def post_invoice_with_payment(con, by, request: PurchaseRequest, *, paid: int = 
             payment = treasury.post_supplier_payment_in_transaction(
                 con, by, request_key=pay_key, amount=paid, memo=f"دفعة عند اعتماد فاتورة الشراء {invoice.number}",
                 money_account=money_account, supplier_id=request.supplier_id, movement_date=pay_date,
-                reference=invoice.number, confirmed=confirmed)
+                reference=invoice.number, confirmed=confirmed, funding=funding)
         except treasury.NeedsConfirmation:
             raise
         except treasury.FundingRequired as e:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from morv.core.guidance import Fact, Guidance
-from morv.core.money import fmt
+from morv.core.money import MAX_MINOR, fmt
 from morv.infra import cash_closing, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
@@ -53,6 +53,14 @@ class PostedMovement:
     number: str
     amount: int
     replayed: bool
+    funding_id: int | None = None
+
+
+@dataclass(frozen=True)
+class SupplementalFunding:
+    amount: int
+    partner_id: int | None = None
+    source_account: str | None = None
 
 
 @dataclass(frozen=True)
@@ -211,19 +219,67 @@ def _account_ok(con, code, what) -> None:
         raise TreasuryError(f"{what} غير صالح")
 
 
+def _funding_parts(funding: SupplementalFunding) -> tuple:
+    if not isinstance(funding, SupplementalFunding) or type(funding.amount) is not int:
+        raise TreasuryError("بيانات التمويل التكميلي غير صالحة")
+    if not 0 < funding.amount <= MAX_MINOR:
+        raise TreasuryError("مبلغ التمويل التكميلي غير صالح")
+    if funding.partner_id is not None:
+        if type(funding.partner_id) is not int or funding.partner_id <= 0 or funding.source_account is not None:
+            raise TreasuryError("اختر مصدر تمويل واحدًا صالحًا")
+    elif funding.source_account not in MONEY_ACCOUNTS:
+        raise TreasuryError("مصدر التمويل غير صالح")
+    return ("supplemental_funding", funding.amount, funding.partner_id, funding.source_account)
+
+
+def _funding_key(key: str) -> str:
+    return "fund:" + _digest(key)
+
+
+def _post_funding(con, by, key, funding, account, day, amount, confirmed) -> PostedMovement:
+    if account not in PROTECTED_MONEY_ACCOUNTS:
+        raise TreasuryError("التمويل التكميلي متاح للحسابات النقدية المحمية فقط")
+    shortfall = amount - _available_for_debit(con, account, day)
+    if shortfall <= 0 or funding.amount != shortfall:
+        raise TreasuryError("تغيّر العجز المطلوب؛ راجع مبلغ التمويل قبل المتابعة")
+    funding_key = _funding_key(key)
+    if con.execute("SELECT 1 FROM treasury_movements WHERE request_key=?", (funding_key,)).fetchone():
+        raise TreasuryError("مفتاح التمويل مستخدم مسبقًا؛ راجع سجل الخزينة")
+    kind = "partner_deposit" if funding.partner_id is not None else "transfer"
+    source = account if funding.partner_id is not None else funding.source_account
+    other = None if funding.partner_id is not None else account
+    args = _prepare(con, by, funding_key, kind, funding.amount, "تمويل تكميلي", source, other,
+                    funding.partner_id, None, day, key)
+    fkey, memo, reference, fday, pid, sid = args
+    if kind == "transfer":
+        _require_funded(con, by, source, fday, funding.amount, protect_bank=True)
+    return _post_locked(con, by, fkey, kind, funding.amount, memo, source, other, pid, sid,
+                        fday, reference, confirmed, False)
+
+
 def _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id, day,
-                 reference, confirmed, skip_closed, *, expected_vat: VatPosition | None = None) -> PostedMovement:
+                 reference, confirmed, skip_closed, *, expected_vat: VatPosition | None = None,
+                 funding: SupplementalFunding | None = None) -> PostedMovement:
     """Body of post_movement; the caller owns the transaction."""
     _require_manage(con, by)
     parts = (kind, day, amount, money_account, other_account, partner_id, supplier_id, memo, reference)
     period_end = expected_vat.period_end if expected_vat is not None else None
+    if funding is not None:
+        parts += _funding_parts(funding)
     h = _digest(*parts, period_end) if period_end else _digest(*parts)
     old = con.execute("SELECT id, number, amount, payload_hash FROM treasury_movements WHERE request_key=?",
                       (key,)).fetchone()
     if old:
         if old[3] != h:
             raise TreasuryError("مفتاح الطلب سبق استخدامه لحركة بمحتوى مختلف")
-        return PostedMovement(old[0], old[1], old[2], True)
+        funding_id = None
+        if funding is not None:
+            linked = con.execute("SELECT id FROM treasury_movements WHERE request_key=?",
+                                 (_funding_key(key),)).fetchone()
+            if linked is None:
+                raise TreasuryError("مرجع التمويل التكميلي غير موجود")
+            funding_id = linked[0]
+        return PostedMovement(old[0], old[1], old[2], True, funding_id)
     if kind in VAT_KINDS:
         if expected_vat is None:
             raise TreasuryError("معاينة الضريبة مطلوبة قبل الترحيل")
@@ -243,6 +299,12 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
+    funding_id = None
+    if funding is not None:
+        if kind not in ("transfer", "expense", "partner_withdrawal", "supplier_payment"):
+            raise TreasuryError("التمويل التكميلي متاح لحركات الصرف فقط")
+        funded = _post_funding(con, by, key, funding, credit, day, amount, confirmed)
+        funding_id = funded.id
     warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
     _require_funded(con, by, credit, day, amount, notes=tuple(warnings))
     if warnings and not confirmed:
@@ -262,7 +324,9 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     marks = ",".join("?" for _ in values)
     con.execute(f"INSERT INTO treasury_movements ({columns}) VALUES ({marks})", values)
     audit(con, by, "treasury.movement", "treasury_movement", movement_id, f"{number} · {kind} · {amount}")
-    return PostedMovement(movement_id, number, amount, False)
+    if funding_id is not None:
+        audit(con, by, "treasury.funding_link", "treasury_movement", movement_id, str(funding_id))
+    return PostedMovement(movement_id, number, amount, False, funding_id)
 
 
 def _prepare(con, by, request_key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
@@ -308,7 +372,8 @@ def _prepare(con, by, request_key, kind, amount, memo, money_account, other_acco
 def post_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, amount: int, memo: str,
                   money_account: str, other_account: str | None = None, partner_id: int | None = None,
                   supplier_id: int | None = None, movement_date: str | None = None,
-                  reference: str | None = None, confirmed: bool = False) -> PostedMovement:
+                  reference: str | None = None, confirmed: bool = False,
+                  funding: SupplementalFunding | None = None) -> PostedMovement:
     """Posts one manual movement or writes nothing; unusual-but-valid ones need confirmed=True."""
     if kind not in KINDS:
         raise TreasuryError("نوع الحركة غير صالح لهذا المستند")
@@ -317,13 +382,14 @@ def post_movement(con: sqlite3.Connection, by, *, request_key: str, kind: str, a
         movement_date, reference)
     with transaction(con):
         return _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
-                            day, reference, confirmed, False)
+                            day, reference, confirmed, False, funding=funding)
 
 
 def post_movement_in_transaction(con: sqlite3.Connection, by, *, request_key: str, kind: str, amount: int,
                                  memo: str, money_account: str, other_account: str | None = None,
                                  movement_date: str | None = None, reference: str | None = None,
-                                 confirmed: bool = False) -> PostedMovement:
+                                 confirmed: bool = False,
+                                 funding: SupplementalFunding | None = None) -> PostedMovement:
     """Post a manual movement inside the caller's open transaction so it rolls back with it."""
     if not con.in_transaction:
         raise TreasuryError("الترحيل هنا يلزمه معاملة مفتوحة من المنسق")
@@ -332,12 +398,13 @@ def post_movement_in_transaction(con: sqlite3.Connection, by, *, request_key: st
     key, memo, reference, day, partner_id, supplier_id = _prepare(
         con, by, request_key, kind, amount, memo, money_account, other_account, None, None, movement_date, reference)
     return _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
-                        day, reference, confirmed, False)
+                        day, reference, confirmed, False, funding=funding)
 
 
 def post_supplier_payment_in_transaction(con: sqlite3.Connection, by, *, request_key: str, amount: int, memo: str,
                                          money_account: str, supplier_id: int, movement_date: str | None = None,
-                                         reference: str | None = None, confirmed: bool = False) -> PostedMovement:
+                                         reference: str | None = None, confirmed: bool = False,
+                                         funding: SupplementalFunding | None = None) -> PostedMovement:
     """Post a supplier payment inside the caller's open transaction so it can roll back with it."""
     if not con.in_transaction:
         raise TreasuryError("الترحيل هنا يلزمه معاملة مفتوحة من المنسق")
@@ -345,7 +412,7 @@ def post_supplier_payment_in_transaction(con: sqlite3.Connection, by, *, request
         con, by, request_key, "supplier_payment", amount, memo, money_account, None, None, supplier_id,
         movement_date, reference)
     return _post_locked(con, by, key, "supplier_payment", amount, memo, money_account, None, None, supplier_id,
-                        day, reference, confirmed, False)
+                        day, reference, confirmed, False, funding=funding)
 
 
 def vat_position(con: sqlite3.Connection, period_end: str, movement_date: str | None = None) -> VatPosition:
@@ -439,8 +506,9 @@ def _available_for_debit(con, account: str, day: str) -> int:
     return available
 
 
-def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = ()) -> None:
-    if account not in PROTECTED_MONEY_ACCOUNTS:
+def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = (),
+                    protect_bank: bool = False) -> None:
+    if account not in PROTECTED_MONEY_ACCOUNTS and not protect_bank:
         return
     available = _available_for_debit(con, account, day)
     if available >= amount:

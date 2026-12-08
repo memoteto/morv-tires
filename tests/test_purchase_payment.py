@@ -41,6 +41,38 @@ class PurchasePaymentTest(Base):
             users.set_permission(self.con, self.admin, user.id, permission, True)
         return user
 
+    def test_supplementary_funding_posts_purchase_and_payment_atomically_and_replays(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        req = self.request()
+        funding = treasury.SupplementalFunding(TOTAL, partner_id=partner.id)
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL,
+                                         money_account="1130", funding=funding)
+        before = self.snapshot()
+        replay = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL,
+                                           money_account="1130", funding=funding)
+        self.assertEqual((replay.payment.id, replay.payment.funding_id, replay.payment.replayed),
+                         (done.payment.id, done.payment.funding_id, True))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), TOTAL)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertReconciled()
+        with self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_invalid_supplementary_funding_rolls_back_purchase_and_stock(self):
+        req = self.request()
+        before = self.snapshot()
+        with self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130",
+                                      funding=treasury.SupplementalFunding(TOTAL, source_account="1210"),
+                                      confirmed=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+
     def test_full_payment_posts_invoice_and_payment_with_the_supplier_balance_cleared(self):
         self.fund()
         done = post_invoice_with_payment(self.con, self.admin, self.request(), paid=TOTAL, money_account="1130")
