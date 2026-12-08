@@ -66,6 +66,8 @@ class SupplierQuoteDialog(Modal):
 
     def _supplier_card(self):
         box, body, head = section_card('بيانات المورد والعرض', 'fa6-truck')
+        self.terms_button = icon_button('شروط إضافية', 'fa6-percent')
+        self.terms_button.clicked.connect(self.edit_terms)
         self.supplier = None
         if self.quote:
             self.supplier_name = QLabel(self.quote['supplier_name'])
@@ -88,6 +90,7 @@ class SupplierQuoteDialog(Modal):
         body.addWidget(AdaptiveFields([supplier_field,
             field('رقم عرض المورد', self.reference), field('تاريخ العرض', self.issued),
             field('صالح حتى', self.expires)]))
+        head.addWidget(self.terms_button)
         self.reason = ''
         return box
 
@@ -111,7 +114,7 @@ class SupplierQuoteDialog(Modal):
         self.item_search = ItemSearch(self, lambda: ('tire', 'battery'), on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.line_table = InvoiceLineTable(('#', 'الصنف', 'DOT', 'الكمية', 'السعر', 'الخصم', 'الإجمالي', ''),
-                                           dot_column=True)
+                                           dot_column=True, measured_numeric=True)
         self.empty = muted('ابحث عن صنف.')
         self.line_table.rows.addWidget(self.empty)
         self.line_table.rows.addStretch(1)
@@ -145,9 +148,6 @@ class SupplierQuoteDialog(Modal):
         self.economic = QLabel('—')
         self.economic_row = kv_row('التكلفة بعد خصم الضريبة', self.economic)
         body.addWidget(self.economic_row)
-        self.terms_button = icon_button('شروط إضافية', 'fa6-percent')
-        self.terms_button.clicked.connect(self.edit_terms)
-        body.addWidget(self.terms_button)
         self.terms_hint = muted('')
         self.terms_hint.setWordWrap(True)
         body.addWidget(self.terms_hint)
