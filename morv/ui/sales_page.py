@@ -1,5 +1,6 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
-from PySide6.QtWidgets import QDialog, QPushButton, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QDialog, QPushButton, QStackedWidget, QTabWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -16,7 +17,7 @@ PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحو�
 
 class SalesPage(ListPage):
     title = "فواتير البيع والمرتجعات"
-    add_label = "فاتورة جديدة من نقطة البيع"
+    add_label = "فاتورة بيع جديدة"
     search_placeholder = "رقم الفاتورة، اسم العميل، أو الموبايل (F2)"
     columns = [
         ("الفاتورة", lambda r: ltr(r[1])),
@@ -28,11 +29,17 @@ class SalesPage(ListPage):
     ]
 
     def can_edit(self) -> bool:
-        return False
+        return self._open_new is not None and self.session.can("sales.post")
 
-    def __init__(self, session):
+    def __init__(self, session, on_new=None):
+        self._open_new = on_new
+        if on_new is None:
+            self.add_label = None
         super().__init__(session)
-        self.add_btn.setVisible(False)      # starting a sale from here is not built; unbuilt actions are hidden
+
+    def sync_access(self):
+        if self.add_btn is not None:
+            self.add_btn.setEnabled(self.can_edit())
 
     def can_view(self, con=None) -> bool:
         return self.session.can_read("sales.post", con)
@@ -195,22 +202,24 @@ class SalesPage(ListPage):
     def open_dialog(self, row_id):
         if row_id is not None:
             self.show_preview_id(row_id)
+        elif self.can_edit():
+            self._open_new()
 
 
-class SalesWorkspace(QWidget):
-    """Keep invoices unchanged inside the sales section, with a permission-gated quotes tab."""
+class SalesWorkspace(QStackedWidget):
+    """Own the invoice list, quotations and the full-page point of sale."""
+    contract_needed = Signal(int)
 
     def __init__(self, session):
         super().__init__()
         self.session = session
-        self.list_page = SalesPage(session)
+        self.list_page = SalesPage(session, on_new=self.open_form)
+        self.form_page = None
         self.quotes_page = None
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.list_page, muted_icon("sales"), "فواتير البيع والمرتجعات")
         self.tabs.currentChanged.connect(self._tab_changed)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.tabs)
+        self.addWidget(self.tabs)
         self._sync_quotes_tab()
 
     def _sync_quotes_tab(self):
@@ -230,14 +239,47 @@ class SalesWorkspace(QWidget):
         self._sync_quotes_tab()
         self.tabs.currentWidget().refresh()
 
+    def sync_access(self):
+        self.list_page.sync_access()
+        if (self.form_page is not None and self.currentWidget() is self.form_page
+                and not self.session.can("sales.post") and not self.form_page._busy):
+            self.show_invoice_list()
+
     def refresh(self):
+        self.sync_access()
         self._sync_quotes_tab()
-        self.tabs.currentWidget().refresh()
+        if self.form_page is not None and self.currentWidget() is self.form_page:
+            self.form_page.refresh()
+        else:
+            self.tabs.currentWidget().refresh()
+
+    def open_form(self):
+        """Both entry points resume the same unposted invoice; never create a second draft."""
+        if not self.session.can("sales.post"):
+            return False
+        if self.form_page is None:
+            from morv.ui.pos_page import PosPage
+            self.form_page = PosPage(self.session, self)
+            self.form_page.cancelled.connect(self.show_invoice_list)
+            self.form_page.contract_needed.connect(self.contract_needed.emit)
+            self.addWidget(self.form_page)
+        elif not self.form_page._busy:
+            self.form_page.refresh()
+        self.setCurrentWidget(self.form_page)
+        return True
 
     def show_invoice_list(self):
-        """Select and return the actual invoices page, never a quotation with the same ID."""
+        """Return to posted invoices without discarding a hidden draft."""
+        was_form = self.currentWidget() is self.form_page
+        self.setCurrentWidget(self.tabs)
         self.tabs.setCurrentWidget(self.list_page)
+        self.list_page.sync_access()
+        if was_form:
+            self.list_page.refresh()
         return self.list_page
+
+    def open_filter(self, key):
+        self.show_invoice_list().open_filter(key)
 
     def open_search_record(self, row_id, guard):
         """Global sales search still resolves the original posted invoices."""
