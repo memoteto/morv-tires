@@ -78,7 +78,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         buttons = [button for _, group in page._action_groups for button in group]
         self.assertEqual([b.text() for b in buttons], ["معاينة العرض", "إجراءات العرض"])
         self.assertEqual([action.text() for action in buttons[1].menu().actions()], [
-            "إنشاء إصدار معدل", "سجل الإصدارات والحالات", "تأكيد إرسال العرض",
+            "تعديل عرض السعر", "سجل الإصدارات والحالات", "تأكيد إرسال العرض",
             "تسجيل موافقة العميل", "تسجيل رفض العميل", "إلغاء عرض السعر", "حذف المسودة",
         ])
         dlg = self.destroy_on_cleanup(QuoteStateDialog(self.session, quote, "sent"))
@@ -145,7 +145,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         self.assertEqual(page.fetch(self.con, "", "all", 0), [])
         hidden_actions = menu(page)
         self.assertIn("استعادة إلى القائمة", hidden_actions)
-        self.assertNotIn("إنشاء إصدار معدل", hidden_actions)
+        self.assertNotIn("تعديل عرض السعر", hidden_actions)
         self.assertNotIn("إلغاء عرض السعر", hidden_actions)
         with patch("morv.ui.sale_quote_dialog.SaleQuoteDialog") as editor:
             page.open_dialog(qid)
@@ -174,7 +174,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             self.assertEqual([r[0] for r in page.model.rows], [qid])
             menu(page)["استعادة إلى القائمة"].trigger()
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, qid)["state"], "cancelled")
-        self.assertNotIn("إنشاء إصدار معدل", menu(page))
+        self.assertNotIn("تعديل عرض السعر", menu(page))
         self.assertEqual({t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in before}, before)
 
     def test_hidden_document_is_read_only_and_stale_export_is_refused(self):

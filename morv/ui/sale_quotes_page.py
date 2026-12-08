@@ -124,7 +124,7 @@ class SaleQuotesPage(ListPage):
         menu = [("sale.quote.history", "سجل الإصدارات والحالات",
                  lambda: self._show_history(QuoteHistoryDialog, row_id), True)]
         if self.can_edit() and quote["location"] == "active" and quote["state"] != "cancelled":
-            label = "تجديد عرض منتهي" if quote["expired"] else "إنشاء إصدار معدل"
+            label = "تجديد عرض منتهي" if quote["expired"] else "تعديل عرض السعر"
             menu.insert(0, ("sale.quote.edit", label, lambda: self.open_dialog(row_id), True))
             for target in sale_quotes.allowed_states(quote["state"]):
                 if target == "cancelled" and not self.session.can("sales.quote.cancel"):
