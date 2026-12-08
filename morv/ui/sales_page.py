@@ -13,6 +13,7 @@ from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.widgets import muted_icon, space_button_icon
 
 class SalesPage(ListPage):
+    cache_column_widths = True
     title = "فواتير البيع والمرتجعات"
     add_label = "فاتورة بيع جديدة"
     search_placeholder = "رقم الفاتورة، اسم العميل، أو الموبايل (F2)"
