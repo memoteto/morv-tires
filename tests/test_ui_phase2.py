@@ -137,8 +137,35 @@ class PartyColumnSizingTest(_Base):
             self.assertTrue(wait_until(lambda: widths(page) == widths(reference)),
                             (widths(page), widths(reference)))
             self.assertEqual(page.model.rows, reference.model.rows)
-            self.assertEqual(page.view.horizontalScrollBar().maximum(),
-                             reference.view.horizontalScrollBar().maximum())
+            actual_scroll = page.view.horizontalScrollBar().maximum()
+            expected_scroll = reference.view.horizontalScrollBar().maximum()
+            if actual_scroll != expected_scroll:
+                from PySide6.QtCore import QEventLoop, QTimer
+
+                def geometry(widget):
+                    view = widget.view
+                    h = view.horizontalHeader()
+                    bar = view.horizontalScrollBar()
+                    return {
+                        "page_width": widget.width(), "panel_width": widget.list_panel.width(),
+                        "view_width": view.width(), "viewport_width": view.viewport().width(),
+                        "header_width": h.width(), "header_length": h.length(),
+                        "header_offset": h.offset(), "widths": widths(widget),
+                        "scroll_min": bar.minimum(), "scroll_max": bar.maximum(),
+                        "scroll_value": bar.value(), "scroll_page_step": bar.pageStep(),
+                        "preview_visible": widget.preview.isVisible(),
+                        "rows": widget.model.rowCount(),
+                    }
+
+                print("FQA09_DIAG immediate", type(page).__name__,
+                      geometry(page), geometry(reference), flush=True)
+                for delay in (0, 10, 100, 250):
+                    loop = QEventLoop()
+                    QTimer.singleShot(delay, loop.quit)
+                    loop.exec()
+                    print("FQA09_DIAG after", delay, type(page).__name__,
+                          geometry(page), geometry(reference), flush=True)
+            self.assertEqual(actual_scroll, expected_scroll)
 
         for cls, module, record, column in (
             (CustomersPage, customers, customer, 4),
@@ -204,9 +231,13 @@ class PartyColumnSizingTest(_Base):
                     for widget in (page, reference):
                         widget.open_filter("all")
                     settled(page, reference, header)
+                    print("FQA09_DIAG before preview", cls.__name__, widths(page),
+                          page.view.viewport().width(), page.view.horizontalScrollBar().maximum(), flush=True)
                     page.show_preview_id(record.id)
                     self.assertEqual(page.current_id, record.id)
                     self.assertTrue(page.preview.isVisibleTo(page))
+                    print("FQA09_DIAG preview open", cls.__name__, widths(page),
+                          page.view.viewport().width(), page.view.horizontalScrollBar().maximum(), flush=True)
                     page.hide_preview()
                     self.assertIsNone(page.current_id)
                     settled(page, reference, header)
