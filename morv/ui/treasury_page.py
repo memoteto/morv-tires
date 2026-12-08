@@ -84,11 +84,7 @@ class TreasuryPage(ListPage):
             grid.addWidget(box, 0, i)
         if self.session.can("treasury.close"):
             self.close_note = muted("")
-            grid.addWidget(self.close_note, 1, 0, 1, len(tiles) - 1)
-        if self.session.can("treasury.view"):
-            self.claims_btn = QPushButton("مستحقات المسؤولين")
-            self.claims_btn.clicked.connect(self.open_personal_claims)
-            grid.addWidget(self.claims_btn, 1, len(tiles) - 1)
+            grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
     def open_personal_claims(self):
@@ -106,6 +102,10 @@ class TreasuryPage(ListPage):
     def extra_actions(self) -> list:
         """Periodic money checks and the two period-end decisions; each follows its own permission."""
         actions = []
+        if self.session.can("treasury.view"):
+            self.claims_btn = self.header_feature_action(
+                "treasury.personal_claims.view", "مستحقات المسؤولين", self.open_personal_claims, "fa6-users")
+            actions.append(self.claims_btn)
         if self.session.can("treasury.close"):
             self.close_btn = QPushButton("إقفال الصندوق")
             self.close_btn.clicked.connect(self.close_day)

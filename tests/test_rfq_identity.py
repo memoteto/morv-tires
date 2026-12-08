@@ -343,9 +343,18 @@ class IdentityMigrationTest(unittest.TestCase):
         self.assertEqual(self.con.execute('SELECT sum(qty) FROM purchase_lines').fetchone()[0],15)
         # Exercise later upgrades separately, after proving the exact historical step.
         before_later=self.snapshot()
-        self.assertEqual(migrate(self.con),[m.version for m in load_migrations()[59:]])
+        self.assertEqual(migrate(self.con,load_migrations()[:67]),[m.version for m in load_migrations()[59:67]])
         for table,(cols,rows) in before_later.items():
             got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall()
+            self.assertEqual(got[:len(rows)] if table=='schema_migrations' else got,rows,table)
+        before_personal=self.snapshot()
+        self.assertEqual(migrate(self.con),[m.version for m in load_migrations()[67:]])
+        for table,(cols,rows) in before_personal.items():
+            got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY rowid').fetchall()
+            if table=='accounts':
+                self.assertEqual([r for r in got if r[0]=='2360'],
+                                 [('2360','مستحقات المسؤولين','23','liability','credit',1,1,1)])
+                got=[r for r in got if r[0]!='2360']
             self.assertEqual(got[:len(rows)] if table=='schema_migrations' else got,rows,table)
         self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
         self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])

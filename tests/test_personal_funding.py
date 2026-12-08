@@ -182,7 +182,7 @@ class PersonalFundingMigrationTest(unittest.TestCase):
                 old = {t: con.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
                 calls = []
                 applied = migrate(con, migrations, before_apply=lambda: calls.append(True))
-                self.assertEqual(([m.version for m in applied], calls), ([68], [True]))
+                self.assertEqual((applied, calls), ([68], [True]))
                 self.assertEqual(old, {t: con.execute(f"SELECT * FROM {t}").fetchall() for t in tables})
                 self.assertEqual(con.execute("SELECT kind,normal_side,parent_code FROM accounts WHERE code='2360'").fetchone(),
                                  ("liability", "credit", "23"))
