@@ -200,7 +200,19 @@ def seed_dimensions(con, admin, count):
         with transaction(con):
             ledger.post_entry(con, admin, day, "treasury_movement", 100000 + i, "مصروف وهمي",
                               [(("5210", "5220", "5230")[i % 3], 10000 + i % 500, 0), ("1110", 0, 10000 + i % 500)])
-    for i in range(min(300, max(3, count // 10))):
+    closing_count = min(300, max(3, count // 10))
+    # The first historical count precedes the generated February sales.
+    # Fund the synthetic shortages without assuming future receipts are available.
+    available = ledger.available_for_debit(con, "1110", "2026-01-02")
+    needed = closing_count * 1000 + 100 - available
+    if needed > 0:
+        service, price = con.execute("SELECT id, price_retail FROM items WHERE code='SRV-0'").fetchone()
+        qty = (needed + price - 1) // price
+        total = qty * price
+        sales.post_sale(con, admin, request_key="bench-count-cash-001", customer_id=None,
+                        lines=[SaleLineIn(service, qty, price)],
+                        payments=[Payment("cash", total, received=total)], sale_date="2026-01-01")
+    for i in range(closing_count):
         day = (date(2026, 1, 2) + timedelta(days=i)).isoformat()
         cash_closing.close_day(con, admin, request_key=f"bench-cc-{i:07d}", closing_date=day,
                                counted=cash_closing.book_snapshot(con)[1] - 1000, expected_book=cash_closing.book_snapshot(con)[1],

@@ -36,6 +36,10 @@ class _Ledger(fixture.Base):
             "RETURNING id").fetchone()[0]
         self.buy(self.tire, 4, 100000, invoice_date="2026-11-05")                       # A owes 400000
         self.buy(self.tire2, 2, 50000, invoice_date="2026-11-06", supplier_id=self.sup_b)    # B owes 100000
+        funder = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        treasury.post_movement(self.con, self.admin, request_key="rep7-fund-0001", kind="partner_deposit",
+                               amount=150000, memo="تمويل اختبار", money_account="1110",
+                               partner_id=funder.id, movement_date="2026-11-09")
         self.pay(self.sup, 150000, "2026-11-10")
         self.line = self.con.execute("SELECT id FROM purchase_lines ORDER BY id LIMIT 1").fetchone()[0]
         self.return_ = purchase_returns.post_return(

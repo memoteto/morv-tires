@@ -20,11 +20,13 @@ CATEGORIES = {
     "partner_capital": (FINANCING, "رأس المال المدفوع من الشركاء"),
     "partner_deposits": (FINANCING, "تمويل من الشركاء"),
     "partner_withdrawals": (FINANCING, "مسحوبات الشركاء"),
+    "personal_funding": (FINANCING, "تمويل المسؤولين وسداد مستحقاتهم"),
 }
 _SOURCE_KEY = {"sale": "sales", "sale_return": "sale_returns", "purchase_invoice": "purchases",
                "purchase_return": "purchase_returns", "customer_receipt": "collections",
                "installment_contract": "installment_down", "installment_payment": "installment_collections",
-               "customer_deposit": "deposits", "cash_closing": "till_differences", "safe_count": "till_differences"}
+               "customer_deposit": "deposits", "cash_closing": "till_differences", "safe_count": "till_differences",
+               "personal_funding": "personal_funding"}
 _MOVEMENT_KEY = {"expense": "expenses", "supplier_payment": "supplier_payments", "vat_payment": "vat_paid",
                  "partner_withdrawal": "partner_withdrawals", "partner_deposit": "partner_deposits",
                  "partner_capital": "partner_capital"}
@@ -37,7 +39,7 @@ _ALLOWED = {
     "installment_collections": ("13", "2350", "2410", "41"), "deposits": ("2340",),
     "expenses": ("5", "2310", "1510"), "supplier_payments": ("2110",), "vat_paid": ("2350",),
     "till_differences": ("5", "23"), "partner_capital": ("31",), "partner_deposits": ("33",),
-    "partner_withdrawals": ("33",),
+    "partner_withdrawals": ("33",), "personal_funding": ("2360",),
 }
 
 
