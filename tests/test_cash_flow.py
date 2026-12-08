@@ -122,6 +122,8 @@ class CashFlowTest(base._Base):
         self.sell(1, [("credit", 200_000)], day="2026-11-05", customer=self.cust)
         doc("apply", 50_000, "2026-11-06")
         self.assertEqual(self.flows(self.statement()), {"deposits": (80_000, 0)})
+        self.move("transfer", 30_000, account="1210", other_account="1110", movement_date="2026-11-07")
+        self.assertEqual(self.flows(self.statement()), {"deposits": (80_000, 0)})
         refund = doc("refund", 30_000, "2026-11-07")
         self.assertEqual(self.flows(self.statement()), {"deposits": (80_000, 30_000)})
         customer_deposits.reverse_document(self.con, self.admin, request_key=self.key("rv"), document_id=refund.id,

@@ -25,10 +25,12 @@ class FinancialDetailsDialog(DocumentTableDialog):
         self.advisory = advisory
         self.payable_only = payable_only
         self.rows = tuple(rows)
-        hint = muted('المبلغ المستحق فقط؛ قابلية خصم الضريبة غير محددة.' if payable_only else
-                     'اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
-        hint.setWordWrap(True)
-        self.body.addWidget(hint)
+        hint_text = ('المبلغ المستحق فقط؛ قابلية خصم الضريبة غير محددة.' if payable_only else
+                     '' if advisory else 'اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
+        if hint_text:
+            hint = muted(hint_text)
+            hint.setWordWrap(True)
+            self.body.addWidget(hint)
         self.model = TupleModel([
             ('المورد / العرض', lambda r:r[0]), ('الصنف', lambda r:r[1]),
             ('الكمية', lambda r:ltr(str(r[3].qty))), ('DOT', lambda r:ltr(r[3].dot) if r[3].dot else 'غير محدد'),
@@ -45,7 +47,7 @@ class FinancialDetailsDialog(DocumentTableDialog):
             for key, label in (('basis','أساس الضريبة'),('line_discount','خصم الصنف'),
                                ('invoice_share','خصم العرض'),('freight_share','الشحن'),('tax','الضريبة'),
                                ('deductible_tax','الضريبة القابلة للخصم'),('economic','التكلفة الاقتصادية'),
-                               ('payable','المبلغ المتوقع')):
+                               ('payable','المبلغ المستحق' if payable_only else 'المبلغ المتوقع')):
                 value = QLabel('—')
                 field_row = kv_row(label, value)
                 body.addWidget(field_row)

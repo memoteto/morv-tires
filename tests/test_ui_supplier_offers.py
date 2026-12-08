@@ -28,12 +28,13 @@ class IncomingUiTest(unittest.TestCase):
         return window
 
     def test_central_supplier_editor_revision_preserves_terms_and_no_posting(self):
-        from morv.core.rfq import Discount, QuantityPrice
+        from morv.core.rfq import Discount, OrderDiscount, QuantityPrice
         from morv.infra import rfq, supplier_offers
         from morv.ui.adaptive_layout import InvoiceWorkspace
         from morv.ui.invoice_lines import InvoiceLineTable
         from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
         args = self.f.args()
+        args['terms'] = replace(args['terms'], order_tiers=(OrderDiscount(10000,1,Discount('percent',500)),))
         args['lines'] = (replace(args['lines'][0],discount=Discount('percent',500),
                                  tiers=(QuantityPrice(5,11000),),notes='existing commercial terms'),)
         saved = rfq.save_quote(self.f.con,self.f.by,**args)
@@ -49,6 +50,8 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.supplier_id,original['supplier_id'])
         self.assertEqual(window.lines(),original['lines'])
         self.assertEqual(window.read_terms(),original['terms'])
+        self.assertFalse(hasattr(window, 'edit_order_tiers'))
+        self.assertFalse(hasattr(window, 'order_tiers_button'))
         window._rows[0]['qty'].setText('12')
         window._rows[0]['price'].setText('150.00')
         window.refresh()
@@ -117,6 +120,27 @@ class IncomingUiTest(unittest.TestCase):
         from morv.core.text import ltr
         self.assertEqual(window.total.value.text(), ltr(fmt(125500)))
         self.assertNotIn('options', window._rows[0])
+
+    def test_daily_terms_show_only_relevant_controls_and_preserve_values(self):
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        window = own_widget(self, SupplierQuoteDialog(self.session))
+        window.show()
+        field = lambda key: window.term_editors[key][0].parentWidget()
+        keys = ('freight_basis', 'freight_scope', 'freight_taxable', 'free_freight_at',
+                'freight_threshold_basis', 'discount_basis', 'payment_from', 'minimum_order_basis')
+        self.assertTrue(all(field(key).isHidden() for key in keys))
+        window.mode.setCurrentIndex(window.mode.findData('exclusive'))
+        for key, value in (('freight_amount', '10'), ('free_freight_at', '100'),
+                           ('invoice_discount', '5'), ('payment_days', '30'), ('minimum_order', '20')):
+            window.term_editors[key][0].setText(value)
+        self.assertTrue(all(not field(key).isHidden() for key in keys))
+        terms = window.read_terms()
+        self.assertEqual((terms.freight_amount, terms.free_freight_at, terms.payment_days), (1000, 10000, 30))
+        window.term_editors['freight_amount'][0].setText('0')
+        self.assertTrue(field('freight_basis').isHidden())
+        self.assertTrue(field('freight_taxable').isHidden())
+        self.assertFalse(field('free_freight_at').isHidden())
+        self.assertEqual(window.read_terms().free_freight_at, 10000)
 
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog
@@ -735,8 +759,11 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         self.assertEqual(page.selected_quotes,expected)
         self.assertFalse(hasattr(page, 'mode'))
+        self.assertEqual(page.price_button.text(), 'العروض السابقة')
         page.price_button.click()
         self.assertIs(page.price_stack.currentWidget(), page.price_panel)
+        self.assertEqual(page.count_label.text(), 'العروض السابقة')
+        self.assertEqual(page.price_button.text(), 'العروض المحفوظة')
         self.assertTrue(page.price_button.isChecked())
         self.assertFalse(page.price_panel.isWindow())
         self.assertTrue(page.compare_button.isHidden())

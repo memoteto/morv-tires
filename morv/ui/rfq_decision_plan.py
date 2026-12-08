@@ -30,10 +30,8 @@ class PlanMixin:
             return
         baseline = min(candidates, key=lambda p:p.economic)
         delta = baseline.economic - plan.economic
-        if self.advisory and not delta:
-            return
         label = ('توفير اقتصادي' if delta >= 0 else 'زيادة في التكلفة الاقتصادية')
-        prefix = 'الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.'
+        prefix = 'الأخضر ✓: مختار للشراء.'
         self.legend.setText(f'{prefix} · {label}: {ltr(fmt(abs(delta)))} ج.م '
                             'مقارنة بأقل تكلفة محسوبة لمورد واحد')
         self.legend.setToolTip(f'المرجع الاقتصادي: {ltr(fmt(baseline.economic))} ج.م؛ '
