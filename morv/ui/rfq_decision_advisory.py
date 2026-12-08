@@ -1,5 +1,6 @@
 """Advisory (single-supplier vs distributed) result cards of the decision dialog."""
 from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
@@ -66,9 +67,14 @@ class AdvisoryMixin:
         metrics = table.view.fontMetrics()
         # Include the displayed values, not an arbitrary fraction of the screen.
         required = 180
+        header_font = QFont(table.view.horizontalHeader().font())
+        header_font.setWeight(QFont.Weight.DemiBold)
+        header_metrics = QFontMetrics(header_font)
+        indicator_width, _ = self.matrix.header_check_size()
         for col in range(3,self.matrix.columnCount()):
             heading = self.matrix.headerData(col,Qt.Orientation.Horizontal)
-            required = max(required, *(metrics.horizontalAdvance(s)+24 for s in heading.splitlines()))
+            required = max(required, *(header_metrics.horizontalAdvance(s)+24+indicator_width
+                                       for s in heading.splitlines()))
             for row in range(self.matrix.rowCount()):
                 text = self.matrix.index(row,col).data() or ''
                 required = max(required, *(metrics.horizontalAdvance(s)+24 for s in text.splitlines())) if text else required
@@ -122,7 +128,10 @@ class AdvisoryMixin:
                 appearances.setdefault(source['item']['id'], set()).add(source['revision_id'])
         current = {entry['item_id'] for entry in self.entries}
         common = {item for item, offers in appearances.items() if len(offers) == len(self.data.offers)}
+        selected = self.selected_offer_index() if ready else None
         visibility = {
+            'شروط العرض المحدد': selected is not None,
+            'تعديل عرض المورد المحدد': selected is not None and self.session.can('purchases.rfq.quotes'),
             'الأصناف المشتركة والمطلوبة': any(entry['item_id'] not in common and not (
                 entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
                 for entry in self.entries),

@@ -254,14 +254,11 @@ class RfqPage(ListPage):
     def open_dialog(self, row_id):
         if not self.requests_mode:
             quote = supplier_offers.get_offer(self.session.con,self.session.user,row_id) if row_id else None
-            if quote and quote['request_id'] is not None and self.advisory:
+            if quote and quote['request_id'] is not None:
                 self.show_preview_id(row_id)
                 return
-            if self.advisory:
-                from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
-                dialog = SupplierQuoteDialog(self.session, quote, self)
-            else:
-                dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
+            from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+            dialog = SupplierQuoteDialog(self.session, quote, self)
             if dialog.exec() and dialog.saved:
                 if dialog.saved.offer_id in self.selected_quotes:
                     self.drop_selected({dialog.saved.offer_id})

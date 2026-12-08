@@ -797,6 +797,25 @@ def _measure_decision_text(root, tag, info):
         sections.append(dict(text=title, width=header.sectionSize(col),
             hint=header.sectionSizeHint(col), label_width=label.width(),
             text_width=required, bold=header.font().bold()))
+    if root.advisory:
+        header = root.table.view.horizontalHeader()
+        for col in range(3,root.matrix.columnCount()):
+            title = root.matrix.headerData(col,Qt.Orientation.Horizontal)
+            icon = root.matrix.headerData(col,Qt.Orientation.Horizontal,Qt.ItemDataRole.DecorationRole)
+            option = QStyleOptionHeader()
+            option.initFrom(header)
+            option.rect = QRect(0,0,header.sectionSize(col),header.height())
+            option.text = title
+            option.icon = icon
+            label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel,option,header)
+            font = QFont(header.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            text_width = max(QFontMetrics(font).horizontalAdvance(line) for line in title.splitlines())
+            indicator_width, _ = root.matrix.header_check_size()
+            if icon.isNull() or label.width() < text_width+indicator_width:
+                raise RuntimeError(f'{tag}: supplier header checkbox/text is clipped: {title}')
+            sections.append(dict(text=title,width=header.sectionSize(col),label_width=label.width(),
+                                 text_width=text_width,indicator_width=indicator_width))
     info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
     print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 

@@ -18,7 +18,7 @@ from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
 from morv.ui.party_search import PartySearch, create_party_from_search, party_field
 from morv.ui.rfq_dialogs import QuoteOptionsDialog, QuoteRevisionReasonDialog
-from morv.ui.rfq_fields import BASES, PRICE_MODES, combo, read_terms, term_fields
+from morv.ui.rfq_fields import PRICE_MODES, combo, order_tier_rows, read_terms, term_fields
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, field, icon_button, kv_row,
                              ltr_edit, muted, primary_button, section_card)
@@ -153,15 +153,11 @@ class SupplierQuoteDialog(Modal):
         body.addWidget(self.terms_hint)
         basic = {discount_controls, self.term_editors['freight_amount'][0]}
         everyday = {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}
-        ordinary = [('مدة السداد (أيام)' if editor is self.term_editors['payment_days'][0] else caption, editor)
-                    for caption, editor in entries if editor in everyday]
+        ordinary = [entry for entry in entries if entry[1] in everyday]
         advanced = [entry for entry in entries if entry[1] not in basic and entry[1] not in everyday]
         if self.terms.order_tiers:
-            tiers = QLabel('\n'.join(
-                [dict(BASES)[self.terms.tier_basis]] +
-                [f'من {ltr(str(t.minimum_qty))} وحدة و{ltr(fmt(t.minimum_value))} ج.م: '
-                 f'{ltr(fmt(t.discount.value))} {"%" if t.discount.kind == "percent" else "ج.م"}'
-                 for t in self.terms.order_tiers]))
+            tiers = QLabel('\n'.join(f'{caption}: {value}' for caption, value in order_tier_rows(self.terms)))
+            tiers.setTextFormat(Qt.TextFormat.PlainText)
             tiers.setWordWrap(True)
             advanced.append(('شرائح خصم محفوظة — للقراءة', tiers))
         self.terms_dialog = QuoteOptionsDialog('شروط إضافية',
