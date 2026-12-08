@@ -60,6 +60,16 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         self.assertEqual(self.con.execute(
             "SELECT coalesce(sum(debit-credit),0) FROM journal_lines").fetchone()[0], 0)
 
+    def test_approved_tier_and_payment_labels_are_in_the_actual_controls(self):
+        p = self.page()
+        tiers = [("retail", "قطاعي (تجزئة)"), ("wholesale", "جملة"), ("super", "جملة الجملة")]
+        payments = [("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"),
+                    ("wallet", "محفظة"), ("credit", "آجل"), ("installment", "تقسيط")]
+        for combo, expected in ((p.tier_combo, tiers), (p.pay1_method, payments),
+                                (p.pay2_method, [(None, "— لا —"), *payments[:-1]])):
+            self.assertEqual([(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())],
+                             expected)
+
     def test_post_success_uses_floating_notification(self):
         from morv.ui.notifications import Toast
         from morv.ui.tokens import LAYOUT

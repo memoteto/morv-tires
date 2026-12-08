@@ -15,8 +15,8 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         return whatsapp_consents.card_state(self.con, self.session.user, kind, identity)
 
     def quick(self, kind, mobile, session=None):
-        from morv.ui.pos_page import QuickCustomerDialog
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import QuickCustomerDialog
+        from morv.ui.party_search import _NewSupplierDialog
 
         session = session or self.session
         dlg = (QuickCustomerDialog(session, mobile) if kind == "customer"

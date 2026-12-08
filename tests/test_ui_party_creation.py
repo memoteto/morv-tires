@@ -8,7 +8,7 @@ from tests.test_ui_pos_customer_lookup import PosFixture
 @require_qt()
 class PartyCreationTest(PosFixture):
     def test_quick_creation_prefills_and_selects(self):
-        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.party_search import QuickCustomerDialog
         p = self.page()
         p.customer.setText("01099998888")
 
@@ -30,7 +30,7 @@ class PartyCreationTest(PosFixture):
 
     def test_cancel_and_duplicate_do_not_create(self):
         from morv.infra import customers
-        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.party_search import QuickCustomerDialog
         customers.create(self.con, self.session.user,
                          customers.Customer(None, "موجود", "01099998888"))
         p = self.page()
@@ -56,7 +56,7 @@ class PartyCreationTest(PosFixture):
     def test_revoked_permission_hides_add_and_refuses_creation(self):
         from morv.infra import users
         from morv.ui.session import Session
-        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.party_search import QuickCustomerDialog
         admin = self.session.user
         cashier = users.create_user(self.con, admin, "qa_cashier", "QA", "Qa12345678", "cashier")
         users.set_permission(self.con, admin, cashier.id, "customers.manage", False)
