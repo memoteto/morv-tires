@@ -55,6 +55,7 @@ class PostedMovement:
     amount: int
     replayed: bool
     funding_id: int | None = None
+    personal_funding_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class SupplementalFunding:
     amount: int
     partner_id: int | None = None
     source_account: str | None = None
+    creditor_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,152 @@ def _key(request_key) -> str:
 
 def _digest(*parts) -> str:
     return hashlib.sha256(json.dumps(list(parts), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+
+# ---------- Personal funding obligations ----------
+
+PERSONAL_ACCOUNT = "2360"
+
+
+@dataclass(frozen=True)
+class PostedPersonalFunding:
+    id: int
+    number: str
+    amount: int
+    replayed: bool
+
+
+def _require_personal(con, by) -> None:
+    _require_manage(con, by)
+    if not has_permission(con, by, "treasury.view"):
+        raise TreasuryError("تحتاج صلاحية عرض الخزينة لإدارة مستحقات المسؤولين")
+
+
+def add_personal_creditor(con, by, name: str) -> int:
+    name = (name or "").strip()
+    if not 1 <= len(name) <= 150:
+        raise TreasuryError("اسم المسؤول مطلوب (حتى 150 حرفًا)")
+    with transaction(con):
+        _require_personal(con, by)
+        if con.execute("SELECT 1 FROM personal_creditors WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+            raise TreasuryError("يوجد مسؤول بهذا الاسم")
+        creditor_id = con.execute("INSERT INTO personal_creditors (name,user_id) VALUES (?,?)",
+                                  (name, by.id)).lastrowid
+        audit(con, by, "personal.creditor_add", "personal_creditor", creditor_id, name)
+    return creditor_id
+
+
+def personal_claims(con, by) -> list[tuple]:
+    """Return named creditor balances and refuse access without treasury view."""
+    if not has_permission(con, by, "treasury.view"):
+        raise TreasuryError("لا تملك صلاحية عرض المستحقات")
+    return con.execute(
+        "SELECT c.id,c.name,coalesce(sum(d.effect),0) FROM personal_creditors c "
+        "LEFT JOIN personal_funding_documents d ON d.creditor_id=c.id GROUP BY c.id ORDER BY c.id").fetchall()
+
+
+def personal_history(con, by, creditor_id: int) -> list[tuple]:
+    if not has_permission(con, by, "treasury.view"):
+        raise TreasuryError("لا تملك صلاحية عرض المستحقات")
+    return con.execute(
+        "SELECT id,number,kind,movement_date,amount,effect,money_account,memo,reverses_id,"
+        "(SELECT r.id FROM personal_funding_documents r WHERE r.reverses_id=d.id) "
+        "FROM personal_funding_documents d WHERE creditor_id=? ORDER BY movement_date DESC,id DESC",
+        (creditor_id,)).fetchall()
+
+
+def _personal_floor(con, creditor_id, day) -> int:
+    balance = con.execute(
+        "SELECT coalesce(sum(effect),0) FROM personal_funding_documents WHERE creditor_id=? AND movement_date<=?",
+        (creditor_id, day)).fetchone()[0]
+    floor = balance
+    for (effect,) in con.execute(
+        "SELECT effect FROM personal_funding_documents WHERE creditor_id=? AND movement_date>? "
+        "ORDER BY movement_date,id", (creditor_id, day)):
+        balance += effect
+        floor = min(floor, balance)
+    return floor
+
+
+def _personal_replay(con, key, digest):
+    old = con.execute("SELECT id,number,amount,payload_hash FROM personal_funding_documents WHERE request_key=?",
+                      (key,)).fetchone()
+    if old:
+        if old[3] != digest:
+            raise TreasuryError("مفتاح الطلب مستخدم لمستند مستحقات مختلف")
+        return PostedPersonalFunding(old[0], old[1], old[2], True)
+    return None
+
+
+def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, effect, account, memo,
+                          reverses=None) -> PostedPersonalFunding:
+    _require_personal(con, by)
+    if not con.in_transaction:
+        raise TreasuryError("مستند المستحقات يحتاج معاملة مفتوحة")
+    old = _personal_replay(con, key, digest)
+    if old is not None:
+        return old
+    if type(creditor_id) is not int or not con.execute("SELECT 1 FROM personal_creditors WHERE id=?",
+                                                       (creditor_id,)).fetchone():
+        raise TreasuryError("المسؤول غير موجود")
+    if type(amount) is not int or not 0 < amount <= MAX_MINOR or account not in MONEY_ACCOUNTS or not memo:
+        raise TreasuryError("بيانات مستحقات المسؤول غير صالحة")
+    _account_ok(con, account, "حساب الخزينة")
+    _account_ok(con, PERSONAL_ACCOUNT, "حساب المستحقات")
+    try:
+        day = ledger.valid_date(day)
+    except ledger.LedgerError as error:
+        raise TreasuryError(str(error)) from error
+    total = con.execute("SELECT coalesce(sum(effect),0) FROM personal_funding_documents").fetchone()[0]
+    if total != -ledger.account_balance(con, PERSONAL_ACCOUNT):
+        raise TreasuryError("مستحقات المسؤولين لا تطابق دفتر الأستاذ؛ راجع الحساب")
+    if effect < 0:
+        if _personal_floor(con, creditor_id, day) < amount:
+            raise TreasuryError("المبلغ يتجاوز مستحقات هذا المسؤول")
+        _require_funded(con, by, account, day, amount, protect_bank=True)
+    new_id = con.execute("SELECT coalesce(max(id),0)+1 FROM personal_funding_documents").fetchone()[0]
+    number = f"PF-{day[:4]}-{new_id:06d}"
+    lines = [(account, amount, 0), (PERSONAL_ACCOUNT, 0, amount)] if effect > 0 else [
+        (PERSONAL_ACCOUNT, amount, 0), (account, 0, amount)]
+    entry = ledger.post_entry(con, by, day, "personal_funding", new_id, f"{number}: {memo}", lines)
+    con.execute("INSERT INTO personal_funding_documents (id,number,request_key,payload_hash,creditor_id,kind,"
+                "movement_date,amount,effect,money_account,memo,reverses_id,journal_entry_id,user_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (new_id,number,key,digest,creditor_id,kind,day,amount,effect,account,memo,reverses,entry,by.id))
+    audit(con, by, "personal.funding_document", "personal_funding", new_id, f"{number} · {memo}")
+    return PostedPersonalFunding(new_id, number, amount, False)
+
+
+def repay_personal(con, by, *, request_key: str, creditor_id: int, amount: int, money_account: str,
+                   memo: str) -> PostedPersonalFunding:
+    key, memo = _key(request_key), (memo or "").strip()
+    with transaction(con):
+        digest = _digest("repayment", creditor_id, amount, money_account, memo)
+        return _personal_post_locked(con, by, key, digest, creditor_id, "repayment", date.today().isoformat(),
+                                     amount, -amount if type(amount) is int else 0, money_account, memo)
+
+
+def reverse_personal(con, by, *, request_key: str, document_id: int, memo: str) -> PostedPersonalFunding:
+    key, memo = _key(request_key), (memo or "").strip()
+    with transaction(con):
+        _require_personal(con, by)
+        digest = _digest("reversal", document_id, memo)
+        old = _personal_replay(con, key, digest)
+        if old is not None:
+            return old
+        src = con.execute("SELECT creditor_id,kind,amount,effect,money_account FROM personal_funding_documents "
+                          "WHERE id=?", (document_id,)).fetchone()
+        if not src or src[1] == "reversal":
+            raise TreasuryError("المستند الأصلي غير موجود أو عكسي")
+        if con.execute("SELECT 1 FROM personal_funding_documents WHERE reverses_id=?", (document_id,)).fetchone():
+            raise TreasuryError("المستند معكوس من قبل")
+        if con.execute("SELECT 1 FROM personal_funding_links f WHERE f.funding_id=? AND NOT EXISTS "
+                       "(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=f.movement_id)",
+                       (document_id,)).fetchone():
+            raise TreasuryError("اعكس حركة الصرف المرتبطة أولًا أو سجّل سدادًا فعليًا للمسؤول")
+        return _personal_post_locked(con, by, key, digest, src[0], "reversal", date.today().isoformat(),
+                                     src[2], -src[3], src[4], memo, reverses=document_id)
 
 
 # ---------- Partners ----------
@@ -225,6 +373,11 @@ def _funding_parts(funding: SupplementalFunding) -> tuple:
         raise TreasuryError("بيانات التمويل التكميلي غير صالحة")
     if not 0 < funding.amount <= MAX_MINOR:
         raise TreasuryError("مبلغ التمويل التكميلي غير صالح")
+    if funding.creditor_id is not None:
+        if (type(funding.creditor_id) is not int or funding.creditor_id <= 0
+                or funding.partner_id is not None or funding.source_account is not None):
+            raise TreasuryError("اختر مصدر تمويل واحدًا صالحًا")
+        return ("personal_funding", funding.amount, funding.creditor_id)
     if funding.partner_id is not None:
         if type(funding.partner_id) is not int or funding.partner_id <= 0 or funding.source_account is not None:
             raise TreasuryError("اختر مصدر تمويل واحدًا صالحًا")
@@ -237,13 +390,19 @@ def _funding_key(key: str) -> str:
     return "fund:" + _digest(key)
 
 
-def _post_funding(con, by, key, funding, account, day, amount, confirmed) -> PostedMovement:
+def _post_funding(con, by, key, funding, account, day, amount, confirmed) -> PostedMovement | PostedPersonalFunding:
     if account not in PROTECTED_MONEY_ACCOUNTS:
         raise TreasuryError("التمويل التكميلي متاح للحسابات النقدية المحمية فقط")
     shortfall = amount - _available_for_debit(con, account, day)
     if shortfall <= 0 or funding.amount != shortfall:
         raise TreasuryError("تغيّر العجز المطلوب؛ راجع مبلغ التمويل قبل المتابعة")
     funding_key = _funding_key(key)
+    if funding.creditor_id is not None:
+        if con.execute("SELECT 1 FROM personal_funding_documents WHERE request_key=?", (funding_key,)).fetchone():
+            raise TreasuryError("مفتاح التمويل الشخصي مستخدم مسبقًا")
+        digest = _digest("funding", funding.creditor_id, day, account, funding.amount, key)
+        return _personal_post_locked(con, by, funding_key, digest, funding.creditor_id, "funding", day,
+                                     funding.amount, funding.amount, account, "تمويل شخصي تكميلي")
     if con.execute("SELECT 1 FROM treasury_movements WHERE request_key=?", (funding_key,)).fetchone():
         raise TreasuryError("مفتاح التمويل مستخدم مسبقًا؛ راجع سجل الخزينة")
     kind = "partner_deposit" if funding.partner_id is not None else "transfer"
@@ -273,14 +432,21 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     if old:
         if old[3] != h:
             raise TreasuryError("مفتاح الطلب سبق استخدامه لحركة بمحتوى مختلف")
-        funding_id = None
+        funding_id = personal_id = None
         if funding is not None:
-            linked = con.execute("SELECT id FROM treasury_movements WHERE request_key=?",
-                                 (_funding_key(key),)).fetchone()
-            if linked is None:
-                raise TreasuryError("مرجع التمويل التكميلي غير موجود")
-            funding_id = linked[0]
-        return PostedMovement(old[0], old[1], old[2], True, funding_id)
+            if funding.creditor_id is not None:
+                linked = con.execute("SELECT funding_id FROM personal_funding_links WHERE movement_id=?",
+                                     (old[0],)).fetchone()
+                if linked is None:
+                    raise TreasuryError("مرجع التمويل الشخصي غير موجود")
+                personal_id = linked[0]
+            else:
+                linked = con.execute("SELECT id FROM treasury_movements WHERE request_key=?",
+                                     (_funding_key(key),)).fetchone()
+                if linked is None:
+                    raise TreasuryError("مرجع التمويل التكميلي غير موجود")
+                funding_id = linked[0]
+        return PostedMovement(old[0], old[1], old[2], True, funding_id, personal_id)
     if kind in VAT_KINDS:
         if expected_vat is None:
             raise TreasuryError("معاينة الضريبة مطلوبة قبل الترحيل")
@@ -300,14 +466,17 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
-    funding_id = None
+    funding_id = personal_id = None
     if funding is not None:
         if kind not in ("transfer", "expense", "partner_withdrawal", "supplier_payment"):
             raise TreasuryError("التمويل التكميلي متاح لحركات الصرف فقط")
         if kind == "transfer" and funding.source_account == debit:
             raise TreasuryError("لا يمكن تغطية التحويل من الحساب المستلم نفسه")
         funded = _post_funding(con, by, key, funding, credit, day, amount, confirmed)
-        funding_id = funded.id
+        if isinstance(funded, PostedPersonalFunding):
+            personal_id = funded.id
+        else:
+            funding_id = funded.id
     warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
     _require_funded(con, by, credit, day, amount, notes=tuple(warnings),
                     offer_funding=funding is None and kind in ("transfer", "expense", "partner_withdrawal", "supplier_payment"),
@@ -331,7 +500,11 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     audit(con, by, "treasury.movement", "treasury_movement", movement_id, f"{number} · {kind} · {amount}")
     if funding_id is not None:
         audit(con, by, "treasury.funding_link", "treasury_movement", movement_id, str(funding_id))
-    return PostedMovement(movement_id, number, amount, False, funding_id)
+    if personal_id is not None:
+        con.execute("INSERT INTO personal_funding_links (movement_id,funding_id) VALUES (?,?)",
+                    (movement_id, personal_id))
+        audit(con, by, "personal.funding_link", "treasury_movement", movement_id, str(personal_id))
+    return PostedMovement(movement_id, number, amount, False, funding_id, personal_id)
 
 
 def _prepare(con, by, request_key, kind, amount, memo, money_account, other_account, partner_id, supplier_id,
@@ -549,6 +722,8 @@ def supplemental_sources(con, by, error: FundingRequired) -> list[tuple[str, Sup
         row = con.execute("SELECT name, active, postable FROM accounts WHERE code=?", (code,)).fetchone()
         if row and row[1] and row[2] and _available_for_debit(con, code, error.day) >= error.shortfall:
             result.append((f"تحويل من: {row[0]}", SupplementalFunding(error.shortfall, source_account=code)))
+    result.extend((f"تمويل من المسؤول: {name}", SupplementalFunding(error.shortfall, creditor_id=cid))
+                  for cid, name, _balance in personal_claims(con, by))
     return result
 
 
