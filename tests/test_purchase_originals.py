@@ -1,5 +1,6 @@
 """Original purchase attachment validation, atomicity, replay and encrypted backup coverage."""
 import io
+import os
 import sqlite3
 from contextlib import closing
 from unittest import mock
@@ -7,7 +8,8 @@ from unittest import mock
 from PIL import Image
 
 from morv.core.security import new_recovery_key
-from morv.infra import backup, ledger, purchase_originals, purchasing, users, vault
+from morv.infra import backup, inventory, ledger, purchase_originals, purchasing, settings, users, vault
+from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchase_payment import post_invoice_with_payment
 from morv.infra.purchasing import PurchaseError, PurchaseLine
 from tests.test_purchasing import Base
@@ -86,3 +88,37 @@ class PurchaseOriginalTest(Base):
         with closing(sqlite3.connect(restored)) as con:
             self.assertEqual(purchase_originals.read(con, self.admin, done.invoice.id), original)
             self.assertFalse(purchase_originals.exists(con, self.admin, absent.id))
+
+    def test_encrypted_restore_via_application(self):
+        password = "Morv-Tires-2026"
+        recovery = new_recovery_key()
+        settings.put(self.con, "shop.name", "Morv Tires")
+        backup.setup_encryption(self.con, password, recovery)
+        absent = post_invoice_with_payment(self.con, self.admin, self.request()).invoice
+        expected = {}
+        for name, fmt in (("invoice.png", "PNG"), ("invoice.jpg", "JPEG"), ("invoice.pdf", "PDF")):
+            original = purchase_originals.validate(name, document(fmt))
+            invoice = post_invoice_with_payment(self.con, self.admin, self.request(), original=original).invoice
+            expected[invoice.id] = original
+        result = backup.create_backup(self.con, "manual")
+        self.assertTrue(result.ok, result.detail)
+        self.assertEqual(result.path.suffix, vault.EXT)
+        try:
+            for index, secret in enumerate((password, recovery)):
+                with self.subTest(credential=index):
+                    target = self.dir / f"restored-{index}"
+                    target.mkdir()
+                    os.environ["MORV_DATA_DIR"] = str(target)
+                    db = target / "morv_tires.db"
+                    open_main_db(db).close()
+                    self.assertIsNone(backup.restore_file(db, result.path, secret=secret))
+                    self.assertTrue(backup.verify_db_file(db)[0])
+                    with closing(open_main_db(db)) as con:
+                        admin = users.login(con, "admin", "Admin12345")
+                        for invoice_id, original in expected.items():
+                            self.assertEqual(purchase_originals.read(con, admin, invoice_id), original)
+                        self.assertFalse(purchase_originals.exists(con, admin, absent.id))
+                        self.assertEqual(ledger.unbalanced_entries(con), [])
+                        self.assertEqual(inventory.reconcile(con), [])
+        finally:
+            os.environ["MORV_DATA_DIR"] = str(self.dir)
