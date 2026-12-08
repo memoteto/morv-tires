@@ -12,6 +12,7 @@ from morv.infra.db.connection import read_snapshot, transaction
 _PREFIX = "whatsapp.contact."
 _KINDS = {
     "purchase_request": ("supplier", "purchases.requests.view"),
+    "supplier_rfq": ("supplier", "purchases.rfq.view"),
     "sale": ("customer", "sales.post"),
     "sale_quote": ("customer", "sales.quote.view"),
     "customer_statement": ("customer", "reports.view"),
@@ -50,6 +51,10 @@ def _fresh(con, by, data):
         quote = data.quote
         fresh = whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], data.phone)
         return fresh, "sale_quote", data.customer_id, quote["quote_id"], f"{quote['number']} / {quote['revision_no']}", None
+    if isinstance(data, whatsapp_documents.RfqPreview):
+        fresh = whatsapp_documents.prepare_rfq_preview(
+            con, by, data.request_id, data.revision_id, data.supplier_id, data.phone)
+        return fresh, "supplier_rfq", data.supplier_id, data.request_id, f"{data.number} / {data.revision_no}", None
     if isinstance(data, whatsapp_documents.SalePreview):
         fresh = whatsapp_documents.prepare_sale_preview(con, by, data.sale.id, data.customer_id, data.phone)
         return fresh, "sale", data.customer_id, data.sale.id, data.sale.number, None

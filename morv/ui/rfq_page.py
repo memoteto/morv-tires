@@ -1,6 +1,6 @@
 """Purchase-owned RFQ workbench using the central list and record action paths."""
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton, QStackedWidget, QWidget
 
@@ -14,7 +14,7 @@ from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Confirm, Modal, info
 from morv.ui.notifications import notify
-from morv.ui import report_export
+from morv.ui import printing, report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import QuoteDialog
 from morv.ui.rfq_fields import PRICE_MODES
@@ -433,7 +433,21 @@ class RfqPage(ListPage):
         if dialog.choice == "email":
             open_documents(self, self.session, "supplier_rfq", request_id, revision=request["revision_id"])
             return
-        {'pdf': self.export_pdf, 'template': lambda rid: self.export_template(rid, request['number']), 'whatsapp': self.open_whatsapp}.get(dialog.choice, lambda _id: None)(request_id)
+        if dialog.choice == "preview":
+            try:
+                table = rfq_documents.request_table(self.session.con, self.session.user, request_id,
+                                                    revision_id=request["revision_id"])
+                printing.ReportPreview(self, table, shop.load(self.session.con),
+                                       datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                       self.session.user.display_name).exec()
+            except (ValueError, DatabaseFailure, OSError) as error:
+                notify(self, "تعذر تجهيز الطلب", str(error), "error")
+        elif dialog.choice in ("pdf", "png"):
+            self.export_pdf(request_id, kind=dialog.choice, revision_id=request["revision_id"])
+        elif dialog.choice == "template":
+            self.export_template(request_id, request["number"])
+        elif dialog.choice == "whatsapp":
+            self.open_whatsapp(request_id)
 
     def can_whatsapp(self, request_id, request):
         if request['state'] != 'open' or not self.session.can('purchases.rfq.view'):
@@ -464,22 +478,28 @@ class RfqPage(ListPage):
             return
         notify(self, "تم حفظ القالب", path, "success")
 
-    def export_pdf(self, request_id):
+    def export_pdf(self, request_id, *, kind="pdf", revision_id=None):
         try:
-            table = rfq_documents.request_table(self.session.con, self.session.user, request_id)
+            if revision_id is None:
+                revision_id = rfq.get_request(self.session.con, self.session.user, request_id)["revision_id"]
+            table = rfq_documents.request_table(self.session.con, self.session.user, request_id,
+                                                revision_id=revision_id)
         except ValueError as error:
             notify(self, "تعذر تجهيز الطلب", str(error), "error")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "حفظ طلب عرض الأسعار", f"{table.title}.pdf", "PDF (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(self, "حفظ طلب عرض الأسعار", f"{table.title}.{kind}",
+                                              {"pdf": "PDF (*.pdf)", "png": "PNG (*.png)"}[kind])
         if not path:
             return
         try:
-            report_export.export_pdf(table, path, shop=shop.load(self.session.con),
-                                     operator=self.session.user.display_name)
-        except OSError as error:
+            table = rfq_documents.request_table(self.session.con, self.session.user, request_id,
+                                                revision_id=revision_id)
+            writer = report_export.export_pdf if kind == "pdf" else printing.export_report_image
+            writer(table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name)
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             notify(self, "تعذر حفظ الملف", str(error), "error")
             return
-        notify(self, "تم حفظ ملف PDF", path)
+        notify(self, "تم حفظ المستند", path)
 
     def open_receive(self, award_id):
         dialog = ReceiveDialog(self.session, award_id, self)

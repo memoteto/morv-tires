@@ -6,7 +6,7 @@ from datetime import date
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import (reports, rfq, sale_view, shop, statement_document, whatsapp, whatsapp_consents)
+from morv.infra import (reports, rfq, rfq_documents, sale_view, shop, statement_document, whatsapp, whatsapp_consents)
 from morv.infra.db.connection import read_snapshot
 
 
@@ -83,14 +83,20 @@ class RfqPreview:
     supplier_id: int
     phone: str
     message: str
+    number: str
+    revision_no: int
+    table: reports.Table
+    shop: shop.Shop
 
 
 def _open_request(con, by, request_id, revision_id=None):
     whatsapp.require_communication(con, by, "purchases.rfq.view")
     try:
-        request = rfq.get_request(con, by, request_id, revision_id=revision_id)
+        request = rfq.get_request(con, by, request_id)
     except ValueError as error:
         raise WhatsAppError(str(error)) from error
+    if revision_id is not None and request["revision_id"] != revision_id:
+        raise WhatsAppError("تغير إصدار الطلب؛ أعد فتح المعاينة")
     if request["state"] != "open" or request["expires"] < date.today().isoformat():
         raise WhatsAppError("الطلب ملغى أو منتهي؛ لا يمكن تجهيز رسالة واتساب له")
     return request
@@ -115,7 +121,7 @@ def rfq_recipients(con, by, request_id: int) -> RfqRecipients:
 def prepare_rfq_preview(con, by, request_id: int, revision_id: int, supplier_id: int,
                         selected_phone: str) -> RfqPreview:
     """The text lists the sealed revision lines only and names just the selected supplier."""
-    with read_snapshot(con):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
         config = whatsapp.load(con)
         require_enabled(config, "supplier_rfq")
         request = _open_request(con, by, request_id, revision_id)
@@ -138,7 +144,9 @@ def prepare_rfq_preview(con, by, request_id: int, revision_id: int, supplier_id:
                   "صالح_حتى": request["expires"], "الأصناف": "\n".join(lines), "اسم_المحل": identity.name,
                   "رقم_التواصل": identity.whatsapp or identity.phone}
         message = configured_message(config, "supplier_rfq", values)
-        return RfqPreview(request_id, request["revision_id"], supplier_id, phone, message)
+        table = rfq_documents.request_table(con, by, request_id, revision_id=request["revision_id"])
+        return RfqPreview(request_id, request["revision_id"], supplier_id, phone, message,
+                          request["number"], request["revision_no"], table, identity)
 
 
 @dataclass(frozen=True)

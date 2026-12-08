@@ -56,9 +56,10 @@ class _AttachmentWhatsAppPreview(Modal):
         self.prepared = None
         self.phone = QComboBox()
         self.phone.addItem("اختر رقم المستلم", None)
-        for number in self.recipient.phones:
-            self.phone.addItem(ltr(number), number)
-        self.body.addWidget(muted(self.recipient.name))
+        if self.recipient is not None:
+            for number in self.recipient.phones:
+                self.phone.addItem(ltr(number), number)
+            self.body.addWidget(muted(self.recipient.name))
         self._extra_fields()
         self.body.addWidget(field("رقم واتساب", self.phone))
         self.message = QPlainTextEdit()
@@ -377,35 +378,28 @@ def open_statement_whatsapp(parent, session, kind, party_id):
     dlg.exec()
 
 
-class RfqWhatsAppPreview(Modal):
+class RfqWhatsAppPreview(_AttachmentWhatsAppPreview):
     def __init__(self, session, request_id, parent=None):
         self.recipients = rfq_recipients(session.con, session.user, request_id)
-        super().__init__("نص واتساب — طلب عرض سعر", parent)
-        self.session, self.request_id, self.prepared = session, request_id, None
+        self.request_id = request_id
+        super().__init__(session, None, "معاينة واتساب — طلب عرض سعر", "طلب العرض", parent)
+        self.body.addWidget(self.copy_button)
+        self.supplier.currentIndexChanged.connect(self.load_phones)
+        self.load_phones()
+
+    def _extra_fields(self):
         self.supplier = QComboBox()
         self.supplier.addItem("اختر المورد", None)
         for supplier_id, name, _phones in self.recipients.suppliers:
             self.supplier.addItem(name, supplier_id)
-        self.phone = QComboBox()
-        self.message = QPlainTextEdit()
-        self.message.setReadOnly(True)
-        self.message.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
-        option = self.message.document().defaultTextOption()
-        option.setTextDirection(Qt.LayoutDirection.RightToLeft)
-        option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
-        self.message.document().setDefaultTextOption(option)
-        self.copy_button = icon_button("نسخ النص", "chat")
-        self.copy_button.setEnabled(False)
         self.body.addWidget(field("المورد", self.supplier))
-        self.body.addWidget(field("رقم واتساب", self.phone))
-        self.body.addWidget(field("معاينة نص الرسالة", self.message))
-        self.body.addWidget(self.copy_button)
-        self.body.addWidget(muted("نص جاهز للنسخ فقط؛ فتح واتساب والإرسال غير متاحين."))
-        self.add_close_footer()
-        self.supplier.currentIndexChanged.connect(self.load_phones)
-        self.phone.currentIndexChanged.connect(self.refresh_preview)
+
+    def _extra_attachment_actions(self):
+        self.copy_button = icon_button("نسخ النص", "chat")
         self.copy_button.clicked.connect(self.copy_text)
-        self.load_phones()
+        self.image_button = icon_button("حفظ صورة", "fa6-download")
+        self.image_button.clicked.connect(lambda: self._save_document(".png", self._write_image_attachment))
+        return self.copy_button, self.image_button
 
     def load_phones(self, *_args):
         self.phone.blockSignals(True)
@@ -418,26 +412,37 @@ class RfqWhatsAppPreview(Modal):
         self.phone.blockSignals(False)
         self.refresh_preview()
 
-    def refresh_preview(self, *_args):
-        self.prepared = None
-        self.message.clear()
-        self.copy_button.setEnabled(False)
-        self.notice.show_message("")
-        selected = self.phone.currentData()
-        if not selected:
-            return
+    def _prepare(self, selected):
+        return prepare_rfq_preview(self.session.con, self.session.user, self.request_id,
+                                   self.recipients.revision_id, self.supplier.currentData(), selected)
+
+    def _render_preview(self, data):
+        return printing.ReportPreview(self, data.table, data.shop,
+                                      datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                      self.session.user.display_name)
+
+    def _filename(self, data):
+        return f"{data.number}-r{data.revision_no}"
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        with temporary_pdf(self._filename(prepared), lambda path: report_export.export_pdf(
+                prepared.table, path, shop=prepared.shop, operator=self.session.user.display_name)) as path:
+            yield prepared, path
+
+    def _write_image_attachment(self, data, destination):
+        if self._reviewed_preview(data) is None:
+            return False
         try:
-            self.prepared = prepare_rfq_preview(
-                self.session.con, self.session.user, self.request_id, self.recipients.revision_id,
-                self.supplier.currentData(), selected)
-        except WhatsAppError as error:
-            self.notice.show_message(str(error))
-            return
-        self.message.setPlainText(self.prepared.message)
-        self.copy_button.setEnabled(True)
+            printing.export_report_image(data.table, destination, shop=data.shop,
+                                         operator=self.session.user.display_name)
+        except (printing.PrintError, OSError) as error:
+            raise WhatsAppError(str(error)) from error
+        return True
 
     def copy_text(self):
-        self.refresh_preview()
-        if self.prepared is not None:
-            QGuiApplication.clipboard().setText(self.prepared.message)
+        data = self._reviewed_preview(self.prepared)
+        if data is not None:
+            QGuiApplication.clipboard().setText(data.message)
             self.notice.show_message("تم نسخ النص")

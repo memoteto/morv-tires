@@ -458,7 +458,7 @@ class RfqCompareUiTest(unittest.TestCase):
             data = Path(target).read_bytes()
         self.assertTrue(data.startswith(b'%PDF'))
 
-    def test_whatsapp_text_needs_consent_and_is_copy_only(self):
+    def test_whatsapp_documents_preserve_copy_and_require_current_consent(self):
         from dataclasses import replace
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtWidgets import QPushButton
@@ -499,7 +499,30 @@ class RfqCompareUiTest(unittest.TestCase):
         dlg.copy_button.click()
         self.assertEqual(QGuiApplication.clipboard().text(), dlg.message.toPlainText())
 
+        import tempfile
+        from pathlib import Path
         from unittest.mock import patch
+        from PySide6.QtGui import QImage
+        from morv.ui import printing
+        with tempfile.TemporaryDirectory() as folder:
+            pdf = str(Path(folder) / "request.pdf")
+            png = str(Path(folder) / "request.png")
+            with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName", return_value=(pdf, "")):
+                dlg.save_button.click()
+            self.assertTrue(Path(pdf).read_bytes().startswith(b"%PDF-"))
+            with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName", return_value=(png, "")):
+                dlg.image_button.click()
+            self.assertFalse(QImage(png).isNull())
+            many = replace(dlg.prepared.table, rows=dlg.prepared.table.rows * 100)
+            refused = Path(folder) / "incomplete.png"
+            with self.assertRaises(printing.PrintError):
+                printing.export_report_image(many, str(refused), shop=dlg.prepared.shop)
+            self.assertFalse(refused.exists())
+        with patch("morv.ui.whatsapp_documents.QDesktopServices.openUrl", return_value=True) as opening:
+            dlg.open_button.click()
+            opening.assert_called_once()
+        from morv.infra import whatsapp_history
+        self.assertEqual(whatsapp_history.history(f.con, f.admin, "supplier", f.suppliers[0])[0].status, "opened")
         from morv.infra import users
         from morv.ui.session import Session
         users.set_permission(f.con, f.admin, f.cashier.id, "purchases.rfq.view", True)
@@ -520,6 +543,8 @@ class RfqCompareUiTest(unittest.TestCase):
             cashier_dlg.copy_text()
             gui.clipboard.assert_not_called()
         self.assertFalse(cashier_dlg.copy_button.isEnabled())
+        self.assertFalse(cashier_dlg.open_button.isEnabled())
+        self.assertFalse(cashier_dlg.save_button.isEnabled())
         self.assertEqual(cashier_dlg.message.toPlainText(), "")
         self.assertTrue(users.has_permission(f.con, f.cashier, "purchases.rfq.view"))
 

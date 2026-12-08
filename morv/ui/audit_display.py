@@ -57,7 +57,7 @@ EXTRA_ACTIONS = {
     "whatsapp.contact.failed": "تعذر فتح واتساب", "whatsapp.contact.confirmed": "تأكيد الإرسال يدويًا",
 }
 EXTRA_ACTIONS.update({f"whatsapp.contact.{key}": f"محاولة تواصل واتساب: {label}"
-                      for key, label in PURPOSES.items() if key != "supplier_rfq"})
+                      for key, label in PURPOSES.items()})
 
 # Audit writers added after the initial display catalogue.
 ENTITIES.update({

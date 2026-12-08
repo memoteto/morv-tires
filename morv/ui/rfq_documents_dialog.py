@@ -1,4 +1,4 @@
-"""Chooser for the documents prepared for an RFQ supplier: PDF, Excel template or WhatsApp text."""
+"""Shared preview and export actions for supplier RFQ documents."""
 from morv.ui.modal import Modal
 from morv.ui.widgets import icon_button, muted
 
@@ -15,14 +15,18 @@ class SupplierDocumentsDialog(Modal):
     def __init__(self, whatsapp_ready: bool, parent=None, *, email_ready=False):
         super().__init__("مستندات المورد", parent)
         self.choice = None
-        pdf = icon_button("تصدير PDF للمورد", "fa6-calendar")
+        preview = icon_button("معاينة المستند", "fa6-eye")
+        pdf = icon_button("تصدير PDF للمورد", "fa6-download")
+        image = icon_button("حفظ صورة", "fa6-download")
         template = icon_button("قالب Excel لعرض السعر", "fa6-boxes-stacked")
         text = icon_button("نص واتساب للمورد", "chat")
         text.setEnabled(whatsapp_ready)
+        preview.clicked.connect(lambda: self.pick("preview"))
         pdf.clicked.connect(lambda: self.pick("pdf"))
+        image.clicked.connect(lambda: self.pick("png"))
         template.clicked.connect(lambda: self.pick("template"))
         text.clicked.connect(lambda: self.pick("whatsapp"))
-        for button in (pdf, template, text):
+        for button in (preview, pdf, image, template, text):
             self.body.addWidget(button)
         if email_ready:
             email = icon_button("إرسال طلب العرض بالبريد", "fa6-envelope")
@@ -57,6 +61,7 @@ class SavedDocumentsDialog(Modal):
             'بيان الاعتماد يخص عرض مورد واحد، ولا يتضمن عروض المنافسين.'))
         for label, symbol, action in (('معاينة المستند', 'fa6-eye', self.preview),
                 ('حفظ PDF', 'fa6-download', lambda: self.export('pdf')),
+                ('حفظ صورة', 'fa6-download', lambda: self.export('png')),
                 ('حفظ Excel للقراءة', 'fa6-download', lambda: self.export('xlsx'))):
             button = icon_button(label, symbol)
             button.clicked.connect(action)
@@ -98,13 +103,14 @@ class SavedDocumentsDialog(Modal):
 
     def export(self, kind):
         path, _ = QFileDialog.getSaveFileName(self, 'حفظ مستند المورد', f'مستند المورد.{kind}',
-            'PDF (*.pdf)' if kind == 'pdf' else 'Excel (*.xlsx)')
+            {'pdf': 'PDF (*.pdf)', 'png': 'PNG (*.png)', 'xlsx': 'Excel (*.xlsx)'}[kind])
         if not path:
             return
         try:
             table = self.table()
-            writer = report_export.export_pdf if kind == 'pdf' else report_export.export_xlsx
+            writer = {'pdf': report_export.export_pdf, 'png': printing.export_report_image,
+                      'xlsx': report_export.export_xlsx}[kind]
             writer(table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name)
             self.notice.show_message('تم حفظ المستند.')
-        except (ValueError, DatabaseFailure, OSError) as error:
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             self.notice.show_message(str(error))

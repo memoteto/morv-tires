@@ -118,6 +118,30 @@ class RfqWhatsAppTest(unittest.TestCase):
                            reason="cancelled")
         with self.assertRaises(WhatsAppError):
             rfq_recipients(self.con, self.admin, self.request.request_id)
+        with self.assertRaises(WhatsAppError):
+            self.preview()
+
+    def test_handoff_records_only_the_selected_supplier_and_rejects_stale_revision(self):
+        from morv.infra import whatsapp_history
+
+        preview = self.preview()
+        self.assertNotIn("Rival", str(preview.table))
+        attempt = whatsapp_history.begin(self.con, self.admin, preview)
+        whatsapp_history.finish(self.con, self.admin, attempt, True)
+        rows = whatsapp_history.history(self.con, self.admin, "supplier", self.supplier)
+        self.assertEqual([(r.kind, r.status, r.phone_suffix) for r in rows],
+                         [("supplier_rfq", "opened", "0001")])
+        self.assertEqual(whatsapp_history.history(self.con, self.admin, "supplier", self.rival), ())
+        whatsapp_history.confirm(self.con, self.admin, attempt)
+        self.assertEqual(whatsapp_history.history(self.con, self.admin, "supplier", self.supplier)[0].status,
+                         "confirmed")
+        rfq.cancel_request(self.con, self.admin, request_id=self.request.request_id,
+                           expected_revision=self.request.revision_id, request_key="wa-rfq-cancel-history",
+                           reason="cancelled")
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(WhatsAppError):
+            whatsapp_history.begin(self.con, self.admin, preview)
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_braces_in_item_name_are_refused_not_sent(self):
         item = self.con.execute(
