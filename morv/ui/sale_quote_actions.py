@@ -52,6 +52,51 @@ class QuoteStateDialog(Modal):
             self.save_btn.setEnabled(True)
 
 
+STORAGE_ACTIONS = {"trash": "نقل إلى المحذوفات", "archive": "أرشفة العرض", "active": "استعادة العرض"}
+_STORAGE_NOTES = {
+    "trash": "يُخفى العرض من القائمة مع الاحتفاظ برقمه وإصداراته. يمكنك استعادته لاحقًا.",
+    "archive": "يُنقل العرض إلى الأرشيف دون تغيير حالته أو بياناته.",
+    "active": "يعود العرض إلى القائمة دون تغيير حالته أو تاريخ صلاحيته.",
+}
+
+
+class QuoteStorageDialog(Modal):
+    def __init__(self, session, quote, target, parent=None):
+        super().__init__(STORAGE_ACTIONS[target], parent, size="small")
+        self.session, self.quote, self.target = session, quote, target
+        self.key = uuid4().hex
+        label = muted(ltr(quote["number"]) + " · " + quote["customer"]["name"])
+        label.setWordWrap(True)
+        self.body.addWidget(label)
+        description = muted(_STORAGE_NOTES[target])
+        description.setWordWrap(True)
+        self.body.addWidget(description)
+        self.reason = QLineEdit()
+        self.reason.setMaxLength(2000)
+        self.body.addWidget(field("السبب", self.reason))
+        self.save_btn = self.add_footer("تأكيد", self.save, danger=target == "trash")
+
+    def save(self):
+        reason = self.reason.text().strip()
+        if not reason:
+            self.notice.show_message("اكتب السبب")
+            self.reason.setFocus()
+            return
+        self.save_btn.setEnabled(False)
+        try:
+            sale_quotes.move_quote(
+                self.session.con, self.session.user, quote_id=self.quote["quote_id"],
+                expected_revision=self.quote["revision_id"], expected_state=self.quote["state"],
+                expected_storage_event=self.quote["storage_event_id"], request_key=self.key,
+                location=self.target, reason=reason)
+        except sale_quotes.QuoteError as error:
+            self.notice.show_message(str(error))
+        else:
+            self.accept()
+        finally:
+            self.save_btn.setEnabled(True)
+
+
 class QuoteHistoryDialog(DocumentTableDialog):
     def __init__(self, session, quote_id, parent=None):
         super().__init__("سجل العرض", parent)

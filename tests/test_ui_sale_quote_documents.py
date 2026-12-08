@@ -104,6 +104,112 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         menu = [b for _, group in restricted._action_groups for b in group if b.menu()][0].menu()
         self.assertNotIn("إلغاء العرض", [action.text() for action in menu.actions()])
 
+    def test_storage_menu_filter_and_restore_use_central_controls(self):
+        from morv.infra import sale_quotes, users
+        from morv.ui.sale_quote_actions import QuoteStateDialog, QuoteStorageDialog
+        from morv.ui.sale_quotes_page import SaleQuotesPage
+        from morv.ui.session import Session
+
+        quote = self.saved_quote()
+        qid = quote["quote_id"]
+        page = self.destroy_on_cleanup(SaleQuotesPage(self.session))
+        self.assertGreaterEqual(page.filter_combo.findData("trash"), 0)
+        self.assertGreaterEqual(page.filter_combo.findData("archive"), 0)
+
+        def menu(widget):
+            widget.show_preview_id(qid)
+            return {a.text(): a for _, group in widget._action_groups
+                    for button in group if button.menu() for a in button.menu().actions()}
+
+        self.assertIn("نقل إلى المحذوفات", menu(page))
+        self.assertNotIn("أرشفة العرض", menu(page))
+        before = {t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in
+                  ("sales", "journal_entries", "journal_lines", "stock_lots", "stock_issues")}
+        dlg = self.destroy_on_cleanup(QuoteStorageDialog(self.session, quote, "trash"))
+        dlg.save()
+        self.assertIn("السبب", dlg.notice.text())
+        self.assertEqual(sale_quotes.get_quote(self.con, self.admin, qid)["location"], "active")
+
+        def confirm(dialog):
+            dialog.reason.setText("اختبار النقل")
+            dialog.save()
+            return dialog.result()
+
+        with patch.object(QuoteStorageDialog, "exec", confirm):
+            menu(page)["نقل إلى المحذوفات"].trigger()
+        self.assertEqual(page.filter_combo.currentData(), "trash")
+        self.assertEqual([r[0] for r in page.model.rows], [qid])
+        self.assertEqual(page.fetch(self.con, "", "all", 0), [])
+        hidden_actions = menu(page)
+        self.assertIn("استعادة العرض", hidden_actions)
+        self.assertNotIn("تعديل العرض", hidden_actions)
+        self.assertNotIn("إلغاء العرض", hidden_actions)
+        with patch("morv.ui.sale_quote_dialog.SaleQuoteDialog") as editor:
+            page.open_dialog(qid)
+            editor.assert_not_called()
+
+        cashier = users.create_user(self.con, self.admin, "storage_staff", "Staff", "Cash12345", "cashier")
+        restricted = self.destroy_on_cleanup(SaleQuotesPage(Session(self.con, cashier)))
+        self.assertNotIn("استعادة العرض", menu(restricted))
+        with patch.object(QuoteStorageDialog, "exec", confirm):
+            menu(page)["استعادة العرض"].trigger()
+        self.assertEqual(page.filter_combo.currentData(), "all")
+        self.assertEqual([r[0] for r in page.model.rows], [qid])
+        self.assertEqual(page.fetch(self.con, "", "trash", 0), [])
+        restored = sale_quotes.get_quote(self.con, self.admin, qid)
+        stale = self.destroy_on_cleanup(QuoteStorageDialog(self.session, quote, "trash"))
+        stale.reason.setText("محاولة قديمة")
+        stale.save()
+        self.assertIn("تغير العرض", stale.notice.text())
+        cancel = self.destroy_on_cleanup(QuoteStateDialog(self.session, restored, "cancelled"))
+        cancel.reason.setText("إلغاء تجريبي")
+        cancel.save()
+        self.assertIn("أرشفة العرض", menu(page))
+        with patch.object(QuoteStorageDialog, "exec", confirm):
+            menu(page)["أرشفة العرض"].trigger()
+            self.assertEqual(page.filter_combo.currentData(), "archive")
+            self.assertEqual([r[0] for r in page.model.rows], [qid])
+            menu(page)["استعادة العرض"].trigger()
+        self.assertEqual(sale_quotes.get_quote(self.con, self.admin, qid)["state"], "cancelled")
+        self.assertNotIn("تعديل العرض", menu(page))
+        self.assertEqual({t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in before}, before)
+
+    def test_hidden_document_is_read_only_and_stale_export_is_refused(self):
+        from morv.infra import sale_quotes
+        from morv.ui.sale_quote_documents import QuoteDocumentPreview
+
+        quote = self.saved_quote(registered=True)
+        preview = self.destroy_on_cleanup(QuoteDocumentPreview(self.session, quote))
+        def move(current, location, key):
+            sale_quotes.move_quote(
+                self.con, self.admin, quote_id=current["quote_id"],
+                expected_revision=current["revision_id"], expected_state=current["state"],
+                expected_storage_event=current["storage_event_id"], location=location,
+                request_key=key, reason="اختبار")
+            return sale_quotes.get_quote(self.con, self.admin, current["quote_id"])
+
+        hidden = move(quote, "trash", "hide-doc-01")
+        for historical in (False, True):
+            dlg = self.destroy_on_cleanup(QuoteDocumentPreview(self.session, hidden, historical=historical))
+            self.assertFalse(dlg.save_btn.isEnabled())
+            self.assertIn(("موضع العرض", "في المحذوفات"), dlg.doc.info)
+            with patch("morv.ui.sale_quote_documents.QFileDialog.getSaveFileName") as picker, patch(
+                    "morv.ui.sale_quote_documents.QuoteShareDialog") as share, patch(
+                    "morv.ui.email_documents.open_ref") as email:
+                dlg.save_document()
+                dlg.save_document(pdf=True)
+                dlg.share()
+                dlg.share_email()
+                picker.assert_not_called()
+                share.assert_not_called()
+                email.assert_not_called()
+        with patch("morv.ui.sale_quote_documents.QFileDialog.getSaveFileName") as picker:
+            preview.save_document()
+            picker.assert_not_called()
+            move(hidden, "active", "restore-doc-01")
+            preview.save_document()
+            picker.assert_not_called()
+
     def test_share_refuses_revocation_during_picker_and_never_marks_sent(self):
         from pathlib import Path
         from morv.infra import sale_quotes, whatsapp_consents, whatsapp_history
