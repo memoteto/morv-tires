@@ -13,6 +13,7 @@ from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
 from morv.infra.users import audit, has_permission
 
 SUPPLIERS_ACCOUNT = "2110"
+PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1230")
 EXPENSE_ACCOUNTS = ("5210", "5220", "5230", "5240", "5250", "5260", "5290")
 KINDS = ("transfer", "expense", "partner_withdrawal", "partner_deposit", "partner_capital", "supplier_payment")
 LABELS = {"transfer": "تحويل داخلي", "expense": "مصروف", "partner_withdrawal": "سحب شريك",
@@ -205,6 +206,7 @@ def _account_ok(con, code, what) -> None:
 def _post_locked(con, by, key, kind, amount, memo, money_account, other_account, partner_id, supplier_id, day,
                  reference, confirmed, skip_closed, *, expected_vat: VatPosition | None = None) -> PostedMovement:
     """Body of post_movement; the caller owns the transaction."""
+    _require_manage(con, by)
     parts = (kind, day, amount, money_account, other_account, partner_id, supplier_id, memo, reference)
     period_end = expected_vat.period_end if expected_vat is not None else None
     h = _digest(*parts, period_end) if period_end else _digest(*parts)
@@ -233,6 +235,7 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
+    _require_funded(con, by, credit, day, amount)
     warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
     if warnings and not confirmed:
         raise NeedsConfirmation(warnings, details)
@@ -411,6 +414,35 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
                             day, reference, confirmed, False, expected_vat=expected)
 
 
+def _available_for_debit(con, account: str, day: str) -> int:
+    """Lowest posted balance from the proposed posting date onward, before the new outflow."""
+    balance = con.execute(
+        "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
+        "JOIN journal_entries e ON e.id=l.entry_id "
+        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date<=?",
+        (account, day)).fetchone()[0]
+    available = balance
+    for (delta,) in con.execute(
+        "SELECT sum(l.debit-l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id "
+        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date>? "
+        "GROUP BY e.entry_date, e.id ORDER BY e.entry_date, e.id", (account, day)):
+        balance += delta
+        available = min(available, balance)
+    return available
+
+
+def _require_funded(con, by, account: str, day: str, amount: int) -> None:
+    if account not in PROTECTED_MONEY_ACCOUNTS:
+        return
+    available = _available_for_debit(con, account, day)
+    if available >= amount:
+        return
+    message = "رصيد الحساب الدافع لا يكفي؛ سجّل التمويل الفعلي أو اختر حسابًا آخر."
+    if has_permission(con, by, "treasury.view"):
+        message += f" التمويل المطلوب: {fmt(amount - available)} ج.م"
+    raise TreasuryError(message)
+
+
 def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tuple[str, Guidance]:
     """Figures appear only for users who may view the treasury; others get the plain warning."""
     action = "راجع الحركة لتعديل المبلغ أو اختيار حساب آخر، أو تابع ليصبح الرصيد سالبًا."
@@ -470,6 +502,7 @@ def reverse_movement(con: sqlite3.Connection, by, *, request_key: str, movement_
     if not memo:
         raise TreasuryError("سبب العكس مطلوب")
     with transaction(con):
+        _require_manage(con, by)
         h = _digest("reversal", movement_id, memo)
         old = con.execute("SELECT id, number, amount, payload_hash FROM treasury_movements WHERE request_key=?",
                           (key,)).fetchone()
@@ -486,6 +519,7 @@ def reverse_movement(con: sqlite3.Connection, by, *, request_key: str, movement_
         if con.execute("SELECT 1 FROM treasury_movements WHERE reverses_id=?", (movement_id,)).fetchone():
             raise TreasuryError("الحركة معكوسة من قبل")
         day = date.today().isoformat()
+        _require_funded(con, by, src[3], day, src[2])
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM treasury_movements").fetchone()[0]
         number = f"TM-{day[:4]}-{new_id:06d}"
         entry_id = ledger.post_entry(con, by, day, "treasury_movement", new_id,
