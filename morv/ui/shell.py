@@ -18,7 +18,6 @@ from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
-from morv.ui.pos_page import PosPage
 from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
@@ -30,19 +29,18 @@ from morv.ui.treasury_page import TreasuryPage
 
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
-# As tall as the nav budget allows: eleven entries still fit at 1366x768 and 125% scale (about 6px spare)
+# Keep the approved logo height; POS is now owned by the sales workspace.
 LOGO_HEIGHT = 52
 
 # (key, label, icon, the phase that builds the page), in sidebar order.
 # A flat list, no groups or separators, by the owner's decision.
-# - Sales shows the invoice and return list.
+# - Sales owns the invoice and return list, quotes and full-page POS.
 # - Purchases holds the invoice and its list; purchase returns wait for the next release.
 # - Stock has tabs: items, DOT lots, stocktake.
 # - Settings holds backup.
 # Phase numbers as in the plan document; 0 means built.
 NAV = [
     ("home", "الرئيسية", "home", 0),
-    ("pos", "نقطة البيع", "pos", 4),
     ("sales", "المبيعات", "sales", 4),
     ("purchases", "المشتريات", "purchases", 3),
     ("inventory", "المخزون", "inventory", 0),
@@ -88,7 +86,7 @@ class MainWindow(QMainWindow):
         # Pages built on first navigation, not at startup. Only "home" is built immediately.
         self._builders = {"settings": SettingsPage, "customers": CustomersPage, "suppliers": SuppliersPage,
                           "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesWorkspace,
-                          "pos": PosPage, "installments": InstallmentsPage,
+                          "installments": InstallmentsPage,
                           "treasury": TreasuryPage, "reports": ReportsPage}
         for key, _title, _icon, phase in NAV:
             if key == "home":
@@ -102,6 +100,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         self.nav.currentRowChanged.connect(self.go)
+        self.nav.itemClicked.connect(self._return_to_sales_list)
         self.nav.setCurrentRow(0)
         self._apply_collapse()
         self._refresh_icons()
@@ -218,7 +217,6 @@ class MainWindow(QMainWindow):
 
     def _sync_license_mode(self) -> None:
         gate = self.session.license_gate
-        readonly = self.session.readonly
         title = APP_NAME + (" — بيانات وهمية" if self.session.trial_demo else "")
         if gate is not None:
             from morv.ui.license_dialog import license_summary
@@ -227,9 +225,9 @@ class MainWindow(QMainWindow):
             self.license_button.setAccessibleName("الترخيص — " + message)
             title += " — " + message
         self.setWindowTitle(title)
-        pos = self.nav.item(next(i for i, entry in enumerate(NAV) if entry[0] == "pos"))
-        flags = pos.flags()
-        pos.setFlags(flags & ~Qt.ItemFlag.ItemIsEnabled if readonly else flags | Qt.ItemFlag.ItemIsEnabled)
+        sales = self.pages.get("sales")
+        if isinstance(sales, SalesWorkspace):
+            sales.sync_access()
 
     def open_license(self) -> None:
         from PySide6.QtWidgets import QDialog
@@ -304,8 +302,10 @@ class MainWindow(QMainWindow):
 
     def _search_block_reason(self, kind):
         current = self.stack.currentWidget()
-        pos = self.pages.get("pos")
-        if isinstance(pos, PosPage) and current is pos and (pos._busy or pos.has_draft()):
+        sales = self.pages.get("sales")
+        pos = sales.form_page if isinstance(sales, SalesWorkspace) else None
+        if (pos is not None and ((current is sales and sales.currentWidget() is pos) or kind == "sales")
+                and (pos._busy or pos.has_draft())):
             return "أكمل فاتورة البيع الحالية أو ألغها قبل الانتقال."
         purchases = self.pages.get("purchases")
         if isinstance(purchases, PurchasesPage) and (current is purchases or kind == "purchases"):
@@ -403,9 +403,6 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         key = NAV[row][0]
-        if key == "pos" and self.session.readonly:
-            self.nav.setCurrentRow(0)
-            return
         first_visit = key in self._builders
         # Build the page on first visit if it was deferred.
         if first_visit:
@@ -416,8 +413,9 @@ class MainWindow(QMainWindow):
             self.stack.removeWidget(old)
             old.deleteLater()
             # Wire up signals that require the real page.
-            if key == "pos":
+            if key == "sales":
                 page.contract_needed.connect(self.open_contract)
+                page.currentChanged.connect(lambda _index: self._sync_page_header())
             elif key == "settings":
                 page.header_changed.connect(self._sync_page_header)
             elif key == "purchases":
@@ -426,6 +424,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(row)
         self.title.setText(NAV[row][1])
         # Other screens may have changed the data since this one was last shown; home refreshes itself.
+        if not first_visit and key == "sales":
+            self.pages[key].show_invoice_list()
         if not first_visit and hasattr(self.pages[key], "refresh"):
             self.pages[key].refresh()
         self._sync_page_header()
@@ -458,8 +458,8 @@ class MainWindow(QMainWindow):
     def _sync_page_header(self):
         page = self.stack.currentWidget()
         detail = None
-        if isinstance(page, PosPage):
-            detail = page.header_placement
+        if isinstance(page, SalesWorkspace) and page.form_page is not None and page.currentWidget() is page.form_page:
+            detail = page.form_page.header_placement
         elif isinstance(page, SettingsPage) and page.current_key is not None:
             detail = page.header_placement
         elif isinstance(page, PurchasesPage) and page.form_page is page.currentWidget():
@@ -480,9 +480,20 @@ class MainWindow(QMainWindow):
         if restore_focus:
             focus.setFocus()
 
+    def _return_to_sales_list(self, item):
+        if NAV[self.nav.row(item)][0] == "sales":
+            self.pages["sales"].show_invoice_list()
+
     def go_key(self, key: str) -> None:
+        if key == "pos":  # Action route used by the dashboard, not a sidebar section.
+            if self.session.can("sales.post"):
+                self.go_key("sales")
+                self.pages["sales"].open_form()
+            return
         for i, entry in enumerate(NAV):
             if entry[0] == key:
+                if key == "sales" and self.nav.currentRow() == i:
+                    self.pages["sales"].show_invoice_list()
                 self.nav.setCurrentRow(i)
                 return
         raise KeyError(key)
