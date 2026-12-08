@@ -120,10 +120,7 @@ class ListPage(QWidget):
         self.view.setShowGrid(False)
         # Titles start where their cell text starts, instead of floating centred over wide columns
         self.view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
-        self.view.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
-        )
-        self.view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)   # the name column stretches
+        self._configure_column_sizing(0)   # the name column stretches
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
         self._check_indicator_click = False
@@ -203,6 +200,18 @@ class ListPage(QWidget):
         self.reload()
         self._update_responsive_layout()
 
+    def _configure_column_sizing(self, stretch: int) -> None:
+        """Configure a new column schema and invalidate any measured widths."""
+        self._stretch_column = stretch
+        header = self.view.horizontalHeader()
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
+        )
+        header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+        if getattr(self, "_column_fit_timer", None) is not None:
+            self._column_fit_key = None
+            self._schedule_column_fit()
+
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
 
@@ -218,7 +227,9 @@ class ListPage(QWidget):
         # Preserve Qt viewport-dependent sizing beyond its content sampling limit.
         automatic = precision >= 0 and len(rows) > precision
         mode = QHeaderView.ResizeMode.ResizeToContents if automatic else QHeaderView.ResizeMode.Fixed
-        for column in range(1, header.count()):
+        for column in range(header.count()):
+            if column == self._stretch_column:
+                continue
             if header.sectionResizeMode(column) != mode:
                 header.setSectionResizeMode(column, mode)
             if not automatic:

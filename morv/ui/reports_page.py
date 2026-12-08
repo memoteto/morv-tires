@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QPushButton,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton,
                                QWidget)
 
 from morv.core.money import fmt
@@ -57,6 +57,7 @@ class ReportModel(TupleModel):
 
 
 class ReportsPage(ListPage):
+    cache_column_widths = True
     model_class = ReportModel
     title = "التقارير"
     add_label = None               # reading and exporting only; the financial actions live in the treasury
@@ -83,6 +84,7 @@ class ReportsPage(ListPage):
 
     def extra_header(self) -> QWidget:
         self.table = None
+        self._column_schema = None
         self._loaded_period = None
         self._exporting = False
         self._params = ("income", "", "", "", False)
@@ -200,11 +202,13 @@ class ReportsPage(ListPage):
 
     def _drop_table(self, message):
         self.table = None
+        self._column_schema = None
         self._loaded_period = None
         self.model.beginResetModel()
         self.model.columns = self.columns[:]
         self.model.rows = []
         self.model.endResetModel()
+        self._configure_column_sizing(0)
         self.hide_preview()
         for layout in (self.preview_layout, self.preview_footer_layout):
             while layout.count():
@@ -260,6 +264,9 @@ class ReportsPage(ListPage):
 
     def _apply_columns(self, table) -> None:
         indent = table.key == "income"
+        schema = (table.key, table.headers, table.kinds, table.stretch, indent)
+        if self.cache_column_widths and schema == self._column_schema:
+            return
         cols = []
         for i, (header, kind) in enumerate(zip(table.headers, table.kinds, strict=True)):
             pad = i == table.stretch and indent
@@ -268,9 +275,8 @@ class ReportsPage(ListPage):
         self.model.columns = cols
         self.model.rows = []
         self.model.endResetModel()
-        header = self.view.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(table.stretch, QHeaderView.ResizeMode.Stretch)
+        self._column_schema = schema
+        self._configure_column_sizing(table.stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:
         if gen != self._fetch_gen:
