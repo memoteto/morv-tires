@@ -1,0 +1,5 @@
+source_ref=fix/fqa06c-settings-lazy-loading
+source_sha=9bb9ebe786645311ab510efaf56f2c2479fb5637
+checkout_sha=016d0f8f76d12fc1c8ee2836ebfed93f1c436e94
+run_id=48017998376
+run_attempt=1
