@@ -41,6 +41,25 @@ class PurchasePaymentTest(Base):
             users.set_permission(self.con, self.admin, user.id, permission, True)
         return user
 
+    def test_personal_funding_purchase_posts_claim_and_stock_atomically(self):
+        person = treasury.add_personal_creditor(self.con, self.admin, "مسؤول")
+        req = self.request()
+        funding = treasury.SupplementalFunding(TOTAL, creditor_id=person)
+        before = self.snapshot()
+        with mock.patch.object(treasury, "_personal_post_locked", side_effect=treasury.TreasuryError("fixture")), \
+                self.assertRaises(PurchaseError):
+            post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertEqual(self.snapshot(), before)
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertIsNotNone(done.payment.personal_funding_id)
+        replay = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130", funding=funding)
+        self.assertEqual(done.payment.personal_funding_id, replay.payment.personal_funding_id)
+        self.assertEqual(treasury.personal_claims(self.con, self.admin), [(person, "مسؤول", TOTAL)])
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "2360"), -TOTAL)
+        self.assertReconciled()
+
     def test_supplementary_funding_posts_purchase_and_payment_atomically_and_replays(self):
         partner = treasury.add_partner(self.con, self.admin, "ممول")
         req = self.request()

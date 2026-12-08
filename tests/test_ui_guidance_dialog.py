@@ -202,6 +202,30 @@ class TreasuryConfirmationTest(unittest.TestCase):
         self.assertEqual(treasury.partner_balance(self.con, partner.id), 150_000)
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
+    def test_registered_personal_creditor_is_selectable_and_creates_named_claim(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        person = treasury.add_personal_creditor(self.con, self.session.user, "مسؤول اختبار")
+        dlg = self.movement()
+
+        def select(dialog):
+            self.assertEqual(len(dialog.options), 1)
+            self.assertEqual(dialog.options[0][1].creditor_id, person)
+            dialog.source.setCurrentIndex(1)
+            dialog.actual.setChecked(True)
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.save()
+        self.assertIsNotNone(dlg.saved.personal_funding_id)
+        self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 150_000)])
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_cancel_funding_selector_preserves_draft_and_writes_nothing(self):
         from unittest import mock
         from PySide6.QtWidgets import QDialog

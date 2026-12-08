@@ -50,6 +50,7 @@ class TreasuryPage(ListPage):
         self.distribute_btn = None
         self.lock_btn = None
         self.close_note = None
+        self.claims_btn = None
         super().__init__(session)
 
     def can_edit(self) -> bool:
@@ -83,8 +84,24 @@ class TreasuryPage(ListPage):
             grid.addWidget(box, 0, i)
         if self.session.can("treasury.close"):
             self.close_note = muted("")
-            grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
+            grid.addWidget(self.close_note, 1, 0, 1, len(tiles) - 1)
+        if self.session.can("treasury.view"):
+            self.claims_btn = QPushButton("مستحقات المسؤولين")
+            self.claims_btn.clicked.connect(self.open_personal_claims)
+            grid.addWidget(self.claims_btn, 1, len(tiles) - 1)
         return grid_host
+
+    def open_personal_claims(self):
+        if not self.can_view():
+            return
+        from morv.ui.personal_funding_dialogs import PersonalClaimsDialog
+        dialog = PersonalClaimsDialog(self.session, self)
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.reload(self.current_id)
+        finally:
+            dialog.deleteLater()
 
     def extra_actions(self) -> list:
         """Periodic money checks and the two period-end decisions; each follows its own permission."""
