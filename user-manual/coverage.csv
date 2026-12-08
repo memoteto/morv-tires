@@ -1,40 +1,73 @@
-key,title,group,source_inventory,documentation,db_test,screenshot,worked_example
-income,قائمة الدخل,المالية,verified,partial,not_run,missing,missing
-balance_sheet,قائمة المركز المالي,المالية,verified,partial,not_run,missing,missing
-cash_flow,قائمة التدفقات النقدية,المالية,verified,partial,not_run,missing,missing
-trial,ميزان المراجعة,المالية,verified,partial,not_run,missing,missing
-journal,دفتر اليومية,المالية,verified,partial,not_run,missing,missing
-ledger,كشف حساب,المالية,verified,partial,not_run,missing,missing
-partner,كشف حساب الشريك,المالية,verified,partial,not_run,missing,missing
-suspended,الأرصدة المعلّقة,المالية,verified,partial,not_run,missing,missing
-vat,ضريبة القيمة المضافة,المالية,verified,partial,not_run,missing,missing
-vat_differences,تفاصيل فروق الضريبة,المالية,verified,partial,not_run,missing,missing
-partner_distributions,توزيعات أرباح الشركاء,المالية,verified,partial,not_run,missing,missing
-daily_sales,ملخص المبيعات اليومي,المبيعات,verified,partial,not_run,missing,missing
-sales_profit,المبيعات وربحية الأصناف,المبيعات,verified,partial,not_run,missing,missing
-top_items,الأصناف الأكثر مبيعًا,المبيعات,verified,partial,not_run,missing,missing
-returns,مرتجعات البيع,المبيعات,verified,partial,not_run,missing,missing
-purchases,المشتريات حسب المورد والصنف,المشتريات والمخزون,verified,partial,not_run,missing,missing
-stock_valuation,تقييم المخزون,المشتريات والمخزون,verified,partial,not_run,missing,missing
-slow_moving,الأصناف بطيئة الحركة,المشتريات والمخزون,verified,partial,not_run,missing,missing
-item_card,كارت الصنف,المشتريات والمخزون,verified,partial,not_run,missing,missing
-credit_aging,أعمار البيع الآجل,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
-aging,أعمار ديون التقسيط,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
-deposit_balances,أرصدة عربون العملاء,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
-suppliers,أرصدة الموردين,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
-supplier_aging,أعمار مستحقات الموردين,ذمم العملاء والموردين,verified,partial,not_run,missing,missing
-collections,المقبوضات,الخزينة,verified,partial,not_run,missing,missing
-expenses,المصروفات حسب البند,الخزينة,verified,partial,not_run,missing,missing
-cash_count_history,سجل إقفال الصندوق وجرد الخزنة,الخزينة,verified,partial,not_run,missing,missing
-bank_reconciliations,سجل المطابقات البنكية,الخزينة,verified,partial,not_run,missing,missing
-home,الرئيسية,screen,verified,partial,not_run,missing,missing
-pos,نقطة البيع,screen,verified,partial,not_run,missing,missing
-sales,المبيعات,screen,verified,partial,not_run,missing,missing
-purchases_page,المشتريات,screen,verified,partial,not_run,missing,missing
-inventory,المخزون,screen,verified,partial,not_run,missing,missing
-customers,العملاء,screen,verified,partial,not_run,missing,missing
-suppliers_page,الموردون,screen,verified,partial,not_run,missing,missing
-installments,التقسيط,screen,verified,partial,not_run,missing,missing
-treasury,الخزينة,screen,verified,partial,not_run,missing,missing
-reports_page,التقارير,screen,verified,partial,not_run,missing,missing
-settings,الإعدادات,screen,verified,partial,not_run,missing,missing
+key,title,group,page,source,documentation,worked_example,screenshot
+home,الرئيسية,العمليات,00a-dashboard,code_read,documented,no,yes
+pos,نقطة البيع,العمليات,28-pos-sale,code_read,documented,run,yes
+sales,المبيعات: فواتير ومرتجعات,العمليات,28a-sale-return,code_read,documented,run,missing
+sale_quotes,المبيعات: عروض الأسعار,العمليات,28b-sale-quote,code_read,documented,no,yes
+purchases,المشتريات: فواتير,العمليات,25-purchase-invoice,code_read,documented,run,yes
+purchase_returns,مرتجع المورد,العمليات,26-purchase-return,code_read,documented,run,missing
+purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,missing
+inventory_items,المخزون: الأصناف,العمليات,22-items,code_read,documented,no,yes
+inventory_lots,المخزون: الدفعات DOT,العمليات,23-dot-lots,code_read,documented,run,yes
+inventory_stock,المخزون: الجرد والتسويات,العمليات,29f-stock-adjustment,code_read,documented,run,yes
+inventory_defective,المخزون المعيب,العمليات,29g-defective,code_read,documented,no,yes
+customers,العملاء,العمليات,21-customers,code_read,documented,no,yes
+customer_receipts_deposits,سندات القبض والعربون,العمليات,28c-deposits,code_read,documented,run,yes
+suppliers,الموردون,العمليات,20-suppliers,code_read,documented,no,yes
+installments_contract,التقسيط: العقد,العمليات,29-installment-contract,code_read,documented,run,missing
+installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,code_read,documented,run,yes
+treasury_movements,الخزينة: الحركات,العمليات,29b-treasury-movements,code_read,documented,run,yes
+cash_closing,إقفال الصندوق,العمليات,29c-cash-closing,code_read,documented,run,yes
+safe_count,جرد الخزنة,العمليات,29d-safe-count,code_read,documented,no,yes
+bank_reconciliation,مطابقة البنك والرسوم,العمليات,29e-bank-reconciliation,code_read,documented,run,yes
+period_lock,قفل الفترة,العمليات,29k-period-lock,code_read,documented,run,yes
+profit,توزيع الأرباح,العمليات,29l-profit,code_read,documented,run,yes
+vat,ضريبة القيمة المضافة,العمليات,29j-vat,code_read,documented,no,yes
+settings_shop_print_msg,الإعدادات: المحل والطباعة والواتساب والبريد,العمليات,13b-print-messages,code_read,documented,no,missing
+settings_partners,الإعدادات: الشركاء,العمليات,13a-partners,code_read,documented,no,missing
+settings_opening,الأرصدة الافتتاحية,العمليات,24-opening-balances,code_read,documented,no,yes
+settings_users,المستخدمون والصلاحيات,العمليات,11-login-users,code_read,documented,no,yes
+permissions,الصلاحيات (46),العمليات,12-permissions,code_read,documented,generated_from_code,missing
+backup,النسخ الاحتياطي والاستعادة,العمليات,14-backup,code_read,documented,no,yes
+license,الترخيص,العمليات,15-license,code_read,documented,no,missing
+first_setup,الإعداد الأول,العمليات,10-first-setup,code_read,documented,no,missing
+reports_basics,شاشة التقارير,العمليات,30-reports-basics,code_read,documented,no,yes
+costing,التكلفة DOT/FIFO/NRV,العمليات,29i-costing,code_read,documented,run,missing
+chart_accounts,دليل الحسابات,العمليات,29h-chart-accounts,code_read,documented,generated_from_code,missing
+income,قائمة الدخل,التقارير — المالية,40-r-income,code_read,documented,run,yes
+balance_sheet,قائمة المركز المالي,التقارير — المالية,41-r-balance_sheet,code_read,documented,run,missing
+cash_flow,قائمة التدفقات النقدية,التقارير — المالية,42-r-cash_flow,code_read,documented,run,missing
+trial,ميزان المراجعة,التقارير — المالية,43-r-trial,code_read,documented,run,yes
+journal,دفتر اليومية,التقارير — المالية,44-r-journal,code_read,documented,run,missing
+ledger,كشف حساب,التقارير — المالية,45-r-ledger,code_read,documented,run,missing
+partner,كشف حساب الشريك,التقارير — المالية,46-r-partner,code_read,documented,run,missing
+suspended,الأرصدة المعلّقة,التقارير — المالية,47-r-suspended,code_read,documented,run,missing
+vat,ضريبة القيمة المضافة,التقارير — المالية,48-r-vat,code_read,documented,run,missing
+vat_differences,تفاصيل فروق الضريبة,التقارير — المالية,49-r-vat_differences,code_read,documented,run,missing
+partner_distributions,توزيعات أرباح الشركاء,التقارير — المالية,50-r-partner_distributions,code_read,documented,run,missing
+daily_sales,ملخص المبيعات اليومي,التقارير — المبيعات,51-r-daily_sales,code_read,documented,run,missing
+sales_profit,المبيعات وربحية الأصناف,التقارير — المبيعات,52-r-sales_profit,code_read,documented,run,missing
+top_items,الأصناف الأكثر مبيعًا,التقارير — المبيعات,53-r-top_items,code_read,documented,run,missing
+returns,مرتجعات البيع,التقارير — المبيعات,54-r-returns,code_read,documented,run,missing
+purchases,المشتريات حسب المورد والصنف,التقارير — المشتريات والمخزون,55-r-purchases,code_read,documented,run,missing
+purchase_returns,مرتجعات المشتريات,التقارير — المشتريات والمخزون,56-r-purchase_returns,code_read,documented,run,missing
+supplier_performance,أداء الموردين,التقارير — المشتريات والمخزون,57-r-supplier_performance,code_read,documented,run,missing
+stock_valuation,تقييم المخزون,التقارير — المشتريات والمخزون,58-r-stock_valuation,code_read,documented,run,missing
+reorder_level,حد إعادة الطلب,التقارير — المشتريات والمخزون,59-r-reorder_level,code_read,documented,run,missing
+slow_moving,الأصناف بطيئة الحركة,التقارير — المشتريات والمخزون,60-r-slow_moving,code_read,documented,run,missing
+dot_ages,أعمار DOT للإطارات,التقارير — المشتريات والمخزون,61-r-dot_ages,code_read,documented,run,missing
+inventory_turnover,دوران المخزون,التقارير — المشتريات والمخزون,62-r-inventory_turnover,code_read,documented,run,missing
+count_variances,فروقات تسويات الجرد,التقارير — المشتريات والمخزون,63-r-count_variances,code_read,documented,run,missing
+item_card,كارت الصنف,التقارير — المشتريات والمخزون,64-r-item_card,code_read,documented,run,missing
+credit_aging,أعمار البيع الآجل,التقارير — ذمم العملاء والموردين,65-r-credit_aging,code_read,documented,run,missing
+aging,أعمار ديون التقسيط,التقارير — ذمم العملاء والموردين,66-r-aging,code_read,documented,run,missing
+installment_expected,التحصيل المتوقع للأقساط,التقارير — ذمم العملاء والموردين,67-r-installment_expected,code_read,documented,run,missing
+installment_efficiency,كفاءة تحصيل الأقساط,التقارير — ذمم العملاء والموردين,68-r-installment_efficiency,code_read,documented,run,missing
+installment_late,العقود المتأخرة,التقارير — ذمم العملاء والموردين,69-r-installment_late,code_read,documented,run,missing
+installment_interest,الفوائد غير المعترف بها,التقارير — ذمم العملاء والموردين,70-r-installment_interest,code_read,documented,run,missing
+deposit_balances,أرصدة عربون العملاء,التقارير — ذمم العملاء والموردين,71-r-deposit_balances,code_read,documented,run,missing
+suppliers,أرصدة الموردين,التقارير — ذمم العملاء والموردين,72-r-suppliers,code_read,documented,run,missing
+supplier_aging,أعمار مستحقات الموردين,التقارير — ذمم العملاء والموردين,73-r-supplier_aging,code_read,documented,run,missing
+collections,المقبوضات,التقارير — الخزينة,74-r-collections,code_read,documented,run,missing
+expenses,المصروفات حسب البند,التقارير — الخزينة,75-r-expenses,code_read,documented,run,missing
+cash_count_history,سجل إقفال الصندوق وجرد الخزنة,التقارير — الخزينة,76-r-cash_count_history,code_read,documented,run,missing
+bank_reconciliations,سجل المطابقات البنكية,التقارير — الخزينة,77-r-bank_reconciliations,code_read,documented,run,missing
