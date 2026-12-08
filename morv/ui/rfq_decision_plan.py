@@ -105,7 +105,8 @@ class PlanMixin:
             return
         title = ('أفضل الأسعار' if self.advisory_proven else 'الأسعار المختارة') if self.advisory else 'التفاصيل المالية لخطة الشراء'
         FinancialDetailsDialog(title,
-                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory).exec()
+                               rows, self.plan.economic, self.plan.payable, self, advisory=self.advisory,
+                               payable_only=self.data.payable_only).exec()
 
     def approve(self):
         if self.advisory:

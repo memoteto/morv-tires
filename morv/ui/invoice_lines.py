@@ -2,6 +2,7 @@
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from morv.ui.discount_input import AmountOrPercentRow
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
 
@@ -21,9 +22,11 @@ def wrapping_line_label(text=""):
 class InvoiceLineTable(QWidget):
     """Only the name column stretches; all other columns share measured widths."""
 
-    def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False):
+    def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False,
+                 measured_numeric=False):
         super().__init__()
         self.purchase = purchase
+        self.measured_numeric = measured_numeric
         # A sale may carry one fixed-width DOT column right after the name; indexes below shift by it.
         self.lead = 1 if dot_column else 0
         self._sale_tax_header = None
@@ -317,16 +320,25 @@ class InvoiceLineTable(QWidget):
 
         for cells in cells_by_row[1:]:
             widths[0] = max(widths[0], self._text_width(cells[0], cells[0].text()) + 2)
-            widths[qty_col] = max(widths[qty_col], cells[qty_col].minimumSizeHint().width())
+            qty = cells[qty_col]
+            quantity_width = (max(self._text_width(qty, value) for value in ('999999', qty.text()[:17])) + inset
+                              if self.measured_numeric else qty.minimumSizeHint().width())
+            widths[qty_col] = max(widths[qty_col], quantity_width)
             for column in (price_col, disc_col):
                 cell = cells[column]
-                editor = cell.layout().itemAt(0).widget() if self.purchase and column == 3 else cell
+                compound = isinstance(cell, AmountOrPercentRow)
+                editor = cell.edit if compound else (
+                    cell.layout().itemAt(0).widget() if self.purchase and column == 3 else cell)
                 # A generic line edit's minimum hint reserves room for unrelated longer text.
                 # Use its own font, placeholder, normal value and themed horizontal inset instead.
                 samples = ("9999", "WWYY") if self.purchase and column == 4 else ("999,999.99",)
                 values = (*samples, editor.placeholderText(), editor.text()[:17])
-                widths[column] = max(widths[column], max(self._text_width(editor, value)
-                                                         for value in values) + inset)
+                measured = max(self._text_width(editor, value) for value in values) + inset
+                if compound:
+                    if not self.measured_numeric:
+                        measured = max(measured, editor.minimumSizeHint().width())
+                    measured += cell.unit_button.minimumWidth() + cell.layout().spacing()
+                widths[column] = max(widths[column], measured)
             if self.purchase:
                 discount = cells[5].layout()
                 editor = discount.itemAt(0).widget()
@@ -362,7 +374,9 @@ class InvoiceLineTable(QWidget):
             self.compact_sale_dot = bool(self.lead) and 0 < self._discount_budget < wide_min
             if self.compact_sale_dot:
                 wide_min -= widths[2] + LAYOUT["invoice_line_column_gap"]
-            self.compact_sale_discount = self.sale_tax_visible and wide_min > self._discount_budget
+            compound_discount = any(isinstance(cells[disc_col], AmountOrPercentRow)
+                                    for cells in cells_by_row[1:])
+            self.compact_sale_discount = (self.sale_tax_visible or compound_discount) and wide_min > self._discount_budget
             self.headers[disc_col].setVisible(not self.compact_sale_discount)
             if self.lead:
                 self.headers[2].setVisible(not self.compact_sale_dot)
@@ -370,6 +384,10 @@ class InvoiceLineTable(QWidget):
                 self._place_sale_compact(widget)
         for cells in cells_by_row:
             for column, cell in enumerate(cells):
+                if self.measured_numeric and isinstance(cell, AmountOrPercentRow):
+                    edit_width = widths[column] - cell.unit_button.minimumWidth() - cell.layout().spacing()
+                    if cell.edit.minimumWidth() != edit_width or cell.edit.maximumWidth() != edit_width:
+                        cell.edit.setFixedWidth(edit_width)
                 if column == 1:
                     if cell.minimumWidth() != name_min:
                         cell.setMinimumWidth(name_min)

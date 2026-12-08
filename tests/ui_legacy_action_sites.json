@@ -44,7 +44,6 @@
   ["pos_page.py","PosPage._add_row","del_btn = QPushButton()",1],
   ["purchases_page.py","PurchasesListPage.extra_actions","self.returns_btn = QPushButton(\"مرتجعات الشراء\")",1],
   ["purchases_page.py","PurchasesListPage.build_preview","send_back = QPushButton(\"مرتجع للمورد\")",1],
-  ["purchases_page.py","_amount_or_percent_row","unit_btn = QPushButton(\"%\" if percent_only else \"ج.م\")",1],
   ["purchases_page.py","PurchaseForm.__init__","new_item_btn = QPushButton(\"صنف جديد\")",1],
   ["purchases_page.py","PurchaseForm.__init__","self.post_btn = primary_button(\"اعتماد الاستلام وتحديث المخزون ⌨ F9\")",1],
   ["purchases_page.py","PurchaseForm.__init__","self.summary_footer.add_action(deferred_button(\"حفظ كمسودة\"))",1],

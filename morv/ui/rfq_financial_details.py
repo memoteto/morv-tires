@@ -17,14 +17,16 @@ class FinancialDetailsDialog(DocumentTableDialog):
     """Keep tier segments distinct and show their existing calculator results on row selection."""
     release_on_close = True
 
-    def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False):
+    def __init__(self, title, rows, economic, payable, parent=None, *, advisory=False, payable_only=False):
         if advisory:
             Modal.__init__(self, title, parent, size='large')
         else:
             super().__init__(title, parent)
         self.advisory = advisory
+        self.payable_only = payable_only
         self.rows = tuple(rows)
-        hint = muted('اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
+        hint = muted('المبلغ المستحق فقط؛ قابلية خصم الضريبة غير محددة.' if payable_only else
+                     'اختر سطرًا للتفاصيل المالية؛ لكل سعر من شرائح الكمية سطر.')
         hint.setWordWrap(True)
         self.body.addWidget(hint)
         self.model = TupleModel([
@@ -52,7 +54,7 @@ class FinancialDetailsDialog(DocumentTableDialog):
             self.totals = InvoiceTotal('إجمالي المقارنة', compact=True)
             self.totals.value.setText(_amount(payable))
             self.body.addWidget(self.totals)
-            if economic != payable:
+            if not payable_only and economic != payable:
                 self.body.addWidget(kv_row('إجمالي التكلفة الاقتصادية', QLabel(_amount(economic))))
         else:
             self.totals = muted(f'إجمالي التكلفة الاقتصادية: {_amount(economic)} · إجمالي المستحق: {_amount(payable)}')
@@ -77,7 +79,8 @@ class FinancialDetailsDialog(DocumentTableDialog):
             for key, (row,value) in self.values.items():
                 amount = basis if key=='basis' else getattr(line,key)
                 value.setText(amount if key=='basis' else _amount(amount))
-                row.setVisible(bool(amount) and (key!='economic' or line.economic!=line.payable))
+                row.setVisible(bool(amount) and (key!='economic' or line.economic!=line.payable)
+                               and not (self.payable_only and key in ('deductible_tax', 'economic')))
             return
         self.details.setText(
             f'أساس سعر الوحدة: {basis}\n'
