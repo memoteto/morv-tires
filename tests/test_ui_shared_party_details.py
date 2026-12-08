@@ -103,7 +103,7 @@ class SharedPartyDetailsTest(PosFixture):
         self.assertEqual(s.name_edit.text(), "مورد جديد")
         s.addr_edit.setText("عنوان تجريبي")
         s.notes_edit.setText("ملاحظة تجريبية")
-        s._save()
+        s.save()
         self.assertIsNotNone(s.created, s.notice.text())
         self.assertEqual(self.con.execute("SELECT address,notes FROM suppliers").fetchone(),
                          ("عنوان تجريبي", "ملاحظة تجريبية"))

@@ -408,9 +408,6 @@ class _NewSupplierDialog(QuickPartyDialog):
                                                    vat_prices_inclusive=self.vat_fields.values()[1]),
                                 **self.wa.save_options())
 
-    def _save(self):
-        self.save()
-
 
 def create_party_from_search(session, query, parent, *, kind):
     if kind == "customer":

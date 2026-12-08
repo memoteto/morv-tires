@@ -395,7 +395,7 @@ class PurchasesUiTest(unittest.TestCase):
         new_dlg = self.destroy_on_cleanup(
             _NewSupplierDialog(name_hint="مورد ثاني", mobile_hint="", session=self.session, parent=dlg))
         new_dlg.mobile_edit.setText("01099998888")
-        new_dlg._save()
+        new_dlg.save()
         self.assertIsNotNone(new_dlg.created)
         self.assertEqual(new_dlg.created.name, "مورد ثاني")
         dlg._pick_supplier(new_dlg.created.id, new_dlg.created.name, new_dlg.created.mobile)
