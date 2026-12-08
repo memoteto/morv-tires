@@ -1,0 +1,5 @@
+source_ref=fix/fqa09-party-column-fit
+source_sha=603620525efde2f5acb62753293b5837063311b9
+checkout_sha=f2d091a7164c7e82232d1eeb7c554fbfdd3d4f2e
+run_id=48084480236
+run_attempt=1
