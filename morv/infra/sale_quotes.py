@@ -398,8 +398,8 @@ def move_quote(con, by, *, quote_id, expected_revision, expected_state, expected
             "location,expected_state,request_key,payload_hash,reason,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
             (quote_id, expected_revision, expected_storage_event, quote["location"], location,
              expected_state, key, digest, reason, by.id)).lastrowid
-        action = {"archive": "archive", "trash": "trash", "active": "restore"}[location]
-        audit(con, by, "sale.quote." + action, "sale_quote", quote_id,
+        audit(con, by, "sale.quote.archive" if location == "archive" else
+              "sale.quote.trash" if location == "trash" else "sale.quote.restore", "sale_quote", quote_id,
               _json({"revision_id": expected_revision, "reason": reason, "storage_event_id": event}))
         return event
 
