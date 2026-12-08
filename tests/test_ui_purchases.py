@@ -841,19 +841,30 @@ class PurchasesUiTest(unittest.TestCase):
                 self.assertIn(expected, refusal_text(dlg, self.shown))
                 self.assertEqual((self.invoices(), self.movements()), (0, []))
 
-    def test_unfunded_account_asks_for_confirmation_before_anything_is_posted(self):
+    def test_unfunded_account_refuses_and_only_actual_funding_allows_posting(self):
         from unittest import mock
 
         dlg = self.payment_dialog("50")
         with mock.patch("morv.ui.purchases_page.ask", return_value=False) as asked:
             dlg.post()
-        self.assertIn("رصيد الحساب الدافع لا يكفي", asked.call_args.args[2])
+        asked.assert_not_called()
+        self.assertEqual(len(self.shown), 1)
+        detail = self.shown[0]
+        self.assertEqual((detail.kind, detail.proceed_label), ("error", ""))
+        self.assertEqual([f.value for f in detail.facts], ["0.00 ج.م", "50.00 ج.م", "50.00 ج.م"])
         self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
         self.assertTrue(dlg.post_btn.isEnabled())
-        with mock.patch("morv.ui.purchases_page.ask", return_value=True):
+        with mock.patch("morv.ui.purchases_page.ask", return_value=True) as asked:
             dlg.post()
+        asked.assert_not_called()
+        self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
+        self.fund("1130", 5000)
+        dlg.post()
         self.assertIsNotNone(dlg.posted)
         self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        from morv.infra import ledger
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_disabled_tax_field_never_affects_the_shown_or_posted_total(self):
         dlg = self.dialog()

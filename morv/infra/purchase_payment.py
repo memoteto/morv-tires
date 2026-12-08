@@ -11,6 +11,12 @@ from morv.infra.treasury import PostedMovement
 PAYMENT_KEY_SUFFIX = ":pay"
 
 
+class PurchaseFundingRequired(PurchaseError):
+    def __init__(self, error: treasury.FundingRequired):
+        super().__init__(str(error))
+        self.guidance = error.guidance
+
+
 @dataclass(frozen=True)
 class PostedPurchase:
     invoice: PostedInvoice
@@ -44,6 +50,8 @@ def post_invoice_with_payment(con, by, request: PurchaseRequest, *, paid: int = 
                 reference=invoice.number, confirmed=confirmed)
         except treasury.NeedsConfirmation:
             raise
+        except treasury.FundingRequired as e:
+            raise PurchaseFundingRequired(e) from e
         except treasury.TreasuryError as e:
             raise PurchaseError(str(e)) from e
         return PostedPurchase(invoice, payment)

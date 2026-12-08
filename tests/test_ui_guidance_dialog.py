@@ -159,23 +159,35 @@ class TreasuryConfirmationTest(unittest.TestCase):
     def count(self):
         return self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0]
 
-    def test_review_keeps_the_form_and_posts_nothing_then_explicit_proceed_posts_once(self):
+    def test_review_keeps_the_form_and_only_actual_funding_allows_posting(self):
         from unittest import mock
+        from morv.infra import ledger, treasury
         dlg = self.movement()
         with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=False) as shown:
             dlg.save()
         shown.assert_called_once()
         detail = shown.call_args.args[1]
-        self.assertEqual((detail.kind, detail.window_title, detail.headline), ("warning", "تأكيد حركة الخزينة",
+        self.assertEqual((detail.kind, detail.window_title, detail.headline), ("error", "تعذّر تسجيل حركة الخزينة",
                                                                               "رصيد الصندوق غير كافٍ"))
         self.assertEqual([f.value for f in detail.facts], ["3,500.00 ج.م", "5,000.00 ج.م", "1,500.00 ج.م"])
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.count(), 0)
         self.assertEqual((dlg.amount.text(), dlg.memo.text()), ("5000", "تحويل اختبار"))
+        self.assertEqual(detail.proceed_label, "")
         with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True):
             dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 350_000)
+        partner = treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        treasury.post_movement(self.con, self.session.user, request_key="ui-funding-0001",
+                               kind="partner_deposit", amount=150_000, memo="تمويل اختبار",
+                               money_account="1110", partner_id=partner.id)
+        dlg.save()
         self.assertIsNotNone(dlg.saved)
-        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
 
 if __name__ == "__main__":

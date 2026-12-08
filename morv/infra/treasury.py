@@ -30,6 +30,14 @@ class TreasuryError(ValueError):
     pass
 
 
+class FundingRequired(TreasuryError):
+    """A protected account cannot fund the outflow; confirmation never overrides this refusal."""
+
+    def __init__(self, message: str, guidance: Guidance):
+        super().__init__(message)
+        self.guidance = guidance
+
+
 class NeedsConfirmation(TreasuryError):
     """The movement is valid but looks unusual; repeat the call with confirmed=True to post it."""
 
@@ -235,8 +243,8 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
 
-    _require_funded(con, by, credit, day, amount)
     warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
+    _require_funded(con, by, credit, day, amount, notes=tuple(warnings))
     if warnings and not confirmed:
         raise NeedsConfirmation(warnings, details)
 
@@ -431,16 +439,25 @@ def _available_for_debit(con, account: str, day: str) -> int:
     return available
 
 
-def _require_funded(con, by, account: str, day: str, amount: int) -> None:
+def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = ()) -> None:
     if account not in PROTECTED_MONEY_ACCOUNTS:
         return
     available = _available_for_debit(con, account, day)
     if available >= amount:
         return
-    message = "رصيد الحساب الدافع لا يكفي؛ سجّل التمويل الفعلي أو اختر حسابًا آخر."
+    message = "رصيد الحساب الدافع لا يكفي"
+    action = "سجّل التمويل الفعلي أو اختر حسابًا آخر أو عدّل المبلغ."
+    headline = "رصيد الحساب الدافع غير كافٍ"
+    facts = ()
     if has_permission(con, by, "treasury.view"):
-        message += f" التمويل المطلوب: {fmt(amount - available)} ج.م"
-    raise TreasuryError(message)
+        name = con.execute("SELECT name FROM accounts WHERE code=?", (account,)).fetchone()[0]
+        headline = f"رصيد {name} غير كافٍ"
+        message += f": «{name}» المتاح {fmt(available)} والمطلوب {fmt(amount)} والعجز {fmt(amount - available)}"
+        facts = (Fact("الرصيد المتاح", f"{fmt(available)} ج.م"), Fact("المبلغ المطلوب", f"{fmt(amount)} ج.م"),
+                 Fact("العجز", f"{fmt(amount - available)} ج.م", True))
+    detail = Guidance("error", "تعذّر تسجيل حركة الخزينة", headline, facts=facts, facts_layout="rows",
+                      notes=notes, action=action, primary_label="مراجعة الحركة")
+    raise FundingRequired(f"{message}؛ {action}", detail)
 
 
 def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tuple[str, Guidance]:
@@ -469,7 +486,7 @@ def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tu
 def _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id,
               skip_closed=False) -> tuple[list[str], tuple[Guidance, ...]]:
     out, details = [], []
-    if credit in MONEY_ACCOUNTS and ledger.account_balance(con, credit) < amount:
+    if credit in MONEY_ACCOUNTS and credit not in PROTECTED_MONEY_ACCOUNTS and ledger.account_balance(con, credit) < amount:
         text, detail = _short_cash(con, by, kind, credit, debit, amount)
         out.append(text)
         details.append(detail)
