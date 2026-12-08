@@ -36,6 +36,7 @@ PURPOSES = {
 }
 EXTRA_ACTIONS = {
     "purchase.request.save": "حفظ طلب شراء",
+    "purchase.original.attach": "إرفاق فاتورة المورد الأصلية",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
     "sales.settings.change": "تغيير طرق الدفع وفئات الأسعار",

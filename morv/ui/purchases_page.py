@@ -17,7 +17,7 @@ from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
-from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra import purchase_originals, purchase_view, purchasing, settings, suppliers, treasury_view
 from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.ui import guidance_dialog, icons
@@ -33,6 +33,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
+from morv.ui.purchase_original_dialog import OriginalPreview, choose_original
 from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
@@ -213,6 +214,9 @@ class PurchasesListPage(ListPage):
               ltr(fmt(ln.line_total)),
               ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
               ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        if purchase_originals.exists(self.session.con, self.session.user, row_id):
+            self.record_feature_action("purchase.original.view", "الفاتورة الأصلية",
+                                       lambda: self.open_original(row_id), "fa6-eye")
         if self.session.can("purchases.post"):
             send_back = QPushButton("مرتجع للمورد")
             send_back.clicked.connect(lambda: self.open_return(inv))
@@ -221,6 +225,12 @@ class PurchasesListPage(ListPage):
         if can_open(self.session, "purchase_invoice", row_id):
             self.record_feature_action("purchase.email.documents", "إرسال بالبريد",
                                        lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
+
+    def open_original(self, invoice_id) -> None:
+        try:
+            OriginalPreview(self.session, invoice_id, self).exec()
+        except PurchaseError as error:
+            refuse(self, str(error))
 
     def open_return(self, inv) -> None:
         if self.session.readonly:
@@ -275,6 +285,7 @@ class PurchaseForm(QWidget):
         self._vat_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._vat_mode = "unknown"
         self._vat_freight = False
+        self._original = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 14, 20, 14)
@@ -326,6 +337,8 @@ class PurchaseForm(QWidget):
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
         self.vat_details_btn = self.extra_box.add_detail_action("تفاصيل الضريبة", self._edit_vat_details)
         self.vat_details_btn.setVisible(self._vat_enabled)
+        self.original_btn = self.extra_box.add_detail_action("إرفاق الفاتورة الأصلية", self._choose_original)
+        self.original_btn.setIcon(icons.icon("fa6-plus", ICON_MUTED))
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
         self.party_info = PartyInfoStrip(self.extra_box)
@@ -509,6 +522,15 @@ class PurchaseForm(QWidget):
             self.extra_box.refresh()
             self._on_row_changed()
 
+    def _choose_original(self):
+        try:
+            self._original = choose_original(self, self._original)
+        except PurchaseError as error:
+            self.notice.show_message(str(error))
+            return
+        self.original_btn.setText("الفاتورة الأصلية مرفقة" if self._original else "إرفاق الفاتورة الأصلية")
+        self.extra_box.refresh()
+
     def _extra_summary_text(self):
         parts = []
         if self.inv_no.text().strip():
@@ -517,6 +539,8 @@ class PurchaseForm(QWidget):
             parts.append(ltr(self.inv_date.text()))
         if self.notes.text().strip():
             parts.append("ملاحظة")
+        if self._original is not None:
+            parts.append("فاتورة أصلية")
         if self._vat_enabled:
             parts.append(VAT_MODES[self._vat_mode])
         return " · ".join(parts)
@@ -956,6 +980,7 @@ class PurchaseForm(QWidget):
     def has_draft(self) -> bool:
         return self.posted is None and bool(
             self._rows
+            or self._original is not None
             or self._supplier_id is not None
             or self.sup_search.text().strip()
             or self.inv_no.text().strip()
@@ -1016,7 +1041,7 @@ class PurchaseForm(QWidget):
                 invoice_discount=invoice_discount,
                 **self._vat_kwargs(),
             )
-            pay = dict(paid=paid, money_account=self.pay_method.currentData())
+            pay = dict(paid=paid, money_account=self.pay_method.currentData(), original=self._original)
             def confirm_payment(e):
                 warnings = "\n".join(f"• {w}" for w in e.warnings)
                 return ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True)

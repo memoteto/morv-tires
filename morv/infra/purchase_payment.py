@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
-from morv.infra import treasury
+from morv.infra import purchase_originals, treasury
 from morv.infra.db.connection import transaction
 from morv.infra.purchasing import PostedInvoice, PurchaseError, PurchaseRequest, post_invoice_in_transaction
 from morv.infra.treasury import PostedMovement
@@ -26,7 +26,8 @@ class PostedPurchase:
 
 def post_invoice_with_payment(con, by, request: PurchaseRequest, *, paid: int = 0, money_account: str | None = None,
                               confirmed: bool = False,
-                              funding: treasury.SupplementalFunding | None = None) -> PostedPurchase:
+                              funding: treasury.SupplementalFunding | None = None,
+                              original: purchase_originals.Original | None = None) -> PostedPurchase:
     """The invoice and its payment commit together or not at all; paid never exceeds the invoice total."""
     if type(paid) is not int or paid < 0:
         raise PurchaseError("المدفوع الآن عدد صحيح بالقرش لا يقل عن صفر")
@@ -35,6 +36,7 @@ def post_invoice_with_payment(con, by, request: PurchaseRequest, *, paid: int = 
     pay_key = f"{(request.request_key or '').strip()}{PAYMENT_KEY_SUFFIX}"
     with transaction(con):
         invoice = post_invoice_in_transaction(con, by, request)
+        purchase_originals.persist(con, by, invoice, original)
         earlier = con.execute("SELECT movement_date FROM treasury_movements WHERE request_key=?",
                               (pay_key,)).fetchone()
         if paid == 0:
