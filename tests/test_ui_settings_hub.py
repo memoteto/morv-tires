@@ -48,9 +48,13 @@ class SettingsHubTest(unittest.TestCase):
         self.assertEqual(set(page.destinations), set(page.links))
         self.assertEqual(len(page.links), 13)
         self.assertIn("email", page.destinations)
+        self.assertEqual(page.stack.count(), 1)
+        self.assertTrue(all(widget is None for widget in page.destinations.values()))
         self.assertTrue(all(not btn.icon().isNull() for btn in page.links.values()))
         page.links["shop"].click()
         self.assertEqual(page.current_key, "shop")
+        self.assertEqual(page.stack.count(), 2)
+        self.assertEqual([key for key, widget in page.destinations.items() if widget is not None], ["shop"])
         page.shop_tab.name.setText("Unsaved example")
         page.back.click()
         self.assertIsNone(page.current_key)
@@ -63,6 +67,14 @@ class SettingsHubTest(unittest.TestCase):
             self.assertFalse(page.header.isHidden())
             self.assertEqual(page.title.text(), page.title_for(key))
             page.show_hub()
+        built = dict(page.destinations)
+        self.assertEqual(page.stack.count(), 14)
+        for key, widget in built.items():
+            self.assertIsNotNone(widget)
+            self.assertTrue(page.open_page(key))
+            self.assertIs(page.stack.currentWidget(), widget)
+        self.assertEqual(page.destinations, built)
+        self.assertEqual(page.stack.count(), 14)
         self.assertTrue(page.open_page("shop"))
         self.assertEqual(page.shop_tab.name.text(), "Unsaved example")
         self.assertFalse(page.open_page("unknown"))
@@ -87,6 +99,9 @@ class SettingsHubTest(unittest.TestCase):
         self.assertFalse(page.open_page("shop"))
         self.assertFalse(page.open_page("printing"))
         self.assertFalse(page.open_page("whatsapp"))
+        self.assertFalse(page.open_page("item_fields"))
+        self.assertIsNone(page.destinations["item_fields"])
+        self.assertEqual(page.stack.count(), 4)
 
     def test_adaptive_grid_reflows_without_losing_widgets(self):
         from itertools import combinations

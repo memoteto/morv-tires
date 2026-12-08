@@ -39,9 +39,10 @@ class SettingsTabHeightTest(unittest.TestCase):
         self.app.processEvents()
         page = win.pages["settings"]
         squeezed = []
-        for key, tab in page.destinations.items():
+        for key in page.destinations:
             self.assertTrue(page.open_page(key))
             self.app.processEvents()
+            tab = page.destinations[key]
             layout = tab.layout()
             if layout is None:
                 continue

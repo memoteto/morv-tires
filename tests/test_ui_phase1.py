@@ -225,6 +225,8 @@ class SettingsTest(_Base):
             "shop", "printing", "whatsapp", "email", "item_fields", "partners", "opening", "tax",
             "users", "audit", "backup", "appearance", "shortcuts",
         })
+        self.assertIsNone(admin_page.fields_tab)
+        self.assertTrue(admin_page.open_page("item_fields"))
         self.assertIsNotNone(admin_page.fields_tab)
         p = own_widget(self, SettingsPage(self.session(k)))
         self.assertEqual(set(p.destinations), {"appearance", "shortcuts", "backup"})
@@ -255,6 +257,7 @@ class SettingsTest(_Base):
         cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cash12345", "cashier")
         users.set_permission(self.con, self.admin, cashier.id, "sales.discount", True, 5)
         page = own_widget(self, SettingsPage(self.session()))
+        self.assertTrue(page.open_page("users"))
         tab = page.users_tab
         before = users.audit_rows(self.con)
         self.assertEqual(set(tab.checks), set(security.PERMISSIONS))
@@ -286,6 +289,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
         page = own_widget(self, SettingsPage(self.session()))
+        self.assertTrue(page.open_page("users"))
         tab = page.users_tab
         box = next(iter(tab.checks.values())).parentWidget()
         self.assertTrue(any(isinstance(w, QScrollArea) for w in _ancestors(box)))
@@ -296,6 +300,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import NewUserDialog, SettingsPage
         self.make_admin()
         page = own_widget(self, SettingsPage(self.session()))
+        self.assertTrue(page.open_page("users"))
         tab = page.users_tab
         dlg = own_widget(self, NewUserDialog(self.session()))
         dlg.name.setText("كريم")
@@ -325,6 +330,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
         page = own_widget(self, SettingsPage(self.session()))
+        self.assertTrue(page.open_page("backup"))
         tab = page.backup_tab
         self.assertEqual(tab.model.rowCount(), 0)
         tab.backup_now()
@@ -462,6 +468,7 @@ class SettingsTest(_Base):
         from morv.ui.settings_page import SettingsPage
         self.make_admin()
         page = own_widget(self, SettingsPage(self.session()))
+        self.assertTrue(page.open_page("shop"))
         tab = page.shop_tab
         tab.phone.setText("123")
         tab.save()

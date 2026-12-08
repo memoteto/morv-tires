@@ -96,10 +96,8 @@ class SettingsPage(PageFrame):
             box, inner, header = section_card(title, icon_name)
             header.parentWidget().setMinimumHeight(tokens.LAYOUT["settings_group_header_min"])
             for key, label, icon, permission in allowed:
-                widget = self._build(key)
-                self.destinations[key] = widget
+                self.destinations[key] = None
                 self._routes[key] = (label, permission)
-                self.stack.addWidget(widget)
                 button = icon_button(label, icon)
                 button.setMinimumHeight(tokens.LAYOUT["settings_link_min"])
                 button.clicked.connect(lambda _checked=False, route=key: self.open_page(route))
@@ -107,8 +105,6 @@ class SettingsPage(PageFrame):
                 self.links[key] = button
             inner.addStretch(1)
             cards.append(box)
-        if self.shop_tab is not None and self.printing_tab is not None:
-            self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.hub = AdaptiveCards(cards, minimum_width=tokens.LAYOUT["settings_card_min"])
         self.stack.insertWidget(0, self.hub)
         self.show_hub()
@@ -170,6 +166,12 @@ class SettingsPage(PageFrame):
             return False
         if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
             return False
+        if self.destinations[key] is None:
+            widget = self._build(key)
+            self.stack.addWidget(widget)
+            self.destinations[key] = widget
+            if key in ("shop", "printing") and self.shop_tab is not None and self.printing_tab is not None:
+                self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.current_key = key
         self.header.show()
         self.set_header(title, "", back=True)
