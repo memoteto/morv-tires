@@ -118,6 +118,21 @@ class PartyColumnSizingTest(_Base):
         supplier = suppliers.create(self.con, self.admin, Supplier(
             None, "مورد", "01222222222", address="A"))
         self.addCleanup(theme.apply, self.app)
+        def widths(widget):
+            h = widget.view.horizontalHeader()
+            return [h.sectionSize(i) for i in range(h.count())]
+
+        def settled(page, reference, header):
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (header.resizeContentsPrecision(), tuple(page.model.rows))))
+            reference.view.resizeColumnsToContents()
+            self.assertTrue(wait_until(lambda: widths(page) == widths(reference)),
+                            (widths(page), widths(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(page.view.horizontalScrollBar().maximum(),
+                             reference.view.horizontalScrollBar().maximum())
+
         for cls, module, record, column in (
             (CustomersPage, customers, customer, 4),
             (SuppliersPage, suppliers, supplier, 2),
@@ -138,22 +153,7 @@ class PartyColumnSizingTest(_Base):
                 for i in range(1, header.count()):
                     self.assertEqual(header.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
 
-                def widths(widget):
-                    h = widget.view.horizontalHeader()
-                    return [h.sectionSize(i) for i in range(h.count())]
-
-                def settled():
-                    self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
-                                               and page._column_fit_key ==
-                                               (header.resizeContentsPrecision(), tuple(page.model.rows))))
-                    reference.view.resizeColumnsToContents()
-                    self.assertTrue(wait_until(lambda: widths(page) == widths(reference)),
-                                    (widths(page), widths(reference)))
-                    self.assertEqual(page.model.rows, reference.model.rows)
-                    self.assertEqual(page.view.horizontalScrollBar().maximum(),
-                                     reference.view.horizontalScrollBar().maximum())
-
-                settled()
+                settled(page, reference, header)
                 initial = header.sectionSize(column)
                 self.assertEqual([r[0] for r in page.model.rows], [record.id])
                 with patch.object(page.view, "resizeColumnToContents",
@@ -161,7 +161,7 @@ class PartyColumnSizingTest(_Base):
                     page.hide()
                     page.show()
                     page.reload()
-                    settled()
+                    settled(page, reference, header)
                     fit.assert_not_called()
 
                     if cls is CustomersPage:
@@ -171,7 +171,7 @@ class PartyColumnSizingTest(_Base):
                     module.update(self.con, self.admin, record)
                     for widget in (page, reference):
                         widget.reload()
-                    settled()
+                    settled(page, reference, header)
                     self.assertGreater(header.sectionSize(column), initial)
                     self.assertGreater(fit.call_count, 0)
 
@@ -180,35 +180,35 @@ class PartyColumnSizingTest(_Base):
                             widget.search.setText(query)
                             widget._debounce.stop()
                             widget.reload()
-                        settled()
+                        settled(page, reference, header)
                         self.assertEqual([r[0] for r in page.model.rows], ids)
 
                     module.set_active(self.con, self.admin, record.id, False)
                     for widget in (page, reference):
                         widget.open_filter("all")
-                    settled()
+                    settled(page, reference, header)
                     self.assertEqual(page.model.rows, [])
                     for widget in (page, reference):
                         widget.open_filter("inactive")
-                    settled()
+                    settled(page, reference, header)
                     self.assertEqual([r[0] for r in page.model.rows], [record.id])
 
                     module.set_active(self.con, self.admin, record.id, True)
                     for widget in (page, reference):
                         widget.open_filter("all")
-                    settled()
+                    settled(page, reference, header)
                     page.show_preview_id(record.id)
                     self.assertEqual(page.current_id, record.id)
                     self.assertTrue(page.preview.isVisibleTo(page))
                     page.hide_preview()
                     self.assertIsNone(page.current_id)
-                    settled()
+                    settled(page, reference, header)
 
                     fit.reset_mock()
                     page.hide()
                     theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
                     page.show()
-                    settled()
+                    settled(page, reference, header)
                     self.assertGreater(fit.call_count, 0)
 
                 page.hide()
