@@ -412,8 +412,27 @@ class ShellSessionTest(unittest.TestCase):
                     panel.layout().activate()
                     self.assertEqual(panel.layout().sizeHint().height(), panel.height_for(collapsed, compact))
 
+    def compact_window(self, collapsed):
+        # Choose a height where the compact panel fits but the full panel cannot,
+        # independently of the number of sidebar entries or the current font.
+        win = self.short_window(collapsed, 760)
+        panel = win.session_panel
+        chrome = win.side.height() - win.nav.height() - panel.height()
+        rows = win.nav.sizeHintForRow(0) * win.nav.count()
+        minimum = chrome + rows + panel.height_for(collapsed, True)
+        full = chrome + rows + panel.height_for(collapsed, False)
+        self.assertLess(minimum, full)
+        target = (minimum + full) // 2
+        win.resize(win.width(), win.height() + target - win.side.height())
+        self.app.processEvents()
+        self.assertTrue(wait_until(lambda: not win._session_timer.isActive()
+                                   and panel.height() == panel.layout().sizeHint().height(), 2000))
+        self.assertGreaterEqual(win.side.height(), minimum)
+        self.assertLess(win.side.height(), full)
+        return win
+
     def test_compact_expanded_panel_is_one_row_and_collapsed_gathers_actions_in_a_user_menu(self):
-        win = self.short_window(False, 640)
+        win = self.compact_window(False)
         p = win.session_panel
         self.assertTrue(p.compact)
         self.assertFalse(p.texts.isVisible())
@@ -422,7 +441,7 @@ class ShellSessionTest(unittest.TestCase):
         self.assertEqual(win.nav.verticalScrollBar().maximum(), 0)
 
         self.session.on_logout = Mock()
-        win = self.short_window(True, 640)
+        win = self.compact_window(True)
         p = win.session_panel
         self.assertTrue(p.compact)
         for hidden in (p.avatar, p.logout_button, p.theme_button):
