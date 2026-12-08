@@ -18,11 +18,11 @@ from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
 from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
-from morv.infra.purchase_payment import post_invoice_with_payment
-from morv.infra.treasury import NeedsConfirmation
+from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.infra import suppliers as sup_infra
-from morv.ui import icons
+from morv.ui import guidance_dialog, icons
+from morv.ui.funding_dialog import post_with_funding
 from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
@@ -1040,14 +1040,19 @@ class PurchaseForm(QWidget):
                 **self._vat_kwargs(),
             )
             pay = dict(paid=paid, money_account=self.pay_method.currentData())
-            try:
-                done = post_invoice_with_payment(self.session.con, self.session.user, request, **pay)
-            except NeedsConfirmation as e:
+            def confirm_payment(e):
                 warnings = "\n".join(f"• {w}" for w in e.warnings)
-                if not ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True):
-                    return
-                done = post_invoice_with_payment(self.session.con, self.session.user, request, confirmed=True, **pay)
+                return ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True)
+
+            done = post_with_funding(
+                self, self.session,
+                lambda **extra: post_invoice_with_payment(self.session.con, self.session.user, request, **pay, **extra),
+                confirm_payment)
+            if done is None:
+                return
             self.posted = done.invoice
+        except PurchaseFundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:
             refuse(self, f"لم تُرحَّل الفاتورة: {e}", "تعذّر اعتماد الفاتورة")
         except Exception:

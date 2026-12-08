@@ -1,6 +1,7 @@
 """Read-only supplier prices and editable purchase quantities for independent comparison."""
-from PySide6.QtCore import QAbstractTableModel, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QAbstractTableModel, QRect, Qt
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QApplication, QCheckBox, QStyle, QStyleOptionButton, QStyleOptionViewItem
 
 from datetime import date
 
@@ -12,12 +13,18 @@ from morv.core.text import ltr, norm_ar
 from morv.ui import theme
 from morv.ui.document_table import DocumentEditor
 
+DOT_WARNING_ROLE = int(Qt.ItemDataRole.UserRole)+5
+
 
 class DecisionMatrix(QAbstractTableModel):
     def __init__(self, window, *, summary=False):
         super().__init__(window)
         self.w, self.summary = window, summary
         self.references = None
+        self.quantity_column = 0 if window.advisory else 1
+        self._header_check = QCheckBox(window) if window.advisory and not summary else None
+        if self._header_check is not None:
+            self._header_check.hide()
 
     @property
     def request(self):
@@ -29,16 +36,54 @@ class DecisionMatrix(QAbstractTableModel):
     def columnCount(self, parent=None):
         return 0 if parent is not None and parent.isValid() else 3+len(self.w.data.offers) if self.w.data else 3
 
+    def header_check_size(self):
+        check = self._header_check
+        style = check.style()
+        return (style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth, None, check),
+                style.pixelMetric(QStyle.PixelMetric.PM_IndicatorHeight, None, check))
+
+    def header_check_icon(self, checked):
+        check = self._header_check
+        check.ensurePolished()
+        width, height = self.header_check_size()
+        option = QStyleOptionButton()
+        check.initStyleOption(option)
+        option.rect = QRect(0, 0, width, height)
+        option.state &= ~(QStyle.StateFlag.State_On | QStyle.StateFlag.State_Off |
+                          QStyle.StateFlag.State_NoChange | QStyle.StateFlag.State_MouseOver |
+                          QStyle.StateFlag.State_HasFocus)
+        option.state |= QStyle.StateFlag.State_On if checked else QStyle.StateFlag.State_Off
+        pixmap = QPixmap(width*2, height*2)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        check.style().drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorCheckBox, option, painter, check)
+        painter.end()
+        return QIcon(pixmap)
+
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+        if orientation != Qt.Orientation.Horizontal or section < 0 or section >= self.columnCount():
+            return None
+        if self._header_check is not None and section >= 3:
+            selected = bool(self.w.ready_serial == self.w.serial and self.w.plan and self.w.plan.complete and
+                            self.w.plan.picks and all(p.offer_index == section-3 for p in self.w.plan.picks))
+            if role == Qt.ItemDataRole.CheckStateRole:
+                return Qt.CheckState.Checked if selected else Qt.CheckState.Unchecked
+            if role == Qt.ItemDataRole.DecorationRole:
+                return self.header_check_icon(selected)
+        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if section < 3:
+            if self.w.advisory and section in (0, 2):
+                return ('الصنف والمقاس\nالمطلوب' if section==0 else 'آخر شراء')
             if section == 1 and self.w.advisory:
                 return 'الكمية\nالمطلوبة' if role == Qt.ItemDataRole.DisplayRole else 'الكمية المطلوبة'
             if section == 2 and role == Qt.ItemDataRole.DisplayRole:
                 return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
         offer = self.w.data.offers[section-3]
+        if self.w.advisory and role==Qt.ItemDataRole.ToolTipRole:
+            return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
         return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
 
     def need(self, row):
@@ -74,9 +119,17 @@ class DecisionMatrix(QAbstractTableModel):
                 for (_,item_id),sources in self.w.raw_cells.items() if item_id==entry['item_id']
                 for source in sources if source['line'].dot and source['available']
                 and source['verified'] and not source['blocked']]
-        if any(age is not None and age<current for age in ages):
+        if not self.w.advisory and any(age is not None and age<current for age in ages):
             return f'DOT {ltr(dot)} · أقدم من دفعة أخرى'
         return f'DOT {ltr(dot)}'
+
+    def price_change(self, entry, offer, lines, prices):
+        if not self.w.advisory or not self.references or len(set(prices))!=1:
+            return ''
+        if offer.terms.price_mode=='unknown' or any(line.tiers or line.offered_item_id!=entry['item_id'] for line in lines):
+            return ''
+        change = self.references.change_label(entry['item_id'], prices[0], BASIS[offer.terms.price_mode])
+        return ' · '+change if change else ''
 
     def quoted_cell(self, entry, offer, role):
         sources = self.w.raw_cells.get((offer.quote_id,entry['item_id']),())
@@ -91,6 +144,8 @@ class DecisionMatrix(QAbstractTableModel):
                         'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
                 notes.append(f'{price} · DOT {line.dot or "غير محدد"} · متاح {free}')
             notes.append('أسعار العرض الأساسية فقط؛ حدد المطلوب لحساب التغطية والتكلفة.')
+            if self.w.advisory:
+                notes.append('نسبة التغير تقارن سعر الوحدة الخام بآخر شراء على نفس أساس الضريبة؛ ليست فرق التكلفة.')
             return '\n'.join(notes)
         if role!=Qt.ItemDataRole.DisplayRole:
             return None
@@ -98,6 +153,7 @@ class DecisionMatrix(QAbstractTableModel):
         unit = ('من ' if len(set(prices))>1 else '')+ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
         if any(s['line'].tiers for s in sources):
             unit += ' · شرائح'
+        unit += self.price_change(entry,offer,[s['line'] for s in sources],prices)
         hard = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
         if hard:
             return f'{unit}\n{hard[0]}\nلم تحدد كمية الشراء'
@@ -144,9 +200,13 @@ class DecisionMatrix(QAbstractTableModel):
         entry = self.w.entries[row]
         if role == Qt.ItemDataRole.UserRole:
             return norm_ar(entry['item']['name'])
+        if col == 0 and self.w.advisory:
+            if role == Qt.ItemDataRole.EditRole:
+                return entry['qty']
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return 'انقر واكتب عدد القطع المطلوبة؛ لا ينسخ البرنامج كمية المورد.'
+            return f'{entry["item"]["name"]}\nالمطلوب: {ltr(str(entry["qty"]))}' if role==Qt.ItemDataRole.DisplayRole else None
         if col == 0:
-            if self.w.advisory and role == Qt.ItemDataRole.ToolTipRole and self.references:
-                return self.references.data(entry['item_id'],role)
             return entry['item']['name'] if role == Qt.ItemDataRole.DisplayRole else None
         if col == 1:
             if role == Qt.ItemDataRole.EditRole:
@@ -155,7 +215,10 @@ class DecisionMatrix(QAbstractTableModel):
                 return 'انقر واكتب عدد القطع التي تريد شراءها' if self.w.advisory else 'الاحتياج الفعلي؛ لا ينسخ من المتاح'
             return ltr(str(entry['qty'])) if role == Qt.ItemDataRole.DisplayRole else None
         if col == 2:
-            return self.references.data(entry['item_id'],role) if self.references else None
+            if not self.references:
+                return None
+            return (self.references.purchase_data(entry['item_id'], role) if self.w.advisory
+                    else self.references.data(entry['item_id'],role))
         offer = self.w.data.offers[col-3]
         if not entry['qty']:
             return self.quoted_cell(entry,offer,role)
@@ -164,8 +227,13 @@ class DecisionMatrix(QAbstractTableModel):
         current = self.w.plan is not None and self.w.ready_serial == self.w.serial
         if self.w.advisory and not current and role != Qt.ItemDataRole.EditRole:
             selected = 0
+        warnings = tuple(self.w.dot_warnings.get(offer.line_ids[li], ()) for li, _ in lines
+                         if current and self.w.picks.get(offer.line_ids[li])) if self.w.advisory else ()
+        warned = any(warnings)
+        if role == DOT_WARNING_ROLE:
+            return warned
         if role == Qt.ItemDataRole.BackgroundRole and current and selected:
-            return QColor(theme.current_colors()['success_soft'])
+            return QColor(theme.current_colors()['warn_soft' if warned else 'success_soft'])
         if role == Qt.ItemDataRole.ToolTipRole:
             notes = [issue.reason for issue in offer_issues(offer,self.w.data.today)]
             notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty} · {line.notes}' for _,line in lines]
@@ -175,11 +243,15 @@ class DecisionMatrix(QAbstractTableModel):
             if need:
                 notes.extend(issue.reason for _, line in lines for issue in line_issues(need, line, offer.terms))
             notes.append('الأخضر يحدد الكميات المختارة في الخطة الحالية؛ لا يعني أن الدفعة أحدث أو أن السعر الأقل هو الأفضل.')
+            if self.w.advisory:
+                notes.extend(note for group in warnings for note in group)
+                notes.append('الكهرماني: اختيار بتنبيه DOT؛ نسبة التغير تقارن سعر الوحدة الخام على نفس أساس الضريبة.')
             notes.append(f'التوريد: {offer.terms.lead_days if offer.terms.lead_days is not None else "غير محدد"} يوم · '
                          f'الدفع: {offer.terms.payment_method or "غير محدد"} · أجل {offer.terms.payment_days} يوم · {offer.terms.warranty}')
             if any(line.tiers for _,line in lines):
                 notes.append('السعر قبل الاختيار أساسي، وبعد الاختيار بحسب الكمية؛ التفاصيل المالية تعرض كل شريحة.')
-            notes.append('انقر مرتين لاختيار الدفعات وكميات الشراء؛ سعر العرض للقراءة فقط.')
+            notes.append('انقر لاختيار المورد لهذا الصنف بالكامل؛ سعر العرض للقراءة فقط.' if self.w.advisory else
+                         'عدّل كمية الشراء؛ انقر مرتين على خلية متعددة الدفعات لتوزيع الكمية المطلوبة.')
             return '\n'.join(notes)
         if role == Qt.ItemDataRole.EditRole:
             return selected
@@ -195,6 +267,7 @@ class DecisionMatrix(QAbstractTableModel):
         unit = ('من ' if len(set(prices)) > 1 else '')+ltr(fmt(min(prices)))+' ج.م' if prices else 'سعر غير مقدم'
         if any(line.tiers for line in shown_lines):
             unit += ' · شرائح'
+        change = self.price_change(entry,offer,shown_lines,prices)
         dot = self.dot_label(entry,shown_lines[0].dot) if len(shown_lines)==1 else f'DOT: {len(shown_lines)} دفعات'
         groups = {}
         for li,line in lines:
@@ -215,16 +288,16 @@ class DecisionMatrix(QAbstractTableModel):
         chosen = f' · {label}: {ltr(str(selected))} ✓' if selected else ''
         caption = 'معروض' if self.w.advisory else 'متاح'
         if self.w.advisory and selected == entry['qty'] and selected:
-            return f'{unit} ✓\n{caption}: {ltr(available)} · مقترح: {ltr(str(selected))}\n{dot}'
-        return f'{unit}\n{caption}: {ltr(available)}{chosen}\n{dot}'
+            return f'{unit} ✓{change}\n{caption}: {ltr(available)} · مقترح: {ltr(str(selected))}\n{dot}'
+        return f'{unit}{change}\n{caption}: {ltr(available)}{chosen}\n{dot}'
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         if self.summary or not index.isValid():
             return flags
-        if index.column()==1:
+        if index.column()==self.quantity_column:
             return flags | Qt.ItemFlag.ItemIsEditable
-        if not self.w.running and self.w.ready_serial==self.w.serial and index.column()>=3 and len(self.lines(index))==1:
+        if not self.w.advisory and not self.w.running and self.w.ready_serial==self.w.serial and index.column()>=3 and len(self.lines(index))==1:
             offer = self.w.data.offers[index.column()-3]
             _,line = self.lines(index)[0]
             issues = [*offer_issues(offer,self.w.data.today),*line_issues(self.need(index.row()),line,offer.terms)]
@@ -235,11 +308,11 @@ class DecisionMatrix(QAbstractTableModel):
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
         if role != Qt.ItemDataRole.EditRole or type(value) is not int or value<0:
             return False
-        if index.column()==1:
+        if index.column()==self.quantity_column:
             if value!=self.w.entries[index.row()]['qty']:
                 self.w.change_need(index.row(),qty=value)
             return True
-        elif index.column()>=3 and len(self.lines(index))==1:
+        elif not self.w.advisory and index.column()>=3 and len(self.lines(index))==1:
             oi = index.column()-3
             li,line = self.lines(index)[0]
             if value>line.available_qty:
@@ -260,10 +333,37 @@ class DecisionEditor(DocumentEditor):
         super().__init__(parent,consume_return=True)
         self.w = window
 
+    def paint(self, painter, option, index):
+        if self.w.advisory and index.column()>=3:
+            option = QStyleOptionViewItem(option)
+            option.state &= ~QStyle.StateFlag.State_Selected
+        if not index.data(DOT_WARNING_ROLE):
+            return super().paint(painter, option, index)
+        box = QStyleOptionViewItem(option)
+        self.initStyleOption(box,index)
+        parts = box.text.splitlines()
+        box.text = ''
+        style = box.widget.style() if box.widget else QApplication.style()
+        painter.save()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem,box,painter,box.widget)
+        metrics = QFontMetrics(box.font)
+        line_h = metrics.lineSpacing()
+        y = box.rect.center().y()-len(parts)*line_h//2
+        painter.setClipRect(box.rect)
+        painter.setFont(box.font)
+        for i, part in enumerate(parts):
+            color = (QColor(theme.current_colors()['danger']) if i==len(parts)-1 and part.startswith('DOT')
+                     else box.palette.color(QPalette.ColorRole.HighlightedText if box.state & QStyle.StateFlag.State_Selected
+                                            else QPalette.ColorRole.Text))
+            painter.setPen(color)
+            painter.drawText(QRect(box.rect.x()+4,y+i*line_h,box.rect.width()-8,line_h),
+                             Qt.AlignmentFlag.AlignCenter,part)
+        painter.restore()
+
     def createEditor(self, parent, option, index):
         source = self.w.proxy.mapToSource(index)
         lines = self.w.matrix.lines(source)
-        maximum = 2_147_483_647 if source.column()==1 else lines[0][1].available_qty
+        maximum = 2_147_483_647 if source.column()==self.w.matrix.quantity_column else lines[0][1].available_qty
         self.active_editor = self.quantity_editor(parent,maximum)
         if source.column()>=3:
             self.active_editor.setPrefix('مقترح: ' if self.w.advisory else 'شراء: ')

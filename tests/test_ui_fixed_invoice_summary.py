@@ -47,7 +47,7 @@ class FixedInvoiceSummaryTest(PosFixture):
             page = stack.form_page
             page._pick_supplier(supplier.id, supplier.name, supplier.mobile)
         else:
-            page = win.pages["pos"]
+            page = win.pages["sales"].form_page
         page.extra_toggle.setChecked(True)
         for i, item_id in enumerate(ids):
             page._add_row(item_id, kind, f"Test {i}")
