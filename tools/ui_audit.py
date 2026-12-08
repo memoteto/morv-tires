@@ -208,17 +208,38 @@ def _settle(app) -> None:
     from PySide6.QtCore import QEvent, QTimer
     from morv.ui import workers
 
-    deadline = time.monotonic() + 3
+    started = time.monotonic()
+    deadline = started + 3
+    iterations = 0
+    history = []
     while True:
+        tick = time.monotonic()
+        before_live = len(workers._LIVE)
         workers.wait_all()
+        after_wait = time.monotonic()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         app.processEvents()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         pending = [timer for root in app.topLevelWidgets() for timer in root.findChildren(QTimer)
                    if timer.isActive() and timer.isSingleShot() and timer.interval() == 0]
+        iterations += 1
+        pending_info = [(type(timer.parent()).__name__, timer.objectName(), timer.remainingTime(),
+                         timer is getattr(timer.parent(), "_column_fit_timer", None),
+                         getattr(timer.parent(), "_fetch_gen", None),
+                         getattr(getattr(timer.parent(), "table", None), "key", None))
+                        for timer in pending]
+        history.append((iterations, round((tick - started) * 1000, 1),
+                        round((after_wait - tick) * 1000, 1),
+                        round((time.monotonic() - after_wait) * 1000, 1),
+                        before_live, len(workers._LIVE), pending_info))
+        if len(history) > 8:
+            history.pop(0)
         if not pending and not workers._LIVE:
+            if time.monotonic() - started >= 2:
+                print("FQA10_DIAG settled", history, flush=True)
             return
         if time.monotonic() >= deadline:
+            print("FQA10_DIAG timeout", history, flush=True)
             raise RuntimeError("layout/read work did not settle before capture")
         # On Windows processEvents() alone can return before a zero timer is delivered.
         # Poll a completion condition, not a guessed paint duration or a desired geometry.
