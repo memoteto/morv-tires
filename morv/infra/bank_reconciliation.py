@@ -10,6 +10,7 @@ from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
 ACCOUNTS = ("1210", "1220", "1230")
+_LOCK_EVIDENCE_PREFIX = "BANK_LOCK_V1:"
 
 
 class ReconciliationError(Exception):
@@ -22,6 +23,14 @@ class Reconciled:
     number: str
     difference: int
     replayed: bool
+
+
+@dataclass(frozen=True)
+class LockCheck:
+    account: str
+    record: tuple | None
+    problem: str | None
+    approvable: bool = False
 
 
 def _require(con, by) -> None:
@@ -203,6 +212,9 @@ def cancel(con: sqlite3.Connection, by, *, request_key: str, reconciliation_id: 
         last = latest(con, src[1]) if src else None
         if last is None or last[0] != reconciliation_id:
             raise ReconciliationError("يُلغى آخر محضر ساري للحساب فقط")
+        protected = _supporting_lock(con, reconciliation_id)
+        if protected:
+            raise ReconciliationError(f"هذا المحضر يستند إليه قفل الفترة {protected}؛ افتح الفترة أولًا")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM bank_reconciliations").fetchone()[0]
         number = f"BR-{src[2][:4]}-{new_id:06d}"
         con.execute(
@@ -223,8 +235,7 @@ def history(con: sqlite3.Connection, account: str) -> list[tuple]:
 
 
 
-def gaps(con: sqlite3.Connection, through: str) -> list[str]:
-    """Accounts with activity up to the date that are unreconciled, stale, drifted or off."""
+def lock_checks(con: sqlite3.Connection, through: str) -> list[LockCheck]:
     names = dict(con.execute("SELECT code, name FROM accounts WHERE code IN (?,?,?)", ACCOUNTS).fetchall())
     out = []
     for code in ACCOUNTS:
@@ -234,12 +245,51 @@ def gaps(con: sqlite3.Connection, through: str) -> list[str]:
         if last_move is None:
             continue
         last = latest(con, code, through=through)
+        problem = None
+        approvable = False
         if last is None:
-            out.append(f"{names[code]}: لم تُطابَق قط حتى {through} وآخر حركة {last_move}")
+            problem = f"{names[code]}: لم تُطابَق قط حتى {through} وآخر حركة {last_move}"
         elif last[2] < last_move:
-            out.append(f"{names[code]}: آخر مطابقة {last[2]} تسبق آخر حركة {last_move}")
+            problem = f"{names[code]}: آخر مطابقة {last[2]} تسبق آخر حركة {last_move}"
         elif program_balance(con, code, last[2]) != last[4]:
-            out.append(f"{names[code]}: تغيّر رصيد البرنامج بعد مطابقة {last[2]}")
+            problem = f"{names[code]}: تغيّر رصيد البرنامج بعد مطابقة {last[2]}"
         elif last[5]:
-            out.append(f"{names[code]}: مطابقة {last[2]} بها فرق غير مسوّى {fmt(last[5])}")
+            problem = f"{names[code]}: مطابقة {last[2]} بها فرق غير مسوّى {fmt(last[5])}"
+            approvable = True
+        out.append(LockCheck(code, last, problem, approvable))
     return out
+
+
+def gaps(con: sqlite3.Connection, through: str) -> list[str]:
+    return [check.problem for check in lock_checks(con, through) if check.problem]
+
+
+def lock_evidence_memo(memo, checks, reasons):
+    """Freeze exact reconciliation evidence in the existing immutable lock document."""
+    if not checks and not (memo or "").startswith(_LOCK_EVIDENCE_PREFIX):
+        return memo
+    records = []
+    for check in checks:
+        record = check.record
+        records.append({"account": check.account, "id": record[0], "number": record[1],
+                        "date": record[2], "statement": record[3], "book": record[4],
+                        "difference": record[5], "approval_reason": reasons.get(record[0])})
+    return _LOCK_EVIDENCE_PREFIX + json.dumps({"note": memo, "records": records}, ensure_ascii=False)
+
+
+def _supporting_lock(con, reconciliation_id: int) -> str | None:
+    for number, memo in con.execute(
+        "SELECT l.number, l.memo FROM period_locks l WHERE l.kind='lock' "
+        "AND substr(l.memo,1,?)=? "
+        "AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id=l.id) "
+        "ORDER BY l.through_date DESC, l.id DESC",
+        (len(_LOCK_EVIDENCE_PREFIX), _LOCK_EVIDENCE_PREFIX),
+    ):
+        try:
+            evidence = json.loads(memo[len(_LOCK_EVIDENCE_PREFIX):])
+            records = evidence["records"]
+            if any(record["id"] == reconciliation_id for record in records):
+                return number
+        except (ValueError, TypeError, KeyError):
+            continue
+    return None
