@@ -1,0 +1,5 @@
+source_ref=diag/issue-140-funding-baseline
+source_sha=3b13f2234aced567889ba452d15b77c33ca0d3f3
+checkout_sha=4e5abd389f8861d7289d9a0af59229e15f9408fb
+run_id=47976518080
+run_attempt=1
