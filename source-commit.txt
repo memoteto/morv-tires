@@ -1,0 +1,5 @@
+source_ref=feat/sales-owned-pos
+source_sha=2fb6a5d5165cc4f06c55539c4301568e5aa7130b
+checkout_sha=6a44ccc92765dde5ead34213abd1cf863c29c359
+run_id=48040720623
+run_attempt=1
