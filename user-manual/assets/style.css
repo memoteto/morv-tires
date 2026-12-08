@@ -45,3 +45,9 @@ code,.num{background:var(--code);padding:1px 6px;border-radius:6px;direction:ltr
 
 .shot{margin:1rem 0;text-align:center}.shot img{max-width:100%;height:auto;border:1px solid var(--line,#ccc);border-radius:8px}.shot figcaption{font-size:.85rem;opacity:.8;margin-top:.3rem}
 @media print{.shot{break-inside:avoid}}
+
+.guide-annotated{position:relative;margin:1.1rem 0 1.7rem;direction:ltr}
+.guide-annotated .shot{margin:0}
+.guide-annotated .shot img{display:block;width:100%;height:auto;border-radius:0}
+.guide-annotated .shot figcaption{direction:rtl}
+.guide-annotated svg{position:absolute;inset:0 auto auto 0;width:100%;height:auto;pointer-events:none}

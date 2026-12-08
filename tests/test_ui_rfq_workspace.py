@@ -122,6 +122,27 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(table.fixed.horizontalScrollBar().maximum(), 0)
         self.assertEqual(table.fixed.viewport().height(), table.view.viewport().height())
 
+    def test_ten_supplier_scroll_keeps_geometry_and_range_stable(self):
+        from PySide6.QtTest import QTest
+        window = self.window()
+        rows = [(i+100, f'Supplier {i}', None, None) for i in range(10)]
+        many_lines = dict(window.request, lines=window.request['lines']*20)
+        window.matrix.load(many_lines, rows, {})
+        window.totals.load(many_lines, rows, {})
+        table = window.table
+        bar = table.view.horizontalScrollBar()
+        self.assertTrue(wait_until(lambda: bar.maximum() > 0 and not table._fit_timer.isActive()))
+        before, maximum = table.fixed.geometry(), bar.maximum()
+        for fraction in (0, 25, 50, 75, 100, 50, 0):
+            with self.subTest(fraction=fraction):
+                bar.setValue(bar.maximum()*fraction//100)
+                self.app.processEvents()
+                QTest.qWait(100)
+                self.assertEqual(table.fixed.geometry(), before)
+                self.assertEqual(bar.maximum(), maximum)
+                self.assertEqual(table.fixed.viewport().height(), table.view.viewport().height())
+                self.assertEqual(bar.value(), table.summary.horizontalScrollBar().value())
+
     def test_tab_arrows_cross_fixed_and_scrollable_views_in_rtl(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

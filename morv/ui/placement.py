@@ -70,6 +70,7 @@ FEATURE_SLOT = {
     "purchase.tax.apply": "invoice_fields",
     "pos.tax.apply": "invoice_fields",
     "settings.tax.configure": "settings_fields",
+    "settings.sales.configure": "settings_fields",
     "settings.inventory_valuation.configure": "settings_fields",
     "inventory.valuation.create": "page_actions",
     "inventory.valuation.create_for_item": "record_actions",

@@ -89,8 +89,8 @@ class SharedPartyDetailsTest(PosFixture):
         self.assertEqual(self.con.execute("SELECT supplier_id FROM purchase_invoices").fetchone()[0], sid)
 
     def test_shared_quick_dialog_keeps_supplier_optional_fields(self):
-        from morv.ui.pos_page import QuickCustomerDialog
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import QuickCustomerDialog
+        from morv.ui.party_search import _NewSupplierDialog
         from morv.ui.widgets import dispose
         c = QuickCustomerDialog(self.session, "01099998888")
         self.addCleanup(dispose, c, self.app)
@@ -103,7 +103,7 @@ class SharedPartyDetailsTest(PosFixture):
         self.assertEqual(s.name_edit.text(), "مورد جديد")
         s.addr_edit.setText("عنوان تجريبي")
         s.notes_edit.setText("ملاحظة تجريبية")
-        s._save()
+        s.save()
         self.assertIsNotNone(s.created, s.notice.text())
         self.assertEqual(self.con.execute("SELECT address,notes FROM suppliers").fetchone(),
                          ("عنوان تجريبي", "ملاحظة تجريبية"))

@@ -14,7 +14,7 @@ from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra.logs import log
 from morv.infra import (customer_receipts, customers, inventory, items, lot_prices, sale_view, sales,
-                        settings, users)
+                        sales_options, settings, users)
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
@@ -23,15 +23,11 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, create_party_from_search, party_field, phone_query)
+                                  create_party_from_search, party_field)
 from morv.ui.notifications import notify
+from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
-TIER_ATTR = {"retail": "price_retail", "wholesale": "price_wholesale", "super": "price_super"}
-TIER_LABELS = {"retail": "قطاعي (تجزئة)", "wholesale": "جملة", "super": "جملة الجملة"}
-TIER_SHORT = {"retail": "قطاعي", "wholesale": "جملة", "super": "جملة الجملة"}
-PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة / ماكينة POS", "transfer": "تحويل / محفظة", "wallet": "محفظة",
-                  "credit": "آجل", "installment": "تقسيط"}
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
                  "installment": "يُفتح العقد بعد الاعتماد"}
@@ -39,18 +35,6 @@ KIND_TABS = (("الكل", None), ("إطارات", "tire"), ("بطاريات", "b
 
 
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
-
-
-class QuickCustomerDialog(QuickPartyDialog):
-    def __init__(self, session, query, parent=None):
-        digits = phone_query(query)
-        super().__init__(session, "العميل", "" if digits.isdigit() else query,
-                         digits if digits.isdigit() else "", customers.CustomerError,
-                         consent_kind="customer", parent=parent)
-
-    def _create_party(self, name, mobile):
-        return customers.create(self.session.con, self.session.user,
-                                customers.Customer(None, name, mobile), **self.wa.save_options())
 
 
 class PosPage(QWidget):
@@ -63,7 +47,8 @@ class PosPage(QWidget):
         self.posted = None
         self._busy = False
         self._request_key = uuid.uuid4().hex     # One key per invoice: pressing again cannot duplicate it
-        self.tier = "retail"
+        self._sales_options = sales_options.load(session.con)
+        self.tier = self._sales_options.price_tiers[0]
         self._kind = None
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
@@ -145,8 +130,8 @@ class PosPage(QWidget):
         head.addWidget(self.number_edit)
         head.addWidget(self.sale_date)
         self.tier_combo = QComboBox()
-        for key, label in TIER_LABELS.items():
-            self.tier_combo.addItem(label, key)
+        for key in self._sales_options.price_tiers:
+            self.tier_combo.addItem(TIER_LABELS[key], key)
         self.tier_combo.currentIndexChanged.connect(lambda _i: self._set_tier(self.tier_combo.currentData()))
         self.tier_combo.setEnabled(users.is_active_manager(self.session.con, self.session.user))
         self.odometer = ltr_edit("مثال: 84500")
@@ -164,8 +149,11 @@ class PosPage(QWidget):
         self.customer.commit_text("")
         self.plate = ltr_edit("رقم اللوحة")
         trail_icon(self.plate, "car")
-        grid.addWidget(party_field(self.customer, "F4", required=False), 0, 0, 1, 2)
-        grid.addWidget(field("فئة السعر", self.tier_combo, locked=True), 0, 2)
+        self._invoice_grid = grid
+        self._customer_field = party_field(self.customer, "F4", required=False)
+        self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
+        grid.addWidget(self.tier_field, 0, 2)
+        self._place_tier_field()
         body.addLayout(grid)
 
         # Vehicle and note are occasional, so they stay folded and leave the room to the item rows
@@ -189,6 +177,7 @@ class PosPage(QWidget):
         self.tier_chip = chip("")
         self.count_chip = chip("")
         head.addWidget(self.tier_chip)
+        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
         head.addWidget(self.count_chip)
 
         top = QHBoxLayout()
@@ -407,8 +396,33 @@ class PosPage(QWidget):
         self._on_method_changed()
 
     # ---------- Builders ----------
+    def _place_tier_field(self) -> None:
+        multiple = len(self._sales_options.price_tiers) > 1
+        self.tier_field.setVisible(multiple)
+        self._invoice_grid.removeWidget(self._customer_field)
+        self._invoice_grid.addWidget(self._customer_field, 0, 0, 1, 2 if multiple else 3)
+
+    def _apply_sales_options(self) -> None:
+        """Refresh defaults only when the invoice is empty or explicitly reset."""
+        self._sales_options = sales_options.load(self.session.con)
+        self.tier_combo.blockSignals(True)
+        self.tier_combo.clear()
+        for key in self._sales_options.price_tiers:
+            self.tier_combo.addItem(TIER_LABELS[key], key)
+        self.tier_combo.blockSignals(False)
+        self._place_tier_field()
+        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
+        self._set_tier(self._sales_options.price_tiers[0])
+        for combo, blank in ((self.pay1_method, False), (self.pay2_method, True)):
+            combo.blockSignals(True)
+            combo.clear()
+            self._fill_methods(combo, blank)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(False)
+        self._on_method_changed()
+
     def _set_tier(self, key: str) -> None:
-        self.tier = key or "retail"
+        self.tier = self._sales_options.choose_tier(key)
         self.tier_combo.blockSignals(True)
         self.tier_combo.setCurrentIndex(max(self.tier_combo.findData(self.tier), 0))
         self.tier_combo.blockSignals(False)
@@ -425,18 +439,20 @@ class PosPage(QWidget):
         if self.item_search.text().strip():
             self._do_item_search()
 
-    @staticmethod
-    def _method_combo(first_blank: bool) -> QComboBox:
-        """Only the methods the engine supports; the second starts with a 'none' entry."""
+    def _method_combo(self, first_blank: bool) -> QComboBox:
         c = QComboBox()
+        self._fill_methods(c, first_blank)
+        return c
+
+    def _fill_methods(self, c, first_blank: bool) -> None:
+        """Only configured methods; the second starts with a 'none' entry."""
         if first_blank:
             c.addItem("— لا —", None)
-        for key, label in PAYMENT_LABELS.items():
+        for key in self._sales_options.payment_methods:
             if first_blank and key == "installment":
                 continue
-            c.addItem(icons.icon("cash", ICON_PRIMARY, 20), label, key)
+            c.addItem(icons.icon("cash", ICON_PRIMARY, 20), POS_PAYMENT_LABELS[key], key)
             c.setItemData(c.count() - 1, PAYMENT_HINTS[key], Qt.ItemDataRole.ToolTipRole)
-        return c
 
     def _shortcuts(self) -> None:
         # Window-wide while the page shows: arriving from the sidebar leaves focus outside the page,
@@ -578,7 +594,7 @@ class PosPage(QWidget):
         self.pay1_ref.setVisible(ref1)
         self.pay2_ref.setVisible(ref2)
         self.pay_box.setVisible(cash or ref1 or ref2)
-        self.split_btn.setVisible(not on_instalments)
+        self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
         self.post_btn.setText("اعتماد البيع الآجل" if first == "credit" and second is None
                               else "اعتماد وتحصيل")
@@ -824,8 +840,7 @@ class PosPage(QWidget):
         row["price_edit"].setText(row["auto_price"])
 
     def _tier_price(self, retail, wholesale, super_price):
-        prices = {"price_retail": retail, "price_wholesale": wholesale, "price_super": super_price}
-        return prices[TIER_ATTR[self.tier]] or retail
+        return tier_price(self.tier, retail, wholesale, super_price)
 
     def _tier_price_text(self, item_id: int) -> str:
         try:
@@ -924,7 +939,9 @@ class PosPage(QWidget):
         return self.subtotal_minor() - self._line_discount_minor() - inv_disc
 
     def refresh(self) -> None:
-        """Re-read tax settings and item treatments when returning to this page."""
+        """Re-read settings without silently changing a draft's payment or prices."""
+        if not self.has_draft() and self._sales_options != sales_options.load(self.session.con):
+            self._apply_sales_options()
         self._refresh_total()
 
     def _refresh_total(self, *_args) -> None:
@@ -1205,7 +1222,7 @@ class PosPage(QWidget):
         self.pay2_method.setCurrentIndex(0)
         self.pay2_amount.clear()
         self.split_btn.setChecked(False)
-        self.pay1_method.setCurrentIndex(self.pay1_method.findData("cash"))
+        self._apply_sales_options()
         self._pick_customer(CASH_CUSTOMER)
         self.number_edit.setText(sales.next_number_preview(self.session.con))
         self._stamp()
@@ -1217,8 +1234,8 @@ class PosPage(QWidget):
             self._rows
             or self._customer[0] is not None
             or self.customer.pending
-            or self.tier != "retail"
-            or self.pay1_method.currentData() != "cash"
+            or self.tier != self._sales_options.price_tiers[0]
+            or self.pay1_method.currentData() != self._sales_options.payment_methods[0]
             or self.split_btn.isChecked()
             or (self._tax_enabled and not self.tax_inclusive.isChecked())
             or any(widget.text().strip() for widget in (

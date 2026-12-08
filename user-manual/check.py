@@ -17,7 +17,9 @@ def main(check_repo: bool) -> int:
     for p in pages:
         if "<h1" not in p["body"]:
             problems.append(f"{p['id']}: no h1")
-        if re.search(r"TODO|FIXME|lorem", p["body"], re.I):
+        # Screenshot payloads are not text and can contain these tokens by chance.
+        scan_text = re.sub(r'src="data:image/png;base64,[A-Za-z0-9+/=]+"', 'src=""', p["body"])
+        if re.search(r"TODO|FIXME|lorem", scan_text, re.I):
             problems.append(f"{p['id']}: placeholder text")
         anchors |= set(re.findall(r'id="([^"]+)"', p["body"]))
     for p in pages:
