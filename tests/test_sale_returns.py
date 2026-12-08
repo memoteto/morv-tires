@@ -11,7 +11,7 @@ from morv.infra import installments, inventory, ledger, purchasing, sale_returns
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
-from morv.infra.sales import SaleLineIn
+from morv.infra.sales import SaleError, SaleLineIn
 
 
 class SaleReturnsTest(unittest.TestCase):
@@ -53,8 +53,9 @@ class SaleReturnsTest(unittest.TestCase):
     def sell(self, lines, payments, **kw):
         self.n += 1
         kw.setdefault("customer_id", None)
+        kw.setdefault("sale_date", "2026-11-10")
         return sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", lines=lines,
-                               payments=payments, sale_date="2026-11-10", **kw)
+                               payments=payments, **kw)
 
     def ret(self, lines, by=None, key=None, **kw):
         self.n += 1
@@ -142,7 +143,16 @@ class SaleReturnsTest(unittest.TestCase):
                                      "SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0], 1)],
                                  reason="إلغاء الخدمة", return_date="2026-11-12")
         self.assertEqual(self.balance("1310"), 0)
-        self.sell([SaleLineIn(self.service, 1, 500000)], [Payment("credit", 500000)], customer_id=self.cust)
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(SaleError, "حد ائتمان العميل"):
+            self.sell([SaleLineIn(self.service, 1, 500000)], [Payment("credit", 500000)],
+                      customer_id=self.cust, sale_date="2026-11-10")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.sell([SaleLineIn(self.service, 1, 500000)], [Payment("credit", 500000)],
+                  customer_id=self.cust, sale_date="2026-11-12")
+        self.assertEqual(self.balance("1310"), 500000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_replayed_key_returns_same_document(self):
         first = self.ret([ReturnLineIn(self.line_id(), 1, "sound")], key="same-return-key")
