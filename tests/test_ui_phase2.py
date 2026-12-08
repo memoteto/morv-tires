@@ -227,14 +227,28 @@ class InventoryPageTest(_Base):
             settled()
             self.assertGreater(fit.call_count, 0)
 
+            before_append = header.sectionSize(2)
+            fit.reset_mock()
             extra = list(page.model.rows[0])
             extra[0] = item.id + 1
             extra[2] = "X" * 70
             for widget in (page, reference):
                 with patch.object(widget, "fetch", return_value=[tuple(extra)]):
                     widget.load_more()
-            settled()
+
+            # Qt's automatic reference can retain stale widths after rowsInserted.
+            # Verify the candidate grows on its own before refreshing the oracle.
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and header.sectionSize(2) > before_append))
+            self.assertGreater(fit.call_count, 0)
             self.assertEqual(len(page.model.rows), 2)
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(page.model.rows[-1][2], extra[2])
+            expected = max(header.minimumSectionSize(), header.sectionSizeHint(2),
+                           page.view.sizeHintForColumn(2))
+            self.assertEqual(header.sectionSize(2), min(expected, header.maximumSectionSize()))
+            reference.view.resizeColumnsToContents()
+            settled()
 
             header.setResizeContentsPrecision(1)
             page.reload()
