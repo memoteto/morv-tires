@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest import mock
 
 from morv.infra import balance_sheet, cash_flow, ledger, treasury, users
-from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import open_db, transaction
 from morv.infra.db.migrator import load_migrations, migrate, pending
 from tests.test_purchasing import Base
@@ -172,7 +171,7 @@ class PersonalFundingMigrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             con = open_db(Path(folder) / "upgrade.db", create=True)
             try:
-                migrations = load_migrations()
+                migrations = [m for m in load_migrations() if m.version <= 68]
                 self.assertEqual(migrations[-1].version, 68)
                 migrate(con, migrations[:-1])
                 admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
@@ -190,7 +189,7 @@ class PersonalFundingMigrationTest(unittest.TestCase):
                 self.assertEqual(treasury.personal_claims(con, admin), [])
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(ledger.account_balance(con, "1110"), 5000)
-                self.assertEqual(pending(con), [])
-                self.assertEqual(migrate(con), [])
+                self.assertEqual(pending(con, migrations), [])
+                self.assertEqual(migrate(con, migrations), [])
             finally:
                 con.close()
