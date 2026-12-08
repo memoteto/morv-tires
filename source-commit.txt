@@ -1,0 +1,5 @@
+source_ref=docs/user-manual-ar-rest
+source_sha=3f916e26b3b58b30d8da61eb309c06fb0baaa4a7
+checkout_sha=bc11e6a54c7c34f394b83407c2c5a2d2b70f028d
+run_id=48024162665
+run_attempt=1
