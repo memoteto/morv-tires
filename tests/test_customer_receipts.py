@@ -170,7 +170,7 @@ class CustomerReceiptsTest(unittest.TestCase):
         with self.assertRaises(SaleError):
             self.credit_sale(100000)
         doc = self.receipt(100000)
-        self.credit_sale(100000)
+        self.credit_sale(100000, day="2026-02-10")
         self.assertEqual(cr.customer_balance(self.con, self.cust), 150000)
         cr.reverse_receipt(self.con, self.admin, request_key="rev-key-0001", receipt_id=doc.id, reason="خطأ")
         with self.assertRaises(SaleError):

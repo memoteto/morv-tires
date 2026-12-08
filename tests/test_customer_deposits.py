@@ -47,7 +47,7 @@ class CustomerDepositsTest(unittest.TestCase):
                                 customer_id=customer or self.cust, kind=kind, amount=amount,
                                 method=None if kind == "apply" else method, doc_date=day)
 
-    def credit_sale(self, amount, day="2026-02-01"):
+    def credit_sale(self, amount, day="2026-02-05"):
         return sales.post_sale(self.con, self.admin, request_key=self.key(), customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, amount)], payments=[Payment("credit", amount)],
                                sale_date=day)
@@ -150,7 +150,7 @@ class CustomerDepositsTest(unittest.TestCase):
         self.doc("deposit", 40000)
         self.credit_sale(40000)
         with self.assertRaises(SaleError):
-            self.credit_sale(10000, day="2026-02-02")
+            self.credit_sale(10000, day="2026-02-06")
         self.doc("apply", 40000)
         self.assertEqual(customer_receipts.customer_balance(self.con, self.cust), 0)
 
@@ -229,7 +229,7 @@ class CustomerDepositsTest(unittest.TestCase):
 
     def test_credit_aging_and_collections_include_deposits(self):
         self.doc("deposit", 60000, "cash", day="2026-02-10")
-        self.credit_sale(60000)
+        self.credit_sale(60000, day="2026-02-10")
         self.doc("apply", 30000, day="2026-02-12")
         aging = reports.credit_aging(self.con, "2026-02-28")
         self.assertEqual([c[-1] for k, c in aging.rows if k == "line"], [30000])

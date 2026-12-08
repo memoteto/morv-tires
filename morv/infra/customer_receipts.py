@@ -80,10 +80,29 @@ def historical_debt_room(con, customer_id: int, day: str) -> int:
     return _minimum_since(customer_statement.daily_debt_movements(con, customer_id), day)
 
 
-def historical_deposit_room(con, customer_id: int, day: str) -> int:
-    return _minimum_since(con.execute(
+def _daily_deposit_movements(con, customer_id: int):
+    return con.execute(
         f"SELECT d.doc_date, sum({_DEPOSIT_EFFECT}) " + _DEPOSIT_JOIN
-        + " GROUP BY d.doc_date ORDER BY d.doc_date", (customer_id,)), day)
+        + " GROUP BY d.doc_date ORDER BY d.doc_date", (customer_id,))
+
+
+def historical_deposit_room(con, customer_id: int, day: str) -> int:
+    return _minimum_since(_daily_deposit_movements(con, customer_id), day)
+
+
+def historical_credit_room(con, customer_id: int, day: str, credit_limit: int) -> int:
+    """Minimum daily headroom using the current configured limit, not an inferred past limit."""
+    debts = dict(customer_statement.daily_debt_movements(con, customer_id))
+    deposits = dict(_daily_deposit_movements(con, customer_id))
+    debt = held = 0
+    room = None
+    for event_day in sorted(debts.keys() | deposits.keys() | {day}):
+        debt += debts.get(event_day, 0)
+        held += deposits.get(event_day, 0)
+        if event_day >= day:
+            available = credit_limit + max(0, held) - debt
+            room = available if room is None else min(room, available)
+    return room
 
 
 def deposit_balance(con: sqlite3.Connection, customer_id: int) -> int:
