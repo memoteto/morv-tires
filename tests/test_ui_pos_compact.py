@@ -17,7 +17,7 @@ class PosCompactTest(PosFixture):
         win.show()
         win.go_key("pos")
         self.app.processEvents()
-        return win, win.pages["pos"]
+        return win, win.pages["sales"].form_page
 
     def test_total_box_fits_its_labels(self):
         from PySide6.QtWidgets import QLabel
