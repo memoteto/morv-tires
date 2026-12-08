@@ -1,0 +1,5 @@
+source_ref=fix/issue-140-funding
+source_sha=f8b186e444f25026ffc1fe8b66489551aaf8d298
+checkout_sha=cb70fc5a00195f91fff437c069462a06a8d24893
+run_id=48003922941
+run_attempt=1
