@@ -33,7 +33,7 @@ class DecisionUiTest(unittest.TestCase):
 
     def quantity(self, window, value):
         from PySide6.QtCore import Qt
-        self.assertTrue(window.matrix.setData(window.matrix.index(0,1),value,Qt.ItemDataRole.EditRole))
+        self.assertTrue(window.matrix.setData(window.matrix.index(0,window.matrix.quantity_column),value,Qt.ItemDataRole.EditRole))
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
 
     def test_advisory_dialog_auto_calculates_without_approval_or_receipt(self):
@@ -73,8 +73,11 @@ class DecisionUiTest(unittest.TestCase):
         self.quantity(window, 4)
         self.assertTrue(window.plan.complete)
         self.assertEqual(window.plan.payable, 42000)
-        self.assertTrue(window.status.isVisibleTo(window))
-        self.assertIn('المبلغ المستحق', window.status.text())
+        self.assertIsNone(window.status)
+        self.assertIn('المبلغ المستحق', window.feedback)
+        self.assertEqual(window.payable_heading.text(), 'المبلغ المستحق')
+        window.update_advisory_options()
+        self.assertTrue(window.advisory_actions['تفاصيل التنبيهات'].isVisible())
         self.assertTrue(window.economic_heading.isHidden())
         self.assertTrue(window.distributed_economic.isHidden())
         self.assertTrue(window.reload_button.isVisibleTo(window))
@@ -115,11 +118,12 @@ class DecisionUiTest(unittest.TestCase):
         before = self.f.con.total_changes
         for row,entry in enumerate(window.entries):
             value = 10 if entry['item_id']==self.f.f.items[0] else 5
-            self.assertTrue(window.matrix.setData(window.matrix.index(row,1),value,Qt.ItemDataRole.EditRole))
+            self.assertTrue(window.matrix.setData(window.matrix.index(row,window.matrix.quantity_column),value,Qt.ItemDataRole.EditRole))
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
         self.assertTrue(window.best_button.isHidden())
         self.assertTrue(window.suggest_button.isHidden())
-        self.assertTrue(window.table.fixed.isColumnHidden(2))
+        self.assertTrue(window.table.fixed.isColumnHidden(1))
+        self.assertFalse(window.table.fixed.isColumnHidden(2))
         self.assertTrue(window.result_card.isVisible())
         self.assertEqual(window.plan.payable,4115000)
         self.assertEqual(min(r.plan.payable for r in window.ranking.values() if r.plan),4560000)
@@ -148,11 +152,75 @@ class DecisionUiTest(unittest.TestCase):
         self.assertEqual(len({label.geometry().right() for label in labels}), 1)
         self.assertEqual(window.financial_button.text(),'أفضل الأسعار')
         self.assertTrue(window.legend.isHidden())
-        self.assertTrue(window.status.isHidden())
+        self.assertIsNone(window.status)
         self.assertEqual(self.f.con.total_changes,before)
         window.invalidate('suggestion')
         self.assertTrue(window.result_card.isHidden())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
+    def test_advisory_reference_quantity_history_and_warning_preserve_plan(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq, rfq_prices
+        from morv.ui import theme
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui.rfq_decision_models import DOT_WARNING_ROLE
+        item = self.f.f.items[0]
+        selection = []
+        for i, (price, dot) in enumerate(((10000,'2324'),(12500,'2325'))):
+            saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i],terms=QuoteTerms(price_mode='none'),
+                lines=(QuoteLine(None,'lot',10,price,offered_item_id=item,dot=dot,conformity='match'),)))
+            selection.append((saved.offer_id,saved.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertTrue(window.table.fixed.isColumnHidden(1))
+        self.assertFalse(window.table.fixed.isColumnHidden(2))
+        self.assertTrue(window.matrix.flags(window.matrix.index(0,0)) & Qt.ItemFlag.ItemIsEditable)
+        self.assertFalse(window.matrix.flags(window.matrix.index(0,2)) & Qt.ItemFlag.ItemIsEditable)
+        self.assertFalse(window.matrix.setData(window.matrix.index(0,1),4,Qt.ItemDataRole.EditRole))
+        before = self.f.con.total_changes
+        self.quantity(window,4)
+        self.assertEqual(window.plan.payable,40000)
+        self.assertIn('المطلوب: ',window.matrix.index(0,0).data())
+        index = window.matrix.index(0,3)
+        self.assertTrue(index.data(DOT_WARNING_ROLE))
+        self.assertEqual(index.data(Qt.ItemDataRole.BackgroundRole),QColor(theme.current_colors()['warn_soft']))
+        self.assertIn('2324',index.data())
+        self.assertNotIn('أقدم من دفعة أخرى',index.data())
+        self.assertIn('أقدم',index.data(Qt.ItemDataRole.ToolTipRole))
+        self.assertIsNone(window.status)
+        self.assertIn('أقدم',window.feedback)
+        window.update_advisory_options()
+        self.assertTrue(window.advisory_actions['تفاصيل التنبيهات'].isVisible())
+        with patch('morv.ui.rfq_decision_options.show_feedback') as feedback:
+            window.show_feedback()
+            feedback.assert_called_once_with(window,window.feedback)
+        point = rfq_prices.PricePoint('invoice','2026-01-01','supplier','item',2,20000,
+                                      rfq_prices.BASIS['none'],'2324','invoice','REF')
+        window.references.set_data({item:rfq_prices.ItemReference(2,(point,),True)})
+        self.assertIn('200.00',window.matrix.index(0,2).data())
+        self.assertIn('2026-01-01',window.matrix.index(0,2).data())
+        self.assertIn('50.00%',index.data())
+        self.assertIn('37.50%',window.matrix.index(0,4).data())
+        self.assertEqual(window.plan.payable,40000)
+        with patch('morv.ui.rfq_references.PriceHistoryDialog') as history:
+            window.references.open_history(window.proxy.index(0,2))
+            self.assertEqual(history.call_args.kwargs['item_id'],item)
+            history.return_value.exec.assert_called_once()
+        for points in ((replace(point,basis=rfq_prices.BASIS['inclusive']),),
+                       (point,replace(point,unit_price=21000))):
+            window.references.set_data({item:rfq_prices.ItemReference(2,points,True)})
+            self.assertNotIn('%',index.data())
+        window.references.set_data({item:rfq_prices.ItemReference(2,(point,),True)})
+        with patch.object(window.session,'can',return_value=False):
+            window.references.check_access()
+        self.assertNotIn('200.00',window.matrix.index(0,2).data())
+        self.assertNotIn('%',index.data())
+        self.assertEqual(self.f.con.total_changes,before)
 
     def test_advisory_selected_price_and_dot_match_actual_plan(self):
         from morv.core.rfq import QuoteLine
@@ -504,25 +572,66 @@ class DecisionUiTest(unittest.TestCase):
         if errors:
             raise errors[0]
 
-    def test_lot_dialog_details_and_cancel_do_not_change_choices(self):
-        from PySide6.QtWidgets import QTableView,QPlainTextEdit
-        from morv.ui.rfq_decision_options import choose_lots
-        window = self.dialog()
-        self.quantity(window,4)
-        index = window.matrix.index(0,3)
-        before = dict(window.picks)
-
-        def inspect(dialog):
-            view = dialog.findChild(QTableView)
-            view.model().quantities[0] = 2
-            text = dialog.findChild(QPlainTextEdit).toPlainText()
-            self.assertIn('هوية الدفعة',text)
-            self.assertIn('خصم الضريبة',text)
-            self.assertIn('نصيب الشحن',text)
-            dialog.reject()
-
-        self.in_modal(window,lambda:choose_lots(window,index),inspect)
-        self.assertEqual(window.picks,before)
+    def test_direct_advisory_cell_and_header_switch_without_dialog_or_writes(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui import rfq_decision_options
+        tire, battery = self.f.f.items[:2]
+        selection = []
+        for i, lines in enumerate((
+                (QuoteLine(None,'tire',10,10000,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,20000,offered_item_id=battery)),
+                (QuoteLine(None,'tire-a',2,12500,offered_item_id=tire),
+                 QuoteLine(None,'tire-b',2,12500,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,10000,offered_item_id=battery)),
+                (QuoteLine(None,'tire',1,15000,offered_item_id=tire),
+                 QuoteLine(None,'battery',10,25000,offered_item_id=battery)))):
+            saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i],reference=f'direct-{i}',lines=lines))
+            selection.append((saved.offer_id,saved.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertNotIn('اختيار الدفعات والكميات',window.advisory_actions)
+        self.assertFalse(hasattr(rfq_decision_options,'choose_lots'))
+        for row,entry in enumerate(window.entries):
+            window.change_need(row,qty=4 if entry['item_id']==tire else 2)
+            self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,60000)
+        before = self.f.con.total_changes
+        row = next(i for i,e in enumerate(window.entries) if e['item_id']==tire)
+        def click(col):
+            index = window.proxy.index(row,col)
+            window.table.view.scrollTo(index)
+            QTest.mouseClick(window.table.view.viewport(),Qt.MouseButton.LeftButton,
+                             pos=window.table.view.visualRect(index).center())
+            self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+            self.assertIn(self.app.activeModalWidget(),(None,window))
+        click(4)
+        self.assertEqual(window.plan.payable,70000)
+        self.assertEqual(len([p for p in window.plan.picks if p.offer_index==1]),3)
+        previous = dict(window.picks)
+        click(5)
+        self.assertEqual(window.picks,previous)
+        self.assertIn('بقي الاختيار السابق',window.feedback)
+        self.assertIsNone(window.status)
+        self.assertTrue(window.notice.isVisibleTo(window))
+        self.assertIn('بقي الاختيار السابق',window.notice.text())
+        header = window.table.view.horizontalHeader()
+        x = header.sectionViewportPosition(3)+header.sectionSize(3)//2
+        QTest.mouseClick(header.viewport(),Qt.MouseButton.LeftButton,pos=QPoint(x,header.height()//2))
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,80000)
+        self.assertTrue(all(p.offer_index==0 for p in window.plan.picks))
+        self.assertIn('☑',window.matrix.headerData(3,Qt.Orientation.Horizontal))
+        self.assertTrue(window.notice.isHidden())
+        window.reload_button.click()
+        self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+        self.assertEqual(window.plan.payable,60000)
+        self.assertEqual(self.f.con.total_changes,before)
 
     def test_need_requirements_cancel_and_apply_are_draft_only(self):
         from PySide6.QtWidgets import QAbstractButton,QPlainTextEdit
