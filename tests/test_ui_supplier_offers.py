@@ -61,15 +61,14 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(before,{table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in before})
 
     def test_shared_discount_controls_preserve_tax_and_switch_exact_amounts(self):
-        from PySide6.QtWidgets import QLabel
-        from morv.core.rfq import Discount, QuoteTerms
+        from morv.core.rfq import Discount, QuoteTerms, QuantityPrice
         from morv.infra import rfq, supplier_offers
         from morv.ui.discount_input import AmountOrPercentRow
-        from morv.ui.rfq_dialogs import QuoteOptionsDialog
         from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
         args = self.f.args(terms=QuoteTerms(price_mode='exclusive', invoice_discount=Discount('percent', 500)))
         args['lines'] = (replace(args['lines'][0], discount=Discount('percent', 1000),
-                                 tax_rate_bp=1400, deductible=True),)
+                                 tax_rate_bp=1400, deductible=True, conformity='match',
+                                 notes='historical conditions', tiers=(QuantityPrice(5, 11000),)),)
         saved = rfq.save_quote(self.f.con, self.f.by, **args)
         original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
         window = own_widget(self, SupplierQuoteDialog(self.session, original))
@@ -83,14 +82,9 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.lines(), original['lines'])
         self.assertEqual(window.read_terms(), original['terms'])
 
-        def inspect(dialog):
-            labels = [label.text() for label in dialog.findChildren(QLabel)]
-            for removed in ('الخصم والضريبة', 'نوع الخصم', 'قابلية خصم الضريبة'):
-                self.assertNotIn(removed, labels)
-            return 1
-
-        with patch.object(QuoteOptionsDialog, 'exec', inspect):
-            window.edit_line(row)
+        self.assertNotIn('options', row)
+        self.assertFalse(hasattr(window, 'edit_line'))
+        self.assertEqual(window.term_editors['freight_basis'][0].findData('manual'), -1)
         self.assertEqual(window.lines(), original['lines'])
         before = self.f.con.total_changes
         unit.click()
@@ -101,9 +95,28 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.lines()[0].discount, Discount('amount', 1000))
         self.assertEqual(window.read_terms().invoice_discount, Discount('amount', 500))
         self.assertTrue(window.lines()[0].deductible)
-        self.assertEqual(window.lines()[0].tax_rate_bp, 1400)
+        self.assertEqual(window.lines()[0], replace(original['lines'][0], discount=Discount('amount', 1000)))
         window.refresh()
         self.assertEqual(self.f.con.total_changes, before)
+
+    def test_removed_line_details_keep_historical_manual_freight_without_reinterpreting(self):
+        from morv.core.rfq import QuoteTerms
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args(terms=QuoteTerms(price_mode='none', freight_amount=500,
+                                           freight_basis='manual'))
+        args['lines'] = (replace(args['lines'][0], freight_share=500),)
+        saved = rfq.save_quote(self.f.con, self.f.by, **args)
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        self.assertEqual(window.term_editors['freight_basis'][0].currentData(), 'manual')
+        self.assertEqual(window.read_terms(), original['terms'])
+        self.assertEqual(window.lines(), original['lines'])
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        self.assertEqual(window.total.value.text(), ltr(fmt(125500)))
+        self.assertNotIn('options', window._rows[0])
 
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog

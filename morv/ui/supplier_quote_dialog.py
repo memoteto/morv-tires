@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from uuid import uuid4
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount, QuoteLine, QuoteTerms, RfqError
@@ -124,6 +124,12 @@ class SupplierQuoteDialog(Modal):
         self.mode.setCurrentIndex(self.mode.findData(self.terms.price_mode))
         body.addWidget(field('أساس الضريبة', self.mode))
         self.term_editors, entries = term_fields(self.terms, symbol_discount=True)
+        freight_basis = self.term_editors['freight_basis'][0]
+        manual_index = freight_basis.findData('manual')
+        if self.terms.freight_basis == 'manual':
+            freight_basis.setItemText(manual_index, 'حصص يدوية محفوظة')
+        else:
+            freight_basis.removeItem(manual_index)
         self.subtotal, self.discount_total, self.before_tax, self.tax_value = (QLabel('—') for _ in range(4))
         self.subtotal_row = kv_row('الإجمالي قبل الخصم', self.subtotal)
         body.addWidget(self.subtotal_row)
@@ -176,16 +182,7 @@ class SupplierQuoteDialog(Modal):
         layout = self.line_table.sale_row_layout(widget)
         number = muted(str(len(self._rows)+1))
         layout.addWidget(number)
-        name_box = QWidget()
-        name_layout = QVBoxLayout(name_box)
-        name_layout.setContentsMargins(0, 0, 0, 0)
-        name_row = QHBoxLayout()
-        name_row.addWidget(wrapping_line_label(name), 1)
-        options = icon_button('', 'fa6-circle-info')
-        options.setToolTip('تفاصيل الصنف')
-        name_row.addWidget(options)
-        name_layout.addLayout(name_row)
-        layout.addWidget(name_box, 1)
+        layout.addWidget(wrapping_line_label(name), 1)
         dot = ltr_edit('WWYY')
         dot.setText(line.dot or '')
         layout.addWidget(dot)
@@ -208,23 +205,16 @@ class SupplierQuoteDialog(Modal):
         remove.setToolTip('حذف السطر')
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, line=line, name=name, dot=dot, qty=qty, price=price,
-                   discount=discount, discount_unit=discount_unit, tax=tax, total=total, options=options)
+                   discount=discount, discount_unit=discount_unit, tax=tax, total=total)
         self._rows.append(row)
         self.line_table.register_sale_row(widget, tax)
         self.line_table.rows.insertWidget(self.line_table.rows.count()-1, widget)
-        options.clicked.connect(lambda _checked=False: self.edit_line(row))
         remove.clicked.connect(lambda _checked=False: self.remove_row(row))
         for control in (dot, price, discount):
             control.textChanged.connect(self.schedule)
         qty.textChanged.connect(self.schedule)
         discount_unit.toggled.connect(self.schedule)
-        self._row_hint(row)
         self.schedule()
-
-    def _row_hint(self, row):
-        line = row['line']
-        row['options'].setText('شرائح' if line.tiers else '')
-        row['options'].setToolTip('شرائح الكمية وشروط الصنف')
 
     def remove_row(self, row):
         self._rows.remove(row)
@@ -241,38 +231,6 @@ class SupplierQuoteDialog(Modal):
         if dialog.exec():
             for iid, name, qty in dialog.result_items:
                 self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty, offered_item_id=iid))
-
-    def edit_line(self, row):
-        line = row['line']
-        notes = QLineEdit(line.notes)
-        share = ltr_edit()
-        share.setText(_value(line.freight_share))
-        conformity = combo([('unknown', 'غير محددة'), ('match', 'مطابق'), ('different', 'مختلف')])
-        conformity.setCurrentIndex(conformity.findData(line.conformity))
-        tier = icon_button('أسعار حسب الكمية', 'fa6-percent')
-        staged = [line.tiers, line.tier_mode]
-
-        def edit_tiers():
-            dialog = TierDialog(staged[0], quantity=True, mode=staged[1], parent=self)
-            if dialog.exec():
-                staged[:] = [tuple(dialog.tiers), dialog.mode.currentData()]
-        tier.clicked.connect(edit_tiers)
-        dialog = QuoteOptionsDialog('تفاصيل الصنف', [('شروط إضافية', [('شرائح الأسعار', tier), ('المطابقة', conformity),
-                             ('حصة الشحن اليدوي', share), ('ملاحظات', notes)])], self)
-        try:
-            if dialog.exec():
-                try:
-                    updated = replace(line, conformity=conformity.currentData(),
-                        freight_share=parse_money(share.text()) if share.text().strip() else None,
-                        notes=notes.text(), tiers=staged[0], tier_mode=staged[1])
-                    updated.validate()
-                    row['line'] = updated
-                    self._row_hint(row)
-                    self.schedule()
-                except ValueError as error:
-                    self.notice.show_message(str(error))
-        finally:
-            dialog.deleteLater()
 
     def edit_order_tiers(self):
         dialog = TierDialog(self.terms.order_tiers, quantity=False, mode=self.terms.tier_basis, parent=self.terms_dialog)
