@@ -230,7 +230,7 @@ class PurchasesListPage(ListPage):
         try:
             OriginalPreview(self.session, invoice_id, self).exec()
         except PurchaseError as error:
-            refuse(self, str(error))
+            refuse(self, str(error), "تعذر فتح الفاتورة الأصلية")
 
     def open_return(self, inv) -> None:
         if self.session.readonly:

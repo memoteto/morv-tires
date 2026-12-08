@@ -91,6 +91,29 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertFalse(isValid(form))
         self.assertFalse(isValid(panel))
 
+    def test_original_attachment_is_optional_and_saved_with_invoice(self):
+        from unittest.mock import patch
+
+        from morv.infra import purchase_originals
+        from tests.test_purchase_originals import document
+
+        form = self.dialog()
+        self.add_row(form, self.tire, 1, "500", "2324")
+        original = purchase_originals.validate("invoice.png", document())
+        with patch("morv.ui.purchases_page.choose_original", return_value=original):
+            form.original_btn.click()
+        self.assertEqual(form._original, original)
+        self.assertIn("فاتورة أصلية", form._extra_summary_text())
+        with patch("morv.ui.purchases_page.choose_original", return_value=None):
+            form.original_btn.click()
+        self.assertIsNone(form._original)
+        with patch("morv.ui.purchases_page.choose_original", return_value=original):
+            form.original_btn.click()
+        form.post()
+        invoice_id = self.con.execute("SELECT id FROM purchase_invoices").fetchone()[0]
+        self.assertEqual(purchase_originals.read(self.con, self.admin, invoice_id), original)
+        self.assertEqual(self.invoices(), 1)
+
     def test_post_invoice_end_to_end(self):
         from morv.infra import inventory
         dlg = self.dialog()

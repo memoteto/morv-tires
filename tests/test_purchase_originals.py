@@ -1,10 +1,12 @@
 """Original purchase attachment validation, atomicity, replay and encrypted backup coverage."""
 import io
 import sqlite3
+from contextlib import closing
 from unittest import mock
 
 from PIL import Image
 
+from morv.core.security import new_recovery_key
 from morv.infra import backup, ledger, purchase_originals, purchasing, users, vault
 from morv.infra.purchase_payment import post_invoice_with_payment
 from morv.infra.purchasing import PurchaseError, PurchaseLine
@@ -75,12 +77,12 @@ class PurchaseOriginalTest(Base):
         done = post_invoice_with_payment(self.con, self.admin, self.request(), original=original)
         plain = backup.create_backup(self.con, "manual", plain=True)
         self.assertTrue(plain.ok, plain.detail)
-        key, ring = vault.new_keyring("Morv-Tires-2026", "ABCD-EFGH-IJKL-MNOP-QRST-UVWX")
+        key, ring = vault.new_keyring("Morv-Tires-2026", new_recovery_key())
         sealed = self.dir / "original.mtb"
         vault.seal(plain.path, sealed, key, ring)
         restored = self.dir / "restored.db"
         vault.open_vault(sealed, restored, dek=key)
         self.assertTrue(backup.verify_db_file(restored)[0])
-        with sqlite3.connect(restored) as con:
+        with closing(sqlite3.connect(restored)) as con:
             self.assertEqual(purchase_originals.read(con, self.admin, done.invoice.id), original)
             self.assertFalse(purchase_originals.exists(con, self.admin, absent.id))
