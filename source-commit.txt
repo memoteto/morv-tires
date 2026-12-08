@@ -1,0 +1,5 @@
+source_ref=fix/rel02-bc-financial-history
+source_sha=84beecc5affb9a557e806b5b4a923905be0229c0
+checkout_sha=21eb63fc8adaa8741c6ce8493ee7cdcbeea42c47
+run_id=48129721298
+run_attempt=1
