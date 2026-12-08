@@ -110,6 +110,7 @@ def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id:
         raise DepositError(str(e)) from e
     notes = (notes or "").strip() or None
     with transaction(con):
+        _require(con, by)
         digest = _digest(kind, customer_id, day, amount, method, notes)
         replay = _replay(con, key, digest)
         if replay:
@@ -140,6 +141,7 @@ def reverse_document(con: sqlite3.Connection, by, *, request_key: str, document_
     if not reason:
         raise DepositError("سبب العكس مطلوب")
     with transaction(con):
+        _require(con, by)
         digest = _digest("reversal", document_id, reason)
         replay = _replay(con, key, digest)
         if replay:
