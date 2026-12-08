@@ -150,6 +150,8 @@ class CashFlowTest(base._Base):
         purchase_returns.post_return(self.con, self.admin, request_key=self.key("pr"), supplier_id=self.sup,
                                      lines=[ReturnLine(line, 1)], reason="سبب", return_date="2026-11-03")
         self.assertEqual(self.flows(self.statement()), {})
+        funder = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        self.move("partner_deposit", 50_000, partner_id=funder.id, movement_date="2026-10-31")
         paid = self.move("supplier_payment", 50_000, supplier_id=self.sup, confirmed=True)
         self.assertEqual(self.flows(self.statement()), {"supplier_payments": (0, 50_000)})
         treasury.reverse_movement(self.con, self.admin, request_key=self.key("rv"), movement_id=paid.id, memo="خطأ")
@@ -159,6 +161,7 @@ class CashFlowTest(base._Base):
 
     def test_bank_fee_expense_and_partner_money_land_in_their_activities(self):
         a = treasury.add_partner(self.con, self.admin, "أحمد")
+        self.move("partner_capital", 15_000, partner_id=a.id, movement_date="2026-10-31")
         self.move("partner_capital", 500_000, "1210", partner_id=a.id)
         self.move("partner_deposit", 25_000, partner_id=a.id)
         self.move("partner_withdrawal", 40_000, partner_id=a.id, confirmed=True)

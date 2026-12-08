@@ -20,11 +20,11 @@ class PurchasePaymentTest(Base):
         args.update(kw)
         return purchasing.PurchaseRequest(**args)
 
-    def fund(self, account="1130", amount=1_000_000):
+    def fund(self, account="1130", amount=1_000_000, movement_date=None):
         partner = treasury.add_partner(self.con, self.admin, "شريك وهمي")
         treasury.post_movement(self.con, self.admin, request_key=f"fund-{account}-{self.n:06d}",
                                kind="partner_capital", amount=amount, memo="تمويل اختبار", money_account=account,
-                               partner_id=partner.id)
+                               partner_id=partner.id, movement_date=movement_date)
 
     def snapshot(self):
         return {t: self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
@@ -170,7 +170,7 @@ class PurchasePaymentTest(Base):
             def today(cls):
                 return cls.fromisoformat(cls.current)
 
-        self.fund()
+        self.fund(movement_date="2026-11-01")
         req = self.request()
         with mock.patch.object(purchase_payment, "date", Day):
             first = post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")
@@ -254,7 +254,7 @@ class PurchasePaymentTest(Base):
             def today(cls):
                 return cls.fromisoformat("2026-11-03")
 
-        self.fund()
+        self.fund(movement_date="2026-11-01")
         req = self.request()
         with mock.patch.object(purchase_payment, "date", Day):
             post_invoice_with_payment(self.con, self.admin, req, paid=7000, money_account="1130")
