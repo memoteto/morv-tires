@@ -17,8 +17,8 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
 from morv.ui.party_search import PartySearch, create_party_from_search, party_field
-from morv.ui.rfq_dialogs import QuoteOptionsDialog, QuoteRevisionReasonDialog, TierDialog
-from morv.ui.rfq_fields import PRICE_MODES, combo, read_terms, term_fields
+from morv.ui.rfq_dialogs import QuoteOptionsDialog, QuoteRevisionReasonDialog
+from morv.ui.rfq_fields import PRICE_MODES, combo, order_tier_rows, read_terms, term_fields
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, field, icon_button, kv_row,
                              ltr_edit, muted, primary_button, section_card)
@@ -66,6 +66,8 @@ class SupplierQuoteDialog(Modal):
 
     def _supplier_card(self):
         box, body, head = section_card('بيانات المورد والعرض', 'fa6-truck')
+        self.terms_button = icon_button('شروط إضافية', 'fa6-percent')
+        self.terms_button.clicked.connect(self.edit_terms)
         self.supplier = None
         if self.quote:
             self.supplier_name = QLabel(self.quote['supplier_name'])
@@ -88,6 +90,7 @@ class SupplierQuoteDialog(Modal):
         body.addWidget(AdaptiveFields([supplier_field,
             field('رقم عرض المورد', self.reference), field('تاريخ العرض', self.issued),
             field('صالح حتى', self.expires)]))
+        head.addWidget(self.terms_button)
         self.reason = ''
         return box
 
@@ -111,7 +114,7 @@ class SupplierQuoteDialog(Modal):
         self.item_search = ItemSearch(self, lambda: ('tire', 'battery'), on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.line_table = InvoiceLineTable(('#', 'الصنف', 'DOT', 'الكمية', 'السعر', 'الخصم', 'الإجمالي', ''),
-                                           dot_column=True)
+                                           dot_column=True, measured_numeric=True)
         self.empty = muted('ابحث عن صنف.')
         self.line_table.rows.addWidget(self.empty)
         self.line_table.rows.addStretch(1)
@@ -145,21 +148,20 @@ class SupplierQuoteDialog(Modal):
         self.economic = QLabel('—')
         self.economic_row = kv_row('التكلفة بعد خصم الضريبة', self.economic)
         body.addWidget(self.economic_row)
-        self.terms_button = icon_button('شروط إضافية', 'fa6-percent')
-        self.terms_button.clicked.connect(self.edit_terms)
-        body.addWidget(self.terms_button)
         self.terms_hint = muted('')
         self.terms_hint.setWordWrap(True)
         body.addWidget(self.terms_hint)
         basic = {discount_controls, self.term_editors['freight_amount'][0]}
-        self.order_tiers_button = icon_button('شرائح خصم العرض', 'fa6-percent')
-        self.order_tiers_button.clicked.connect(self.edit_order_tiers)
+        everyday = {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}
+        ordinary = [entry for entry in entries if entry[1] in everyday]
+        advanced = [entry for entry in entries if entry[1] not in basic and entry[1] not in everyday]
+        if self.terms.order_tiers:
+            tiers = QLabel('\n'.join(f'{caption}: {value}' for caption, value in order_tier_rows(self.terms)))
+            tiers.setTextFormat(Qt.TextFormat.PlainText)
+            tiers.setWordWrap(True)
+            advanced.append(('شرائح خصم محفوظة — للقراءة', tiers))
         self.terms_dialog = QuoteOptionsDialog('شروط إضافية',
-            [('شروط التوريد والدفع', [entry for entry in entries if entry[1] not in basic and
-                entry[1] in {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}]),
-             ('شروط متقدمة', [entry for entry in entries if entry[1] not in basic and
-                entry[1] not in {self.term_editors[k][0] for k in ('payment_method','payment_days','lead_days','warranty','notes')}] +
-                [('خصومات الكمية والقيمة', self.order_tiers_button)])], self, collapse_extra=True)
+            [('شروط التوريد والدفع', ordinary), ('شروط متقدمة', advanced)], self, collapse_extra=True)
         self.summary_footer = InvoiceFooter()
         self.total = InvoiceTotal('إجمالي العرض', compact=True)
         self.summary_footer.layout().addWidget(self.total)
@@ -170,6 +172,10 @@ class SupplierQuoteDialog(Modal):
         self.cancel_btn.clicked.connect(self.reject)
         self.summary_footer.add_action(self.cancel_btn)
         self.mode.currentIndexChanged.connect(self.schedule)
+        self.mode.currentIndexChanged.connect(self.update_term_visibility)
+        for key in ('freight_amount', 'free_freight_at', 'invoice_discount', 'payment_days', 'minimum_order'):
+            self.term_editors[key][0].textChanged.connect(self.update_term_visibility)
+        self.update_term_visibility()
         for editor, kind in self.term_editors.values():
             signal = editor.currentIndexChanged if kind == 'combo' else (
                 editor.toggled if kind == 'toggle' else editor.textChanged)
@@ -232,15 +238,32 @@ class SupplierQuoteDialog(Modal):
             for iid, name, qty in dialog.result_items:
                 self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty, offered_item_id=iid))
 
-    def edit_order_tiers(self):
-        dialog = TierDialog(self.terms.order_tiers, quantity=False, mode=self.terms.tier_basis, parent=self.terms_dialog)
-        if dialog.exec():
-            self.terms = replace(self.terms, order_tiers=tuple(dialog.tiers), tier_basis=dialog.mode.currentData())
+    def update_term_visibility(self):
+        def active(key):
+            value = self.term_editors[key][0].text().strip()
+            try:
+                return bool(parse_money(value or '0'))
+            except ValueError:
+                return True
+
+        shipping = active('freight_amount')
+        free_shipping = bool(self.term_editors['free_freight_at'][0].text().strip())
+        visible = {
+            'freight_basis': shipping, 'freight_scope': shipping,
+            'freight_taxable': shipping and self.mode.currentData() in ('inclusive', 'exclusive'),
+            'free_freight_at': shipping or free_shipping,
+            'freight_threshold_basis': free_shipping,
+            'discount_basis': active('invoice_discount'),
+            'payment_from': active('payment_days'),
+            'minimum_order_basis': active('minimum_order'),
+        }
+        for key, shown in visible.items():
+            self.term_editors[key][0].parentWidget().setVisible(shown)
 
     def edit_terms(self):
-        previous = self.terms
-        if not self.terms_dialog.edit():
-            self.terms = previous
+        self.update_term_visibility()
+        self.terms_dialog.edit()
+        self.update_term_visibility()
         self.schedule()
 
     def lines(self):

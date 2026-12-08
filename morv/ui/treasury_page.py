@@ -13,7 +13,8 @@ from morv.ui.widgets import danger_button, kpi_tile, muted
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
 SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                  "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
-                 "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة"}
+                 "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
+                 "personal_funding": "مستحقات مسؤول"}
 
 
 class _RowsWithBalances(list):
@@ -49,6 +50,7 @@ class TreasuryPage(ListPage):
         self.distribute_btn = None
         self.lock_btn = None
         self.close_note = None
+        self.claims_btn = None
         super().__init__(session)
 
     def can_edit(self) -> bool:
@@ -85,9 +87,25 @@ class TreasuryPage(ListPage):
             grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
+    def open_personal_claims(self):
+        if not self.can_view():
+            return
+        from morv.ui.personal_funding_dialogs import PersonalClaimsDialog
+        dialog = PersonalClaimsDialog(self.session, self)
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.reload(self.current_id)
+        finally:
+            dialog.deleteLater()
+
     def extra_actions(self) -> list:
         """Periodic money checks and the two period-end decisions; each follows its own permission."""
         actions = []
+        if self.session.can("treasury.view"):
+            self.claims_btn = self.header_feature_action(
+                "treasury.personal_claims.view", "مستحقات المسؤولين", self.open_personal_claims, "fa6-users")
+            actions.append(self.claims_btn)
         if self.session.can("treasury.close"):
             self.close_btn = QPushButton("إقفال الصندوق")
             self.close_btn.clicked.connect(self.close_day)

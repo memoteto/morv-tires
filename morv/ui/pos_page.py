@@ -39,6 +39,7 @@ CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
 
 class PosPage(QWidget):
     contract_needed = Signal(int)
+    cancelled = Signal()
 
     def __init__(self, session, parent=None):
         super().__init__(parent)
@@ -1217,3 +1218,4 @@ class PosPage(QWidget):
             return
         self._reset_after_post()
         self.notice.show_message("")
+        self.cancelled.emit()

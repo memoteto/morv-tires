@@ -5,7 +5,7 @@
 # new top-level entry. Adding or removing a section is a structural change the owner must approve,
 # so CI pins this tuple to the shell's NAV (tests/test_ui_placement.py).
 SECTIONS = (
-    "home", "pos", "sales", "purchases", "inventory",
+    "home", "sales", "purchases", "inventory",
     "customers", "suppliers", "installments", "treasury", "reports", "settings",
 )
 
@@ -13,7 +13,6 @@ SECTIONS = (
 # section to a different page, or renaming its owner, also needs the owner's approval.
 SECTION_OWNER = {
     "home": "DashboardPage",
-    "pos": "PosPage",
     "sales": "SalesWorkspace",
     "purchases": "PurchasesPage",
     "inventory": "InventoryPage",
@@ -28,7 +27,7 @@ SECTION_OWNER = {
 
 # Feature IDs use the owning domain, not the page on which someone wants a shortcut.
 DOMAIN_OWNER = {
-    "home": "home", "pos": "pos", "sale": "sales", "purchase": "purchases",
+    "home": "home", "pos": "sales", "sale": "sales", "purchase": "purchases",
     "inventory": "inventory", "customer": "customers", "supplier": "suppliers",
     "installment": "installments", "treasury": "treasury", "report": "reports",
     "settings": "settings",
@@ -47,7 +46,6 @@ FEATURE_SLOT = {
     "purchase.rfq.prices": "page_actions",
     "purchase.offers.clear": "page_actions",
     "purchase.offers.compare": "page_actions",
-    "purchase.offers.legacy": "page_actions",
     **{f"purchase.offers.{name}": "record_actions" for name in ("edit","history","withdraw","availability","awards","documents")},
     "purchase.acquisition_cost.create": "record_actions",
     "purchase.acquisition_cost.history": "record_actions",
@@ -82,6 +80,7 @@ FEATURE_SLOT = {
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
+    "treasury.personal_claims.view": "page_actions",
     "inventory.defective.history": "page_actions",
     "inventory.defective.classify": "record_actions",
     "inventory.defective.impair": "record_actions",
@@ -128,6 +127,7 @@ FEATURE_HOST = {
     "inventory.valuation.create_for_item": ("stock_pages", "StockPage"),
     "inventory.valuation.history": ("stock_pages", "StockPage"),
     "inventory.lot_price.set": ("stock_pages", "LotsPage"),
+    "treasury.personal_claims.view": ("treasury_page", "TreasuryPage"),
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }

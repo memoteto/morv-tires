@@ -68,13 +68,24 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         before, accounts_before = self.snapshot(), self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall()
         self.assertTrue(before[0]["cost_layers"] and before[0]["stock_issues"] and before[0]["sale_return_lines"])
 
+        migrate(self.con, self.migrations[:45])
+        self.assertEqual(current_version(self.con), 45)
+        self.assertEqual(self.snapshot(), before)
+        accounts_nrv = self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall()
+        self.assertEqual({a[0] for a in accounts_nrv} - {a[0] for a in accounts_before}, {"1490", "5150"})
+        self.assertEqual([a for a in accounts_nrv if a[0] not in ("1490", "5150")], accounts_before)
+
+        # Later approved migrations are separate from the historical NRV account assertion.
+        migrate(self.con, self.migrations[:67])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall(), accounts_nrv)
         migrate(self.con, self.migrations)
         self.assertEqual(current_version(self.con), len(self.migrations))
-
         self.assertEqual(self.snapshot(), before)
         accounts_after = self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall()
-        self.assertEqual({a[0] for a in accounts_after} - {a[0] for a in accounts_before}, {"1490", "5150"})
-        self.assertEqual([a for a in accounts_after if a[0] not in ("1490", "5150")], accounts_before)
+        self.assertEqual([a for a in accounts_after if a[0] != "2360"], accounts_nrv)
+        self.assertEqual([a for a in accounts_after if a[0] == "2360"],
+                         [("2360", "مستحقات المسؤولين", "23", "liability", "credit", 1, 1, 1)])
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 

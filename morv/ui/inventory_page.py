@@ -75,6 +75,7 @@ class InventoryPage(QWidget):
 
 
 class ItemsPage(ListPage):
+    cache_column_widths = True
     title = "الأصناف والمخزون"
     add_label = "صنف جديد"
     search_placeholder = "الاسم، الكود، المقاس (205/55R16) أو الباركود (F2)"

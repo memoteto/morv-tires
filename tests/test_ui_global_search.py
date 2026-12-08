@@ -144,10 +144,11 @@ class GlobalSearchUiTest(unittest.TestCase):
         win = self.window()
         hit = global_search.resolve(self.f.con, self.f.admin, "customers", self.f.customer)
         win.go_key("pos")
-        pos = win.pages["pos"]
+        pos = win.pages["sales"].form_page
         pos.note.setText("مسودة تجريبية")
         self.assertFalse(win._open_search_hit(hit))
-        self.assertIs(win.stack.currentWidget(), pos)
+        self.assertIs(win.stack.currentWidget(), win.pages["sales"])
+        self.assertIs(win.pages["sales"].currentWidget(), pos)
         self.assertEqual(pos.note.text(), "مسودة تجريبية")
         pos.note.clear()
         win.go_key("purchases")

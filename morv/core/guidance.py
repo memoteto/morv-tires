@@ -34,6 +34,7 @@ class Guidance:
     notes: tuple[str, ...] = ()
     line: int | None = None
     item_id: int | None = None
+    split_actions: bool = False
 
     def __post_init__(self):
         if self.kind not in KINDS:

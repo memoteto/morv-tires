@@ -1482,7 +1482,7 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
 
     win.go_key("pos")
     _settle(app)
-    page = win.pages["pos"]
+    page = win.pages["sales"].form_page
     page._reset_after_post()
     sid, service = session.con.execute(
         "SELECT id, name FROM items WHERE code='AUDIT-SEARCH-4'").fetchone()
@@ -1630,13 +1630,18 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 name = f"page_{key}_{w}x{h}_{mode}"
                 win.grab().save(str(out / f"{name}.png"))
                 report["pages"][name] = _measure(win)
-                if key == "pos":
-                    _capture_item_search(win.stack.currentWidget(), app, out,
-                                         f"popup_pos_search_{w}x{h}_{mode}", 5, report)
-                    _capture_pos_vat(win, win.stack.currentWidget(), session, app, out,
-                                     f"{w}x{h}_{mode}", report)
-                    _capture_pos_lots(win, win.stack.currentWidget(), session, app, out,
-                                      f"{w}x{h}_{mode}", report, h)
+                if key == "sales":
+                    win.go_key("pos")
+                    _settle(app)
+                    page = win.pages["sales"].form_page
+                    shot = f"page_pos_{w}x{h}_{mode}"
+                    win.grab().save(str(out / f"{shot}.png"))
+                    report["pages"][shot] = _measure(win)
+                    _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
+                    _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                    _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    win.pages["sales"].show_invoice_list()
+                    _settle(app)
                 if key == "purchases":
                     page = win.stack.currentWidget()
                     page.open_form()

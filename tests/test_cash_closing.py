@@ -116,6 +116,24 @@ class CashClosingTest(unittest.TestCase):
         self.assertEqual(self.close().difference, 0)
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
+    def test_spent_overage_cannot_be_cancelled_until_funded(self):
+        first = self.close(counted=52_500, memo="زيادة")
+        treasury.post_movement(self.con, self.admin, request_key="closing-spent-001", kind="transfer",
+                               amount=52_500, memo="تحويل فعلي", money_account="1110", other_account="1210")
+        before = cash_closing.latest_closing(self.con)
+        args = dict(request_key="closing-cancel-001", closing_id=first.id, memo="تصحيح")
+        with self.assertRaisesRegex(ledger.LedgerError, "رصيد الحساب الدافع لا يكفي"):
+            cash_closing.cancel_closing(self.con, self.admin, **args)
+        self.assertEqual(cash_closing.latest_closing(self.con), before)
+        self.assertEqual(ledger.account_balance(self.con, "2320"), -2500)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        treasury.post_movement(self.con, self.admin, request_key="closing-fund-001", kind="transfer",
+                               amount=2500, memo="تمويل فعلي", money_account="1210", other_account="1110")
+        cash_closing.cancel_closing(self.con, self.admin, **args)
+        self.assertIsNone(cash_closing.latest_closing(self.con))
+        self.assertEqual(ledger.account_balance(self.con, "2320"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+
     def test_cancelling_an_overage_also_nets_to_zero(self):
         first = self.close(counted=52_500, memo="زيادة")
         cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=first.id, memo="خطأ")
