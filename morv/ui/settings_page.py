@@ -59,6 +59,7 @@ SETTINGS_GROUPS = (
         ("partners", "الشركاء", "customers", "treasury.manage"),
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
         ("tax", "الضريبة", "reports", "tax.settings"),
+        ("sales_options", "طرق الدفع وفئات الأسعار", "cash", "settings.edit"),
     )),
     ("الأمان والبيانات", "shield", (
         ("users", "المستخدمون والصلاحيات", "user", "users.manage"),
@@ -126,6 +127,9 @@ class SettingsPage(PageFrame):
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)
             return self.fields_tab
+        if key == "sales_options":
+            from morv.ui.sales_options_tab import SalesOptionsTab
+            return SalesOptionsTab(self.session)
         if key == "partners":
             from morv.ui.partners_tab import PartnersTab
             self.partners_tab = PartnersTab(self.session)
