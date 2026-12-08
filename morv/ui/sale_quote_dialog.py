@@ -14,7 +14,7 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
 from morv.ui.party_search import FoldableDetails, PartySearch, create_party_from_search, party_field
-from morv.ui.pos_page import TIER_LABELS
+from morv.ui.sales_presentation import TIER_LABELS, tier_price
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, Notice, ask, field, icon_button,
                              kv_row, ltr_edit, muted, primary_button, section_card)
@@ -172,8 +172,8 @@ class SaleQuoteDialog(Modal):
         self._mark_dirty()
 
     def _tier_price(self, retail, wholesale, super_price):
-        return dict(zip(TIER_LABELS, (retail, wholesale, super_price), strict=True)).get(
-            self.tier.currentData()) or retail
+        tier = self.tier.currentData()
+        return tier_price(tier if tier in TIER_LABELS else "retail", retail, wholesale, super_price)
 
     def _tier_changed(self, *_):
         self._mark_dirty()

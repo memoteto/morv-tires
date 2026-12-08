@@ -91,6 +91,39 @@ class LayersTest(unittest.TestCase):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     self.assertIsNone(sql.search(node.value), f"SQL داخل {f.name}")
 
+    def test_shared_sales_components_do_not_import_business_pages(self):
+        for filename in ("party_search.py", "sale_quote_dialog.py", "dashboard_page.py", "sales_presentation.py"):
+            path = PKG / "ui" / filename
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                    if node.module in ("morv.ui", None) or node.level:
+                        names.extend(alias.name for alias in node.names)
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                else:
+                    continue
+                for name in names:
+                    self.assertNotIn(name.rsplit(".", 1)[-1], {"pos_page", "purchases_page"},
+                                     f"{filename}:{node.lineno} imports {name}")
+
+    def test_shared_sales_presentation_preserves_prices_and_labels(self):
+        from morv.ui.sales_presentation import (PAYMENT_LABELS, POS_PAYMENT_LABELS, PRINT_PAYMENT_LABELS,
+                                                 TIER_LABELS, tier_price)
+
+        self.assertEqual(tuple(TIER_LABELS), ("retail", "wholesale", "super"))
+        for tier, expected in zip(TIER_LABELS, (12000, 10000, 8000), strict=True):
+            self.assertEqual(tier_price(tier, 12000, 10000, 8000), expected)
+        for tier in ("wholesale", "super"):
+            self.assertEqual(tier_price(tier, 12000, 0, 0), 12000)
+        with self.assertRaises(KeyError):
+            tier_price("unknown", 12000, 10000, 8000)
+        self.assertEqual(tuple(PAYMENT_LABELS), ("cash", "card", "transfer", "wallet", "credit", "installment"))
+        self.assertEqual(POS_PAYMENT_LABELS, {**PAYMENT_LABELS, "card": "بطاقة / ماكينة POS"})
+        self.assertEqual(PAYMENT_LABELS["card"], "بطاقة")
+        self.assertEqual(PRINT_PAYMENT_LABELS, {**PAYMENT_LABELS, "deposit": "من العربون"})
+
 
 class MoneyTest(unittest.TestCase):
     def test_no_float_in_core(self):

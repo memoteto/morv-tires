@@ -7,8 +7,10 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 from morv.core.money import to_latin
 from morv.core.text import ltr, norm_ar
 from morv.core.whatsapp import WhatsAppError
+from morv.infra import customers, suppliers as sup_infra
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.widgets import ICON_MUTED, field, kbd, ltr_edit, muted
 
@@ -376,16 +378,45 @@ class QuickPartyDialog(Modal):
         self.accept()
 
 
+class QuickCustomerDialog(QuickPartyDialog):
+    def __init__(self, session, query, parent=None):
+        digits = phone_query(query)
+        super().__init__(session, "العميل", "" if digits.isdigit() else query,
+                         digits if digits.isdigit() else "", customers.CustomerError,
+                         consent_kind="customer", parent=parent)
+
+    def _create_party(self, name, mobile):
+        return customers.create(self.session.con, self.session.user,
+                                customers.Customer(None, name, mobile), **self.wa.save_options())
+
+
+class _NewSupplierDialog(QuickPartyDialog):
+    def __init__(self, name_hint: str, mobile_hint: str, session, parent=None):
+        super().__init__(session, "المورد", name_hint, mobile_hint, sup_infra.SupplierError,
+                         consent_kind="supplier", optional=True, parent=parent)
+        self.tax_id = ltr_edit("")
+        self.body.addWidget(field("رقم التسجيل الضريبي", self.tax_id))
+        self.vat_fields = SupplierVatFields(self.body)
+
+    def _create_party(self, name, mobile):
+        return sup_infra.create(self.session.con, self.session.user,
+                                sup_infra.Supplier(id=None, name=name, mobile=mobile,
+                                                   address=self.addr_edit.text().strip(),
+                                                   notes=self.notes_edit.text().strip(),
+                                                   tax_id=self.tax_id.text().strip(),
+                                                   vat_status=self.vat_fields.values()[0],
+                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
+                                **self.wa.save_options())
+
+
 def create_party_from_search(session, query, parent, *, kind):
     if kind == "customer":
         if not session.can("customers.manage"):
             return None
-        from morv.ui.pos_page import QuickCustomerDialog
         dialog = QuickCustomerDialog(session, query, parent=parent)
     elif kind == "supplier":
         if not session.can("suppliers.manage"):
             return None
-        from morv.ui.purchases_page import _NewSupplierDialog
         digits = phone_query(query)
         dialog = _NewSupplierDialog("" if digits.isdigit() else query,
                                     digits if digits.isdigit() else "", session, parent)

@@ -3,8 +3,8 @@ from PySide6.QtCore import QPoint, QRect
 
 from morv.infra import customers, suppliers, whatsapp_consents
 from morv.ui.customers_page import CustomerDialog
-from morv.ui.pos_page import QuickCustomerDialog
-from morv.ui.purchases_page import _NewSupplierDialog
+from morv.ui.party_search import QuickCustomerDialog
+from morv.ui.party_search import _NewSupplierDialog
 from morv.ui.suppliers_page import SupplierDialog
 
 
