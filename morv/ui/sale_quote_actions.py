@@ -13,8 +13,8 @@ from morv.ui.sale_quotes_page import STATE_LABELS
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import field, icon_button, muted
 
-STATE_ACTIONS = {"sent": "تسجيل الإرسال", "accepted": "قبول العرض",
-                 "rejected": "رفض العرض", "cancelled": "إلغاء العرض"}
+STATE_ACTIONS = {"sent": "تأكيد إرسال العرض", "accepted": "تسجيل موافقة العميل",
+                 "rejected": "تسجيل رفض العميل", "cancelled": "إلغاء عرض السعر"}
 
 _DEFAULT_REASONS = {"sent": "أكد الموظف إرسال العرض", "accepted": "وافق العميل على العرض",
                     "rejected": "رفض العميل العرض"}
@@ -52,7 +52,7 @@ class QuoteStateDialog(Modal):
             self.save_btn.setEnabled(True)
 
 
-STORAGE_ACTIONS = {"trash": "حذف العرض", "archive": "أرشفة العرض", "active": "استعادة العرض"}
+STORAGE_ACTIONS = {"trash": "حذف المسودة", "archive": "نقل إلى الأرشيف", "active": "استعادة إلى القائمة"}
 _STORAGE_NOTES = {
     "trash": "يُنقل العرض إلى المحذوفات دون حذف نهائي. يمكنك استعادته لاحقًا.",
     "archive": "يُنقل العرض إلى الأرشيف دون تغيير حالته أو بياناته.",
@@ -99,7 +99,7 @@ class QuoteStorageDialog(Modal):
 
 class QuoteHistoryDialog(DocumentTableDialog):
     def __init__(self, session, quote_id, parent=None):
-        super().__init__("سجل العرض", parent)
+        super().__init__("سجل الإصدارات والحالات", parent)
         self.session, self.quote_id = session, quote_id
         self.model = TupleModel([
             ("الإصدار", lambda r: ltr(str(r[1]))), ("التاريخ", lambda r: ltr(r[2])),

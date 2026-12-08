@@ -77,7 +77,10 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         page.show_preview_id(quote["quote_id"])
         buttons = [button for _, group in page._action_groups for button in group]
         self.assertEqual([b.text() for b in buttons], ["معاينة العرض", "إجراءات العرض"])
-        self.assertIn("إلغاء العرض", [action.text() for action in buttons[1].menu().actions()])
+        self.assertEqual([action.text() for action in buttons[1].menu().actions()], [
+            "إنشاء إصدار معدل", "سجل الإصدارات والحالات", "تأكيد إرسال العرض",
+            "تسجيل موافقة العميل", "تسجيل رفض العميل", "إلغاء عرض السعر", "حذف المسودة",
+        ])
         dlg = self.destroy_on_cleanup(QuoteStateDialog(self.session, quote, "sent"))
         dlg.save()
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, quote["quote_id"])["state"], "sent")
@@ -102,7 +105,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         restricted = self.destroy_on_cleanup(SaleQuotesPage(Session(self.con, cashier)))
         restricted.show_preview_id(quote["quote_id"])
         menu = [b for _, group in restricted._action_groups for b in group if b.menu()][0].menu()
-        self.assertNotIn("إلغاء العرض", [action.text() for action in menu.actions()])
+        self.assertNotIn("إلغاء عرض السعر", [action.text() for action in menu.actions()])
 
     def test_storage_menu_filter_and_restore_use_central_controls(self):
         from morv.infra import sale_quotes, users
@@ -121,8 +124,8 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             return {a.text(): a for _, group in widget._action_groups
                     for button in group if button.menu() for a in button.menu().actions()}
 
-        self.assertIn("حذف العرض", menu(page))
-        self.assertNotIn("أرشفة العرض", menu(page))
+        self.assertIn("حذف المسودة", menu(page))
+        self.assertNotIn("نقل إلى الأرشيف", menu(page))
         before = {t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in
                   ("sales", "journal_entries", "journal_lines", "stock_lots", "stock_issues")}
         dlg = self.destroy_on_cleanup(QuoteStorageDialog(self.session, quote, "trash"))
@@ -136,23 +139,23 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             return dialog.result()
 
         with patch.object(QuoteStorageDialog, "exec", confirm):
-            menu(page)["حذف العرض"].trigger()
+            menu(page)["حذف المسودة"].trigger()
         self.assertEqual(page.filter_combo.currentData(), "trash")
         self.assertEqual([r[0] for r in page.model.rows], [qid])
         self.assertEqual(page.fetch(self.con, "", "all", 0), [])
         hidden_actions = menu(page)
-        self.assertIn("استعادة العرض", hidden_actions)
-        self.assertNotIn("تعديل العرض", hidden_actions)
-        self.assertNotIn("إلغاء العرض", hidden_actions)
+        self.assertIn("استعادة إلى القائمة", hidden_actions)
+        self.assertNotIn("إنشاء إصدار معدل", hidden_actions)
+        self.assertNotIn("إلغاء عرض السعر", hidden_actions)
         with patch("morv.ui.sale_quote_dialog.SaleQuoteDialog") as editor:
             page.open_dialog(qid)
             editor.assert_not_called()
 
         cashier = users.create_user(self.con, self.admin, "storage_staff", "Staff", "Cash12345", "cashier")
         restricted = self.destroy_on_cleanup(SaleQuotesPage(Session(self.con, cashier)))
-        self.assertNotIn("استعادة العرض", menu(restricted))
+        self.assertNotIn("استعادة إلى القائمة", menu(restricted))
         with patch.object(QuoteStorageDialog, "exec", confirm):
-            menu(page)["استعادة العرض"].trigger()
+            menu(page)["استعادة إلى القائمة"].trigger()
         self.assertEqual(page.filter_combo.currentData(), "all")
         self.assertEqual([r[0] for r in page.model.rows], [qid])
         self.assertEqual(page.fetch(self.con, "", "trash", 0), [])
@@ -164,14 +167,14 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         cancel = self.destroy_on_cleanup(QuoteStateDialog(self.session, restored, "cancelled"))
         cancel.reason.setText("إلغاء تجريبي")
         cancel.save()
-        self.assertIn("أرشفة العرض", menu(page))
+        self.assertIn("نقل إلى الأرشيف", menu(page))
         with patch.object(QuoteStorageDialog, "exec", confirm):
-            menu(page)["أرشفة العرض"].trigger()
+            menu(page)["نقل إلى الأرشيف"].trigger()
             self.assertEqual(page.filter_combo.currentData(), "archive")
             self.assertEqual([r[0] for r in page.model.rows], [qid])
-            menu(page)["استعادة العرض"].trigger()
+            menu(page)["استعادة إلى القائمة"].trigger()
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, qid)["state"], "cancelled")
-        self.assertNotIn("تعديل العرض", menu(page))
+        self.assertNotIn("إنشاء إصدار معدل", menu(page))
         self.assertEqual({t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in before}, before)
 
     def test_hidden_document_is_read_only_and_stale_export_is_refused(self):
