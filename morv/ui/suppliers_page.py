@@ -22,6 +22,7 @@ from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_
 
 
 class SuppliersPage(ListPage):
+    cache_column_widths = True
     title = "الموردون"
     add_label = "مورد جديد"
     search_placeholder = "اسم المورد أو الموبايل (F2)"
