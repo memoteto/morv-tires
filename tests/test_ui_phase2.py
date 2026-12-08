@@ -126,7 +126,14 @@ class PartyColumnSizingTest(_Base):
             self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
                                        and page._column_fit_key ==
                                        (header.resizeContentsPrecision(), tuple(page.model.rows))))
-            reference.view.resizeColumnsToContents()
+            # A global content resize ignores the Stretch mode of the name column.
+            reference_header = reference.view.horizontalHeader()
+            self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            self.assertEqual(reference_header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, reference_header.count()):
+                self.assertEqual(reference_header.sectionResizeMode(i), QHeaderView.ResizeMode.ResizeToContents)
+            # Reapply the existing mode to schedule Qt's native mixed-mode resize.
+            reference_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             self.assertTrue(wait_until(lambda: widths(page) == widths(reference)),
                             (widths(page), widths(reference)))
             self.assertEqual(page.model.rows, reference.model.rows)
