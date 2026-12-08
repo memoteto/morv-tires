@@ -13,7 +13,7 @@ from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
 from morv.infra.users import audit, has_permission
 
 SUPPLIERS_ACCOUNT = "2110"
-PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1230")
+PROTECTED_MONEY_ACCOUNTS = ledger.PROTECTED_MONEY_ACCOUNTS
 EXPENSE_ACCOUNTS = ("5210", "5220", "5230", "5240", "5250", "5260", "5290")
 KINDS = ("transfer", "expense", "partner_withdrawal", "partner_deposit", "partner_capital", "supplier_payment")
 LABELS = {"transfer": "تحويل داخلي", "expense": "مصروف", "partner_withdrawal": "سحب شريك",
@@ -440,7 +440,7 @@ def _funding_key(key: str) -> str:
 def _post_funding(con, by, key, funding, account, day, amount, confirmed) -> PostedMovement | PostedPersonalFunding:
     if account not in PROTECTED_MONEY_ACCOUNTS:
         raise TreasuryError("التمويل التكميلي متاح للحسابات النقدية المحمية فقط")
-    shortfall = amount - _available_for_debit(con, account, day)
+    shortfall = amount - ledger.available_for_debit(con, account, day)
     if shortfall <= 0 or funding.amount != shortfall:
         raise TreasuryError("تغيّر العجز المطلوب؛ راجع مبلغ التمويل قبل المتابعة")
     funding_key = _funding_key(key)
@@ -714,28 +714,11 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
                             day, reference, confirmed, False, expected_vat=expected)
 
 
-def _available_for_debit(con, account: str, day: str) -> int:
-    """Lowest posted balance from the proposed posting date onward, before the new outflow."""
-    balance = con.execute(
-        "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
-        "JOIN journal_entries e ON e.id=l.entry_id "
-        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date<=?",
-        (account, day)).fetchone()[0]
-    available = balance
-    for (delta,) in con.execute(
-        "SELECT sum(l.debit-l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id "
-        "WHERE e.status='posted' AND l.account_code=? AND e.entry_date>? "
-        "GROUP BY e.entry_date, e.id ORDER BY e.entry_date, e.id", (account, day)):
-        balance += delta
-        available = min(available, balance)
-    return available
-
-
 def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = (),
                     protect_bank: bool = False, offer_funding: bool = False, exclude=None) -> None:
     if account not in PROTECTED_MONEY_ACCOUNTS and not protect_bank:
         return
-    available = _available_for_debit(con, account, day)
+    available = ledger.available_for_debit(con, account, day)
     if available >= amount:
         return
     message = "رصيد الحساب الدافع لا يكفي"
@@ -767,7 +750,7 @@ def supplemental_sources(con, by, error: FundingRequired) -> list[tuple[str, Sup
         if code in (error.account, error.exclude):
             continue
         row = con.execute("SELECT name, active, postable FROM accounts WHERE code=?", (code,)).fetchone()
-        if row and row[1] and row[2] and _available_for_debit(con, code, error.day) >= error.shortfall:
+        if row and row[1] and row[2] and ledger.available_for_debit(con, code, error.day) >= error.shortfall:
             result.append((f"تحويل من: {row[0]}", SupplementalFunding(error.shortfall, source_account=code)))
     result.extend((f"تمويل من المسؤول: {name}", SupplementalFunding(error.shortfall, creditor_id=cid))
                   for cid, name, _balance in personal_claims(con, by))
