@@ -183,10 +183,10 @@ class CustomerReceiptsTest(unittest.TestCase):
             self.receipt(1000)
         self.assertEqual(cr.history(self.con, self.cust), [])
 
-    def credit_return(self, sale, key):
+    def credit_return(self, sale, key, day="2026-02-20"):
         line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
         return sale_returns.post_return(self.con, self.admin, request_key=key, sale_id=sale.id,
-                                        lines=[ReturnLineIn(line, 1)], reason="إلغاء الخدمة", return_date="2026-02-20")
+                                        lines=[ReturnLineIn(line, 1)], reason="إلغاء الخدمة", return_date=day)
 
     def test_credit_return_cannot_exceed_the_remaining_debt(self):
         sale = self.credit_sale(100000)
@@ -203,8 +203,18 @@ class CustomerReceiptsTest(unittest.TestCase):
             self.credit_return(sale, "ret-key-0001")
         cr.reverse_receipt(self.con, self.admin, request_key="rev-key-0001",
                            receipt_id=cr.history(self.con, self.cust)[0][0], reason="خطأ")
-        self.credit_return(sale, "ret-key-0002")
+        self.assertEqual(cr.customer_balance(self.con, self.cust), 100000)
+        self.assertEqual(cr.historical_debt_room(self.con, self.cust, "2026-02-20"), 60000)
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(sale_returns.ReturnError, "الدين المتاح في تاريخ المرتجع"):
+            self.credit_return(sale, "ret-key-0002")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        reversal_day = self.con.execute(
+            "SELECT receipt_date FROM customer_receipts WHERE kind='reversal'").fetchone()[0]
+        self.assertEqual(cr.historical_debt_room(self.con, self.cust, reversal_day), 100000)
+        self.credit_return(sale, "ret-key-0002", day=reversal_day)
         self.assertEqual(ledger.account_balance(self.con, "1310"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def money_return(self, sale, key, qty=1, method="cash"):
         line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
