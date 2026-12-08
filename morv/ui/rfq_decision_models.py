@@ -1,7 +1,7 @@
 """Read-only supplier prices and editable purchase quantities for independent comparison."""
 from PySide6.QtCore import QAbstractTableModel, QRect, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QPalette
-from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QApplication, QCheckBox, QStyle, QStyleOptionButton, QStyleOptionViewItem
 
 from datetime import date
 
@@ -22,6 +22,9 @@ class DecisionMatrix(QAbstractTableModel):
         self.w, self.summary = window, summary
         self.references = None
         self.quantity_column = 0 if window.advisory else 1
+        self._header_check = QCheckBox(window) if window.advisory and not summary else None
+        if self._header_check is not None:
+            self._header_check.hide()
 
     @property
     def request(self):
@@ -33,8 +36,42 @@ class DecisionMatrix(QAbstractTableModel):
     def columnCount(self, parent=None):
         return 0 if parent is not None and parent.isValid() else 3+len(self.w.data.offers) if self.w.data else 3
 
+    def header_check_size(self):
+        check = self._header_check
+        style = check.style()
+        return (style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth, None, check),
+                style.pixelMetric(QStyle.PixelMetric.PM_IndicatorHeight, None, check))
+
+    def header_check_icon(self, checked):
+        check = self._header_check
+        check.ensurePolished()
+        width, height = self.header_check_size()
+        option = QStyleOptionButton()
+        check.initStyleOption(option)
+        option.rect = QRect(0, 0, width, height)
+        option.state &= ~(QStyle.StateFlag.State_On | QStyle.StateFlag.State_Off |
+                          QStyle.StateFlag.State_NoChange | QStyle.StateFlag.State_MouseOver |
+                          QStyle.StateFlag.State_HasFocus)
+        option.state |= QStyle.StateFlag.State_On if checked else QStyle.StateFlag.State_Off
+        pixmap = QPixmap(width*2, height*2)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        check.style().drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorCheckBox, option, painter, check)
+        painter.end()
+        return QIcon(pixmap)
+
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation != Qt.Orientation.Horizontal or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+        if orientation != Qt.Orientation.Horizontal or section < 0 or section >= self.columnCount():
+            return None
+        if self._header_check is not None and section >= 3:
+            selected = bool(self.w.ready_serial == self.w.serial and self.w.plan and self.w.plan.complete and
+                            self.w.plan.picks and all(p.offer_index == section-3 for p in self.w.plan.picks))
+            if role == Qt.ItemDataRole.CheckStateRole:
+                return Qt.CheckState.Checked if selected else Qt.CheckState.Unchecked
+            if role == Qt.ItemDataRole.DecorationRole:
+                return self.header_check_icon(selected)
+        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if section < 3:
             if self.w.advisory and section in (0, 2):
@@ -45,12 +82,8 @@ class DecisionMatrix(QAbstractTableModel):
                 return 'آخر شراء\nالمخزون'
             return ('الصنف والمقاس','المطلوب','آخر شراء / المخزون')[section]
         offer = self.w.data.offers[section-3]
-        if self.w.advisory:
-            if role==Qt.ItemDataRole.ToolTipRole:
-                return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
-            selected = (self.w.ready_serial==self.w.serial and self.w.plan and self.w.plan.complete and
-                        all(p.offer_index==section-3 for p in self.w.plan.picks))
-            return f'{"☑" if selected else "☐"} {offer.name}\n{BASIS[offer.terms.price_mode]}'
+        if self.w.advisory and role==Qt.ItemDataRole.ToolTipRole:
+            return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
         return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
 
     def need(self, row):

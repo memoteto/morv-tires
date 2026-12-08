@@ -146,7 +146,7 @@ class RfqReferences(QObject):
                       f' · {p.basis} · {p.status}' for p in value.purchases]
             lines.append('سعر الوحدة التاريخي المدخل قبل توزيع الخصومات والشحن؛ لا يتغير بالمرتجع أو عكسه.')
             lines.append('ليس التكلفة الاقتصادية ولا يدخل في اختيار المورد الفائز.')
-        lines.append('اضغط لعرض تاريخ أسعار الصنف.')
+        lines.append('اضغط لعرض العروض السابقة وأسعار شراء الصنف.')
         return '\n'.join(lines)
 
     def eventFilter(self, watched, event):

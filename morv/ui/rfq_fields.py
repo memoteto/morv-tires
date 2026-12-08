@@ -5,13 +5,14 @@ from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount
+from morv.core.text import ltr
 from morv.ui.discount_input import amount_or_percent_row
 from morv.ui.widgets import ltr_edit
 
 PRICE_MODES = [('unknown', 'غير محدد'), ('none', 'دون ضريبة'),
                ('exclusive', 'الأسعار غير شاملة'), ('inclusive', 'الأسعار شاملة')]
 DEFINITIONS = [('freight_amount', 'الشحن', 'money'), ('invoice_discount', 'خصم إجمالي', 'discount'),
-               ('payment_method', 'طريقة الدفع', 'text'), ('payment_days', 'أيام الائتمان', 'int'),
+               ('payment_method', 'طريقة الدفع', 'text'), ('payment_days', 'مدة السداد (أيام)', 'int'),
                ('lead_days', 'أيام التوريد', 'optional_int'), ('warranty', 'الضمان', 'text'),
                ('notes', 'ملاحظات العرض', 'text'),
                ('unmodeled_conditions', 'شروط تحتاج مراجعة منفصلة', 'text'),
@@ -32,6 +33,18 @@ CAPTIONS = dict(freight_basis='توزيع الشحن', freight_scope='نطاق �
                 discount_basis='أساس الخصم', payment_from='بداية الأجل',
                 freight_threshold_basis='أساس حد الشحن', minimum_order_basis='أساس الحد الأدنى',
                 invoice_discount_kind='نوع الخصم الإجمالي')
+
+
+def order_tier_rows(terms):
+    if not terms.order_tiers:
+        return []
+    rows = [('أساس شرائح الخصم', dict(BASES)[terms.tier_basis])]
+    for tier in terms.order_tiers:
+        discount = ltr(fmt(tier.discount.value) + '%') if tier.discount.kind == 'percent' else (
+            ltr(fmt(tier.discount.value)) + ' ج.م')
+        rows.append(('شريحة خصم', f'من {ltr(str(tier.minimum_qty))} وحدة و'
+                     f'{ltr(fmt(tier.minimum_value))} ج.م: {discount}'))
+    return rows
 
 
 def combo(options):

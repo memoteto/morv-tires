@@ -19,7 +19,7 @@ from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import QuoteDialog
 from morv.ui.rfq_fields import PRICE_MODES
 from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
-from morv.ui.rfq_price_dialog import PriceHistoryPanel
+from morv.ui.rfq_price_dialog import PRICE_HISTORY_TITLE, PriceHistoryPanel
 from morv.ui.rfq_receive_dialog import ReceiveDialog
 from morv.ui.rfq_workspace import RfqWorkspace
 from morv.ui.whatsapp_documents import RfqWhatsAppPreview
@@ -85,7 +85,7 @@ class RfqPage(ListPage):
         else:
             self.price_stack.setCurrentWidget(self.offers_panel)
         self.price_button.setChecked(self._history_open)
-        self.price_button.setText('العروض المحفوظة' if self._history_open else 'تاريخ الأسعار')
+        self.price_button.setText('العروض المحفوظة' if self._history_open else PRICE_HISTORY_TITLE)
         self.add_btn.setVisible(not self._history_open)
         self.count_label.setText(self.total())
         self.sync_selection()
@@ -99,8 +99,8 @@ class RfqPage(ListPage):
     def extra_actions(self):
         if not self.session.can('purchases.rfq.view'):
             return []
-        self.price_button = self.header_feature_action('purchase.rfq.prices', 'تاريخ الأسعار',
-                                                      self.toggle_prices, 'fa6-clock')
+        self.price_button = self.header_feature_action('purchase.rfq.prices', PRICE_HISTORY_TITLE,
+                                                      self.toggle_prices, 'fa6-clock-rotate-left')
         self.price_button.setCheckable(True)
         self.price_button.setObjectName('choice')
         self.clear_hidden_button = self.header_feature_action('purchase.offers.clear','إلغاء تحديد المخفية',
@@ -244,7 +244,7 @@ class RfqPage(ListPage):
 
     def total(self):
         if self._history_open:
-            return 'تاريخ أسعار الموردين'
+            return PRICE_HISTORY_TITLE
         if self.requests_mode:
             return f"{len(self.model.rows)} طلبًا"
         hidden = len(self.hidden_selected())
@@ -254,14 +254,11 @@ class RfqPage(ListPage):
     def open_dialog(self, row_id):
         if not self.requests_mode:
             quote = supplier_offers.get_offer(self.session.con,self.session.user,row_id) if row_id else None
-            if quote and quote['request_id'] is not None and self.advisory:
+            if quote and quote['request_id'] is not None:
                 self.show_preview_id(row_id)
                 return
-            if self.advisory:
-                from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
-                dialog = SupplierQuoteDialog(self.session, quote, self)
-            else:
-                dialog = QuoteDialog(self.session,quote['request_id'] if quote else None,quote['id'] if quote else None,self)
+            from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+            dialog = SupplierQuoteDialog(self.session, quote, self)
             if dialog.exec() and dialog.saved:
                 if dialog.saved.offer_id in self.selected_quotes:
                     self.drop_selected({dialog.saved.offer_id})

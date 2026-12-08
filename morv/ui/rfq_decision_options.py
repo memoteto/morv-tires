@@ -141,7 +141,7 @@ def advisory_term_details(offer, metadata):
 def commercial_term_details(terms, metadata=None):
     from morv.core.money import fmt
     from morv.core.text import ltr
-    from morv.ui.rfq_fields import BASES, CHOICES, PRICE_MODES
+    from morv.ui.rfq_fields import CHOICES, PRICE_MODES, order_tier_rows
 
     def amount(value):
         return ltr(fmt(value)) + ' ج.م'
@@ -167,7 +167,7 @@ def commercial_term_details(terms, metadata=None):
                      ('توزيع الشحن', choice('freight_basis'))])
         if terms.price_mode in ('inclusive', 'exclusive'):
             rows.append(('ضريبة الشحن', choice('freight_taxable')))
-    if terms.freight_scope == 'per_delivery':
+    if terms.freight_amount and terms.freight_scope == 'per_delivery':
         rows.append(('نطاق الشحن', choice('freight_scope')))
     if terms.free_freight_at is not None:
         rows.extend([('شحن مجاني من', amount(terms.free_freight_at)),
@@ -178,22 +178,18 @@ def commercial_term_details(terms, metadata=None):
     if terms.payment_method.strip():
         rows.append(('طريقة الدفع', terms.payment_method))
     if terms.payment_days:
-        rows.append(('مدة الأجل', f'{ltr(str(terms.payment_days))} يوم · {choice("payment_from")}'))
+        rows.append(('مدة السداد', f'{ltr(str(terms.payment_days))} يوم · {choice("payment_from")}'))
     if terms.lead_days is not None:
         rows.append(('مدة التوريد', f'{ltr(str(terms.lead_days))} يوم'))
     for caption, value in (('الضمان', terms.warranty), ('الملاحظات', terms.notes),
                            ('شروط تحتاج مراجعة', terms.unmodeled_conditions)):
         if value.strip():
             rows.append((caption, value))
-    if terms.order_tiers:
-        rows.append(('أساس شرائح الخصم', dict(BASES)[terms.tier_basis]))
-        rows.extend(('شريحة خصم', f'من {ltr(str(tier.minimum_qty))} وحدة و{amount(tier.minimum_value)}: '
-                    f'{discount(tier.discount)}') for tier in terms.order_tiers)
+    rows.extend(order_tier_rows(terms))
     return rows
 
 
 def show_offer_terms(window, offer_index):
-    from PySide6.QtWidgets import QComboBox
     from morv.core.money import fmt
     from morv.ui.adaptive_layout import AdaptiveFields
     from morv.ui.rfq_fields import BASES, PRICE_MODES, combo, term_fields
@@ -241,7 +237,10 @@ def show_feedback(window, text):
                    window,size='medium' if window.advisory else 'large')
     dialog.release_on_close = True
     if window.advisory:
-        dialog.body.addWidget(muted(text))
+        message = muted(text)
+        message.setTextFormat(Qt.TextFormat.PlainText)
+        message.setWordWrap(True)
+        dialog.body.addWidget(message)
     else:
         content = document_detail()
         content.setPlainText(text)

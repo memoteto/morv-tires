@@ -298,7 +298,7 @@ class DecisionUiTest(unittest.TestCase):
             unmodeled_conditions='special condition',order_tiers=(OrderDiscount(1,10000,Discount('amount',500)),))
         rows = dict(advisory_term_details(offer,metadata))
         for label in ('خصم العرض','أساس الخصم','ضريبة الشحن','نطاق الشحن','شحن مجاني من',
-                      'أساس حد الشحن','الحد الأدنى للطلب','أساس الحد الأدنى','مدة الأجل',
+                      'أساس حد الشحن','الحد الأدنى للطلب','أساس الحد الأدنى','مدة السداد',
                       'مدة التوريد','شروط تحتاج مراجعة','شريحة خصم'):
             self.assertIn(label,rows)
         self.assertIn('5.00%',rows['خصم العرض'])
@@ -596,6 +596,14 @@ class DecisionUiTest(unittest.TestCase):
         window.show()
         self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
         self.assertNotIn('اختيار الدفعات والكميات',window.advisory_actions)
+        window.table.fixed.setCurrentIndex(window.proxy.index(0,0))
+        window.update_advisory_options()
+        self.assertFalse(window.advisory_actions['شروط العرض المحدد'].isVisible())
+        self.assertFalse(window.advisory_actions['تعديل عرض المورد المحدد'].isVisible())
+        unchecked = window.matrix.headerData(3,Qt.Orientation.Horizontal,Qt.ItemDataRole.DecorationRole)
+        self.assertFalse(unchecked.isNull())
+        self.assertEqual(window.matrix.headerData(3,Qt.Orientation.Horizontal,Qt.ItemDataRole.CheckStateRole),
+                         Qt.CheckState.Unchecked)
         self.assertFalse(hasattr(rfq_decision_options,'choose_lots'))
         for row,entry in enumerate(window.entries):
             window.change_need(row,qty=4 if entry['item_id']==tire else 2)
@@ -626,7 +634,16 @@ class DecisionUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
         self.assertEqual(window.plan.payable,80000)
         self.assertTrue(all(p.offer_index==0 for p in window.plan.picks))
-        self.assertIn('☑',window.matrix.headerData(3,Qt.Orientation.Horizontal))
+        self.assertNotIn('☑',window.matrix.headerData(3,Qt.Orientation.Horizontal))
+        self.assertEqual(window.matrix.headerData(3,Qt.Orientation.Horizontal,Qt.ItemDataRole.CheckStateRole),
+                         Qt.CheckState.Checked)
+        checked = window.matrix.headerData(3,Qt.Orientation.Horizontal,Qt.ItemDataRole.DecorationRole)
+        self.assertFalse(checked.isNull())
+        self.assertNotEqual(checked.pixmap(16,16).toImage(),unchecked.pixmap(16,16).toImage())
+        self.assertEqual(window.selected_offer_index(),0)
+        window.update_advisory_options()
+        self.assertTrue(window.advisory_actions['شروط العرض المحدد'].isVisible())
+        self.assertTrue(window.advisory_actions['تعديل عرض المورد المحدد'].isVisible())
         self.assertTrue(window.notice.isHidden())
         window.reload_button.click()
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
