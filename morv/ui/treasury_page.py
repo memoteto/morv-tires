@@ -5,6 +5,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import cash_closing, safe_count, treasury, treasury_view
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
 from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog, SafeCountDialog
 from morv.ui.widgets import danger_button, kpi_tile, muted
@@ -12,7 +13,8 @@ from morv.ui.widgets import danger_button, kpi_tile, muted
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
 SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                  "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
-                 "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة"}
+                 "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
+                 "personal_funding": "مستحقات مسؤول"}
 
 
 class _RowsWithBalances(list):
@@ -48,6 +50,7 @@ class TreasuryPage(ListPage):
         self.distribute_btn = None
         self.lock_btn = None
         self.close_note = None
+        self.claims_btn = None
         super().__init__(session)
 
     def can_edit(self) -> bool:
@@ -64,6 +67,7 @@ class TreasuryPage(ListPage):
                 self.set_filter("all")
             else:
                 self.reload(self.current_id)
+            notify(self, "تم تسجيل حركة الخزينة بنجاح")
 
     def can_view(self, con=None) -> bool:
         return self.session.can("treasury.view", con)
@@ -83,9 +87,25 @@ class TreasuryPage(ListPage):
             grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
+    def open_personal_claims(self):
+        if not self.can_view():
+            return
+        from morv.ui.personal_funding_dialogs import PersonalClaimsDialog
+        dialog = PersonalClaimsDialog(self.session, self)
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.reload(self.current_id)
+        finally:
+            dialog.deleteLater()
+
     def extra_actions(self) -> list:
         """Periodic money checks and the two period-end decisions; each follows its own permission."""
         actions = []
+        if self.session.can("treasury.view"):
+            self.claims_btn = self.header_feature_action(
+                "treasury.personal_claims.view", "مستحقات المسؤولين", self.open_personal_claims, "fa6-users")
+            actions.append(self.claims_btn)
         if self.session.can("treasury.close"):
             self.close_btn = QPushButton("إقفال الصندوق")
             self.close_btn.clicked.connect(self.close_day)
@@ -107,22 +127,27 @@ class TreasuryPage(ListPage):
 
     def distribute_profit(self) -> None:
         from morv.ui.profit_dialogs import DistributionDialog
-        DistributionDialog(self.session, self).exec()
+        if DistributionDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
+            notify(self, "تم تسجيل إجراء توزيع الأرباح بنجاح")
 
     def lock_period(self) -> None:
         from morv.ui.period_dialogs import PeriodLockDialog
-        PeriodLockDialog(self.session, self).exec()
+        if PeriodLockDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
+            notify(self, "تم تسجيل إجراء الفترة المالية بنجاح")
 
     def count_safe(self) -> None:
         if SafeCountDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(self.current_id)
+            notify(self, "تم تسجيل إجراء جرد الخزنة بنجاح")
 
     def reconcile_banks(self) -> None:
-        ReconciliationDialog(self.session, self).exec()
+        if ReconciliationDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
+            notify(self, "تم تسجيل إجراء المطابقة بنجاح")
 
     def close_day(self) -> None:
         if CloseDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(self.current_id)
+            notify(self, "تم تسجيل إجراء إقفال الصندوق بنجاح")
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -190,3 +215,4 @@ class TreasuryPage(ListPage):
     def _reverse(self, movement_id: int, row_id: int) -> None:
         if ReverseDialog(self.session, movement_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(row_id)
+            notify(self, "تم عكس حركة الخزينة بنجاح")

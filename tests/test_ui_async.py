@@ -205,6 +205,32 @@ class NavigationRefreshTest(unittest.TestCase):
         self.app = get_app()
         assert_no_widget_leaks(self)
 
+    def test_dashboard_rechecks_treasury_permission_on_delivery(self):
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.infra import dashboard_view, ledger, users
+        from morv.infra.db.connection import transaction
+        from morv.ui.dashboard_page import DashboardPage
+
+        admin = self.session.user
+        cashier = users.create_user(self.con, admin, "cashier", "كاشير", "Cashier123", "cashier")
+        users.set_permission(self.con, admin, cashier.id, "treasury.view", True)
+        self.session.user = cashier
+        with transaction(self.con):
+            ledger.post_entry(self.con, admin, "2026-11-16", "test_sale", 1, "Test",
+                              [("1110", 500000, 0), ("4110", 0, 500000)])
+        page = own_widget(self, DashboardPage(self.session))
+        view = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+        page._on_data(view)
+        value, sub = page.kpi_values["cash"]
+        self.assertEqual(value.text(), ltr(fmt(500000)))
+        users.set_permission(self.con, admin, cashier.id, "treasury.view", False)
+        page._on_data(view)
+        self.assertEqual(value.text(), "—")
+        self.assertEqual(sub.text(), "غير مصرح بالعرض")
+        page._on_data(None)
+        self.assertEqual(value.text(), "—")
+
     def test_returning_to_a_screen_shows_rows_added_meanwhile(self):
         from morv.ui.shell import MainWindow
         from morv.ui.widgets import dispose

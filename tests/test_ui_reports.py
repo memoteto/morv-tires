@@ -121,6 +121,53 @@ class ReportsPageTest(unittest.TestCase):
                 finally:
                     workbook.close()
 
+    def test_cash_count_history_picker_and_read_only_pdf(self):
+        from datetime import date
+        from morv.infra import cash_closing
+        from morv.ui.reports_page import CUSTOM
+
+        day = date.today().isoformat()
+        closing = cash_closing.close_day(self.con, self.session.user, request_key="ui-closing-key",
+                                         closing_date=day, counted=99_000, expected_book=100_000, memo="عجز")
+        page = self.page()
+        page.from_edit.setText(day)
+        page.to_edit.setText(day)
+        page.set_filter(CUSTOM)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("cash_count_history"))
+        self.assertEqual(page.table.key, "cash_count_history")
+        self.assertEqual(page.table.rows[0][1][:6], (day, closing.number, "ساري", 100_000, 99_000, -1000))
+        self.assertFalse(page.can_edit())
+        self.assertTrue(page.account_combo.isHidden())
+        before = tuple(self.con.iterdump())
+        path = self.tmp / "cash_count_history.pdf"
+        page.export_pdf_to(str(path))
+        self.assertEqual(path.read_bytes()[:4], b"%PDF")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_vat_differences_picker_and_read_only_export(self):
+        from datetime import date
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reports_page import CUSTOM
+        day = date.today().isoformat()
+        with transaction(self.con):
+            entry = ledger.post_entry(self.con, self.session.user, day, "treasury_movement", 987654,
+                                      "اختبار قيد غير مصنف", [("1520", 1000, 0), ("1110", 0, 1000)])
+        page = self.page()
+        page.from_edit.setText(day)
+        page.to_edit.setText(day)
+        page.set_filter(CUSTOM)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("vat_differences"))
+        self.assertEqual(page.table.key, "vat_differences")
+        self.assertEqual(page.table.rows, (
+            ("line", (day, "treasury_movement#987654", str(entry), "1520", None, 1000, None)),))
+        self.assertFalse(page.can_edit())
+        before = tuple(self.con.iterdump())
+        path = self.tmp / "vat_differences.pdf"
+        page.export_pdf_to(str(path))
+        self.assertEqual(path.read_bytes()[:4], b"%PDF")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
         from decimal import Decimal
         from openpyxl import load_workbook
@@ -287,11 +334,25 @@ class ReportsPageTest(unittest.TestCase):
         from morv.infra import settings
         settings.put(self.con, "shop.name", "محل اختبار")
         page = self.page()
-        with patch("morv.ui.report_export.export_pdf") as export:
-            page.export_pdf_to("unused.pdf")
+        target = self.tmp / "configured-shop.pdf"
+        target.write_bytes(b"previous")
+        rendered = b"%PDF-test"
+
+        def render(table, path, **kwargs):
+            self.assertEqual(target.read_bytes(), b"previous")
+            self.assertNotEqual(Path(path), target)
+            self.assertEqual(Path(path).parent, target.parent)
+            self.assertEqual(Path(path).suffix, ".part")
+            Path(path).write_bytes(rendered)
+
+        with patch("morv.ui.report_export.export_pdf", side_effect=render) as export:
+            page.export_pdf_to(str(target))
         from morv.infra import shop
-        export.assert_called_once_with(page.table, "unused.pdf", shop=shop.load(self.con),
+        part = export.call_args.args[1]
+        export.assert_called_once_with(page.table, part, shop=shop.load(self.con),
                                        operator=self.session.user.display_name)
+        self.assertEqual(target.read_bytes(), rendered)
+        self.assertFalse(Path(part).exists())
 
     def test_pdf_compact_identity_and_fixed_footer_on_every_page(self):
         from dataclasses import replace

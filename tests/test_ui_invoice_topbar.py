@@ -36,12 +36,12 @@ class InvoiceTopbarTest(PosFixture):
 
     def test_pos_header_moves_into_topbar(self):
         win = self.window("pos")
-        p = win.pages["pos"]
+        p = win.pages["sales"].form_page
 
         self.assertEqual(win._topbar.height(), 60)
         self.assertTrue(win._detail_host.isAncestorOf(p.cancel_btn))
         self.assertTrue(p.cancel_btn.isVisible())
-        self.assertEqual(win.title.text(), "نقطة البيع")
+        self.assertEqual(win.title.text(), "المبيعات")
 
         win.go_key("home")
         self.settle()
@@ -54,7 +54,7 @@ class InvoiceTopbarTest(PosFixture):
         from PySide6.QtCore import QSize
 
         win = self.window("pos")
-        p = win.pages["pos"]
+        p = win.pages["sales"].form_page
         button = p.cancel_btn
 
         self.assertTrue(win._detail_host.isAncestorOf(button))

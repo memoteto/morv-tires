@@ -15,7 +15,7 @@ from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted
 
 class ReconciliationDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مطابقة البنك والمحافظ", parent, width=560)
+        super().__init__("مطابقة البنك والمحافظ", parent, size="medium")
         self.session, self.saved, self._last = session, None, None
         self._key = uuid.uuid4().hex
         self._names = treasury_view.account_names(session.con, br.ACCOUNTS)
@@ -66,7 +66,7 @@ class ReconciliationDialog(Modal):
 
     def _refresh(self) -> None:
         con, code = self.session.con, self.account.currentData()
-        book = self._program()
+        book = self._shown_book = self._program()
         self.program.setText(ltr(fmt(book)) if book is not None else "—")
         self._last = br.latest(con, code)
         if self._last:
@@ -80,7 +80,8 @@ class ReconciliationDialog(Modal):
         self._diff()
 
     def _diff(self) -> None:
-        book = self._program()
+        # Keep the displayed snapshot until the account/date is refreshed.
+        book = self._shown_book
         try:
             diff = parse_money(self.statement.text()) - book
         except (MoneyError, TypeError):
@@ -98,7 +99,7 @@ class ReconciliationDialog(Modal):
         except MoneyError as e:
             self.notice.show_message(f"رصيد الكشف: {e}")
             return
-        book = self._program()
+        book = self._shown_book
         if book is None:
             self.notice.show_message("تاريخ الرصيد غير صالح")
             return
@@ -107,7 +108,7 @@ class ReconciliationDialog(Modal):
                 self.saved = br.reconcile_fee(
                     self.session.con, self.session.user, request_key=self._key, account=self.account.currentData(),
                     statement_date=self.date.text().strip(), statement_balance=statement,
-                    reference=self.reference.text())
+                    expected_program=self._shown_book, reference=self.reference.text())
             else:
                 self.saved = br.reconcile(
                     self.session.con, self.session.user, request_key=self._key, account=self.account.currentData(),
@@ -127,7 +128,7 @@ class ReconciliationDialog(Modal):
 
 class CancelReconciliationDialog(Modal):
     def __init__(self, session, reconciliation_id: int, parent=None):
-        super().__init__("إلغاء محضر مطابقة", parent, width=480)
+        super().__init__("إلغاء محضر مطابقة", parent, size="small")
         self.session, self.reconciliation_id, self.saved = session, reconciliation_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويبقى المحضر الأصلي في السجل، ثم يمكن المطابقة من جديد."))

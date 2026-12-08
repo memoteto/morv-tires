@@ -6,6 +6,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import inventory, lot_prices, stock_view
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.lot_price_dialog import LotPriceDialog
 from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog, StockAdjustmentDialog
 from morv.ui.widgets import info
@@ -16,7 +17,7 @@ MOVE_LABELS = {"receipt": "استلام", "issue": "صرف", "return": "مرتج
 
 
 def _cost_ok(session, con=None) -> bool:
-    return session.can("purchases.post", con) or session.can("items.cost_view", con)
+    return session.can_read("purchases.post", con) or session.can("items.cost_view", con)
 
 
 class LotsPage(ListPage):
@@ -93,8 +94,11 @@ class LotsPage(ListPage):
             self.summary_note("لا توجد حركات مسجلة لهذه الدفعة.")
 
     def open_prices(self, lot_id: int) -> None:
+        if self.session.readonly:
+            return
         if LotPriceDialog(self.session, lot_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=lot_id)
+            notify(self, "تم حفظ أسعار الدفعة بنجاح")
 
 
 class StockPage(ListPage):
@@ -174,8 +178,11 @@ class StockPage(ListPage):
             self.actions(adjust, history)
 
     def open_adjustment(self, item_id: int) -> None:
+        if self.session.readonly:
+            return
         if StockAdjustmentDialog(self.session, item_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=item_id)
+            notify(self, "تم تسجيل تسوية الجرد بنجاح")
 
     def open_history(self) -> None:
         AdjustmentsHistoryDialog(self.session, self).exec()
@@ -186,4 +193,4 @@ class StockPage(ListPage):
         if problems:
             info(self, "المطابقة", f"وُجدت {len(problems)} فروق:\n" + "\n".join(problems[:15]), error=True)
         else:
-            info(self, "المطابقة", "متطابق: الدفعات والحركات وطبقات التكلفة والقيود بلا أي فرق.")
+            notify(self, "متطابق: الدفعات والحركات وطبقات التكلفة والقيود بلا أي فرق.")

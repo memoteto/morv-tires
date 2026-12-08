@@ -11,7 +11,8 @@ _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 
 _FK_OFF = {(13, "installment_returns"), (29, "stock_adjustments"),
            (31, "opening_inventory"), (37, "sale_output_vat"),
-           (40, "stock_issue_return_journal"), (41, "vat_treasury_movements")}   # rebuild parent tables with live children
+           (40, "stock_issue_return_journal"), (41, "vat_treasury_movements"),
+           (59, "supplier_offer_identity")}   # rebuild parent tables with live children
 
 _BOOTSTRAP = """CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER PRIMARY KEY,
@@ -113,6 +114,11 @@ def migrate(con: sqlite3.Connection, migrations=None, before_apply=None) -> list
                 con.execute("ROLLBACK")
             if isinstance(e, MigrationError):
                 raise
+            if mig.version == 66 and "financial_history_consistent" in str(e):
+                from morv.infra.document_seals import historical_anomalies
+                rows = historical_anomalies(con)
+                sample = ", ".join(f"{kind}:{doc}" for kind, doc, *_ in rows[:20])
+                raise MigrationError(f"مستندات مالية غير متطابقة ({len(rows)}): {sample}؛ لم تُعدّل البيانات") from e
             raise MigrationError(f"فشلت الترقية {mig.version:04d}_{mig.name}: {e}") from e
         finally:
             if rebuild_returns:

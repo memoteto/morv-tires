@@ -1,18 +1,24 @@
 """Customers screen: searchable list, row preview, add and edit dialog."""
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
-                               QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLineEdit, QListWidget,
+                               QPlainTextEdit, QPushButton, QSpinBox)
 
 from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import customer_statement, customers
 from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
-from morv.ui.modal import Modal
+from morv.ui.notifications import notify
+from morv.ui.modal import Modal, SectionedFormModal
 from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
+from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.email_contact_field import EmailContactField
+from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
 
@@ -58,6 +64,8 @@ class CustomersPage(ListPage):
         contact.append(("العنوان", c.address))
         if c.work_place:
             contact.append(("جهة العمل", c.work_place))
+        if c.email:
+            contact.append(("البريد الإلكتروني", ltr(c.email)))
         self.summary_section("بيانات التواصل", "phone")
         self.summary_details(contact)
         self.summary_section("بيانات الائتمان", "cash")
@@ -73,8 +81,8 @@ class CustomersPage(ListPage):
                 for v in c.vehicles])
         else:
             self.summary_note("لا توجد مركبات مسجلة.")
-        self.summary_section("موافقة واتساب", "phone")
-        self.summary_details([("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق")])
+        self.summary_section("تذكيرات الأقساط", "phone")
+        self.summary_details([("السماح العام بالتذكير", "موافق" if c.whatsapp_ok else "لم يوافق")])
         self.summary_note("آخر زيارة ومواعيد الصيانة تظهر هنا في إصدار لاحق.")
         # Four account actions behind one button: stacked full-width they took more of the preview
         # than the customer's own data, and pushed the credit section out of sight
@@ -93,6 +101,21 @@ class CustomersPage(ListPage):
         else:
             self.actions(self.account_btn)
 
+        communication = []
+        if can_view_history(self.session, "customer"):
+            communication.append(("customer.whatsapp.history", "سجل التواصل",
+                                  lambda: open_history(self, self.session, "customer", c.id, c.name),
+                                  "fa6-clock-rotate-left"))
+        if can_preview_statement(self.session, "customer", c.id):
+            communication.append(("customer.whatsapp.statement", "كشف حساب واتساب",
+                                  lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
+                                  "fa6-whatsapp"))
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "customer", c.id):
+            communication.append(("customer.email.documents", "إرسال بالبريد",
+                                  lambda: open_documents(self, self.session, "customer", c.id), "fa6-envelope"))
+        self.record_feature_actions(communication)
+
     def open_statement(self, c: Customer) -> None:
         con = self.session.con
         dlg = CustomerStatementDialog(
@@ -103,10 +126,12 @@ class CustomersPage(ListPage):
         dlg = ReceiptDialog(self.session, c.id, c.name, self)
         if dlg.exec() == QDialog.Accepted:
             self.reload(keep_id=c.id)
+            notify(self, "تم تسجيل سند القبض بنجاح", c.name)
 
     def open_deposit(self, c: Customer) -> None:
         if DepositDialog(self.session, c.id, c.name, self).exec() == QDialog.Accepted:
             self.reload(keep_id=c.id)
+            notify(self, "تم تسجيل عملية العربون بنجاح", c.name)
 
     def open_documents(self, c: Customer) -> None:
         dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self)
@@ -119,6 +144,7 @@ class CustomersPage(ListPage):
         if ask(self, verb, f"{verb} العميل «{c.name}»؟" + (" لن يظهر في البيع." if c.active else ""), danger=c.active):
             customers.set_active(self.session.con, self.session.user, c.id, not c.active)
             self.reload(keep_id=c.id)
+            notify(self, f"تم {verb} العميل", c.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -126,20 +152,24 @@ class CustomersPage(ListPage):
         dlg = CustomerDialog(self.session, customers.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات العميل بنجاح")
 
 
-class CustomerDialog(Modal):
+class CustomerDialog(SectionedFormModal):
     def __init__(self, session, c: Customer | None, parent=None):
-        super().__init__("تعديل عميل" if c else "عميل جديد", parent)
+        super().__init__("تعديل عميل" if c else "عميل جديد", parent, basic_icon="user",
+                         details_title="بيانات التقسيط والآجل")
         self.session = session
         self.c = c
         self.saved = None
         self.vehicles: list[Vehicle] = list(c.vehicles) if c else []
-        lay = self.body
+        lay = self.basic_fields
         self.name = QLineEdit(c.name if c else "")
         self.name.setPlaceholderText("الاسم ثلاثي على الأقل")
         self.mobile = ltr_edit("01xxxxxxxxx")
         self.mobile.setText(c.mobile if c else "")
+        self.mobile2 = ltr_edit("01xxxxxxxxx")
+        self.mobile2.setText(c.mobile2 if c else "")
         self.level = QComboBox()
         for k, v in customers.LEVELS.items():
             self.level.addItem(v, k)
@@ -152,12 +182,16 @@ class CustomerDialog(Modal):
             self.ctype.setCurrentIndex(list(customers.TYPES).index(c.customer_type))
         self.address = QLineEdit(c.address if c else "")
         self.notes = QPlainTextEdit(c.notes if c else "")
-        self.notes.setPlaceholderText("تظهر للكاشير تلقائيًا عند اختيار العميل في الفاتورة")
+        self.notes.setPlaceholderText("تظهر للكاشير عند اختيار العميل في الفاتورة")
         self.notes.setFixedHeight(64)
         lay.addWidget(AdaptiveFields([
             field("اسم العميل *", self.name), field("رقم الموبايل *", self.mobile),
             field("فئة السعر", self.level, locked=not self.level.isEnabled()), field("نوع العميل", self.ctype),
         ]))
+        self.wa = ConsentCheckBox(session, "customer", c, self.mobile, self.mobile2)
+        lay.addWidget(self.wa)
+        self.email_contact = EmailContactField(c)
+        lay.addWidget(self.email_contact)
         lay.addWidget(field("العنوان", self.address))
         lay.addWidget(field("ملاحظات", self.notes))
 
@@ -175,16 +209,10 @@ class CustomerDialog(Modal):
         lay.addWidget(self.vlist)
         self._refresh_vehicles()
 
-        self.more = QCheckBox("بيانات التقسيط والآجل")
-        lay.addWidget(self.more)
-        self.more_box = QWidget()
-        mf = QVBoxLayout(self.more_box)
-        mf.setContentsMargins(0, 0, 0, 0)
+        mf = self.detail_fields
         self.national_id = ltr_edit("14 رقمًا")
         self.national_id.setText(c.national_id if c else "")
         self.work = QLineEdit(c.work_place if c else "")
-        self.mobile2 = ltr_edit("01xxxxxxxxx")
-        self.mobile2.setText(c.mobile2 if c else "")
         self.limit = ltr_edit("0 = لا يُسمح بالآجل")
         self.limit.setText(fmt(c.credit_limit) if c and c.credit_limit else "")
         self.days = QSpinBox()
@@ -192,8 +220,6 @@ class CustomerDialog(Modal):
         self.days.setValue(c.credit_days if c else 0)
         self.tax = ltr_edit("للشركات فقط")
         self.tax.setText(c.tax_id if c else "")
-        self.wa = QCheckBox("يوافق العميل على تلقي تذكيرات الأقساط عبر واتساب")
-        self.wa.setChecked(bool(c and c.whatsapp_ok))
         mf.addWidget(field("الرقم القومي", self.national_id))
         hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
         hint.setWordWrap(True)
@@ -205,13 +231,8 @@ class CustomerDialog(Modal):
             self.limit_field, field("مدة السداد (أيام)", self.days),
         ]))
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
-        mf.addWidget(self.wa)
-        self.more_box.setVisible(False)
-        lay.addWidget(self.more_box)
-        self.more.toggled.connect(self.more_box.setVisible)
-        self.more.toggled.connect(self.request_content_fit)
-        if c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit, c.tax_id, c.whatsapp_ok)):
-            self.more.setChecked(True)
+        self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
+                                                 c.tax_id)))
 
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
@@ -246,10 +267,14 @@ class CustomerDialog(Modal):
         c = Customer(self.c.id if self.c else None, self.name.text(), self.mobile.text(), self.mobile2.text(),
                      self.national_id.text(), self.ctype.currentData(), self.level.currentData(), limit,
                      self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
-                     self.notes.toPlainText(), self.wa.isChecked(), True, self.vehicles)
+                     self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
+                     True, self.vehicles)
+        c.email, c.email_ok = self.email_contact.values()
         try:
-            self.saved = (customers.update if self.c else customers.create)(self.session.con, self.session.user, c)
-        except customers.CustomerError as e:
+            options = {**self.wa.save_options(), **self.email_contact.save_options()}
+            self.saved = (customers.update if self.c else customers.create)(
+                self.session.con, self.session.user, c, **options)
+        except (customers.CustomerError, WhatsAppError) as e:
             self.notice.show_message(str(e))
             return
         self.accept()
@@ -277,7 +302,7 @@ class VehicleDialog(Modal):
             field("مقاس الإطار الأمامي", self.tire_f), field("مقاس الإطار الخلفي", self.tire_r),
             field("مقاس البطارية", self.battery), field("آخر عداد كم", self.odo),
         ]))
-        self.add_footer("إضافة", self.go)
+        self.add_footer("إضافة مركبة", self.go)
 
     def go(self) -> None:
         if not any((self.make.text().strip(), self.model.text().strip(), self.plate.text().strip())):

@@ -130,23 +130,208 @@ class BankReconciliationTest(unittest.TestCase):
 
     def test_statement_shortfall_can_be_booked_as_a_bank_fee_and_reconciled_in_one_call(self):
         doc = br.reconcile_fee(self.con, self.admin, request_key="fee-key-0001", account="1210",
-                               statement_date="2026-10-31", statement_balance=695000, reference="كشف أكتوبر")
+                               statement_date="2026-10-31", statement_balance=695000, expected_program=700000,
+                               reference="كشف أكتوبر")
         self.assertEqual(doc.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
         self.assertEqual(br.program_balance(self.con, "1210", "2026-10-31"), 695000)
         again = br.reconcile_fee(self.con, self.admin, request_key="fee-key-0001", account="1210",
-                                 statement_date="2026-10-31", statement_balance=695000)
+                                 statement_date="2026-10-31", statement_balance=695000, expected_program=700000,
+                                 reference="كشف أكتوبر")
         self.assertTrue(again.replayed)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
         self.assertFalse(br.drifted(self.con, "1210"))
 
+    def fee(self, key, balance, reference=None, day="2026-10-31", expected=None, con=None, by=None):
+        con = con or self.con
+        if expected is None:
+            expected = br.program_balance(con, "1210", day)
+        return br.reconcile_fee(con, by or self.admin, request_key=key, account="1210", statement_date=day,
+                                statement_balance=balance, expected_program=expected, reference=reference)
+
+    def snapshot(self):
+        return (ledger.account_balance(self.con, "5260"), br.program_balance(self.con, "1210", "2026-10-31"),
+                self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0],
+                self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0],
+                self.con.execute("SELECT count(*) FROM bank_reconciliations").fetchone()[0],
+                self.con.execute("SELECT count(*) FROM audit_log").fetchone()[0])
+
+    def legacy_fee(self, key, balance, reference=None, day="2026-10-31"):
+        """Rebuilds the end state of the pre-fix code: a committed fee, then a plain reconcile record."""
+        from morv.infra import treasury
+        shortfall = br.program_balance(self.con, "1210", day) - balance
+        with transaction(self.con):
+            treasury.post_movement_in_transaction(
+                self.con, self.admin, request_key=f"{key}-fee", kind="expense", amount=shortfall,
+                memo="رسوم بنكية حسب كشف الحساب", money_account="1210", other_account="5260", movement_date=day,
+                reference=reference, confirmed=True)
+        legacy = br._digest("reconcile", "1210", day, balance, balance, reference, None)
+        with transaction(self.con):
+            return br._record(self.con, self.admin, key, legacy, "1210", day, balance, balance, reference, None)
+
+    def test_duplicate_date_fee_rolls_back_the_expense_completely(self):
+        self.fee("fee-key-0001", 695000)
+        before = self.snapshot()
+        with self.assertRaises(ReconciliationError):
+            self.fee("fee-key-0002", 694000)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_fee_key_replay_with_a_changed_payload_is_refused_without_writes(self):
+        self.fee("fee-key-0001", 695000, "كشف أكتوبر")
+        before = self.snapshot()
+        for balance, reference, day in ((694000, "كشف أكتوبر", "2026-10-31"), (695000, "غيره", "2026-10-31"),
+                                        (695000, "كشف أكتوبر", "2026-10-30")):
+            with self.assertRaises(ReconciliationError):
+                self.fee("fee-key-0001", balance, reference, day, expected=700000)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fee_failure_after_the_expense_leaves_nothing_behind(self):
+        before = self.snapshot()
+        original = br._record
+        def boom(*args, **kwargs):
+            raise ReconciliationError("عطل مقصود")
+        br._record = boom
+        try:
+            with self.assertRaises(ReconciliationError):
+                self.fee("fee-key-0001", 695000)
+        finally:
+            br._record = original
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fee_refuses_a_program_balance_that_changed_after_the_preview(self):
+        seen = br.program_balance(self.con, "1210", "2026-10-31")
+        self.post("2026-10-25", "1210", 2000)
+        before = self.snapshot()
+        with self.assertRaises(ReconciliationError) as caught:
+            self.fee("fee-key-0001", 695000, expected=seen)
+        self.assertIn("تغيّر رصيد البرنامج", str(caught.exception))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fee_amount_is_exactly_what_the_user_saw(self):
+        self.fee("fee-key-0001", 695000, expected=700000)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
+
+    def test_one_request_key_cannot_be_reused_for_the_other_operation(self):
+        self.fee("fee-key-0001", 695000)
+        before = self.snapshot()
+        with self.assertRaises(ReconciliationError):
+            self.rec_with("fee-key-0001", 695000, 695000)
+        self.assertEqual(self.snapshot(), before)
+        self.rec_with("plain-key-01", 700000, 700000, day="2026-10-30")
+        before = self.snapshot()
+        with self.assertRaises(ReconciliationError):
+            self.fee("plain-key-01", 695000, day="2026-10-30", expected=700000)
+        self.assertEqual(self.snapshot(), before)
+
+    def rec_with(self, key, statement, expected, day="2026-10-31"):
+        return br.reconcile(self.con, self.admin, request_key=key, account="1210", statement_date=day,
+                            statement_balance=statement, expected_program=expected)
+
+    def test_records_created_before_the_fix_still_replay_and_conflict_correctly(self):
+        self.legacy_fee("old-fee-key1", 695000, "كشف أكتوبر")
+        before = self.snapshot()
+        again = self.fee("old-fee-key1", 695000, "كشف أكتوبر", expected=700000)
+        self.assertTrue(again.replayed)
+        for changed in (695000, 700001, 699999):
+            with self.assertRaises(ReconciliationError):
+                self.fee("old-fee-key1", 695000, "كشف أكتوبر", expected=changed)
+        with self.assertRaises(ReconciliationError):
+            self.fee("old-fee-key1", 694000, "كشف أكتوبر", expected=700000)
+        with self.assertRaises(ReconciliationError):
+            self.fee("old-fee-key1", 695000, "غيره", expected=700000)
+        with self.assertRaises(ReconciliationError):
+            br.reconcile(self.con, self.admin, request_key="old-fee-key1", account="1210",
+                         statement_date="2026-10-31", statement_balance=695000, expected_program=695000,
+                         reference="كشف أكتوبر")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unrelated_fee_suffix_does_not_identify_a_legacy_fee_record(self):
+        from morv.infra import treasury
+        self.rec_with("plain-key-01", 700000, 700000)
+        with transaction(self.con):
+            treasury.post_movement_in_transaction(
+                self.con, self.admin, request_key="plain-key-01-fee", kind="expense",
+                amount=1000, memo="رسوم بنكية حسب كشف الحساب", money_account="1230",
+                other_account="5260", movement_date="2026-10-31", confirmed=True)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            self.fee("plain-key-01", 700000, expected=701000)
+        self.assertTrue(self.rec_with("plain-key-01", 700000, 700000).replayed)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_a_plain_record_is_not_taken_for_a_fee_record(self):
+        self.rec_with("plain-key-01", 700000, 700000)
+        with self.assertRaises(ReconciliationError):
+            self.fee("plain-key-01", 700000, expected=700000)
+
+    def run_threads(self, jobs):
+        import threading
+        barrier, out = threading.Barrier(len(jobs)), [None] * len(jobs)
+
+        def work(i, key, balance):
+            con = open_main_db(self.dir / "br.db")
+            try:
+                by = users.login(con, "admin", "Admin12345")
+                barrier.wait()
+                try:
+                    out[i] = self.fee(key, balance, con=con, by=by, expected=700000)
+                except ReconciliationError as e:
+                    out[i] = e
+            finally:
+                con.close()
+        threads = [threading.Thread(target=work, args=(i, *job)) for i, job in enumerate(jobs)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        return out
+
+    def test_concurrent_same_key_posts_one_fee_and_replays_the_other(self):
+        out = self.run_threads([("fee-key-0001", 695000)] * 2)
+        self.assertFalse(any(isinstance(r, Exception) for r in out), out)
+        self.assertEqual(sorted(r.replayed for r in out), [False, True])
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM bank_reconciliations").fetchone()[0], 1)
+
+    def test_concurrent_different_keys_same_account_and_day_post_one_fee_only(self):
+        out = self.run_threads([("fee-key-0001", 695000), ("fee-key-0002", 695000)])
+        errors = [r for r in out if isinstance(r, Exception)]
+        self.assertEqual(len(errors), 1, out)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 5000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM bank_reconciliations").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 1)
+
+    def test_orphan_scan_is_exact_and_read_only(self):
+        from morv.infra import treasury
+        from tools.orphan_bank_fees import orphans
+        self.fee("fee-key-0001", 695000)
+        self.legacy_fee("old-fee-key1", 694000, day="2026-10-30")
+        def lone(key, day, account="1210", other="5260"):
+            with transaction(self.con):
+                return treasury.post_movement_in_transaction(
+                    self.con, self.admin, request_key=key, kind="expense", amount=1000, memo="رسوم",
+                    money_account=account, other_account=other, movement_date=day, confirmed=True)
+        lone("lost-key-1-fee", "2026-10-29")
+        reversed_ = lone("rev-key-001-fee", "2026-10-27")
+        treasury.reverse_movement(self.con, self.admin, request_key="rev-key-0001", movement_id=reversed_.id,
+                                  memo="عكس")
+        path = self.dir / "br.db"
+        before = self.con.execute("PRAGMA data_version").fetchone()[0]
+        found = [row[4] for row in orphans(str(path))]
+        self.assertIn("lost-key-1-fee", found)
+        self.assertNotIn("fee-key-0001-fee", found)
+        self.assertNotIn("old-fee-key1-fee", found)
+        self.assertNotIn("rev-key-001-fee", found)
+        self.assertEqual(self.con.execute("PRAGMA data_version").fetchone()[0], before)
+
     def test_fee_booking_refuses_a_statement_that_is_not_lower(self):
         with self.assertRaises(ReconciliationError):
             br.reconcile_fee(self.con, self.admin, request_key="fee-key-0002", account="1210",
-                             statement_date="2026-10-31", statement_balance=700000)
+                             statement_date="2026-10-31", statement_balance=700000, expected_program=700000)
         with self.assertRaises(ReconciliationError):
             br.reconcile_fee(self.con, self.clerk, request_key="fee-key-0003", account="1210",
-                             statement_date="2026-10-31", statement_balance=690000)
+                             statement_date="2026-10-31", statement_balance=690000, expected_program=700000)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 0)
 
     def test_safe_gap_warns_until_a_count_covers_the_last_movement(self):

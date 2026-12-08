@@ -39,6 +39,31 @@ class EntryArgumentsTest(unittest.TestCase):
         self.assertEqual([], leaks, "a built copy would ship with these")
 
 
+
+class RestoreAdmissionTest(unittest.TestCase):
+    def test_restore_admission_checks_the_actual_license_and_reports_refusal(self):
+        from unittest.mock import Mock
+        from morv.app.main import _restore_allowed
+        from morv.infra.license_gate import LicenseGate
+        from tests import test_license_state
+        from tests.test_licensing import DAY, START
+
+        clock = test_license_state.LicenseStateTest()
+        clock.setUp()
+        self.addCleanup(clock.doCleanups)
+        gate = LicenseGate(clock.store)
+        gate.activate(clock.token(days=1))
+        warn = Mock()
+        self.assertTrue(_restore_allowed(None, warn))
+        self.assertTrue(_restore_allowed(gate, warn))
+        warn.assert_not_called()
+        clock.wall = START + DAY
+        clock.tick = DAY * 1_000_000_000
+        self.assertFalse(_restore_allowed(gate, warn))
+        warn.assert_called_once()
+        self.assertIn("الترخيص", warn.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -48,9 +73,11 @@ class ScheduledBackupThreadTest(unittest.TestCase):
     def test_the_worker_is_handed_a_name_and_never_a_connection(self):
         import inspect
         from morv.ui.backup_runner import BackupRunner
-        self.assertEqual(["self", "username", "parent"],
-                         list(inspect.signature(BackupRunner.__init__).parameters),
+        parameters = inspect.signature(BackupRunner.__init__).parameters
+        self.assertEqual(["self", "username", "parent", "license_gate"], list(parameters),
                          "a sqlite connection must not cross a thread boundary")
+        self.assertEqual(parameters["license_gate"].kind, inspect.Parameter.KEYWORD_ONLY)
+        self.assertIsNone(parameters["license_gate"].default)
 
     def test_the_job_opens_and_closes_a_connection_of_its_own(self):
         import inspect

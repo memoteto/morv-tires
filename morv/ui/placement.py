@@ -5,7 +5,7 @@
 # new top-level entry. Adding or removing a section is a structural change the owner must approve,
 # so CI pins this tuple to the shell's NAV (tests/test_ui_placement.py).
 SECTIONS = (
-    "home", "pos", "sales", "purchases", "inventory",
+    "home", "sales", "purchases", "inventory",
     "customers", "suppliers", "installments", "treasury", "reports", "settings",
 )
 
@@ -13,8 +13,7 @@ SECTIONS = (
 # section to a different page, or renaming its owner, also needs the owner's approval.
 SECTION_OWNER = {
     "home": "DashboardPage",
-    "pos": "PosPage",
-    "sales": "SalesPage",
+    "sales": "SalesWorkspace",
     "purchases": "PurchasesPage",
     "inventory": "InventoryPage",
     "customers": "CustomersPage",
@@ -28,7 +27,7 @@ SECTION_OWNER = {
 
 # Feature IDs use the owning domain, not the page on which someone wants a shortcut.
 DOMAIN_OWNER = {
-    "home": "home", "pos": "pos", "sale": "sales", "purchase": "purchases",
+    "home": "home", "pos": "sales", "sale": "sales", "purchase": "purchases",
     "inventory": "inventory", "customer": "customers", "supplier": "suppliers",
     "installment": "installments", "treasury": "treasury", "report": "reports",
     "settings": "settings",
@@ -41,10 +40,33 @@ SLOTS = (
 
 # Placement decisions for the current costing phases; no feature is implemented by this data.
 FEATURE_SLOT = {
+    **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
+    "home.search.open": "page_actions",
+    **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
+    "purchase.rfq.prices": "page_actions",
+    "purchase.offers.clear": "page_actions",
+    "purchase.offers.compare": "page_actions",
+    **{f"purchase.offers.{name}": "record_actions" for name in ("edit","history","withdraw","availability","awards","documents")},
     "purchase.acquisition_cost.create": "record_actions",
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.quote.edit": "record_actions",
+    **{f"sale.quote.storage.{name}": "record_actions" for name in ("trash", "archive", "active")},
+    **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
+    "sale.email.documents": "record_actions",
+    "purchase.email.documents": "record_actions",
+    "customer.email.documents": "record_actions",
+    "supplier.email.documents": "record_actions",
+    "installment.email.documents": "record_actions",
+    "sale.whatsapp.preview": "record_actions",
+    "sale.whatsapp.returns": "record_actions",
+    "customer.whatsapp.statement": "record_actions",
+    "supplier.whatsapp.statement": "record_actions",
+    "customer.whatsapp.history": "record_actions",
+    "supplier.whatsapp.history": "record_actions",
+    "installment.whatsapp.reminder": "record_actions",
+    "installment.whatsapp.receipts": "record_actions",
     "purchase.tax.apply": "invoice_fields",
     "pos.tax.apply": "invoice_fields",
     "settings.tax.configure": "settings_fields",
@@ -58,15 +80,27 @@ FEATURE_SLOT = {
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
+    "treasury.personal_claims.view": "page_actions",
+    "inventory.defective.history": "page_actions",
+    "inventory.defective.classify": "record_actions",
+    "inventory.defective.impair": "record_actions",
+    "inventory.defective.recover": "record_actions",
+    "inventory.defective.repair": "record_actions",
+    "inventory.defective.sell": "record_actions",
+    "inventory.defective.supplier_return": "record_actions",
 }
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
 LIST_HOSTS = {
+    ("purchase_requests_page", "PurchaseRequestsPage"): "purchases",
+    ("rfq_page", "RfqPage"): "purchases",
     ("purchases_page", "PurchasesListPage"): "purchases",
     ("sales_page", "SalesPage"): "sales",
+    ("sale_quotes_page", "SaleQuotesPage"): "sales",
     ("inventory_page", "ItemsPage"): "inventory",
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
+    ("defective_page", "DefectivePage"): "inventory",
     ("customers_page", "CustomersPage"): "customers",
     ("suppliers_page", "SuppliersPage"): "suppliers",
     ("installments_page", "ContractsPage"): "installments",
@@ -75,12 +109,27 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
+       for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
+    "sale.email.documents": ("sales_page", "SalesPage"),
+    "purchase.email.documents": ("purchases_page", "PurchasesListPage"),
+    "customer.email.documents": ("customers_page", "CustomersPage"),
+    "supplier.email.documents": ("suppliers_page", "SuppliersPage"),
+    "installment.email.documents": ("installments_page", "ContractsPage"),
+    "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
+    **{f"sale.quote.storage.{name}": ("sale_quotes_page", "SaleQuotesPage")
+       for name in ("trash", "archive", "active")},
+    **{f"sale.quote.{name}": ("sale_quotes_page", "SaleQuotesPage")
+       for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
     "purchase.acquisition_cost.create": ("purchases_page", "PurchasesListPage"),
     "purchase.acquisition_cost.history": ("purchases_page", "PurchasesListPage"),
     "inventory.valuation.create": ("stock_pages", "StockPage"),
     "inventory.valuation.create_for_item": ("stock_pages", "StockPage"),
     "inventory.valuation.history": ("stock_pages", "StockPage"),
     "inventory.lot_price.set": ("stock_pages", "LotsPage"),
+    "treasury.personal_claims.view": ("treasury_page", "TreasuryPage"),
+    **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
+       for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
 
 

@@ -1,6 +1,8 @@
 """Read and write the settings table."""
 import sqlite3
 
+from morv.infra.db.connection import _license_maintenance
+
 
 def get(con: sqlite3.Connection, key: str, default: str = "") -> str:
     row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
@@ -13,3 +15,12 @@ def put(con: sqlite3.Connection, key: str, value: str) -> None:
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
         "updated_at=strftime('%Y-%m-%d %H:%M:%S','now','localtime')",
         (key, str(value)))
+
+_UI_PREFERENCES = frozenset(("ui.font_family", "ui.font_size", "ui.theme", "ui.sidebar_collapsed"))
+
+
+def put_preference(con, key: str, value: str) -> None:
+    if key not in _UI_PREFERENCES:
+        raise ValueError("not a UI preference")
+    with _license_maintenance(con, "preference"):
+        put(con, key, value)

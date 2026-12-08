@@ -1,12 +1,13 @@
 """The one modal window of the app, without an OS title bar."""
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
+                               QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from morv.ui import icons, tokens
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, activate_button, danger_button, primary_button
+from morv.ui.widgets import Notice, activate_button, danger_button, primary_button, section_card
 
 
 class _ContentFitFilter(QObject):
@@ -17,17 +18,21 @@ class _ContentFitFilter(QObject):
 
 
 class Modal(QDialog):
+    release_on_close = False
+
     def __init__(self, title: str, parent=None, width: int | None = None, *,
                  size: str = "medium", table_mode: bool = False, height: int | None = None,
                  keep_on_screen: bool = True):
         widths = {key: tokens.LAYOUT[f"modal_{key}_width"] for key in ("small", "medium", "large")}
         widths["table"] = tokens.LAYOUT["document_dialog_width"]
+        widths["print_preview"] = tokens.LAYOUT["print_preview_width"]
         if size not in widths:
             raise ValueError(f"Unknown modal size: {size}")
         super().__init__(parent)
-        self.table_mode = table_mode = table_mode or size == "table"
+        self.table_mode = table_mode = table_mode or size in ("table", "print_preview")
         self._preferred_width = widths[size] if width is None else width
-        self._preferred_height = tokens.LAYOUT["document_dialog_height"] if height is None else height
+        height_key = "print_preview_height" if size == "print_preview" else "document_dialog_height"
+        self._preferred_height = tokens.LAYOUT[height_key] if height is None else height
         self._watched_screen = None
         self._screen_connected = False
         self.keep_on_screen = keep_on_screen
@@ -108,6 +113,13 @@ class Modal(QDialog):
         self._apply_screen_limits(screen)
         QShortcut(QKeySequence("Esc"), self, activated=self.reject)
 
+    def exec(self):
+        try:
+            return super().exec()
+        finally:
+            if self.release_on_close:
+                self.deleteLater()
+
     def _apply_screen_limits(self, screen) -> None:
         if screen is None:
             return
@@ -119,6 +131,29 @@ class Modal(QDialog):
             self.setFixedHeight(min(self._preferred_height, limit))
         else:
             self.setMaximumHeight(limit)
+
+    def set_table_content_size(self, width, height):
+        if not self.table_mode:
+            raise ValueError('Table content sizing requires a table modal')
+        if (width, height)==(self._preferred_width, self._preferred_height):
+            return
+        center = self.frameGeometry().center()
+        self._preferred_width, self._preferred_height = width, height
+        self._apply_screen_limits(self.screen())
+        if self.isVisible():
+            self.move(center-self.rect().center())
+            self._clamp_position()
+
+    def set_form_size(self, size: str) -> None:
+        if self.table_mode or size not in ("small", "medium", "large"):
+            raise ValueError(f"Unknown form modal size: {size}")
+        center_x = self.frameGeometry().center().x()
+        self._preferred_width = tokens.LAYOUT[f"modal_{size}_width"]
+        self._apply_screen_limits(self.screen())
+        if self.isVisible():
+            self.move(center_x - self.width() // 2, self.y())
+            self._clamp_position()
+            self.request_content_fit()
 
     def _screen_changed(self, screen) -> None:
         if screen is None:
@@ -155,12 +190,21 @@ class Modal(QDialog):
         self.footer.show()
         return btn
 
+    def add_close_footer(self, on_close=None, *, text: str = "إغلاق") -> QPushButton:
+        btn = primary_button(text)
+        btn.clicked.connect(self.accept if on_close is None else on_close)
+        self.add_footer_widget(btn)
+        return btn
+
     def notify(self, title: str, details: str = "", level: str = "success"):
         """Show a short non-blocking notification without changing the fixed notice."""
         return notify(self, title, details, level)
 
-    def add_footer_widget(self, w) -> None:
-        self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
+    def add_footer_widget(self, w, *, trailing=False) -> None:
+        if trailing:
+            self.footer_layout.addWidget(w)
+        else:
+            self.footer_layout.insertWidget(self.footer_layout.count() - 1, w)
         self.footer.show()
 
     def _fit_height(self) -> None:
@@ -171,6 +215,17 @@ class Modal(QDialog):
         wanted = self.scroll.widget().sizeHint().height()
         self.scroll.setMinimumHeight(max(0, min(wanted, self.maximumHeight() - chrome)))
         self.resize(self.width(), min(self.sizeHint().height(), self.maximumHeight()))
+
+    def fit_wrapped_text(self) -> None:
+        """Give each wrapped label its height at the real width; sizeHint under-reports it."""
+        if self.table_mode:
+            return
+        self.layout().activate()
+        self.scroll.widget().layout().activate()
+        for lbl in self.scroll.widget().findChildren(QLabel):
+            if lbl.wordWrap() and lbl.width() > 0:
+                lbl.setMinimumHeight(max(lbl.minimumHeight(), lbl.heightForWidth(lbl.width())))
+        self.request_content_fit()
 
     def request_content_fit(self, *_args) -> None:
         """Coalesce content changes; retained for existing explicit callers."""
@@ -234,11 +289,45 @@ class Modal(QDialog):
         self._clamp_position()
 
 
+class SectionedFormModal(Modal):
+    def __init__(self, title, parent=None, *, basic_icon, details_title="البيانات الإضافية",
+                 details_icon="phone"):
+        super().__init__(title, parent, size="medium")
+        self.basic_card, self.basic_fields, _ = section_card("البيانات الأساسية", basic_icon, compact=True)
+        self.extra_card, extra_layout, _ = section_card(details_title, details_icon, compact=True)
+        self.more = QCheckBox(f"إظهار {details_title}")
+        self.more_box = QWidget()
+        self.detail_fields = QVBoxLayout(self.more_box)
+        self.detail_fields.setContentsMargins(0, 0, 0, 0)
+        self.detail_fields.setSpacing(tokens.LAYOUT["compact_card_spacing"])
+        self.more_box.hide()
+        extra_layout.addWidget(self.more_box)
+        extra_layout.addStretch(1)
+
+    def finish_sections(self, *, expanded=False):
+        self.basic_fields.addWidget(self.more)
+        self.basic_fields.addStretch(1)
+        layout = tokens.LAYOUT
+        panel_minimum = 2 * layout["form_field_min"] + layout["pane_gap"] + 2 * layout["compact_card_padding_x"]
+        self.sections = AdaptiveFields([self.basic_card, self.extra_card], minimum_width=panel_minimum)
+        self.body.addWidget(self.sections)
+        self.extra_card.hide()
+        self.more.toggled.connect(self._toggle_details)
+        self.more.setChecked(bool(expanded))
+
+    def _toggle_details(self, expanded: bool) -> None:
+        self.more_box.setVisible(expanded)
+        self.extra_card.setVisible(expanded)
+        self.set_form_size("large" if expanded else "medium")
+
+
 class Confirm(Modal):
     def __init__(self, title: str, text: str, parent=None, danger: bool = False, yes_text: str = "نعم"):
         super().__init__(title, parent, size="small")
         lbl = QLabel(text)
         lbl.setWordWrap(True)
+        # A wrapped label's sizeHint is shorter than its height at the real width (measured 84 vs 105 px).
+        lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
         self.add_footer(yes_text, self.accept, "لا", danger=danger)
 
@@ -249,15 +338,20 @@ class Message(Modal):
         n = Notice()
         n.show_message(text, "error" if error else "success")
         self.body.addWidget(n)
-        ok = primary_button("حسنًا")
-        ok.clicked.connect(self.accept)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_close_footer(text="حسنًا")
 
 
 def ask(parent, title: str, text: str, danger: bool = False) -> bool:
-    return Confirm(title, text, parent, danger).exec() == QDialog.DialogCode.Accepted
+    dialog = Confirm(title, text, parent, danger)
+    try:
+        return dialog.exec() == QDialog.DialogCode.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 def info(parent, title: str, text: str, error: bool = False) -> None:
-    Message(title, text, parent, error).exec()
+    dialog = Message(title, text, parent, error)
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()

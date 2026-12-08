@@ -11,12 +11,14 @@ from morv.core import installment_tax as tax_calc
 from morv.core import installments as calc
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import installment_tax, installment_view, installments, tax_settings
+from morv.core.whatsapp import WhatsAppError
+from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage, TupleModel
+from morv.ui.notifications import notify
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
-                              primary_button, ro_field)
+                              primary_button, ro_field, space_button_icon)
 
 DOWN_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"))
 COLLECT_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"),
@@ -35,6 +37,8 @@ class InstallmentsPage(QStackedWidget):
         self.addWidget(self.list_page)
 
     def open_form(self, sale: tuple) -> None:
+        if self.session.readonly:
+            return
         if self.form_page is not None:
             self.removeWidget(self.form_page)
             self.form_page.deleteLater()
@@ -52,6 +56,8 @@ class InstallmentsPage(QStackedWidget):
         self.open_form(sale)
 
     def open_collect(self, contract_id: int) -> None:
+        if self.session.readonly:
+            return
         if self.collect_page is not None:
             self.removeWidget(self.collect_page)
             self.collect_page.deleteLater()
@@ -71,6 +77,7 @@ class ContractsPage(ListPage):
     title = "التقسيط والتحصيل"
     add_label = "عقد تقسيط جديد"
     search_placeholder = "اسم العميل أو رقم الموبايل (F2)"
+    filters = [("all", "الكل"), ("reminders", "تذكيرات اليوم")]
     columns = [
         ("العميل", lambda r: r[2]),
         ("العقد", lambda r: ltr(r[1])),
@@ -85,6 +92,7 @@ class ContractsPage(ListPage):
         self.stack = stack
         self.notice = Notice()
         self._kpis = None
+        self._reminder_count = None
         self._kpi_values: dict[str, tuple] = {}
         self._kpi_buttons: dict[str, QPushButton] = {}
         super().__init__(session)       # Qt refuses attributes set before its own init
@@ -126,7 +134,8 @@ class ContractsPage(ListPage):
             return
         dlg = ReverseInterestDialog(self.session, self)
         if dlg.exec() and dlg.saved:
-            self.notice.show_message("عُكس الاعتراف؛ الشهر جاهز للاعتراف من جديد", "success")
+            self.notice.show_message("")
+            notify(self, "تم عكس الاعتراف", "الشهر جاهز للاعتراف من جديد")
 
     def recognise_interest(self) -> None:
         if not self.session.can("installments.manage", self.session.con):
@@ -134,29 +143,35 @@ class ContractsPage(ListPage):
             return
         dlg = InterestRecognitionDialog(self.session, self)
         if dlg.exec() and dlg.saved:
-            self.notice.show_message(f"رُحِّلت فوائد {dlg.saved.posted} شهر", "success")
+            self.notice.show_message("")
+            notify(self, "تم الاعتراف بالفوائد", f"رُحِّلت فوائد {dlg.saved.posted} شهر")
 
     def _pick_kpi(self, key: str) -> None:
         self.set_filter("all" if self.filter_key == key else key)
 
-    def set_filter(self, key) -> None:
-        self.filter_key = key
+    def set_filter(self, key, **kwargs) -> None:
         for k, b in self._kpi_buttons.items():
             b.setChecked(k == key)
-        self.reload()
+        super().set_filter(key, **kwargs)
 
     def fetch(self, con, query, filter_key, offset):
-        if not self.can_edit(con):
+        if not self.session.can_read("installments.manage", con):
             return []
-        view = installment_view.list_view(con, query=query, filter_key=filter_key or "all",
-                                          limit=PAGE, offset=offset)
+        if filter_key == "reminders":
+            view = whatsapp_reminders.reminder_list_view(con, self.session.user, query=query,
+                                                         limit=PAGE, offset=offset)
+        else:
+            view = installment_view.list_view(con, query=query, filter_key=filter_key or "all",
+                                              limit=PAGE, offset=offset)
         rows = _RowsWithKpis(
             (r.contract_id, r.number, r.customer_name, r.customer_mobile, r.next_due, r.amount_now,
              r.status, r.progress_text, r.remaining_total, r.can_collect) for r in view.rows)
         rows.kpis = view.kpis
+        rows.reminder_count = view.reminder_count
         return rows
 
     def on_loaded(self, rows: list) -> None:
+        self._reminder_count = getattr(rows, "reminder_count", None)
         k = self._kpis = getattr(rows, "kpis", None)
         if k is None:
             return
@@ -170,8 +185,10 @@ class ContractsPage(ListPage):
         self._kpi_values["active"][1].setText(f"{k.active_count} عقدًا")
 
     def total(self) -> str:
-        if not self.can_edit():
+        if not self.session.can_read("installments.manage"):
             return "لا تملك صلاحية الاطلاع على عقود التقسيط"
+        if self.filter_key == "reminders" and self._reminder_count is not None:
+            return f"{ltr(str(self._reminder_count))} عقد للتذكير اليوم"
         waiting = len(installment_view.invoices_without_contract(self.session.con))
         text = f"{installment_view.count(self.session.con)} عقد تقسيط"
         return f"{text} · {waiting} فاتورة بلا عقد" if waiting else text
@@ -212,9 +229,60 @@ class ContractsPage(ListPage):
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
             btn.clicked.connect(lambda: self.stack.open_collect(row_id))
-            self.actions(btn)
+            try:
+                whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
+            except WhatsAppError:
+                self.actions(btn)
+            else:
+                reminder_button = self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                                                             lambda: self.preview_whatsapp(row_id),
+                                                             "fa6-whatsapp", beside=btn)
+                space_button_icon(reminder_button)
             statement_btn = deferred_button("كشف حساب العقد")
-            self.actions(statement_btn)
+            try:
+                receipts = whatsapp_receipts.installment_receipts(
+                    self.session.con, self.session.user, row_id, limit=1)
+            except WhatsAppError:
+                receipts = ()
+            if receipts:
+                receipt_button = self.record_feature_action(
+                    "installment.whatsapp.receipts", "إيصالات التحصيل",
+                    lambda: self.preview_receipts(row_id), "fa6-whatsapp", beside=statement_btn)
+                space_button_icon(receipt_button)
+            else:
+                self.actions(statement_btn)
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "installment_schedule", row_id):
+            self.record_feature_action("installment.email.documents", "إرسال بالبريد",
+                                       lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope")
+
+    def preview_receipts(self, contract_id):
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        from morv.ui.widgets import info
+
+        try:
+            if not whatsapp_receipts.installment_receipts(
+                    self.session.con, self.session.user, contract_id, limit=1):
+                raise WhatsAppError("لا توجد إيصالات تحصيل متاحة لهذا العقد")
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog = InstallmentReceiptsDialog(self.session, contract_id, self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def preview_whatsapp(self, contract_id):
+        from morv.ui.whatsapp_reminder_dialog import ReminderWhatsAppPreview
+        from morv.ui.widgets import info
+
+        try:
+            dialog = ReminderWhatsAppPreview(self.session, contract_id, self)
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog.exec()
 
     def open_dialog(self, row_id):
         if row_id is not None:
@@ -224,8 +292,8 @@ class ContractsPage(ListPage):
             return
         waiting = installment_view.invoices_without_contract(self.session.con)
         if not waiting:
-            self.notice.show_message("لا توجد فاتورة مرحّلة بوسيلة التقسيط بانتظار عقد. ارحّل الفاتورة أولًا من "
-                                     "نقطة البيع.", "warn")
+            notify(self, "لا توجد فاتورة بانتظار عقد تقسيط",
+                   "رحّل فاتورة بوسيلة التقسيط أولًا من نقطة البيع.", level="info")
             return
         self.stack.open_form(waiting[0])
 
@@ -358,12 +426,14 @@ class ContractForm(QWidget):
         t.addWidget(field("تاريخ أول قسط", self.first_due), 2, 0)
         t.addWidget(field("طريقة الدفع عند التعاقد" if self._tax_is_active() else "تحصيل المقدم",
                           self.down_method), 2, 1)
-        self.tax_collection = QComboBox()
+        self.tax_collection = QComboBox(self)
         self.tax_collection.addItem("تُحصَّل كاملة عند التعاقد (الافتراضي)", tax_calc.UPFRONT)
         self.tax_collection.addItem("موزعة على الأقساط الشهرية", tax_calc.MONTHLY)
         if self._tax_is_active():
             t.addWidget(field("طريقة تحصيل ضريبة الفوائد", self.tax_collection), 2, 2)
             self.tax_collection.currentIndexChanged.connect(self.recompute)
+        else:
+            self.tax_collection.hide()
         terms_lay.addLayout(t)
         col.addWidget(terms_box)
 
@@ -546,6 +616,7 @@ class ContractForm(QWidget):
             self.notice.show_message(f"تعذّر الاعتماد ولم يُحفظ شيء ({type(e).__name__}).")
         else:
             self.stack.back_to_list(keep_id=self.posted.id)
+            notify(self.stack, "تم اعتماد عقد التقسيط بنجاح")
         finally:
             self._busy = False
             self.post_btn.setEnabled(True)
@@ -642,7 +713,7 @@ class CollectPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setMinimumHeight(260)
         col.addWidget(self.table, 1)
-        col.addWidget(muted("المبلغ المحصَّل يُوزَّع تلقائيًا على الأقساط من الأقدم للأحدث."))
+        col.addWidget(muted("يُوزَّع التحصيل تلقائيًا من أقدم قسط."))
         return col
 
     def _right(self) -> QVBoxLayout:
@@ -770,8 +841,9 @@ class CollectPage(QWidget):
             self.notice.show_message(f"تعذّر التحصيل ولم يُحفظ شيء ({type(e).__name__}).")
         else:
             self._request_key = uuid.uuid4().hex   # a fresh key for the next collection on this screen
-            self.notice.show_message("تم التحصيل", "success")
+            self.notice.show_message("")
             self.reload()
+            notify(self, "تم التحصيل بنجاح")
         finally:
             self._busy = False
             self._recompute()

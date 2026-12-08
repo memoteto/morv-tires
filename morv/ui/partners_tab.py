@@ -14,6 +14,7 @@ from morv.ui.listpage import SummaryDetailRow, TupleModel
 from morv.ui.modal import Modal
 from morv.ui.profit_dialogs import ShareSetDialog
 from morv.ui.tokens import LAYOUT
+from morv.ui.notifications import notify
 from morv.ui.widgets import Notice, action_row, card, danger_button, field, ltr_edit, muted, primary_button
 
 
@@ -180,7 +181,8 @@ class PartnersTab(QWidget):
     def edit_shares(self) -> None:
         if ShareSetDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
             self.reload()
-            self.notice.show_message("اعتُمدت الحصص", "success")
+            self.notice.show_message("")
+            notify(self, "اعتُمدت الحصص")
 
     def save_reserve(self) -> None:
         try:
@@ -188,12 +190,14 @@ class PartnersTab(QWidget):
         except (profit.ProfitError, profit_rules.ShareError) as e:
             self.notice.show_message(str(e))
             return
-        self.notice.show_message("حُفظت نسبة الاحتياطي", "success")
+        self.notice.show_message("")
+        notify(self, "حُفظت نسبة الاحتياطي")
 
     def new_partner(self) -> None:
         dlg = NewPartnerDialog(self.session, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(dlg.created.id)
+            notify(self, "تم تسجيل الشريك بنجاح")
 
     def toggle_active(self) -> None:
         cur = self._current()
@@ -209,12 +213,12 @@ class PartnersTab(QWidget):
 
 class NewPartnerDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("شريك جديد", parent, width=420)
+        super().__init__("شريك جديد", parent, size="small")
         self.session = session
         self.created = None
         self.name = QLineEdit()
         self.body.addWidget(field("اسم الشريك *", self.name))
-        self.add_footer("حفظ", self.save)
+        self.add_footer("إضافة الشريك", self.save)
 
     def save(self) -> None:
         try:

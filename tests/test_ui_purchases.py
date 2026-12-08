@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
+from tests.qt_app import assert_no_widget_leaks, capture_refusals, get_app, own_widget, refusal_text, require_qt
 
 
 @require_qt()
@@ -24,6 +24,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.session = Session(self.con, self.admin)
         self.cashier_session = Session(self.con, self.cashier)
+        self.shown = capture_refusals(self)
         self.app = get_app()
         assert_no_widget_leaks(self)
         self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
@@ -148,7 +149,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_date.setText("2026-13-45")
         dlg.post()
-        self.assertIn("لم تُرحَّل", dlg.notice.text())
+        self.assertIn("لم تُرحَّل", refusal_text(dlg, self.shown))
         self.assertIsNone(dlg.posted)
         self.assertEqual(self.invoices(), 0)
 
@@ -174,7 +175,7 @@ class PurchasesUiTest(unittest.TestCase):
         second.inv_no.setText("s-1")
         second.post()
         self.assertIsNone(second.posted)
-        self.assertIn("نفس رقم فاتورة المورد", second.notice.text())
+        self.assertIn("نفس رقم فاتورة المورد", refusal_text(second, self.shown))
         self.assertEqual(self.invoices(), 1)
         self.assertEqual(len(second._rows), 1)
         self.assertTrue(second.post_btn.isEnabled())
@@ -221,7 +222,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_no.setText("S-1")
         dlg.post()
-        self.assertIn("صلاحية", dlg.notice.text())
+        self.assertIn("صلاحية", refusal_text(dlg, self.shown))
         self.assertEqual(self.invoices(), 0)
 
     def _draft_back_button(self, form):
@@ -502,7 +503,7 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIn("5,700.00", dlg._total_lbl.text())
         dlg.post()
         self.assertIsNone(dlg.posted)
-        self.assertIn("قابلية خصم", dlg.notice.text())
+        self.assertIn("قابلية خصم", refusal_text(dlg, self.shown))
         self._confirm_vat(dlg)
         dlg.post()
         self.assertIsNotNone(dlg.posted)
@@ -541,7 +542,7 @@ class PurchasesUiTest(unittest.TestCase):
         dlg.post()
         self.assertIsNone(dlg.posted)
         self.assertEqual(self.invoices(), 0)
-        self.assertIn("حدد حالة ضريبة المورد", dlg.notice.text())
+        self.assertIn("حدد حالة ضريبة المورد", refusal_text(dlg, self.shown))
 
     def test_supplier_switch_resets_tax_exceptions(self):
         from morv.infra import suppliers
@@ -691,22 +692,209 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIsNotNone(quick.created)
         self.assertEqual(quick.created.vat_mode, "none")
 
-    def test_discount_and_shipping_enabled_tax_and_payment_still_disabled(self):
-        # P01/P02 enable discount and shipping; tax waits for P04 and the payment
-        # fields are a separate future feature, so both stay disabled.
-        dlg = self.dialog()
-        for enabled in (dlg.disc_edit, dlg.ship, dlg.freight_basis):
-            self.assertTrue(enabled.isEnabled())
-        for disabled in (dlg.tax, dlg.paid, dlg.pay_method):
-            self.assertFalse(disabled.isEnabled())
+    def test_discount_shipping_and_payment_enabled_tax_still_disabled(self):
+        from morv.infra import treasury_view
 
-    def test_still_disabled_fields_never_affect_the_shown_or_posted_total(self):
+        dlg = self.dialog()
+        for enabled in (dlg.disc_edit, dlg.ship, dlg.freight_basis, dlg.paid, dlg.pay_method):
+            self.assertTrue(enabled.isEnabled())
+        self.assertFalse(dlg.tax.isEnabled())
+        names = treasury_view.account_names(self.con, treasury_view.ACCOUNTS)
+        self.assertEqual([dlg.pay_method.itemData(i) for i in range(dlg.pay_method.count())],
+                         list(treasury_view.ACCOUNTS))
+        self.assertEqual([dlg.pay_method.itemText(i) for i in range(dlg.pay_method.count())],
+                         [names[code] for code in treasury_view.ACCOUNTS])
+
+    def test_payment_fields_stay_locked_without_the_treasury_permission(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        def session_with(username, *permissions):
+            user = users.create_user(self.con, self.admin, username, username, "Buyer12345", "cashier")
+            for permission in permissions:
+                users.set_permission(self.con, self.admin, user.id, permission, True)
+            return Session(self.con, user)
+
+        locked = self.dialog(session_with("buyer1", "purchases.post"))
+        for widget in (locked.paid, locked.pay_method):
+            self.assertFalse(widget.isEnabled())
+            self.assertIn("الخزينة", widget.toolTip())
+        self.add_row(locked, self.battery, 2, "100")
+        self.assertFalse(locked.total_box.isEnabled())
+        locked.total_box.click()
+        self.assertEqual(locked._paid_amount(), 0)
+        open_form = self.dialog(session_with("buyer2", "purchases.post", "treasury.manage"))
+        self.assertTrue(open_form.paid.isEnabled() and open_form.pay_method.isEnabled())
+
+    def test_remaining_label_follows_the_paid_amount(self):
         dlg = self.dialog()
         self.add_row(dlg, self.battery, 2, "100")
-        # Force values into the fields that remain disabled (as a stray future edit
-        # might) to prove the summary and the posted total ignore them completely.
+        for text, parts in (("", ("يُضاف بالكامل لرصيد المورد", "200.00")), ("50", ("المتبقي لرصيد المورد", "150.00")),
+                            ("200", ("مدفوعة بالكامل", "0.00")), ("300", ("يتجاوز إجمالي الفاتورة",)),
+                            ("abc", ("المدفوع الآن غير صحيح",))):
+            with self.subTest(paid=text):
+                dlg.paid.setText(text)
+                for part in parts:
+                    self.assertIn(part, dlg._rem_lbl.text())
+
+    def test_click_total_fills_exact_payment_and_keeps_account_without_posting(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QSignalSpy, QTest
+        dlg = self.dialog()
+        self.assertFalse(dlg.total_box.isEnabled())
+        self.add_row(dlg, self.battery, 5, "1800")
+        dlg.disc_edit.setText("100")
+        dlg.ship.setText("10")
+        dlg.pay_method.setCurrentIndex(dlg.pay_method.findData("1130"))
+        dlg.paid.setText("3000")
+        dlg.stack.resize(1366, 768)
+        dlg.stack.show()
+        self.app.processEvents()
+        QTest.qWait(150)
+        self.app.processEvents()
+        before = self.con.total_changes
+        point = dlg._total_lbl.geometry().center()
+        self.assertTrue(dlg.total_box.isVisible())
+        self.assertIs(dlg._total_lbl.parentWidget(), dlg.total_box)
+        self.assertTrue(dlg.total_box.rect().contains(point))
+        self.assertTrue(dlg.total_box.isEnabled())
+        spy = QSignalSpy(dlg.total_box.clicked)
+        QTest.mouseClick(dlg.total_box, Qt.MouseButton.LeftButton, pos=point)
+        self.assertEqual(spy.count(), 1)
+        self.assertEqual(dlg._paid_amount(), 891000)
+        self.assertIn("مدفوعة بالكامل", dlg._rem_lbl.text())
+        self.assertEqual(dlg.pay_method.currentData(), "1130")
+        dlg.paid.clear()
+        self.assertIn("8,910.00", dlg._rem_lbl.text())
+        dlg.paid.setText("3000")
+        self.assertIn("5,910.00", dlg._rem_lbl.text())
+        self.assertEqual(self.con.total_changes, before)
+        self.assertEqual((self.invoices(), self.movements()), (0, []))
+
+    def test_click_total_uses_current_vat_total_and_refuses_invalid_preview(self):
+        self._configure_supplier_vat("registered")
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "5000")
+        self._confirm_vat(dlg)
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 570000)
+        row["cost_edit"].setText("abc")
+        self.assertFalse(dlg.total_box.isEnabled())
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 570000)
+        row["cost_edit"].setText("6000")
+        self.assertTrue(dlg.total_box.isEnabled())
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 684000)
+        self.assertEqual(self.invoices(), 0)
+
+    def test_exact_payment_posts_full_invoice_without_supplier_balance(self):
+        from morv.infra import treasury
+        self.fund("1130")
+        dlg = self.payment_dialog("0")
+        dlg.total_box.click()
+        self.assertEqual(dlg._paid_amount(), 20000)
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual(dlg.posted.total, 20000)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.assertEqual(len(self.movements()), 1)
+        self.assertEqual(self.movements()[0][1], 20000)
+
+    def fund(self, account, amount=1_000_000):
+        from morv.infra import treasury
+
+        partner = treasury.add_partner(self.con, self.admin, "شريك وهمي")
+        treasury.post_movement(self.con, self.admin, request_key=f"ui-fund-{account}", kind="partner_capital",
+                               amount=amount, memo="تمويل اختبار", money_account=account, partner_id=partner.id)
+
+    def payment_dialog(self, paid, account="1130"):
+        dlg = self.dialog()
+        self.add_row(dlg, self.battery, 2, "100")
+        dlg.inv_no.setText("S-1")
+        dlg.pay_method.setCurrentIndex(dlg.pay_method.findData(account))
+        dlg.paid.setText(paid)
+        return dlg
+
+    def movements(self):
+        return self.con.execute("SELECT kind, amount, credit_account, supplier_id, reference "
+                                "FROM treasury_movements WHERE kind='supplier_payment'").fetchall()
+
+    def test_paid_now_posts_the_invoice_and_the_supplier_payment_together(self):
+        from morv.infra import treasury
+
+        self.fund("1130")
+        dlg = self.payment_dialog("50")
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        number = self.con.execute("SELECT number FROM purchase_invoices WHERE id=?", (dlg.posted.id,)).fetchone()[0]
+        self.assertEqual(self.movements(), [("supplier_payment", 5000, "1130", self.sup, number)])
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 15000)
+
+    def test_paid_above_the_total_or_invalid_text_posts_nothing(self):
+        self.fund("1130")
+        for paid, expected in (("300", "لا يتجاوز"), ("abc", "المدفوع الآن")):
+            with self.subTest(paid=paid):
+                dlg = self.payment_dialog(paid)
+                dlg.post()
+                self.assertIsNone(dlg.posted)
+                self.assertIn(expected, refusal_text(dlg, self.shown))
+                self.assertEqual((self.invoices(), self.movements()), (0, []))
+
+    def test_purchase_funding_selector_posts_invoice_and_both_movements(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        partner = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        dlg = self.payment_dialog("50")
+
+        def select(dialog):
+            dialog.source.setCurrentIndex(1)
+            dialog.actual.setChecked(True)
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 5000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_unfunded_account_refuses_and_only_actual_funding_allows_posting(self):
+        from unittest import mock
+
+        dlg = self.payment_dialog("50")
+        with mock.patch("morv.ui.purchases_page.ask", return_value=False) as asked:
+            dlg.post()
+        asked.assert_not_called()
+        self.assertEqual(len(self.shown), 1)
+        detail = self.shown[0]
+        self.assertEqual((detail.kind, detail.proceed_label), ("error", ""))
+        self.assertEqual([f.value for f in detail.facts], ["0.00 ج.م", "50.00 ج.م", "50.00 ج.م"])
+        self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
+        self.assertTrue(dlg.post_btn.isEnabled())
+        with mock.patch("morv.ui.purchases_page.ask", return_value=True) as asked:
+            dlg.post()
+        asked.assert_not_called()
+        self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
+        self.fund("1130", 5000)
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        from morv.infra import ledger
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_disabled_tax_field_never_affects_the_shown_or_posted_total(self):
+        dlg = self.dialog()
+        self.add_row(dlg, self.battery, 2, "100")
+        # Force a value into the field that remains disabled (as a stray future edit
+        # might) to prove the summary and the posted total ignore it completely.
         dlg.tax.setText("20")
-        dlg.paid.setText("999")
         dlg._refresh_summary()
         self.assertIn("200.00", dlg._total_lbl.text())
         self.assertIn("200.00", dlg._rem_lbl.text())

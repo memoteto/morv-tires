@@ -3,8 +3,9 @@ import sqlite3
 from datetime import datetime
 
 from morv.core import security
+from morv.core.licensing import LicenseError
 from morv.infra import backup, settings, shop, users
-from morv.infra.db.connection import transaction
+from morv.infra.db.connection import require_connection_write, transaction
 
 COMPLETE_KEY = "setup.completed_at"
 
@@ -20,6 +21,10 @@ def is_complete(con) -> bool:
 def run_first_setup(con, *, shop_name: str, shop_phone: str, shop_address: str, admin_username: str,
                     admin_name: str, admin_password: str, backup_password: str, recovery_key: str,
                     usb_dir: str = "") -> users.User:
+    try:
+        require_connection_write(con)
+    except LicenseError as e:
+        raise SetupError(str(e)) from e
     if is_complete(con):
         raise SetupError("البرنامج مُعدّ من قبل")
     name, phone, address = shop.check(shop_name, shop_phone, shop_address)

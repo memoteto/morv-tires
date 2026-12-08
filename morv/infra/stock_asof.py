@@ -1,0 +1,123 @@
+"""Stock quantity and book cost per item, and open DOT lots, as of a past date from the posted events."""
+from datetime import date
+
+# The date each stock event hit the ledger (so a reversal counts on its own day), else the document date.
+# (link column on the allocation/movement row, tables joined, SQL joins, ledger-or-document date terms)
+_PATHS = (
+    ("issue_id", ("stock_issues",), "LEFT JOIN stock_issues si ON si.id = {a}.issue_id "
+     "LEFT JOIN journal_entries je ON je.id = si.journal_entry_id", ("je.entry_date",)),
+    ("return_line_id", ("sale_return_lines", "sale_returns"), "LEFT JOIN sale_return_lines rl ON rl.id = {a}.return_line_id "
+     "LEFT JOIN sale_returns sr ON sr.id = rl.return_id LEFT JOIN journal_entries jr ON jr.id = sr.journal_entry_id",
+     ("jr.entry_date",)),
+    ("purchase_return_line_id", ("purchase_return_lines", "purchase_returns"),
+     "LEFT JOIN purchase_return_lines prl ON prl.id = {a}.purchase_return_line_id "
+     "LEFT JOIN purchase_returns pr ON pr.id = prl.return_id LEFT JOIN journal_entries jp ON jp.id = pr.journal_entry_id",
+     ("jp.entry_date",)),
+    ("adjustment_line_id", ("stock_adjustment_lines", "stock_adjustments"),
+     "LEFT JOIN stock_adjustment_lines sal ON sal.id = {a}.adjustment_line_id "
+     "LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id LEFT JOIN journal_entries ja ON ja.id = sa.journal_entry_id",
+     ("ja.entry_date",)),
+    ("opening_line_id", ("opening_balance_lines", "opening_balances"),
+     "LEFT JOIN opening_balance_lines obl ON obl.id = {a}.opening_line_id "
+     "LEFT JOIN opening_balances ob ON ob.id = obl.opening_id LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id",
+     ("jo.entry_date",)),
+)
+# The document dates are the fallback when an event has no ledger entry (a reversal counts on its own day).
+_FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.return_date",
+             "adjustment_line_id": "sa.adjust_date", "opening_line_id": "ob.opening_date"}
+
+
+def _paths(con, a: str) -> tuple[str, str]:
+    """The joins and event-date expression for the stock paths this database's schema has."""
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    live = [p for p in _PATHS if set(p[1]) <= names]
+    ledger_dates = [t for p in live for t in p[3]]
+    fallbacks = [_FALLBACK[p[0]] for p in live if p[0] in _FALLBACK]
+    return " ".join(p[2].format(a=a) for p in live), f"coalesce({', '.join(ledger_dates + fallbacks)})"
+
+
+def per_item(con, end: str) -> dict[int, tuple[int, int]]:
+    """item_id -> (qty, cost): layers received by the date less allocations dated by then."""
+    joins, event_date = _paths(con, "a")
+    stock: dict[int, list[int]] = {}
+    for item_id, qty, cost in con.execute(
+            "SELECT item_id, sum(qty_received), sum(cost_total) FROM cost_layers WHERE received_date <= ? "
+            "GROUP BY item_id", (end,)):
+        stock[item_id] = [qty, cost]
+    for item_id, qty, cost in con.execute(
+            f"SELECT l.item_id, sum(a.qty), sum(a.cost) FROM cost_allocations a JOIN cost_layers l ON l.id = a.layer_id "
+            f"{joins} WHERE {event_date} <= ? GROUP BY l.item_id", (end,)):
+        if item_id in stock:
+            stock[item_id][0] -= qty
+            stock[item_id][1] -= cost
+    return {i: (q, c) for i, (q, c) in stock.items() if q > 0}
+
+
+def _negative_days(con, item_id: int | None = None) -> list[tuple[int, str, int]]:
+    """(item, date, running quantity) for every event date on which an item's quantity is below zero."""
+    joins, event_date = _paths(con, "a")
+    return con.execute(
+        "WITH ev AS (SELECT item_id, d, sum(q) q FROM ("
+        "SELECT item_id, received_date AS d, qty_received AS q FROM cost_layers "
+        f"UNION ALL SELECT l.item_id, {event_date} AS d, -a.qty FROM cost_allocations a "
+        f"JOIN cost_layers l ON l.id = a.layer_id {joins}) WHERE d IS NOT NULL AND (? IS NULL OR item_id = ?) "
+        "GROUP BY item_id, d), run AS (SELECT item_id, d, sum(q) OVER (PARTITION BY item_id ORDER BY d) r FROM ev) "
+        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", (item_id, item_id)).fetchall()
+
+
+def first_shortfall(con, item_id: int, from_day: str) -> tuple[str, int] | None:
+    """First date on/after from_day where the item's running quantity is negative, with it."""
+    return next(((d, r) for _i, d, r in _negative_days(con, item_id) if d >= from_day), None)
+
+
+def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:
+    """Per item, the first date its quantity went below zero (on or before `through`), and the shortfall."""
+    first: dict[int, tuple[int, str, int]] = {}
+    for row in _negative_days(con):
+        first.setdefault(row[0], row)
+    return [row for row in first.values() if through is None or row[1] <= through]
+
+
+def _held_lots(con, end: str) -> dict[int, int]:
+    held: dict[int, int] = {}
+    joins, event_date = _paths(con, "m")
+    for lot_id, qty in con.execute(
+            f"SELECT m.lot_id, sum(m.qty) FROM stock_movements m {joins} "
+            f"WHERE coalesce({event_date}, (SELECT received_date FROM stock_lots WHERE id = m.lot_id)) <= ? "
+            "GROUP BY m.lot_id", (end,)):
+        if qty > 0:
+            held[lot_id] = qty
+    return held
+
+
+def held_lots(con, end: str) -> dict[int, int]:
+    """Lot id -> physical quantity still held on the date, rebuilt from the recorded movements."""
+    return _held_lots(con, end)
+
+
+def lot_facts(con, end: str) -> tuple[dict[int, str], dict[int, str]]:
+    """Oldest DOT and first receipt date per item over lots still holding stock on the date."""
+    held = _held_lots(con, end)
+    oldest: dict[int, tuple[int, str]] = {}
+    first: dict[int, str] = {}
+    for lot_id, item_id, dot, key, received in con.execute(
+            "SELECT id, item_id, dot, mfg_key, received_date FROM stock_lots ORDER BY mfg_key IS NULL, mfg_key, id"):
+        if lot_id not in held:
+            continue
+        if key is not None and item_id not in oldest:
+            oldest[item_id] = (key, dot)
+        first[item_id] = min(first.get(item_id, received), received)
+    return {i: d for i, (_k, d) in oldest.items()}, first
+
+
+def live_oldest_dot(con) -> dict[int, str]:
+    """Oldest DOT per item among lots holding stock now, straight from the lots table."""
+    oldest: dict[int, str] = {}
+    for item_id, dot in con.execute("SELECT item_id, dot FROM stock_lots WHERE qty_on_hand > 0 AND mfg_key IS NOT NULL "
+                                    "ORDER BY mfg_key, id"):
+        oldest.setdefault(item_id, dot)
+    return oldest
+
+
+def is_current(end: str) -> bool:
+    return end >= date.today().isoformat()

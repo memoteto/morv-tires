@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHeaderVi
 
 from morv.core.text import RLM
 from morv.ui import icons, tokens
+from morv.ui.adaptive_layout import AdaptiveTableColumns
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -217,6 +218,39 @@ def amount_row(layout, caption, *, strong=False):
     return value
 
 
+def aligned_amount_rows(entries: list[tuple[str, bool]], *, headings=()):
+    group = QWidget()
+    grid = QGridLayout(group)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(LAYOUT["document_metric_gap"])
+    grid.setVerticalSpacing(LAYOUT["document_summary_spacing"])
+    rows = []
+    header_labels = [muted(text) for text in headings]
+    for col, header in enumerate(header_labels):
+        header.setWordWrap(False)
+        grid.addWidget(header, 0, col)
+    for i, (caption, strong) in enumerate(entries, start=bool(headings)):
+        label = QLabel(caption) if strong else muted(caption)
+        label.setWordWrap(False)
+        value = QLabel()
+        if strong:
+            label.setObjectName("cardTitle")
+            value.setObjectName("totalValue")
+        value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(label, i, 0)
+        grid.addWidget(value, i, 1)
+        extra_values = []
+        for col in range(2, len(headings)):
+            extra = QLabel()
+            extra.setAlignment(value.alignment())
+            if strong:
+                extra.setObjectName("totalValue")
+            grid.addWidget(extra, i, col)
+            extra_values.append(extra)
+        rows.append((label, value, *extra_values))
+    return group, rows, header_labels
+
+
 def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = False) -> str:
     text = str(value)
     if not one_line_dates and header == "التاريخ" and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text):
@@ -312,3 +346,20 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
     else:
         layout.addWidget(table)
     return table
+
+
+def read_only_table(model, layout, weights):
+    """Own the shared table styling for bounded document drafts, histories and summaries."""
+    view = QTableView()
+    view.setObjectName("summaryTable")
+    view.setModel(model)
+    view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    view.setAlternatingRowColors(True)
+    view.setShowGrid(False)
+    view.verticalHeader().hide()
+    view.setMinimumHeight(LAYOUT["document_table_min"])
+    layout.addWidget(view, 1)
+    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=False)
+    return view

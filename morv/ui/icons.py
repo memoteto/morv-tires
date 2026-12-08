@@ -28,6 +28,7 @@ PATHS = {
     "eye_off": "<path d='M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M9.9 5.2A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.2 6.2A16.8 16.8 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1'/>",
     "alert": "<path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17h.01'/>",
     "check": "<path d='m5 12 5 5 9-10'/>",
+    "checkbox_partial": "<path d='M6 12h12'/>",
     "logout": "<path d='M9 7l-5 5 5 5M4 12h11M20 4v16'/>",
     "usb": "<path d='M8 3h8v8H8z'/><path d='M6 11h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z'/>",
     "shield": "<path d='M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z'/><path d='m9 12 2 2 4-4'/>",
@@ -68,14 +69,18 @@ def svg_file(name: str, color: str) -> str:
     path = folder / f"{name}_{color.lstrip('#')}.svg"
     if not path.exists():
         path.write_text(f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{color}' "
-                        f"stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'>{PATHS[name]}</svg>",
+                        f"stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'>{PATHS.get(name, "")}</svg>",
                         encoding="utf-8")
     return path.as_posix()
 
 
 def icon(name: str, color: str, size: int = 20) -> QIcon:
     svg = (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{color}' "
-           f"stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{PATHS[name]}</svg>")
+           f"stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{PATHS.get(name, "")}</svg>")
+    if name == "bell" or name.startswith('fa6-'):
+        asset = 'fa6-bell' if name == 'bell' else name
+        svg = (Path(__file__).parent / "assets" / f"{asset}.svg").read_text(encoding="utf-8")
+        svg = svg.replace("<path ", f"<path fill='{color}' ")
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pix = QPixmap(size * 2, size * 2)
     pix.fill(Qt.GlobalColor.transparent)

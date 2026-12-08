@@ -4,6 +4,7 @@ This is not R18 or final VAT acceptance: no tax settlement, financing VAT or rep
 is tested here. Both equivalent price modes run against independent fresh databases.
 """
 import unittest
+from datetime import date
 
 from morv.core.sales_rules import Payment
 from morv.infra import customer_receipts, inventory, ledger, purchase_returns, purchasing
@@ -16,7 +17,8 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class VatCrossPathReconciliationTest(_Fixture, unittest.TestCase):
-    version = 40
+    # This exercises current posting services, not a historical migration boundary.
+    version = None
 
     def scalar(self, sql, args=()):
         return self.con.execute(sql, args).fetchone()[0]
@@ -78,10 +80,12 @@ class VatCrossPathReconciliationTest(_Fixture, unittest.TestCase):
         self.assertEqual(customer_receipts.customer_balance(self.con, self.customer), 171000)
         self.assert_vat_matches(70000, 21000)
 
+        day = ["2026-11-12"]
+
         def send(qty, key):
             return purchase_returns.post_return(
                 self.con, self.admin, request_key=key, supplier_id=self.supplier,
-                lines=[ReturnLine(pl, qty)], reason="اختبار مرتجع", return_date="2026-11-12")
+                lines=[ReturnLine(pl, qty)], reason="اختبار مرتجع", return_date=day[0])
 
         first = send(3, "cross-preturn-001")
         self.assertEqual(first.total, 300000)
@@ -93,6 +97,7 @@ class VatCrossPathReconciliationTest(_Fixture, unittest.TestCase):
         self.assertEqual(inventory.on_hand(self.con, item), 4)
         self.assertEqual(treasury.supplier_owed(self.con, self.supplier) - opening_supplier, 570000)
         self.assert_vat_matches(70000, 21000)
+        day[0] = date.today().isoformat()       # the reversal posted today; a new return cannot predate it
         second = send(4, "cross-preturn-002")
         self.assertEqual(second.total, 400000)
         self.assertTrue(send(4, "cross-preturn-002").replayed)

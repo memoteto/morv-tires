@@ -52,6 +52,42 @@ def seed(con, by, n_customers=3000, n_items=1500, n_suppliers=200, rng=None) -> 
         con.execute("PRAGMA synchronous=FULL")
 
 
+def seed_activity(con, by, n_items: int, n_sales: int, seed_value: int = 11) -> list[int]:
+    """Seed items, one purchase per 50 items and cash sales on an empty fake database; returns item ids."""
+    import random as _random
+    from datetime import date, timedelta
+    from morv.core.sales_rules import Payment
+    from morv.infra import purchasing, sales
+    from morv.infra.purchasing import PurchaseLine
+    from morv.infra.sales import SaleLineIn
+    if con.execute("SELECT 1 FROM items LIMIT 1").fetchone() or con.execute("SELECT 1 FROM sales LIMIT 1").fetchone():
+        raise SystemExit("القاعدة فيها أصناف أو مبيعات؛ لا تُزرع بيانات وهمية فوق بيانات حقيقية")
+    rng = _random.Random(seed_value)
+    con.execute("PRAGMA synchronous=OFF")
+    try:
+        supplier = con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد','مورد','01000000001') "
+                               "RETURNING id").fetchone()[0]
+        ids = [con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                           "VALUES ('tire',?,?,?,?,?,?) RETURNING id",
+                           (f"T{i:05d}", f"إطار {i}", f"t{i}", 200000, 180000, 160000)).fetchone()[0]
+               for i in range(n_items)]
+        for n, chunk in enumerate(range(0, n_items, 50)):
+            lines = [PurchaseLine(i, 100000, 100000, f"{rng.randint(1, 51):02d}{rng.randint(21, 25)}")
+                     for i in ids[chunk:chunk + 50]]
+            purchasing.post_invoice(con, by, request_key=f"seed-buy-{n:06d}", supplier_id=supplier,
+                                    supplier_invoice_no=f"S{n:06d}", invoice_date="2026-01-01", lines=lines)
+        for n in range(n_sales):
+            day = (date(2026, 1, 1) + timedelta(days=rng.randint(1, 330))).isoformat()
+            picked = {rng.choice(ids): None for _ in range(rng.randint(1, 3))}
+            lines = [SaleLineIn(i, rng.randint(1, 4), 200000) for i in picked]
+            total = sum(x.qty * x.unit_price for x in lines)
+            sales.post_sale(con, by, request_key=f"seed-sale-{n:08d}", customer_id=None, lines=lines,
+                            payments=[Payment("cash", total, received=total)], sale_date=day)
+    finally:
+        con.execute("PRAGMA synchronous=FULL")
+    return ids
+
+
 def main() -> int:
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db

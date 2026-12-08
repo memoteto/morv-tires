@@ -1,11 +1,15 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QDialog, QPushButton, QStackedWidget, QTabWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import sale_view
+from morv.core.whatsapp import WhatsAppError
+from morv.infra import sale_view, whatsapp_returns
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
+from morv.ui.widgets import muted_icon, space_button_icon
 
 PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
                   "credit": "آجل", "installment": "تقسيط"}
@@ -13,7 +17,7 @@ PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحو�
 
 class SalesPage(ListPage):
     title = "فواتير البيع والمرتجعات"
-    add_label = "فاتورة جديدة من نقطة البيع"
+    add_label = "فاتورة بيع جديدة"
     search_placeholder = "رقم الفاتورة، اسم العميل، أو الموبايل (F2)"
     columns = [
         ("الفاتورة", lambda r: ltr(r[1])),
@@ -25,14 +29,20 @@ class SalesPage(ListPage):
     ]
 
     def can_edit(self) -> bool:
-        return False
+        return self._open_new is not None and self.session.can("sales.post")
 
-    def __init__(self, session):
+    def __init__(self, session, on_new=None):
+        self._open_new = on_new
+        if on_new is None:
+            self.add_label = None
         super().__init__(session)
-        self.add_btn.setVisible(False)      # starting a sale from here is not built; unbuilt actions are hidden
+
+    def sync_access(self):
+        if self.add_btn is not None:
+            self.add_btn.setEnabled(self.can_edit())
 
     def can_view(self, con=None) -> bool:
-        return self.session.can("sales.post", con)
+        return self.session.can_read("sales.post", con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -105,6 +115,55 @@ class SalesPage(ListPage):
             btn.clicked.connect(lambda: self.open_return(row_id))
             buttons.append(btn)
         self.actions(*buttons)
+        if self.session.readonly:
+            return
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "sale", row_id):
+            self.record_feature_action("sale.email.documents", "إرسال بالبريد",
+                                       lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope")
+        try:
+            returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
+        except WhatsAppError:
+            returns = ()
+        if returns:
+            action = self.record_feature_action("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
+                                                lambda: self.preview_returns(row_id), "fa6-whatsapp")
+            space_button_icon(action)
+        from morv.infra.whatsapp_documents import sale_recipient
+        try:
+            sale_recipient(self.session.con, self.session.user, row_id)
+        except WhatsAppError:
+            return
+        self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
+                                   lambda: self.preview_whatsapp(row_id), "chat")
+
+    def preview_returns(self, sale_id):
+        from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
+        from morv.ui.widgets import info
+
+        try:
+            if not whatsapp_returns.sale_return_documents(
+                    self.session.con, self.session.user, sale_id, limit=1):
+                raise WhatsAppError("لا توجد مرتجعات متاحة لهذه الفاتورة")
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dlg = SaleReturnsWhatsAppDialog(self.session, sale_id, self)
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
+
+    def preview_whatsapp(self, sale_id):
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+        from morv.ui.widgets import info
+
+        try:
+            dialog = SaleWhatsAppPreview(self.session, sale_id, self)
+        except WhatsAppError as error:
+            info(self, "واتساب", str(error), error=True)
+            return
+        dialog.exec()
 
     def _shop(self):
         from morv.infra import shop
@@ -119,7 +178,7 @@ class SalesPage(ListPage):
         except printing.PrintError as e:
             info(self, "الطباعة", str(e), error=True)
             return
-        info(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
+        notify(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
 
     def preview_sale(self, inv) -> None:
         from morv.ui import printing
@@ -130,13 +189,98 @@ class SalesPage(ListPage):
         return self.session.can("sales.return")
 
     def open_return(self, sale_id: int) -> None:
+        if not self.can_return():
+            return
         con = self.session.con
         dlg = SaleReturnDialog(self.session, sale_view.get_sale(con, sale_id),
                                sale_view.returnable_lines(con, sale_id),
                                sale_view.refund_methods(con, sale_id), self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=sale_id)
+            notify(self, "تم تسجيل مرتجع البيع بنجاح")
 
     def open_dialog(self, row_id):
         if row_id is not None:
             self.show_preview_id(row_id)
+        elif self.can_edit():
+            self._open_new()
+
+
+class SalesWorkspace(QStackedWidget):
+    """Own the invoice list, quotations and the full-page point of sale."""
+    contract_needed = Signal(int)
+
+    def __init__(self, session):
+        super().__init__()
+        self.session = session
+        self.list_page = SalesPage(session, on_new=self.open_form)
+        self.form_page = None
+        self.quotes_page = None
+        self.tabs = QTabWidget(self)
+        self.tabs.addTab(self.list_page, muted_icon("sales"), "فواتير البيع والمرتجعات")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.addWidget(self.tabs)
+        self._sync_quotes_tab()
+
+    def _sync_quotes_tab(self):
+        allowed = self.session.can("sales.quote.view")
+        if allowed and self.quotes_page is None:
+            from morv.ui.sale_quotes_page import SaleQuotesPage
+            self.quotes_page = SaleQuotesPage(self.session)
+            self.tabs.addTab(self.quotes_page, muted_icon("sales"), "عروض الأسعار")
+        elif not allowed and self.quotes_page is not None:
+            page = self.quotes_page
+            self.quotes_page = None
+            self.tabs.removeTab(self.tabs.indexOf(page))
+            page.hide()
+            page.deleteLater()
+
+    def _tab_changed(self, _index):
+        self._sync_quotes_tab()
+        self.tabs.currentWidget().refresh()
+
+    def sync_access(self):
+        self.list_page.sync_access()
+        if (self.form_page is not None and self.currentWidget() is self.form_page
+                and not self.session.can("sales.post") and not self.form_page._busy):
+            self.show_invoice_list()
+
+    def refresh(self):
+        self.sync_access()
+        self._sync_quotes_tab()
+        if self.form_page is not None and self.currentWidget() is self.form_page:
+            self.form_page.refresh()
+        else:
+            self.tabs.currentWidget().refresh()
+
+    def open_form(self):
+        """Both entry points resume the same unposted invoice; never create a second draft."""
+        if not self.session.can("sales.post"):
+            return False
+        if self.form_page is None:
+            from morv.ui.pos_page import PosPage
+            self.form_page = PosPage(self.session, self)
+            self.form_page.cancelled.connect(self.show_invoice_list)
+            self.form_page.contract_needed.connect(self.contract_needed.emit)
+            self.addWidget(self.form_page)
+        elif not self.form_page._busy:
+            self.form_page.refresh()
+        self.setCurrentWidget(self.form_page)
+        return True
+
+    def show_invoice_list(self):
+        """Return to posted invoices without discarding a hidden draft."""
+        was_form = self.currentWidget() is self.form_page
+        self.setCurrentWidget(self.tabs)
+        self.tabs.setCurrentWidget(self.list_page)
+        self.list_page.sync_access()
+        if was_form:
+            self.list_page.refresh()
+        return self.list_page
+
+    def open_filter(self, key):
+        self.show_invoice_list().open_filter(key)
+
+    def open_search_record(self, row_id, guard):
+        """Global sales search still resolves the original posted invoices."""
+        self.show_invoice_list().open_search_record(row_id, guard)

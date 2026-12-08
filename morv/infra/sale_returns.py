@@ -5,10 +5,12 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing
+from morv.core import costing, inventory_nrv
 from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import customer_receipts, customer_statement, installments, ledger
+from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
+                        inventory_writedowns, ledger)
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -183,16 +185,65 @@ def _sale_line(con, sale_id: int, line_id: int) -> tuple:
     return (*row, already)
 
 
+@dataclass(frozen=True)
+class _Part:
+    layer_id: int
+    qty: int
+    cost: int
+    released: int
+    restore: inventory_nrv.Restore
+    reason: str
+
+
+def _restores(con, shaped_line, day: str) -> list:
+    """Writedown re-established per returned layer part; only sound returns go back to a layer."""
+    ln, _item, kind, _qty, _value, _cost, layer_take, _lots, _tax = shaped_line
+    if ln.condition != "sound" or kind not in COGS_ACCOUNTS:
+        return []
+    out = []
+    for layer_id, q, c, r in layer_take:
+        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if r else None
+        out.append(_Part(layer_id, q, c, r, inventory_nrv.restore_on_return(c, q, r, valuation),
+                         "missing" if valuation is None else "stale"))
+    return out
+
+
+def _open_request(con, line_id: int, item_id: int, day: str, part: _Part) -> None:
+    if not part.restore.needs_revaluation or not inventory.has_table(con, "inventory_revaluation_requests"):
+        return
+    con.execute("INSERT INTO inventory_revaluation_requests (return_line_id, layer_id, item_id, return_date, released, "
+                "restored, reason) VALUES (?,?,?,?,?,?,?)",
+                (line_id, part.layer_id, item_id, day, part.released, part.restore.restored,
+                 part.reason))
+
+
 def _issue_parts(con, sale_id: int, line_id: int) -> tuple:
     issue = con.execute("SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=? AND source_line_id=?",
                         (sale_id, line_id)).fetchone()
     if not issue:
         raise ReturnError("لا يوجد صرف مخزون لهذا السطر")
-    layers = [(r[0], r[1], r[2]) for r in con.execute(
-        "SELECT layer_id, qty, cost FROM cost_allocations WHERE issue_id=? ORDER BY id", (issue[0],))]
+    released = "writedown_released" if inventory.has_release(con) else "0"
+    layers = [(r[0], r[1], r[2], r[3]) for r in con.execute(
+        f"SELECT layer_id, qty, cost, {released} FROM cost_allocations WHERE issue_id=? ORDER BY id", (issue[0],))]
     lots = [(r[0], -r[1], 0) for r in con.execute(
         "SELECT lot_id, qty FROM stock_movements WHERE issue_id=? ORDER BY id", (issue[0],))]
     return layers, lots
+
+
+def _defective_sale_parts(con, line_id: int):
+    """Layer and lot parts of a sale line sold from defective stock, or None for a normal line."""
+    if not inventory.has_column(con, "defective_disposal_lines", "sale_line_id"):
+        return None
+    rows = con.execute(
+        "SELECT s.layer_id, s.lot_id, l.qty, l.hist, l.carried FROM defective_disposal_lines l "
+        "JOIN defective_stock s ON s.id = l.segment_id WHERE l.sale_line_id=? ORDER BY l.id", (line_id,)).fetchall()
+    if not rows:
+        return None
+    lots = [r[1] for r in rows]
+    if any(x is None for x in lots) and any(x is not None for x in lots):
+        raise ReturnError("سطر بيع معيب يخلط دفعات بتاريخ إنتاج وأخرى بلا؛ غير مدعوم في المرتجع")
+    return ([(r[0], r[2], r[3], r[3] - r[4]) for r in rows],
+            [(r[1], r[2], 0) for r in rows] if lots[0] is not None else [])
 
 
 def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, lines: list, reason: str,
@@ -275,14 +326,18 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 raise ReturnError("تغيّرت معاينة المرتجع؛ أعد فتح النافذة وراجع الكميات والضريبة")
             layer_take, lot_take = [], []
             if kind in COGS_ACCOUNTS:
-                layers, lots = _issue_parts(con, sale_id, ln.sale_line_id)
+                sold_defective = _defective_sale_parts(con, ln.sale_line_id)
+                if sold_defective and ln.condition == "sound":
+                    raise ReturnError(f"السطر {i}: بيع هذا السطر من المعيب؛ لا يعود إلى المخزون السليم")
+                layers, lots = sold_defective or _issue_parts(con, sale_id, ln.sale_line_id)
                 try:
-                    layer_take = costing.take_units(layers, already, qty)
-                    lot_take = costing.take_units(lots, already, qty)
+                    layer_take = inventory_nrv.return_parts(layers, already, qty)
+                    lot_take = costing.take_units(lots, already, qty) if lots else []
                 except costing.InsufficientStock as e:
                     raise ReturnError(f"السطر {i}: {e}") from e
-            cost = sum(c for _, _, c in layer_take)
+            cost = sum(c for _, _, c, _ in layer_take)
             shaped.append((ln, item_id, kind, qty, value, cost, layer_take, lot_take, tax))
+        restores = {id(x[0]): _restores(con, x, day) for x in shaped}
 
         if method == "installment":
             _require_complete_sale(con, sale_id, lines)
@@ -330,14 +385,29 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 entry.append((customer_statement.CUSTOMER_ACCOUNT, 0, credit_part))
         stock_side: dict[str, int] = {}
         cogs_side: dict[str, int] = {}
-        for ln, _item, kind, _qty, _value, cost, _layers, _lots, _tax in shaped:
+        allowance = pnl = 0
+        for ln, _item, kind, _qty, _value, cost, layer_take, _lots, _tax in shaped:
             if not cost:
                 continue
             acc = rules.stock_account(ln.condition)
+            released = sum(rs.released for rs in restores[id(ln)])
+            restored = sum(rs.restore.restored for rs in restores[id(ln)])
+            if ln.condition != "sound":
+                # The sale already released r from 1490 (the loss stays in 5150), so the defect account takes only c - r
+                carried = cost - sum(p[3] for p in layer_take)
+                stock_side[acc] = stock_side.get(acc, 0) + carried
+                cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + carried
+                continue
             stock_side[acc] = stock_side.get(acc, 0) + cost
-            cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + cost
+            cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + cost - released
+            allowance += restored
+            pnl += released - restored
         entry += [(a, v, 0) for a, v in sorted(stock_side.items())]
         entry += [(a, 0, v) for a, v in sorted(cogs_side.items())]
+        if allowance:
+            entry.append((inventory_writedowns.ALLOWANCE, 0, allowance))
+        if pnl:
+            entry.append((inventory_writedowns.LOSS, 0, pnl) if pnl > 0 else (inventory_writedowns.LOSS, -pnl, 0))
         try:
             entry_id = ledger.post_entry(con, by, day, "sale_return", return_id,
                                          f"مرتجع بيع {number} على {sale[1]}", entry)
@@ -354,6 +424,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if vat_schema:
             columns.append("tax_total")
             values.append(tax_total)
+        document_seals.prepare(con, "sale_return", return_id, len(shaped))
         con.execute(f"INSERT INTO sale_returns ({', '.join(columns)}) VALUES ({', '.join('?' * len(values))})", values)
         if settlement:
             con.execute(
@@ -376,19 +447,26 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             if vat_schema:
                 line_columns += ", tax_amount"
                 line_values += (tax,)
+            parts = restores[id(ln)]
+            if inventory.has_column(con, "sale_return_lines", "writedown_released"):
+                line_columns += ", writedown_released"
+                line_values += (sum(p.released for p in parts) + (
+                    sum(p[3] for p in layer_take) if ln.condition != "sound" else 0),)
             cur = con.execute(
                 f"INSERT INTO sale_return_lines ({line_columns}) VALUES ({','.join('?' for _ in line_values)})",
                 line_values)
             if ln.condition != "sound":
-                continue                                  # defective returns neither to sellable stock nor to its layer
+                if layer_take:                           # defective returns neither to sellable stock nor to its layer
+                    inventory_defective.record_in_tx(con, cur.lastrowid, item_id, day, layer_take, lot_take)
+                continue
             for lot_id, q, _ in lot_take:
                 con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (q, lot_id))
                 con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, return_line_id, user_id) "
                             "VALUES (?,?,'return',?,?,?)", (item_id, lot_id, q, cur.lastrowid, by.id))
-            for layer_id, q, c in layer_take:
-                con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining + ?, "
-                            "cost_remaining = cost_remaining + ? WHERE id=?", (q, c, layer_id))
-                con.execute("INSERT INTO cost_allocations (return_line_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                            (cur.lastrowid, layer_id, -q, -c))
+            for part in parts:
+                inventory.consume_layer(con, part.layer_id, -part.qty, -part.cost, -part.restore.restored,
+                                        "return_line_id", cur.lastrowid)
+                _open_request(con, cur.lastrowid, item_id, day, part)
         audit(con, by, "sale.return", "sale_return", return_id, f"{number} · {total} · {why}")
+        document_seals.seal(con, "sale_return", return_id)
     return PostedReturn(return_id, number, total, False)

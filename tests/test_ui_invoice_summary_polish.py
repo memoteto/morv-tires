@@ -98,7 +98,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
             self.assertGreaterEqual(ratio, 4.5,
                                     f"POS4_TOTAL_CONTRAST: {label.text()} {ratio:.2f}")
 
-    def test_dark_disabled_purchase_payment_placeholder_contrast(self):
+    def test_dark_locked_purchase_payment_placeholder_contrast(self):
         from PySide6.QtGui import QPalette
         win, page = self.invoice(purchase=True)
         win.resize(1366, 768)
@@ -107,8 +107,10 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.settle()
         self.assertTrue(page.tax_row.isHidden())
         self.assertTrue(page.vat_details_btn.isHidden())
-        field = page.paid     # Payment remains disabled; VAT no longer has an input placeholder.
-        self.assertFalse(field.isEnabled())
+        field = page.paid     # VAT no longer has an input placeholder.
+        self.assertTrue(field.isEnabled(), "paid-now is open for a user with treasury.manage")
+        field.setEnabled(False)     # The locked look shown to users without that permission.
+        self.settle()
         self.assertEqual(field.placeholderText(), "0.00")
         self.assertEqual(field.text(), "")
         self.assertTrue(self.visible_inside_page(page, field))

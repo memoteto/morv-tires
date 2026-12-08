@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
@@ -31,14 +31,19 @@ class CustomerCentralDialogTest(unittest.TestCase):
         self.session = Session(self.con, admin)
 
     def test_customer_collapsed_and_expanded_preserve_controls_and_footer(self):
+        from PySide6.QtCore import QRect
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QLabel, QPushButton
 
         from morv.ui import theme
         from morv.ui.customers_page import CustomerDialog
+        from morv.ui.modal import SectionedFormModal
         from morv.ui.tokens import LAYOUT
         from morv.ui.widgets import Field
 
+        screen = Mock()
+        screen.availableGeometry.return_value = QRect(0, 0, 1366, 768)
+        self.enterContext(patch.object(CustomerDialog, "screen", return_value=screen))
         for dark in (False, True):
             with self.subTest(dark=dark):
                 theme.apply(self.app, dark=dark)
@@ -46,11 +51,20 @@ class CustomerCentralDialogTest(unittest.TestCase):
                 dlg.show()
                 QTest.qWait(80)
                 self.assertEqual(dlg._preferred_width, LAYOUT["modal_medium_width"])
+                self.assertIsInstance(dlg, SectionedFormModal)
                 self.assertFalse(dlg.more_box.isVisible())
+                self.assertTrue(dlg.extra_card.isHidden())
+                self.assertEqual(dlg.width(), LAYOUT["modal_medium_width"])
+                self.assertGreater(dlg.basic_card.width(), dlg.scroll.viewport().width() * 3 // 4)
                 dlg.name.setText("عميل تجريبي")
                 dlg.more.setChecked(True)
                 QTest.qWait(100)
                 self.assertTrue(dlg.more_box.isVisible())
+                self.assertEqual(dlg.width(), LAYOUT["modal_large_width"])
+                self.assertTrue(dlg.extra_card.isVisibleTo(dlg))
+                self.assertGreater(dlg.basic_card.x(), dlg.extra_card.x())
+                self.assertEqual(dlg.basic_card.y(), dlg.extra_card.y())
+                self.assertTrue(screen.availableGeometry().contains(dlg.frameGeometry()))
                 dlg.limit.setText("125.50")
                 for control in (dlg.name, dlg.mobile, dlg.level, dlg.ctype, dlg.address, dlg.notes,
                                 dlg.national_id, dlg.work, dlg.mobile2, dlg.limit, dlg.days, dlg.tax):
@@ -63,11 +77,66 @@ class CustomerCentralDialogTest(unittest.TestCase):
                 self.assertTrue(buttons["حفظ"].isVisible())
                 self.assertGreater(buttons["حفظ"].x(), buttons["إلغاء"].x())
                 dlg.more.setChecked(False)
+                QTest.qWait(80)
+                self.assertTrue(dlg.extra_card.isHidden())
+                self.assertEqual(dlg.width(), LAYOUT["modal_medium_width"])
                 dlg.more.setChecked(True)
                 QTest.qWait(80)
+                self.assertEqual(dlg.width(), LAYOUT["modal_large_width"])
                 self.assertEqual(dlg.name.text(), "عميل تجريبي")
                 self.assertEqual(dlg.limit.text(), "125.50")
                 dlg.close()
+
+    def test_shared_sectioned_form_contract_on_wide_and_narrow_screens(self):
+        from PySide6.QtCore import QRect
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+
+        from morv.ui import theme
+        from morv.ui.customers_page import CustomerDialog
+        from morv.ui.modal import SectionedFormModal
+        from morv.ui.suppliers_page import SupplierDialog
+        from morv.ui.tokens import LAYOUT
+        from morv.ui.widgets import field
+
+        for dialog_type in (CustomerDialog, SupplierDialog):
+            self.assertTrue(issubclass(dialog_type, SectionedFormModal))
+            self.assertIs(dialog_type._toggle_details, SectionedFormModal._toggle_details)
+        for width, height in ((1366, 768), (720, 614)):
+            screen = Mock()
+            screen.availableGeometry.return_value = QRect(0, 0, width, height)
+            with patch.object(SectionedFormModal, "screen", return_value=screen):
+                for dark in (False, True):
+                    with self.subTest(width=width, dark=dark):
+                        theme.apply(self.app, dark=dark)
+                        dlg = own_widget(self, SectionedFormModal("اختبار", basic_icon="user"))
+                        primary, extra = QLineEdit("أساسي"), QLineEdit("إضافي")
+                        dlg.basic_fields.addWidget(field("أساسي", primary))
+                        dlg.detail_fields.addWidget(field("إضافي", extra))
+                        dlg.finish_sections()
+                        dlg.add_footer("حفظ", dlg.accept)
+                        dlg.show()
+                        QTest.qWait(100)
+                        self.assertTrue(dlg.extra_card.isHidden())
+                        self.assertEqual(dlg.width(), LAYOUT["modal_medium_width"])
+                        dlg.more.setChecked(True)
+                        QTest.qWait(100)
+                        self.assertEqual(dlg.width(), min(LAYOUT["modal_large_width"],
+                                                          width - LAYOUT["modal_screen_margin_x"]))
+                        if width == 1366:
+                            self.assertGreater(dlg.basic_card.x(), dlg.extra_card.x())
+                            self.assertEqual(dlg.basic_card.y(), dlg.extra_card.y())
+                        else:
+                            self.assertGreater(dlg.extra_card.y(), dlg.basic_card.y())
+                        self.assertTrue(dlg.footer.isVisibleTo(dlg))
+                        self.assertTrue(screen.availableGeometry().contains(dlg.frameGeometry()))
+                        self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
+                        dlg.more.setChecked(False)
+                        QTest.qWait(100)
+                        self.assertTrue(dlg.extra_card.isHidden())
+                        self.assertEqual(dlg.width(), LAYOUT["modal_medium_width"])
+                        self.assertEqual((primary.text(), extra.text()), ("أساسي", "إضافي"))
+                        dlg.close()
 
     def test_invalid_limit_and_successful_create_and_edit(self):
         from PySide6.QtTest import QTest

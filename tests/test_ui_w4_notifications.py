@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt, wait_until
 
 
 @require_qt()
@@ -13,7 +13,7 @@ class CentralNotificationTest(unittest.TestCase):
 
     def test_new_modal_has_one_notification_without_stealing_focus(self):
         from PySide6.QtCore import Qt
-        from PySide6.QtTest import QTest
+        from PySide6.QtTest import QSignalSpy, QTest
         from PySide6.QtWidgets import QLineEdit
 
         from morv.ui import theme
@@ -34,6 +34,7 @@ class CentralNotificationTest(unittest.TestCase):
                 QTest.qWait(50)
                 self.assertIs(dlg.focusWidget(), editor)
                 toast = dlg.notify("تم الحفظ", "تم اعتماد المستند بنجاح")
+                ticks = QSignalSpy(toast._timer.timeout)
                 QTest.qWait(80)
                 self.assertIs(dlg.focusWidget(), editor)
                 self.assertFalse(toast.isWindow())
@@ -43,13 +44,19 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertTrue(dlg.rect().contains(toast.geometry()))
                 self.assertEqual(toast.layoutDirection(), Qt.LayoutDirection.RightToLeft)
                 self.assertEqual(toast.styleSheet(), "")
+                self.assertEqual(toast.property("toastLevel"), "success")
+                self.assertEqual(toast.progress.property("toastLevel"), "success")
                 self.assertEqual(toast.progress.maximum(), 4000)
+                # qWait(80) can return with the due timer undelivered; wait for the actual first tick.
+                self.assertTrue(wait_until(lambda spy=ticks: spy.count() >= 1), "the toast timer never delivered a timeout")
                 self.assertLess(toast.progress.value(), 4000)
                 before = toast.progress.value()
                 self.assertIs(notify(editor, "تم الحفظ", "تم اعتماد المستند بنجاح"), toast)
                 self.assertLessEqual(toast.progress.value(), before)
                 self.assertEqual(len(dlg.findChildren(Toast)), 1)
                 self.assertIs(dlg.notify("معلومة", "تم تحديث القائمة", "info"), toast)
+                self.assertEqual(toast.property("toastLevel"), "info")
+                self.assertEqual(toast.progress.property("toastLevel"), "info")
                 self.assertEqual(toast.title.text(), "معلومة")
                 self.assertEqual(toast.details.text(), "تم تحديث القائمة")
                 self.assertTrue(dlg.footer.isVisible())
@@ -59,8 +66,57 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertIs(dlg.focusWidget(), editor)
                 dlg.close()
 
+    def test_shared_form_success_uses_a_toast_and_clears_the_previous_notice(self):
+        from morv.ui import theme
+        from morv.ui.adaptive_layout import FormBody
+        from morv.ui.notifications import Toast
+
+        class SampleForm(FormBody):
+            def save(self):
+                pass
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            form = own_widget(self, SampleForm())
+            form.resize(600, 400)
+            form.show()
+            self.app.processEvents()
+            form.notice.show_message("تحقق من البيانات")
+            self.assertTrue(form.notice.isVisible())
+            toast = form.notify_success("تم الحفظ")
+            self.assertIsInstance(toast, Toast)
+            self.assertTrue(toast.isVisible())
+            self.assertTrue(form.notice.isHidden())
+            self.assertEqual(toast.property("toastLevel"), "success")
+            form.close()
+
+    def test_first_notification_on_hidden_host_is_safe_and_not_queued(self):
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.notifications import notify
+
+        host = own_widget(self, QWidget())
+        self.assertFalse(host.isVisible())
+        toast = notify(host, "تم الحفظ")
+        self.assertTrue(toast.isHidden())
+        self.assertFalse(toast._timer.isActive())
+        host.show()
+        self.app.processEvents()
+        self.assertFalse(toast.isVisible())
+        self.assertIs(notify(host, "تم التحديث"), toast)
+        self.assertTrue(toast.isVisible())
+        host.close()
+
+    def test_wait_until_delivers_timers_and_honours_its_limit(self):
+        from PySide6.QtCore import QTimer
+
+        fired = []
+        QTimer.singleShot(30, lambda: fired.append(1))
+        self.assertTrue(wait_until(lambda: bool(fired), timeout_ms=3000))
+        self.assertFalse(wait_until(lambda: False, timeout_ms=50))
+
     def test_expiry_and_host_hide_stop_the_timer(self):
-        from PySide6.QtTest import QTest
 
         from morv.ui import theme
         from morv.ui.modal import Modal
@@ -75,7 +131,7 @@ class CentralNotificationTest(unittest.TestCase):
             toast = dlg.notify("تم الحفظ")
             self.assertTrue(toast.isVisible())
             self.assertTrue(toast._timer.isActive())
-            QTest.qWait(400)
+            self.assertTrue(wait_until(lambda: not toast.isVisible()), "the toast never expired")
             self.assertFalse(toast.isVisible())
             self.assertFalse(toast._timer.isActive())
             self.assertEqual(toast.progress.value(), 0)

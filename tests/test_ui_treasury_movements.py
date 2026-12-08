@@ -29,6 +29,9 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         patcher = mock.patch("morv.ui.treasury_dialogs.ask", side_effect=AssertionError("unexpected confirmation"))
         patcher.start()
         self.addCleanup(patcher.stop)
+        shown = mock.patch("morv.ui.guidance_dialog.show_guidance", side_effect=AssertionError("unexpected dialog"))
+        shown.start()
+        self.addCleanup(shown.stop)
         # Seed cash so no insufficient-balance warning opens a blocking confirmation dialog in tests
         from morv.infra import ledger
         from morv.infra.db.connection import transaction
@@ -42,6 +45,74 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         page = TreasuryPage(session or self.session)
         self.addCleanup(dispose, page, self.app)
         return page
+
+    def test_personal_claims_register_and_repay_from_treasury(self):
+        from morv.infra import ledger, treasury
+        from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalCreditorDialog, PersonalRepaymentDialog
+        from morv.ui.widgets import dispose
+        self.assertIsNotNone(self.page().claims_btn)
+        self.assertIsNone(self.page(self.cashier_session).claims_btn)
+        register = PersonalCreditorDialog(self.session)
+        self.addCleanup(dispose, register, self.app)
+        register.name.setText("مسؤول اختبار")
+        register.save()
+        person = register.saved
+        self.assertIsNotNone(person)
+        treasury.post_movement(self.con, self.session.user, request_key="person-ui-expense-1", kind="expense",
+                               amount=100100, memo="تمويل اختبار", money_account="1110", other_account="5210",
+                               funding=treasury.SupplementalFunding(100, creditor_id=person))
+        claims = PersonalClaimsDialog(self.session)
+        self.addCleanup(dispose, claims, self.app)
+        self.assertFalse(claims.repay_btn.isEnabled())
+        claims.person.setCurrentIndex(claims.person.findData(person))
+        self.assertTrue(claims.repay_btn.isEnabled())
+        self.assertIn("1.00", claims.balance.text())
+        from morv.infra.db.connection import transaction
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 2, "رصيد اختبار",
+                              [("1110", 100, 0), ("4110", 0, 100)])
+        repay = PersonalRepaymentDialog(self.session, person, "مسؤول اختبار", 100)
+        self.addCleanup(dispose, repay, self.app)
+        repay.account.setCurrentIndex(repay.account.findData("1110"))
+        repay.amount.setText("1.00")
+        repay.memo.setText("رد فعلي")
+        repay.save()
+        self.assertIsNotNone(repay.saved)
+        claims.reload(person)
+        self.assertFalse(claims.repay_btn.isEnabled())
+        self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 0)])
+
+    def test_personal_direct_supplier_payment_requires_actual_payment_and_selected_supplier(self):
+        from morv.infra import ledger, suppliers, treasury
+        from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalSupplierPaymentDialog
+        from morv.ui.widgets import dispose
+        from unittest import mock
+        supplier = suppliers.create(self.con, self.session.user, suppliers.Supplier(None, "مورد اختبار", "01000000001"))
+        person = treasury.add_personal_creditor(self.con, self.session.user, "مسؤول اختبار")
+        claims = PersonalClaimsDialog(self.session)
+        self.addCleanup(dispose, claims, self.app)
+        self.assertFalse(claims.direct_btn.isEnabled())
+        claims.person.setCurrentIndex(claims.person.findData(person))
+        self.assertTrue(claims.direct_btn.isEnabled())
+        dialog = PersonalSupplierPaymentDialog(self.session, person, "مسؤول اختبار")
+        self.addCleanup(dispose, dialog, self.app)
+        dialog.pick_supplier((supplier.id, supplier.name, supplier.mobile))
+        dialog.amount.setText("10.00")
+        dialog.memo.setText("إيصال فعلي")
+        cash = ledger.account_balance(self.con, "1110")
+        dialog.save()
+        self.assertIsNone(dialog.saved)
+        dialog.actual.setChecked(True)
+        dialog.supplier.setText("غير محدد")
+        dialog.save()
+        self.assertIsNone(dialog.saved)
+        dialog.pick_supplier((supplier.id, supplier.name, supplier.mobile))
+        with mock.patch("morv.ui.personal_funding_dialogs.ask", return_value=True):
+            dialog.save()
+        self.assertIsNotNone(dialog.saved)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), cash)
+        self.assertEqual(treasury.supplier_owed(self.con, supplier.id), -1000)
+        self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 1000)])
 
     def test_bank_reconciliation_dialog_shows_difference_and_saves(self):
         from morv.infra import bank_reconciliation, ledger
@@ -80,6 +151,47 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         dlg.save()
         self.assertEqual(dlg.saved.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 1000)
+
+    def test_bank_preview_remains_consistent_and_rejects_stale_saves(self):
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 2, "فاتورة بيع 2",
+                              [("1210", 30000, 0), ("4110", 0, 30000)])
+        dlg = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.statement.setText("290")
+        dlg.fee_box.setChecked(True)
+        self.assertEqual(dlg.program.text(), ltr(fmt(30000)))
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 3, "فاتورة بيع 3",
+                              [("1210", 2000, 0), ("4110", 0, 2000)])
+        dlg.statement.setText("280")
+        self.assertEqual(dlg.program.text(), ltr(fmt(30000)))
+        self.assertEqual(dlg.diff_label.text(), f"{ltr(fmt(-2000))} (الكشف أقل من البرنامج)")
+        before = tuple(self.con.iterdump())
+        for fee in (True, False):
+            with self.subTest(fee=fee):
+                dlg.fee_box.setChecked(fee)
+                dlg.memo.setText("فرق اختبار")
+                dlg.save()
+                self.assertIsNone(dlg.saved)
+                self.assertEqual(tuple(self.con.iterdump()), before)
+                self.assertFalse(self.con.in_transaction)
+        # A reopened dialog displays the new balance and saves only that preview.
+        fresh = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, fresh, self.app)
+        fresh.statement.setText("280")
+        self.assertEqual(fresh.program.text(), ltr(fmt(32000)))
+        self.assertEqual(fresh.diff_label.text(), f"{ltr(fmt(-4000))} (الكشف أقل من البرنامج)")
+        fresh.fee_box.setChecked(True)
+        fresh.save()
+        self.assertIsNotNone(fresh.saved)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 4000)
 
     def test_cashier_cannot_add_movements(self):
         self.assertFalse(self.page(self.cashier_session).can_edit())

@@ -1,8 +1,8 @@
 """Small shared UI pieces, so screens stay consistent."""
-from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
+from PySide6.QtCore import QDate, QEvent, QLocale, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QPlainTextEdit, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
 
 from morv.core.text import ltr
 from morv.ui import icons, tokens
@@ -173,10 +173,10 @@ def field_label(text: str) -> QLabel:
     return lbl
 
 
-def kv_row(label: str, value_widget: QWidget) -> QWidget:
+def kv_row(label: str, value_widget: QWidget, *, pad: int = 4) -> QWidget:
     w = QWidget()
     h = QHBoxLayout(w)
-    h.setContentsMargins(0, 4, 0, 4)
+    h.setContentsMargins(0, pad, 0, pad)
     h.addWidget(field_label(label))
     h.addStretch(1)
     h.addWidget(value_widget)
@@ -260,6 +260,9 @@ class Field(QWidget):
         super().__init__()
         self.control = control
         self._error = None
+        edited = getattr(control, "textEdited", None)
+        if edited is not None:
+            edited.connect(lambda _text: self.set_error(""))
 
     def set_error(self, message: str = "") -> None:
         """Show or clear a validation message below the input without changing its value."""
@@ -309,8 +312,28 @@ def ro_field(title: str, text: str, is_ltr: bool = False) -> QWidget:
     return field(title, e)
 
 
-def ltr_edit(placeholder: str = "") -> QLineEdit:
-    e = QLineEdit()
+class _SubmitLineEdit(QLineEdit):
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.hasAcceptableInput():
+                self.returnPressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+def rtl_message_edit(text: str = "") -> QPlainTextEdit:
+    edit = QPlainTextEdit()
+    option = edit.document().defaultTextOption()
+    option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+    option.setTextDirection(Qt.LayoutDirection.RightToLeft)
+    edit.document().setDefaultTextOption(option)
+    edit.setPlainText(text)
+    return edit
+
+
+def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
+    e = _SubmitLineEdit() if submit else QLineEdit()
     e.setPlaceholderText(placeholder)
     # The value is Latin so the field alone runs LTR: field content, not layout
     e.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
@@ -553,11 +576,15 @@ def activate_button(button: QPushButton | None) -> None:
         button.click()
 
 
-def primary_button(text: str, icon_name: str | None = None) -> QPushButton:
+def primary_button(text: str, icon_name: str | None = None, *, readable_disabled_icon=False) -> QPushButton:
     b = QPushButton(text)
     b.setObjectName("primary")
     if icon_name:
-        b.setIcon(icons.icon(icon_name, tokens.ICON_ON_PRIMARY, 18))
+        icon = icons.icon(icon_name, tokens.ICON_ON_PRIMARY, 18)
+        if readable_disabled_icon:
+            icon.addPixmap(icons.icon(icon_name, tokens.ICON_MUTED, 18).pixmap(18, 18),
+                           QIcon.Mode.Disabled, QIcon.State.Off)
+        b.setIcon(icon)
     return b
 
 
@@ -587,6 +614,22 @@ def icon_button(text: str, icon_name: str, color: str = ICON_MUTED) -> QPushButt
     b = QPushButton(text)
     b.setIcon(icons.icon(icon_name, color, 18))
     return b
+
+
+def space_button_icon(button, padding=4):
+    """Opt-in transparent icon padding; native button painting and glyph size remain unchanged."""
+    if button.icon().isNull() or button.property("spacedIcon"):
+        return
+    size = button.iconSize()
+    padded = QPixmap((size.width()+2*padding)*2,size.height()*2)
+    padded.setDevicePixelRatio(2)
+    padded.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(padded)
+    button.icon().paint(painter,QRect(padding,0,size.width(),size.height()))
+    painter.end()
+    button.setIcon(QIcon(padded))
+    button.setIconSize(QSize(size.width()+2*padding,size.height()))
+    button.setProperty("spacedIcon",True)
 
 
 def action_row(*buttons: QPushButton) -> QHBoxLayout:
@@ -622,3 +665,12 @@ def confirm_discard_invoice(parent, *, dirty: bool, busy: bool) -> bool:
 def info(parent, title: str, text: str, error: bool = False) -> None:
     from morv.ui.modal import info as _info
     _info(parent, title, text, error)
+
+
+def document_detail() -> QPlainTextEdit:
+    """Keep long read-only explanations accessible without growing the document window."""
+    edit = QPlainTextEdit()
+    edit.setReadOnly(True)
+    edit.setMaximumHeight(tokens.LAYOUT["document_detail_rows"] * edit.fontMetrics().lineSpacing() +
+                          tokens.LAYOUT["document_detail_padding"])
+    return edit

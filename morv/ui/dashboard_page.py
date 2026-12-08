@@ -1,4 +1,4 @@
-"""Home dashboard: quick actions, period KPIs, a sales chart, alerts, recent invoices and top sellers."""
+"""Home dashboard: quick actions, period KPIs, 7-day sales line chart, recent invoices, top sellers."""
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
@@ -9,17 +9,41 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import dashboard_view
 from morv.ui import icons, tokens
+from morv.ui.line_chart import ChartPoint, LineChart
 from morv.ui.pos_page import PAYMENT_LABELS
-from morv.ui.widgets import (card, ICON_PRIMARY, kpi_tile, muted, Notice)
+from morv.ui.widgets import card, ICON_PRIMARY, kpi_tile, muted
 from morv.ui.workers import run_async
 
 PERIODS = dashboard_view.PERIODS
-ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
-BALANCE_LABELS = (("1110", "الصندوق"), ("1130", "الخزنة"), ("1210", "بنك التحويلات"),
-                  ("1220", "البطاقات"), ("1230", "المحافظ الإلكترونية"))
+DENIED = "غير مصرح بالعرض"
+LOADING = "جارٍ التحميل…"
+LOAD_FAILED = "تعذر التحميل — أعد اختيار الفترة"
+KPI_TIPS = {
+    "daily_sales": "فتح ملخص المبيعات لنفس الفترة",
+    "sales": "فتح قائمة فواتير البيع والمرتجعات",
+    "collections": "فتح تقرير السندات والأقساط والعربون (جزء من صافي المقبوضات)",
+    "installments": "فتح التقسيط — المستحق اليوم والمتأخر",
+    "treasury": "فتح حركة الأموال في الخزينة",
+}
+
+
+def kpi_destination(session, key: str) -> str | None:
+    if key not in dashboard_view.visible_groups(session.con, session.user):
+        return None
+    if key == "sales":
+        return "daily_sales" if session.can("reports.view") else "sales"
+    if key == "coll":
+        return "treasury" if session.can("treasury.view") else "collections"
+    if key == "due":
+        return "installments"
+    if key == "cash":
+        return "treasury"
+    return None
+
 # Collect.dc.html/Purchase.dc.html/Statement.dc.html have no standalone search-first entry point yet,
 # so these route to the nearest existing screen instead of a deep link; see design_decisions.md #15.
 # The icon name is one of morv.ui.icons.PATHS, matching the sidebar icon for that same screen.
+CHART_HEIGHT = 120     # keeps the whole chart card inside the approved 140-160 px band
 QUICK_ACTIONS = (("pos", "pos", "فاتورة بيع جديدة", "نقطة البيع", True),
                  ("installments", "installments", "تحصيل قسط", "بالاسم أو الموبايل", False),
                  ("purchases", "purchases", "استلام بضاعة", "فاتورة شراء", False),
@@ -33,6 +57,7 @@ class DashboardPage(QWidget):
         self.on_navigate = on_navigate
         self.period = "today"
         self.kpi_values: dict[str, tuple] = {}
+        self.kpi_buttons: dict[str, QPushButton] = {}
         self.period_buttons: dict[str, QPushButton] = {}
         self._fetch_gen = 0
         self._show_timer = QTimer(self)
@@ -54,15 +79,7 @@ class DashboardPage(QWidget):
         root.addWidget(self._header())
         root.addLayout(self._quick_actions())
         root.addLayout(self._kpis())
-        root.addWidget(self._balances_card())
-
-        row1 = QHBoxLayout()
-        row1.setSpacing(14)
-        # AlignTop keeps the chart card at its own natural height instead of stretching
-        # to match the (often taller) alerts card beside it.
-        row1.addWidget(self._chart_card(), 2, Qt.AlignmentFlag.AlignTop)
-        row1.addWidget(self._alerts_card(), 1)
-        root.addLayout(row1)
+        root.addWidget(self._chart_card())
 
         row2 = QHBoxLayout()
         row2.setSpacing(14)
@@ -85,6 +102,7 @@ class DashboardPage(QWidget):
             b.setObjectName("tab")
             b.setCheckable(True)
             b.setChecked(key == self.period)
+            b.setToolTip("اختيار الفترة أو إعادة تحميلها")
             b.clicked.connect(lambda _c=False, k=key: self._pick_period(k))
             self.period_buttons[key] = b
             h.addWidget(b)
@@ -128,45 +146,54 @@ class DashboardPage(QWidget):
     def _kpis(self) -> QGridLayout:
         grid = QGridLayout()
         grid.setSpacing(10)
-        specs = (("sales", "المبيعات", False), ("coll", "المحصَّل نقدًا وإلكترونيًا", False),
+        specs = (("sales", "صافي المبيعات", False), ("coll", "صافي المقبوضات", False),
                  ("due", "أقساط مستحقة ومتأخرة", True), ("cash", "إجمالي الأموال الآن", False))
         for i, (key, title, danger) in enumerate(specs):
-            box, value, sub = kpi_tile(title, danger=danger)
+            box, value, sub = kpi_tile(title, danger=danger, clickable=self.on_navigate is not None)
             self.kpi_values[key] = (value, sub)
+            if self.on_navigate is not None:
+                box.setCheckable(False)
+                box.setAccessibleName(title)
+                box.setEnabled(False)
+                box.clicked.connect(lambda _c=False, k=key: self._open_kpi(k))
+                self.kpi_buttons[key] = box
             grid.addWidget(box, 0, i)
         return grid
 
-    def _balances_card(self) -> QFrame:
-        box, lay = card("أرصدة الصندوق والحسابات الإلكترونية الآن")
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        self.balance_values: dict[str, QLabel] = {}
-        for code, title in BALANCE_LABELS:
-            col = QVBoxLayout()
-            col.addWidget(muted(title))
-            value = QLabel("—")
-            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
-            col.addWidget(value)
-            self.balance_values[code] = value
-            row.addLayout(col, 1)
-        lay.addLayout(row)
-        return box
+    def _open_kpi(self, key: str) -> None:
+        if self.on_navigate and kpi_destination(self.session, key):
+            self.on_navigate("kpi:" + key)
+        else:
+            self._mask_denied(dashboard_view.visible_groups(self.session.con, self.session.user))
+
+    def _refresh_kpi_actions(self, allowed) -> None:
+        for key, button in self.kpi_buttons.items():
+            destination = kpi_destination(self.session, key) if key in allowed else None
+            button.setEnabled(destination is not None)
+            button.setToolTip(KPI_TIPS[destination] if destination else "")
 
     def _chart_card(self) -> QFrame:
-        box, lay = card("مبيعات آخر 7 أيام")
-        # Fixed cap matching the approved design's plot height, so this card never stretches
-        # to match a taller sibling (the alerts card) regardless of layout-stretch quirks.
-        box.setMaximumHeight(230)
-        self.chart_row = QHBoxLayout()
-        self.chart_row.setSpacing(8)
-        lay.addLayout(self.chart_row, 1)
-        return box
-
-    def _alerts_card(self) -> QFrame:
-        box, lay = card("تحتاج إجراء")
-        self.alerts_col = QVBoxLayout()
-        self.alerts_col.setSpacing(8)
-        lay.addLayout(self.alerts_col)
+        box, lay = card(compact=True)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        side = QVBoxLayout()
+        side.setSpacing(2)
+        title = QLabel("صافي مبيعات آخر 7 أيام")
+        title.setObjectName("cardTitle")
+        self.chart_total = QLabel("—")
+        self.chart_total.setObjectName("chartTotal")
+        self.chart_total.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+        side.addWidget(title)
+        side.addWidget(self.chart_total)
+        self.chart_hint = muted("")
+        self.chart_hint.hide()
+        side.addWidget(self.chart_hint)
+        side.addStretch(1)
+        row.addLayout(side)
+        self.chart = LineChart()
+        self.chart.setFixedHeight(CHART_HEIGHT)
+        row.addWidget(self.chart, 1)
+        lay.addLayout(row)
         return box
 
     def _recent_card(self) -> QFrame:
@@ -177,45 +204,83 @@ class DashboardPage(QWidget):
         return box
 
     def _breakdown_card(self) -> QFrame:
-        box, lay = card("طرق الدفع اليوم")
+        box, lay = card("صافي المقبوضات اليوم حسب الوسيلة")
         self.pay_col = QVBoxLayout()
         self.pay_col.setSpacing(6)
         lay.addLayout(self.pay_col)
-        lay.addWidget(muted("الأصناف الأكثر مبيعًا هذا الشهر (قطعة)"))
+        lay.addWidget(muted("الأكثر مبيعًا هذا الشهر (صافي الكمية)"))
         self.top_col = QVBoxLayout()
         self.top_col.setSpacing(6)
         lay.addLayout(self.top_col)
         return box
 
+    def _clear_groups(self, groups, message: str) -> None:
+        for key, (value, sub) in self.kpi_values.items():
+            if key in groups:
+                value.setText("—")
+                sub.setText(message)
+        if "sales" in groups:
+            self.chart.set_points(())
+            self.chart_total.setText("—")
+            self.chart_hint.setText(message)
+            self.chart_hint.show()
+        for key, layout in (("recent", self.recent_col), ("coll", self.pay_col), ("coll", self.top_col)):
+            if key in groups:
+                self._clear(layout)
+                layout.addWidget(muted(message))
+
+    def _mask_denied(self, allowed) -> None:
+        self._clear_groups(set(dashboard_view.KPI_PERMISSIONS) - allowed, DENIED)
+        self._refresh_kpi_actions(allowed)
+
+    def _show_state(self, allowed, message: str) -> None:
+        self._clear_groups(set(dashboard_view.KPI_PERMISSIONS) - allowed, DENIED)
+        self._clear_groups(allowed, message)
+        self._refresh_kpi_actions(frozenset())
+
     def reload(self) -> None:
+        allowed = dashboard_view.visible_groups(self.session.con, self.session.user)
+        self._show_state(allowed, LOADING)
         self._fetch_gen += 1
         gen = self._fetch_gen
         period = self.period
 
-        def on_done(view, _err):
+        def on_done(view, err):
             if gen == self._fetch_gen:
-                self._on_data(view)
+                self._on_data(None if err else view)
 
-        run_async(lambda con: dashboard_view.get(con, period=period), on_done, self, self.session.con)
+        user = self.session.user
+        run_async(lambda con: dashboard_view.get(con, period=period, by=user, include_alerts=False),
+                  on_done, self, self.session.con)
 
     def _on_data(self, v) -> None:
+        allowed = dashboard_view.visible_groups(self.session.con, self.session.user)
         if v is None:
+            self._show_state(allowed, LOAD_FAILED)
             return
+        if v.period != self.period:
+            return
+        allowed &= v.allowed
+        self._mask_denied(allowed)
         period_label = dict(PERIODS)[self.period]
-        self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
-        self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
-        self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
-        self.kpi_values["coll"][1].setText(period_label)
-        self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
-        self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
-        self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
-        self.kpi_values["cash"][1].setText(self._closing_text(v))
-        for code, amount in v.account_balances:
-            self.balance_values[code].setText(ltr(fmt(amount)))
-        self._fill_chart(v.chart_days)
-        self._fill_alerts(v.alerts)
-        self._fill_recent(v.recent)
-        self._fill_breakdown(v.pay_today, v.top_month)
+        if "sales" in allowed:
+            self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
+            self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
+            self.chart_hint.clear()
+            self.chart_hint.hide()
+            self._fill_chart(v)
+        if "coll" in allowed:
+            self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
+            self.kpi_values["coll"][1].setText(period_label)
+            self._fill_breakdown(v.pay_today, v.top_month)
+        if "due" in allowed:
+            self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
+            self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
+        if "cash" in allowed:
+            self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
+            self.kpi_values["cash"][1].setText(self._closing_text(v))
+        if "recent" in allowed:
+            self._fill_recent(v.recent)
 
     @staticmethod
     def _closing_text(v) -> str:
@@ -225,53 +290,11 @@ class DashboardPage(QWidget):
             text = f"آخر إقفال {ltr(v.last_closing[0])} · {ltr(v.last_closing[1][11:16])}"
         return text + (f" · {v.unclosed_days} يوم بلا إقفال" if v.unclosed_days else "")
 
-    def _fill_chart(self, days: tuple) -> None:
-        self._clear(self.chart_row)
-        top = max((t for _, t in days), default=0) or 1
-        for day, total in days:
-            col = QVBoxLayout()
-            col.setSpacing(4)
-            col.setAlignment(Qt.AlignmentFlag.AlignBottom)
-            val = muted(ltr(fmt(total)) if total else "")
-            val.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            bar = QFrame()
-            bar.setObjectName("barFill")
-            bar.setFixedWidth(28)
-            bar.setFixedHeight(max(4, int(total / top * 90)))
-            lbl = muted(day[5:])
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            col.addWidget(val)
-            col.addWidget(bar, 0, Qt.AlignmentFlag.AlignHCenter)
-            col.addWidget(lbl)
-            w = QWidget()
-            w.setLayout(col)
-            self.chart_row.addWidget(w, 1)
-
-    def _fill_alerts(self, alerts: tuple) -> None:
-        self._clear(self.alerts_col)
-        if not alerts:
-            self.alerts_col.addWidget(muted("لا توجد تنبيهات الآن."))
-            return
-        for a in alerts:
-            lbl = Notice()
-            lbl.show_message(self._alert_text(a), ALERT_LEVEL[a.tone])
-            self.alerts_col.addWidget(lbl)
-
-    @staticmethod
-    def _alert_text(a) -> str:
-        if a.kind == "late":
-            return f"{a.count} عقود متأخرة · {ltr(fmt(a.amount))} — {a.detail}"
-        if a.kind == "due_today":
-            head = "قسط مستحق اليوم" if a.count == 1 else f"{a.count} أقساط مستحقة اليوم"
-            tail = f" · {a.detail}" if a.detail else ""
-            return f"{head} · {ltr(fmt(a.amount))}{tail}"
-        if a.kind == "old_dot":
-            head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
-            return f"{head} — {a.detail}" if a.detail else head
-        if a.kind == "safe_count":
-            when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
-            return f"{when} · رصيدها {ltr(fmt(a.amount))}"
-        return a.detail
+    def _fill_chart(self, v) -> None:
+        self.chart_total.setText(ltr(fmt(v.chart_total)))
+        self.chart.set_points(
+            ChartPoint(day[5:], total, f"{ltr(day)}\nصافي المبيعات: {ltr(fmt(total))}\nعدد الفواتير: {ltr(str(n))}")
+            for (day, total), n in zip(v.chart_days, v.chart_counts, strict=True))
 
     def _fill_recent(self, recent: tuple) -> None:
         self._clear(self.recent_col)
@@ -280,9 +303,11 @@ class DashboardPage(QWidget):
             return
         for number, cust, methods, total, sale_date in recent:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(ltr(number)))
             row.addWidget(QLabel(cust), 1)
-            row.addWidget(muted(PAYMENT_LABELS.get(methods, methods or "")))
+            labels = "، ".join(PAYMENT_LABELS.get(m, "أخرى") for m in (methods or "").split(",") if m)
+            row.addWidget(muted(labels or "—"))
             row.addWidget(QLabel(ltr(fmt(total))))
             row.addWidget(muted(ltr(sale_date)))
             w = QWidget()
@@ -291,32 +316,35 @@ class DashboardPage(QWidget):
 
     def _fill_breakdown(self, pay_today: tuple, top_month: tuple) -> None:
         self._clear(self.pay_col)
-        pay_top = max((amt for _, amt in pay_today), default=0) or 1
+        pay_top = max((abs(amt) for _, amt in pay_today), default=0) or 1
         for method, amount in pay_today:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(PAYMENT_LABELS.get(method, method)), 1)
             bar = QFrame()
             bar.setObjectName("barFill")
             bar.setFixedHeight(10)
-            bar.setFixedWidth(max(4, int(amount / pay_top * 140)))
+            bar.setFixedWidth(max(4, abs(amount) * 140 // pay_top))
+            bar.setToolTip("صافي رد الأموال" if amount < 0 else "صافي المقبوضات")
             row.addWidget(bar)
             row.addWidget(muted(ltr(fmt(amount))))
             w = QWidget()
             w.setLayout(row)
             self.pay_col.addWidget(w)
         if not pay_today:
-            self.pay_col.addWidget(muted("لا توجد مدفوعات اليوم."))
+            self.pay_col.addWidget(muted("صافي المقبوضات اليوم صفر."))
 
         self._clear(self.top_col)
         for name, qty in top_month:
             row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(QLabel(name), 1)
             row.addWidget(muted(ltr(str(qty))))
             w = QWidget()
             w.setLayout(row)
             self.top_col.addWidget(w)
         if not top_month:
-            self.top_col.addWidget(muted("لا توجد مبيعات هذا الشهر بعد."))
+            self.top_col.addWidget(muted("لا توجد كميات مبيعة صافية موجبة."))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -326,6 +354,7 @@ class DashboardPage(QWidget):
 
     def hideEvent(self, event) -> None:
         self._show_timer.stop()
+        self._fetch_gen += 1
         super().hideEvent(event)
 
     @staticmethod
@@ -333,4 +362,5 @@ class DashboardPage(QWidget):
         while layout.count():
             item = layout.takeAt(0)
             if item.widget():
+                item.widget().hide()
                 item.widget().deleteLater()

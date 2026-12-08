@@ -55,7 +55,7 @@ def palette(t: dict) -> QPalette:
         QPalette.ColorRole.Button: "surface", QPalette.ColorRole.ButtonText: "text",
         QPalette.ColorRole.Highlight: "select", QPalette.ColorRole.HighlightedText: "text",
         QPalette.ColorRole.ToolTipBase: "surface", QPalette.ColorRole.ToolTipText: "text",
-        QPalette.ColorRole.Mid: "border",
+        QPalette.ColorRole.Mid: "border", QPalette.ColorRole.Accent: "primary",
     }
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
         for role, key in roles.items():
@@ -71,7 +71,11 @@ def qss(t: dict) -> str:
     # QSS takes arrow images only as files, so the theme colour is drawn into one per mode
     t = {"arrow": icons.svg_file("chevron_down", t["muted"]),
          "arrow_off": icons.svg_file("chevron_down", t["border_strong"]),
-         "calendar": icons.svg_file("calendar", t["muted"]), **t}
+         "calendar": icons.svg_file("calendar", t["muted"]),
+         "checkmark": icons.svg_file("check", t["on_primary"]),
+         "checkmark_off": icons.svg_file("check", t["muted"]),
+         "partial": icons.svg_file("checkbox_partial", t["on_primary"]),
+         "partial_off": icons.svg_file("checkbox_partial", t["muted"]), **t}
     return f"""
 QWidget#side {{ background:{t['side']}; }}
 QLabel#brand {{ color:#FFFFFF; font-size:{t['fs']+3}px; font-weight:700; }}
@@ -81,14 +85,30 @@ QListWidget#nav {{ background:{t['side']}; color:{t['side_text']}; border:0; out
 QListWidget#nav::item {{ height:40px; padding:0 10px; border-radius:8px; margin:2px 8px; }}
 QListWidget#nav::item:hover {{ background:{t['side_hover']}; }}
 QListWidget#nav::item:selected {{ background:{t['primary']}; color:{t['on_primary']}; }}
+QWidget#sessionPanel {{ background:transparent; }}
+QFrame#sideSeparator {{ background:{t['side_hover']}; border:0; }}
+QLabel#sessionAvatar {{ background:{t['side_hover']}; border-radius:17px; }}
+QLabel#sessionName {{ color:#FFFFFF; font-weight:600; }}
+QLabel#sessionRole {{ color:{t['side_text']}; font-size:{t['fs']-1}px; }}
+QToolButton#sessionButton {{ background:transparent; border:0; border-radius:8px; }}
+QToolButton#sessionButton:hover {{ background:{t['side_hover']}; }}
+QToolButton#sessionButton:focus {{ border:1px solid {t['side_text']}; }}
 QWidget#topbar {{ background:{t['surface']}; border-bottom:1px solid {t['border']}; }}
 QLabel#pageTitle {{ font-size:{t['fs']+6}px; font-weight:700; }}
 QLabel#muted {{ color:{t['muted']}; }}
+QLabel#invoiceColumnHeading {{ color:{t['text']}; font-weight:600; }}
+QFrame#invoiceLineDivider {{ background:{t['border']}; border:0; }}
 QLabel#loginLogo {{ background:{t['primary']}; color:{t['on_primary']}; border-radius:14px;
                    font-size:24px; font-weight:700; }}
 QFrame#card {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:12px; }}
 QLabel#printPreview {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:12px;
                        padding:10px; }}
+QLabel#alertBadge {{ background:#dc2626; color:white; border-radius:9px; font-size:11px; font-weight:700; }}
+QPushButton#alertRow {{ background:{t['surface']}; border:0; border-bottom:1px solid {t['border']}; border-radius:0; padding:8px 4px; text-align:right; }}
+QPushButton#alertRow:hover {{ background:{t['surface2']}; }}
+QPushButton#alertRow QLabel#alertTitle {{ font-weight:700; color:{t['text']}; }}
+QPushButton#alertRow QLabel#noticeError, QPushButton#alertRow QLabel#noticeWarn,
+QPushButton#alertRow QLabel#noticeSuccess {{ background:transparent; border:0; padding:0; }}
 QToolButton#topButton {{ background:transparent; border:1px solid {t['border']}; border-radius:8px; padding:6px 10px; }}
 QToolButton#topButton:hover {{ background:{t['surface2']}; }}
 QLineEdit {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;
@@ -126,6 +146,7 @@ QHeaderView::section {{ background:{t['surface2']}; color:{t['muted']}; border:0
 QTableCornerButton::section {{ background:{t['surface2']}; border:0;
                               border-bottom:1px solid {t['border']}; }}
 QLabel#cardTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
+QLabel#chartTotal {{ font-size:{t['fs']+9}px; font-weight:700; color:{t['total_text']}; }}
 QFrame#summarySection {{ border:0; border-bottom:1px solid {t['border']}; }}
 QLabel#summarySectionTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
 QFrame#summaryMetric, QFrame#summaryDetails {{ background:{t['surface2']};
@@ -164,18 +185,50 @@ QLabel#summaryRecordTitle {{ font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#summaryRecordValue {{ font-size:{t['fs']+1}px; font-weight:600; }}
 QPushButton#danger {{ color:{t['danger']}; border-color:{t['danger']}; }}
 QPushButton#success {{ color:{t['success']}; border-color:{t['success']}; }}
-QPushButton:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
+/* Shared feedback: keep border widths and geometry unchanged. */
+QPushButton:enabled:hover {{ background:{t['surface2']}; border-color:{t['primary']}; }}
+QPushButton:enabled:pressed {{ background:{t['primary_soft']}; border-color:{t['primary']}; }}
+QPushButton:enabled:focus {{ border-color:{t['primary']}; }}
+QPushButton#primary:enabled:hover, QPushButton#primaryLarge:enabled:hover,
+QPushButton#qaMain:enabled:hover {{ background:{t['primary_hover']}; }}
+QPushButton#danger:enabled:hover, QPushButton#dangerLink:enabled:hover {{
+    background:{t['danger_soft']}; border-color:{t['danger']}; }}
+QPushButton#success:enabled:hover {{ background:{t['success_soft']}; border-color:{t['success']}; }}
+QPushButton#segment:checked, QPushButton#choice:checked,
+QPushButton#itemResult:checked {{ background:{t['primary_soft']}; }}
+QPushButton#primary:enabled:focus, QPushButton#primaryLarge:enabled:focus,
+QPushButton#qaMain:enabled:focus {{ background:{t['primary_hover']}; }}
+QPushButton#primary:enabled:pressed, QPushButton#primaryLarge:enabled:pressed,
+QPushButton#qaMain:enabled:pressed {{ background:{t['primary_pressed']}; }}
+QToolButton:enabled:hover {{ background:{t['surface2']}; }}
+QToolButton:enabled:pressed {{ background:{t['primary_soft']}; }}
+QPushButton:disabled, QPushButton#danger:disabled, QPushButton#dangerLink:disabled,
+QPushButton#success:disabled {{ color:{t['muted']}; border-color:{t['border']}; }}
 QFrame#centralToast {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:10px; }}
+QFrame#centralToast[toastLevel="success"] {{ border-color:{t['success']}; }}
 QLabel#toastTitle {{ font-weight:700; color:{t['text']}; }}
 QLabel#toastDetails {{ color:{t['muted']}; }}
 QToolButton#toastClose {{ background:transparent; border:0; border-radius:5px; }}
 QToolButton#toastClose:hover {{ background:{t['surface2']}; }}
 QProgressBar#toastProgress {{ background:{t['surface2']}; border:0; border-radius:2px; }}
 QProgressBar#toastProgress::chunk {{ background:{t['primary']}; border-radius:2px; }}
+QProgressBar#toastProgress[toastLevel="success"]::chunk {{ background:{t['success']}; }}
 QLabel#fieldError {{ color:{t['danger']}; font-weight:600; }}
 QLabel#noticeError {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeSuccess {{ background:{t['success_soft']}; color:{t['success']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:8px; padding:8px 12px; }}
+QLabel#guidanceHeadline {{ font-size:17px; font-weight:700; }}
+QLabel#guidanceHeadline[kind="error"] {{ color:{t['danger']}; }}
+QLabel#guidanceHeadline[kind="warning"] {{ color:{t['warn']}; }}
+QLabel#guidanceHeadline[kind="info"] {{ color:{t['primary']}; }}
+QLabel#guidanceSubject {{ font-weight:700; }}
+QFrame#guidanceTile, QFrame#guidanceRows {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:8px; }}
+QFrame#guidanceTile[emphasis="true"] {{ background:{t['danger_soft']}; border-color:{t['danger']}; }}
+QLabel#guidanceTileValue, QLabel#guidanceRowValue {{ font-size:16px; font-weight:700; }}
+QFrame#guidanceTile[emphasis="true"] QLabel#guidanceTileValue, QLabel#guidanceRowValue[emphasis="true"] {{ color:{t['danger']}; }}
+QFrame#guidanceRule {{ background:{t['border']}; border:0; }}
+QFrame#guidanceAction {{ background:{t['primary_soft']}; border-radius:8px; }}
+QFrame#guidanceNotes {{ background:{t['warn_soft']}; border-radius:8px; }}
 QLabel#pillOk {{ background:{t['success_soft']}; color:{t['success']}; border-radius:14px; padding:4px 12px; max-height:28px; }}
 QLabel#pillWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:14px; padding:4px 12px; max-height:28px; }}
 QLabel#pillDanger {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:14px; padding:4px 12px; max-height:28px; font-weight:600; }}
@@ -198,6 +251,7 @@ QTabBar::tab {{ padding:8px 16px; margin:0 2px; border:1px solid transparent; bo
 QTabBar::tab:selected {{ background:{t['surface']}; border-color:{t['border']}; color:{t['text']}; font-weight:600; }}
 QComboBox {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px;
              padding-left:24px; padding-right:8px; }}
+QComboBox#invoicePriceReference {{ background:{t['primary_soft']}; color:{t['total_text']}; font-weight:600; }}
 QComboBox::drop-down {{ subcontrol-origin:padding; subcontrol-position:center left; width:20px; border:0;
                        background:transparent; }}
 QComboBox::down-arrow {{ image:url({t.get('arrow', '')}); width:12px; height:12px; }}
@@ -207,7 +261,19 @@ QComboBox#statementFilter {{ padding-left:30px; padding-right:10px; }}
 QComboBox#statementFilter::drop-down {{ subcontrol-origin:border; subcontrol-position:top left;
                                        width:26px; border:0; background:transparent; }}
 QComboBox#statementFilter::down-arrow {{ image:none; width:10px; height:10px; }}
-QCheckBox::indicator {{ width:18px; height:18px; }}
+QTableView#checkedList::indicator, QCheckBox::indicator {{ width:16px; height:16px; border:1px solid {t['muted']};
+                       border-radius:4px; background:{t['surface']}; }}
+QTableView#checkedList::indicator:unchecked:enabled:hover, QCheckBox::indicator:unchecked:enabled:hover, QTableView#checkedList::indicator:unchecked:enabled:focus, QCheckBox::indicator:unchecked:enabled:focus {{
+    border-color:{t['primary']}; background:{t['surface2']}; }}
+QTableView#checkedList::indicator:checked, QCheckBox::indicator:checked {{ background:{t['primary']}; border-color:{t['primary']};
+                               image:url({t.get('checkmark', '')}); }}
+QTableView#checkedList::indicator:indeterminate, QCheckBox::indicator:indeterminate {{ background:{t['primary']}; border-color:{t['primary']};
+                                     image:url({t.get('partial', '')}); }}
+QTableView#checkedList::indicator:checked:enabled:hover, QCheckBox::indicator:checked:enabled:hover, QTableView#checkedList::indicator:indeterminate:enabled:hover, QCheckBox::indicator:indeterminate:enabled:hover {{
+    background:{t['primary_hover']}; border-color:{t['primary_hover']}; }}
+QTableView#checkedList::indicator:disabled, QCheckBox::indicator:disabled {{ background:{t['surface2']}; border-color:{t['border']}; }}
+QTableView#checkedList::indicator:checked:disabled, QCheckBox::indicator:checked:disabled {{ image:url({t.get('checkmark_off', '')}); }}
+QTableView#checkedList::indicator:indeterminate:disabled, QCheckBox::indicator:indeterminate:disabled {{ image:url({t.get('partial_off', '')}); }}
 QListWidget#userList {{ background:{t['surface']}; border:1px solid {t['border']}; border-radius:10px; }}
 QListWidget#userList::item {{ padding:10px; border-radius:8px; }}
 QListWidget#userList::item:selected {{ background:{t['primary_soft']}; color:{t['text']}; }}
@@ -303,6 +369,11 @@ QPushButton#primaryLarge:disabled {{ background:{t['border']}; color:{t['muted']
 """
 
 
+def current_colors() -> dict:
+    from PySide6.QtWidgets import QApplication
+    return getattr(QApplication.instance(), "_morv_theme_colors", LIGHT)
+
+
 def colors(dark: bool) -> dict:
     return DARK if dark else LIGHT
 
@@ -310,8 +381,11 @@ def colors(dark: bool) -> dict:
 def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: int = DEFAULT_SIZE) -> dict:
     t = dict(colors(dark))
     t["fs"] = int(font_size)
+    app._morv_theme_colors = t
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     app.setFont(pick_font(font_size, font_family))
     app.setPalette(palette(t))
     app.setStyleSheet(qss(t))
+    from morv.ui.control_feedback import install
+    install(app, t)
     return t

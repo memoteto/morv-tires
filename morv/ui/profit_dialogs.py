@@ -10,12 +10,15 @@ from morv.core.text import ltr
 from morv.infra import ledger, profit, treasury
 from morv.infra.profit import ProfitError
 from morv.ui.modal import Modal
+from morv.ui.document_table import DocumentTableDialog
+from morv.ui.table_model import TupleModel
+from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted
 
 
 class ShareSetDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("حصص الشركاء في الأرباح", parent, width=520)
+        super().__init__("حصص الشركاء في الأرباح", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         con = session.con
@@ -73,7 +76,7 @@ class ShareSetDialog(Modal):
 
 class DistributionDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("توزيع أرباح فترة مقفلة", parent, width=560)
+        super().__init__("توزيع أرباح فترة مقفلة", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         self._preview = None
@@ -95,17 +98,23 @@ class DistributionDialog(Modal):
         f.addRow("المبلغ الموزَّع *", self.amount)
         f.addRow("البيان *", self.memo)
         self.body.addLayout(f)
+        self.share_model = TupleModel([("الشريك", lambda row: row[0]), ("الحصة", lambda row: row[1])])
+        self.share_table = DocumentTableDialog.read_only_table(self.share_model, self.body, {0: 3, 1: 1})
+        self.share_table.setMaximumHeight(LAYOUT["summary_table_row_height"] *
+                                         (LAYOUT["summary_table_visible_rows"] + 1))
         self.through.textChanged.connect(self._refresh)
         self.reverse_btn = danger_button("عكس آخر توزيع")
         self.reverse_btn.setVisible(last is not None)
         self.reverse_btn.clicked.connect(self.reverse_last)
         self.body.addWidget(self.reverse_btn)
         self._last = last
-        self.add_footer("توزيع", self.save)
+        self.add_footer("اعتماد التوزيع", self.save)
         self._refresh()
 
     def _refresh(self) -> None:
         self._preview = None
+        self.share_model.reset_rows([])
+        self.share_table.hide()
         if not self.through.text().strip():      # nothing chosen yet is a prompt, not an error
             self.info.setText("اختر تاريخ نهاية فترة مقفلة لعرض الربح القابل للتوزيع.")
             return
@@ -116,9 +125,11 @@ class DistributionDialog(Modal):
             return
         self._preview = p
         reserve = f"\nالاحتياطي {profit_rules.fmt_percent(p.reserve_bp)}%: {ltr(fmt(p.reserve_amount))}" if p.reserve_bp else ""
-        shares = "، ".join(f"{name} {profit_rules.fmt_percent(bp)}%" for _, name, bp in p.shares)
+        self.share_model.reset_rows([(name, profit_rules.fmt_percent(bp) + "%") for _, name, bp in p.shares])
+        self.share_table.setVisible(bool(p.shares))
+        self.share_table.columns.schedule()
         self.info.setText(f"الفترة من {ltr(p.from_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
-                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}\nالحصص: {shares}")
+                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}")
         self.amount.setText(fmt(p.max_amount).replace(",", ""))
 
     def save(self) -> None:
@@ -151,7 +162,7 @@ class DistributionDialog(Modal):
 
 class ReverseDistributionDialog(Modal):
     def __init__(self, session, distribution_id: int, parent=None):
-        super().__init__("عكس توزيع الأرباح", parent, width=480)
+        super().__init__("عكس توزيع الأرباح", parent, size="small")
         self.session, self.distribution_id, self.saved = session, distribution_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل قيد عكسي بتاريخ اليوم، ويعود المبلغ قابلًا للتوزيع."))

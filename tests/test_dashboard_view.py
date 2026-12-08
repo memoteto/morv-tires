@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import date
 
 from morv.core.sales_rules import Payment
-from morv.infra import dashboard_view, installments, purchasing, sales, users
+from morv.infra import business_alerts, dashboard_view, installments, purchasing, sales, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleLineIn
@@ -45,6 +45,192 @@ class DashboardViewTest(unittest.TestCase):
         payments = list(payments) if payments is not None else [Payment("cash", 500000, 500000)]
         return sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, 500000)], payments=payments, sale_date=sale_date)
+
+    def test_business_alert_source_matches_dashboard(self):
+        from unittest.mock import patch
+
+        day = "2026-11-16"
+        self.assertEqual(dashboard_view.get(self.con, today=day).alerts,
+                         business_alerts.get(self.con, day))
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        with patch.object(business_alerts, "_safe_alert") as safe:
+            safe.return_value = business_alerts.Alert("warn", "safe_count", 8, 1234, "", "treasury")
+            self.assertIn("safe_count", [a.kind for a in business_alerts.get(self.con, day, by=self.admin)])
+            safe.reset_mock()
+            self.assertNotIn("safe_count", [a.kind for a in business_alerts.get(self.con, day, by=cashier)])
+            safe.assert_not_called()
+        self.assertFalse(business_alerts.can_open(self.con, cashier, "treasury"))
+        self.assertTrue(business_alerts.can_open(self.con, self.admin, "treasury"))
+        self.assertTrue(business_alerts.can_open(self.con, cashier, "inventory"))
+
+    def test_restricted_dashboard_does_not_disclose_treasury(self):
+        self._sale("2026-11-16")
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        self.assertFalse(users.has_permission(self.con, cashier, "treasury.view"))
+        manager = dashboard_view.get(self.con, today="2026-11-16", by=self.admin)
+        restricted = dashboard_view.get(self.con, today="2026-11-16", by=cashier)
+        self.assertEqual(manager.cash_balance, 500000)
+        self.assertFalse(restricted.account_balances, "Treasury account balances disclosed without treasury.view")
+        self.assertIsNone(restricted.cash_balance)
+        self.assertIsNone(restricted.last_closing)
+        self.assertEqual(restricted.unclosed_days, 0)
+
+    def test_treasury_permission_grant_and_revocation_at_source(self):
+        from unittest.mock import patch
+
+        self._sale("2026-11-16")
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", True)
+        self.assertEqual(dashboard_view.get(self.con, by=cashier, include_alerts=False).cash_balance, 500000)
+        users.set_permission(self.con, self.admin, cashier.id, "treasury.view", False)
+        with (patch.object(dashboard_view.ledger, "account_balance") as balance,
+              patch.object(dashboard_view.cash_closing, "latest_closing") as closing,
+              patch.object(dashboard_view.cash_closing, "unclosed_days") as unclosed):
+            view = dashboard_view.get(self.con, by=cashier, include_alerts=False)
+            self.assertIsNone(view.cash_balance)
+            self.assertEqual(view.account_balances, ())
+            self.assertIsNone(view.last_closing)
+            balance.assert_not_called()
+            closing.assert_not_called()
+            unclosed.assert_not_called()
+
+    def test_customer_receipts_are_included_in_net_collections(self):
+        from morv.infra import customer_receipts, reports, treasury_view
+
+        self.con.execute("UPDATE customers SET credit_limit=1000000 WHERE id=?", (self.cust,))
+        self._sale("2026-11-15", [Payment("credit", 500000)])
+        day = "2026-11-16"
+        customer_receipts.post_receipt(self.con, self.admin, request_key="diag-receipt-01",
+                                       customer_id=self.cust, amount=200000, method="cash", receipt_date=day)
+        view = dashboard_view.get(self.con, today=day, by=self.admin)
+        report = reports.collections(self.con, day, day)
+        self.assertEqual(report.rows[-1][1][1], 200000)
+        self.assertEqual(dict(treasury_view.balances(self.con))["1110"], 200000)
+        self.assertEqual(view.collected_total, 200000)
+        self.assertEqual(view.pay_today, (("cash", 200000),))
+
+    def test_net_sales_and_returns_match_the_report(self):
+        from morv.infra import reports, sale_returns, treasury_view
+        from morv.infra.sale_returns import ReturnLineIn
+
+        purchasing.post_invoice(self.con, self.admin, request_key="diag-purchase-01",
+                                supplier_id=self.supplier, supplier_invoice_no="DIAG-01",
+                                invoice_date="2026-11-10",
+                                lines=[PurchaseLine(self.tire, 3, 200000, dot="2024")])
+        day = "2026-11-16"
+        sale = sales.post_sale(self.con, self.admin, request_key="diag-sale-01", customer_id=self.cust,
+                               lines=[SaleLineIn(self.tire, 2, 500000)],
+                               payments=[Payment("cash", 1000000, 1000000)], sale_date=day)
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key="diag-return-01", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="مرتجع وهمي",
+                                 refund_method="cash", return_date=day)
+        view = dashboard_view.get(self.con, today=day, by=self.admin)
+        total = reports.daily_sales(self.con, day, day).rows[-1][1]
+        self.assertEqual(total[2:5], (1000000, 500000, 500000))
+        self.assertEqual(view.sales_total, total[4])
+        self.assertEqual(view.chart_days[-1][1], total[4])
+        self.assertEqual(view.collected_total, 500000)
+        self.assertEqual(view.pay_today, (("cash", 500000),))
+        self.assertEqual(view.top_month, (("إطار", 1),))
+        self.assertEqual(reports.top_items(self.con, day, day).rows[0][1][3], "1")
+        self.assertEqual(view.account_balances, treasury_view.balances(self.con))
+        self.assertEqual(view.cash_balance, 500000)
+
+    def test_return_only_day_has_negative_sales_and_cash_without_a_sale_count(self):
+        from morv.infra import reports, sale_returns
+        from morv.infra.sale_returns import ReturnLineIn
+
+        sale = self._sale("2026-10-30")
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key="return-only-01", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="مرتجع",
+                                 refund_method="cash", return_date="2026-11-16")
+        view = dashboard_view.get(self.con, today="2026-11-16")
+        self.assertEqual((view.sales_total, view.sales_count), (-500000, 0))
+        self.assertEqual((view.chart_days[-1][1], view.chart_counts[-1]), (-500000, 0))
+        self.assertEqual(view.collected_total, -500000)
+        self.assertEqual(view.pay_today, (("cash", -500000),))
+        self.assertEqual(view.top_month, ())
+        self.assertEqual(view.sales_total, reports.daily_sales(self.con, "2026-11-16", "2026-11-16").rows[-1][1][4])
+        self._sale("2026-11-16")
+        view = dashboard_view.get(self.con, today="2026-11-16")
+        self.assertEqual(view.sales_total, 0)
+        self.assertEqual(view.collected_total, 0)
+        self.assertEqual(view.top_month, ())
+
+    def test_deposit_application_refunds_and_reversals_have_only_actual_cash_effect(self):
+        from morv.infra import customer_deposits, customer_receipts
+
+        today = date.today().isoformat()
+        self.con.execute("UPDATE customers SET credit_limit=1000000 WHERE id=?", (self.cust,))
+        self._sale(today, [Payment("credit", 500000)])
+        receipt = customer_receipts.post_receipt(self.con, self.admin, request_key="dash-receipt-01",
+                                                customer_id=self.cust, amount=100000, method="cash",
+                                                receipt_date=today)
+        deposit = customer_deposits.post_document(self.con, self.admin, request_key="dash-deposit-01",
+                                                  customer_id=self.cust, kind="deposit", amount=80000,
+                                                  method="transfer", doc_date=today)
+        applied = customer_deposits.post_document(self.con, self.admin, request_key="dash-apply-01",
+                                                  customer_id=self.cust, kind="apply", amount=50000, doc_date=today)
+        refunded = customer_deposits.post_document(self.con, self.admin, request_key="dash-refund-01",
+                                                   customer_id=self.cust, kind="refund", amount=20000,
+                                                   method="transfer", doc_date=today)
+        view = dashboard_view.get(self.con, today=today)
+        self.assertEqual(view.collected_total, 160000)
+        self.assertEqual(dict(view.pay_today), {"cash": 100000, "transfer": 60000})
+        customer_deposits.reverse_document(self.con, self.admin, request_key="dash-reverse-apply",
+                                           document_id=applied.id, reason="عكس التسوية")
+        customer_deposits.reverse_document(self.con, self.admin, request_key="dash-reverse-refund",
+                                           document_id=refunded.id, reason="عكس الرد")
+        customer_receipts.reverse_receipt(self.con, self.admin, request_key="dash-reverse-receipt",
+                                          receipt_id=receipt.id, reason="عكس القبض")
+        view = dashboard_view.get(self.con, today=today)
+        self.assertEqual(view.collected_total, 80000)
+        self.assertEqual(view.pay_today, (("transfer", 80000),))
+        customer_deposits.reverse_document(self.con, self.admin, request_key="dash-reverse-deposit",
+                                           document_id=deposit.id, reason="عكس العربون")
+        view = dashboard_view.get(self.con, today=today)
+        self.assertEqual(view.collected_total, 0)
+        self.assertEqual(view.pay_today, ())
+
+    def test_diagnostic_dashboard_kpi_permission_matrix(self):
+        self._contract()
+        day = "2026-11-16"
+        self._sale(day)
+        cashier = users.create_user(self.con, self.admin, "cashier", "كاشير", "Cashier123", "cashier")
+        manager = dashboard_view.get(self.con, today=day, by=self.admin, include_alerts=False)
+        self.assertEqual(manager.sales_total, 500000)
+        self.assertEqual(manager.collected_total, 500000)
+        self.assertEqual(manager.due_amount, 200000)
+        self.assertEqual(manager.top_month, (("خدمة", 1),))
+        self.assertTrue(manager.recent)
+        groups = {
+            "sales": ("sales_total", "sales_count", "chart_days", "chart_counts", "chart_total"),
+            "reports": ("collected_total", "pay_today", "top_month"),
+            "installments": ("due_count", "due_amount"),
+            "recent": ("recent",),
+        }
+        hidden = {
+            "sales_total": None, "sales_count": None, "chart_days": (), "chart_counts": (),
+            "chart_total": None, "collected_total": None, "pay_today": (), "top_month": (),
+            "due_count": None, "due_amount": None, "recent": (),
+        }
+        for sales_ok, reports_ok, installments_ok in (
+                (True, False, False), (False, False, False), (False, True, False),
+                (False, False, True), (True, True, True)):
+            for permission, allowed in (("sales.post", sales_ok), ("reports.view", reports_ok),
+                                        ("installments.manage", installments_ok)):
+                users.set_permission(self.con, self.admin, cashier.id, permission, allowed)
+                self.assertEqual(users.has_permission(self.con, cashier, permission), allowed)
+            view = dashboard_view.get(self.con, today=day, by=cashier, include_alerts=False)
+            allowed_groups = {"sales": sales_ok or reports_ok, "reports": reports_ok,
+                              "installments": installments_ok, "recent": sales_ok}
+            for group, fields in groups.items():
+                for field in fields:
+                    with self.subTest(sales=sales_ok, reports=reports_ok, installments=installments_ok, field=field):
+                        expected = getattr(manager, field) if allowed_groups[group] else hidden[field]
+                        self.assertEqual(getattr(view, field), expected)
 
     def test_sales_kpi_counts_only_the_selected_period(self):
         self._sale("2026-11-16")      # today
@@ -91,6 +277,22 @@ class DashboardViewTest(unittest.TestCase):
         self.assertEqual(len(view.chart_days), 7)
         self.assertEqual(view.chart_days[0][0], "2026-11-10")
         self.assertEqual(view.chart_days[-1], ("2026-11-16", 500000))
+
+    def test_chart_counts_and_total_follow_the_seven_days_independent_of_the_period(self):
+        self._sale("2026-11-16")
+        self._sale("2026-11-16")
+        self._sale("2026-11-12")
+        self._sale("2026-11-09")        # outside the seven days
+        for period in ("today", "week", "month"):
+            view = dashboard_view.get(self.con, period=period, today="2026-11-16")
+            self.assertEqual(view.chart_counts, (0, 0, 1, 0, 0, 0, 2))
+            self.assertEqual(view.chart_total, sum(total for _, total in view.chart_days))
+            self.assertEqual(view.chart_total, 1500000)
+
+    def test_chart_of_an_empty_shop_is_seven_zero_days(self):
+        view = dashboard_view.get(self.con, today="2026-11-16")
+        self.assertEqual((view.chart_counts, view.chart_total), ((0,) * 7, 0))
+        self.assertEqual([t for _, t in view.chart_days], [0] * 7)
 
     def test_late_installment_contract_raises_a_late_alert_with_oldest_days(self):
         sale = sales.post_sale(self.con, self.admin, request_key="sale-key-0001", customer_id=self.cust,

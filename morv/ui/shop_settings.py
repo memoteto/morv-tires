@@ -97,6 +97,8 @@ class ShopTab(FormBody):
                                               Qt.TransformationMode.SmoothTransformation))
 
     def _require(self):
+        if self.session.readonly:
+            raise shop.ShopError("انتهت صلاحية الترخيص؛ البيانات للقراءة فقط")
         users.require(self.session.con, self.session.user, "settings.edit", shop.ShopError)
 
     def pick_logo(self):
@@ -114,7 +116,7 @@ class ShopTab(FormBody):
             return
         self._show_logo()
         self.changed.emit()
-        self.notice.show_message("تم تحديث الشعار", "success")
+        self.notify_success("تم تحديث الشعار")
 
     def remove_logo(self):
         try:
@@ -125,7 +127,7 @@ class ShopTab(FormBody):
             return
         self._show_logo()
         self.changed.emit()
-        self.notice.show_message("تمت إزالة الشعار", "success")
+        self.notify_success("تمت إزالة الشعار")
 
     def save(self):
         try:
@@ -137,7 +139,7 @@ class ShopTab(FormBody):
                                               saved.phone, saved.phone2, saved.whatsapp, saved.website,
                                               saved.tax_id, saved.commercial_register), strict=True):
             widget.setText(value)
-        self.notice.show_message("تم الحفظ", "success")
+        self.notify_success("تم الحفظ")
         self.changed.emit()
 
 
@@ -263,7 +265,7 @@ class PrintingTab(FormBody):
             return
         printer = QPrinter(chosen, QPrinter.PrinterMode.HighResolution)
         print_doc.to_printer(self.collect(), print_doc.sample_document(), printer, self.shape())
-        self.notice.show_message(f"أُرسلت صفحة تجريبية إلى {chosen.printerName()}", "success")
+        self.notify_success("أُرسلت صفحة تجريبية", chosen.printerName())
 
     def save(self):
         try:
@@ -273,5 +275,5 @@ class PrintingTab(FormBody):
             return
         self.thanks.setText(saved.thanks)
         self.policy.setPlainText(saved.policy)
-        self.notice.show_message("تم الحفظ", "success")
+        self.notify_success("تم الحفظ")
         self._draw_preview()

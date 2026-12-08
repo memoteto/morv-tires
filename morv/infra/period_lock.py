@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
-from morv.infra import bank_reconciliation, cash_closing, interest_review, ledger, safe_count
+from morv.infra import bank_reconciliation, cash_closing, interest_review, inventory_writedowns, ledger, safe_count, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -81,7 +81,10 @@ def _interest_blockers(con: sqlite3.Connection, through: str) -> list[str]:
 
 def blockers(con: sqlite3.Connection, through: str) -> list[str]:
     """Reasons a lock through that date would strand work; empty when it is safe."""
-    out = _till_blockers(con, through) + _interest_blockers(con, through)
+    out = (_till_blockers(con, through) + _interest_blockers(con, through)
+           + inventory_writedowns.pending_blockers(con, through))
+    out += [f"صنف {i}: رصيد الكمية سالب بتاريخ {d} ({r}) داخل الفترة؛ عالج الصرف السابق للاستلام أولًا"
+            for i, d, r in stock_asof.negative_history(con, through)]
     opened = con.execute("SELECT count(*) FROM journal_entries WHERE status <> 'posted' AND entry_date <= ?",
                          (through,)).fetchone()[0]
     if opened:
@@ -92,7 +95,8 @@ def blockers(con: sqlite3.Connection, through: str) -> list[str]:
 def warnings(con: sqlite3.Connection, through: str) -> list[str]:
     """Findings that never stop a lock: safe not counted and bank or wallet accounts not reconciled."""
     safe = safe_count.gap(con, through)
-    return ([safe] if safe else []) + bank_reconciliation.gaps(con, through)
+    return (([safe] if safe else []) + bank_reconciliation.gaps(con, through)
+            + inventory_writedowns.revaluation_warnings(con, through))
 
 
 def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: str,

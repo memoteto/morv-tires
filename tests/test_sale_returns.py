@@ -7,7 +7,7 @@ from pathlib import Path
 
 from morv.core import costing
 from morv.core.sales_rules import Payment
-from morv.infra import installments, inventory, ledger, purchasing, sale_returns, sale_view, sales, users
+from morv.infra import installments, inventory, ledger, purchasing, sale_returns, sale_view, sales, treasury, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
@@ -76,6 +76,31 @@ class SaleReturnsTest(unittest.TestCase):
                      for t in ("sale_returns", "sale_return_lines", "journal_entries", "stock_movements"))
 
     # ---------- Accepted ----------
+    def test_backdated_return_cannot_spend_cash_used_by_a_later_movement(self):
+        treasury.post_movement(self.con, self.admin, request_key="return-spent-001", kind="transfer",
+                               amount=600000, memo="تحويل فعلي", money_account="1110",
+                               other_account="1210", movement_date="2026-11-13")
+        tables = ("sale_returns", "sale_return_lines", "journal_entries", "journal_lines",
+                  "stock_lots", "stock_movements", "cost_layers", "audit_log")
+        before = {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables}
+        key = "return-funded-001"
+        lines = [ReturnLineIn(self.line_id(), 1, "sound")]
+        with self.assertRaisesRegex(ReturnError, "رصيد الحساب الدافع لا يكفي"):
+            self.ret(lines, key=key)
+        self.assertEqual(before, {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in tables})
+        self.assertEqual(self.balance("1110"), 0)
+        treasury.post_movement(self.con, self.admin, request_key="return-fund-001", kind="transfer",
+                               amount=200000, memo="تمويل فعلي", money_account="1210",
+                               other_account="1110", movement_date="2026-11-13")
+        # Same-day funding cannot repair the earlier intraday deficit at the original later debit.
+        with self.assertRaisesRegex(ReturnError, "رصيد الحساب الدافع لا يكفي"):
+            self.ret(lines, key=key)
+        posted = self.ret(lines, key=key, return_date="2026-11-13")
+        self.assertEqual(posted.total, 200000)
+        self.assertEqual(self.balance("1110"), 0)
+        self.assertEqual(inventory.reconcile(self.con), [])
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_sound_return_restores_stock_and_cost(self):
         before = inventory.on_hand(self.con, self.tire)
         value_before = inventory.book_value(self.con, self.tire)

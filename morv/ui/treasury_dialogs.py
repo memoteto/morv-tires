@@ -9,6 +9,9 @@ from morv.core.text import ltr
 from morv.infra import cash_closing, ledger, safe_count, suppliers, treasury, treasury_view
 from morv.infra.cash_closing import ClosingError
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
+from morv.ui import guidance_dialog
+from morv.ui.guidance_dialog import confirm_warnings
+from morv.ui.funding_dialog import post_with_funding
 from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted
 
@@ -225,13 +228,14 @@ class MovementDialog(Modal):
                         expected=self._vat_position, reference=self.reference.text(),
                         money_account=None if kind == "vat_settlement" else self.money.currentData())
         try:
-            try:
-                self.saved = post(self.session.con, self.session.user, **args)
-            except NeedsConfirmation as e:
-                if not ask(self, "تأكيد الحركة", "\n".join(f"• {w}" for w in e.warnings) + "\n\nهل تريد المتابعة؟",
-                           danger=True):
-                    return
-                self.saved = post(self.session.con, self.session.user, confirmed=True, **args)
+            self.saved = post_with_funding(
+                self, self.session, lambda **extra: post(self.session.con, self.session.user, **args, **extra),
+                lambda e: confirm_warnings(self, e, "تأكيد حركة الخزينة", ask))
+            if self.saved is None:
+                return
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (TreasuryError, ledger.LedgerError) as e:
             if kind in treasury.VAT_KINDS:
                 current = self._vat_position
@@ -245,13 +249,13 @@ class MovementDialog(Modal):
 
 class ReverseDialog(Modal):
     def __init__(self, session, movement_id: int, parent=None):
-        super().__init__("عكس حركة خزينة", parent, width=520)
+        super().__init__("عكس حركة خزينة", parent, size="small")
         self.session, self.movement_id, self.saved = session, movement_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("تُسجَّل حركة عكسية بتاريخ اليوم وتبقى الحركة الأصلية كما هي في السجل."))
         f = form()
         self.memo = QLineEdit()
-        self.memo.setPlaceholderText("سبب العكس (إلزامي)")
+        self.memo.setPlaceholderText("اكتب السبب")
         f.addRow("سبب العكس *", self.memo)
         self.body.addLayout(f)
         self.add_footer("عكس الحركة", self.save)
@@ -261,6 +265,9 @@ class ReverseDialog(Modal):
         try:
             self.saved = treasury.reverse_movement(self.session.con, self.session.user, request_key=self._key,
                                                    movement_id=self.movement_id, memo=self.memo.text())
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (TreasuryError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
@@ -269,7 +276,7 @@ class ReverseDialog(Modal):
 
 class CloseDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("إقفال الصندوق اليومي", parent, width=520)
+        super().__init__("إقفال الصندوق اليومي", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         con = session.con
@@ -315,7 +322,7 @@ class CloseDialog(Modal):
         self.cancel_btn.setVisible(last is not None)
         self.cancel_btn.clicked.connect(self.cancel_last)
         self.body.addWidget(self.cancel_btn)
-        self.add_footer("إقفال", self.save)
+        self.add_footer("إقفال الصندوق", self.save)
         self.counted.setFocus()
 
     def _diff(self) -> None:
@@ -348,6 +355,9 @@ class CloseDialog(Modal):
                 self.saved = cash_closing.close_day(self.session.con, self.session.user, **args)
             else:
                 self.saved = self._close_and_hand_over(args, handover)
+        except treasury.FundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
+            return
         except (ClosingError, TreasuryError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
@@ -369,8 +379,7 @@ class CloseDialog(Modal):
         try:
             return treasury.close_and_hand_over(self.session.con, self.session.user, **args, **extra)
         except NeedsConfirmation as e:
-            if not ask(self, "تأكيد التسليم", "\n".join(f"• {w}" for w in e.warnings) + "\n\nهل تريد المتابعة؟",
-                       danger=True):
+            if not confirm_warnings(self, e, "تأكيد التسليم", ask):
                 return None
             return treasury.close_and_hand_over(self.session.con, self.session.user, confirmed=True, **args, **extra)
 
@@ -385,7 +394,7 @@ class CloseDialog(Modal):
 
 class CancelClosingDialog(Modal):
     def __init__(self, session, closing_id: int, parent=None):
-        super().__init__("إلغاء إقفال", parent, width=480)
+        super().__init__("إلغاء إقفال", parent, size="small")
         self.session, self.closing_id, self.saved = session, closing_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويُعكس قيد الفرق إن وُجد، ثم يمكن إقفال التاريخ من جديد."))
@@ -407,7 +416,7 @@ class CancelClosingDialog(Modal):
 
 class SafeCountDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("جرد الخزنة", parent, width=520)
+        super().__init__("جرد الخزنة", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
         con = session.con
@@ -472,7 +481,7 @@ class SafeCountDialog(Modal):
 
 class CancelSafeCountDialog(Modal):
     def __init__(self, session, count_id: int, parent=None):
-        super().__init__("إلغاء جرد الخزنة", parent, width=480)
+        super().__init__("إلغاء جرد الخزنة", parent, size="small")
         self.session, self.count_id, self.saved = session, count_id, None
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted("يُسجَّل مستند إلغاء ويُعكس قيد الفرق إن وُجد، ثم يمكن جرد التاريخ من جديد."))

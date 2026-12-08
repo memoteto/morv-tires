@@ -3,43 +3,109 @@ import uuid
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
-    QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from morv.core.guidance import UNEXPECTED_POST_FAILURE
+from morv.ui.guidance_dialog import refuse
 from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
-from morv.infra import purchase_view, purchasing, settings, suppliers
-from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine
+from morv.infra.logs import log
+from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
+from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.infra import suppliers as sup_infra
-from morv.ui import icons
+from morv.ui import guidance_dialog, icons
+from morv.ui.funding_dialog import post_with_funding
+from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
+from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, party_field, phone_query)
+                                  QuickPartyDialog, create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
+from morv.ui.modal import ask
+from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
-class PurchasesPage(QStackedWidget):
+class PurchasesPage(QWidget):
+    currentChanged = Signal(int)
+
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.session = session
         self.list_page = PurchasesListPage(session, self)
-        self.refresh = self.list_page.refresh
         self.form_page = None
-        self.addWidget(self.list_page)
+        self.invoice_stack = QStackedWidget(self)
+        self.invoice_stack.currentChanged.connect(self.currentChanged.emit)
+        self.invoice_stack.addWidget(self.list_page)
+        self.tabs = QTabWidget(self)
+        self.tabs.currentChanged.connect(self.currentChanged.emit)
+        self.tabs.addTab(self.invoice_stack, muted_icon("purchases"), "فواتير الشراء")
+        self.rfq_page = None
+        self.requests_page = None
+        self._lazy_tabs = {}
+        if session.can("purchases.requests.view"):
+            placeholder = QWidget()
+            self._lazy_tabs[placeholder] = ("requests_page", "fa6-boxes-stacked", "طلبات الشراء")
+            self.tabs.addTab(placeholder, muted_icon("fa6-boxes-stacked"), "طلبات الشراء")
+        if session.can("purchases.rfq.view"):
+            placeholder = QWidget()
+            self._lazy_tabs[placeholder] = ("rfq_page", "fa6-truck", "عروض أسعار الموردين")
+            self.tabs.addTab(placeholder, muted_icon("fa6-truck"), "عروض أسعار الموردين")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.tabs)
+
+    def _tab_changed(self, index):
+        placeholder = self.tabs.widget(index)
+        lazy = self._lazy_tabs.pop(placeholder, None)
+        if lazy is None:
+            return
+        attr, icon, label = lazy
+        if attr == "rfq_page":
+            from morv.ui.rfq_page import RfqPage
+            page = RfqPage(self.session)
+        else:
+            from morv.ui.purchase_requests_page import PurchaseRequestsPage
+            page = PurchaseRequestsPage(self.session)
+        setattr(self, attr, page)
+        self.tabs.blockSignals(True)
+        try:
+            self.tabs.removeTab(index)
+            self.tabs.insertTab(index, page, muted_icon(icon), label)
+            self.tabs.setCurrentIndex(index)
+        finally:
+            self.tabs.blockSignals(False)
+        placeholder.deleteLater()
+
+    def refresh(self):
+        page = self.list_page if self.tabs.currentIndex() == 0 else self.tabs.currentWidget()
+        if page in (self.list_page, self.rfq_page, self.requests_page) and page is not None:
+            page.refresh()
+
+    def currentWidget(self):
+        return self.invoice_stack.currentWidget() if self.tabs.currentIndex() == 0 else self.tabs.currentWidget()
+
+    def setCurrentWidget(self, widget):
+        self.tabs.setCurrentIndex(0)
+        self.invoice_stack.setCurrentWidget(widget)
 
     def open_form(self) -> None:
+        if self.session.readonly:
+            return
         if self.form_page is not None:
             old = self.form_page
             if not confirm_discard_invoice(
@@ -47,10 +113,10 @@ class PurchasesPage(QStackedWidget):
                 if not old._busy:
                     self.setCurrentWidget(old)
                 return
-            self.removeWidget(old)
+            self.invoice_stack.removeWidget(old)
             old.deleteLater()
         self.form_page = PurchaseForm(self.session, self)
-        self.addWidget(self.form_page)
+        self.invoice_stack.addWidget(self.form_page)
         self.setCurrentWidget(self.form_page)
 
     def back_to_list(self, keep_id: int | None = None) -> None:
@@ -65,7 +131,7 @@ class PurchasesPage(QStackedWidget):
                 return
         self.setCurrentWidget(self.list_page)
         if form is not None and not posted:
-            self.removeWidget(form)
+            self.invoice_stack.removeWidget(form)
             self.form_page = None
             form.deleteLater()
         self.list_page.reload(keep_id=keep_id)
@@ -105,7 +171,7 @@ class PurchasesListPage(ListPage):
         self.reload(keep_id=self.current_id)
 
     def can_view(self, con=None) -> bool:
-        return self.session.can("purchases.post", con) or self.session.can("items.cost_view", con)
+        return self.session.can_read("purchases.post", con) or self.session.can("items.cost_view", con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -152,11 +218,18 @@ class PurchasesListPage(ListPage):
             send_back = QPushButton("مرتجع للمورد")
             send_back.clicked.connect(lambda: self.open_return(inv))
             self.actions(send_back)
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "purchase_invoice", row_id):
+            self.record_feature_action("purchase.email.documents", "إرسال بالبريد",
+                                       lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
 
     def open_return(self, inv) -> None:
+        if self.session.readonly:
+            return
         dlg = PurchaseReturnDialog(self.session, inv.supplier_id, inv.supplier_name, self, invoice_id=inv.id)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=inv.id)
+            notify(self, "تم تسجيل مرتجع المشتريات بنجاح")
 
     def open_dialog(self, row_id):
         if row_id is not None:
@@ -174,7 +247,7 @@ class PurchasesListPage(ListPage):
 class _NewSupplierDialog(QuickPartyDialog):
     def __init__(self, name_hint: str, mobile_hint: str, session, parent=None):
         super().__init__(session, "المورد", name_hint, mobile_hint, sup_infra.SupplierError,
-                         optional=True, parent=parent)
+                         consent_kind="supplier", optional=True, parent=parent)
         self.tax_id = ltr_edit("")
         self.body.addWidget(field("رقم التسجيل الضريبي", self.tax_id))
         self.vat_fields = SupplierVatFields(self.body)
@@ -186,36 +259,11 @@ class _NewSupplierDialog(QuickPartyDialog):
                                                    notes=self.notes_edit.text().strip(),
                                                    tax_id=self.tax_id.text().strip(),
                                                    vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]))
+                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
+                                **self.wa.save_options())
 
     def _save(self):
         self.save()
-
-
-def _amount_or_percent_row(label: str = "", placeholder: str = "0.00", *,
-                           percent_only: bool = False) -> tuple[QWidget, QLineEdit, QPushButton]:
-    """An amount-or-percent input row, shared by the line and invoice discount inputs."""
-    row = QWidget()
-    h = QHBoxLayout(row)
-    h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(4)
-    if label:
-        h.addWidget(muted(label))
-    edit = ltr_edit(placeholder)
-    h.addWidget(edit, 1)
-    unit_btn = QPushButton("%" if percent_only else "ج.م")
-    unit_btn.setObjectName("stepperBtn")
-    unit_btn.setCheckable(True)
-    unit_btn.setFixedWidth(34)
-    if percent_only:
-        unit_btn.setProperty("percentToggle", True)
-        unit_btn.setAccessibleName("الخصم بالنسبة المئوية")
-        unit_btn.setToolTip("مفعّل: نسبة مئوية؛ غير مفعّل: مبلغ")
-    else:
-        unit_btn.setToolTip("بالمبلغ أو كنسبة من قيمة السطر")
-        unit_btn.toggled.connect(lambda on, b=unit_btn: b.setText("%" if on else "ج.م"))
-    h.addWidget(unit_btn)
-    return row, edit, unit_btn
 
 
 def _resolve_amount_or_percent(edit: QLineEdit, unit_btn: QPushButton, base: int) -> int | None:
@@ -336,7 +384,7 @@ class PurchaseForm(QWidget):
         self._rows_container = self._line_table.rows
         ibody.addWidget(self._line_table, 1)
 
-        self._empty_lbl = muted("لا توجد أصناف بعد. ابحث عن صنف أو امسح الباركود، أو أضف صنفًا جديدًا.")
+        self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
         self._rows_container.addWidget(self._empty_lbl)
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.
@@ -351,16 +399,18 @@ class PurchaseForm(QWidget):
         sum_col.setSpacing(14)
 
         sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
+        row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
         self._sub_lbl.setObjectName("cardTitle")
-        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl))
+        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
 
         # Read-only calculated VAT; no input field or tax controls in the summary.
         self.tax = QLabel(ltr(fmt(0)))
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
-        self.tax_row = kv_row("الضريبة", self.tax)
+        self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad)
         self.tax_row.setVisible(self._vat_enabled)
         sbody.addWidget(self.tax_row)
 
@@ -381,7 +431,11 @@ class PurchaseForm(QWidget):
 
         self.summary_footer = InvoiceFooter()
         footer = self.summary_footer.layout()
-        self.total_box = InvoiceTotal("إجمالي الفاتورة", compact=True)
+        self._preview_payable: int | None = None
+        self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
+        self.total_box.setAccessibleName("تعبئة المدفوع الآن بإجمالي الفاتورة")
+        self.total_box.setToolTip("اضغط لتعبئة المدفوع الآن بكامل إجمالي الفاتورة")
+        self.total_box.setEnabled(False)
         self._total_lbl = self.total_box.value
         footer.addWidget(self.total_box)
 
@@ -390,19 +444,21 @@ class PurchaseForm(QWidget):
         pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
-        for label in ("الخزينة (نقدي)", "تحويل بنكي", "InstaPay / محفظة"):
-            self.pay_method.addItem(label)
-        # Same as discount/tax/shipping above: no partial-payment/cash-ledger
-        # handling exists in the engine yet, so this stays disabled, not wired.
-        for disabled_edit in (self.paid, self.pay_method):
-            disabled_edit.setEnabled(False)
-            disabled_edit.setToolTip("غير مفعّل حاليًا — سيُضاف لاحقًا")
+        # Keeps the approved summary column width regardless of the account names.
+        self.pay_method.setMinimumWidth(LAYOUT["invoice_payment_combo_min"])
+        names = treasury_view.account_names(session.con, treasury_view.ACCOUNTS)
+        for code in treasury_view.ACCOUNTS:
+            self.pay_method.addItem(names.get(code, code), code)
+        if not session.can("treasury.manage"):
+            for locked in (self.paid, self.pay_method):
+                locked.setEnabled(False)
+                locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
         pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
         pay_grid.addWidget(field("من", self.pay_method), 0, 1)
         sbody.addLayout(pay_grid)
 
         self._rem_lbl = QLabel()
-        self._rem_lbl.setObjectName("cardTitle")
+        self._rem_lbl.setObjectName("fieldLabel")
         sbody.addWidget(self._rem_lbl)
 
         # Main action
@@ -425,6 +481,7 @@ class PurchaseForm(QWidget):
         root.addWidget(self.invoice_layout, 1)
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
+        self.paid.textChanged.connect(self._on_row_changed)
         self.disc_unit_btn.toggled.connect(self._on_row_changed)
         self.ship.textChanged.connect(self._on_freight_basis_changed)
         self.freight_basis.currentIndexChanged.connect(self._on_freight_basis_changed)
@@ -556,19 +613,10 @@ class PurchaseForm(QWidget):
 
     def _open_new_supplier_dialog(self, query=None) -> None:
         self.sup_search.close_results()
-        if not self.session.can("suppliers.manage"):
-            return
         q = self.sup_search.text().strip() if query is None else query
-        digits = phone_query(q)
-        name_hint = "" if digits.isdigit() else q
-        mobile_hint = digits if digits.isdigit() else ""
-        dlg = _NewSupplierDialog(name_hint=name_hint, mobile_hint=mobile_hint,
-                                 session=self.session, parent=self)
-        try:
-            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created:
-                self._pick_supplier(dlg.created.id, dlg.created.name, dlg.created.mobile)
-        finally:
-            dlg.deleteLater()
+        row = create_party_from_search(self.session, q, self, kind="supplier")
+        if row is not None:
+            self._pick_supplier(*row)
 
     # ---------- Item search ----------
     # ---------- Lines: one self-contained row per item, added on pick ----------
@@ -881,14 +929,47 @@ class PurchaseForm(QWidget):
 
         self.tax.setText("—" if allocations is None and self._rows else
                          ltr(fmt(sum(c.tax_amount for c in tax_calcs or []))))
+        self._preview_payable = None
         if allocations is None and self._rows:
             self._total_lbl.setText("—")
             self._rem_lbl.setText("المعاينة غير مكتملة")
         else:
             net = sum(c.cost_amount + c.deductible_amount for c in tax_calcs or [])
+            if allocations is not None:
+                self._preview_payable = net
             self._total_lbl.setText(f"{ltr(fmt(net))} ج.م")
-            self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+            paid = self._paid_amount()
+            if paid is None:
+                self._rem_lbl.setText("المدفوع الآن غير صحيح")
+            elif paid > net:
+                self._rem_lbl.setText("المدفوع الآن يتجاوز إجمالي الفاتورة")
+            elif paid and paid == net:
+                self._rem_lbl.setText(f"مدفوعة بالكامل — المتبقي: {ltr(fmt(0))} ج.م")
+            elif paid:
+                self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
+            else:
+                self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+        self.total_box.setEnabled(self._can_fill_exact_payment())
         self._line_table.sync_columns()
+
+    def _can_fill_exact_payment(self) -> bool:
+        return (not self._busy and self._preview_payable is not None and self._preview_payable > 0
+                and self.paid.isEnabled() and self.session.can("purchases.post")
+                and self.session.can("treasury.manage"))
+
+    def _fill_exact_payment(self, *_args) -> None:
+        if not self._can_fill_exact_payment():
+            self.total_box.setEnabled(False)
+            return
+        self._refresh_summary()
+        if self._can_fill_exact_payment():
+            self.paid.setText(fmt(self._preview_payable))
+
+    def _paid_amount(self) -> int | None:
+        try:
+            return parse_money(self.paid.text().strip() or "0")
+        except MoneyError:
+            return None
 
     def _fail(self, text: str) -> bool:
         self.notice.show_message(text)
@@ -926,6 +1007,10 @@ class PurchaseForm(QWidget):
         except MoneyError as e:
             self._fail(f"الشحن: {e}")
             return
+        paid = self._paid_amount()
+        if paid is None:
+            self._fail("المدفوع الآن: قيمة غير صحيحة.")
+            return
         sub = sum(ln.qty * ln.unit_cost for ln in lines)
         invoice_discount = _resolve_amount_or_percent(self.disc_edit, self.disc_unit_btn, sub)
         if invoice_discount is None:
@@ -941,8 +1026,7 @@ class PurchaseForm(QWidget):
         self._busy = True
         self.post_btn.setEnabled(False)
         try:
-            self.posted = purchasing.post_invoice(
-                self.session.con, self.session.user,
+            request = PurchaseRequest(
                 request_key=self._request_key,
                 supplier_id=self._supplier_id,
                 supplier_invoice_no=inv_no_text,
@@ -955,12 +1039,28 @@ class PurchaseForm(QWidget):
                 invoice_discount=invoice_discount,
                 **self._vat_kwargs(),
             )
+            pay = dict(paid=paid, money_account=self.pay_method.currentData())
+            def confirm_payment(e):
+                warnings = "\n".join(f"• {w}" for w in e.warnings)
+                return ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True)
+
+            done = post_with_funding(
+                self, self.session,
+                lambda **extra: post_invoice_with_payment(self.session.con, self.session.user, request, **pay, **extra),
+                confirm_payment)
+            if done is None:
+                return
+            self.posted = done.invoice
+        except PurchaseFundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:
-            self._fail(f"لم تُرحَّل الفاتورة: {e}")
-        except Exception as e:
-            self._fail(f"تعذّر الترحيل ولم يُحفظ شيء ({type(e).__name__}). أعد المحاولة أو راجع السجل.")
+            refuse(self, f"لم تُرحَّل الفاتورة: {e}", "تعذّر اعتماد الفاتورة")
+        except Exception:
+            log.exception("Purchase posting failed unexpectedly")
+            refuse(self, UNEXPECTED_POST_FAILURE, "تعذّر اعتماد الفاتورة")
         else:
             self.stack.back_to_list(keep_id=self.posted.id)
+            notify(self.stack, "تم تسجيل فاتورة المشتريات بنجاح")
         finally:
             self._busy = False
             self.post_btn.setEnabled(True)

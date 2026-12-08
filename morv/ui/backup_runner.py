@@ -2,19 +2,21 @@
 from PySide6.QtCore import QThread, Signal
 
 from morv.infra import backup_job
+from morv.infra.license_gate import LicenseGate
 
 
 class BackupRunner(QThread):
     done = Signal(list)
 
-    def __init__(self, username: str | None, parent=None):
+    def __init__(self, username: str | None, parent=None, *, license_gate: LicenseGate | None = None):
         super().__init__(parent)
-        self._username = username        # Only a name crosses the thread, never a database connection
+        self._username = username
+        self._license_gate = license_gate
         self.lines: list[str] = []
 
     def run(self) -> None:
         try:
-            self.lines = backup_job.run_scheduled_alone(self._username)
+            self.lines = backup_job.run_scheduled_alone(self._username, license_gate=self._license_gate)
         except Exception as e:           # noqa: BLE001 - a worker must never take the program down
             self.lines = [f"تعذّر النسخ المجدول: {e}"]
         self.done.emit(self.lines)

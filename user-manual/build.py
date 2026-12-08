@@ -1,0 +1,52 @@
+"""Builds the single-file Arabic manual morv-manual.html from the fragments in src/."""
+import html
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+STATUS = {"code": "مبني على قراءة الكود", "run": "مبني على تشغيل فعلي على بيانات وهمية", "mixed": "قراءة الكود + تشغيل فعلي على بيانات وهمية"}
+HEAD = re.compile(r"<!--\s*title:(.*?)\|\s*group:(.*?)\|\s*status:\s*(\w+)\s*-->")
+
+
+def load() -> list[dict]:
+    pages = []
+    for path in sorted((HERE / "src").glob("[0-9]*.html")):
+        text = path.read_text(encoding="utf-8")
+        m = HEAD.match(text)
+        if not m:
+            raise SystemExit(f"{path.name}: missing header comment")
+        slug = re.sub(r"^\d+-", "", path.stem)
+        pages.append({"id": slug, "title": m[1].strip(), "group": m[2].strip(), "status": m[3], "body": text[m.end():].strip()})
+    return pages
+
+
+def build() -> str:
+    commit = (HERE / "src" / "_source_commit.txt").read_text().strip()
+    pages = load()
+    groups: dict[str, list[dict]] = {}
+    for p in pages:
+        groups.setdefault(p["group"], []).append(p)
+    nav = "".join(
+        f'<details {"open" if i == 0 else ""}><summary>{html.escape(g)}</summary>'
+        + "".join(f'<a data-p="{p["id"]}" href="#{p["id"]}">{html.escape(p["title"])}</a>' for p in ps) + "</details>"
+        for i, (g, ps) in enumerate(groups.items()))
+    sections = "".join(
+        f'<section class="page" id="{p["id"]}" data-title="{html.escape(p["title"])}">'
+        f'<p class="crumb">دليل Morv Tires / {html.escape(p["group"])}</p>{p["body"]}'
+        f'<p class="stamp">مصدر المعلومات: {STATUS[p["status"]]} · الالتزام المرجعي <code>{commit}</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section>'
+        for p in pages)
+    css = (HERE / "assets" / "style.css").read_text(encoding="utf-8")
+    js = (HERE / "assets" / "app.js").read_text(encoding="utf-8")
+    return (f'<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>دليل استخدام Morv Tires</title><style>{css}</style></head><body>'
+            f'<div class="top"><span class="brand">Morv Tires · دليل الاستخدام</span><button id="theme" type="button">تبديل المظهر</button><button id="print" type="button">طباعة الدليل كاملًا</button></div>'
+            f'<div class="wrap"><nav aria-label="فهرس الدليل"><label for="q">ابحث في الدليل</label><input id="q" type="search" placeholder="مثال: مرتجع، DOT، قفل الفترة">'
+            f'<div id="results" aria-live="polite"></div>{nav}</nav><main>{sections}</main></div><script>{js}</script></body></html>')
+
+
+if __name__ == "__main__":
+    out = HERE / "morv-manual.html"
+    out.write_text(build(), encoding="utf-8")
+    print(f"wrote {out.name}: {len(load())} pages, {out.stat().st_size // 1024} KB")
+    sys.exit(0)

@@ -1,11 +1,11 @@
 """Shared list-and-preview skeleton for the master-data screens."""
 import re
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QPushButton, QScrollArea, QSizePolicy, QTableView,
-                               QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget, QStyle, QStyleOptionViewItem)
 
 from morv.core.text import RLM
 from morv.infra.db.connection import ClosedDatabase
@@ -15,7 +15,7 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, muted, primary_button
+from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -32,6 +32,8 @@ class ListPage(QWidget):
     filters: list = []          # [(key, title)]; empty means no filters
     filters_as_dropdown = False  # a combo box instead of a row of buttons, for long filter lists
     search_placeholder = "بحث"
+    view_object_name = None
+    cache_column_widths = False
 
     def __init__(self, session):
         super().__init__()
@@ -106,6 +108,8 @@ class ListPage(QWidget):
 
         self.model = self.model_class(self.columns, self.row_icon)
         self.view = QTableView()
+        if self.view_object_name:
+            self.view.setObjectName(self.view_object_name)
         self.view.setModel(self.model)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -116,12 +120,17 @@ class ListPage(QWidget):
         self.view.setShowGrid(False)
         # Titles start where their cell text starts, instead of floating centred over wide columns
         self.view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
-        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.view.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
+        )
         self.view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)   # the name column stretches
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
-        self.view.clicked.connect(lambda idx: self.show_preview(self.model.rows[idx.row()]))
-        self.view.doubleClicked.connect(lambda idx: self.open_dialog(self.model.rows[idx.row()][0]) if self.can_edit() else None)
+        self._check_indicator_click = False
+        self._list_viewport = self.view.viewport()
+        self._list_viewport.installEventFilter(self)
+        self.view.clicked.connect(self._preview_clicked)
+        self.view.doubleClicked.connect(self._edit_clicked)
         left.addWidget(self.view, 1)
         self.more_btn = QPushButton("تحميل المزيد")
         self.more_btn.clicked.connect(self.load_more)
@@ -183,8 +192,68 @@ class ListPage(QWidget):
         QShortcut(QKeySequence("F2"), self, activated=self.search.setFocus)
         self.current_id = None
         self._action_groups = []
+        if self.cache_column_widths:
+            self._column_fit_key = None
+            self._column_fit_timer = QTimer(self, singleShot=True, interval=0)
+            self._column_fit_timer.timeout.connect(self._fit_columns)
+            self.model.modelReset.connect(self._schedule_column_fit)
+            self.model.rowsInserted.connect(self._schedule_column_fit)
+            self.view.installEventFilter(self)
+            self.view.horizontalHeader().installEventFilter(self)
         self.reload()
         self._update_responsive_layout()
+
+    def _schedule_column_fit(self, *_args) -> None:
+        self._column_fit_timer.start()
+
+    def _fit_columns(self) -> None:
+        if not self.view.isVisible():
+            return
+        header = self.view.horizontalHeader()
+        rows = tuple(self.model.rows)
+        precision = header.resizeContentsPrecision()
+        key = (precision, rows)
+        if key == self._column_fit_key:
+            return
+        # Preserve Qt viewport-dependent sizing beyond its content sampling limit.
+        automatic = precision >= 0 and len(rows) > precision
+        mode = QHeaderView.ResizeMode.ResizeToContents if automatic else QHeaderView.ResizeMode.Fixed
+        for column in range(1, header.count()):
+            if header.sectionResizeMode(column) != mode:
+                header.setSectionResizeMode(column, mode)
+            if not automatic:
+                self.view.resizeColumnToContents(column)
+        self._column_fit_key = key
+
+    def eventFilter(self, watched, event):
+        if getattr(self, "_column_fit_timer", None) is not None and (
+                watched is self.view or watched is self.view.horizontalHeader()):
+            if event.type() in (QEvent.Type.FontChange, QEvent.Type.ApplicationFontChange,
+                                QEvent.Type.StyleChange, QEvent.Type.LayoutDirectionChange):
+                self._column_fit_key = None
+                self._schedule_column_fit()
+            elif event.type() == QEvent.Type.Show:
+                self._schedule_column_fit()
+        if (event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick)
+                and watched is getattr(self,'_list_viewport',None)):
+            self._check_indicator_click = False
+            index = self.view.indexAt(event.position().toPoint())
+            if index.isValid() and getattr(self.model,'checked_ids',None) is not None and index.data(Qt.ItemDataRole.CheckStateRole) is not None:
+                option=QStyleOptionViewItem()
+                option.initFrom(self.view)
+                self.view.itemDelegate().initStyleOption(option,index)
+                option.rect=self.view.visualRect(index)
+                rect=self.view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator,option,self.view)
+                self._check_indicator_click=rect.contains(event.position().toPoint())
+        return super().eventFilter(watched,event)
+
+    def _preview_clicked(self, index):
+        if not self._check_indicator_click:
+            self.show_preview(self.model.rows[index.row()])
+
+    def _edit_clicked(self, index):
+        if not self._check_indicator_click and self.can_edit():
+            self.open_dialog(self.model.rows[index.row()][0])
 
     # ---------- What a subclass defines ----------
     def can_edit(self) -> bool:
@@ -277,7 +346,7 @@ class ListPage(QWidget):
                 grid.addWidget(b, row, col, height, width)
 
     # ---------- Behaviour ----------
-    def set_filter(self, key) -> None:
+    def set_filter(self, key, *, keep_id=None, guard=None) -> None:
         self.filter_key = key
         for k, b in self.filter_buttons.items():
             b.setChecked(k == key)
@@ -285,9 +354,26 @@ class ListPage(QWidget):
             self.filter_combo.blockSignals(True)
             self.filter_combo.setCurrentIndex(max(0, self.filter_combo.findData(key)))
             self.filter_combo.blockSignals(False)
-        self.reload()
+        if guard is None and keep_id is None:
+            self.reload()
+        else:
+            self.reload(keep_id=keep_id, guard=guard)
 
-    def reload(self, keep_id: int | None = None) -> None:
+    def open_filter(self, key) -> None:
+        """Open a direct destination without retaining an unrelated search or its pending reload."""
+        self._debounce.stop()
+        with QSignalBlocker(self.search):
+            self.search.clear()
+        self.set_filter(key)
+
+    def open_search_record(self, row_id, guard):
+        self._debounce.stop()
+        self.hide_preview()
+        with QSignalBlocker(self.search):
+            self.search.clear()
+        self.set_filter(self.filters[0][0] if self.filters else None, keep_id=row_id, guard=guard)
+
+    def reload(self, keep_id: int | None = None, *, guard=None) -> None:
         self.offset = 0
         # A newer reload() makes older in-flight results stale; they are dropped on arrival.
         self._fetch_gen += 1
@@ -301,8 +387,20 @@ class ListPage(QWidget):
             except ClosedDatabase:
                 return None
 
-        run_async(fetch_rows, lambda rows, err: self._on_fetch_done(rows, err, keep_id, gen), self,
-                  getattr(self.session, "con", None))
+        def deliver(rows, err):
+            if gen != self._fetch_gen:
+                return
+            if guard is not None and not guard():
+                self.hide_preview()
+                self.model.reset_rows([])
+                self.more_btn.hide()
+                self.count_label.clear()
+                self.empty_label.setText("السجل غير متاح أو تغيرت صلاحية الاطلاع.")
+                self.empty_label.show()
+                return
+            self._on_fetch_done(rows, err, keep_id, gen)
+
+        run_async(fetch_rows, deliver, self, getattr(self.session, "con", None))
 
     def _on_fetch_done(self, rows: list | None, err: str, keep_id: int | None, gen: int) -> None:
         if gen != self._fetch_gen:
@@ -317,7 +415,6 @@ class ListPage(QWidget):
         self.empty_label.setText(getattr(self, "empty_message", "لا توجد نتائج"))
         self.model.reset_rows(rows)
         self.on_loaded(rows)
-        self.view.resizeColumnsToContents()
         self.more_btn.setVisible(len(rows) == PAGE)
         self.empty_label.setVisible(not rows)
         self.count_label.setText(self.total())
@@ -446,11 +543,33 @@ class ListPage(QWidget):
         """Return a registered secondary header action from extra_actions()."""
         return self._feature_button(feature, "page_actions", text, on_click, icon_name, enabled)
 
-    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True):
-        """Place a registered action in the selected record's existing preview footer."""
+    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None):
+        """Place a registered action, optionally beside the existing primary record action."""
         button = self._feature_button(feature, "record_actions", text, on_click, icon_name, enabled)
-        self.actions(button)
+        if beside is None:
+            self.actions(button)
+        else:
+            # Different themed borders produce different fixed vertical size hints.
+            for action in (beside, button):
+                policy = action.sizePolicy()
+                policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+                action.setSizePolicy(policy)
+            self.actions(beside, button)
         return button
+
+    def record_feature_actions(self, specs, *, more=None) -> None:
+        """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
+        buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
+                   for f, t, c, i, *rest in specs]
+        if more is not None:
+            title, icon, entries = more
+            cls = type(self)
+            for feature, *_ in entries:
+                placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
+            buttons.append(menu_button(title, [(label, callback, enabled)
+                                              for _, label, callback, enabled in entries], icon))
+        for start in range(0, len(buttons), 2):
+            self.actions(*buttons[start:start + 2])
 
     def actions(self, *buttons) -> None:
         if not buttons:

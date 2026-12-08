@@ -1,10 +1,10 @@
 """Users, login, permissions and the audit trail (database layer)."""
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from morv.core import security
-from morv.infra.db.connection import transaction
+from morv.infra.db.connection import _license_maintenance, transaction
 
 _TS = "%Y-%m-%d %H:%M:%S"
 
@@ -250,10 +250,16 @@ def change_own_password(con, user: User, old_password: str, new_password: str) -
     # Found in testing: the temporary password was accepted again, so the manager still knew it
     if new_password == old_password:
         raise AuthError("كلمة المرور الجديدة يجب أن تختلف عن الحالية")
-    set_password(con, user, user.id, new_password, must_change=False)
+    with _license_maintenance(con, "password"):
+        set_password(con, user, user.id, new_password, must_change=False)
 
 
 def login(con, username: str, password: str) -> User:
+    with _license_maintenance(con, "login"):
+        return _login(con, username, password)
+
+
+def _login(con, username: str, password: str) -> User:
     con.row_factory = sqlite3.Row
     r = con.execute("SELECT * FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
     con.row_factory = None
@@ -284,9 +290,45 @@ def login(con, username: str, password: str) -> User:
     return user
 
 
-def audit_rows(con, limit: int = 200, before_id: int | None = None) -> list[tuple]:
-    if before_id is None:
-        return con.execute("SELECT id, at, username, action, entity, entity_id, detail FROM audit_log "
-                           "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-    return con.execute("SELECT id, at, username, action, entity, entity_id, detail FROM audit_log "
-                       "WHERE id < ? ORDER BY id DESC LIMIT ?", (before_id, limit)).fetchall()
+def audit_filter_choices(con) -> tuple[list[str], list[str]]:
+    usernames = [r[0] for r in con.execute(
+        "SELECT DISTINCT coalesce(username,'') FROM audit_log ORDER BY 1")]
+    actions = [r[0] for r in con.execute("SELECT DISTINCT action FROM audit_log ORDER BY action")]
+    return usernames, actions
+
+
+def audit_rows(con, limit: int = 200, before_id: int | None = None, *, query: str = "",
+               username: str | None = None, action: str | None = None,
+               start: str = "", end: str = "") -> list[tuple]:
+    """Filter the entire audit trail before applying its descending ID cursor and page limit."""
+    try:
+        start = date.fromisoformat(start).isoformat() if start else ""
+        end = date.fromisoformat(end).isoformat() if end else ""
+    except ValueError as exc:
+        raise ValueError("تاريخ غير صالح") from exc
+    if start and end and start > end:
+        raise ValueError("تاريخ البداية بعد تاريخ النهاية")
+    where, args = [], []
+    if before_id is not None:
+        where.append("id < ?")
+        args.append(before_id)
+    if username is not None:
+        where.append("coalesce(username,'') = ?")
+        args.append(username)
+    if action is not None:
+        where.append("action = ?")
+        args.append(action)
+    if start:
+        where.append("at >= ?")
+        args.append(start + " 00:00:00")
+    if end:
+        where.append("at <= ?")
+        args.append(end + " 23:59:59")
+    query = query.strip()
+    if query:
+        where.append("(instr(lower(coalesce(detail,'')), lower(?)) > 0 OR entity_id = ?)")
+        args.extend((query, query))
+    clause = " WHERE " + " AND ".join(where) if where else ""
+    return con.execute(
+        "SELECT id, at, username, action, entity, entity_id, detail FROM audit_log"
+        + clause + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()

@@ -2,20 +2,26 @@
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from morv.core import sales_rules as rules, tax
+from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
-from morv.infra import customer_receipts, inventory, ledger, lot_prices, settings
+from morv.infra import customer_receipts, defective_disposals, inventory, ledger, lot_prices, settings
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
 
 STOCK_KINDS = ("tire", "battery")
 
 
-class SaleError(ValueError):
+def _for_sale_line(detail: Guidance | None, no: int) -> Guidance | None:
+    return replace(detail, window_title="تعذّر اعتماد الفاتورة", line=no) if detail else None
+
+
+class SaleError(GuidedError):
     """Sale invoice refused, with a message fit to show."""
 
 
@@ -27,6 +33,8 @@ class SaleLineIn:
     line_discount: int = 0
     picks: dict | None = None
     pick_reason: str | None = None
+    defective: tuple | None = None                # ((segment_id, qty), ...) instead of sellable stock
+    scrap_declared: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,14 @@ def _shape(lines) -> list:
             raise SaleError(f"السطر {i}: السعر بالقرش عدد صحيح موجب")
         if type(ln.line_discount) is not int or not 0 <= ln.line_discount <= ln.qty * ln.unit_price:
             raise SaleError(f"السطر {i}: الخصم أكبر من قيمة السطر أو غير صحيح")
+        if ln.defective:
+            segments = [x[0] for x in ln.defective]
+            if ln.picks or len(set(segments)) != len(segments) or any(type(q) is not int or q <= 0 for _, q in ln.defective):
+                raise SaleError(f"السطر {i}: قطع المعيب غير صحيحة أو مكررة أو مختلطة باختيار دفعات")
+            if sum(q for _, q in ln.defective) != ln.qty:
+                raise SaleError(f"السطر {i}: مجموع كميات قطع المعيب لا يساوي كمية السطر")
+    if len({x[0] for ln in lines if ln.defective for x in ln.defective}) != sum(len(ln.defective) for ln in lines if ln.defective):
+        raise SaleError("القطعة المعيبة مكررة بين أسطر الفاتورة")
     return list(lines)
 
 
@@ -191,7 +207,8 @@ def _check_customer(con, customer_id, payments: list) -> None:
 
 def _payload_hash(customer_id, sale_date, lines, payments, invoice_discount, odometer, plate) -> str:
     body = [customer_id, sale_date, invoice_discount, odometer, plate,
-            [[x.item_id, x.qty, x.unit_price, x.line_discount, sorted((x.picks or {}).items())] for x in lines],
+            [[x.item_id, x.qty, x.unit_price, x.line_discount, sorted((x.picks or {}).items())]
+             + ([[list(x.defective), x.scrap_declared]] if x.defective else []) for x in lines],
             [[p.method, p.amount, p.received, p.reference] for p in payments]]
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -256,6 +273,11 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
             rules.check_payments(total, payments)
         except SaleRuleError as e:
             raise SaleError(str(e)) from e
+        if any(ln.defective for ln in shaped):
+            try:
+                defective_disposals.authorize(con, by)
+            except defective_disposals.DefectiveError as e:
+                raise SaleError(str(e)) from e
         notes_audit = _check_pricing(con, by, shaped, invoice_discount)
         _check_customer(con, customer_id, payments)
         sale_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sales").fetchone()[0]
@@ -280,7 +302,9 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
         if totals.tax_enabled:
             columns += ", tax_enabled, prices_tax_inclusive, tax_total"
             values += (1, int(totals.prices_tax_inclusive), totals.tax_total)
+        document_seals.prepare(con, "sale", sale_id, len(shaped), len(payments))
         con.execute(f"INSERT INTO sales ({columns}) VALUES ({','.join('?' for _ in values)})", values)
+        defect_rows, defect_cogs = [], {}
         for no, (ln, amounts) in enumerate(zip(shaped, totals.lines, strict=True), start=1):
             columns = ("sale_id, line_no, item_id, qty, unit_price, line_discount, invoice_share, net_total")
             values = (sale_id, no, ln.item_id, ln.qty, ln.unit_price, ln.line_discount,
@@ -290,20 +314,45 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                 values += (amounts.tax_treatment, amounts.tax_rate, amounts.tax_amount,
                            int(totals.prices_tax_inclusive))
             cur = con.execute(f"INSERT INTO sale_lines ({columns}) VALUES ({','.join('?' for _ in values)})", values)
-            if kinds[ln.item_id] in STOCK_KINDS:
+            if ln.defective:
+                if kinds[ln.item_id] not in STOCK_KINDS:
+                    raise SaleError(f"السطر {no}: المعيب لأصناف المخزون فقط")
+                carried_total = 0
+                try:
+                    for segment_id, q in ln.defective:
+                        defective_disposals.sellable(con, segment_id, ln.scrap_declared, notes)
+                        carried, hist, first = defective_disposals.take_values(con, segment_id, q, day)
+                        defect_rows.append((segment_id, first, q, carried, hist, cur.lastrowid))
+                        carried_total += carried
+                except defective_disposals.DefectiveError as e:
+                    raise SaleError(f"السطر {no}: {e}") from e
+                cogs_acc = inventory.COGS_ACCOUNTS[kinds[ln.item_id]]
+                defect_cogs[cogs_acc] = defect_cogs.get(cogs_acc, 0) + carried_total
+                if amounts.revenue < carried_total and not has_permission(con, by, "sales.below_cost"):
+                    raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
+                if amounts.revenue < carried_total:
+                    notes_audit.append(f"بأقل من التكلفة: السطر {no}")
+            elif kinds[ln.item_id] in STOCK_KINDS:
                 try:
                     issued = inventory.issue_in_tx(con, by, ln.item_id, ln.qty, source_type="sale", source_id=sale_id,
                                           source_line_id=cur.lastrowid, picks=ln.picks,
                                           reason=ln.pick_reason, issue_date=day)
                 except inventory.StockError as e:
-                    raise SaleError(f"السطر {no}: {e}") from e
-                if amounts.revenue < issued.cost_total:
+                    raise SaleError(f"السطر {no}: {e}", _for_sale_line(e.guidance, no)) from e
+                if amounts.revenue < issued.cost_total - issued.released:
                     if not has_permission(con, by, "sales.below_cost"):
                         raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
                     notes_audit.append(f"بأقل من التكلفة: السطر {no}")
+        if defect_rows:
+            try:
+                defective_disposals.sell_in_tx(con, by, key=f"{key}:defective", h=h, day=day, sale_id=sale_id,
+                                               number=number, rows=defect_rows, cogs=defect_cogs)
+            except defective_disposals.DefectiveError as e:
+                raise SaleError(str(e)) from e
         for p in payments:
             con.execute("INSERT INTO sale_payments (sale_id, method, amount, received, reference) VALUES (?,?,?,?,?)",
                         (sale_id, p.method, p.amount, p.received, (p.reference or "").strip() or None))
         audit(con, by, "sale.post", "sale", sale_id,
               f"{number} · {total}" + ("".join(f" · {n}" for n in notes_audit)))
+        document_seals.seal(con, "sale", sale_id)
     return PostedSale(sale_id, number, total, False)

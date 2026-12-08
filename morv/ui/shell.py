@@ -1,5 +1,5 @@
 """Main window shell: collapsible sidebar, top bar and the page area."""
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QStackedWidget, QToolButton,
@@ -7,37 +7,40 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, settings
+from morv.infra import backup, backup_status, business_alerts, dashboard_view, global_search, settings
 from morv.ui import icons, theme
+from morv.ui.alert_center import AlertCenter, NotificationBell
+from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
-from morv.ui.dashboard_page import DashboardPage
+from morv.ui.dashboard_page import DashboardPage, kpi_destination
+from morv.ui.global_search import GlobalSearchDialog
+from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
-from morv.ui.pos_page import PosPage
-from morv.ui.sales_page import SalesPage
+from morv.ui.sales_page import SalesWorkspace
+from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
 from morv.ui.backup_runner import BackupRunner
-from morv.ui.reports_page import ReportsPage
+from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
-# As tall as the nav budget allows: eleven entries still fit at 1366x768 and 125% scale (about 6px spare)
+# Keep the approved logo height; POS is now owned by the sales workspace.
 LOGO_HEIGHT = 52
 
 # (key, label, icon, the phase that builds the page), in sidebar order.
 # A flat list, no groups or separators, by the owner's decision.
-# - Sales shows the invoice and return list.
+# - Sales owns the invoice and return list, quotes and full-page POS.
 # - Purchases holds the invoice and its list; purchase returns wait for the next release.
 # - Stock has tabs: items, DOT lots, stocktake.
 # - Settings holds backup.
 # Phase numbers as in the plan document; 0 means built.
 NAV = [
     ("home", "الرئيسية", "home", 0),
-    ("pos", "نقطة البيع", "pos", 4),
     ("sales", "المبيعات", "sales", 4),
     ("purchases", "المشتريات", "purchases", 3),
     ("inventory", "المخزون", "inventory", 0),
@@ -82,8 +85,8 @@ class MainWindow(QMainWindow):
         self.pages = {}
         # Pages built on first navigation, not at startup. Only "home" is built immediately.
         self._builders = {"settings": SettingsPage, "customers": CustomersPage, "suppliers": SuppliersPage,
-                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesPage,
-                          "pos": PosPage, "installments": InstallmentsPage,
+                          "inventory": InventoryPage, "purchases": PurchasesPage, "sales": SalesWorkspace,
+                          "installments": InstallmentsPage,
                           "treasury": TreasuryPage, "reports": ReportsPage}
         for key, _title, _icon, phase in NAV:
             if key == "home":
@@ -97,6 +100,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         self.nav.currentRowChanged.connect(self.go)
+        self.nav.itemClicked.connect(self._return_to_sales_list)
         self.nav.setCurrentRow(0)
         self._apply_collapse()
         self._refresh_icons()
@@ -105,6 +109,13 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        if session.license_gate is not None:
+            self._license_timer = QTimer(self)
+            self._license_timer.timeout.connect(self._sync_license_mode)
+            self._license_timer.start(5_000)
+        self.alert_feed = feed_for(self.session, self)
+        self.alert_feed.changed.connect(self._alert_count_changed)
+        self.alert_feed.refresh()
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -143,6 +154,18 @@ class MainWindow(QMainWindow):
             item.setToolTip(title)
             self.nav.addItem(item)
         lay.addWidget(self.nav, 1)
+        u = self.session.user
+        self.session_panel = SessionPanel(u.display_name, security.ROLES[u.role])
+        self.session_panel.logout_button.setToolTip("تسجيل الخروج (Ctrl+L)")
+        self.session_panel.logout_button.setAccessibleName("تسجيل الخروج")
+        self.session_panel.logout_button.clicked.connect(self.logout)
+        self.session_panel.theme_button.setAccessibleName("تبديل المظهر")
+        self.session_panel.theme_button.clicked.connect(self.toggle_theme)
+        self.session_panel.backup_led.clicked.connect(self.open_backup_from_led)
+        lay.addWidget(self.session_panel)
+        self._session_timer = QTimer(self, singleShot=True)
+        self._session_timer.timeout.connect(self._fit_session)
+        self.side.installEventFilter(self)
         return self.side
 
     def _build_topbar(self) -> QWidget:
@@ -154,23 +177,12 @@ class MainWindow(QMainWindow):
         lay.setSpacing(10)
         self.title = QLabel()
         self.title.setObjectName("pageTitle")
-        self.health_pill = QLabel()
-        self.health_pill.setObjectName("pillOk")
-        self.health_pill.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.health_pill.mousePressEvent = lambda _e: self.open_backup()
-        self.health_pill.setToolTip("افتح النسخ الاحتياطي")
-        u = self.session.user
-        self.user_label = QLabel(f"{u.display_name} · {security.ROLES[u.role]}")
-        self.user_label.setObjectName("muted")
-        self.theme_button = QToolButton()
-        self.theme_button.setObjectName("topButton")
-        self.theme_button.setIconSize(QSize(18, 18))
-        self.theme_button.clicked.connect(self.toggle_theme)
-        self.logout_button = QToolButton()
-        self.logout_button.setObjectName("topButton")
-        self.logout_button.setIconSize(QSize(18, 18))
-        self.logout_button.setToolTip("تسجيل الخروج (Ctrl+L)")
-        self.logout_button.clicked.connect(self.logout)
+        self.alert_button = NotificationBell()
+        self.alert_button.setObjectName("topButton")
+        self.alert_button.setIconSize(QSize(18, 18))
+        self.alert_button.setToolTip("مركز الإشعارات")
+        self.alert_button.setAccessibleName("مركز الإشعارات")
+        self.alert_button.clicked.connect(self.open_alert_center)
         self._topbar = bar
         self._topbar_layout = lay
         self._header_timer = QTimer(self)
@@ -185,28 +197,185 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.title, 1)
         lay.addWidget(self._detail_host, 1)
         self._detail_host.hide()
-        lay.addWidget(self.health_pill)
-        lay.addWidget(self.user_label)
-        lay.addWidget(self.theme_button)
-        lay.addWidget(self.logout_button)
+        self.search_button = QToolButton(bar)
+        self.search_button.setObjectName("topButton")
+        self.search_button.setIconSize(QSize(18, 18))
+        self.search_button.setToolTip("البحث العام (Ctrl+K)")
+        self.search_button.setAccessibleName("البحث العام")
+        self.search_button.clicked.connect(self.open_global_search)
+        self.license_button = None
+        if self.session.license_gate is not None:
+            self.license_button = QToolButton(bar)
+            self.license_button.setObjectName("topButton")
+            self.license_button.setIconSize(QSize(18, 18))
+            self.license_button.setAccessibleName("الترخيص")
+            self.license_button.clicked.connect(self.open_license)
+            lay.addWidget(self.license_button)
+        lay.addWidget(self.search_button)
+        lay.addWidget(self.alert_button)
         return bar
+
+    def _sync_license_mode(self) -> None:
+        gate = self.session.license_gate
+        title = APP_NAME + (" — بيانات وهمية" if self.session.trial_demo else "")
+        if gate is not None:
+            from morv.ui.license_dialog import license_summary
+            message = license_summary(gate)
+            self.license_button.setToolTip(message)
+            self.license_button.setAccessibleName("الترخيص — " + message)
+            title += " — " + message
+        self.setWindowTitle(title)
+        sales = self.pages.get("sales")
+        if isinstance(sales, SalesWorkspace):
+            sales.sync_access()
+
+    def open_license(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from morv.ui.license_dialog import LicenseDialog
+        from morv.ui.widgets import dispose
+
+        gate = self.session.license_gate
+        if gate is None:
+            return
+        was_readonly = self.session.readonly
+        dlg = LicenseDialog(gate, self, allow_continue=False)
+        try:
+            renewed = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            dispose(dlg, self.app)
+        self._sync_license_mode()
+        if renewed and was_readonly:
+            info(self, "الترخيص", "تم التفعيل. سجّل الدخول مجددًا لاستعادة جميع أدوات العمل.")
+            self.logout()
 
     def _shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar)
         QShortcut(QKeySequence("Ctrl+D"), self, activated=self.toggle_theme)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.logout)
         QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_global_search)
 
     def refresh_health(self) -> None:
-        level, text = backup.health(self.con)
-        self.health_pill.setText({"ok": "النسخ الاحتياطي سليم", "warn": "تنبيه النسخ الاحتياطي",
-                                  "danger": "خلل في النسخ الاحتياطي"}[level])
-        self.health_pill.setObjectName({"ok": "pillOk", "warn": "pillWarn", "danger": "pillDanger"}[level])
-        self.health_pill.setToolTip(text)
-        self.health_pill.style().unpolish(self.health_pill)
-        self.health_pill.style().polish(self.health_pill)
+        self._sync_license_mode()
+        status = backup_status.snapshot(self.con)
+        lines = status.lines
+        if not business_alerts.allowed(self.con, self.session.user, "backup"):
+            lines = tuple(line for line in lines if not line.startswith("الإجراء المطلوب"))
+        self.backup_led.set_state(status.level, lines, self.colors)
+
+    @property
+    def backup_led(self):
+        return self.session_panel.backup_led
+
+    def open_backup_from_led(self) -> None:
+        if business_alerts.allowed(self.con, self.session.user, "backup"):
+            self.open_backup()
+
+    def _alert_count_changed(self):
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
+
+    def open_alert_center(self) -> None:
+        dlg = AlertCenter(self.session, self)
+        try:
+            dlg.exec()
+            key = dlg.selected_key
+            alert = dlg.selected_alert
+        finally:
+            dlg.deleteLater()
+        if not key or not business_alerts.can_open(self.con, self.session.user, key,
+                                                  kind=alert.kind if alert else None):
+            return
+        if alert is not None:
+            self.open_business_alert(alert)
+        elif key == "settings":
+            self.open_backup()
+        else:
+            self.go_key(key)
+
+    def open_global_search(self):
+        if QApplication.activeModalWidget() is not None:
+            return
+        dialog = GlobalSearchDialog(self.session, self, blocked=self._search_block_reason)
+        if dialog.exec() and not self._open_search_hit(dialog.hit):
+            info(self, "البحث العام", "تعذّر فتح السجل أو تغيرت صلاحية الاطلاع.", error=True)
+
+    def _search_block_reason(self, kind):
+        current = self.stack.currentWidget()
+        sales = self.pages.get("sales")
+        pos = sales.form_page if isinstance(sales, SalesWorkspace) else None
+        if (pos is not None and ((current is sales and sales.currentWidget() is pos) or kind == "sales")
+                and (pos._busy or pos.has_draft())):
+            return "أكمل فاتورة البيع الحالية أو ألغها قبل الانتقال."
+        purchases = self.pages.get("purchases")
+        if isinstance(purchases, PurchasesPage) and (current is purchases or kind == "purchases"):
+            form = purchases.form_page
+            if form is not None and (form._busy or form.has_draft()):
+                return "أكمل فاتورة الشراء الحالية أو ارجع إليها وألغها قبل الانتقال."
+        installments = self.pages.get("installments")
+        if (isinstance(installments, InstallmentsPage) and (current is installments or kind == "installments")
+                and installments.currentWidget() is not installments.list_page):
+            return "أكمل إجراء التقسيط أو ارجع إلى قائمة العقود قبل الانتقال."
+        return ""
+
+    def _open_search_hit(self, hit):
+        if hit is None or self._search_block_reason(hit.kind):
+            return False
+        session = self.session
+
+        def allowed():
+            return global_search.resolve(session.con, session.user, hit.kind, hit.record_id) is not None
+
+        if not allowed():
+            return False
+        self.go_key(hit.kind)
+        page = self.pages[hit.kind]
+        if isinstance(page, InventoryPage):
+            page.tabs.setCurrentWidget(page.items_tab)
+            page = page.items_tab
+        elif isinstance(page, (PurchasesPage, InstallmentsPage)):
+            page.setCurrentWidget(page.list_page)
+            page = page.list_page
+        page.open_search_record(hit.record_id, allowed)
+        return True
+
+    def open_business_alert(self, alert):
+        """Navigate to an existing view or open a review dialog; never post an operation."""
+        if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
+                or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
+            return
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+            return
+        if alert.kind == 'backup':
+            self.open_backup()
+            return
+        self.go_key(alert.nav_key)
+        page = self.pages[alert.nav_key]
+        if alert.kind in ('late', 'due_today', 'whatsapp_reminders'):
+            page.setCurrentWidget(page.list_page)
+            page.list_page.open_filter({'late': 'late', 'due_today': 'today',
+                                        'whatsapp_reminders': 'reminders'}[alert.kind])
+        elif alert.kind == 'interest':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.recognise_interest()
+        elif alert.kind in ('safe_count', 'cash_close', 'period_lock'):
+            getattr(page, {'safe_count': 'count_safe', 'cash_close': 'close_day',
+                           'period_lock': 'lock_period'}[alert.kind])()
+        elif alert.kind in ('old_dot', 'low_stock'):
+            page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
+            if alert.kind == 'low_stock':
+                page.stock_tab.open_filter('low')
+            else:
+                page.lots_tab.open_filter('stock')
+        elif alert.kind in ('supplier_due', 'credit_due'):
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData(
+                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
+            page.open_filter('month')
 
     def open_contract(self, sale_id: int) -> None:
+        if self.session.readonly:
+            return
         self.go_key("installments")
         self.pages["installments"].open_form_for_sale(sale_id)
 
@@ -221,8 +390,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
-            self.health_pill.setText("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None)
+            self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
+            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
             runner.start()
             # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
             while not runner.wait(50):
@@ -244,8 +413,9 @@ class MainWindow(QMainWindow):
             self.stack.removeWidget(old)
             old.deleteLater()
             # Wire up signals that require the real page.
-            if key == "pos":
+            if key == "sales":
                 page.contract_needed.connect(self.open_contract)
+                page.currentChanged.connect(lambda _index: self._sync_page_header())
             elif key == "settings":
                 page.header_changed.connect(self._sync_page_header)
             elif key == "purchases":
@@ -254,13 +424,18 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(row)
         self.title.setText(NAV[row][1])
         # Other screens may have changed the data since this one was last shown; home refreshes itself.
+        if not first_visit and key == "sales":
+            self.pages[key].show_invoice_list()
         if not first_visit and hasattr(self.pages[key], "refresh"):
             self.pages[key].refresh()
         self._sync_page_header()
-        if key == "settings" and hasattr(self, "health_pill"):
+        if key == "settings" and hasattr(self, "session_panel"):
             self.refresh_health()
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self, "side", None) and hasattr(self, "session_panel")
+                and event.type() in (QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange)):
+            self._session_timer.start(0)
         if (watched is getattr(self, "_topbar", None) and hasattr(self, "stack")
                 and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest,
                                      QEvent.Type.FontChange, QEvent.Type.StyleChange)):
@@ -272,7 +447,9 @@ class MainWindow(QMainWindow):
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
         available = layout.contentsRect().size()
-        widgets = (self.title, self.health_pill, self.user_label, self.theme_button, self.logout_button)
+        widgets = (self.title, self.search_button, self.alert_button)
+        if self.license_button is not None:
+            widgets += (self.license_button,)
         reserved = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).expandedTo(w.minimumSize()).width()
                        for w in widgets)
         return QSize(max(0, available.width() - reserved - len(widgets) * layout.spacing()),
@@ -281,8 +458,8 @@ class MainWindow(QMainWindow):
     def _sync_page_header(self):
         page = self.stack.currentWidget()
         detail = None
-        if isinstance(page, PosPage):
-            detail = page.header_placement
+        if isinstance(page, SalesWorkspace) and page.form_page is not None and page.currentWidget() is page.form_page:
+            detail = page.form_page.header_placement
         elif isinstance(page, SettingsPage) and page.current_key is not None:
             detail = page.header_placement
         elif isinstance(page, PurchasesPage) and page.form_page is page.currentWidget():
@@ -303,16 +480,49 @@ class MainWindow(QMainWindow):
         if restore_focus:
             focus.setFocus()
 
+    def _return_to_sales_list(self, item):
+        if NAV[self.nav.row(item)][0] == "sales":
+            self.pages["sales"].show_invoice_list()
+
     def go_key(self, key: str) -> None:
+        if key == "pos":  # Action route used by the dashboard, not a sidebar section.
+            if self.session.can("sales.post"):
+                self.go_key("sales")
+                self.pages["sales"].open_form()
+            return
         for i, entry in enumerate(NAV):
             if entry[0] == key:
+                if key == "sales" and self.nav.currentRow() == i:
+                    self.pages["sales"].show_invoice_list()
                 self.nav.setCurrentRow(i)
                 return
         raise KeyError(key)
 
     def dashboard_navigate(self, key: str) -> None:
+        if key.startswith("kpi:"):
+            destination = kpi_destination(self.session, key[4:])
+            if destination is None:
+                return
+            if destination in ("daily_sales", "collections"):
+                start, end = dashboard_view.period_range(self.pages["home"].period)
+                self.go_key("reports")
+                page = self.pages["reports"]
+                with QSignalBlocker(page.report_combo):
+                    page.report_combo.setCurrentIndex(page.report_combo.findData(destination))
+                page.from_edit.setText(start)
+                page.to_edit.setText(end)
+                page.open_filter(CUSTOM)
+            else:
+                self.go_key(destination)
+                page = self.pages[destination]
+                if destination == "installments":
+                    page.setCurrentWidget(page.list_page)
+                    page.list_page.open_filter("all")
+                else:
+                    page.open_filter("all")
+            return
         self.go_key(key)
-        if key == "purchases":
+        if key == "purchases" and not self.session.readonly:
             self.pages["purchases"].open_form()
 
     def apply_theme(self) -> dict:
@@ -321,28 +531,40 @@ class MainWindow(QMainWindow):
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
-        settings.put(self.con, "ui.font_family", family)
-        settings.put(self.con, "ui.font_size", str(size))
+        settings.put_preference(self.con, "ui.font_family", family)
+        settings.put_preference(self.con, "ui.font_size", str(size))
         self.colors = self.apply_theme()
         self._refresh_icons()
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
         self.colors = self.apply_theme()
-        settings.put(self.con, "ui.theme", "dark" if self.dark else "light")
+        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light")
         self._refresh_icons()
 
     def toggle_sidebar(self) -> None:
         self.collapsed = not self.collapsed
-        settings.put(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
+        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
         self._apply_collapse()
         self._refresh_icons()
 
     def _apply_collapse(self) -> None:
         self.side.setFixedWidth(SIDE_NARROW if self.collapsed else SIDE_WIDE)
         self.brand.setVisible(not self.collapsed)
+        self._fit_session()
         for i, entry in enumerate(NAV):
             self.nav.item(i).setText("" if self.collapsed else entry[1])
+
+    def _fit_session(self) -> None:
+        """Use the compact session layout only when the measured sidebar room cannot hold the full one."""
+        panel, lay = self.session_panel, self.side.layout()
+        margins = lay.contentsMargins()
+        chrome = margins.top() + margins.bottom() + lay.itemAt(0).sizeHint().height() + 2 * lay.spacing()
+        rows = self.nav.sizeHintForRow(0) * self.nav.count()
+        full = panel.height_for(self.collapsed, False)
+        compact = self.side.height() < chrome + rows + full
+        if (self.collapsed, compact) != (panel.collapsed, panel.compact):
+            panel.set_layout(self.collapsed, compact)
 
     def _refresh_icons(self) -> None:
         c = self.colors
@@ -351,6 +573,10 @@ class MainWindow(QMainWindow):
         # The arrow points where it will move: open to the left, collapse to the right
         self.side_toggle.setIcon(icons.icon("expand" if self.collapsed else "collapse", c["side_text"]))
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
-        self.theme_button.setIcon(icons.icon("sun" if self.dark else "moon", c["text"], 18))
-        self.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.logout_button.setIcon(icons.icon("logout", c["text"], 18))
+        self.session_panel.set_icons(self.dark, c)
+        self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
+        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
+        self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
+        if self.license_button is not None:
+            self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
+        self.backup_led.recolor(c)

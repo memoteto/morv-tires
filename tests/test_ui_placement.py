@@ -176,5 +176,71 @@ class FeaturePlacementTest(unittest.TestCase):
                                            "ItemsPage", "page_actions")
 
 
+def document_layout_problems(source, filename=""):
+    """Reject local replacements of shared draft/history controls, including renamed classes."""
+    tree = ast.parse(source)
+    problems = []
+    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+        if _called_name(call.func) == "setStyleSheet" and filename != "theme.py":
+            problems.append(f"{call.lineno}: local QSS")
+        if _called_name(call.func) == "Modal" and any(k.arg in {"width", "height"} for k in call.keywords):
+            problems.append(f"{call.lineno}: local modal dimensions")
+    for cls in (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)):
+        bases = {_called_name(base) for base in cls.bases}
+        if "Modal" in bases and (filename, cls.name) != ("printing.py", "PrintPreview"):
+            for call in (node for node in ast.walk(cls) if isinstance(node, ast.Call)):
+                if (_called_name(call.func) == "__init__" and
+                        any(k.arg in {"width", "height"} for k in call.keywords)):
+                    problems.append(f"{cls.name}:{call.lineno}: local modal dimensions")
+        if not bases.intersection({"DocumentDraftDialog", "HistoryDialog"}):
+            continue
+        combos = set()
+        for node in ast.walk(cls):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                if _called_name(node.value.func) == "QComboBox":
+                    combos.update(t.attr for t in node.targets if isinstance(t, ast.Attribute))
+            if not isinstance(node, ast.Call):
+                continue
+            name = _called_name(node.func)
+            forbidden = {"setStyleSheet", "setFixedHeight", "setFixedWidth", "QTableView"}
+            if "DocumentDraftDialog" in bases:
+                forbidden.add("add_footer_widget")
+            if name in forbidden:
+                problems.append(f"{cls.name}:{node.lineno}: local {name}")
+        for method in (node for node in cls.body if isinstance(node, ast.FunctionDef)
+                       and node.name in {"save", "reverse_selected"}):
+            for node in ast.walk(method):
+                if (isinstance(node, ast.Call) and _called_name(node.func) == "currentData"
+                        and isinstance(node.func, ast.Attribute)
+                        and isinstance(node.func.value, ast.Attribute)
+                        and node.func.value.attr in combos):
+                    problems.append(f"{cls.name}:{node.lineno}: combo document identity")
+    return problems
+
+
+class DocumentPlacementTest(unittest.TestCase):
+    def test_document_consumers_use_shared_layout_and_selection(self):
+        problems = []
+        for path in UI.glob("*.py"):
+            problems.extend(f"{path.name}: {problem}" for problem in
+                            document_layout_problems(path.read_text(encoding="utf-8"), path.name))
+        self.assertEqual(problems, [])
+
+    def test_new_consumers_cannot_reintroduce_local_layout_or_combo_identity(self):
+        good = 'class NewDraft(DocumentDraftDialog):\n def build(self):\n  self.draft_fields(entries)\n'
+        self.assertEqual(document_layout_problems(good), [])
+        for call in ('self.add_footer_widget(button)', 'self.setFixedHeight(900)',
+                     'QTableView()', 'self.setStyleSheet("color:red")'):
+            with self.subTest(call=call):
+                self.assertTrue(document_layout_problems(good + f'  {call}\n'))
+        bad = ('class AnotherHistory(HistoryDialog):\n def build(self):\n'
+               '  self.renamed = QComboBox()\n def reverse_selected(self):\n'
+               '  reverse(self.renamed.currentData())\n')
+        self.assertTrue(document_layout_problems(bad))
+        self.assertTrue(document_layout_problems('def factory():\n return Modal("local", width=800)'))
+        self.assertTrue(document_layout_problems(
+            'class NewForm(Modal):\n def __init__(self):\n  super().__init__("local", width=800)'))
+
+
 if __name__ == "__main__":
     unittest.main()

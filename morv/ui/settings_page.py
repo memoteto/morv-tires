@@ -14,8 +14,9 @@ from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTable
 from morv.ui.listpage import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.models import AuditModel, BackupsModel
+from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
-from morv.ui.widgets import (Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
+from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
                              primary_button, section_card, icon_button, kbd)
 
 SHORTCUTS = [
@@ -50,6 +51,8 @@ SETTINGS_GROUPS = (
     ("إدارة المحل", "home", (
         ("shop", "بيانات المحل", "home", "settings.edit"),
         ("printing", "المستندات والطباعة", "printer", "settings.edit"),
+        ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
+        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
@@ -85,16 +88,16 @@ class SettingsPage(PageFrame):
 
         cards = []
         for title, icon_name, routes in SETTINGS_GROUPS:
-            allowed = [r for r in routes if r[3] is None or session.can(r[3])]
+            allowed = [r for r in routes if (r[3] is None or
+                       (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
+                       and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
             header.parentWidget().setMinimumHeight(tokens.LAYOUT["settings_group_header_min"])
             for key, label, icon, permission in allowed:
-                widget = self._build(key)
-                self.destinations[key] = widget
+                self.destinations[key] = None
                 self._routes[key] = (label, permission)
-                self.stack.addWidget(widget)
                 button = icon_button(label, icon)
                 button.setMinimumHeight(tokens.LAYOUT["settings_link_min"])
                 button.clicked.connect(lambda _checked=False, route=key: self.open_page(route))
@@ -102,8 +105,6 @@ class SettingsPage(PageFrame):
                 self.links[key] = button
             inner.addStretch(1)
             cards.append(box)
-        if self.shop_tab is not None and self.printing_tab is not None:
-            self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.hub = AdaptiveCards(cards, minimum_width=tokens.LAYOUT["settings_card_min"])
         self.stack.insertWidget(0, self.hub)
         self.show_hub()
@@ -115,6 +116,12 @@ class SettingsPage(PageFrame):
         if key == "printing":
             self.printing_tab = PrintingTab(self.session)
             return self.printing_tab
+        if key == "whatsapp":
+            from morv.ui.whatsapp_settings import WhatsAppSettings
+            return WhatsAppSettings(self.session)
+        if key == "email":
+            from morv.ui.email_settings import EmailSettings
+            return EmailSettings(self.session)
         if key == "item_fields":
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)
@@ -154,9 +161,19 @@ class SettingsPage(PageFrame):
         if key not in self.destinations:
             return False
         title, permission = self._routes[key]
-        if permission is not None and not self.session.can(permission):
+        allowed = self.session.can_read if key == "audit" else self.session.can
+        if permission is not None and not allowed(permission):
             return False
+        if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
+            return False
+        if self.destinations[key] is None:
+            widget = self._build(key)
+            self.stack.addWidget(widget)
+            self.destinations[key] = widget
+            if key in ("shop", "printing") and self.shop_tab is not None and self.printing_tab is not None:
+                self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.current_key = key
+        self.header.show()
         self.set_header(title, "", back=True)
         self.stack.setCurrentWidget(self.destinations[key])
         return True
@@ -164,7 +181,8 @@ class SettingsPage(PageFrame):
     def show_hub(self):
         previous = self.current_key
         self.current_key = None
-        self.set_header("مركز الإعدادات", "إدارة وتخصيص إعدادات المحل والبرنامج", back=False)
+        self.set_header("", "", back=False)
+        self.header.hide()
         self.stack.setCurrentWidget(self.hub)
         if previous in self.links:
             self.links[previous].setFocus()
@@ -305,7 +323,7 @@ class UsersTab(QWidget):
             ("المبيعات والعملاء", ("customers", "sales", "installments", "receipts")),
             ("المشتريات والمخزون", ("suppliers", "items", "purchases", "stock")),
             ("الإدارة المالية", ("treasury", "reports", "profit", "period", "opening")),
-            ("إدارة النظام", ("users", "settings", "backup")),
+            ("إدارة النظام", ("users", "settings", "whatsapp", "backup")),
         ]
         cards = []
         bodies = {}
@@ -438,7 +456,7 @@ class UsersTab(QWidget):
 
 class NewUserDialog(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مستخدم جديد", parent, width=460)
+        super().__init__("مستخدم جديد", parent, size="small")
         self.session = session
         self.created = None
         lay = self.body
@@ -456,7 +474,7 @@ class NewUserDialog(Modal):
         f.addRow("الدور", self.role)
         lay.addLayout(f)
         lay.addWidget(muted("يُطلب من المستخدم تغيير كلمة المرور عند أول دخول."))
-        self.add_footer("حفظ", self.save)
+        self.add_footer("إنشاء المستخدم", self.save)
 
     def save(self) -> None:
         try:
@@ -471,7 +489,7 @@ class NewUserDialog(Modal):
 
 class TempPasswordDialog(Modal):
     def __init__(self, session, target, parent=None):
-        super().__init__(f"كلمة مرور مؤقتة — {target.display_name}", parent, width=420)
+        super().__init__(f"كلمة مرور مؤقتة — {target.display_name}", parent, size="small")
         self.session, self.target = session, target
         f = form()
         self.password = PasswordEdit()
@@ -491,21 +509,41 @@ class TempPasswordDialog(Modal):
 class AuditTab(QWidget):
     def __init__(self, session):
         super().__init__()
+        self.session = session
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(tokens.LAYOUT["pane_gap"])
-        lay.addWidget(muted("يعرض سجل العمليات من الأحدث إلى الأقدم. استخدم تحميل الأقدم لعرض المزيد."))
-        listing, inner = card("سجل العمليات", compact=True)
-        self.model = AuditModel(session.con)
+        lay.addWidget(muted("يعرض سجل العمليات من الأحدث إلى الأقدم. البحث والتصفية يشملان السجل الكامل."))
+        listing, inner = card(compact=True)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("رقم المستند أو جزء من التفاصيل")
+        self.search.setClearButtonEnabled(True)
+        self.user_filter, self.action_filter = QComboBox(), QComboBox()
+        for combo in (self.user_filter, self.action_filter):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+        self.from_date, self.to_date = DateEdit(optional=True), DateEdit(optional=True)
+        self.filters = AdaptiveFields([
+            field("بحث", self.search), field("المستخدم", self.user_filter),
+            field("العملية", self.action_filter), field("من تاريخ", self.from_date),
+            field("إلى تاريخ", self.to_date),
+        ], max_columns=3)
+        inner.addWidget(self.filters)
+        self.model = AuditModel(session.con, can_read=lambda: session.can_read("users.manage"))
         self.view = _table(self.model)
         self.view.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.columns = AdaptiveTableColumns(self.view, {0: 200, 1: 170, 2: 220, 3: 448}, {})
         self.model.modelReset.connect(self.columns.schedule)
         self.model.rowsInserted.connect(self.columns.schedule)
         inner.addWidget(self.view, 1)
+        self.record_ref = muted("")
+        self.record_ref.hide()
+        inner.addWidget(self.record_ref)
+        self.view.selectionModel().currentChanged.connect(self._show_reference)
+        self.model.modelReset.connect(lambda: self._show_reference(self.view.currentIndex()))
         lay.addWidget(listing, 1)
         self.refresh_btn = QPushButton("تحديث")
-        self.refresh_btn.clicked.connect(self.model.reload)
+        self.refresh_btn.clicked.connect(self.refresh)
         self.more_btn = QPushButton("تحميل الأقدم")
         self.more_btn.clicked.connect(self.load_older)
         self.count = muted("")
@@ -514,7 +552,65 @@ class AuditTab(QWidget):
         lay.addLayout(row)
         self.model.modelReset.connect(self.update_count)
         self.model.rowsInserted.connect(self.update_count)
-        self.update_count()
+        self.filter_timer = QTimer(self)
+        self.filter_timer.setSingleShot(True)
+        self.filter_timer.setInterval(200)
+        self.filter_timer.timeout.connect(self.apply_filters)
+        self.search.textChanged.connect(self._schedule_filter)
+        self.user_filter.currentIndexChanged.connect(self._schedule_filter)
+        self.action_filter.currentIndexChanged.connect(self._schedule_filter)
+        self.from_date.textChanged.connect(self._schedule_filter)
+        self.to_date.textChanged.connect(self._schedule_filter)
+        self.refresh()
+
+    def _schedule_filter(self, *_args):
+        self.filter_timer.start()
+
+    def _fill_choices(self):
+        allowed = self.session.can_read("users.manage")
+        names, actions = users.audit_filter_choices(self.session.con) if allowed else ([], [])
+        for combo, label, choices in (
+                (self.user_filter, "كل المستخدمين", [(n or "بلا مستخدم مسجل", n) for n in names]),
+                (self.action_filter, "كل العمليات", [(AuditModel.ACTIONS.get(a, a), a) for a in actions])):
+            previous = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem(label, None)
+            for text, key in choices:
+                combo.addItem(text, key)
+            combo.setCurrentIndex(max(0, combo.findData(previous)))
+            combo.blockSignals(False)
+
+    def refresh(self):
+        self._fill_choices()
+        self.apply_filters()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.refresh()
+
+    def apply_filters(self):
+        self.filter_timer.stop()
+        if not self.session.can_read("users.manage"):
+            self._fill_choices()
+            self.model.clear()
+            self.count.setText("لا تملك صلاحية الاطلاع على سجل العمليات")
+            return
+        try:
+            self.model.set_filters(query=self.search.text(), username=self.user_filter.currentData(),
+                                   action=self.action_filter.currentData(), start=self.from_date.text(),
+                                   end=self.to_date.text())
+        except ValueError as exc:
+            self.model.clear()
+            self.count.setText(str(exc))
+
+    def _show_reference(self, index, *_args):
+        visible = index.isValid() and self.session.can_read("users.manage") and index.row() < len(self.model.rows)
+        entity, entity_id = self.model.rows[index.row()][4:6] if visible else (None, None)
+        self.record_ref.setText(f"مرجع السجل: {entity_label(entity)} · الرقم الداخلي {ltr(entity_id)}"
+                                if entity and entity_id else "")
+        self.record_ref.setToolTip(f"{entity}#{entity_id}" if entity and entity_id else "")
+        self.record_ref.setVisible(bool(entity and entity_id))
 
     def update_count(self) -> None:
         count = self.model.rowCount()
@@ -522,6 +618,9 @@ class AuditTab(QWidget):
         self.more_btn.setEnabled(count > 0)
 
     def load_older(self) -> None:
+        if self.filter_timer.isActive() or not self.session.can_read("users.manage"):
+            self.apply_filters()
+            return
         if not self.model.load_more():
             self.count.setText(f"{self.model.rowCount()} سجل معروض · لا توجد سجلات أقدم")
             self.more_btn.setEnabled(False)
@@ -608,7 +707,7 @@ class BackupTab(QWidget):
         footer.addWidget(self.restore_btn)
         lay.addLayout(footer)
 
-        self.usb_dialog = Modal("مجلد الفلاشة", self, width=560)
+        self.usb_dialog = Modal("مجلد الفلاشة", self, size="medium")
         self.usb_dir = ltr_edit("مثال: E:\\MorvBackup")
         self.usb_dir.setText(settings.get(session.con, "backup.usb_dir", ""))
         self.pick_btn = QPushButton("اختيار")
@@ -619,7 +718,7 @@ class BackupTab(QWidget):
             muted("فلاشتان بالتناوب: واحدة في المحل وأخرى في البيت، وبدّل بينهما أسبوعيًا."))
         self.save_usb_btn = self.usb_dialog.add_footer("حفظ", self.save_usb, "إغلاق")
 
-        self.security_dialog = Modal("الأمان والاسترداد", self, width=460)
+        self.security_dialog = Modal("الأمان والاسترداد", self, size="small")
         self.pw_btn = QPushButton("تغيير كلمة مرور النسخ")
         self.rk_btn = QPushButton("مفتاح استرداد جديد")
         self.relink_btn = QPushButton("إعادة ربط هذا الجهاز")
@@ -630,9 +729,7 @@ class BackupTab(QWidget):
             self.security_dialog.body.addWidget(button)
         self.security_dialog.body.addWidget(
             muted("النسخ القديمة تبقى تُفتح بكلمة المرور التي أُخذت بها أو بمفتاح الاسترداد وقتها."))
-        close = QPushButton("إغلاق")
-        close.clicked.connect(self.security_dialog.reject)
-        self.security_dialog.add_footer_widget(close)
+        self.security_dialog.add_close_footer(self.security_dialog.reject)
         self.refresh()
 
     def open_usb_settings(self) -> None:
@@ -643,7 +740,7 @@ class BackupTab(QWidget):
 
     def open_security_settings(self) -> None:
         self._refresh_permissions()
-        self.relink_btn.setVisible(backup.device_dek(self.session.con) is None)
+        self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(self.session.con) is None)
         self.security_dialog.open()
 
     @staticmethod
@@ -659,7 +756,7 @@ class BackupTab(QWidget):
 
     def _refresh_permissions(self) -> None:
         # The tab can outlive the role or permission it was built with.
-        manager = users.is_active_manager(self.session.con, self.session.user)
+        manager = not self.session.readonly and users.is_active_manager(self.session.con, self.session.user)
         for widget in (self.usb_dir, self.pick_btn, self.save_usb_btn):
             widget.setEnabled(manager)
         self.pw_btn.setVisible(manager)
@@ -668,7 +765,7 @@ class BackupTab(QWidget):
 
     def _allow_sensitive(self, *, restore: bool = False) -> bool:
         allowed = (self.session.can("backup.restore") if restore
-                   else users.is_active_manager(self.session.con, self.session.user))
+                   else not self.session.readonly and users.is_active_manager(self.session.con, self.session.user))
         if not allowed:
             self._refresh_permissions()
             self.notice.show_message("لا تملك صلاحية تنفيذ هذه العملية")
@@ -693,7 +790,7 @@ class BackupTab(QWidget):
         self.stat_test[2].setText("يُجرى تلقائيًا كل 7 أيام")
         level, text = backup.health(con)
         self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
-        self.relink_btn.setVisible(backup.device_dek(con) is None)
+        self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(con) is None)
         self.columns.schedule()
 
     def _selected(self) -> backup.BackupInfo | None:
@@ -706,7 +803,14 @@ class BackupTab(QWidget):
 
     def backup_now(self) -> None:
         try:
-            r = backup.create_backup(self.session.con, "manual", username=self.session.user.username)
+            con = self.session.con
+            if self.session.readonly and backup.is_encryption_ready(con) and backup.device_key_state(con) != "ok":
+                dlg = SecretDialog("نسخة احتياطية مشفّرة", "كلمة مرور النسخ أو مفتاح الاسترداد", parent=self)
+                if dlg.exec() != QDialog.DialogCode.Accepted:
+                    return
+                r = backup.backup_with_secret(con, dlg.secret, self.session.user.username)
+            else:
+                r = backup.create_backup(con, "manual", username=self.session.user.username)
             self.notice.show_message(f"تمت النسخة: {r.path.name} · {r.detail}", "success")
         except backup.BackupError as e:
             self.notice.show_message(str(e))
@@ -788,8 +892,12 @@ class BackupTab(QWidget):
         self.notice.show_message("أُنشئ مفتاح استرداد جديد. المفتاح القديم يفتح النسخ القديمة فقط.", "success")
 
     def relink(self) -> None:
+        if self.session.readonly:
+            return
         dlg = SecretDialog("إعادة ربط الجهاز", "كلمة مرور النسخ أو مفتاح الاسترداد", parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        if self.session.readonly:
             return
         try:
             backup.relink_device(self.session.con, dlg.secret)
@@ -817,7 +925,7 @@ class BackupTab(QWidget):
 
 class SecretDialog(Modal):
     def __init__(self, title: str, label: str, new_password: bool = False, parent=None):
-        super().__init__(title, parent, width=460)
+        super().__init__(title, parent, size="small")
         self.secret = ""
         self.new_secret = ""
         self.with_new = new_password
@@ -847,7 +955,7 @@ class SecretDialog(Modal):
 
 class ShowKeyDialog(Modal):
     def __init__(self, key: str, parent=None):
-        super().__init__("مفتاح الاسترداد الجديد", parent, width=580)
+        super().__init__("مفتاح الاسترداد الجديد", parent, size="medium")
         self.key = key
         self.close_btn.hide()          # closes only once the typed confirmation matches
         lay = self.body
@@ -861,8 +969,7 @@ class ShowKeyDialog(Modal):
         lay.addWidget(self.confirm)
         ok = primary_button("كتبته وتأكدت منه")
         ok.clicked.connect(self.go)
-        self.footer_layout.insertWidget(0, ok)
-        self.footer.show()
+        self.add_footer_widget(ok)
 
     def reject(self) -> None:
         self.notice.show_message("أعد كتابة المفتاح للتأكيد قبل الإغلاق")
@@ -879,7 +986,7 @@ class ShowKeyDialog(Modal):
 
 class RestoreConfirmDialog(Modal):
     def __init__(self, session, b, parent=None):
-        super().__init__(f"استعادة نسخة {b.at.strftime('%Y-%m-%d %H:%M')}", parent, width=540)
+        super().__init__(f"استعادة نسخة {b.at.strftime('%Y-%m-%d %H:%M')}", parent, size="medium")
         self.session = session
         self.secret = None
         lay = self.body

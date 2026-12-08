@@ -84,7 +84,43 @@ class TopItemsTest(_Shop):
         sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=self.sale.id,
                                  lines=[ReturnLineIn(line, 3, "sound")], reason="عيب في الصنف", return_date="2026-11-12")
         t = reports.top_items(self.con, "2026-11-01", "2026-11-30")
-        self.assertEqual([k for k, _c in t.rows], ["grand"])           # fully returned: nothing left to rank
+        rows = [c for _k, c in t.rows]                                  # fully returned: shown, but not ranked
+        self.assertEqual([(c[1], c[4], c[7]) for c in rows], [("TR-1", 0, "غير مصنف"), ("", 0, "")])
+
+
+    def test_return_without_a_sale_in_the_period_is_shown_unclassified(self):
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (self.sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=self.sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف", return_date="2026-12-05")
+        t = reports.top_items(self.con, "2026-12-01", "2026-12-31")
+        lines = [cells for kind, cells in t.rows if kind == "line"]
+        self.assertEqual([(c[1], c[3], c[4], c[7]) for c in lines], [("TR-1", "-1", -200000, "غير مصنف")])
+        self.assertEqual(t.rows[-1][1][4], -200000)
+
+
+    def test_negative_net_stays_out_of_the_abc_base_but_in_the_actual_total(self):
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (self.sale.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=self.sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف", return_date="2026-12-05")
+        self.sell("2026-12-05", [SaleLineIn(self.idle_tire, 1, 100000)], [Payment("cash", 100000, received=100000)])
+        t = reports.top_items(self.con, "2026-12-05", "2026-12-05")
+        lines = [(c[1], c[4], c[5], c[6], c[7]) for k, c in t.rows if k == "line"]
+        self.assertEqual(lines, [("TR-2", 100000, "100.0%", "100.0%", "A"), ("TR-1", -200000, "", "", "غير مصنف")])
+        self.assertEqual(t.rows[-1][1][4], -100000)
+        self.assertIn("أساس التصنيف", t.subtitle)
+
+    def test_abc_classes_cut_at_80_and_95_percent_and_equal_values_share_a_class(self):
+        for n, price in enumerate((700000, 100000, 100000, 50000, 50000), start=1):
+            code = self.item("tire", f"AB-{n}")
+            purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                    supplier_invoice_no=self.key("S"), invoice_date="2026-11-01",
+                                    lines=[PurchaseLine(code, 1, 1000, "2024")])
+            self.sell("2026-11-20", [SaleLineIn(code, 1, price)], [Payment("cash", price, received=price)])
+        t = reports.top_items(self.con, "2026-11-20", "2026-11-20")
+        got = [(c[1], c[7]) for k, c in t.rows if k == "line"]
+        # base 1,000,000: AB-1 starts at 0% (A); AB-2 and AB-3 tie and start at 70% (A both, 90% after);
+        # AB-4 and AB-5 tie and start at 90% (B).
+        self.assertEqual(got, [("AB-1", "A"), ("AB-2", "A"), ("AB-3", "A"), ("AB-4", "B"), ("AB-5", "B")])
 
 
 class SlowMovingTest(_Shop):
@@ -116,6 +152,10 @@ class SupplierBalancesTest(_Shop):
         t = reports.supplier_balances(self.con, "2026-12-31")
         self.assertEqual(t.rows[0][1][1:], (530000, 0, 530000))
         self.assertIn("يطابق الدفتر", t.subtitle)
+        funder = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        treasury.post_movement(self.con, self.admin, request_key=self.key("fund"), kind="partner_deposit",
+                               amount=100000, memo="تمويل اختبار", money_account="1230",
+                               partner_id=funder.id, movement_date="2026-11-14")
         moved = treasury.post_movement(self.con, self.admin, request_key=self.key("pay"), kind="supplier_payment",
                                        amount=100000, memo="سداد", money_account="1230", supplier_id=self.sup,
                                        movement_date="2026-11-15", confirmed=True)

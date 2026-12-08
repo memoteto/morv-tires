@@ -1,17 +1,23 @@
 """Suppliers screen: list, preview and add or edit dialog."""
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
 )
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
+from morv.core.whatsapp import WhatsAppError
 from morv.infra import purchase_view, suppliers
 from morv.infra.suppliers import Supplier
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.listpage import ListPage
-from morv.ui.modal import Modal
+from morv.ui.notifications import notify
+from morv.ui.modal import SectionedFormModal
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import SupplierVatFields
+from morv.ui.whatsapp_consent_field import ConsentCheckBox
+from morv.ui.email_contact_field import EmailContactField
+from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
 
@@ -46,6 +52,8 @@ class SuppliersPage(ListPage):
                    ("العنوان", s.address)]
         if s.phone2:
             contact.insert(1, ("هاتف إضافي", ltr(s.phone2)))
+        if s.email:
+            contact.append(("البريد الإلكتروني", ltr(s.email)))
         self.summary_section("بيانات التواصل", "phone")
         self.summary_details(contact)
         self.summary_section("بيانات السداد", "cash")
@@ -70,11 +78,10 @@ class SuppliersPage(ListPage):
         if extra:
             self.summary_section("بيانات إضافية", "truck")
             self.summary_details(extra)
-        if self.session.can("purchases.post") or self.session.can("items.cost_view"):
+        if self.session.can_read("purchases.post") or self.session.can("items.cost_view"):
             count, total = purchase_view.supplier_totals(self.session.con, s.id)
             self.summary_metrics([("فواتير الشراء", ltr(str(count))),
                                   ("إجمالي الفواتير", f"{ltr(fmt(total))} جنيه")])
-        self.summary_note("رصيد المورد وسداده يأتيان مع مرحلة الخزينة.")
         if self.can_edit():
             edit = primary_button("تعديل", "edit")
             edit.clicked.connect(lambda: self.open_dialog(s.id))
@@ -88,10 +95,26 @@ class SuppliersPage(ListPage):
             returns.clicked.connect(lambda: self.open_returns(s))
             self.actions(send_back, returns)
 
+        communication = []
+        if can_view_history(self.session, "supplier"):
+            communication.append(("supplier.whatsapp.history", "سجل التواصل",
+                                  lambda: open_history(self, self.session, "supplier", s.id, s.name),
+                                  "fa6-clock-rotate-left"))
+        if can_preview_statement(self.session, "supplier", s.id):
+            communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
+                                  lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
+                                  "fa6-whatsapp"))
+        from morv.ui.email_documents import can_open, open_documents
+        if can_open(self.session, "supplier", s.id):
+            communication.append(("supplier.email.documents", "إرسال بالبريد",
+                                  lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
+        self.record_feature_actions(communication)
+
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=s.id)
+            notify(self, "تم تسجيل مرتجع المشتريات بنجاح", s.name)
 
     def open_returns(self, s: Supplier) -> None:
         SupplierReturnsDialog(self.session, s.id, s.name, self).exec()
@@ -102,6 +125,7 @@ class SuppliersPage(ListPage):
         if ask(self, verb, f"{verb} المورد «{s.name}»؟", danger=s.active):
             suppliers.set_active(self.session.con, self.session.user, s.id, not s.active)
             self.reload(keep_id=s.id)
+            notify(self, f"تم {verb} المورد", s.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -109,37 +133,36 @@ class SuppliersPage(ListPage):
         dlg = SupplierDialog(self.session, suppliers.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات المورد بنجاح")
 
 
-class SupplierDialog(Modal):
+class SupplierDialog(SectionedFormModal):
     def __init__(self, session, s: Supplier | None, parent=None):
-        super().__init__("تعديل مورد" if s else "مورد جديد", parent)
+        super().__init__("تعديل مورد" if s else "مورد جديد", parent, basic_icon="truck")
         self.session, self.s, self.saved = session, s, None
         self.name = QLineEdit(s.name if s else "")
         self.name.setPlaceholderText("مثال: الشركة المتحدة لتجارة الإطارات")
         self.mobile = ltr_edit("01xxxxxxxxx")
         self.mobile.setText(s.mobile if s else "")
+        self.phone2 = ltr_edit("02xxxxxxxx")
+        self.phone2.setText(s.phone2 if s else "")
         self.address = QLineEdit(s.address if s else "")
         self.address.setPlaceholderText("المدينة — المنطقة")
         self.notes = QPlainTextEdit(s.notes if s else "")
         self.notes.setPlaceholderText("أي معلومة تفيد عند التعامل مع المورد")
         self.notes.setFixedHeight(64)
-        self.body.addWidget(AdaptiveFields([
-            field("اسم المورد *", self.name), field("رقم الموبايل *", self.mobile),
-        ]))
-        self.body.addWidget(field("العنوان", self.address))
-        self.body.addWidget(field("ملاحظات", self.notes))
-        self.body.addWidget(muted("الرصيد السابق مع المورد يُدخل مع مرحلة الخزينة."))
+        self.basic_fields.addWidget(field("اسم المورد *", self.name))
+        self.basic_fields.addWidget(field("رقم الموبايل *", self.mobile))
+        self.wa = ConsentCheckBox(session, "supplier", s, self.mobile, self.phone2)
+        self.basic_fields.addWidget(self.wa)
+        self.email_contact = EmailContactField(s)
+        self.basic_fields.addWidget(self.email_contact)
+        self.basic_fields.addWidget(field("العنوان", self.address))
+        self.basic_fields.addWidget(field("ملاحظات", self.notes))
 
-        self.more = QCheckBox("بيانات إضافية (اختيارية)")
-        self.body.addWidget(self.more)
-        self.more_box = QWidget()
-        mf = QVBoxLayout(self.more_box)
-        mf.setContentsMargins(0, 0, 0, 0)
+        mf = self.detail_fields
         self.contact = QLineEdit(s.contact_person if s else "")
         self.contact.setPlaceholderText("مثال: أ/ مصطفى")
-        self.phone2 = ltr_edit("02xxxxxxxx")
-        self.phone2.setText(s.phone2 if s else "")
         self.days = QSpinBox()
         self.days.setRange(0, 365)
         self.days.setValue(s.payment_days if s else 0)
@@ -164,22 +187,18 @@ class SupplierDialog(Modal):
             field("اسم المسؤول / المندوب", self.contact), field("هاتف إضافي", self.phone2),
             field("مدة السداد (أيام)", self.days),
             field("حد الائتمان الممنوح لنا", self.limit),
-            field("يورّد لنا", self.supplies), field("طريقة السداد المفضلة", self.pay),
+            field("نوع التوريد", self.supplies), field("طريقة السداد المفضلة", self.pay),
             field("السجل التجاري", self.creg), field("رقم التسجيل الضريبي", self.tax),
         ]))
-        hint = muted("تحسب مدة السداد تاريخ استحقاق فواتير الشراء الآجلة تلقائيًا")
+        hint = muted("تُستخدم مدة السداد في تقرير أعمار ديون الموردين.")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.vat_fields = SupplierVatFields(mf, s)
+        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True)
         mf.addWidget(field("بيانات التحويل", self.bank))
-        self.more_box.setVisible(False)
-        self.body.addWidget(self.more_box)
-        self.more.toggled.connect(self.more_box.setVisible)
-        self.more.toggled.connect(self.request_content_fit)
+        self.finish_sections(expanded=s and any((
+            s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
+            s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")))
         self.vat_fields.status.currentIndexChanged.connect(self.request_content_fit)
-        if s and any((s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
-                      s.vat_status != "unknown")):
-            self.more.setChecked(True)
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
 
@@ -193,9 +212,12 @@ class SupplierDialog(Modal):
                      self.contact.text(), self.address.text(), self.tax.text(), self.notes.toPlainText(), True,
                      self.days.value(), limit, self.supplies.currentData(), self.pay.currentData(),
                      self.creg.text(), self.bank.text(), *self.vat_fields.values())
+        s.email, s.email_ok = self.email_contact.values()
         try:
-            self.saved = (suppliers.update if self.s else suppliers.create)(self.session.con, self.session.user, s)
-        except suppliers.SupplierError as e:
+            options = {**self.wa.save_options(), **self.email_contact.save_options()}
+            self.saved = (suppliers.update if self.s else suppliers.create)(
+                self.session.con, self.session.user, s, **options)
+        except (suppliers.SupplierError, WhatsAppError) as e:
             self.notice.show_message(str(e))
             return
         self.accept()

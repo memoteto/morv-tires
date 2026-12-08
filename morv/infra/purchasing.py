@@ -3,11 +3,13 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from morv.core import dot as dotmod
 from morv.core import money
 from morv.core import tax as taxmod
 from morv.infra import ledger, settings
+from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -124,11 +126,13 @@ def _check_items(con, lines: list) -> None:
 
 
 def _payload_hash(supplier_id, inv_no, inv_date, recv_date, lines, freight_amount, freight_basis,
-                  invoice_discount, prices_tax_inclusive, freight_taxable) -> str:
+                  invoice_discount, prices_tax_inclusive, freight_taxable, payment_days=None) -> str:
     body = [supplier_id, inv_no, inv_date, recv_date, freight_amount, freight_basis, invoice_discount,
             int(prices_tax_inclusive), int(freight_taxable),
             [[x.item_id, x.qty, x.unit_cost, x.dot, x.line_discount, x.freight_share,
               x.input_tax_rate, x.input_tax_deductible] for x in lines]]
+    if payment_days is not None:    # appended only when set so hashes of ordinary invoices stay unchanged
+        body.append(payment_days)
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -211,11 +215,46 @@ def compute_line_taxes(lines: list[PurchaseLine], allocations: list[LineAllocati
     return tax_calcs
 
 
-def post_invoice(con: sqlite3.Connection, by, *, request_key: str, supplier_id: int, supplier_invoice_no: str,
-                 invoice_date: str, lines: list, received_date: str | None = None,
-                 freight_amount: int = 0, freight_basis: str = "qty", invoice_discount: int = 0,
-                 prices_tax_inclusive: bool = False, freight_taxable: bool = False,
-                 notes: str | None = None) -> PostedInvoice:
+@dataclass(frozen=True)
+class PurchaseRequest:
+    request_key: str
+    supplier_id: int
+    supplier_invoice_no: str
+    invoice_date: str
+    lines: list
+    received_date: str | None = None
+    freight_amount: int = 0
+    freight_basis: str = "qty"
+    invoice_discount: int = 0
+    prices_tax_inclusive: bool = False
+    freight_taxable: bool = False
+    notes: str | None = None
+    payment_days: int | None = None
+
+
+@dataclass(frozen=True)
+class _Checked:
+    key: str
+    inv_no: str
+    inv_date: str
+    recv_date: str
+    supplier_id: int
+    lines: list
+    freight_amount: int
+    freight_basis: str
+    invoice_discount: int
+    prices_tax_inclusive: bool
+    freight_taxable: bool
+    notes: str | None
+    payment_days: int | None = None
+
+
+def _validated(con: sqlite3.Connection, by, r: PurchaseRequest) -> _Checked:
+    request_key, supplier_id, supplier_invoice_no, invoice_date, lines = (
+        r.request_key, r.supplier_id, r.supplier_invoice_no, r.invoice_date, r.lines)
+    received_date, freight_amount, freight_basis, invoice_discount = (
+        r.received_date, r.freight_amount, r.freight_basis, r.invoice_discount)
+    prices_tax_inclusive, freight_taxable = r.prices_tax_inclusive, r.freight_taxable
     if by is None or not has_permission(con, by, "purchases.post"):
         raise PurchaseError("لا تملك صلاحية ترحيل فواتير الشراء")
     key = (request_key or "").strip()
@@ -232,67 +271,101 @@ def post_invoice(con: sqlite3.Connection, by, *, request_key: str, supplier_id: 
         raise PurchaseError("خصم الفاتورة عدد صحيح بالقرش لا يقل عن صفر")
     if type(prices_tax_inclusive) is not bool or type(freight_taxable) is not bool:
         raise PurchaseError("خيارا الضريبة الشاملة وخضوع الشحن قيمتان منطقيتان")
+    if r.payment_days is not None and (type(r.payment_days) is not int or not 0 <= r.payment_days <= 3650):
+        raise PurchaseError("أيام السداد عدد صحيح بين 0 و3650")
     try:
         inv_date = ledger.valid_date(invoice_date, "تاريخ الفاتورة")
         recv_date = ledger.valid_date(received_date or invoice_date, "تاريخ الاستلام")
     except ledger.LedgerError as e:
         raise PurchaseError(str(e)) from e
+    return _Checked(key, inv_no, inv_date, recv_date, supplier_id, lines, freight_amount, freight_basis,
+                    invoice_discount, prices_tax_inclusive, freight_taxable, (r.notes or "").strip() or None,
+                    r.payment_days)
+
+
+def post_invoice(con: sqlite3.Connection, by, *, request_key: str, supplier_id: int, supplier_invoice_no: str,
+                 invoice_date: str, lines: list, received_date: str | None = None,
+                 freight_amount: int = 0, freight_basis: str = "qty", invoice_discount: int = 0,
+                 prices_tax_inclusive: bool = False, freight_taxable: bool = False,
+                 notes: str | None = None) -> PostedInvoice:
+    checked = _validated(con, by, PurchaseRequest(
+        request_key, supplier_id, supplier_invoice_no, invoice_date, lines, received_date, freight_amount,
+        freight_basis, invoice_discount, prices_tax_inclusive, freight_taxable, notes))
     with transaction(con):
-        clean = _shape_lines(lines, freight_basis)
-        h = _payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date, clean, freight_amount,
-                          freight_basis, invoice_discount, prices_tax_inclusive, freight_taxable)
-        old = con.execute("SELECT id, number, total, payload_hash FROM purchase_invoices WHERE request_key=?",
-                          (key,)).fetchone()
-        if old:
-            no_tax_input = (not prices_tax_inclusive and not freight_taxable
-                            and all(ln.input_tax_rate is None and ln.input_tax_deductible is None for ln in clean))
-            legacy_match = (no_tax_input and freight_amount == 0 and freight_basis == "qty" and invoice_discount == 0
-                            and all(ln.line_discount == 0 and ln.freight_share is None for ln in clean)
-                            and old[3] == _legacy_payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date, clean))
-            pre_tax_match = (no_tax_input
-                            and old[3] == _pre_tax_payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date,
-                                                                clean, freight_amount, freight_basis, invoice_discount))
-            if old[3] != h and not legacy_match and not pre_tax_match:
-                raise PurchaseError("مفتاح الطلب سبق استخدامه لفاتورة بمحتوى مختلف")
-            return PostedInvoice(old[0], old[1], old[2], True)
-        _check_items(con, clean)  # After the replay check: deactivating an item later must not block a replay
-        sup = con.execute("SELECT active FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
-        if not sup:
-            raise PurchaseError("المورد غير موجود")
-        if not sup[0]:
-            raise PurchaseError("المورد موقوف")
-        if con.execute("SELECT 1 FROM purchase_invoices WHERE supplier_id=? AND supplier_invoice_no=?",
-                       (supplier_id, inv_no)).fetchone():
-            raise PurchaseError("فاتورة بنفس رقم فاتورة المورد مرحّلة من قبل")
-        allocations = compute_allocations(clean, freight_amount, freight_basis, invoice_discount)
-        tax_enabled = settings.get(con, "tax.enabled", "0") == "1"
-        tax_calcs = compute_line_taxes(clean, allocations, tax_enabled=tax_enabled,
-                                        prices_tax_inclusive=prices_tax_inclusive, freight_taxable=freight_taxable)
-        tax_total = sum(c.tax_amount for c in tax_calcs)
-        deductible_total = sum(c.deductible_amount for c in tax_calcs)
-        total = sum(c.cost_amount + c.deductible_amount for c in tax_calcs)
-        inv_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM purchase_invoices").fetchone()[0]
-        number = f"PI-{inv_id:06d}"
-        entry_lines = [(INVENTORY_ACCOUNT, total - deductible_total, 0)]
-        if deductible_total > 0:
-            entry_lines.append((INPUT_VAT_ACCOUNT, deductible_total, 0))
-        entry_lines.append((SUPPLIERS_ACCOUNT, 0, total))
-        try:
-            entry_id = ledger.post_entry(con, by, recv_date, "purchase_invoice", inv_id, f"فاتورة شراء {number}",
-                                         entry_lines)
-        except ledger.LedgerError as e:
-            raise PurchaseError(str(e)) from e
-        con.execute(
-            "INSERT INTO purchase_invoices (id, number, request_key, payload_hash, supplier_id, supplier_invoice_no, "
-            "invoice_date, received_date, total, freight_amount, freight_basis, invoice_discount, "
-            "prices_tax_inclusive, freight_taxable, tax_total, journal_entry_id, notes, user_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (inv_id, number, key, h, supplier_id, inv_no, inv_date, recv_date, total, freight_amount,
-             freight_basis, invoice_discount, int(prices_tax_inclusive), int(freight_taxable), tax_total,
-             entry_id, (notes or "").strip() or None, by.id))
-        for no, (ln, a, c) in enumerate(zip(clean, allocations, tax_calcs, strict=True), start=1):
-            _receive_line(con, by, inv_id, number, no, ln, recv_date, a.invoice_share, a.freight_share, a.net_total, c)
-        audit(con, by, "purchase.post", "purchase_invoice", inv_id, f"{number} · {total}")
+        return _post_checked(con, by, checked)
+
+
+def post_invoice_in_transaction(con: sqlite3.Connection, by, request: PurchaseRequest) -> PostedInvoice:
+    """Post inside the caller's open transaction so a linked write can roll back with the invoice."""
+    if not con.in_transaction:
+        raise PurchaseError("ترحيل الفاتورة هنا يلزمه معاملة مفتوحة من المنسق")
+    return _post_checked(con, by, _validated(con, by, request))
+
+
+def _post_checked(con: sqlite3.Connection, by, c: _Checked) -> PostedInvoice:
+    key, inv_no, inv_date, recv_date, supplier_id = c.key, c.inv_no, c.inv_date, c.recv_date, c.supplier_id
+    lines, freight_amount, freight_basis, invoice_discount = c.lines, c.freight_amount, c.freight_basis, c.invoice_discount
+    prices_tax_inclusive, freight_taxable = c.prices_tax_inclusive, c.freight_taxable
+    clean = _shape_lines(lines, freight_basis)
+    h = _payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date, clean, freight_amount,
+                      freight_basis, invoice_discount, prices_tax_inclusive, freight_taxable, c.payment_days)
+    old = con.execute("SELECT id, number, total, payload_hash FROM purchase_invoices WHERE request_key=?",
+                      (key,)).fetchone()
+    if old:
+        no_tax_input = (not prices_tax_inclusive and not freight_taxable
+                        and all(ln.input_tax_rate is None and ln.input_tax_deductible is None for ln in clean))
+        legacy_match = (no_tax_input and freight_amount == 0 and freight_basis == "qty" and invoice_discount == 0
+                        and all(ln.line_discount == 0 and ln.freight_share is None for ln in clean)
+                        and old[3] == _legacy_payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date, clean))
+        pre_tax_match = (no_tax_input
+                        and old[3] == _pre_tax_payload_hash(supplier_id, inv_no.casefold(), inv_date, recv_date,
+                                                            clean, freight_amount, freight_basis, invoice_discount))
+        if old[3] != h and not legacy_match and not pre_tax_match:
+            raise PurchaseError("مفتاح الطلب سبق استخدامه لفاتورة بمحتوى مختلف")
+        return PostedInvoice(old[0], old[1], old[2], True)
+    _check_items(con, clean)  # After the replay check: deactivating an item later must not block a replay
+    sup = con.execute("SELECT active FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
+    if not sup:
+        raise PurchaseError("المورد غير موجود")
+    if not sup[0]:
+        raise PurchaseError("المورد موقوف")
+    if con.execute("SELECT 1 FROM purchase_invoices WHERE supplier_id=? AND supplier_invoice_no=?",
+                   (supplier_id, inv_no)).fetchone():
+        raise PurchaseError("فاتورة بنفس رقم فاتورة المورد مرحّلة من قبل")
+    allocations = compute_allocations(clean, freight_amount, freight_basis, invoice_discount)
+    tax_enabled = settings.get(con, "tax.enabled", "0") == "1"
+    tax_calcs = compute_line_taxes(clean, allocations, tax_enabled=tax_enabled,
+                                    prices_tax_inclusive=prices_tax_inclusive, freight_taxable=freight_taxable)
+    tax_total = sum(c.tax_amount for c in tax_calcs)
+    deductible_total = sum(c.deductible_amount for c in tax_calcs)
+    total = sum(c.cost_amount + c.deductible_amount for c in tax_calcs)
+    inv_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM purchase_invoices").fetchone()[0]
+    number = f"PI-{inv_id:06d}"
+    entry_lines = [(INVENTORY_ACCOUNT, total - deductible_total, 0)]
+    if deductible_total > 0:
+        entry_lines.append((INPUT_VAT_ACCOUNT, deductible_total, 0))
+    entry_lines.append((SUPPLIERS_ACCOUNT, 0, total))
+    try:
+        entry_id = ledger.post_entry(con, by, recv_date, "purchase_invoice", inv_id, f"فاتورة شراء {number}",
+                                     entry_lines)
+    except ledger.LedgerError as e:
+        raise PurchaseError(str(e)) from e
+    columns = ["id", "number", "request_key", "payload_hash", "supplier_id", "supplier_invoice_no", "invoice_date",
+               "received_date", "total", "freight_amount", "freight_basis", "invoice_discount",
+               "prices_tax_inclusive", "freight_taxable", "tax_total", "journal_entry_id", "notes", "user_id"]
+    values = [inv_id, number, key, h, supplier_id, inv_no, inv_date, recv_date, total, freight_amount,
+              freight_basis, invoice_discount, int(prices_tax_inclusive), int(freight_taxable), tax_total,
+              entry_id, c.notes, by.id]
+    if c.payment_days is not None:    # extra columns only for term-bound invoices, so older schemas still post
+        columns += ["payment_days_snapshot", "due_date"]
+        values += [c.payment_days, (date.fromisoformat(recv_date) + timedelta(days=c.payment_days)).isoformat()]
+    document_seals.prepare(con, "purchase", inv_id, len(clean))
+    con.execute(f"INSERT INTO purchase_invoices ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                values)
+    for no, (ln, a, c) in enumerate(zip(clean, allocations, tax_calcs, strict=True), start=1):
+        _receive_line(con, by, inv_id, number, no, ln, recv_date, a.invoice_share, a.freight_share, a.net_total, c)
+    audit(con, by, "purchase.post", "purchase_invoice", inv_id, f"{number} · {total}")
+    document_seals.seal(con, "purchase", inv_id)
     return PostedInvoice(inv_id, number, total, False)
 
 

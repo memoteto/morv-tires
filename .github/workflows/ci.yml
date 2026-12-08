@@ -6,6 +6,17 @@ on:
     branches: [main, "phase-*"]
   pull_request:
 
+# Preserve every main and diagnostic run, including queued runs and intentional reruns.
+# Ordinary push and PR checks keep distinct groups; newer arrivals supersede older ones.
+# Include 'preserve-ci' in a branch name to opt out before starting an investigation.
+concurrency:
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' || (github.head_ref || github.ref_name) == 'main' || contains(github.head_ref || github.ref_name, 'diag') || contains(github.head_ref || github.ref_name, 'preserve-ci') || (github.event_name != 'push' && github.event_name != 'pull_request'))
+      && format('morv-ci-preserved-{0}-{1}', github.run_id, github.run_attempt)
+      || format('morv-ci-latest-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: >-
+    ${{ !(github.ref == 'refs/heads/main' || (github.head_ref || github.ref_name) == 'main' || contains(github.head_ref || github.ref_name, 'diag') || contains(github.head_ref || github.ref_name, 'preserve-ci') || (github.event_name != 'push' && github.event_name != 'pull_request')) }}
+
 jobs:
   lint:
     # فحص Ruff فقط: يفشل عند أي خطأ، ولا يصلح الملفات تلقائيًا
@@ -25,12 +36,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, shard: 0, count: 2}
-          - {os: ubuntu-latest, shard: 1, count: 2}
-          - {os: windows-latest, shard: 0, count: 4}
-          - {os: windows-latest, shard: 1, count: 4}
-          - {os: windows-latest, shard: 2, count: 4}
-          - {os: windows-latest, shard: 3, count: 4}
+          - {os: ubuntu-latest, shard: 0, count: 5}
+          - {os: ubuntu-latest, shard: 1, count: 5}
+          - {os: ubuntu-latest, shard: 2, count: 5}
+          - {os: ubuntu-latest, shard: 3, count: 5}
+          - {os: ubuntu-latest, shard: 4, count: 5}
+          - {os: windows-latest, shard: 0, count: 10}
+          - {os: windows-latest, shard: 1, count: 10}
+          - {os: windows-latest, shard: 2, count: 10}
+          - {os: windows-latest, shard: 3, count: 10}
+          - {os: windows-latest, shard: 4, count: 10}
+          - {os: windows-latest, shard: 5, count: 10}
+          - {os: windows-latest, shard: 6, count: 10}
+          - {os: windows-latest, shard: 7, count: 10}
+          - {os: windows-latest, shard: 8, count: 10}
+          - {os: windows-latest, shard: 9, count: 10}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write        # the Windows run pushes its printed samples to their own branch
@@ -46,14 +66,52 @@ jobs:
           cache: pip
       - name: مكتبات Qt على Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
+        timeout-minutes: 12
+        uses: ./.github/actions/qt-apt
+        with:
+          packages: libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-core
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt
       - name: مجلد بيانات مؤقت
         shell: bash
         run: echo "MORV_DATA_DIR=${RUNNER_TEMP}/morv_data-${{ matrix.shard }}" >> "$GITHUB_ENV"
-      - name: الاختبارات
-        run: python tools/ci_shards.py run --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json
+      - name: الاختبارات (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          MORV_UI_FAILURE_DIR: ui-failures
+        run: |
+          code=0
+          python tools/ci_process_observer.py --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json --evidence process-evidence || code=$?
+          printf '%s\n' "$code" > process-evidence/shell-exit.txt
+          exit "$code"
+      - name: الاختبارات (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MORV_UI_FAILURE_DIR: ui-failures
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          python tools/ci_process_observer.py --platform ${{ matrix.os }} --count ${{ matrix.count }} --index ${{ matrix.shard }} --report shard-report.json --evidence process-evidence
+          $code = $LASTEXITCODE
+          Set-Content -Path process-evidence/shell-exit.txt -Value $code -Encoding ascii -ErrorAction Stop
+          exit $code
+      - name: سجل خروج عملية الاختبارات
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: process-evidence-${{ matrix.os }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: process-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: تقرير فشل الواجهة
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failure-${{ matrix.os }}-${{ matrix.shard }}
+          path: ui-failures/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: سجل الاختبارات المنفذة
         uses: actions/upload-artifact@v4
         if: always()
@@ -72,6 +130,9 @@ jobs:
       - name: نماذج المستندات المطبوعة على ويندوز
         if: runner.os == 'Windows' && matrix.shard == 0
         run: python tools/print_samples.py print_win
+      - name: نماذج عروض الأسعار على ويندوز
+        if: runner.os == 'Windows' && matrix.shard == 0
+        run: python tools/rfq_samples.py print_win/rfq
       - name: رفع نماذج ويندوز إلى فرع مستقل لكل تشغيل ومحاولة
         if: runner.os == 'Windows' && matrix.shard == 0 && always()
         shell: bash
@@ -89,8 +150,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, count: 2}
-          - {os: windows-latest, count: 4}
+          - {os: ubuntu-latest, count: 5}
+          - {os: windows-latest, count: 10}
     name: test (${{ matrix.os }})
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +170,7 @@ jobs:
         run: python tools/ci_shards.py verify --platform ${{ matrix.os }} --count ${{ matrix.count }} --reports shard-reports
 
   build-windows:
-    needs: test
+    needs: lint        # packaging is independent of the test shards; the PR still needs every check green
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
@@ -121,8 +182,14 @@ jobs:
           cache: pip
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - name: بناء MorvTires.exe
-        run: python tools/build_exe.py
+      - name: بناء النسخة التجارية بمفتاح CI مؤقت
+        shell: pwsh
+        run: |
+          python tools/ci_commercial.py prepare
+          if ($LASTEXITCODE -ne 0) { throw "تعذّر تجهيز ترخيص الاختبار" }
+          $key = Get-Content "$env:RUNNER_TEMP\morv-license-ci\public.hex" -Raw
+          python tools/build_exe.py --commercial-public-key ($key.Trim())
+          if ($LASTEXITCODE -ne 0) { throw "فشل بناء النسخة التجارية" }
       - name: قائمة المكونات (SBOM) داخل الحزمة
         shell: pwsh
         run: |
@@ -132,6 +199,7 @@ jobs:
       - name: تشغيل النسخة المبنية (فحص ذاتي)
         shell: pwsh
         run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
           $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_smoke"
           $env:QT_QPA_PLATFORM = "offscreen"
           $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--selfcheck" -PassThru
@@ -142,9 +210,31 @@ jobs:
           Get-Content $f
           if (-not ((Get-Content $f) -match '^ok')) { throw "النتيجة ليست ok" }
           if (-not (Test-Path "$env:MORV_DATA_DIR\morv_tires.db")) { throw "قاعدة البيانات لم تُنشأ" }
+      - name: عملية تجهيز EIR الفرعية داخل النسخة المبنية
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
+          $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_eir"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python tools/eir_exe_check.py seed 6
+          if ($LASTEXITCODE -ne 0) { throw "تعذّر تجهيز القاعدة التجريبية" }
+          $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--eir-prepare","--once" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "عملية التجهيز لم تنتهِ خلال 120 ثانية" }
+          if ($p.ExitCode -ne 0) { throw "عملية التجهيز خرجت برمز $($p.ExitCode)" }
+          python tools/eir_exe_check.py verify
+          if ($LASTEXITCODE -ne 0) { throw "الذاكرة المؤقتة ناقصة أو مخالفة للحساب المباشر" }
+          # a helper whose parent is gone must end by itself
+          $parent = Start-Process -FilePath "powershell" -ArgumentList "-NoProfile","-Command","Start-Sleep 600" -PassThru
+          $helper = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--eir-prepare","--parent=$($parent.Id)" -PassThru
+          Start-Sleep 5
+          if ($helper.HasExited) { throw "الأداة الفرعية خرجت والأب حي" }
+          $parent.Kill()
+          if (-not $helper.WaitForExit(90000)) { $helper.Kill(); throw "الأداة الفرعية لم تنتهِ بعد موت الأب" }
+          if (Test-Path "$env:MORV_DATA_DIR\morv.lock") { throw "الأداة الفرعية أخذت قفل النسخة الرئيسية" }
       - name: النسخة الموزّعة لا تُنشئ حسابًا ثابتًا
         shell: pwsh
         run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\morv-license-ci\config"
           $env:MORV_DATA_DIR = "$env:RUNNER_TEMP\morv_smoke"
           $env:QT_QPA_PLATFORM = "offscreen"
           $p = Start-Process -FilePath "dist\MorvTires\MorvTires.exe" -ArgumentList "--smoke" -PassThru
@@ -169,17 +259,19 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           if (-not (Test-Path $iscc)) { throw "تعذّر تجهيز Inno Setup على المشغّل" }
-          & $iscc "/DAppVersion=$v" tools\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "فشل بناء المثبِّت" }
+          python tools/build_installer.py --test --iscc "$iscc"
+          if ($LASTEXITCODE -ne 0) { throw "فشل بناء المثبِّت الاختباري" }
           $setup = Get-ChildItem dist\MorvTires-Setup-*.exe | Select-Object -First 1
           Get-FileHash $setup.FullName -Algorithm SHA256 |
             ForEach-Object { "setup sha256: $($_.Hash)" } |
             Out-File -FilePath dist\MorvTires\RELEASE.txt -Append -Encoding utf8
           Get-Content dist\MorvTires\RELEASE.txt
-      - name: رفع المثبِّت
+      - name: اختبار التثبيت والتحديث والإزالة والترخيص
+        run: python tools/ci_commercial.py verify-install
+      - name: رفع المثبِّت الاختباري فقط
         uses: actions/upload-artifact@v4
         with:
-          name: MorvTires-Setup-${{ github.run_number }}
+          name: MorvTires-Setup-TEST-ONLY-${{ github.run_number }}
           path: dist/MorvTires-Setup-*.exe
           retention-days: 14
       - name: اسم الأرتيفكت الآمن
@@ -188,18 +280,21 @@ jobs:
         # اسم الفرع يحمل "/" في تشغيلات الدمج (3/merge) فيرفضه الرفع؛ نستبدلها بـ "-"
         run: |
           $safe = $env:GITHUB_REF_NAME -replace '/', '-'
-          "name=MorvTires-$safe-$env:GITHUB_RUN_NUMBER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "name=MorvTires-TEST-ONLY-$safe-$env:GITHUB_RUN_NUMBER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.art.outputs.name }}
           path: dist/MorvTires
           retention-days: 14
 
-  ui-audit:
-    permissions:
-      contents: write
-    # لقطات الصفحات والنوافذ على Windows بدقتين وبالوضعين، وتقرير قياس (معلوماتي، لا يفشل على الملاحظات)
+  ui-audit-parts:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1366x768", "1920x1080", "1093x614", "samples"]
     runs-on: windows-latest
+    permissions:
+      contents: read
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
@@ -212,14 +307,59 @@ jobs:
       - name: تثبيت المتطلبات
         run: python -m pip install -r requirements.txt
       - name: لقطات وقياسات الواجهة
-        run: python tools/ui_audit.py ui_audit_out
+        if: matrix.part != 'samples'
+        run: python tools/ui_audit_parallel.py capture ui_audit_out --size ${{ matrix.part }}
+      - name: لقطات عروض الأسعار
+        if: matrix.part == 'samples'
+        run: python tools/rfq_samples.py ui_audit_out/rfq
+      - name: قياس السجلات والمسودات والخمول دون زمن تجهيز البيانات
+        if: matrix.part == 'samples'
+        run: python tools/ui_audit.py ui_audit_out --benchmark-documents
+      - name: قياس عرض جدول تقارير كبير (حتى 79 ألف صف)
+        if: matrix.part == 'samples'
+        run: python tools/ui_audit.py ui_audit_out --benchmark-reports
+      - name: مركز الإشعارات بالثيمين والمقاسين المعتمدين
+        if: matrix.part == 'samples'
+        run: python tools/w7_visual.py ui_audit_out/w7
       - name: نماذج المستندات المطبوعة
+        if: matrix.part == 'samples'
         run: python tools/print_samples.py ui_audit_out/print
+      - name: Record successful part
+        run: python tools/ui_audit_parallel.py mark ui_audit_out --part ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-audit-part-${{ matrix.part }}
+          path: ui_audit_out
+          overwrite: true
+          if-no-files-found: error
+
+  ui-audit:
+    needs: ui-audit-parts
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-audit-part-*
+          path: ui_audit_parts
+      - name: Validate and combine all visual evidence
+        run: python tools/ui_audit_parallel.py collect ui_audit_out --parts ui_audit_parts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-audit
           path: ui_audit_out
+          overwrite: true
+          if-no-files-found: error
       - name: رفع الصور إلى فرع مستقل لكل تشغيل ومحاولة
         if: always()
         shell: bash
@@ -228,6 +368,40 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           AUDIT_TOKEN: ${{ github.token }}
         run: bash tools/publish_ci_images.sh ui_audit_out ui-audit-images ui-audit
+      - name: Require every audit part to succeed
+        if: always()
+        env:
+          PARTS_RESULT: ${{ needs.ui-audit-parts.result }}
+        run: test "$PARTS_RESULT" = success
+
+  notification-demo-linux:
+    if: github.head_ref == 'ui/w7-live-alert-center' || github.head_ref == 'ui/w8-centrality-audit-1'
+    runs-on: ubuntu-22.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: ./.github/actions/qt-apt
+        timeout-minutes: 12
+        with:
+          packages: libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - run: python tools/build_notification_demo.py
+      - name: تشغيل نسخة العرض المعزولة دون تسجيل دخول
+        run: timeout 60s dist/MorvTiresDemo/MorvTiresDemo --selfcheck
+      - name: فحص النوافذ المركزية وقاعدتي العرض المعزولتين
+        run: timeout 60s dist/MorvTiresDemo/MorvTiresDemo --documents --selfcheck
+      - run: tar -czf MorvTiresDemo-linux-x86_64.tar.gz -C dist MorvTiresDemo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notification-demo-linux
+          path: MorvTiresDemo-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
   audit:
     runs-on: ubuntu-latest

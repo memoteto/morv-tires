@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_app import require_qt
+from tests.qt_app import refusal_text, require_qt
 from tests.test_ui_sales import _Fixture
 
 
@@ -59,6 +59,33 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
             self.assertEqual(amount, expected, code)
         self.assertEqual(self.con.execute(
             "SELECT coalesce(sum(debit-credit),0) FROM journal_lines").fetchone()[0], 0)
+
+    def test_post_success_uses_floating_notification(self):
+        from morv.ui.notifications import Toast
+        from morv.ui.tokens import LAYOUT
+
+        p = self.page()
+        p.show()
+        self.app.processEvents()
+        p.pay1_received.setText("100.00")
+        old_row = p._rows[0]["widget"]
+        self.assertTrue(old_row.isVisible())
+        p.post()
+        # Before any deferred-delete event, the old invoice must stop painting.
+        self.assertTrue(old_row.isHidden())
+        self.assertFalse(p._rows)
+        self.assertTrue(p.empty_label.isVisible())
+        self.assertEqual(p.total_minor(), 0)
+        self.assertEqual(self.payment_rows(p), [("cash", 10000, 10000)])
+        toast = p.findChild(Toast)
+        self.assertIsNotNone(toast)
+        self.assertTrue(toast.isVisible())
+        self.assertIn(p.posted.number, toast.details.text())
+        self.assertTrue(p.notice.isHidden())
+        self.assertEqual(toast.x(), LAYOUT["toast_margin"])
+        toast.close_button.click()
+        self.assertTrue(toast.isHidden())
+        p.close()
 
     def test_cancel_declined_preserves_draft(self):
         p = self.page()
@@ -160,7 +187,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("عميل", p.notice.text())
+        self.assertIn("عميل", refusal_text(p, self.shown))
         self.assertEqual(len(p._rows), 1)
 
     def test_credit_rejects_limit_overrun_without_writes(self):
@@ -171,7 +198,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("ائتمان", p.notice.text())
+        self.assertIn("ائتمان", refusal_text(p, self.shown))
         self.assertEqual(len(p._rows), 1)
 
     def test_credit_rejects_inactive_customer_without_writes(self):
@@ -183,7 +210,7 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         p.post()
         self.assertIsNone(p.posted)
         self.assertEqual(self.state(), before)
-        self.assertIn("عميل", p.notice.text())
+        self.assertIn("عميل", refusal_text(p, self.shown))
 
     def test_cash_shortage_still_refused_without_writes(self):
         p = self.page()

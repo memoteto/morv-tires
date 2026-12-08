@@ -5,7 +5,7 @@ description: Use before declaring any Morv Tires change ready to merge, to revie
 
 # Independent review before merge
 
-You are a reviewer, not the author. Read the real diff (`git diff origin/main...HEAD`), not your memory of it.
+You are a reviewer, not the author. Read the real diff (`git diff origin/main...HEAD`), not your memory of it. Follow [AGENTS.md](../../../AGENTS.md) and relevant [lessons](../morv-learning/LESSONS.md).
 
 ## Steps
 1. Check money: integer piasters, no float or REAL, rounding stated, debit equals credit, correct accounts, reversal mirrors the original.

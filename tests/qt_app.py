@@ -45,6 +45,25 @@ def own_widget(test, widget):
     return widget
 
 
+def wait_until(condition, timeout_ms: int = 5000, poll_ms: int = 10) -> bool:
+    """Run a real event loop until the condition holds; QTest.qWait can end before due timers are delivered."""
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    if condition():
+        return True
+    loop = QEventLoop()
+    poll, limit = QTimer(), QTimer()
+    limit.setSingleShot(True)
+    poll.timeout.connect(lambda: loop.quit() if condition() else None)
+    limit.timeout.connect(loop.quit)
+    poll.start(poll_ms)
+    limit.start(timeout_ms)
+    loop.exec()
+    poll.stop()
+    limit.stop()
+    return bool(condition())
+
+
 _app = None
 
 
@@ -63,6 +82,28 @@ def get_app():
         _app = App.instance() or App([])
         from morv.ui import workers
         workers.SYNC = True
+        from morv.ui.guidance_dialog import GuidanceDialog
+
+        def refuse_to_block(self, *_args):
+            raise AssertionError(f"a test opened the real blocking guidance dialog: {self.guidance.headline}")
+
+        # A real exec() would hang offscreen CI; tests that show it must record it with capture_refusals.
+        GuidanceDialog.exec = refuse_to_block
         import atexit
         atexit.register(_shutdown)
     return _app
+
+
+def capture_refusals(case) -> list:
+    """Replace the blocking guidance dialog with a recorder so tests read what it was asked to show."""
+    from unittest import mock
+    shown: list = []
+    for target in ("morv.ui.guidance_dialog.show_guidance", "morv.ui.pos_page.show_guidance"):
+        patcher = mock.patch(target, side_effect=lambda parent, g: shown.append(g) or False)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+    return shown
+
+
+def refusal_text(page, shown: list) -> str:
+    return "\n".join([page.notice.text(), *(g.text() for g in shown)])

@@ -107,8 +107,9 @@ class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None):
+                 line_table=None, fill_summary=False):
         super().__init__()
+        self.fill_summary = fill_summary
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -128,6 +129,8 @@ class InvoiceWorkspace(QWidget):
         self._summary_layout = QVBoxLayout(self._summary_host)
         self._summary_layout.setContentsMargins(0, 0, 0, 0)
         self._summary_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        if fill_summary:
+            self._summary_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.primary_area = scroll_content(self._main_host)
         self.summary_area = scroll_content(self._summary_host)
         self.areas = (self.primary_area, self.summary_area)
@@ -233,7 +236,7 @@ class InvoiceWorkspace(QWidget):
             natural = (self._summary_host.sizeHint().height() + footer_height
                        + self._panel_layout.spacing() + frame_height)
             target = max(footer_height + self._panel_layout.spacing() + frame_height,
-                         min(height, natural))
+                         height if self.fill_summary else min(height, natural))
             if self._summary_panel.minimumHeight() != target:
                 self._summary_panel.setFixedHeight(target)
         self.grid.setColumnMinimumWidth(0, left if columns == 2 else 0)
@@ -304,11 +307,12 @@ class AdaptiveSplit(QWidget):
 class AdaptiveTableColumns(QObject):
     """Opt-in measured column allocation for tables with flexible text and compact controls."""
 
-    def __init__(self, table, text_weights, controls):
+    def __init__(self, table, text_weights, controls, *, multiline_rows=True, compact_columns=None):
         super().__init__(table)
         self.table = table
         self.text_weights = dict(text_weights)
         self.controls = dict(controls)
+        self.compact_columns = dict(compact_columns or {})
         header = table.horizontalHeader()
         # Qt's automatic minimum can be wider than an entire check-state cell.
         header.setMinimumSectionSize(1)
@@ -317,7 +321,10 @@ class AdaptiveTableColumns(QObject):
         rows = table.verticalHeader()
         rows.setMinimumSectionSize(LAYOUT["adaptive_table_row_min"])
         rows.setDefaultSectionSize(LAYOUT["adaptive_table_row_min"])
-        table.setWordWrap(True)
+        self.multiline_rows = multiline_rows
+        table.setWordWrap(multiline_rows)
+        if not multiline_rows:
+            header.setResizeContentsPrecision(0)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.reflow)
@@ -351,7 +358,7 @@ class AdaptiveTableColumns(QObject):
         if budget <= sum(minima.values()):
             return dict(minima)
         result = {}
-        pending = list(self.text_weights)
+        pending = list(minima)
         while pending:
             total_weight = sum(self.text_weights[c] for c in pending)
             constrained = [c for c in pending
@@ -375,30 +382,36 @@ class AdaptiveTableColumns(QObject):
             return
         header = self.table.horizontalHeader()
         self._headers(False)
-        text_need = {c: self._natural_width(c) for c in self.text_weights}
+        text_need = {c: self._natural_width(c) for c in self.text_weights if not self.table.isColumnHidden(c)}
         controls = {c: max(LAYOUT["adaptive_table_control_target"], self._natural_width(c))
-                    for c in self.controls}
+                    for c in self.controls if not self.table.isColumnHidden(c)}
         if sum(text_need.values()) + sum(controls.values()) > width:
-            controls = {c: self._natural_width(c) for c in self.controls}
+            controls = {c: self._natural_width(c) for c in self.controls if not self.table.isColumnHidden(c)}
         if sum(text_need.values()) + sum(controls.values()) > width:
             self._headers(True)
-            controls = {c: self._natural_width(c) for c in self.controls}
-        budget = width - sum(controls.values())
+            controls = {c: self._natural_width(c) for c in self.controls if not self.table.isColumnHidden(c)}
+        compact = {c: max(1, measure()) if measure else self._natural_width(c)
+                   for c, measure in self.compact_columns.items() if not self.table.isColumnHidden(c)}
+        budget = width - sum(controls.values()) - sum(compact.values())
         minima = text_need
         if sum(minima.values()) > budget:
-            minima = {c: max(1, header.sectionSizeHint(c)) + 1 for c in self.text_weights}
+            minima = {c: max(1, header.sectionSizeHint(c)) + 1 for c in text_need}
         widths = self._weighted_widths(budget, minima)
         widths.update(controls)
+        widths.update(compact)
         for col, size in widths.items():
             if self.table.columnWidth(col) != size:
                 self.table.setColumnWidth(col, size)
-        self.table.resizeRowsToContents()
+        if self.multiline_rows:
+            self.table.resizeRowsToContents()
 
 
 class AdaptiveFields(QWidget):
-    def __init__(self, fields, *, minimum_width=None):
+    def __init__(self, fields, *, minimum_width=None, max_columns=2, column_weights=()):
         super().__init__()
         self.fields = tuple(fields)
+        self.max_columns = max(1, max_columns)
+        self.column_weights = tuple(column_weights)
         self.minimum_width = LAYOUT["form_field_min"] if minimum_width is None else minimum_width
         self.columns = 0
         self._placed_fields = None
@@ -435,14 +448,16 @@ class AdaptiveFields(QWidget):
 
     def _reflow(self):
         visible = self._visible_fields()
-        columns = 2 if len(visible) > 1 and self.width() >= (
-            2 * self._field_minimum() + LAYOUT["pane_gap"]) else 1
+        gap = LAYOUT["pane_gap"]
+        columns = max(1, min(len(visible), self.max_columns,
+                             (self.width() + gap) // max(1, self._field_minimum() + gap)))
         if columns == self.columns and visible == self._placed_fields:
             return
         for widget in self.fields:
             self.grid.removeWidget(widget)
-        for col in range(2):
-            self.grid.setColumnStretch(col, int(col < columns))
+        for col in range(self.max_columns):
+            weight = self.column_weights[col] if col < len(self.column_weights) else 1
+            self.grid.setColumnStretch(col, weight if col < columns else 0)
         # Keep hidden inputs owned by the same layout, after the visible inputs.
         order = visible + tuple(w for w in self.fields if w not in visible)
         for i, widget in enumerate(order):
@@ -473,6 +488,12 @@ class FormBody(QWidget):
         actions.addWidget(self.notice)
         actions.addLayout(action_row(self.save_btn))
         root.addWidget(self.footer)
+
+    def notify_success(self, title: str, details: str = ""):
+        from morv.ui.notifications import notify
+
+        self.notice.show_message("")
+        return notify(self, title, details)
 
 
 class HeaderPlacement:

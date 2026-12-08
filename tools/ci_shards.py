@@ -47,10 +47,41 @@ class TrackingResult(unittest.TextTestResult):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.started = []
+        self.watchdog = None
 
     def startTest(self, test):
         self.started.append(test.id())
+        if self.watchdog is not None:
+            self.watchdog.progress("test", test.id())
         super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        if self.watchdog is not None:
+            self.watchdog.progress("between-tests", test.id())
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self._capture_ui_failure(test, err)
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self._capture_ui_failure(test, err)
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            self._capture_ui_failure(test, err)
+
+    def _capture_ui_failure(self, test, err):
+        target = os.getenv("MORV_UI_FAILURE_DIR")
+        if not target or not type(test).__module__.startswith("tests.test_ui_"):
+            return
+        try:
+            from tests.ui_failure_report import capture_ui_failure
+            capture_ui_failure(target, test.id(), err[0].__name__)
+        except Exception as error:
+            print(f"UI failure capture unavailable: {type(error).__name__}", file=sys.stderr)
 
 
 def verify_manifests(reports, count, platform):
@@ -74,10 +105,30 @@ def verify_manifests(reports, count, platform):
     return sum(executed.values())
 
 
+def outcome_counts(result):
+    failed = [test.id() for test, _ in result.failures]
+    errors = [test.id() for test, _ in result.errors]
+    unexpected = [test.id() for test in result.unexpectedSuccesses]
+    return {"failures": len(failed), "errors": len(errors),
+            "unexpected_successes": len(unexpected), "skipped": len(result.skipped),
+            "expected_failures": len(result.expectedFailures),
+            "failure_ids": failed[:50], "error_ids": errors[:50],
+            "unexpected_success_ids": unexpected[:50],
+            "ids_truncated": max(len(failed), len(errors), len(unexpected)) > 50}
+
+
 def run_shard(args):
     if not 0 <= args.index < args.count:
         raise ValueError("Shard index out of range")
     sys.path.insert(0, str(ROOT))
+    from tools.ci_process_observer import checkpoint
+
+    from tools.ci_test_watchdog import TestWatchdog
+
+    watchdog = TestWatchdog.from_environment()
+    if watchdog is not None:
+        watchdog.progress("discovery")
+    checkpoint("shard_started")
     discovered = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     tests = list(iter_tests(discovered))
     weights = json.loads(WEIGHTS.read_text(encoding="utf-8"))["weights"][args.platform]
@@ -87,19 +138,30 @@ def run_shard(args):
     all_ids = [test.id() for test in tests]
     print(f"Shard {args.index + 1}/{args.count}: {len(selected)} of {len(tests)} tests; "
           f"estimated module loads: {loads}", flush=True)
-    runner = unittest.TextTestRunner(verbosity=2, resultclass=TrackingResult)
+    def result_factory(*args, **kwargs):
+        result = TrackingResult(*args, **kwargs)
+        result.watchdog = watchdog
+        return result
+
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=result_factory)
     result = runner.run(unittest.TestSuite(selected))
+    if watchdog is not None:
+        watchdog.progress("finalizing")
     success = result.wasSuccessful() and Counter(result.started) == Counter(selected_ids)
+    checkpoint("tests_finished", success=success, started=len(result.started))
     report = {"index": args.index, "count": args.count, "platform": args.platform,
               "all_ids": all_ids, "selected_ids": selected_ids, "started_ids": result.started,
-              "success": success}
+              "success": success, "outcomes": outcome_counts(result)}
     args.report.write_text(json.dumps(report), encoding="utf-8")
+    checkpoint("manifest_written")
     if not success:
         print("Shard failed or did not execute every assigned test", file=sys.stderr)
     sys.stdout.flush()
     sys.stderr.flush()
     # Match run_tests.py: avoid Qt shutdown changing the test process exit status.
-    os._exit(0 if success else 1)
+    exit_code = 0 if success else 1
+    checkpoint("before_exit", requested_exit=exit_code)
+    os._exit(exit_code)
 
 
 def main():

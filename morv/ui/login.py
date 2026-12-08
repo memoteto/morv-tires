@@ -1,11 +1,10 @@
 """Login screen: pick a user and type the password."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
-from morv import APP_NAME, VERSION
+from morv import APP_NAME
 from morv.core import security
-from morv.core.text import ltr
-from morv.infra import backup, shop, users
+from morv.infra import shop, users
 from morv.ui.modal import Modal
 from morv.ui.widgets import Notice, PasswordEdit, form, muted, primary_button
 
@@ -18,7 +17,7 @@ class LoginDialog(QDialog):
         self.setWindowTitle(f"{APP_NAME} — تسجيل الدخول")
         self.setFixedWidth(440)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(30, 30, 30, 22)
+        outer.setContentsMargins(30, 30, 30, 30)
         outer.setSpacing(14)
 
         shop_name = shop.load(con).name or APP_NAME
@@ -36,10 +35,6 @@ class LoginDialog(QDialog):
         name.setObjectName("pageTitle")
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         outer.addWidget(name)
-        sub = QLabel("اختر المستخدم وأدخل كلمة المرور")   # No wrapping: it used to overlap on two lines
-        sub.setObjectName("muted")
-        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        outer.addWidget(sub)
 
         f = form()
         self.combo = QComboBox()
@@ -59,15 +54,6 @@ class LoginDialog(QDialog):
         self.login_btn.clicked.connect(self.try_login)
         outer.addWidget(self.login_btn)
 
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        outer.addWidget(line)
-        foot = QHBoxLayout()
-        level, text = backup.health(con)
-        foot.addWidget(muted(("النسخ الاحتياطي سليم · " if level == "ok" else "") + text))
-        foot.addStretch(1)
-        foot.addWidget(muted(ltr(f"v{VERSION}")))
-        outer.addLayout(foot)
         self.password.edit.setFocus()
 
     def try_login(self) -> None:
@@ -94,7 +80,7 @@ class LoginDialog(QDialog):
 
 class ChangePasswordDialog(Modal):
     def __init__(self, con, user, current: str | None = None, forced: bool = False, parent=None):
-        super().__init__("تغيير كلمة المرور", parent, width=440)
+        super().__init__("تغيير كلمة المرور", parent, size="small")
         self.con, self.user, self.current = con, user, current
         lay = self.body
         lay.addWidget(muted("يجب تغيير كلمة المرور المؤقتة قبل المتابعة." if forced else
@@ -108,7 +94,7 @@ class ChangePasswordDialog(Modal):
         f.addRow("الجديدة", self.new)
         f.addRow("تأكيدها", self.new2)
         lay.addLayout(f)
-        self.add_footer("حفظ", self.save)
+        self.add_footer("تغيير كلمة المرور", self.save)
 
     def save(self) -> None:
         if self.new.text() != self.new2.text():

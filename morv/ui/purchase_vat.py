@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QPushButton, QV
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra.suppliers import VAT_STATUSES
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.modal import Modal
 from morv.ui.widgets import field, ltr_edit, muted
 
@@ -22,7 +23,7 @@ def _combo(options, selected):
 class SupplierVatFields:
     """Shared controls installed into the host's existing layout and label style."""
 
-    def __init__(self, layout, supplier=None):
+    def __init__(self, layout, supplier=None, *, side_by_side=False):
         self.layout = layout
         self.status = _combo(VAT_STATUSES, supplier.vat_status if supplier else "unknown")
         self.prices = _combo({False: "غير شامل الضريبة", True: "شامل الضريبة"},
@@ -31,9 +32,13 @@ class SupplierVatFields:
             layout.addRow("القيمة المضافة", self.status)
             layout.addRow("أساس السعر", self.prices)
         else:
-            layout.addWidget(field("القيمة المضافة", self.status))
+            status_field = field("القيمة المضافة", self.status)
             self.prices_field = field("أساس السعر", self.prices)
-            layout.addWidget(self.prices_field)
+            if side_by_side:
+                layout.addWidget(AdaptiveFields([status_field, self.prices_field]))
+            else:
+                layout.addWidget(status_field)
+                layout.addWidget(self.prices_field)
         self.status.currentIndexChanged.connect(self._refresh)
         self._refresh()
 
@@ -52,7 +57,7 @@ class PurchaseVatDialog(Modal):
     """Exceptions and explicit input deduction confirmation, outside the main summary."""
 
     def __init__(self, mode, freight_taxable, rows, default_rate, parent=None):
-        super().__init__("تفاصيل الضريبة", parent, width=560)
+        super().__init__("تفاصيل الضريبة", parent, size="medium")
         self.result_values = None
         self.mode = _combo(VAT_MODES, mode)
         self.body.addWidget(field("أسعار فاتورة المورد", self.mode))

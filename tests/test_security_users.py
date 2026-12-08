@@ -66,6 +66,40 @@ class UsersTest(unittest.TestCase):
         self.assertEqual(actions[:3], ["login.failed", "login.failed", "login.ok"])
         self.assertIn("user.create", actions)
 
+    def test_audit_filters_apply_before_pagination_and_keep_history(self):
+        cashier = users.create_user(self.con, self.admin, "cashier", "Cashier", "Cashier12345", "cashier")
+        for i in range(205):
+            self.con.execute(
+                "INSERT INTO audit_log(at,username,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)",
+                ("2026-11-10 23:59:59", "cashier", "sale.post", "sale", str(i), f"SI-{i:06d} literal%"))
+        for i in range(210):
+            users.audit(self.con, self.admin, "purchase.post", "purchase_invoice", i, f"PI-{i:06d}")
+        self.con.execute(
+            "INSERT INTO audit_log(at,action,entity_id,detail) VALUES "
+            "('2026-11-11 00:00:00','unknown.audit','reference-only','literal%')")
+        before = users.audit_rows(self.con, 1000)
+        filters = dict(username=cashier.username, action="sale.post", start="2026-11-10", end="2026-11-10",
+                       query="literal%")
+        first = users.audit_rows(self.con, 200, **filters)
+        second = users.audit_rows(self.con, 200, before_id=first[-1][0], **filters)
+        self.assertEqual((len(first), len(second)), (200, 5))
+        self.assertEqual([r[5] for r in first + second], [str(i) for i in reversed(range(205))])
+        self.assertEqual(users.audit_rows(self.con, query="si-000003", **{k: v for k, v in filters.items()
+                                                                        if k != "query"})[0][5], "3")
+        self.assertEqual(len(users.audit_rows(self.con, query="reference-only", action="unknown.audit")), 1)
+        self.assertEqual(users.audit_rows(self.con, query="literal_"), [])
+        self.assertEqual(len(users.audit_rows(self.con, username="", action="unknown.audit")), 1)
+        self.assertEqual(users.audit_rows(self.con, action="unknown.audit", end="2026-11-10"), [])
+        names, actions = users.audit_filter_choices(self.con)
+        self.assertIn("cashier", names)
+        self.assertIn("", names)
+        self.assertIn("unknown.audit", actions)
+        with self.assertRaises(ValueError):
+            users.audit_rows(self.con, start="2026-11-11", end="2026-11-10")
+        with self.assertRaises(ValueError):
+            users.audit_rows(self.con, start="invalid")
+        self.assertEqual(users.audit_rows(self.con, 1000), before)
+
     def test_lockout_after_five_failures(self):
         for _ in range(4):
             with self.assertRaises(users.AuthError):
@@ -111,7 +145,8 @@ class UsersTest(unittest.TestCase):
     def test_permissions(self):
         c = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.assertEqual(users.permissions(self.con, self.admin), set(security.PERMISSIONS))
-        self.assertEqual(users.permissions(self.con, c), {"customers.manage", "sales.post"})   # the cashier default
+        self.assertEqual(users.permissions(self.con, c), {"customers.manage", "sales.post", "purchases.rfq.view",
+                                                          "purchases.rfq.approve", "sales.quote.view", "sales.quote.manage"})
         users.set_permission(self.con, self.admin, c.id, "backup.restore", True)
         self.assertTrue(users.has_permission(self.con, c, "backup.restore"))
         users.set_permission(self.con, self.admin, c.id, "backup.restore", False)

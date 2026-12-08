@@ -3,16 +3,18 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing
-from morv.infra import ledger
+from morv.core import costing, inventory_nrv
+from morv.core.guidance import Fact, GuidedError, Guidance
+from morv.infra import ledger, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
 COGS_ACCOUNTS = {"tire": "5110", "battery": "5120"}
 INVENTORY_ACCOUNT = "1410"
+ALLOWANCE_ACCOUNT = "1490"
 
 
-class StockError(ValueError):
+class StockError(GuidedError):
     """Issue refused: short balance, invalid lot, or a missing reason."""
 
 
@@ -22,6 +24,7 @@ class IssueResult:
     cost_total: int
     lot_picks: tuple
     allocations: tuple
+    released: int = 0
 
 
 # The one consumption order: oldest manufacturing first. Display must not invent its own.
@@ -44,11 +47,26 @@ def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     return _check_picks(con, item_id, qty, picks)
 
 
+def _shortage(con, item_id: int, e: costing.InsufficientStock) -> StockError:
+    if e.requested is None or e.available is None:
+        return StockError(str(e))
+    name = con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
+    short = e.requested - e.available
+    action = (f"خفّض الكمية إلى {e.available} أو استلم مخزونًا إضافيًا." if e.available > 0
+              else "لا يوجد رصيد من هذا الصنف؛ استلم مخزونًا أو احذف السطر.")
+    detail = Guidance(
+        "error", "تعذّر صرف المخزون", "الكمية المتاحة غير كافية", subject=name,
+        facts=(Fact("المتاح", str(e.available)), Fact("المطلوب", str(e.requested)),
+               Fact("العجز", str(short), True)),
+        action=action, primary_label="مراجعة الكمية", item_id=item_id)
+    return StockError(detail.text(), detail)
+
+
 def suggest_lots(con, item_id: int, qty: int) -> dict:
     try:
         return costing.plan_lots(_lots(con, item_id), qty)
     except costing.InsufficientStock as e:
-        raise StockError(str(e)) from e
+        raise _shortage(con, item_id, e) from e
 
 
 def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -56,6 +74,55 @@ def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: s
     with transaction(con):
         return issue_in_tx(con, by, item_id, qty, source_type=source_type, source_id=source_id,
                            source_line_id=source_line_id, picks=picks, reason=reason, issue_date=issue_date)
+
+
+def plan_release(layers, alloc) -> list:
+    """Writedown released per allocation: its cumulative share of the layer writedown."""
+    state = {layer_id: (cost, written) for layer_id, _, cost, written in layers}
+    return [inventory_nrv.writedown_part(state[layer_id][1], state[layer_id][0], 0, c) if state[layer_id][1] else 0
+            for layer_id, _, c in alloc]
+
+
+def has_column(con: sqlite3.Connection, table: str, column: str) -> bool:
+    """False on older schemas, which tests still use to seed pre-upgrade data."""
+    return bool(con.execute("SELECT 1 FROM pragma_table_info(?) WHERE name=?", (table, column)).fetchone())
+
+
+def has_table(con: sqlite3.Connection, name: str) -> bool:
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def has_release(con: sqlite3.Connection) -> bool:
+    return has_column(con, "cost_allocations", "writedown_released")
+
+
+def open_layers(con: sqlite3.Connection, item_id: int) -> list:
+    wd = "writedown_remaining" if has_release(con) else "0"
+    return con.execute(f"SELECT id, qty_remaining, cost_remaining, {wd} FROM cost_layers "
+                       "WHERE item_id=? AND qty_remaining > 0 ORDER BY id", (item_id,)).fetchall()
+
+
+def consume_layer(con: sqlite3.Connection, layer_id: int, q: int, c: int, w: int, ref_column: str, ref_id: int) -> None:
+    if not has_release(con):
+        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ?, cost_remaining = cost_remaining - ? "
+                    "WHERE id=?", (q, c, layer_id))
+        con.execute(f"INSERT INTO cost_allocations ({ref_column}, layer_id, qty, cost) VALUES (?,?,?,?)",
+                    (ref_id, layer_id, q, c))
+        return
+    con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ?, cost_remaining = cost_remaining - ?, "
+                "writedown_remaining = writedown_remaining - ? WHERE id=?", (q, c, w, layer_id))
+    con.execute(f"INSERT INTO cost_allocations ({ref_column}, layer_id, qty, cost, writedown_released) "
+                "VALUES (?,?,?,?,?)", (ref_id, layer_id, q, c, w))
+
+
+def consumption_lines(expense_account: str, cost: int, released: int) -> list:
+    """Expense takes cost net of the release, 1490 the release, 1410 the full cost."""
+    out = []
+    if cost - released:
+        out.append((expense_account, cost - released, 0))
+    if released:
+        out.append((ALLOWANCE_ACCOUNT, released, 0))
+    return out + [(INVENTORY_ACCOUNT, 0, cost)]
 
 
 def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -86,16 +153,16 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
             raise StockError("لا تملك صلاحية اختيار دفعة غير الأقدم")
         if len((reason or "").strip()) < 3:
             raise StockError("اختيار دفعة غير الأقدم يحتاج سببًا مسجلًا")
-    layers = con.execute("SELECT id, qty_remaining, cost_remaining FROM cost_layers "
-                         "WHERE item_id=? AND qty_remaining > 0 ORDER BY id", (item_id,)).fetchall()
+    layers = open_layers(con, item_id)
     try:
-        alloc = costing.plan_fifo(layers, qty)
+        alloc = costing.plan_fifo([row[:3] for row in layers], qty)
     except costing.InsufficientStock as e:
-        raise StockError(str(e)) from e
+        raise _shortage(con, item_id, e) from e
     cost_total = sum(c for _, _, c in alloc)
+    released = plan_release(layers, alloc)
     issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
     entry_id = ledger.post_entry(con, by, day, "stock_issue", issue_id, f"تكلفة صرف #{issue_id}",
-                                 [(COGS_ACCOUNTS[item[0]], cost_total, 0), (INVENTORY_ACCOUNT, 0, cost_total)])
+                                 consumption_lines(COGS_ACCOUNTS[item[0]], cost_total, sum(released)))
     con.execute("INSERT INTO stock_issues (id, item_id, qty, cost_total, source_type, source_id, source_line_id, "
                 "journal_entry_id, user_id) VALUES (?,?,?,?,?,?,?,?,?)",
                 (issue_id, item_id, qty, cost_total, source_type, source_id, source_line_id, entry_id, by.id))
@@ -104,14 +171,20 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
         con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, picked_non_oldest, "
                     "override_reason, user_id) VALUES (?,?,?,?,?,?,?,?)",
                     (item_id, lot_id, "issue", -q, issue_id, int(override), (reason or "").strip() or None, by.id))
-    for layer_id, q, c in alloc:
-        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ?, cost_remaining = cost_remaining - ? "
-                    "WHERE id=?", (q, c, layer_id))
-        con.execute("INSERT INTO cost_allocations (issue_id, layer_id, qty, cost) VALUES (?,?,?,?)",
-                    (issue_id, layer_id, q, c))
+    for (layer_id, q, c), w in zip(alloc, released, strict=True):
+        consume_layer(con, layer_id, q, c, w, "issue_id", issue_id)
+    require_history(con, item_id, day)
     audit(con, by, "stock.issue", "stock_issue", issue_id,
           f"صنف {item_id} · {qty} · {cost_total}" + (f" · دفعة غير الأقدم: {reason.strip()}" if override else ""))
-    return IssueResult(issue_id, cost_total, tuple(chosen.items()), tuple(alloc))
+    return IssueResult(issue_id, cost_total, tuple(chosen.items()), tuple(alloc), sum(released))
+
+
+def require_history(con: sqlite3.Connection, item_id: int, day: str) -> None:
+    """Refuse a stock-out dated before the stock arrived or one that starves a later-dated stock-out."""
+    short = stock_asof.first_shortfall(con, item_id, day)
+    if short:
+        raise StockError(f"الرصيد غير كافٍ بتاريخ {short[0]}: ينقص {-short[1]}؛ "
+                         "البضاعة لم تكن قد استُلمت بعد أو تستغرقها عمليات لاحقة")
 
 
 def _check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
@@ -167,6 +240,8 @@ def reconcile(con: sqlite3.Connection) -> list:
                "LEFT JOIN (SELECT item_id, sum(qty_remaining) q FROM cost_layers GROUP BY item_id) c USING (item_id) "
                "WHERE coalesce(l.q, 0) <> coalesce(c.q, 0)"):
         bad.append(f"صنف {r[0]}: رصيد الدفعات {r[1]} ≠ رصيد الطبقات {r[2]}")
+    for item_id, day, short in stock_asof.negative_history(con):
+        bad.append(f"صنف {item_id}: رصيد الكمية سالب بتاريخ {day} ({short}) — صرف سبق استلام البضاعة")
     for r in q("SELECT p.id FROM purchase_lines p WHERE "
                "(SELECT count(*) FROM stock_lots WHERE purchase_line_id = p.id) <> 1 "
                "OR (SELECT count(*) FROM cost_layers WHERE purchase_line_id = p.id) <> 1"):
@@ -222,6 +297,67 @@ def reconcile(con: sqlite3.Connection) -> list:
                "GROUP BY issue_id) m ON m.issue_id = s.id "
                "WHERE s.qty <> coalesce(a.q, 0) OR s.cost_total <> coalesce(a.c, 0) OR s.qty <> coalesce(m.q, 0)"):
         bad.append(f"صرف {r[0]}: الرأس لا يطابق الحركات والتخصيصات")
+    # Databases not yet upgraded to 0046 cannot hold a valuation, so these checks start with that migration
+    if q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_writedowns'").fetchone():
+        has_release = bool(q("SELECT 1 FROM pragma_table_info('cost_allocations') WHERE name = 'writedown_released'")
+                           .fetchone())
+        released = ("coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.layer_id = c.id), 0)"
+                    if has_release else "0")
+        for r in q("SELECT c.id, c.writedown_remaining, coalesce(sum(l.delta), 0) - " + released + " FROM cost_layers c "
+                   "LEFT JOIN (SELECT x.layer_id, x.delta FROM inventory_writedown_lines x JOIN inventory_writedowns w "
+                   "ON w.id = x.writedown_id WHERE w.status = 'posted') l ON l.layer_id = c.id GROUP BY c.id "
+                   "HAVING c.writedown_remaining <> coalesce(sum(l.delta), 0) - " + released):
+            bad.append(f"طبقة {r[0]}: الهبوط {r[1]} ≠ المستندات المرحَّلة بعد التحرير {r[2]}")
+        if has_release:
+            for r in q("SELECT s.id FROM stock_issues s WHERE s.source_type <> 'purchase_return' AND "
+                       "(SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations WHERE issue_id = s.id) "
+                       "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = s.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"صرف {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيده")
+            for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'adjustment' AND "
+                       "(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
+                       "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
+                       "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"تسوية {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيدها")
+        if has_column(con, "sale_return_lines", "writedown_released"):
+            for r in q("SELECT r.id FROM sale_returns r WHERE "
+                       "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN sale_return_lines l "
+                       "ON l.id = x.return_line_id WHERE l.return_id = r.id) "
+                       "<> (SELECT coalesce(sum(credit), 0) FROM journal_lines WHERE entry_id = r.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"مرتجع {r[0]}: استعادة الهبوط لا تطابق دائن 1490 في قيده")
+            for r in q("SELECT l.id FROM sale_return_lines l WHERE l.writedown_released > 0 AND NOT EXISTS "
+                       "(SELECT 1 FROM cost_allocations x WHERE x.return_line_id = l.id) AND l.condition = 'sound'"):
+                bad.append(f"سطر مرتجع {r[0]}: هبوط محرَّر بلا تخصيص")
+            for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'reversal' AND "
+                       "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
+                       "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
+                       "<> (SELECT coalesce(sum(credit - debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"عكس تسوية {r[0]}: حركة الهبوط لا تطابق حركة 1490 في قيده")
+            for r in q("SELECT p.id FROM purchase_returns p WHERE "
+                       "(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
+                       "purchase_return_lines l ON l.id = x.purchase_return_line_id OR l.issue_id = x.issue_id "
+                       "WHERE l.return_id = p.id) "
+                       "<> (SELECT coalesce(sum(debit - credit), 0) FROM journal_lines WHERE entry_id = p.journal_entry_id "
+                       "AND account_code = '1490')"):
+                bad.append(f"مرتجع مورد {r[0]}: الهبوط المسترد لا يطابق حركة 1490 في قيده")
+        allowance = -ledger.account_balance(con, "1490")
+        if allowance != q("SELECT coalesce(sum(writedown_remaining), 0) FROM cost_layers").fetchone()[0]:
+            bad.append(f"حساب مخصص هبوط المخزون 1490 = {allowance} ≠ مجموع هبوط الطبقات")
+        for r in q("SELECT w.id, w.status, w.entry_id, "
+                   "coalesce(sum(CASE WHEN l.delta > 0 THEN l.delta END), 0), "
+                   "coalesce(-sum(CASE WHEN l.delta < 0 THEN l.delta END), 0) FROM inventory_writedowns w "
+                   "LEFT JOIN inventory_writedown_lines l ON l.writedown_id = w.id GROUP BY w.id"):
+            up, down = r[3], r[4]
+            entry = q("SELECT coalesce(sum(CASE WHEN account_code = '5150' THEN debit END), 0), "
+                      "coalesce(sum(CASE WHEN account_code = '5150' THEN credit END), 0) FROM journal_lines "
+                      "WHERE entry_id = ?", (r[2],)).fetchone() if r[2] else (0, 0)
+            if r[1] == "posted" and (bool(up or down) != (r[2] is not None) or entry != (up, down)):
+                bad.append(f"مستند تقييم {r[0]}: القيد لا يطابق أسطره")
+            if r[1] != "posted" and r[2] is not None:
+                bad.append(f"مستند تقييم {r[0]}: غير مرحَّل وله قيد")
     ledger_value = ledger.account_balance(con, INVENTORY_ACCOUNT)
     if ledger_value != book_value(con):
         bad.append(f"حساب المخزون {INVENTORY_ACCOUNT} = {ledger_value} ≠ قيمة الطبقات {book_value(con)}")
@@ -231,4 +367,5 @@ def reconcile(con: sqlite3.Connection) -> list:
         bad.append(f"قيد {e}: عالق مفتوحًا لم يُرحَّل")
     for e in ledger.incomplete_entries(con):
         bad.append(f"قيد {e}: عدد السطور لا يطابق المعلن")
-    return bad
+    from morv.infra import inventory_defective          # imported late: that module depends on this one
+    return bad + inventory_defective.reconcile(con)

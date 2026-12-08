@@ -9,7 +9,16 @@ from tests.test_ui_pos_customer_lookup import PosFixture
 @require_qt()
 class PosStockFlowTest(PosFixture):
     def setUp(self):
+        from unittest import mock
         super().setUp()
+        # A real refusal dialog would block the test run in exec(); tests read what it was asked to show.
+        shown = mock.patch("morv.ui.pos_page.show_guidance", return_value=False)
+        self.guidance_shown = shown.start()
+        self.addCleanup(shown.stop)
+        # The generic refusal helper looks the function up in its own module, so patch that name too.
+        generic = mock.patch("morv.ui.guidance_dialog.show_guidance", new=self.guidance_shown)
+        generic.start()
+        self.addCleanup(generic.stop)
         self.ids = {}
         for kind, code, name, barcode, price in (
             ("tire", "TR-FLOW", "إطار تجريبي 205/60R16", "12345678", 150000),
@@ -69,6 +78,151 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertFalse(self.con.in_transaction)
 
+    def shortcut(self, form, key):
+        from PySide6.QtGui import QShortcut
+        found = [s for s in form.findChildren(QShortcut) if s.key().toString() == key]
+        self.assertEqual(len(found), 1, key)
+        return found[0]
+
+    def test_f10_posts_and_prints_and_f9_only_posts(self):
+        from unittest import mock
+        form = self.page()
+        with mock.patch.object(form, "post") as post:
+            self.shortcut(form, "F10").activated.emit()
+            post.assert_called_once_with(and_print=True)
+            post.reset_mock()
+            self.shortcut(form, "F9").activated.emit()
+            post.assert_called_once_with()
+
+    def test_f6_focuses_the_quantity_of_the_last_row_and_is_inert_without_rows(self):
+        form = self.page()
+        self.shortcut(form, "F6").activated.emit()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        last = self.add_item(form, "service", "SV-FLOW", 2)
+        self.shortcut(form, "F6").activated.emit()
+        self.assertTrue(last["qty_spin"].hasFocus())
+
+    def test_focus_returns_to_the_search_box_after_a_successful_sale(self):
+        form = self.page()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("250.00")
+        form.pay1_received.setFocus()
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertTrue(form.item_search.hasFocus())
+
+    def test_keyboard_row_navigation_delete_and_cancel_preserve_draft(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        first = self.add_item(form, "service", "SV-FLOW", 1)
+        second = self.add_item(form, "battery", "BT-FLOW", 1)
+        third = self.add_item(form, "tire", "TR-FLOW", 1)
+        before = self.snapshot()
+        request = form._request_key
+        second["price_edit"].setFocus()
+        QTest.keyClick(second["price_edit"], Qt.Key.Key_Up, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(first["qty_spin"].hasFocus())
+        QTest.keyClick(first["qty_spin"], Qt.Key.Key_Down, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(second["qty_spin"].hasFocus())
+        with patch("morv.ui.pos_page.ask", return_value=False) as ask:
+            QTest.keyClick(second["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            ask.assert_called_once()
+        self.assertEqual(len(form._rows), 3)
+        self.assertIs(form._rows[1], second)
+        with patch("morv.ui.pos_page.ask", return_value=True) as ask:
+            QTest.keyClick(second["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            ask.assert_called_once()
+        self.assertEqual(len(form._rows), 2)
+        self.assertIs(form._rows[0], first)
+        self.assertIs(form._rows[1], third)
+        self.assertTrue(third["qty_spin"].hasFocus())
+        self.assertEqual(form._request_key, request)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_keyboard_delete_ignores_non_row_and_busy_or_changed_row(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        row = self.add_item(form, "service", "SV-FLOW", 1)
+        before = self.snapshot()
+        form.item_search.setFocus()
+        with patch("morv.ui.pos_page.ask") as ask:
+            QTest.keyClick(form.item_search, Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            row["qty_spin"].setFocus()
+            form._busy = True
+            QTest.keyClick(row["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            form._busy = False
+            ask.assert_not_called()
+
+        def changed(*args, **kwargs):
+            row["qty_spin"].setValue(2)
+            return True
+
+        with patch("morv.ui.pos_page.ask", side_effect=changed):
+            QTest.keyClick(row["qty_spin"], Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+        self.assertIs(form._rows[0], row)
+        self.assertEqual(row["qty_spin"].value(), 2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cash_enter_only_moves_focus_then_f9_posts_once(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page()
+        self.assertTrue(form.item_search.hasFocus())
+        self.add_item(form, "service", "SV-FLOW", 1)
+        before = self.snapshot()
+        form.pay1_received.setFocus()
+        QTest.keyClicks(form.pay1_received, "250.00")
+        QTest.keyClick(form.pay1_received, Qt.Key.Key_Return)
+        self.assertTrue(form.post_btn.hasFocus())
+        self.assertEqual(self.snapshot(), before)
+        self.assertIsNone(form.posted)
+        QTest.keyClick(form.post_btn, Qt.Key.Key_F9)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 25000)
+        self.assertTrue(form.item_search.hasFocus())
+        QTest.keyClick(form.item_search, Qt.Key.Key_F9)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 1)
+        self.assert_balances({"1110": 25000, "4130": -25000, "1410": 670000})
+
+    def test_dot_picker_keyboard_selection_reason_and_approval(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import dot_pick_dialog
+        from PySide6.QtWidgets import QApplication
+        from tests.qt_app import own_widget, wait_until
+
+        form = self.page()
+        row = self.add_item(form, "tire", "TR-FLOW", 1)
+        lots, free, auto = form._row_stock(row)
+        dlg = own_widget(self, dot_pick_dialog.DotPickDialog(
+            self.session, lots, free, None, auto, lambda _lot: 150000, parent=form))
+        dlg.show()
+        self.app.processEvents()
+        self.assertEqual(dlg._chosen(), auto)
+        dlg.view.setFocus()
+        QTest.keyClick(dlg.view, Qt.Key.Key_Down)
+        self.assertEqual(dlg._chosen(), self.lot_of("2424"))
+        QTest.keyClick(dlg.view, Qt.Key.Key_Return)
+        self.assertTrue(dlg.isVisible())
+        self.assertIsNone(dlg.result_lot)
+        QTest.keyClick(dlg.view, Qt.Key.Key_Tab)
+        # hasFocus() and the Ctrl+S window shortcut need the active window, which Windows only grants explicitly.
+        QApplication.setActiveWindow(dlg)
+        self.assertTrue(wait_until(dlg.isActiveWindow))
+        self.assertTrue(dlg.reason.hasFocus())
+        QTest.keyClicks(dlg.reason, "DOT request")
+        QTest.keyClick(dlg.reason, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "DOT request"))
+        self.assertFalse(dlg.isVisible())
+
     def test_mixed_invoice_split_payment_discounts_dot_and_fifo(self):
         form = self.page()
         tire = self.add_item(form, "tire", "12345678", 3, barcode=True)
@@ -124,9 +278,22 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("7500.00")
         before = self.snapshot()
         key = form._request_key
+        layout = (form.size(), form.post_btn.geometry(), form.item_search.geometry(), form._rows[0]["widget"].geometry())
+        shown = self.guidance_shown
         form.post_btn.click()
+        self.app.processEvents()
+        self.assertEqual((form.size(), form.post_btn.geometry(), form.item_search.geometry(),
+                          form._rows[0]["widget"].geometry()), layout, "the refusal must not move the page")
         self.assertIsNone(form.posted)
-        self.assertIn("الرصيد غير كاف", form.notice.text())
+        shown.assert_called_once()
+        refusal = shown.call_args.args[1]
+        self.assertEqual((refusal.kind, refusal.window_title, refusal.headline, refusal.subject),
+                         ("error", "تعذّر اعتماد الفاتورة", "الكمية المتاحة غير كافية", "بطارية تجريبية 70 أمبير"))
+        self.assertEqual([(f.label, f.value, f.emphasis) for f in refusal.facts],
+                         [("المتاح", "2", False), ("المطلوب", "3", False), ("العجز", "1", True)])
+        self.assertIn("خفّض الكمية إلى 2", refusal.action)
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
+        self.assertTrue(battery["qty_spin"].hasFocus())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(form._request_key, key)
         self.assertEqual(len(form._rows), 2)
@@ -262,6 +429,8 @@ class PosStockFlowTest(PosFixture):
         self.assertTrue(all(used[k] <= on_hand[k] for k in used), (used, on_hand))
         form.post_btn.click()
         self.assertIsNone(form.posted, "6 tyres against a stock of 5 must be refused")
+        self.guidance_shown.assert_called_once()
+        self.assertEqual(form.notice.text(), "", "the refusal belongs to the dialog, not to the page")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(inventory.on_hand(self.con, self.ids["tire"]), 5)
 
@@ -300,6 +469,27 @@ class PosStockFlowTest(PosFixture):
         dlg.save()
         self.assertEqual((dlg.result_lot, dlg.result_reason), (self.lot_of("2424"), "طلب العميل"))
 
+    def test_an_unexpected_failure_is_logged_and_shown_without_technical_names(self):
+        from unittest import mock
+
+        form = self.page()
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("250.00")
+        before = self.snapshot()
+        with mock.patch("morv.ui.pos_page.sales.post_sale", side_effect=RuntimeError("secret-detail")), \
+                self.assertLogs("morv", level="ERROR"):
+            form.post_btn.click()
+        self.assertIsNone(form.posted)
+        self.guidance_shown.assert_called_once()
+        shown = self.guidance_shown.call_args.args[1]
+        self.assertEqual(form.notice.text(), "", "the failure belongs to the dialog, not to the page")
+        self.assertIn("حدث خطأ غير متوقع", shown.headline)
+        self.assertTrue(shown.action)
+        self.assertNotIn("RuntimeError", shown.text())
+        self.assertNotIn("secret-detail", shown.text())
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(form.post_btn.isEnabled())
+
     def test_a_quantity_above_all_stock_stays_one_row_and_is_refused_by_the_engine(self):
         form = self.page()
         row = self.add_item(form, "tire", "إطار", 9)
@@ -309,6 +499,8 @@ class PosStockFlowTest(PosFixture):
         form.pay1_received.setText("13500.00")
         form.post_btn.click()
         self.assertIsNone(form.posted)
+        self.guidance_shown.assert_called_once()
+        self.assertEqual(self.guidance_shown.call_args.args[1].facts[1].value, "9")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
 
     def test_posting_asks_for_review_when_the_batches_had_to_be_redistributed(self):

@@ -72,6 +72,41 @@ class GlobalScrollbarStyleTest(unittest.TestCase):
             self.assertNotRegex(css, r"(?:QScrollArea|QTableView)#[A-Za-z]+\s+QScrollBar")
 
 
+class ControlFeedbackTest(unittest.TestCase):
+    def test_control_colours_are_readable_in_both_modes(self):
+        from morv.ui.tokens import DARK, LIGHT
+
+        for t in (LIGHT, DARK):
+            for background in ("bg", "surface", "surface2"):
+                self.assertGreaterEqual(contrast(t["muted"], t[background]), 3)
+            for state in ("primary", "primary_hover", "primary_pressed"):
+                self.assertGreaterEqual(contrast(t["on_primary"], t[state]), 4.5)
+            self.assertNotEqual(t["primary"], t["primary_hover"])
+            self.assertNotEqual(t["primary_hover"], t["primary_pressed"])
+
+    def test_checkbox_states_and_enabled_button_feedback(self):
+        from morv.ui.tokens import DARK, LIGHT
+
+        for t in (LIGHT, DARK):
+            css = qss_text({**t, "fs": 14, "checkmark": "checked.svg",
+                            "checkmark_off": "disabled.svg", "partial": "partial.svg",
+                            "partial_off": "partial-disabled.svg"})
+            indicator = re.search(r"QCheckBox::indicator\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(indicator)
+            self.assertIn(f"border:1px solid {t['muted']}", indicator.group(1))
+            for state, asset in (("checked", "checked.svg"),
+                                 ("indeterminate", "partial.svg"),
+                                 ("checked:disabled", "disabled.svg"),
+                                 ("indeterminate:disabled", "partial-disabled.svg")):
+                rule = re.search(rf"QCheckBox::indicator:{state}\s*\{{([^}}]*)\}}", css)
+                self.assertIsNotNone(rule, state)
+                self.assertIn(f"image:url({asset})", rule.group(1))
+            for state in ("hover", "pressed", "focus"):
+                self.assertIn(f"QPushButton:enabled:{state}", css)
+            for state in ("hover", "pressed"):
+                self.assertIn(f"QToolButton:enabled:{state}", css)
+
+
 class ObjectNamesTest(unittest.TestCase):
     # names used to find a widget, not to style it
     LOOKUP_ONLY = {"modal"}

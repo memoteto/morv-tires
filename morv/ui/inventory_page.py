@@ -10,7 +10,9 @@ from morv.infra import inventory, items, settings, users
 from morv.infra.items import Item
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
+from morv.ui.defective_page import DefectivePage, can_view as can_view_defective
 from morv.ui.listpage import ListPage
+from morv.ui.notifications import notify
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, muted, muted_icon, primary_button,
@@ -23,6 +25,7 @@ class InventoryPage(QWidget):
         self._session = session
         self.lots_tab: "LotsPage | None" = None
         self.stock_tab: "StockPage | None" = None
+        self.defective_tab: "DefectivePage | None" = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 16, 24, 16)
         self.tabs = QTabWidget()
@@ -31,6 +34,8 @@ class InventoryPage(QWidget):
         # Lots and stock tabs are built on first selection to avoid blocking startup.
         self.tabs.addTab(QWidget(), muted_icon("calendar"), "الدفعات (DOT)")
         self.tabs.addTab(QWidget(), muted_icon("check"), "الجرد والتسويات")
+        if can_view_defective(session):
+            self.tabs.addTab(QWidget(), muted_icon("alert"), "المخزون المعيب")
         self.tabs.currentChanged.connect(self._refresh_tab)
         lay.addWidget(self.tabs)
 
@@ -56,12 +61,21 @@ class InventoryPage(QWidget):
             self.tabs.setCurrentIndex(2)
             self.tabs.currentChanged.connect(self._refresh_tab)
             return
+        if index == 3 and self.defective_tab is None:
+            self.tabs.currentChanged.disconnect(self._refresh_tab)
+            self.defective_tab = DefectivePage(self._session)
+            self.tabs.removeTab(3)
+            self.tabs.insertTab(3, self.defective_tab, muted_icon("alert"), "المخزون المعيب")
+            self.tabs.setCurrentIndex(3)
+            self.tabs.currentChanged.connect(self._refresh_tab)
+            return
         page = self.tabs.currentWidget()
         if page is not self.items_tab:
             page.reload()
 
 
 class ItemsPage(ListPage):
+    cache_column_widths = True
     title = "الأصناف والمخزون"
     add_label = "صنف جديد"
     search_placeholder = "الاسم، الكود، المقاس (205/55R16) أو الباركود (F2)"
@@ -104,7 +118,7 @@ class ItemsPage(ListPage):
         if it.kind != "service":
             metrics = [("الرصيد", ltr(str(inventory.on_hand(self.session.con, it.id)))),
                        ("حد الطلب", ltr(str(it.min_qty)))]
-            if self.session.can("purchases.post") or self.session.can("items.cost_view"):
+            if self.session.can_read("purchases.post") or self.session.can("items.cost_view"):
                 metrics.append(("القيمة الدفترية", ltr(fmt(inventory.book_value(self.session.con, it.id)))))
             self.summary_metrics(metrics)
         self.summary_section("الأسعار", "cash")
@@ -144,6 +158,7 @@ class ItemsPage(ListPage):
         if ask(self, verb, f"{verb} الصنف «{it.name}»؟" + (" لن يظهر في البيع." if it.active else ""), danger=it.active):
             items.set_active(self.session.con, self.session.user, it.id, not it.active)
             self.reload(keep_id=it.id)
+            notify(self, f"تم {verb} الصنف", it.name)
 
     def open_dialog(self, row_id):
         if not self.can_edit():
@@ -151,6 +166,7 @@ class ItemsPage(ListPage):
         dlg = ItemDialog(self.session, items.get(self.session.con, row_id) if row_id else None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=dlg.saved.id)
+            notify(self, "تم حفظ بيانات الصنف بنجاح")
 
 
 class ItemDialog(Modal):
@@ -267,7 +283,7 @@ class ItemDialog(Modal):
             pending.append(field(label, w))
             if fld.key == "code":
                 flush_fields()
-                hint = muted("الاسم والكود يُقترحان تلقائيًا من الماركة والمقاس؛ اتركهما فارغين لقبول المقترح أو اكتب ما تريد")
+                hint = muted("يُقترح الاسم والكود من الماركة والمقاس عند تركهما فارغين، أو أدخلهما يدويًا.")
                 hint.setWordWrap(True)
                 f.addWidget(hint)
             if self._vat_enabled and fld.key == last_price:
@@ -536,7 +552,7 @@ class CustomFieldDialog(Modal):
         self.body.addWidget(self.options_field)
         self.type.currentIndexChanged.connect(self._type_changed)
         self._type_changed()
-        self.add_footer("إضافة", self.go)
+        self.add_footer("إضافة الحقل", self.go)
 
     def _type_changed(self):
         self.options_field.setVisible(self.type.currentData() == "sel")

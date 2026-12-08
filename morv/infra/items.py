@@ -310,9 +310,14 @@ def set_active(con, by, item_id: int, active: bool) -> None:
 
 
 def has_documents(con, item_id: int) -> bool:
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_request_lines'").fetchone():
+        if con.execute("SELECT 1 FROM purchase_request_lines WHERE item_id=? LIMIT 1", (item_id,)).fetchone():
+            return True
     return con.execute("SELECT EXISTS(SELECT 1 FROM purchase_lines WHERE item_id=?) "
                        "OR EXISTS(SELECT 1 FROM stock_lots WHERE item_id=?) "
-                       "OR EXISTS(SELECT 1 FROM sale_lines WHERE item_id=?)", (item_id,) * 3).fetchone()[0] == 1
+                       "OR EXISTS(SELECT 1 FROM sale_lines WHERE item_id=?) "
+                       "OR EXISTS(SELECT 1 FROM rfq_lines WHERE item_id=?) "
+                       "OR EXISTS(SELECT 1 FROM supplier_quote_lines WHERE offered_item_id=?)", (item_id,) * 5).fetchone()[0] == 1
 
 
 def delete(con, by, item_id: int) -> None:
