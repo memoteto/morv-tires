@@ -94,7 +94,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             options = [options[i] for i in (2,4)]
             options.extend([('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
                             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
-                            ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
+                            ('إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
                             ('ربط البدائل',self.edit_matches,True),
                             ('اشتراطات الصنف المحدد',self.edit_selected_need,True),
                             ('تفاصيل التنبيهات',self.show_feedback,True)])
@@ -262,6 +262,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.update_advisory_options()
             self.totals.beginResetModel()
             self.totals.endResetModel()
+            if self.matrix.columnCount() > 3:
+                self.matrix.headerDataChanged.emit(Qt.Orientation.Horizontal,3,self.matrix.columnCount()-1)
             if self.matrix.rowCount():
                 self.matrix.dataChanged.emit(self.matrix.index(0,0),
                     self.matrix.index(self.matrix.rowCount()-1,self.matrix.columnCount()-1),[])
@@ -315,7 +317,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.financial_button.setEnabled(bool(self.financial_rows()))
         self.update_savings()
         self.show_advisory_result(found)
-        self._advisory_tail(plan,found)
+        self._advisory_tail(plan)
         self.fit_plan_details()
         self.update_approval()
 
@@ -361,6 +363,15 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.ready_serial = serial
         self.matrix.endResetModel()
         self.totals.endResetModel()
+        if self.advisory and self.direct_choice is not None and self.entries:
+            need_id, quote_id = self.direct_choice
+            column = next((i+3 for i, offer in enumerate(data.offers) if offer.quote_id == quote_id), None)
+            if column is not None:
+                row = next((i for i in range(len(self.entries))
+                            if (need := self.matrix.need(i)) is not None and need.request_line_id == need_id), 0)
+                index = self.proxy.mapFromSource(self.matrix.index(row,column))
+                if index.isValid():
+                    self.table.view.setCurrentIndex(index)
 
     def _show_message(self, data, plan, note):
         message = note or ('اختيار يدوي محسوب؛ راجع الشروط قبل الاعتماد.' if plan else
@@ -409,7 +420,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.total.setText('أدخل الكميات المطلوبة للمقارنة' if self.advisory else 'لم تحدد خطة شراء صالحة بعد.')
         self.plan_model.reset_rows(rows)
 
-    def _advisory_tail(self, plan, found):
+    def _advisory_tail(self, plan):
         if self.advisory:
             self.advisory_alert = bool(self.wanted() and (
                 self.data.payable_only or not plan or not plan.complete or plan.warnings or
@@ -421,19 +432,30 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.picks.clear()
         self.invalidate('manual')
 
-    def show_offer_terms(self):
+    def selected_offer_index(self):
+        if not self.data or (self.advisory and self.ready_serial != self.serial):
+            return None
         index = self.table.view.currentIndex()
-        if self.data and index.isValid() and index.column()>=3:
-            self.finish_editors()
+        if index.isValid():
+            return index.column()-3 if 3 <= index.column() < self.matrix.columnCount() else None
+        if self.advisory and self.direct_choice is not None:
+            return next((i for i, offer in enumerate(self.data.offers)
+                         if offer.quote_id == self.direct_choice[1]), None)
+        return None
+
+    def show_offer_terms(self):
+        self.finish_editors()
+        selected = self.selected_offer_index()
+        if selected is not None:
             from morv.ui.rfq_decision_options import show_offer_terms
-            show_offer_terms(self,index.column()-3)
+            show_offer_terms(self,selected)
         else:
             self.notice.show_message('حدد خلية في عرض المورد أولًا')
 
     def edit_supplier_offer(self):
         self.finish_editors()
-        index = self.table.view.currentIndex()
-        if not self.data or self.ready_serial!=self.serial or not index.isValid() or index.column()<3:
+        selected = self.selected_offer_index()
+        if self.ready_serial!=self.serial or selected is None:
             self.notice.show_message('حدد خلية عرض مورد بعد اكتمال تحديث المقارنة')
             return
         if not self.session.can('purchases.rfq.quotes'):
@@ -441,7 +463,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             return
         from morv.infra import supplier_offers
         from morv.ui.rfq_dialogs import QuoteDialog
-        offer = self.data.offers[index.column()-3]
+        offer = self.data.offers[selected]
         identity = self.data.metadata[offer.quote_id]['offer_id']
         try:
             quote = supplier_offers.get_offer(self.session.con,self.session.user,identity)
