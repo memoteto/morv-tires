@@ -1,0 +1,5 @@
+source_ref=feature/sq03-quote-storage
+source_sha=b5dd6efeec8e805ed363448b0b15eefecc8440f1
+checkout_sha=985ae2dcb1cd7bc84b575f22554a2ce4729db0ce
+run_id=47983422653
+run_attempt=1
