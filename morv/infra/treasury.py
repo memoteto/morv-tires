@@ -33,9 +33,10 @@ class TreasuryError(ValueError):
 class FundingRequired(TreasuryError):
     """A protected account cannot fund the outflow; confirmation never overrides this refusal."""
 
-    def __init__(self, message: str, guidance: Guidance):
+    def __init__(self, message: str, guidance: Guidance, *, account=None, day=None, shortfall=None, exclude=None):
         super().__init__(message)
         self.guidance = guidance
+        self.account, self.day, self.shortfall, self.exclude = account, day, shortfall, exclude
 
 
 class NeedsConfirmation(TreasuryError):
@@ -303,10 +304,14 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
     if funding is not None:
         if kind not in ("transfer", "expense", "partner_withdrawal", "supplier_payment"):
             raise TreasuryError("التمويل التكميلي متاح لحركات الصرف فقط")
+        if kind == "transfer" and funding.source_account == debit:
+            raise TreasuryError("لا يمكن تغطية التحويل من الحساب المستلم نفسه")
         funded = _post_funding(con, by, key, funding, credit, day, amount, confirmed)
         funding_id = funded.id
     warnings, details = _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id, skip_closed)
-    _require_funded(con, by, credit, day, amount, notes=tuple(warnings))
+    _require_funded(con, by, credit, day, amount, notes=tuple(warnings),
+                    offer_funding=funding is None and kind in ("transfer", "expense", "partner_withdrawal", "supplier_payment"),
+                    exclude=debit if kind == "transfer" else None)
     if warnings and not confirmed:
         raise NeedsConfirmation(warnings, details)
 
@@ -507,7 +512,7 @@ def _available_for_debit(con, account: str, day: str) -> int:
 
 
 def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = (),
-                    protect_bank: bool = False) -> None:
+                    protect_bank: bool = False, offer_funding: bool = False, exclude=None) -> None:
     if account not in PROTECTED_MONEY_ACCOUNTS and not protect_bank:
         return
     available = _available_for_debit(con, account, day)
@@ -525,7 +530,26 @@ def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tupl
                  Fact("العجز", f"{fmt(amount - available)} ج.م", True))
     detail = Guidance("error", "تعذّر تسجيل حركة الخزينة", headline, facts=facts, facts_layout="rows",
                       notes=notes, action=action, primary_label="مراجعة الحركة")
+    if offer_funding and has_permission(con, by, "treasury.view"):
+        raise FundingRequired(f"{message}؛ {action}", detail, account=account, day=day,
+                              shortfall=amount - available, exclude=exclude)
     raise FundingRequired(f"{message}؛ {action}", detail)
+
+
+def supplemental_sources(con, by, error: FundingRequired) -> list[tuple[str, SupplementalFunding]]:
+    """List eligible sources for a dated shortfall without exposing figures to an unauthorized user."""
+    if not (error.shortfall and error.account in PROTECTED_MONEY_ACCOUNTS
+            and has_permission(con, by, "treasury.view") and has_permission(con, by, "treasury.manage")):
+        return []
+    result = [(f"تمويل من الشريك: {name}", SupplementalFunding(error.shortfall, partner_id=pid))
+              for pid, name, _account, _active, _balance in list_partners(con, active_only=True)]
+    for code in MONEY_ACCOUNTS:
+        if code in (error.account, error.exclude):
+            continue
+        row = con.execute("SELECT name, active, postable FROM accounts WHERE code=?", (code,)).fetchone()
+        if row and row[1] and row[2] and _available_for_debit(con, code, error.day) >= error.shortfall:
+            result.append((f"تحويل من: {row[0]}", SupplementalFunding(error.shortfall, source_account=code)))
+    return result
 
 
 def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tuple[str, Guidance]:

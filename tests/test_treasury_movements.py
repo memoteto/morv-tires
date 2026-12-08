@@ -75,6 +75,22 @@ class TreasuryMovementsTest(unittest.TestCase):
                 self.move(**(args | {"funding": funding}))
         self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
 
+    def test_supplemental_sources_exclude_unfunded_accounts_and_transfer_destination(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        self.fund("1210", 100)
+        self.n += 1
+        self.fund("1220", 100)
+        with self.assertRaises(treasury.FundingRequired) as ctx:
+            self.move(kind="transfer", amount=1_000_100, other_account="1210")
+        options = [option for _label, option in treasury.supplemental_sources(self.con, self.admin, ctx.exception)]
+        self.assertEqual(options, [treasury.SupplementalFunding(100, partner_id=partner.id),
+                                   treasury.SupplementalFunding(100, source_account="1220")])
+        self.assertEqual(treasury.supplemental_sources(self.con, self.cashier, ctx.exception), [])
+        with self.assertRaises(TreasuryError):
+            self.move(kind="transfer", amount=1_000_100, other_account="1210",
+                      funding=treasury.SupplementalFunding(100, source_account="1210"))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+
     def test_supplementary_transfer_uses_only_actual_source_balance(self):
         self.fund("1210", 100)
         posted = self.move(kind="expense", amount=1_000_100, other_account="5210",

@@ -159,6 +159,62 @@ class TreasuryConfirmationTest(unittest.TestCase):
     def count(self):
         return self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0]
 
+    def test_funding_action_is_left_of_review_and_never_default(self):
+        from dataclasses import replace
+        detail = replace(CASH, kind="error", proceed_label="تغطية العجز", split_actions=True)
+        from morv.ui.guidance_dialog import GuidanceDialog
+        from morv.ui.widgets import dispose
+        from PySide6.QtCore import Qt
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        dlg = GuidanceDialog(detail)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.show()
+        self.app.processEvents()
+        self.assertGreater(dlg.primary.x(), dlg.proceed.x())
+        self.assertTrue(dlg.primary.isDefault())
+        self.assertFalse(dlg.proceed.autoDefault())
+
+    def test_supplemental_funding_dialog_posts_both_movements_once(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        partner = treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        dlg = self.movement()
+
+        def select(dialog):
+            self.assertIsNone(dialog.selected)
+            self.assertFalse(dialog.confirm_btn.isEnabled())
+            dialog.source.setCurrentIndex(1)
+            self.assertFalse(dialog.confirm_btn.isEnabled())
+            dialog.actual.setChecked(True)
+            self.assertTrue(dialog.confirm_btn.isEnabled())
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True) as shown, \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.save()
+        self.assertEqual(shown.call_args.args[1].proceed_label, "تغطية العجز")
+        self.assertIsNotNone(dlg.saved.funding_id)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 150_000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_cancel_funding_selector_preserves_draft_and_writes_nothing(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import treasury
+        treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        dlg = self.movement()
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", return_value=QDialog.DialogCode.Rejected):
+            dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.count(), 0)
+        self.assertEqual((dlg.amount.text(), dlg.memo.text()), ("5000", "تحويل اختبار"))
+
     def test_review_keeps_the_form_and_only_actual_funding_allows_posting(self):
         from unittest import mock
         from morv.infra import ledger, treasury

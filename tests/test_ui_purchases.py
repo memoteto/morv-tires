@@ -841,6 +841,29 @@ class PurchasesUiTest(unittest.TestCase):
                 self.assertIn(expected, refusal_text(dlg, self.shown))
                 self.assertEqual((self.invoices(), self.movements()), (0, []))
 
+    def test_purchase_funding_selector_posts_invoice_and_both_movements(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        partner = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        dlg = self.payment_dialog("50")
+
+        def select(dialog):
+            dialog.source.setCurrentIndex(1)
+            dialog.actual.setChecked(True)
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 5000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_unfunded_account_refuses_and_only_actual_funding_allows_posting(self):
         from unittest import mock
 

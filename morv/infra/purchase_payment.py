@@ -15,6 +15,7 @@ class PurchaseFundingRequired(PurchaseError):
     def __init__(self, error: treasury.FundingRequired):
         super().__init__(str(error))
         self.guidance = error.guidance
+        self.funding_error = error
 
 
 @dataclass(frozen=True)
