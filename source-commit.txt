@@ -1,0 +1,5 @@
+source_ref=fix/stab01-supplier-dialog-lifetime
+source_sha=d7cf27edf0f4a67eb290ef9e672d113eaceb1f85
+checkout_sha=e32f555c8200b696cc881c193482947ba7ef2f52
+run_id=48139842470
+run_attempt=1
