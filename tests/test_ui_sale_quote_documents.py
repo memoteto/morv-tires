@@ -121,7 +121,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             return {a.text(): a for _, group in widget._action_groups
                     for button in group if button.menu() for a in button.menu().actions()}
 
-        self.assertIn("نقل إلى المحذوفات", menu(page))
+        self.assertIn("حذف العرض", menu(page))
         self.assertNotIn("أرشفة العرض", menu(page))
         before = {t: self.con.execute(f"SELECT * FROM {t}").fetchall() for t in
                   ("sales", "journal_entries", "journal_lines", "stock_lots", "stock_issues")}
@@ -136,7 +136,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
             return dialog.result()
 
         with patch.object(QuoteStorageDialog, "exec", confirm):
-            menu(page)["نقل إلى المحذوفات"].trigger()
+            menu(page)["حذف العرض"].trigger()
         self.assertEqual(page.filter_combo.currentData(), "trash")
         self.assertEqual([r[0] for r in page.model.rows], [qid])
         self.assertEqual(page.fetch(self.con, "", "all", 0), [])
