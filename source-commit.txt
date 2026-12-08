@@ -1,0 +1,5 @@
+source_ref=feat/cfg01-sales-options
+source_sha=0c20b5ba0aa952949c459e8eae9013c00717e36f
+checkout_sha=8c71fb7063da0962ff7739075cffdc3076d3449e
+run_id=48106614393
+run_attempt=1
