@@ -60,6 +60,51 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(current['terms'],original['terms'])
         self.assertEqual(before,{table:self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in before})
 
+    def test_shared_discount_controls_preserve_tax_and_switch_exact_amounts(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.core.rfq import Discount, QuoteTerms
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.discount_input import AmountOrPercentRow
+        from morv.ui.rfq_dialogs import QuoteOptionsDialog
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        args = self.f.args(terms=QuoteTerms(price_mode='exclusive', invoice_discount=Discount('percent', 500)))
+        args['lines'] = (replace(args['lines'][0], discount=Discount('percent', 1000),
+                                 tax_rate_bp=1400, deductible=True),)
+        saved = rfq.save_quote(self.f.con, self.f.by, **args)
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        row = window._rows[0]
+        unit = row['discount_unit']
+        total_unit = window.term_editors['invoice_discount_kind'][0]
+        self.assertIsInstance(unit.parentWidget(), AmountOrPercentRow)
+        self.assertIsInstance(total_unit.parentWidget(), AmountOrPercentRow)
+        self.assertEqual((unit.text(), total_unit.text()), ('%', '%'))
+        self.assertEqual(window.lines(), original['lines'])
+        self.assertEqual(window.read_terms(), original['terms'])
+
+        def inspect(dialog):
+            labels = [label.text() for label in dialog.findChildren(QLabel)]
+            for removed in ('الخصم والضريبة', 'نوع الخصم', 'قابلية خصم الضريبة'):
+                self.assertNotIn(removed, labels)
+            return 1
+
+        with patch.object(QuoteOptionsDialog, 'exec', inspect):
+            window.edit_line(row)
+        self.assertEqual(window.lines(), original['lines'])
+        before = self.f.con.total_changes
+        unit.click()
+        total_unit.click()
+        row['discount'].setText('10.00')
+        window.term_editors['invoice_discount'][0].setText('5.00')
+        self.assertEqual((unit.text(), total_unit.text()), ('ج.م', 'ج.م'))
+        self.assertEqual(window.lines()[0].discount, Discount('amount', 1000))
+        self.assertEqual(window.read_terms().invoice_discount, Discount('amount', 500))
+        self.assertTrue(window.lines()[0].deductible)
+        self.assertEqual(window.lines()[0].tax_rate_bp, 1400)
+        window.refresh()
+        self.assertEqual(self.f.con.total_changes, before)
+
     def test_new_supplier_registration_preserves_offer_editor(self):
         from morv.ui.purchases_page import _NewSupplierDialog
 

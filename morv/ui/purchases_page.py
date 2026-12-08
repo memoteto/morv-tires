@@ -26,6 +26,7 @@ from morv.ui import icons
 from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
+from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   QuickPartyDialog, create_party_from_search, party_field)
@@ -263,32 +264,6 @@ class _NewSupplierDialog(QuickPartyDialog):
 
     def _save(self):
         self.save()
-
-
-def _amount_or_percent_row(label: str = "", placeholder: str = "0.00", *,
-                           percent_only: bool = False) -> tuple[QWidget, QLineEdit, QPushButton]:
-    """An amount-or-percent input row, shared by the line and invoice discount inputs."""
-    row = QWidget()
-    h = QHBoxLayout(row)
-    h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(4)
-    if label:
-        h.addWidget(muted(label))
-    edit = ltr_edit(placeholder)
-    h.addWidget(edit, 1)
-    unit_btn = QPushButton("%" if percent_only else "ج.م")
-    unit_btn.setObjectName("stepperBtn")
-    unit_btn.setCheckable(True)
-    unit_btn.setFixedWidth(34)
-    if percent_only:
-        unit_btn.setProperty("percentToggle", True)
-        unit_btn.setAccessibleName("الخصم بالنسبة المئوية")
-        unit_btn.setToolTip("مفعّل: نسبة مئوية؛ غير مفعّل: مبلغ")
-    else:
-        unit_btn.setToolTip("بالمبلغ أو كنسبة من قيمة السطر")
-        unit_btn.toggled.connect(lambda on, b=unit_btn: b.setText("%" if on else "ج.م"))
-    h.addWidget(unit_btn)
-    return row, edit, unit_btn
 
 
 def _resolve_amount_or_percent(edit: QLineEdit, unit_btn: QPushButton, base: int) -> int | None:

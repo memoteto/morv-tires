@@ -12,6 +12,7 @@ from morv.core.text import ltr
 from morv.infra import rfq, settings, suppliers
 from morv.infra.rfq_pricing import quote_amounts
 from morv.ui.adaptive_layout import AdaptiveFields, InvoiceWorkspace
+from morv.ui.discount_input import amount_or_percent_row
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
@@ -122,19 +123,11 @@ class SupplierQuoteDialog(Modal):
         self.mode = combo(PRICE_MODES)
         self.mode.setCurrentIndex(self.mode.findData(self.terms.price_mode))
         body.addWidget(field('أساس الضريبة', self.mode))
-        self.term_editors, entries = term_fields(self.terms)
+        self.term_editors, entries = term_fields(self.terms, symbol_discount=True)
         self.subtotal, self.discount_total, self.before_tax, self.tax_value = (QLabel('—') for _ in range(4))
         self.subtotal_row = kv_row('الإجمالي قبل الخصم', self.subtotal)
         body.addWidget(self.subtotal_row)
-        discount_kind = self.term_editors['invoice_discount_kind'][0]
-        for value, label in (('amount', 'مبلغ'), ('percent', 'نسبة %')):
-            discount_kind.setItemText(discount_kind.findData(value), label)
-        discount_controls = QWidget()
-        discount_layout = QHBoxLayout(discount_controls)
-        discount_layout.setContentsMargins(0, 0, 0, 0)
-        discount_layout.setSpacing(LAYOUT['document_metric_gap'])
-        discount_layout.addWidget(discount_kind)
-        discount_layout.addWidget(self.term_editors['invoice_discount'][0], 1)
+        discount_controls = self.term_editors['invoice_discount'][0].parentWidget()
         body.addWidget(field('خصم العرض', discount_controls))
         body.addWidget(kv_row('الشحن', self.term_editors['freight_amount'][0]))
         self.discount_total_row = kv_row('إجمالي الخصم', self.discount_total)
@@ -152,7 +145,7 @@ class SupplierQuoteDialog(Modal):
         self.terms_hint = muted('')
         self.terms_hint.setWordWrap(True)
         body.addWidget(self.terms_hint)
-        basic = {self.term_editors[k][0] for k in ('invoice_discount_kind', 'invoice_discount', 'freight_amount')}
+        basic = {discount_controls, self.term_editors['freight_amount'][0]}
         self.order_tiers_button = icon_button('شرائح خصم العرض', 'fa6-percent')
         self.order_tiers_button.clicked.connect(self.edit_order_tiers)
         self.terms_dialog = QuoteOptionsDialog('شروط إضافية',
@@ -172,7 +165,9 @@ class SupplierQuoteDialog(Modal):
         self.summary_footer.add_action(self.cancel_btn)
         self.mode.currentIndexChanged.connect(self.schedule)
         for editor, kind in self.term_editors.values():
-            (editor.currentIndexChanged if kind == 'combo' else editor.textChanged).connect(self.schedule)
+            signal = editor.currentIndexChanged if kind == 'combo' else (
+                editor.toggled if kind == 'toggle' else editor.textChanged)
+            signal.connect(self.schedule)
         return box
 
     def _add_row(self, item_id, _kind, name, saved=None):
@@ -201,9 +196,10 @@ class SupplierQuoteDialog(Modal):
         price = ltr_edit('غير مقدم')
         price.setText(_value(line.unit_price))
         layout.addWidget(price)
-        discount = ltr_edit('0.00')
+        discount_controls, discount, discount_unit = amount_or_percent_row()
         discount.setText(_value(line.discount.value))
-        layout.addWidget(discount)
+        discount_unit.setChecked(line.discount.kind == 'percent')
+        layout.addWidget(discount_controls)
         tax = QLabel('—', widget)
         tax.hide()
         total = QLabel('—')
@@ -212,7 +208,7 @@ class SupplierQuoteDialog(Modal):
         remove.setToolTip('حذف السطر')
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, line=line, name=name, dot=dot, qty=qty, price=price,
-                   discount=discount, tax=tax, total=total, options=options)
+                   discount=discount, discount_unit=discount_unit, tax=tax, total=total, options=options)
         self._rows.append(row)
         self.line_table.register_sale_row(widget, tax)
         self.line_table.rows.insertWidget(self.line_table.rows.count()-1, widget)
@@ -221,14 +217,14 @@ class SupplierQuoteDialog(Modal):
         for control in (dot, price, discount):
             control.textChanged.connect(self.schedule)
         qty.textChanged.connect(self.schedule)
+        discount_unit.toggled.connect(self.schedule)
         self._row_hint(row)
         self.schedule()
 
     def _row_hint(self, row):
         line = row['line']
-        row['discount'].setToolTip('نسبة %' if line.discount.kind == 'percent' else 'مبلغ بالجنيه')
-        row['options'].setText('شرائح' if line.tiers else '%' if line.discount.kind == 'percent' else '')
-        row['options'].setToolTip('شرائح الكمية والضريبة ونوع الخصم وشروط الصنف')
+        row['options'].setText('شرائح' if line.tiers else '')
+        row['options'].setToolTip('شرائح الكمية وشروط الصنف')
 
     def remove_row(self, row):
         self._rows.remove(row)
@@ -248,10 +244,6 @@ class SupplierQuoteDialog(Modal):
 
     def edit_line(self, row):
         line = row['line']
-        discount_kind = combo([('amount', 'مبلغ'), ('percent', 'نسبة %')])
-        discount_kind.setCurrentIndex(discount_kind.findData(line.discount.kind))
-        deduction = combo([(None, 'غير محددة'), (True, 'قابلة للخصم'), (False, 'غير قابلة للخصم')])
-        deduction.setCurrentIndex(deduction.findData(line.deductible))
         notes = QLineEdit(line.notes)
         share = ltr_edit()
         share.setText(_value(line.freight_share))
@@ -265,15 +257,12 @@ class SupplierQuoteDialog(Modal):
             if dialog.exec():
                 staged[:] = [tuple(dialog.tiers), dialog.mode.currentData()]
         tier.clicked.connect(edit_tiers)
-        dialog = QuoteOptionsDialog('تفاصيل الصنف', [('الخصم والضريبة', [
-            ('نوع الخصم', discount_kind), ('قابلية خصم الضريبة', deduction)]),
-            ('شروط إضافية', [('شرائح الأسعار', tier), ('المطابقة', conformity),
+        dialog = QuoteOptionsDialog('تفاصيل الصنف', [('شروط إضافية', [('شرائح الأسعار', tier), ('المطابقة', conformity),
                              ('حصة الشحن اليدوي', share), ('ملاحظات', notes)])], self)
         try:
             if dialog.exec():
                 try:
-                    updated = replace(line, discount=Discount(discount_kind.currentData(), line.discount.value),
-                        deductible=deduction.currentData(), conformity=conformity.currentData(),
+                    updated = replace(line, conformity=conformity.currentData(),
                         freight_share=parse_money(share.text()) if share.text().strip() else None,
                         notes=notes.text(), tiers=staged[0], tier_mode=staged[1])
                     updated.validate()
@@ -303,7 +292,8 @@ class SupplierQuoteDialog(Modal):
             line = replace(old, available_qty=int(row['qty'].text()),
                 unit_price=parse_money(row['price'].text()) if row['price'].text().strip() else None,
                 dot=row['dot'].text().strip() or None,
-                discount=Discount(old.discount.kind, parse_money(row['discount'].text() or '0')))
+                discount=Discount('percent' if row['discount_unit'].isChecked() else 'amount',
+                                  parse_money(row['discount'].text() or '0')))
             if self.mode.currentData() in ('inclusive', 'exclusive') and line.tax_rate_bp is None:
                 line = replace(line, tax_rate_bp=self.default_tax)
             line.validate()
@@ -351,7 +341,7 @@ class SupplierQuoteDialog(Modal):
                     self.economic_row.show()
                 messages = list(result.warnings)
                 if result.economic is None:
-                    messages.append('حدد قابلية خصم الضريبة للمقارنة الاقتصادية')
+                    messages.append('المقارنة حسب المبلغ المستحق؛ قابلية خصم الضريبة غير محددة')
                 self.terms_hint.setText('\n'.join(messages))
             except ValueError as error:
                 self.terms_hint.setText(str(error))
