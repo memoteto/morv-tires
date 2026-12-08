@@ -23,6 +23,7 @@ class Comparison:
     metadata: dict
     need_items: dict
     need_sources: tuple
+    payable_only: bool = False
 
 
 def _arguments(selection, needs, matches):
@@ -154,12 +155,19 @@ def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisor
         offers.append(Offer(revision, supplier, f'{name} · عرض {identity}', decode_terms(terms),
             tuple(r[1] for r in lines), tuple(r[0] for r in lines), state, expires,
             supplier if advisory or not independent else None, tuple(r[2] for r in lines)))
+    payable_only = advisory and any(
+        line.deductible is None for offer in offers if offer.terms.price_mode in ('inclusive', 'exclusive')
+        for line in offer.lines if line.available_qty and line.unit_price is not None)
+    if payable_only:
+        # Rank every candidate on the same cash basis; keep the sealed source lines unchanged.
+        offers = [replace(offer, lines=tuple(replace(line, deductible=False) for line in offer.lines))
+                  if offer.terms.price_mode in ('inclusive', 'exclusive') else offer for offer in offers]
     stamp = [(lid, v['lot_token'], v['group_token'], v['used'], v['group_used']) for lid, v in sources.items()]
     token = rfq._hash('advisory-comparison-v1' if advisory else 'comparison-v1', selection, [(n.item_id,n.qty,n.minimum_year,n.notes) for n in needs],
                       sorted(links), stamp, commitments, need_items, origins, [tuple(h[8:]) for h in headers], today)
     return Comparison(selection, needs, tuple(offers), items, sources, tuple(sorted(links)), token, today,
         {h[1]:dict(offer_id=h[0],reference=h[11],issued=h[12],expires=h[6],independence=h[7]) for h in headers},
-        need_items, source_needs)
+        need_items, source_needs, payable_only)
 
 
 def approve(con, by, *, selection, needs, matches=(), expected_token, request_key, method, picks,

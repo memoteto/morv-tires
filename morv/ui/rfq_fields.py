@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount
+from morv.ui.discount_input import amount_or_percent_row
 from morv.ui.widgets import ltr_edit
 
 PRICE_MODES = [('unknown', 'غير محدد'), ('none', 'دون ضريبة'),
@@ -40,15 +41,25 @@ def combo(options):
     return widget
 
 
-def term_fields(terms):
+def term_fields(terms, *, symbol_discount=False):
     editors, entries = {}, []
     for name, caption, kind in DEFINITIONS:
         value = terms.invoice_discount.value if name == 'invoice_discount' else getattr(terms, name)
+        if symbol_discount and name == 'invoice_discount':
+            row, editor, unit = amount_or_percent_row()
+            editor.setText(fmt(value))
+            unit.setChecked(terms.invoice_discount.kind == 'percent')
+            editors[name] = (editor, kind)
+            editors['invoice_discount_kind'] = (unit, 'toggle')
+            entries.append((caption, row))
+            continue
         editor = ltr_edit() if kind != 'text' else QLineEdit()
         editor.setText('' if value is None else fmt(value) if 'money' in kind or kind == 'discount' else str(value))
         editors[name] = (editor, kind)
         entries.append((caption, editor))
     for name, options in CHOICES.items():
+        if symbol_discount and name == 'invoice_discount_kind':
+            continue
         editor = combo(options)
         value = terms.invoice_discount.kind if name == 'invoice_discount_kind' else getattr(terms, name)
         editor.setCurrentIndex(editor.findData(value))
@@ -62,6 +73,8 @@ def read_terms(base, mode, editors):
     for name, (editor, kind) in editors.items():
         if kind == 'combo':
             values[name] = editor.currentData()
+        elif kind == 'toggle':
+            values[name] = 'percent' if editor.isChecked() else 'amount'
         elif kind == 'text':
             values[name] = editor.text()
         elif kind.startswith('optional') and not editor.text().strip():

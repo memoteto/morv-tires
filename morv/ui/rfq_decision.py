@@ -92,7 +92,6 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             options.extend([('آخر شراء والمخزون',self.show_item_history,True),
                             ('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
                             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
-                            ('تحديث المقارنة',lambda:self.invalidate('suggestion'),True),
                             ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
                             ('اختيار الدفعات والكميات',lambda:self.open_lots(self.table.view.currentIndex()),True),
                             ('ربط البدائل',self.edit_matches,True),
@@ -103,7 +102,9 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.advisory_actions = {action.text():action for action in self.options_button.menu().actions()}
             self.advisory_alert = False
             self.options_button.menu().aboutToShow.connect(self.update_advisory_options)
-        self.reload_button = icon_button('تحديث','fa6-clock')
+        self.reload_button = icon_button('' if advisory else 'تحديث','fa6-arrows-rotate')
+        self.reload_button.setToolTip('تحديث المقارنة')
+        self.reload_button.setAccessibleName('تحديث المقارنة')
         for button in (self.search_button,self.best_button,self.suggest_button,self.details_button,
                        self.financial_button,self.options_button,self.reload_button):
             row.addWidget(button)
@@ -113,7 +114,6 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.suggest_button.hide()
         if advisory:
             self.search_button.hide()
-            self.reload_button.hide()
             self.details_button.hide()
             self.best_button.hide()
             self.suggest_button.hide()
@@ -216,7 +216,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     def _wire(self, advisory):
         self.best_button.clicked.connect(lambda:self.invalidate('best_complete'))
         self.suggest_button.clicked.connect(lambda:self.invalidate('suggestion'))
-        self.reload_button.clicked.connect(lambda:self.invalidate('manual'))
+        self.reload_button.clicked.connect(lambda:self.invalidate('suggestion' if advisory else 'manual'))
         self.reason.textChanged.connect(self.update_approval)
         self.shortfall.toggled.connect(self.update_approval)
         self.timer = QTimer(self,singleShot=True,interval=0)
@@ -355,6 +355,9 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             message = note or ('اختيار يدوي تقديري' if plan else 'أدخل الكميات المطلوبة لحساب المقارنة.')
             if plan and not plan.complete:
                 message += ' · لا يغطي الاحتياج كاملًا'
+        if data.payable_only:
+            message = 'المقارنة حسب المبلغ المستحق؛ قابلية خصم الضريبة غير محددة. ' + message.replace(
+                'أقل تكلفة محسوبة بين الموردين', 'أقل مبلغ مستحق محسوب بين الموردين')
         dot_hints = dot_notes(data.needs, data.offers, plan, data.today) if plan and data.needs else ()
         self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else '')
                           +('\nملاحظة DOT:\n'+'\n'.join(dot_hints) if dot_hints else ''))
@@ -392,9 +395,9 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     def _advisory_tail(self, plan, found):
         if self.advisory:
             self.advisory_alert = bool(self.wanted() and (
-                not plan or not plan.complete or plan.warnings or
+                self.data.payable_only or not plan or not plan.complete or plan.warnings or
                 (self.operation=='suggestion' and not self.advisory_proven)))
-            if self.advisory_proven and self.operation=='suggestion':
+            if self.advisory_proven and self.operation=='suggestion' and not self.data.payable_only:
                 self.status.hide()
             self.update_advisory_options()
 

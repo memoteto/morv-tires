@@ -53,6 +53,45 @@ class DecisionUiTest(unittest.TestCase):
         self.assertIsNone(window.saved)
         self.assertEqual(self.f.con.total_changes,before)
 
+    def test_advisory_refresh_and_payable_basis_with_unknown_deduction(self):
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui.rfq_financial_details import FinancialDetailsDialog
+        choices = []
+        for i, (mode, price, deductible) in enumerate((
+                ('exclusive', 10000, True), ('inclusive', 10500, None))):
+            saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args(
+                supplier_id=self.f.f.suppliers[i], terms=QuoteTerms(price_mode=mode),
+                lines=(QuoteLine(None, 'tax-test', 10, price, offered_item_id=self.f.f.items[0],
+                                 tax_rate_bp=1400, deductible=deductible),)))
+            choices.append((saved.offer_id, saved.revision_id))
+        window = own_widget(self, DecisionDialog(self.session, tuple(choices), advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda: window.data is not None and window.ready_serial == window.serial))
+        before = self.f.con.total_changes
+        self.quantity(window, 4)
+        self.assertTrue(window.plan.complete)
+        self.assertEqual(window.plan.payable, 42000)
+        self.assertTrue(window.status.isVisibleTo(window))
+        self.assertIn('المبلغ المستحق', window.status.text())
+        self.assertTrue(window.economic_heading.isHidden())
+        self.assertTrue(window.distributed_economic.isHidden())
+        self.assertTrue(window.reload_button.isVisibleTo(window))
+        self.assertFalse(window.reload_button.icon().isNull())
+        self.assertEqual(window.reload_button.text(), '')
+        self.assertNotIn('تحديث المقارنة', window.advisory_actions)
+        serial = window.serial
+        window.reload_button.click()
+        self.assertGreater(window.serial, serial)
+        self.assertTrue(wait_until(lambda: window.ready_serial == window.serial))
+        self.assertEqual(window.plan.payable, 42000)
+        detail = own_widget(self, FinancialDetailsDialog('test', window.financial_rows(),
+            window.plan.economic, window.plan.payable, advisory=True, payable_only=True))
+        self.assertTrue(detail.values['deductible_tax'][0].isHidden())
+        self.assertTrue(detail.values['economic'][0].isHidden())
+        self.assertEqual(self.f.con.total_changes, before)
+
     def test_advisory_automatic_side_by_side_owner_example(self):
         from PySide6.QtCore import Qt
         from morv.core.money import fmt

@@ -90,7 +90,7 @@ def choose_lots(window, index):
             f'المطابقة: {dict(match="مطابق",different="مختلف",unknown="غير مؤكد")[line.conformity]}',
             f'الخصم: {fmt(line.discount.value)} {"%" if line.discount.kind=="percent" else "ج.م"}',
             'معدل الضريبة: '+('غير محدد' if line.tax_rate_bp is None else fmt(line.tax_rate_bp)+'%'),
-            'خصم الضريبة: '+{None:'غير محدد',True:'قابلة للخصم',False:'غير قابلة للخصم'}[line.deductible],
+            'خصم الضريبة: '+{None:'غير محدد',True:'قابلة للخصم',False:'غير قابلة للخصم'}[source['line'].deductible],
             'نصيب الشحن اليدوي: '+('وفق شروط العرض' if line.freight_share is None else fmt(line.freight_share)+' ج.م'),
             'شرائح السعر: '+('لكل الوحدات' if line.tier_mode=='all_units' else 'تدريجية')+' · '+
                 '، '.join(f'من {tier.minimum}: {fmt(tier.unit_price)} ج.م' for tier in line.tiers),
