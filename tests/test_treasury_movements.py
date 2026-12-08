@@ -197,12 +197,46 @@ class TreasuryMovementsTest(unittest.TestCase):
         with self.assertRaises(TreasuryError):
             self.move(request_key="abc", kind="transfer", amount=1, other_account="1210")
 
-    def test_paying_from_an_account_that_cannot_cover_it_needs_confirmation(self):
-        with self.assertRaises(NeedsConfirmation) as ctx:
-            self.move(kind="transfer", amount=5_000_000, other_account="1210")
-        self.assertIn("لا يكفي", ctx.exception.warnings[0])
-        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
-        self.move(kind="transfer", amount=5_000_000, other_account="1210", confirmed=True)
+    def test_cash_shortfall_cannot_be_overridden_by_confirmation(self):
+        for confirmed in (False, True):
+            with self.assertRaisesRegex(TreasuryError, "لا يكفي"):
+                self.move(kind="transfer", amount=1_000_001, other_account="1210", confirmed=confirmed)
+            self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 0)
+            self.assertEqual(ledger.account_balance(self.con, "1110"), 1_000_000)
+
+    def test_cash_exact_balance_is_allowed(self):
+        self.move(kind="transfer", amount=1_000_000, other_account="1210")
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_backdated_cash_outflow_cannot_use_later_funding(self):
+        with self.assertRaisesRegex(TreasuryError, "لا يكفي"):
+            self.move(kind="expense", amount=1, other_account="5210",
+                      movement_date="2026-10-31", confirmed=True)
+
+    def test_bank_warning_remains_confirmable(self):
+        with self.assertRaises(NeedsConfirmation):
+            self.move(kind="transfer", amount=1, money_account="1210", other_account="1110")
+        self.move(kind="transfer", amount=1, money_account="1210", other_account="1110", confirmed=True)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), -1)
+
+    def test_protected_accounts_refuse_unfunded_outflows(self):
+        for account in ("1130", "1230"):
+            with self.assertRaisesRegex(TreasuryError, "لا يكفي"):
+                self.move(kind="transfer", amount=1, money_account=account,
+                          other_account="1210", confirmed=True)
+            self.assertEqual(ledger.account_balance(self.con, account), 0)
+
+    def test_cannot_reverse_spent_partner_funding(self):
+        partner = treasury.add_partner(self.con, self.admin, "ممول")
+        funding = self.move(kind="partner_deposit", amount=1, partner_id=partner.id)
+        self.move(kind="expense", amount=1_000_001, other_account="5210")
+        with self.assertRaisesRegex(TreasuryError, "لا يكفي"):
+            treasury.reverse_movement(self.con, self.admin, request_key=self.key(),
+                                      movement_id=funding.id, memo="خطأ")
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 1)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_supplier_payment_above_the_balance_is_a_confirmed_advance(self):
         s = self.supplier()
