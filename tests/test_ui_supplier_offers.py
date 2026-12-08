@@ -119,7 +119,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertNotIn('options', window._rows[0])
 
     def test_new_supplier_registration_preserves_offer_editor(self):
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
 
         window = self.dialog()
         self.assertEqual(window.supplier.text(), "")

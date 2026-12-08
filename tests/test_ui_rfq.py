@@ -21,7 +21,7 @@ class RfqUiTest(unittest.TestCase):
 
     def test_request_registers_supplier_and_preserves_selection(self):
         from unittest.mock import patch
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         from morv.ui.rfq_dialogs import RequestDialog
         from morv.infra import suppliers
 

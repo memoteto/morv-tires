@@ -8,11 +8,8 @@ from morv.infra import sale_view, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
+from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.widgets import muted_icon, space_button_icon
-
-PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
-                  "credit": "آجل", "installment": "تقسيط"}
-
 
 class SalesPage(ListPage):
     title = "فواتير البيع والمرتجعات"

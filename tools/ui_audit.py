@@ -35,7 +35,7 @@ def _dialogs(session, item_id):
     from morv.ui.purchase_return_dialogs import ReversePurchaseReturnDialog
     from morv.ui.opening_dialogs import ReverseOpeningDialog
     from morv.ui.interest_dialogs import ReverseInterestDialog
-    from morv.ui.purchases_page import _NewSupplierDialog
+    from morv.ui.party_search import _NewSupplierDialog
     from datetime import datetime
     from types import SimpleNamespace
     from morv.ui.lot_price_dialog import LotPriceDialog

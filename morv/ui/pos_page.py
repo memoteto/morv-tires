@@ -23,15 +23,11 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, create_party_from_search, party_field, phone_query)
+                                  create_party_from_search, party_field)
 from morv.ui.notifications import notify
+from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
-TIER_ATTR = {"retail": "price_retail", "wholesale": "price_wholesale", "super": "price_super"}
-TIER_LABELS = {"retail": "قطاعي (تجزئة)", "wholesale": "جملة", "super": "جملة الجملة"}
-TIER_SHORT = {"retail": "قطاعي", "wholesale": "جملة", "super": "جملة الجملة"}
-PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة / ماكينة POS", "transfer": "تحويل / محفظة", "wallet": "محفظة",
-                  "credit": "آجل", "installment": "تقسيط"}
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
                  "installment": "يُفتح العقد بعد الاعتماد"}
@@ -39,18 +35,6 @@ KIND_TABS = (("الكل", None), ("إطارات", "tire"), ("بطاريات", "b
 
 
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
-
-
-class QuickCustomerDialog(QuickPartyDialog):
-    def __init__(self, session, query, parent=None):
-        digits = phone_query(query)
-        super().__init__(session, "العميل", "" if digits.isdigit() else query,
-                         digits if digits.isdigit() else "", customers.CustomerError,
-                         consent_kind="customer", parent=parent)
-
-    def _create_party(self, name, mobile):
-        return customers.create(self.session.con, self.session.user,
-                                customers.Customer(None, name, mobile), **self.wa.save_options())
 
 
 class PosPage(QWidget):
@@ -430,7 +414,7 @@ class PosPage(QWidget):
         c = QComboBox()
         if first_blank:
             c.addItem("— لا —", None)
-        for key, label in PAYMENT_LABELS.items():
+        for key, label in POS_PAYMENT_LABELS.items():
             if first_blank and key == "installment":
                 continue
             c.addItem(icons.icon("cash", ICON_PRIMARY, 20), label, key)
@@ -823,8 +807,7 @@ class PosPage(QWidget):
         row["price_edit"].setText(row["auto_price"])
 
     def _tier_price(self, retail, wholesale, super_price):
-        prices = {"price_retail": retail, "price_wholesale": wholesale, "price_super": super_price}
-        return prices[TIER_ATTR[self.tier]] or retail
+        return tier_price(self.tier, retail, wholesale, super_price)
 
     def _tier_price_text(self, item_id: int) -> str:
         try:

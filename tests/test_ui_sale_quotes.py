@@ -57,7 +57,7 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
         from unittest.mock import patch
 
         from morv.infra import sale_quotes
-        from morv.ui.pos_page import QuickCustomerDialog
+        from morv.ui.party_search import QuickCustomerDialog
         from morv.ui.sale_quote_dialog import SaleQuoteDialog
 
         item = self.con.execute("SELECT id FROM items WHERE code='SV-1'").fetchone()[0]
