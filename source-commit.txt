@@ -1,0 +1,5 @@
+source_ref=fix/fqa07-list-auto-column-sizing
+source_sha=29d338c6fdbb7b2eb0e6293c03a60e604a0348af
+checkout_sha=5eaef99ae265ef3ace4f011df012a11fb7a435d0
+run_id=48028299582
+run_attempt=1
