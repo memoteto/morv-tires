@@ -36,10 +36,10 @@ class OnePrimaryPerPageTest(unittest.TestCase):
         win.resize(1366, 768)
         win.show()
         problems = []
-        for key, _title, _icon, _phase in NAV:
+        for key in [*(entry[0] for entry in NAV), "pos"]:
             win.go_key(key)
             self.app.processEvents()
-            page = win.pages[key]
+            page = win.pages["sales"].form_page if key == "pos" else win.pages[key]
             shown = [b.text() for b in page.findChildren(QPushButton)
                      if b.objectName() in PRIMARY_NAMES and b.isVisibleTo(page)]
             if len(shown) > 1:

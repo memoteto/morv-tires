@@ -97,7 +97,7 @@ class IntegratedUxTest(unittest.TestCase):
 
         self.win.go_key("pos")
         self.app.processEvents()
-        pos = self.win.pages["pos"]
+        pos = self.win.pages["sales"].form_page
         self.activate(self.win)
         self.assertTrue(wait_until(pos.item_search.hasFocus))
         start = perf_counter()

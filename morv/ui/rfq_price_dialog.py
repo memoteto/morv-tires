@@ -12,6 +12,7 @@ from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import DateEdit, muted, muted_icon
 from morv.ui.workers import run_async
 
+PRICE_HISTORY_TITLE = "العروض السابقة"
 PAGE = 100
 SOURCES = (("الكل", None), ("عروض الموردين", "quote"), ("فواتير الشراء الفعلية", "invoice"))
 
@@ -110,7 +111,7 @@ class _PriceHistoryContent:
         self.note.setText(f"النتائج المعروضة: {self.page*PAGE+1}–{self.page*PAGE+min(len(rows),PAGE)}"
                           if rows else "لا توجد أسعار مطابقة.")
         if not self.session.can("purchases.rfq.view"):
-            self.note.setText("لا تملك صلاحية عرض تاريخ الأسعار.")
+            self.note.setText("لا تملك صلاحية عرض العروض السابقة.")
         elif not rfq_prices.can_see_purchases(self.session.con,self.session.user):
             self.note.setText("أسعار الشراء الفعلية تتطلب صلاحية الشراء أو رؤية التكلفة؛ المعروض عروض الموردين فقط.")
 
@@ -144,6 +145,6 @@ class PriceHistoryPanel(_PriceHistoryContent, QWidget):
 
 class PriceHistoryDialog(_PriceHistoryContent, DocumentTableDialog):
     def __init__(self, session, parent=None, *, item_id=None, item_name='', source=None):
-        super().__init__('تاريخ أسعار الموردين', parent)
+        super().__init__(PRICE_HISTORY_TITLE, parent)
         self._build_history(session, item_id=item_id, item_name=item_name, source=source)
         self.add_close_footer()

@@ -132,6 +132,93 @@ class ShellTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             w.go_key("not_a_page")
 
+    def test_sales_owns_pos_and_both_entry_points_resume_one_draft(self):
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.shell import NAV
+
+        w = self.window()
+        w.show()
+        self.app.processEvents()
+        self.assertNotIn("pos", w.pages)
+        self.assertNotIn("pos", [entry[0] for entry in NAV])
+        w.go_key("sales")
+        workspace = w.pages["sales"]
+        self.assertIsNone(workspace.form_page)
+        self.assertTrue(workspace.list_page.add_btn.isVisible())
+        self.assertTrue(workspace.list_page.add_btn.isEnabled())
+        self.assertEqual(workspace.list_page.add_btn.text(), "فاتورة بيع جديدة")
+        workspace.list_page.add_btn.click()
+        form = workspace.form_page
+        self.assertIs(w.stack.currentWidget(), workspace)
+        self.assertIs(workspace.currentWidget(), form)
+        self.assertFalse(workspace.tabs.isVisible())
+        self.assertEqual(NAV[w.nav.currentRow()][0], "sales")
+        form.note.setText("مسودة تجريبية")
+        key = form._request_key
+        w.go_key("home")
+        quick = w.pages["home"].findChild(QPushButton, "qaMain")
+        self.assertIsNotNone(quick)
+        quick.click()
+        self.assertIs(workspace.currentWidget(), form)
+        self.assertEqual(form.note.text(), "مسودة تجريبية")
+        self.assertEqual(form._request_key, key)
+        w.go_key("sales")
+        self.assertIs(workspace.currentWidget(), workspace.tabs)
+        workspace.list_page.add_btn.click()
+        self.assertIs(workspace.currentWidget(), form)
+        self.assertEqual(form._request_key, key)
+        with patch("morv.ui.pos_page.confirm_discard_invoice", return_value=False):
+            form.cancel_btn.click()
+        self.assertIs(workspace.currentWidget(), form)
+        self.assertEqual(form.note.text(), "مسودة تجريبية")
+        with patch("morv.ui.pos_page.confirm_discard_invoice", return_value=True):
+            form.cancel_btn.click()
+        self.assertIs(workspace.currentWidget(), workspace.tabs)
+        self.assertIs(workspace.tabs.currentWidget(), workspace.list_page)
+        self.assertFalse(form.has_draft())
+        self.assertNotEqual(form._request_key, key)
+
+    def test_sales_entry_points_respect_live_permission_and_readonly(self):
+        from unittest.mock import PropertyMock
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        actor = users.create_user(self.con, self.user, "clerk", "موظف", "Clerk12345", "cashier")
+        users.set_permission(self.con, self.user, actor.id, "sales.post", False)
+        self.session = Session(self.con, actor)
+        w = self.window()
+        w.go_key("sales")
+        workspace = w.pages["sales"]
+        self.assertFalse(workspace.list_page.add_btn.isEnabled())
+        self.assertFalse(workspace.open_form())
+        w.go_key("home")
+        w.dashboard_navigate("pos")
+        self.assertIs(w.stack.currentWidget(), w.pages["home"])
+        self.assertIsNone(workspace.form_page)
+        users.set_permission(self.con, self.user, actor.id, "sales.post", True)
+        w.go_key("sales")
+        self.assertTrue(workspace.list_page.add_btn.isEnabled())
+        workspace.list_page.add_btn.click()
+        form = workspace.form_page
+        self.assertIs(workspace.currentWidget(), form)
+        form.note.setText("مسودة محفوظة في الذاكرة")
+        users.set_permission(self.con, self.user, actor.id, "sales.post", False)
+        w._sync_license_mode()
+        self.assertIs(workspace.currentWidget(), workspace.tabs)
+        self.assertEqual(form.note.text(), "مسودة محفوظة في الذاكرة")
+        self.assertFalse(workspace.list_page.add_btn.isEnabled())
+        users.set_permission(self.con, self.user, actor.id, "sales.post", True)
+        with patch.object(Session, "readonly", new_callable=PropertyMock, return_value=True):
+            w._sync_license_mode()
+            self.assertFalse(workspace.list_page.add_btn.isEnabled())
+            self.assertFalse(workspace.open_form())
+            w.go_key("home")
+            w.dashboard_navigate("pos")
+            self.assertIs(w.stack.currentWidget(), w.pages["home"])
+        w.dashboard_navigate("pos")
+        self.assertIs(workspace.currentWidget(), form)
+        self.assertEqual(form.note.text(), "مسودة محفوظة في الذاكرة")
+
     def test_theme_persists(self):
         from morv.infra import settings
         w = self.window()
@@ -166,6 +253,8 @@ class NavDataTest(unittest.TestCase):
             self.assertIn(icon_name, paths)
             self.assertNotIn(icon_name, {"sun", "moon", "collapse", "expand"})
         self.assertNotIn("backup", [e[0] for e in nav])
+        self.assertNotIn("pos", [e[0] for e in nav])
+        self.assertEqual(len(nav), 10)
 
 
 if __name__ == "__main__":

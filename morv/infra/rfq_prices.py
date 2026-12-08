@@ -41,7 +41,7 @@ def history(con, by, *, item_id=None, supplier_id=None, start=None, end=None, so
             today=None, item_text=None):
     """Raw unit prices, newest first; actual purchases need cost permission, quotes need RFQ view."""
     if by is None or not has_permission(con, by, "purchases.rfq.view"):
-        raise RfqError("لا تملك صلاحية عرض تاريخ الأسعار")
+        raise RfqError("لا تملك صلاحية عرض العروض السابقة")
     if source not in (None, "quote", "invoice"):
         raise RfqError("مصدر السعر غير معروف")
     integer(limit, "حجم الصفحة", 1, MAX_PAGE)
