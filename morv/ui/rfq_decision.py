@@ -1,5 +1,7 @@
 """Independent need entry and supplier decision matrix with centrally priced purchase plans."""
 
+from dataclasses import replace
+
 from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit
@@ -48,6 +50,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.session, self.selection, self.saved = session, selection, None
         self.data, self.entries, self.picks, self.matches = None, [], {}, {}
         self.raw_cells = {}
+        self.dot_warnings = {}
         self.cells, self.eligible_cells, self.ranking = {}, {}, {}
         self.plan, self.method, self.operation = None, 'manual', 'manual'
         self.serial, self.ready_serial, self.running = 0, -1, False
@@ -89,8 +92,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             ('استيراد احتياج من طلب RFQ',self.import_needs,True)]
         if advisory:
             options = [options[i] for i in (3,5)]
-            options.extend([('آخر شراء والمخزون',self.show_item_history,True),
-                            ('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
+            options.extend([('الأصناف المشتركة والمطلوبة',lambda:self.prepare_items(common=True),True),
                             ('كل الأصناف المعروضة',lambda:self.prepare_items(common=False),True),
                             ('بحث / إضافة صنف',lambda:self.search_button.setChecked(not self.search_button.isChecked()),True),
                             ('اختيار الدفعات والكميات',lambda:self.open_lots(self.table.view.currentIndex()),True),
@@ -140,14 +142,16 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         widths = (max(180,fm.horizontalAdvance('الصنف والمقاس')+20),
                   max(fm.horizontalAdvance('الكمية'),fm.horizontalAdvance('المطلوبة'))+36 if advisory
                   else fm.horizontalAdvance('المطلوب')+24,
-                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'))+48)
+                  max(fm.horizontalAdvance('آخر شراء'),fm.horizontalAdvance('المخزون'),
+                      fm.horizontalAdvance('لا يوجد شراء سابق') if advisory else 0)+48)
         self.table = FrozenDocumentTable(self.proxy,self.totals,widths,self,
             summary_caption='تكلفة الكميات المطلوبة' if advisory else 'إجمالي المطلوب من كل مورد',
-            hidden_prefix_columns=(2,) if advisory else ())
+            hidden_prefix_columns=(1,) if advisory else (),
+            fit_all_suppliers=advisory)
         self.editor = DecisionEditor(self.table.view,self)
         self.table.view.setItemDelegate(self.editor)
         self.need_editor = DecisionEditor(self.table.fixed,self)
-        self.table.fixed.setItemDelegateForColumn(1,self.need_editor)
+        self.table.fixed.setItemDelegateForColumn(self.matrix.quantity_column,self.need_editor)
         triggers = (QAbstractItemView.EditTrigger.CurrentChanged | QAbstractItemView.EditTrigger.SelectedClicked |
                     QAbstractItemView.EditTrigger.EditKeyPressed | QAbstractItemView.EditTrigger.AnyKeyPressed)
         self.table.fixed.setEditTriggers(triggers)
@@ -326,6 +330,9 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.totals.beginResetModel()
         self.data, self.plan = data, plan
         self.raw_cells = {}
+        self.dot_warnings = {data.offers[p.offer_index].line_ids[p.line_index]:
+                             dot_notes(data.needs,data.offers,replace(plan,picks=(p,)),data.today)
+                             for p in plan.picks} if self.advisory and plan else {}
         for source in data.sources.values():
             self.raw_cells.setdefault((source['revision_id'],source['item']['id']),[]).append(source)
         if not self.entries:
@@ -466,7 +473,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         suffix = f' · {max(0,len(lines)-2)} تنبيه — الخيارات: تفاصيل التنبيهات' if len(lines)>1 else ''
         if self.advisory and not text.startswith('تعذر'):
             if not self.wanted():
-                headline = 'اكتب الكمية المطلوبة في الجدول؛ تُحسب النتيجة تلقائيًا.'
+                headline = 'انقر على الصنف لتحديد الكمية المطلوبة؛ تُحسب النتيجة تلقائيًا.'
         self.status.setText(headline+suffix)
         self.status.show()
 

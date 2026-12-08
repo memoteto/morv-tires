@@ -540,6 +540,18 @@ def capture(out):
                                             info['advisory_layout']['summary_left'] != 0 or
                                             abs(info['advisory_layout']['summary_bottom_gap']) > LAYOUT['document_spacing']):
                                         raise RuntimeError(f'{tag}: comparison summary not at bottom left: '+str(info['advisory_layout']))
+                                    info['advisory_layout'].update(
+                                        window_size=list(root.size().toTuple()),
+                                        supplier_minimum=table.supplier_minimum,
+                                        supplier_viewport=table.view.viewport().width(),
+                                        horizontal_range=table.view.horizontalScrollBar().maximum(),
+                                        vertical_range=table.view.verticalScrollBar().maximum())
+                                    if not table.fixed.isColumnHidden(1) or table.fixed.isColumnHidden(2):
+                                        raise RuntimeError(f'{tag}: quantity/history column visibility incorrect')
+                                    if (table.view.viewport().width() >=
+                                            table.supplier_minimum * (root.matrix.columnCount()-3)
+                                            and table.view.horizontalScrollBar().maximum()):
+                                        raise RuntimeError(f'{tag}: unnecessary horizontal scrolling')
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
                                     if len({w.geometry().right() for w in economic_values})>1:
                                         raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')

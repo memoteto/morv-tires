@@ -92,12 +92,14 @@ class NeedsMixin:
     def edit_selected_need(self):
         index = self.table.fixed.currentIndex()
         if index.isValid():
-            self.edit_need(index.siblingAtColumn(0))
+            from morv.ui.rfq_decision_options import edit_need
+            self.finish_editors()
+            edit_need(self,self.proxy.mapToSource(index).row())
         else:
             self.notice.show_message('حدد الصنف المطلوب أولًا')
 
     def edit_need(self, index):
-        if index.isValid() and index.column()==0:
+        if index.isValid() and index.column()==0 and not self.advisory:
             from morv.ui.rfq_decision_options import edit_need
             edit_need(self,self.proxy.mapToSource(index).row())
 

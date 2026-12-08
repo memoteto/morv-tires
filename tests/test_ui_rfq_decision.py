@@ -33,7 +33,7 @@ class DecisionUiTest(unittest.TestCase):
 
     def quantity(self, window, value):
         from PySide6.QtCore import Qt
-        self.assertTrue(window.matrix.setData(window.matrix.index(0,1),value,Qt.ItemDataRole.EditRole))
+        self.assertTrue(window.matrix.setData(window.matrix.index(0,window.matrix.quantity_column),value,Qt.ItemDataRole.EditRole))
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
 
     def test_advisory_dialog_auto_calculates_without_approval_or_receipt(self):
@@ -115,11 +115,12 @@ class DecisionUiTest(unittest.TestCase):
         before = self.f.con.total_changes
         for row,entry in enumerate(window.entries):
             value = 10 if entry['item_id']==self.f.f.items[0] else 5
-            self.assertTrue(window.matrix.setData(window.matrix.index(row,1),value,Qt.ItemDataRole.EditRole))
+            self.assertTrue(window.matrix.setData(window.matrix.index(row,window.matrix.quantity_column),value,Qt.ItemDataRole.EditRole))
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
         self.assertTrue(window.best_button.isHidden())
         self.assertTrue(window.suggest_button.isHidden())
-        self.assertTrue(window.table.fixed.isColumnHidden(2))
+        self.assertTrue(window.table.fixed.isColumnHidden(1))
+        self.assertFalse(window.table.fixed.isColumnHidden(2))
         self.assertTrue(window.result_card.isVisible())
         self.assertEqual(window.plan.payable,4115000)
         self.assertEqual(min(r.plan.payable for r in window.ranking.values() if r.plan),4560000)
@@ -153,6 +154,63 @@ class DecisionUiTest(unittest.TestCase):
         window.invalidate('suggestion')
         self.assertTrue(window.result_card.isHidden())
         self.assertTrue(wait_until(lambda:window.ready_serial==window.serial))
+
+    def test_advisory_reference_quantity_history_and_warning_preserve_plan(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq, rfq_prices
+        from morv.ui import theme
+        from morv.ui.rfq_decision import DecisionDialog
+        from morv.ui.rfq_decision_models import DOT_WARNING_ROLE
+        item = self.f.f.items[0]
+        selection = []
+        for i, (price, dot) in enumerate(((10000,'2324'),(12500,'2325'))):
+            saved = rfq.save_quote(self.f.con,self.f.by,**self.f.args(
+                supplier_id=self.f.f.suppliers[i],terms=QuoteTerms(price_mode='none'),
+                lines=(QuoteLine(None,'lot',10,price,offered_item_id=item,dot=dot,conformity='match'),)))
+            selection.append((saved.offer_id,saved.revision_id))
+        window = own_widget(self,DecisionDialog(self.session,tuple(selection),advisory=True))
+        window.show()
+        self.assertTrue(wait_until(lambda:window.data is not None and window.ready_serial==window.serial))
+        self.assertTrue(window.table.fixed.isColumnHidden(1))
+        self.assertFalse(window.table.fixed.isColumnHidden(2))
+        self.assertTrue(window.matrix.flags(window.matrix.index(0,0)) & Qt.ItemFlag.ItemIsEditable)
+        self.assertFalse(window.matrix.flags(window.matrix.index(0,2)) & Qt.ItemFlag.ItemIsEditable)
+        self.assertFalse(window.matrix.setData(window.matrix.index(0,1),4,Qt.ItemDataRole.EditRole))
+        before = self.f.con.total_changes
+        self.quantity(window,4)
+        self.assertEqual(window.plan.payable,40000)
+        self.assertIn('المطلوب: ',window.matrix.index(0,0).data())
+        index = window.matrix.index(0,3)
+        self.assertTrue(index.data(DOT_WARNING_ROLE))
+        self.assertEqual(index.data(Qt.ItemDataRole.BackgroundRole),QColor(theme.current_colors()['warn_soft']))
+        self.assertIn('2324',index.data())
+        self.assertNotIn('أقدم من دفعة أخرى',index.data())
+        self.assertIn('أقدم',index.data(Qt.ItemDataRole.ToolTipRole))
+        point = rfq_prices.PricePoint('invoice','2026-01-01','supplier','item',2,20000,
+                                      rfq_prices.BASIS['none'],'2324','invoice','REF')
+        window.references.set_data({item:rfq_prices.ItemReference(2,(point,),True)})
+        self.assertIn('200.00',window.matrix.index(0,2).data())
+        self.assertIn('2026-01-01',window.matrix.index(0,2).data())
+        self.assertIn('50.00%',index.data())
+        self.assertIn('37.50%',window.matrix.index(0,4).data())
+        self.assertEqual(window.plan.payable,40000)
+        with patch('morv.ui.rfq_references.PriceHistoryDialog') as history:
+            window.references.open_history(window.proxy.index(0,2))
+            self.assertEqual(history.call_args.kwargs['item_id'],item)
+            history.return_value.exec.assert_called_once()
+        for points in ((replace(point,basis=rfq_prices.BASIS['inclusive']),),
+                       (point,replace(point,unit_price=21000))):
+            window.references.set_data({item:rfq_prices.ItemReference(2,points,True)})
+            self.assertNotIn('%',index.data())
+        window.references.set_data({item:rfq_prices.ItemReference(2,(point,),True)})
+        with patch.object(window.session,'can',return_value=False):
+            window.references.check_access()
+        self.assertNotIn('200.00',window.matrix.index(0,2).data())
+        self.assertNotIn('%',index.data())
+        self.assertEqual(self.f.con.total_changes,before)
 
     def test_advisory_selected_price_and_dot_match_actual_plan(self):
         from morv.core.rfq import QuoteLine
