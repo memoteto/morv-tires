@@ -5,7 +5,7 @@ sales,المبيعات: فواتير ومرتجعات,العمليات,28a-sale-
 sale_quotes,المبيعات: عروض الأسعار,العمليات,28b-sale-quote,code_read,documented,no,yes
 purchases,المشتريات: فواتير,العمليات,25-purchase-invoice,code_read,documented,run,yes
 purchase_returns,مرتجع المورد,العمليات,26-purchase-return,code_read,documented,run,missing
-purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,missing
+purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,yes
 inventory_items,المخزون: الأصناف,العمليات,22-items,code_read,documented,no,yes
 inventory_lots,المخزون: الدفعات DOT,العمليات,23-dot-lots,code_read,documented,run,yes
 inventory_stock,المخزون: الجرد والتسويات,العمليات,29f-stock-adjustment,code_read,documented,run,yes

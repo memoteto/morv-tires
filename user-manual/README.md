@@ -17,3 +17,7 @@ commit `724a4ae4ffc51597f7dd85ce438059db98b16297`
 ([visual audit](https://github.com/memoteto/morv-tires/actions/runs/48133012695)),
 with fictional data and numbered callouts. This provenance covers only
 `assets/shots/start-*.png`; earlier captures still need a current-source review.
+
+The supplier-offer chapter's `rfq-2-*.png` and `rfq-3*.png` are three
+more fictional-data captures from the same main commit and visual audit,
+from the 1366×768 light-theme sample set.
