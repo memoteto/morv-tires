@@ -142,6 +142,7 @@ class AdvisoryMixin:
 
     def show_advisory_amounts(self, single, current, single_proven, current_proven):
         tax_columns = any(plan and plan.economic != plan.payable for plan in (single, current))
+        self.payable_heading.setText('المبلغ المستحق' if self.data.payable_only else 'المبلغ المتوقع')
         self.payable_heading.setVisible(tax_columns or self.data.payable_only)
         self.economic_heading.setVisible(tax_columns)
         self.single_total.setText(self.advisory_amount(single, single_proven) if single else 'لا يوجد عرض كامل مؤهل')

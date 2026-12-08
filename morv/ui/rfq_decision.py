@@ -57,9 +57,11 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self._closed, self._key = False, None
 
     def _build_actions(self, session, advisory):
-        self.status = muted('جار تحميل العروض المحددة؛ لا يحجز فتح المقارنة أي كمية.')
-        self.status.setWordWrap(True)
-        self.body.addWidget(self.status)
+        self.status = None
+        if not advisory:
+            self.status = muted('جار تحميل العروض المحددة؛ لا يحجز فتح المقارنة أي كمية.')
+            self.status.setWordWrap(True)
+            self.body.addWidget(self.status)
         row = QHBoxLayout()
         self.search_button = icon_button('إضافة صنف','fa6-plus')
         self.search_button.setCheckable(True)
@@ -255,7 +257,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.advisory_proven = False
             self.advisory_alert = False
             self.financial_button.setText('أفضل الأسعار')
-            self.status.show()
+            if direct_choice is not None or operation=='suggestion':
+                self.notice.show_message('')
             self.update_advisory_options()
             self.totals.beginResetModel()
             self.totals.endResetModel()
@@ -264,7 +267,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
                     self.matrix.index(self.matrix.rowCount()-1,self.matrix.columnCount()-1),[])
         self.legend.setText('الأخضر ✓: الاختيار المقترح.' if self.advisory else 'الأخضر ✓: مختار للشراء.')
         self.legend.setToolTip('')
-        self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
+        if self.status is not None:
+            self.status.setText('جار التحقق من الاحتياج ومصادر المقارنة…')
         self.timer.start()
 
     def refresh(self):
@@ -372,6 +376,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         dot_hints = dot_notes(data.needs, data.offers, plan, data.today) if plan and data.needs else ()
         self.set_feedback(message+('\nتنبيهات:\n'+'\n'.join(plan.warnings) if plan and plan.warnings else '')
                           +('\nملاحظة DOT:\n'+'\n'.join(dot_hints) if dot_hints else ''))
+        if self.advisory and self.direct_choice is not None and not note.startswith('اختيار يدوي'):
+            self.notice.show_message(note or 'لم يتأكد الاختيار المطلوب', 'warn')
         self.reason_field.setVisible(bool(plan) and (self.method=='manual' or bool(plan.warnings) or not plan.complete))
         self.shortfall_field.setVisible(bool(plan) and (not plan.complete or bool(plan.warnings)))
         self.shortfall.setText('أعتمد الكميات المختارة رغم النقص والتنبيهات' if plan and not plan.complete else
@@ -407,9 +413,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         if self.advisory:
             self.advisory_alert = bool(self.wanted() and (
                 self.data.payable_only or not plan or not plan.complete or plan.warnings or
-                (self.operation=='suggestion' and not self.advisory_proven)))
-            if self.advisory_proven and self.operation=='suggestion' and not self.data.payable_only:
-                self.status.hide()
+                any(self.dot_warnings.values()) or (self.operation=='suggestion' and not self.advisory_proven)))
             self.update_advisory_options()
 
     def clear_picks(self):
@@ -471,13 +475,14 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
 
     def set_feedback(self, text):
         self.feedback = text
+        if self.advisory:
+            if text.startswith('تعذر'):
+                self.notice.show_message(text)
+            return
         self.status.setToolTip(text)
         lines = text.splitlines()
         headline = lines[0][:120] if lines else ''
         suffix = f' · {max(0,len(lines)-2)} تنبيه — الخيارات: تفاصيل التنبيهات' if len(lines)>1 else ''
-        if self.advisory and not text.startswith('تعذر'):
-            if not self.wanted():
-                headline = 'حدد المطلوب أسفل اسم الصنف، ثم انقر على عرض المورد لتبديل الاختيار.'
         self.status.setText(headline+suffix)
         self.status.show()
 
