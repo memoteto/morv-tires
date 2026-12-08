@@ -29,7 +29,7 @@ def _context(con, by, quote_id, revision_id):
         raise WhatsAppError(str(error)) from error
     if quote["revision_id"] != revision_id:
         raise WhatsAppError("تغير إصدار العرض؛ أعد فتحه")
-    if quote["expired"] or quote["state"] not in ("draft", "sent", "accepted"):
+    if quote["location"] != "active" or quote["expired"] or quote["state"] not in ("draft", "sent", "accepted"):
         raise WhatsAppError("العرض غير صالح للمشاركة؛ راجع حالته")
     cid = quote["customer_id"]
     row = con.execute("SELECT name FROM customers WHERE id=? AND active=1", (cid,)).fetchone()

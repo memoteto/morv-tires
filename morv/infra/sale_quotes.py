@@ -63,6 +63,37 @@ def _require_manage(con, by):
     require(con, by, "sales.quote.manage", QuoteError)
 
 
+def _storage_available(con):
+    # Historical migration fixtures still use the quote API before migration 67.
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='sale_quote_storage_events'").fetchone() is not None
+
+
+def _storage(con, quote_id):
+    if not _storage_available(con):
+        return 0, "active"
+    return con.execute("SELECT id,location FROM sale_quote_storage_events WHERE quote_id=? "
+                       "ORDER BY id DESC LIMIT 1", (quote_id,)).fetchone() or (0, "active")
+
+
+def _require_active(con, quote_id):
+    if _storage(con, quote_id)[1] != "active":
+        raise QuoteError("استعد العرض قبل تعديله أو تغيير حالته")
+
+
+def _has_activity(con, quote_id):
+    # A draft can have a prior accepted revision or an external handoff intent.
+    return bool(con.execute(
+        "SELECT EXISTS (SELECT 1 FROM sale_quote_events e JOIN sale_quote_revisions r ON r.id=e.revision_id "
+        "WHERE r.quote_id=?) OR EXISTS (SELECT 1 FROM audit_log a WHERE "
+        "(a.action='whatsapp.contact.sale_quote' AND "
+        "CASE WHEN json_valid(a.detail) THEN json_extract(a.detail,'$.document_id') END=?) OR "
+        "(a.action='email.send.begin' AND a.entity='email.delivery' AND "
+        "CASE WHEN json_valid(a.detail) THEN json_extract(a.detail,'$.kind') END='sale_quote' AND "
+        "CASE WHEN json_valid(a.detail) THEN json_extract(a.detail,'$.reference') END "
+        "GLOB printf('SQ-%06d-R*',?)))", (quote_id, quote_id, quote_id)).fetchone()[0])
+
+
 def _calculation(con, by, lines, discount, basis):
     if not lines:
         raise QuoteError("أضف صنفًا واحدًا على الأقل")
@@ -177,6 +208,7 @@ def save_quote(con, by, *, request_key, issued, expires, lines, expected_totals,
             quote_id = con.execute("INSERT INTO sale_quotes(user_id) VALUES(?)", (by.id,)).lastrowid
             revision = 1
         else:
+            _require_active(con, quote_id)
             previous = con.execute("SELECT id,revision_no FROM sale_quote_revisions WHERE quote_id=? "
                                    "ORDER BY revision_no DESC LIMIT 1", (quote_id,)).fetchone()
             if previous is None or previous[0] != expected_revision:
@@ -209,21 +241,29 @@ def get_quote(con, by, quote_id, *, revision_id=None):
         raise QuoteError("إصدار العرض غير موجود")
     state = _recorded_state(con, row[0])
     expired = row[3] < date.today().isoformat()
+    storage_event_id, location = _storage(con, quote_id)
     return dict(quote_id=quote_id, number=f"SQ-{quote_id:06d}", revision_id=row[0], revision_no=row[1],
                 issued=row[2], expires=row[3], customer_id=row[4], customer=json.loads(row[5]),
                 lines=json.loads(row[6]), totals=json.loads(row[7]), notes=row[8], reason=row[9],
-                expired=expired, recorded_state=state, state=_effective_state(state, expired))
+                expired=expired, recorded_state=state, state=_effective_state(state, expired),
+                location=location, storage_event_id=storage_event_id)
 
 
-def list_quotes(con, by, *, query="", state="all", limit=300, offset=0):
+def list_quotes(con, by, *, query="", state="all", location="active", limit=300, offset=0):
     require(con, by, "sales.quote.view", QuoteError)
     query = _text(query, "البحث", 200).lower()
     _integer(limit, "عدد العروض", 1)
     _integer(offset, "موضع الصفحة")
     if state not in ("all", "draft", "sent", "accepted", "rejected", "cancelled", "expired"):
         raise QuoteError("حالة العرض غير معروفة")
+    if location not in ("active", "archive", "trash"):
+        raise QuoteError("موضع العرض غير معروف")
+    storage = ("coalesce((SELECT se.location FROM sale_quote_storage_events se "
+               "WHERE se.quote_id=q.quote_id ORDER BY se.id DESC LIMIT 1),'active')"
+               if _storage_available(con) else "'active'")
     return con.execute(
-        "WITH latest AS (SELECT q.*,coalesce((SELECT e.state FROM sale_quote_events e "
+        "WITH latest AS (SELECT q.*, " + storage + " AS location, "
+        "coalesce((SELECT e.state FROM sale_quote_events e "
         "WHERE e.revision_id=q.id ORDER BY e.id DESC LIMIT 1),'draft') AS recorded_state "
         "FROM sale_quote_revisions q WHERE q.revision_no=(SELECT max(r.revision_no) "
         "FROM sale_quote_revisions r WHERE r.quote_id=q.quote_id)), "
@@ -231,11 +271,11 @@ def list_quotes(con, by, *, query="", state="all", limit=300, offset=0):
         "THEN 'expired' ELSE recorded_state END AS effective_state FROM latest) "
         "SELECT q.quote_id,printf('SQ-%06d',q.quote_id),json_extract(q.customer_snapshot,'$.name'),"
         "q.issued,q.expires,q.total,q.id,q.revision_no,q.effective_state FROM statuses q "
-        "WHERE (?='all' OR q.effective_state=?) "
+        "WHERE q.location=? AND (?='all' OR q.effective_state=?) "
         "AND (instr(lower(printf('SQ-%06d',q.quote_id)),?)>0 "
         "OR instr(lower(json_extract(q.customer_snapshot,'$.name')),?)>0) "
         "ORDER BY q.quote_id DESC LIMIT ? OFFSET ?",
-        (date.today().isoformat(), state, state, query, query, min(limit, 300), offset)).fetchall()
+        (date.today().isoformat(), location, state, state, query, query, min(limit, 300), offset)).fetchall()
 
 
 def _recorded_state(con, revision_id):
@@ -283,6 +323,7 @@ def set_state(con, by, *, quote_id, expected_revision, request_key, state, reaso
             if old[1:] != (quote_id, expected_revision, state, reason):
                 raise QuoteError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
             return old[0]
+        _require_active(con, quote_id)
         row = con.execute("SELECT id,expires FROM sale_quote_revisions WHERE quote_id=? "
                           "ORDER BY revision_no DESC LIMIT 1", (quote_id,)).fetchone()
         if row is None or row[0] != expected_revision:
@@ -300,6 +341,74 @@ def set_state(con, by, *, quote_id, expected_revision, request_key, state, reaso
         audit(con, by, "sale.quote." + state, "sale_quote", quote_id,
               _json({"revision_id": row[0], "reason": reason}))
         return event_id
+
+
+_STORAGE_PERMISSIONS = {"archive": "sales.quote.archive", "trash": "sales.quote.delete",
+                        "active": "sales.quote.restore"}
+
+
+def _require_storage(con, by, location):
+    _require_manage(con, by)
+    require(con, by, _STORAGE_PERMISSIONS[location], QuoteError)
+
+
+def storage_actions(con, by, quote_id):
+    quote = get_quote(con, by, quote_id)
+    if quote["location"] != "active":
+        return ("active",)
+    if quote["state"] in ("rejected", "expired", "cancelled"):
+        return ("archive",)
+    if quote["state"] == "draft" and not _has_activity(con, quote_id):
+        return ("trash",)
+    return ()
+
+
+def move_quote(con, by, *, quote_id, expected_revision, expected_state, expected_storage_event,
+               request_key, location, reason):
+    if location not in _STORAGE_PERMISSIONS:
+        raise QuoteError("موضع العرض غير معروف")
+    _require_storage(con, by, location)
+    _integer(quote_id, "العرض", 1)
+    _integer(expected_revision, "الإصدار المتوقع", 1)
+    _integer(expected_storage_event, "حدث نقل العرض المتوقع")
+    if expected_state not in _TRANSITIONS:
+        raise QuoteError("حالة العرض غير معروفة")
+    key = _text(request_key, "مفتاح الطلب", 200)
+    reason = _text(reason, "سبب نقل العرض")
+    if len(key) < 8 or not reason:
+        raise QuoteError("مفتاح الطلب وسبب نقل العرض مطلوبان")
+    digest = hashlib.sha256(_json((by.id, quote_id, expected_revision, expected_state,
+                                   expected_storage_event, location, reason)).encode()).hexdigest()
+    with transaction(con):
+        _require_storage(con, by, location)
+        old = con.execute("SELECT id,payload_hash FROM sale_quote_storage_events WHERE request_key=?",
+                          (key,)).fetchone()
+        if old:
+            if old[1] != digest:
+                raise QuoteError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
+            return old[0]
+        quote = get_quote(con, by, quote_id)
+        if (quote["revision_id"], quote["state"], quote["storage_event_id"]) != (
+                expected_revision, expected_state, expected_storage_event):
+            raise QuoteError("تغير العرض؛ أعد تحميله")
+        if location not in storage_actions(con, by, quote_id):
+            raise QuoteError("لا يمكن نقل العرض بهذه الطريقة؛ راجع حالته وسجل تداوله")
+        event = con.execute(
+            "INSERT INTO sale_quote_storage_events(quote_id,revision_id,previous_event_id,previous_location,"
+            "location,expected_state,request_key,payload_hash,reason,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (quote_id, expected_revision, expected_storage_event, quote["location"], location,
+             expected_state, key, digest, reason, by.id)).lastrowid
+        action = {"archive": "archive", "trash": "trash", "active": "restore"}[location]
+        audit(con, by, "sale.quote." + action, "sale_quote", quote_id,
+              _json({"revision_id": expected_revision, "reason": reason, "storage_event_id": event}))
+        return event
+
+
+def storage_history(con, by, quote_id):
+    require(con, by, "sales.quote.view", QuoteError)
+    _integer(quote_id, "العرض", 1)
+    return con.execute("SELECT id,revision_id,previous_location,location,reason,user_id,created_at "
+                       "FROM sale_quote_storage_events WHERE quote_id=? ORDER BY id", (quote_id,)).fetchall()
 
 
 def history(con, by, quote_id):
