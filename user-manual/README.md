@@ -21,3 +21,6 @@ with fictional data and numbered callouts. This provenance covers only
 The supplier-offer chapter's `rfq-2-*.png` and `rfq-3*.png` are three
 more fictional-data captures from the same main commit and visual audit,
 from the 1366×768 light-theme sample set.
+
+The illustrated purchase invoice and treasury chapters use `purchase-*.png`
+and `treasury-*.png` from the 1366×768 light-theme part of the same visual audit.
