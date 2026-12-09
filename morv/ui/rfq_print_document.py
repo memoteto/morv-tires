@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from morv.core.money import fmt
 from morv.infra.reports import MONEY
+from morv.infra.rfq_documents import SupplierDocument
 from morv.ui import print_doc
 
 
@@ -11,15 +12,15 @@ def identity(branding):
 
 
 def document(table):
-    # The reviewed projection is the only source; never compute hypothetical offer totals.
+    # All fields come from the same reviewed, supplier-only data projection.
     layouts = {
-        "email_supplier_offer": ("تأكيد بيانات العرض", "تأكيد بيانات عرض ", (36, 12, 17, 20, 15)),
+        "email_supplier_offer": ("تأكيد بيانات العرض", "تأكيد بيانات عرض ", (30, 10, 12, 17, 12, 19)),
         "email_award": ("بيان الاعتماد", "بيان اعتماد مورد ", (30, 10, 10, 10, 10, 10, 20)),
     }
-    if table.key not in layouts:
+    if not isinstance(table, SupplierDocument) or table.key not in layouts:
         raise ValueError("نوع مستند المورد غير مدعوم")
     title, prefix, widths = layouts[table.key]
-    if not table.title.startswith(prefix) or len(table.headers) != len(widths):
+    if not table.title.startswith(prefix) or len(table.headers) != len(widths) or not table.document_date:
         raise ValueError("بيانات مستند المورد غير صالحة")
     rows = []
     for kind, cells in table.rows:
@@ -30,5 +31,7 @@ def document(table):
             else fmt(value) if col == MONEY and type(value) is int else str(value)
             for col, value in zip(table.kinds, cells, strict=True)))
     grid = print_doc.DocumentGrid(table.headers, widths, tuple(rows))
-    return print_doc.Document(title, table.title.removeprefix(prefix), "", grid=grid,
-                              intro=table.subtitle, contact_in_header=True)
+    return print_doc.Document(title, table.title.removeprefix(prefix), table.document_date,
+                              info=list(table.info), grid=grid, totals=list(table.totals),
+                              payment_details=list(table.payment_details), note=table.subtitle,
+                              contact_in_header=True)

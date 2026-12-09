@@ -503,8 +503,14 @@ def capture(out):
                                     raise RuntimeError(f'{tag}: short sample occupies a full A4 sheet')
                                 if not root.document.grid or root.document.grid.headers != root.preview_table.headers:
                                     raise RuntimeError(f'{tag}: commercial grid does not match supplier projection')
+                                if not root.document.date or not root.document.totals:
+                                    raise RuntimeError(f'{tag}: commercial date or summary missing')
+                                if not dict(root.document.info).get('المورد'):
+                                    raise RuntimeError(f'{tag}: commercial supplier field missing')
                                 info['share_geometry'] = {
                                     'window': list(root.size().toTuple()),
+                                    'info_fields': [label for label, _ in root.document.info],
+                                    'summary_fields': [label for label, _ in root.document.totals],
                                     'viewport': list(root.preview_area.viewport().size().toTuple()),
                                     'pages': root.page_count,
                                     'document_pixels': list(root.image.size().toTuple()),

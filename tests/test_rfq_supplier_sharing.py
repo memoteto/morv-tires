@@ -87,6 +87,84 @@ class SupplierCommunicationTest(unittest.TestCase):
         self.assertEqual(before, tuple(self.con.iterdump()))
 
 
+    def test_external_documents_have_canonical_party_fields_and_original_supplier_totals(self):
+        from morv.core.money import fmt
+        from morv.core.rfq import Discount
+        from morv.infra import rfq_purchase, supplier_offers, suppliers
+        from morv.infra.rfq_pricing import quote_amounts
+
+        quote = supplier_offers.get_offer(self.con, self.by, self.offer)
+        terms = replace(quote["terms"], price_mode="exclusive", invoice_discount=Discount(value=500),
+                        freight_amount=200, payment_method="نقدي", lead_days=2)
+        line = replace(quote["lines"][0], tax_rate_bp=1400, deductible=None)
+        saved = rfq.save_quote(self.con, self.by, **self.f.f.f.args(
+            reference="STRUCTURED", terms=terms, lines=(line,)))
+        before = self.f.snapshot()
+        _, _, table = rfq_documents.external_offer(self.con, self.by, saved.offer_id, saved.revision_id)
+        party = suppliers.get(self.con, self.supplier)
+        self.assertEqual(dict(table.info)["المورد"], party.name)
+        self.assertEqual(dict(table.info)["الموبايل"], party.mobile)
+        self.assertEqual(dict(table.info)["مرجع العرض"], "STRUCTURED")
+        self.assertEqual(table.document_date, quote["issued"])
+        self.assertNotIn("العنوان", dict(table.info))
+        self.assertEqual(dict(table.payment_details)["طريقة الدفع"], "نقدي")
+        self.assertEqual(dict(table.payment_details)["التوريد"], "2 يومًا")
+        amounts = quote_amounts((line,), terms, (line.available_qty,))
+        self.assertIsNone(amounts.economic)
+        self.assertEqual(table.rows[0][1][-1], amounts.line_payables[0])
+        totals = dict(table.totals)
+        self.assertEqual(totals["الخصم"], fmt(amounts.discounts))
+        self.assertEqual(totals["الشحن"], fmt(amounts.freight))
+        self.assertEqual(totals["ضريبة القيمة المضافة"], fmt(amounts.tax))
+        self.assertEqual(totals["الإجمالي التقديري"], fmt(amounts.payable) + " ج.م")
+        self.assertNotIn("الاقتصادي", repr(table))
+        self.assertEqual(before, self.f.snapshot())
+
+        data = self.f.f.load()
+        mixed = self.f.f.approve(data, picks=((data.offers[0].line_ids[0], 2),
+                                              (data.offers[1].line_ids[0], 2)))
+        before = self.f.snapshot()
+        for source in (self.f.f.a, self.f.f.b):
+            party_id, _, award = rfq_documents.external_award(self.con, self.by, mixed.award_id,
+                                                               source.revision_id)
+            expected = rfq_purchase._basket(self.con, mixed.award_id, source.revision_id)
+            self.assertEqual(party_id, expected["supplier_id"])
+            self.assertEqual(dict(award.info)["المورد"], suppliers.get(self.con, party_id).name)
+            self.assertEqual(dict(award.totals)["الكمية المعتمدة"], "2")
+            self.assertEqual(dict(award.totals)["الكمية المتبقية"], "2")
+            self.assertEqual(dict(award.totals)["إجمالي المستحق الأصلي"],
+                             fmt(expected["price"].payable) + " ج.م")
+            self.assertEqual(sum(row[-1] for _, row in award.rows), expected["price"].payable)
+            self.assertNotIn("الاقتصادي", repr(award))
+        self.assertEqual(before, self.f.snapshot())
+
+    def test_incomplete_offer_has_quantities_but_no_invented_money(self):
+        from morv.infra import supplier_offers
+
+        quote = supplier_offers.get_offer(self.con, self.by, self.offer)
+        line = quote["lines"][0]
+        for changes in (dict(lines=(replace(line, unit_price=None),)),
+                        dict(terms=replace(quote["terms"], unmodeled_conditions="private unresolved terms"))):
+            saved = rfq.save_quote(self.con, self.by, **self.f.f.f.args(**changes))
+            before = self.f.snapshot()
+            _, _, table = rfq_documents.external_offer(self.con, self.by, saved.offer_id, saved.revision_id)
+            self.assertIsNone(table.rows[0][1][-1])
+            self.assertEqual(dict(table.totals), {"عدد الأصناف": "1",
+                "إجمالي الكمية المعروضة": str(line.available_qty), "الإجمالي التقديري": "غير مكتمل"})
+            self.assertNotIn("private unresolved terms", repr(table))
+            self.assertEqual(before, self.f.snapshot())
+
+    def test_party_field_change_invalidates_previous_whatsapp_review(self):
+        self.grant("supplier_offer")
+        reviewed = self.prepare()
+        self.con.execute("UPDATE suppliers SET address=? WHERE id=?", ("Updated business address", self.supplier))
+        self.assertNotEqual(reviewed.table, self.prepare().table)
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(WhatsAppError):
+            whatsapp_history.begin(self.con, self.by, reviewed)
+        self.assertEqual(before, tuple(self.con.iterdump()))
+
+
 @require_qt()
 class SupplierShareUiTest(unittest.TestCase):
     setUp = SupplierCommunicationTest.setUp
@@ -137,7 +215,7 @@ class SupplierShareUiTest(unittest.TestCase):
         from morv.core.email_policy import EmailConfig
         from morv.infra import email_config, email_contacts, email_documents
         from morv.infra.db.connection import transaction
-        from morv.ui import email_documents as email_ui, print_doc, printing, rfq_print_document, theme
+        from morv.ui import email_documents as email_ui, print_doc, rfq_print_document, theme
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         from morv.ui.rfq_share_dialog import SupplierShareDialog
         from morv.ui.session import Session
@@ -163,7 +241,20 @@ class SupplierShareUiTest(unittest.TestCase):
                 self.assertIsInstance(dialog.document, print_doc.Document)
                 self.assertEqual(dialog.document.grid.headers, dialog.preview_table.headers)
                 self.assertEqual(len(dialog.document.grid.rows), len(dialog.preview_table.rows))
-                self.assertEqual(dialog.document.intro, dialog.preview_table.subtitle)
+                self.assertEqual(dialog.document.note, dialog.preview_table.subtitle)
+                self.assertEqual(dialog.document.date, dialog.preview_table.document_date)
+                self.assertEqual(dialog.document.info, list(dialog.preview_table.info))
+                self.assertEqual(dialog.document.totals, list(dialog.preview_table.totals))
+                self.assertEqual(dialog.document.payment_details, list(dialog.preview_table.payment_details))
+                self.assertTrue(dialog.document.date)
+                self.assertIn("المورد", dict(dialog.document.info))
+                self.assertIn("الموبايل", dict(dialog.document.info))
+                self.assertTrue(dialog.document.totals)
+                html = print_doc.document_html(rfq_print_document.identity(dialog.identity),
+                                               dialog.document, print_doc.SHAPES["a4"])
+                self.assertIn("المورد:&#8207;", html)
+                self.assertGreater(html.rindex(dialog.document.totals[-1][0]), html.index("border='1'"))
+                self.assertNotIn("الاقتصادي", html)
                 self.assertIsNotNone(dialog.image)
                 self.assertEqual(dialog.image.width(), 1440)
                 shape = print_doc.SHAPES["a4"]
@@ -217,13 +308,16 @@ class SupplierShareUiTest(unittest.TestCase):
         theme.load_bundled_fonts()
         theme.apply(app)
         _, _, table = rfq_documents.external_offer(self.con, self.by, self.offer, self.revision)
-        name, dot, qty, _price, _rate = table.rows[0][1]
-        projected = replace(table, rows=(("line", (name, "", qty, None, "")),
-                                         ("line", (name, dot, qty, 0, "0.00%"))))
+        name, dot, qty, _price, _rate, _payable = table.rows[0][1]
+        incomplete_totals = (("إجمالي الكمية المعروضة", str(int(qty) * 2)),
+                             ("الإجمالي التقديري", "غير مكتمل"))
+        projected = replace(table, rows=(("line", (name, "", qty, None, "", None)),
+                                         ("line", (name, dot, qty, 0, "0.00%", None))),
+                            totals=incomplete_totals)
         doc = rfq_print_document.document(projected)
-        self.assertEqual(doc.grid.rows[0], (name, "غير محدد", qty, "غير مقدم", "غير محدد"))
-        self.assertEqual(doc.grid.rows[1], (name, dot, qty, "0.00", "0.00%"))
-        self.assertEqual(doc.totals, [])
+        self.assertEqual(doc.grid.rows[0], (name, "غير محدد", qty, "غير مقدم", "غير محدد", "غير مقدم"))
+        self.assertEqual(doc.grid.rows[1], (name, dot, qty, "0.00", "0.00%", "غير مقدم"))
+        self.assertEqual(doc.totals, list(incomplete_totals))
         branding = rfq_print_document.identity(shop.load(self.con))
         html = print_doc.document_html(branding, doc, print_doc.SHAPES["a4"])
         self.assertIn("غير مقدم", html)
