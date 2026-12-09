@@ -1,0 +1,5 @@
+source_ref=fix/stab01b-customer-item-lifetime
+source_sha=384276fa5b44248ae11f6b192d702f0842ea6ecb
+checkout_sha=7941a12a688507d11a7a1f2ea18d0672e49f5343
+run_id=48223372421
+run_attempt=1
