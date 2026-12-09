@@ -91,7 +91,7 @@ class SqliteContentionDiagnostic(fixtures.Base):
             barrier = threading.Barrier(4)
             results = []
             threads = [threading.Thread(target=self.worker,
-                                        args=(i, lambda: barrier.wait(timeout=10), round_no, results))
+                                        args=(i, lambda gate=barrier: gate.wait(timeout=10), round_no, results))
                        for i in range(4)]
             for thread in threads:
                 thread.start()
