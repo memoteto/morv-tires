@@ -341,7 +341,16 @@ def _stable_grab(root, app, state):
 
 def _capture_checked(root, app, out, name, report, *, dialog=False, screen_h=None, stable_table=None):
     """Capture an actual settled widget; a missing required screenshot is an audit failure."""
-    if stable_table is None:
+    if dialog:
+        # Native frame/layout updates can arrive after a zero-delay fit timer.
+        # Compare actual geometry across paint and event delivery. A stable
+        # overflow is still reported and rejected by the containment checks.
+        def state():
+            return (_measure(root),
+                    _table_capture_state(stable_table) if stable_table is not None else None)
+
+        image = _stable_grab(root, app, state) if root.isVisible() else None
+    elif stable_table is None:
         _settle(app)
         image = root.grab() if root.isVisible() else None
     else:

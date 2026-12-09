@@ -97,6 +97,10 @@ class Modal(QDialog):
 
         self.notice = Notice()
         notice_wrap = QWidget()
+        # A notice changes the fixed chrome, not the scroll body's layout.
+        # Observe its own layout requests without watching the frame that
+        # _refit_visible_content invalidates itself.
+        notice_wrap.installEventFilter(self._content_filter)
         nl = QVBoxLayout(notice_wrap)
         nl.setContentsMargins(22, 0, 22, 8)
         nl.addWidget(self.notice)
