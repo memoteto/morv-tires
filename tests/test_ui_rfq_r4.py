@@ -161,6 +161,51 @@ class ReceiptUiTest(unittest.TestCase):
                     book.close()
         self.assertEqual(before,self.f.snapshot())
 
+    def test_saved_offer_and_award_image_exports_preserve_records(self):
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        before = self.f.snapshot()
+        with tempfile.TemporaryDirectory() as folder:
+            for name, kwargs in (
+                    ('offer', dict(offer_id=self.f.f.a.offer_id, revision_id=self.f.quote)),
+                    ('award', dict(award_id=self.f.award))):
+                with self.subTest(document=name):
+                    dialog = own_widget(self, SavedDocumentsDialog(self.session, **kwargs))
+                    if name == 'award':
+                        dialog.source.setCurrentIndex(dialog.source.findData(self.f.quote))
+                        self.assertEqual(dialog.source.currentData(), self.f.quote)
+                    button = next(b for b in dialog.findChildren(QPushButton) if b.text().strip() == 'حفظ صورة')
+                    path = Path(folder) / f'{name}.png'
+                    with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',
+                               return_value=(str(path), 'PNG (*.png)')):
+                        button.click()
+                    self.assertTrue(path.is_file(), dialog.notice.text())
+                    self.assertTrue(path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+                    self.assertFalse(QImage(str(path)).isNull())
+        self.assertEqual(before, self.f.snapshot())
+
+    def test_long_report_image_refuses_without_truncating_existing_file(self):
+        from dataclasses import replace
+        from morv.infra import shop
+        from morv.ui import printing, report_export
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        dialog = own_widget(self, SavedDocumentsDialog(self.session,
+            offer_id=self.f.f.a.offer_id, revision_id=self.f.quote))
+        table = dialog.table()
+        many = replace(table, rows=table.rows * 100)
+        identity = shop.load(self.f.con)
+        self.assertGreater(report_export.preview_page_count(many, shop=identity,
+                           printed_at='2026-12-01 10:00'), 1)
+        before = self.f.snapshot()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'long.png'
+            path.write_bytes(b'original file')
+            with self.assertRaises(printing.PrintError):
+                printing.export_report_image(many, str(path), shop=identity)
+            self.assertEqual(path.read_bytes(), b'original file')
+        self.assertEqual(before, self.f.snapshot())
+
     def test_export_rechecks_view_permission_after_dialog_opened(self):
         from morv.infra import users
         from morv.ui.session import Session
@@ -171,11 +216,13 @@ class ReceiptUiTest(unittest.TestCase):
             offer_id=self.f.f.a.offer_id,revision_id=self.f.quote))
         users.set_permission(self.f.con,self.f.by,cashier.id,'purchases.rfq.view',False)
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)/'refused.pdf'
-            with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',return_value=(str(path),'')):
-                dialog.export('pdf')
-            self.assertFalse(path.exists())
-            self.assertTrue(dialog.notice.text())
+            for kind in ('pdf', 'png'):
+                path = Path(folder) / f'refused.{kind}'
+                with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',
+                           return_value=(str(path), '')):
+                    dialog.export(kind)
+                self.assertFalse(path.exists())
+                self.assertTrue(dialog.notice.text())
 
     def test_long_supplier_and_reference_stay_inside_the_document_chooser(self):
         from PySide6.QtCore import QPoint, QRect

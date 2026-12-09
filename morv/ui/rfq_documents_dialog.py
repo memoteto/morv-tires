@@ -57,6 +57,7 @@ class SavedDocumentsDialog(Modal):
             'بيان الاعتماد يخص عرض مورد واحد، ولا يتضمن عروض المنافسين.'))
         for label, symbol, action in (('معاينة المستند', 'fa6-eye', self.preview),
                 ('حفظ PDF', 'fa6-download', lambda: self.export('pdf')),
+                ('حفظ صورة', 'fa6-download', lambda: self.export('png')),
                 ('حفظ Excel للقراءة', 'fa6-download', lambda: self.export('xlsx'))):
             button = icon_button(label, symbol)
             button.clicked.connect(action)
@@ -98,13 +99,14 @@ class SavedDocumentsDialog(Modal):
 
     def export(self, kind):
         path, _ = QFileDialog.getSaveFileName(self, 'حفظ مستند المورد', f'مستند المورد.{kind}',
-            'PDF (*.pdf)' if kind == 'pdf' else 'Excel (*.xlsx)')
+            {'pdf': 'PDF (*.pdf)', 'png': 'PNG (*.png)', 'xlsx': 'Excel (*.xlsx)'}[kind])
         if not path:
             return
         try:
             table = self.table()
-            writer = report_export.export_pdf if kind == 'pdf' else report_export.export_xlsx
+            writer = {'pdf': report_export.export_pdf, 'png': printing.export_report_image,
+                      'xlsx': report_export.export_xlsx}[kind]
             writer(table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name)
             self.notice.show_message('تم حفظ المستند.')
-        except (ValueError, DatabaseFailure, OSError) as error:
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             self.notice.show_message(str(error))

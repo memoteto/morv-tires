@@ -1,4 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
+from datetime import datetime
+
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
@@ -206,6 +208,14 @@ def write_document_image(image, destination):
         if target.isOpen():
             target.cancelWriting()
 
+
+
+def export_report_image(table, destination, *, shop, operator=""):
+    printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator) != 1:
+        raise PrintError("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+    image = report_export.preview_image(table, shop=shop, printed_at=printed_at, operator=operator)
+    write_document_image(image, destination)
 
 
 def compact_document_image(shop, doc, *, width=1440):
