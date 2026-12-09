@@ -1574,6 +1574,13 @@ def _capture_license(win, app, out, tag, report, height):
                 dispose(dlg, app)
 
 
+def _close_audit_window(win, app) -> None:
+    from morv.ui.widgets import dispose
+
+    win.close()
+    dispose(win, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1762,9 +1769,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     dlg.deleteLater()
                 except Exception as e:   # one broken dialog must not hide the others
                     report["dialogs"][name] = {"error": f"{type(e).__name__}: {e}"}
-        win.close()
-        win.deleteLater()
-        app.processEvents()
+        _close_audit_window(win, app)
     con.close()
     shutil.rmtree(os.environ["MORV_DATA_DIR"], ignore_errors=True)
     return report
