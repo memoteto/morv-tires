@@ -44,6 +44,8 @@ class DocumentPaginationUiTest(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
         from morv.core.email_policy import EmailError
         from morv.core.whatsapp import WhatsAppError
         from morv.infra import communication_history, whatsapp_receipts, whatsapp_returns
@@ -52,7 +54,21 @@ class DocumentPaginationUiTest(unittest.TestCase):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
         from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
 
-        get_app()
+        app = get_app()
+
+        def click_first_row(dlg):
+            # QTableView.selectRow() can probe outside the RTL header on Linux.
+            # Exercise the real viewport and verify the hit before clicking.
+            app.processEvents()
+            dlg.view.columns.reflow()
+            index = dlg.model.index(0, 0)
+            dlg.view.scrollTo(index)
+            point = dlg.view.visualRect(index).center()
+            self.assertTrue(dlg.view.viewport().rect().contains(point))
+            self.assertEqual(dlg.view.indexAt(point), index)
+            QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+            self.assertEqual([i.row() for i in dlg.view.selectionModel().selectedRows()], [0])
+
         session = SimpleNamespace(con=object(), user=SimpleNamespace(id=7))
         records = tuple(SimpleNamespace(
             id=i, kind="sale_return", number=f"TEST-{i}", day="2026-01-01",
@@ -74,6 +90,11 @@ class DocumentPaginationUiTest(unittest.TestCase):
                     module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch:
                 dlg = own_widget(self, dialog(*args))
                 action = getattr(dlg, action_name)
+                dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+                dlg.show()
+                self.assertTrue(wait_until(dlg.view.isVisible))
+                app.processEvents()
+                dlg.view.columns.reflow()
                 self.assertIs(type(dlg).selected, PagedDocumentTableDialog.selected)
                 self.assertIs(type(dlg).move_page, PagedDocumentTableDialog.move_page)
                 self.assertEqual(dlg.model.rowCount(), 100)
@@ -82,7 +103,7 @@ class DocumentPaginationUiTest(unittest.TestCase):
                 self.assertTrue(dlg.next.isEnabled())
                 self.assertIsNone(dlg.selected())
                 self.assertFalse(action.isEnabled())
-                dlg.view.selectRow(0)
+                click_first_row(dlg)
                 self.assertIs(dlg.selected(), records[0])
                 self.assertTrue(action.isEnabled())
                 dlg.next.click()
@@ -96,7 +117,8 @@ class DocumentPaginationUiTest(unittest.TestCase):
                 self.assertFalse(dlg.next.isEnabled())
                 dlg.previous.click()
                 self.assertEqual(dlg.offset, 0)
-                dlg.view.selectRow(0)
+                click_first_row(dlg)
+                self.assertIs(dlg.selected(), records[0])
                 self.assertTrue(action.isEnabled())
                 fetch.side_effect = error("Read refused")
                 dlg.reload()
@@ -107,3 +129,4 @@ class DocumentPaginationUiTest(unittest.TestCase):
                 self.assertFalse(action.isEnabled())
                 self.assertFalse(dlg.next.isEnabled())
                 self.assertFalse(dlg.previous.isEnabled())
+                dlg.hide()
