@@ -1,0 +1,5 @@
+source_ref=phase-diag-fqa11-report-snapshot
+source_sha=3346546975245636200a8636298f9aa8b0641695
+checkout_sha=3346546975245636200a8636298f9aa8b0641695
+run_id=48362477081
+run_attempt=1
