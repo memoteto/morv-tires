@@ -95,18 +95,23 @@ def main():
             con.execute("UPDATE items SET active=0 WHERE id=?", (ids[2],))
             inventory.issue(con, by, ids[3], 100000, source_type="t", source_id=1,
                             source_line_id=1, issue_date="2026-12-01")
+            con.execute("UPDATE items SET min_qty=200000 WHERE id BETWEEN ? AND ?", (ids[0], ids[99]))
             reports = [benchmark(con, "initial")]
+            evidence = Path("stock-summary-evidence.json")
+            evidence.write_text(json.dumps(reports, indent=2), encoding="utf-8")
+            con.execute("UPDATE items SET active=1 WHERE id=?", (ids[2],))
             supplier = con.execute("SELECT id FROM suppliers LIMIT 1").fetchone()[0]
             for round_no in range(7):
                 for start in range(0, len(ids), 50):
                     lines = [PurchaseLine(item, 4, 100000 + round_no, "2124")
                              for item in ids[start:start + 50]]
                     purchasing.post_invoice(
-                        con, by, request_key=f"ab-{round_no}-{start}", supplier_id=supplier,
+                        con, by, request_key=f"stock-ab-{round_no:02d}-{start:05d}", supplier_id=supplier,
                         supplier_invoice_no=f"AB-{round_no}-{start}", invoice_date="2026-06-01", lines=lines)
                 print(f"STOCK_SEED round={round_no + 1}", flush=True)
+            con.execute("UPDATE items SET active=0 WHERE id=?", (ids[2],))
             reports.append(benchmark(con, "grown"))
-            Path("stock-summary-evidence.json").write_text(json.dumps(reports, indent=2), encoding="utf-8")
+            evidence.write_text(json.dumps(reports, indent=2), encoding="utf-8")
         finally:
             con.close()
             os.environ.pop("MORV_DATA_DIR", None)
