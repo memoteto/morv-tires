@@ -1,5 +1,6 @@
 """Printable table of an RFQ revision for suppliers; it never names the other invited suppliers."""
 import json
+from datetime import date
 
 from morv.core.money import fmt
 from morv.core.rfq import RfqError, decode_line, integer
@@ -122,3 +123,51 @@ def award_table(con, by, *, award_id, quote_id):
     return Table('supplier_award', f'بيان اعتماد شراء {award_id}', subtitle,
         ('الصنف', 'DOT', 'المعتمد', 'المستلم', 'الملغى', 'المتبقي', 'الاقتصادي (ج.م)', 'المستحق (ج.م)'),
         (TEXT, CODE, CODE, CODE, CODE, CODE, MONEY, MONEY), tuple(rows), 0)
+
+
+def external_offer(con, by, offer_id, revision_id):
+    quote = supplier_offers.get_offer(con, by, offer_id)
+    if quote["id"] != revision_id or quote["state"] != "offered" or quote["expires"] < date.today().isoformat():
+        raise RfqError("العرض غير حالي أو منتهي أو مسحوب")
+    # Deliberate external projection: original quoted fields, not availability or comparison results.
+    rows = [("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
+                      line.unit_price, line.tax_rate_bp))
+            for line, detail in zip(quote["lines"], quote["line_details"], strict=True)]
+    rows = [("line", (name, dot, qty, price, "" if rate is None else f"{rate // 100}.{rate % 100:02d}%"))
+            for _, (name, dot, qty, price, rate) in rows]
+    number = f"عرض {offer_id} / {quote['revision_no']}"
+    table = Table("email_supplier_offer", f"تأكيد بيانات {number}",
+                   f"{quote['supplier_name']} · مرجع {quote['reference']} · {quote['issued']} حتى {quote['expires']}"
+                   " · للتأكد من بيانات الأصناف والأسعار الأولية فقط؛ ليس قبولًا أو طلب شراء",
+                   ("الصنف", "DOT", "الكمية المعروضة", "سعر الوحدة (ج.م)", "نسبة الضريبة"),
+                   (TEXT, CODE, CODE, MONEY, TEXT), tuple(rows))
+    return quote["supplier_id"], number, table
+
+
+def external_award(con, by, award_id, revision_id):
+    rfq._require(con, by, "purchases.rfq.view")
+    integer(award_id, "الاعتماد", 1)
+    integer(revision_id, "إصدار العرض", 1)
+    basket = rfq_purchase._basket(con, award_id, revision_id)
+    quote = con.execute("SELECT supplier_reference,revision_no FROM supplier_quote_revisions WHERE id=?",
+                        (revision_id,)).fetchone()
+    if quote is None:
+        raise RfqError("المستند غير موجود")
+    rows = []
+    for snapshot, encoded, qty, payable, received, cancelled in con.execute(
+            "SELECT q.item_snapshot,q.data_json,a.qty,a.payable,"
+            "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p "
+            "ON p.id=k.purchase_line_id WHERE k.award_line_id=a.id),0),"
+            "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) "
+            "FROM rfq_award_lines a JOIN supplier_quote_lines q ON q.id=a.quote_line_id "
+            "WHERE a.award_id=? AND q.quote_revision_id=? ORDER BY a.id", (award_id, revision_id)):
+        rows.append(("line", (json.loads(snapshot)["name"], decode_line(encoded).dot or "",
+                             str(qty), str(received), str(cancelled), str(qty-received-cancelled), payable)))
+    if not rows or sum(row[1][-1] for row in rows) != basket["price"].payable:
+        raise RfqError("بيان الاعتماد لا يطابق السلة المحفوظة")
+    table = Table("email_award", f"بيان اعتماد مورد {award_id}",
+                   f"مرجع المورد {quote[0]} · إصدار {quote[1]} · بيان تاريخي للكميات الأصلية وليس مديونية جديدة",
+                   ("الصنف", "DOT", "المعتمد", "المستلم", "الملغى", "المتبقي", "المستحق الأصلي"),
+                   (TEXT, CODE, CODE, CODE, CODE, CODE, MONEY),
+                   tuple(rows))
+    return basket["supplier_id"], f"{award_id}-R{revision_id}", table

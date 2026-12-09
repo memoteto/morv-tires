@@ -5,6 +5,8 @@ KINDS = {
     "customer_statement": "كشف حساب عميل",
     "supplier_statement": "كشف حساب مورد",
     "supplier_rfq": "طلب عرض سعر لمورد",
+    "supplier_offer": "تأكيد عرض المورد",
+    "supplier_award": "بيان اعتماد مورد",
     "installment_reminder": "تذكير بقسط",
     "customer_receipt": "سند قبض عميل",
     "installment_receipt": "إيصال تحصيل قسط",

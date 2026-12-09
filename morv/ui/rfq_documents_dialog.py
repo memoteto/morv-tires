@@ -62,6 +62,10 @@ class SavedDocumentsDialog(Modal):
             button = icon_button(label, symbol)
             button.clicked.connect(action)
             self.body.addWidget(button)
+        if session.can("whatsapp.communicate"):
+            wa = icon_button("إرسال عبر واتساب", "fa6-whatsapp")
+            wa.clicked.connect(self.whatsapp)
+            self.body.addWidget(wa)
         from morv.ui.email_documents import can_open
         scope = "supplier_offer" if award_id is None else "supplier_award"
         identity = offer_id if award_id is None else award_id
@@ -70,6 +74,15 @@ class SavedDocumentsDialog(Modal):
             email.clicked.connect(self.email)
             self.body.addWidget(email)
         self.add_close_footer()
+
+    def whatsapp(self):
+        from morv.ui.rfq_share_dialog import open_whatsapp
+        if self.award_id is not None:
+            revision = self.source.currentData()
+            if revision is not None:
+                open_whatsapp(self, self.session, "supplier_award", self.award_id, revision)
+        else:
+            open_whatsapp(self, self.session, "supplier_offer", self.offer_id, self.revision_id)
 
     def email(self):
         from morv.ui.email_documents import open_documents

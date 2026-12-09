@@ -7,10 +7,8 @@ from pathlib import Path
 
 from morv.core.email_policy import EmailError, render_template
 from morv.core.whatsapp import WhatsAppError
-from morv.core.rfq import decode_line
-import json
 from morv.infra import (email_config, email_contacts, installment_view, purchase_view, reports,
-                        rfq, rfq_documents, rfq_purchase, sale_quotes, sale_view, shop, statement_document,
+                        rfq, rfq_documents, sale_quotes, sale_view, shop, statement_document,
                         supplier_offers, users, whatsapp_receipts, whatsapp_returns)
 from morv.infra.db.connection import read_snapshot
 
@@ -125,46 +123,11 @@ def _purchase(con, identity):
 
 
 def _offer(con, by, ref):
-    quote = supplier_offers.get_offer(con, by, ref.id)
-    if quote["id"] != ref.revision or quote["state"] != "offered" or quote["expires"] < date.today().isoformat():
-        raise EmailError("العرض غير حالي أو منتهي أو مسحوب")
-    # Deliberate external projection: original quoted fields, not availability or comparison results.
-    rows = [("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
-                      line.unit_price, line.tax_rate_bp))
-            for line, detail in zip(quote["lines"], quote["line_details"], strict=True)]
-    rows = [("line", (name, dot, qty, price, "" if rate is None else f"{rate // 100}.{rate % 100:02d}%"))
-            for _, (name, dot, qty, price, rate) in rows]
-    number = f"عرض {ref.id} / {quote['revision_no']}"
-    table = _table("email_supplier_offer", f"تأكيد بيانات {number}",
-                   f"{quote['supplier_name']} · مرجع {quote['reference']} · {quote['issued']} حتى {quote['expires']}"
-                   " · للتأكد من بيانات الأصناف والأسعار الأولية فقط؛ ليس قبولًا أو طلب شراء",
-                   ("الصنف", "DOT", "الكمية المعروضة", "سعر الوحدة (ج.م)", "نسبة الضريبة"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.TEXT), rows)
-    return quote["supplier_id"], number, table
+    return rfq_documents.external_offer(con, by, ref.id, ref.revision)
 
 
-def _award(con, ref):
-    basket = rfq_purchase._basket(con, ref.id, ref.revision)
-    quote = _one(con, "SELECT supplier_reference,revision_no FROM supplier_quote_revisions WHERE id=?",
-                 (ref.revision,))
-    rows = []
-    for snapshot, encoded, qty, payable, received, cancelled in con.execute(
-            "SELECT q.item_snapshot,q.data_json,a.qty,a.payable,"
-            "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p "
-            "ON p.id=k.purchase_line_id WHERE k.award_line_id=a.id),0),"
-            "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) "
-            "FROM rfq_award_lines a JOIN supplier_quote_lines q ON q.id=a.quote_line_id "
-            "WHERE a.award_id=? AND q.quote_revision_id=? ORDER BY a.id", (ref.id, ref.revision)):
-        rows.append(("line", (json.loads(snapshot)["name"], decode_line(encoded).dot or "",
-                             str(qty), str(received), str(cancelled), str(qty-received-cancelled), payable)))
-    if not rows or sum(row[1][-1] for row in rows) != basket["price"].payable:
-        raise EmailError("بيان الاعتماد لا يطابق السلة المحفوظة")
-    table = _table("email_award", f"بيان اعتماد مورد {ref.id}",
-                   f"مرجع المورد {quote[0]} · إصدار {quote[1]} · بيان تاريخي للكميات الأصلية وليس مديونية جديدة",
-                   ("الصنف", "DOT", "المعتمد", "المستلم", "الملغى", "المتبقي", "المستحق الأصلي"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.CODE, reports.CODE, reports.CODE, reports.MONEY),
-                   rows)
-    return basket["supplier_id"], f"{ref.id}-R{ref.revision}", table
+def _award(con, by, ref):
+    return rfq_documents.external_award(con, by, ref.id, ref.revision)
 
 
 def _schedule(con, identity, row_no=None):
@@ -225,7 +188,7 @@ def _document(con, by, ref, party_kind):
     if kind == "supplier_offer":
         return _offer(con, by, ref)
     if kind == "supplier_award":
-        return _award(con, ref)
+        return _award(con, by, ref)
     if kind == "purchase_invoice":
         return _purchase(con, identity)
     if kind in ("installment_schedule", "installment_reminder"):
