@@ -1,0 +1,5 @@
+source_ref=fix/modal-native-geometry-stability
+source_sha=c26d2fd113613b37725f84927038f12110017b22
+checkout_sha=25f9a2e07a7ff17d55107a81b547f7fce08c2760
+run_id=48275039400
+run_attempt=1
