@@ -38,6 +38,10 @@ class PartyReconciliationTest(opening.OpeningBase):
         self.assertEqual((sheet.assets_total, sheet.liabilities_total, sheet.equity.total, sheet.difference),
                          (cash + sum(ar) + stock + advances, payables + sum(held), 950_000 + revenue, 0),
                          "Supplier advances must not offset amounts owed to other suppliers")
+        self.assertEqual(sum(line.amount for section in sheet.assets for line in section.lines
+                             if line.code == "2110"), advances)
+        self.assertEqual(sum(line.amount for section in sheet.liabilities for line in section.lines
+                             if line.code == "2110"), payables)
 
     def historical(self, day, ar, ap):
         con = self.con
@@ -50,7 +54,7 @@ class PartyReconciliationTest(opening.OpeningBase):
                                        (reports.supplier_balances, self.supplier_names, ap),
                                        (reports.supplier_aging, self.supplier_names, ap)):
             table = report(con, day)
-            self.assertEqual({row[0]: row[-1] for kind, row in table.rows if kind == "line"},
+            self.assertEqual({row[0]: row[-1] for kind, row in table.rows if kind == "line" and row[-1]},
                              {name: amount for name, amount in zip(names, amounts, strict=True) if amount})
             self.assertEqual(table.rows[-1][1][-1], sum(amounts))
         self.assertEqual(tuple(con.iterdump()), before)
@@ -140,3 +144,25 @@ class PartyReconciliationTest(opening.OpeningBase):
         self.assertEqual((prior.assets_total, prior.liabilities_total, prior.equity.total, prior.difference),
                          (1_210_000, 110_000, 1_100_000, 0))
         self.assertEqual(customer_statement.unassigned(self.con), [])
+
+        treasury.post_movement(self.con, self.admin, request_key=self.key(), kind="supplier_payment",
+                               amount=240_000, memo="Audit advance", money_account="1110",
+                               supplier_id=second_supplier, movement_date=now, confirmed=True)
+        self.check(now, (160_000, 140_000), (100_000, -100_000), 660_000, (0, 0), 140_000, 150_000)
+        treasury.post_movement(self.con, self.admin, request_key=self.key(), kind="supplier_payment",
+                               amount=100_000, memo="Audit final payment", money_account="1110",
+                               supplier_id=self.sup, movement_date=now)
+        self.check(now, (160_000, 140_000), (0, -100_000), 560_000, (0, 0), 140_000, 150_000)
+
+    def test_unassigned_supplier_entry_warns_without_hiding_ledger_balance(self):
+        from morv.infra.db.connection import transaction
+
+        day = date.today().isoformat()
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, day, "test", 900, "Audit unmapped",
+                              [("1410", 20_000, 0), ("2110", 0, 20_000)])
+        before = tuple(self.con.iterdump())
+        sheet = balance_sheet.build(self.con, day)
+        self.assertEqual((sheet.assets_total, sheet.liabilities_total, sheet.difference), (20_000, 20_000, 0))
+        self.assertTrue(any("2110" in warning for warning in sheet.warnings))
+        self.assertEqual(tuple(self.con.iterdump()), before)

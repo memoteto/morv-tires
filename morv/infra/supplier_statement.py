@@ -36,6 +36,13 @@ _MOVES = (
     "ORDER BY e.entry_date,e.id,l.line_no")
 
 
+def balances_as_of(con, end: str) -> dict[int | None, int]:
+    """Group posted control-account movements by supplier, retaining unmapped entries."""
+    return dict(con.execute(
+        "WITH moves(day,debit,credit,kind,source_id,doc,party_id) AS (" + _MOVES + ") "
+        "SELECT party_id,sum(credit-debit) FROM moves GROUP BY party_id", (end,)))
+
+
 @dataclass(frozen=True)
 class SupplierStatement:
     supplier_id: int
