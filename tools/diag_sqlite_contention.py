@@ -12,9 +12,7 @@ from morv.infra import inventory, ledger
 from tests.test_purchasing import ConcurrencyTest
 
 
-def trial(number, hold_seconds=0):
-    test = ConcurrencyTest("test_same_source_line_issues_once_under_concurrency")
-    test.setUp()
+def measure(test, number, test_body, hold_seconds=0):
     events = []
     lock = threading.Lock()
     start = time.monotonic_ns()
@@ -89,38 +87,63 @@ def trial(number, hold_seconds=0):
         return original_threads(work, n)
 
     error = None
+    with patch.object(sqlite3, "connect", measured_connect), patch.object(
+            inventory, "issue_in_tx", measured_issue), patch.object(
+            test, "run_threads", measured_threads):
+        try:
+            test_body()
+        except Exception:
+            error = traceback.format_exc()
+    con = test.con
+    state = {
+        "stock": inventory.on_hand(con, test.tire),
+        "cost_of_sales": ledger.account_balance(con, "5110"),
+        "source_rows": con.execute(
+            "SELECT count(*), coalesce(sum(qty),0), coalesce(sum(cost_total),0) "
+            "FROM stock_issues WHERE source_type='sale' AND source_id=5 AND source_line_id=1"
+        ).fetchone(),
+        "reconciliation": inventory.reconcile(con),
+        "open_journals": ledger.open_entries(con),
+        "integrity": con.execute("PRAGMA integrity_check").fetchall(),
+        "foreign_keys": con.execute("PRAGMA foreign_key_check").fetchall(),
+    }
+    safe = (state["stock"] == 7 and state["cost_of_sales"] == 300000
+            and tuple(state["source_rows"]) == (1, 3, 300000)
+            and not state["reconciliation"] and not state["open_journals"]
+            and state["integrity"] == [("ok",)] and not state["foreign_keys"])
+    result = {"trial": number, "controlled_hold_seconds": hold_seconds,
+              "original_test_passed": error is None, "original_test_error": error,
+              "invariants_passed": safe, "state": state, "events": events}
+    print("SQLITE_DIAG " + json.dumps(result, ensure_ascii=False, default=str), flush=True)
+    return result
+
+
+def trial(number, hold_seconds=0):
+    test = ConcurrencyTest("test_same_source_line_issues_once_under_concurrency")
+    test.setUp()
     try:
-        with patch.object(sqlite3, "connect", measured_connect), patch.object(
-                inventory, "issue_in_tx", measured_issue), patch.object(
-                test, "run_threads", measured_threads):
-            try:
-                test.test_same_source_line_issues_once_under_concurrency()
-            except Exception:
-                error = traceback.format_exc()
-        con = test.con
-        state = {
-            "stock": inventory.on_hand(con, test.tire),
-            "cost_of_sales": ledger.account_balance(con, "5110"),
-            "source_rows": con.execute(
-                "SELECT count(*), coalesce(sum(qty),0), coalesce(sum(cost_total),0) "
-                "FROM stock_issues WHERE source_type='sale' AND source_id=5 AND source_line_id=1"
-            ).fetchone(),
-            "reconciliation": inventory.reconcile(con),
-            "open_journals": ledger.open_entries(con),
-            "integrity": con.execute("PRAGMA integrity_check").fetchall(),
-            "foreign_keys": con.execute("PRAGMA foreign_key_check").fetchall(),
-        }
-        safe = (state["stock"] == 7 and state["cost_of_sales"] == 300000
-                and tuple(state["source_rows"]) == (1, 3, 300000)
-                and not state["reconciliation"] and not state["open_journals"]
-                and state["integrity"] == [("ok",)] and not state["foreign_keys"])
-        result = {"trial": number, "controlled_hold_seconds": hold_seconds,
-                  "original_test_passed": error is None, "original_test_error": error,
-                  "invariants_passed": safe, "state": state, "events": events}
-        print("SQLITE_DIAG " + json.dumps(result, ensure_ascii=False, default=str), flush=True)
-        return result
+        return measure(test, number, test.test_same_source_line_issues_once_under_concurrency, hold_seconds)
     finally:
         test.tearDown()
+
+
+def replay_shard():
+    # Keep normal unittest discovery, fixtures, ordering, and the original test assertions.
+    from tools import ci_shards
+
+    original = ConcurrencyTest.test_same_source_line_issues_once_under_concurrency
+
+    def measured_test(test):
+        result = measure(test, "original-shard-0", lambda: original(test))
+        Path("sqlite-contention-evidence.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        test.assertTrue(result["invariants_passed"], result["state"])
+        test.assertTrue(result["original_test_passed"], result["original_test_error"])
+
+    sys.argv = ["ci_shards.py", "run", "--platform", "windows-latest", "--count", "10",
+                "--index", "0", "--report", "shard-report.json"]
+    with patch.object(ConcurrencyTest, "test_same_source_line_issues_once_under_concurrency", measured_test):
+        ci_shards.main()
 
 
 def main():
@@ -141,4 +164,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.argv[1:] == ["--shard"]:
+        replay_shard()
+    else:
+        raise SystemExit(main())

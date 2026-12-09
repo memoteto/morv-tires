@@ -8,10 +8,13 @@ permissions:
 jobs:
   contention:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
       QT_QPA_PLATFORM: offscreen
+      MORV_REQUIRE_QT: "1"
+      MORV_DATA_DIR: ${{ runner.temp }}/morv_data-0
+      MORV_UI_FAILURE_DIR: ui-failures
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,12 +22,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Trace exact regression and check independent financial invariants
-        run: python -u -m tools.diag_sqlite_contention
+      - name: Replay Windows shard 0 with traced original regression
+        run: python -u -m tools.diag_sqlite_contention --shard
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sqlite-contention-evidence
-          path: sqlite-contention-evidence.json
+          path: |
+            sqlite-contention-evidence.json
+            shard-report.json
           if-no-files-found: error
           retention-days: 30
