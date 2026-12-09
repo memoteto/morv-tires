@@ -1,6 +1,4 @@
 """Convert a reviewed supplier projection to the approved commercial document template."""
-from dataclasses import replace
-
 from morv.core.money import fmt
 from morv.infra.reports import MONEY
 from morv.infra.rfq_documents import SupplierDocument
@@ -8,7 +6,7 @@ from morv.ui import print_doc
 
 
 def identity(branding):
-    return replace(branding, paper="a4", show_policy=False)
+    return print_doc.a4_identity(branding)
 
 
 def document(table):

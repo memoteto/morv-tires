@@ -15,7 +15,8 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
     from morv.infra import sale_quotes, shop, whatsapp, whatsapp_quote
     from morv.infra.db.connection import transaction
     from morv.ui.sale_quote_actions import QuoteHistoryDialog, QuoteStateDialog, QuoteStorageDialog
-    from morv.ui.sale_quote_documents import QuoteDocumentPreview, QuoteShareDialog, _write_image
+    from morv.ui import printing
+    from morv.ui.sale_quote_documents import QuoteDocumentPreview, QuoteShareDialog
     from morv.ui.widgets import dispose
 
     con, by = session.con, session.user
@@ -89,7 +90,7 @@ def capture_quote_documents(win, session, app, out, tag, report, screen_h, captu
                     if dlg.image is None or dlg.image.isNull():
                         raise RuntimeError("audit: short quote has no image")
                     path = out / f"sale_quote_export_{tag}.png"
-                    _write_image(dlg.image, str(path))
+                    printing.write_document_image(dlg.image, str(path))
                     loaded = QImage(str(path))
                     if loaded.isNull() or loaded.size() != dlg.image.size():
                         raise RuntimeError("audit: quote image cannot be decoded")

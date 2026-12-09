@@ -3,13 +3,13 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import whatsapp_returns
-from morv.ui.document_table import DocumentTableDialog
+from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.whatsapp_documents import open_return_whatsapp
 from morv.ui.widgets import icon_button, muted, space_button_icon
 
 
-class SaleReturnsWhatsAppDialog(DocumentTableDialog):
+class SaleReturnsWhatsAppDialog(PagedDocumentTableDialog):
     def __init__(self, session, sale_id, parent=None):
         super().__init__("مرتجعات الفاتورة", parent)
         self.session, self.sale_id, self.offset = session, sale_id, 0
@@ -25,19 +25,8 @@ class SaleReturnsWhatsAppDialog(DocumentTableDialog):
         self.preview_button.setAutoDefault(False)
         space_button_icon(self.preview_button)
         self.preview_button.clicked.connect(self.preview_selected)
-        self.previous = icon_button("السابق", "fa6-chevron-right")
-        self.next = icon_button("التالي", "fa6-chevron-left")
-        self.previous.clicked.connect(lambda: self.move_page(-100))
-        self.next.clicked.connect(lambda: self.move_page(100))
-        for button in (self.preview_button, self.previous, self.next):
-            self.add_footer_widget(button)
-        self.add_close_footer()
-        self.view.selectionModel().selectionChanged.connect(self.update_selection)
+        self.add_page_footer(self.preview_button)
         self.reload()
-
-    def selected(self):
-        rows = self.view.selectionModel().selectedRows()
-        return self.model.rows[rows[0].row()] if len(rows) == 1 else None
 
     def update_selection(self, *_args):
         self.preview_button.setEnabled(self.selected() is not None)
@@ -52,17 +41,7 @@ class SaleReturnsWhatsAppDialog(DocumentTableDialog):
         except WhatsAppError as error:
             self.notice.show_message(str(error))
             records = ()
-        self.model.reset_rows(records)
-        self.count.setText(f"النتائج {self.offset + 1} — {self.offset + len(records)}" if records
-                           else "لا توجد مرتجعات متاحة")
-        self.previous.setEnabled(self.offset > 0)
-        self.next.setEnabled(len(records) == 100)
-        self.update_selection()
-        self.view.columns.schedule()
-
-    def move_page(self, delta):
-        self.offset = max(0, self.offset + delta)
-        self.reload()
+        self.set_page_records(records, "لا توجد مرتجعات متاحة")
 
     def preview_selected(self):
         record = self.selected()

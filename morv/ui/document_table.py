@@ -281,6 +281,38 @@ class DocumentTableDialog(Modal):
         return amount_row(layout, caption, strong=strong)
 
 
+class PagedDocumentTableDialog(DocumentTableDialog):
+    """Shared selection and paging controls for read-only document lists."""
+
+    PAGE_SIZE = 100
+
+    def add_page_footer(self, action):
+        self.previous = icon_button("السابق", "fa6-chevron-right")
+        self.next = icon_button("التالي", "fa6-chevron-left")
+        self.previous.clicked.connect(lambda: self.move_page(-self.PAGE_SIZE))
+        self.next.clicked.connect(lambda: self.move_page(self.PAGE_SIZE))
+        for button in (action, self.previous, self.next):
+            self.add_footer_widget(button)
+        self.add_close_footer()
+        self.view.selectionModel().selectionChanged.connect(self.update_selection)
+
+    def selected(self):
+        rows = self.view.selectionModel().selectedRows()
+        return self.model.rows[rows[0].row()] if len(rows) == 1 else None
+
+    def set_page_records(self, records, empty_text):
+        self.model.reset_rows(records)
+        self.count.setText(f"النتائج {self.offset + 1} — {self.offset + len(records)}" if records else empty_text)
+        self.previous.setEnabled(self.offset > 0)
+        self.next.setEnabled(len(records) == self.PAGE_SIZE)
+        self.update_selection()
+        self.view.columns.schedule()
+
+    def move_page(self, delta):
+        self.offset = max(0, self.offset + delta)
+        self.reload()
+
+
 class _DraftFormScroll(QScrollArea):
     """Use the current reflowed form height instead of Qt's cached initial size hint."""
 

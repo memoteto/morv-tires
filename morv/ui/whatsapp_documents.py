@@ -217,7 +217,7 @@ class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
             self.session.con, self.session.user, self.kind, self.document_id, self.recipient.customer_id, selected)
 
     def _render_preview(self, data):
-        dlg = printing.PrintPreview(self, replace(data.shop, paper="a4", show_policy=False),
+        dlg = printing.PrintPreview(self, print_doc.a4_identity(data.shop),
                                     printing.receipt_document(data.document))
         dlg.print_btn.hide()
         return dlg
