@@ -14,7 +14,8 @@ _STATUS = {"opened": "تم طلب فتح المحادثة", "failed": "تعذر 
 _KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
-          "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات"}
+          "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات",
+          "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد"}
 
 _EMAIL_STATUS = {"accepted": "قبله خادم البريد", "rejected": "رفضه خادم البريد",
                  "not_sent": "لم يُرسل", "unknown": "نتيجة الإرسال غير مؤكدة", "pending": "محاولة قائمة"}

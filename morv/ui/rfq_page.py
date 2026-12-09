@@ -14,7 +14,7 @@ from morv.infra.whatsapp_documents import rfq_recipients
 from morv.ui.listpage import ListPage, PAGE
 from morv.ui.modal import Confirm, Modal, info
 from morv.ui.notifications import notify
-from morv.ui import report_export
+from morv.ui import printing, report_export
 from morv.ui.rfq_compare_dialog import METHOD_LABELS as METHODS, CompareDialog
 from morv.ui.rfq_dialogs import QuoteDialog
 from morv.ui.rfq_fields import PRICE_MODES
@@ -350,12 +350,15 @@ class RfqPage(ListPage):
         from morv.ui.rfq_decision_options import commercial_term_details
         self.summary_details(commercial_term_details(quote['terms']))
         editable=self.session.can('purchases.rfq.quotes') and quote['request_id'] is None
-        history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True),
-                   ('purchase.offers.documents','مستند العرض المحفوظ',lambda:self.offer_documents(offer_id,quote['id']),True)]
+        history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True)]
+        internal = state != 'ساري'
         if progress['approved']:
             history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),True))
         self.record_feature_actions([
             ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
+            ('purchase.offers.documents','نسخة داخلية' if internal else 'مشاركة العرض',
+             lambda:self.offer_documents(offer_id,quote['id'],internal=internal),
+             'fa6-eye' if internal else 'fa6-share-nodes',True),
             ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
              'fa6-lock',editable and quote['state']=='offered')],
             more=('المزيد','fa6-chevron-left',history))
@@ -406,9 +409,13 @@ class RfqPage(ListPage):
         if dialog.changed:
             self.reload(keep_id=offer_id)
 
-    def offer_documents(self, offer_id, revision_id):
+    def offer_documents(self, offer_id, revision_id, *, internal=False):
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
-        SavedDocumentsDialog(self.session, self, offer_id=offer_id, revision_id=revision_id).exec()
+        try:
+            SavedDocumentsDialog(self.session, self, offer_id=offer_id,
+                                 revision_id=revision_id, internal=internal).exec()
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
+            info(self,'المستند',str(error),error=True)
 
     def offer_availability(self, offer_id, revision_id=None):
         from morv.ui.supplier_availability import AvailabilityDialog

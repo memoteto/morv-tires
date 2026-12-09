@@ -144,7 +144,7 @@ class ReceiptUiTest(unittest.TestCase):
         from openpyxl import load_workbook
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         dialog = own_widget(self,SavedDocumentsDialog(self.session,
-            offer_id=self.f.f.a.offer_id,revision_id=self.f.quote))
+            offer_id=self.f.f.a.offer_id,revision_id=self.f.quote,internal=True))
         before = self.f.snapshot()
         with tempfile.TemporaryDirectory() as folder:
             for kind in ('pdf','xlsx'):
@@ -161,6 +161,53 @@ class ReceiptUiTest(unittest.TestCase):
                     book.close()
         self.assertEqual(before,self.f.snapshot())
 
+    def test_saved_offer_and_award_image_exports_preserve_records(self):
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        before = self.f.snapshot()
+        with tempfile.TemporaryDirectory() as folder:
+            for name, kwargs in (
+                    ('offer', dict(offer_id=self.f.f.a.offer_id, revision_id=self.f.quote)),
+                    ('award', dict(award_id=self.f.award)),
+                    ('internal-offer', dict(offer_id=self.f.f.a.offer_id, revision_id=self.f.quote, internal=True)),
+                    ('internal-award', dict(award_id=self.f.award, internal=True))):
+                with self.subTest(document=name):
+                    dialog = own_widget(self, SavedDocumentsDialog(self.session, **kwargs))
+                    if 'award' in name:
+                        dialog.source.setCurrentIndex(dialog.source.findData(self.f.quote))
+                        self.assertEqual(dialog.source.currentData(), self.f.quote)
+                    button = next(b for b in dialog.findChildren(QPushButton) if b.text().strip() == 'حفظ صورة')
+                    path = Path(folder) / f'{name}.png'
+                    with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',
+                               return_value=(str(path), 'PNG (*.png)')):
+                        button.click()
+                    self.assertTrue(path.is_file(), dialog.notice.text())
+                    self.assertTrue(path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+                    self.assertFalse(QImage(str(path)).isNull())
+        self.assertEqual(before, self.f.snapshot())
+
+    def test_long_report_image_refuses_without_truncating_existing_file(self):
+        from dataclasses import replace
+        from morv.infra import shop
+        from morv.ui import printing, report_export
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        dialog = own_widget(self, SavedDocumentsDialog(self.session,
+            offer_id=self.f.f.a.offer_id, revision_id=self.f.quote))
+        table = dialog.table()
+        many = replace(table, rows=table.rows * 100)
+        identity = shop.load(self.f.con)
+        self.assertGreater(report_export.preview_page_count(many, shop=identity,
+                           printed_at='2026-12-01 10:00'), 1)
+        before = self.f.snapshot()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'long.png'
+            path.write_bytes(b'original file')
+            with self.assertRaises(printing.PrintError):
+                printing.export_report_image(many, str(path), shop=identity)
+            self.assertEqual(path.read_bytes(), b'original file')
+        self.assertEqual(before, self.f.snapshot())
+
     def test_export_rechecks_view_permission_after_dialog_opened(self):
         from morv.infra import users
         from morv.ui.session import Session
@@ -171,11 +218,13 @@ class ReceiptUiTest(unittest.TestCase):
             offer_id=self.f.f.a.offer_id,revision_id=self.f.quote))
         users.set_permission(self.f.con,self.f.by,cashier.id,'purchases.rfq.view',False)
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)/'refused.pdf'
-            with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',return_value=(str(path),'')):
-                dialog.export('pdf')
-            self.assertFalse(path.exists())
-            self.assertTrue(dialog.notice.text())
+            for kind in ('pdf', 'png'):
+                path = Path(folder) / f'refused.{kind}'
+                with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',
+                           return_value=(str(path), '')):
+                    dialog.export(kind)
+                self.assertFalse(path.exists())
+                self.assertTrue(dialog.notice.text())
 
     def test_long_supplier_and_reference_stay_inside_the_document_chooser(self):
         from PySide6.QtCore import QPoint, QRect
@@ -187,3 +236,96 @@ class ReceiptUiTest(unittest.TestCase):
         self.app.processEvents()
         bounds = QRect(dialog.source.mapTo(dialog,QPoint()),dialog.source.size())
         self.assertTrue(dialog.rect().contains(bounds),(dialog.size(),bounds))
+
+    def test_share_is_direct_record_action_with_safe_preview_and_visible_footer(self):
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton
+        from morv.core.email_policy import EmailConfig
+        from morv.infra import email_config, email_contacts, rfq_documents
+        from morv.infra.db.connection import transaction
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        from morv.ui.rfq_page import RfqPage
+
+        con, by = self.f.con, self.f.by
+        offer_id, revision = self.f.f.a.offer_id, self.f.quote
+        supplier, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
+        with transaction(con):
+            email_contacts.apply(con, by, "supplier", supplier, "supplier@example.com", True,
+                                 expected=("", False), confirmed=True)
+        email_config.save(con, by, EmailConfig(enabled=True, host="smtp.example.com",
+                          username="shop@example.com", sender="shop@example.com"),
+                          expected=email_config.load(con))
+        before = self.f.snapshot()
+        page = own_widget(self, RfqPage(self.session))
+        available = self.app.primaryScreen().availableGeometry()
+        page.resize(available.width()-40, available.height()-60)
+        page.show()
+        self.assertTrue(wait_until(lambda: any(row[0] == offer_id for row in page.model.rows)))
+        row = next(i for i, record in enumerate(page.model.rows) if record[0] == offer_id)
+        index = page.model.index(row, 1)
+        page.view.scrollTo(index)
+        QTest.mouseClick(page.view.viewport(), Qt.MouseButton.LeftButton,
+                         pos=page.view.visualRect(index).center())
+        self.assertTrue(wait_until(lambda: page.current_id == offer_id))
+        self.assertTrue(wait_until(lambda: any(b.text() == "مشاركة العرض" and b.isVisible()
+                            for b in page.preview_footer.findChildren(QPushButton))))
+        button = next(b for b in page.preview_footer.findChildren(QPushButton)
+                      if b.text() == "مشاركة العرض" and b.isVisible())
+        self.assertTrue(button.isEnabled())
+        self.assertIsNone(button.menu())
+        opened = []
+
+        def inspect(dialog):
+            own_widget(self, dialog)
+            opened.append(dialog)
+            dialog.show()
+            self.assertTrue(wait_until(lambda: not dialog._source.isNull()
+                                      and dialog.preview_area.isVisible()))
+            self.assertEqual(dialog.preview_table, table)
+            self.assertFalse(dialog.internal)
+            self.assertGreater(dialog.preview_area.viewport().height(), 0)
+            buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+            self.assertEqual(set(buttons), {"حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية"})
+            for control in buttons.values():
+                bounds = QRect(control.mapTo(dialog, QPoint()), control.size())
+                self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
+                self.assertTrue(control.visibleRegion().contains(control.rect()), control.text())
+                self.assertFalse(control.icon().isNull(), control.text())
+            dialog.hide()
+            return 0
+
+        with patch.object(SavedDocumentsDialog, "exec", inspect):
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(before, self.f.snapshot())
+
+    def test_award_preview_prefers_selected_offer_and_switches_supplier_without_internal_cost(self):
+        from morv.infra import rfq_documents
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+
+        data = self.f.f.load()
+        saved = self.f.f.approve(data, picks=((data.offers[0].line_ids[0], 2),
+                                             (data.offers[1].line_ids[0], 2)))
+        a, b = self.f.f.a, self.f.f.b
+        before = self.f.snapshot()
+        dialog = own_widget(self, SavedDocumentsDialog(self.session, award_id=saved.award_id,
+                                                        source_offer_id=b.offer_id))
+        self.assertEqual(dialog.source.currentData(), b.revision_id)
+        self.assertEqual(dialog.preview_table, rfq_documents.external_award(
+                         self.f.con, self.f.by, saved.award_id, b.revision_id)[2])
+        previous = dialog._source.cacheKey()
+        dialog.source.setCurrentIndex(dialog.source.findData(a.revision_id))
+        self.assertEqual(dialog.revision_id, a.revision_id)
+        self.assertEqual(dialog.preview_table, rfq_documents.external_award(
+                         self.f.con, self.f.by, saved.award_id, a.revision_id)[2])
+        self.assertNotEqual(dialog._source.cacheKey(), previous)
+        self.assertNotIn("الاقتصادي", " ".join(dialog.preview_table.headers))
+        self.assertNotIn("الاقتصادي", dialog.preview_table.subtitle)
+        dialog._review()
+        local = own_widget(self, SavedDocumentsDialog(self.session, award_id=saved.award_id,
+                                                      revision_id=a.revision_id, internal=True))
+        self.assertEqual(local.preview_table, rfq_documents.award_table(
+                         self.f.con, self.f.by, award_id=saved.award_id, quote_id=a.revision_id))
+        self.assertIn("الاقتصادي", " ".join(local.preview_table.headers))
+        self.assertEqual(before, self.f.snapshot())

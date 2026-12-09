@@ -12,6 +12,8 @@ from morv.infra.db.connection import read_snapshot, transaction
 _PREFIX = "whatsapp.contact."
 _KINDS = {
     "purchase_request": ("supplier", "purchases.requests.view"),
+    "supplier_offer": ("supplier", "purchases.rfq.view"),
+    "supplier_award": ("supplier", "purchases.rfq.view"),
     "sale": ("customer", "sales.post"),
     "sale_quote": ("customer", "sales.quote.view"),
     "customer_statement": ("customer", "reports.view"),
@@ -41,7 +43,11 @@ class Contact:
 
 
 def _fresh(con, by, data):
-    from morv.infra import purchase_request_communication
+    from morv.infra import purchase_request_communication, rfq_communication
+    if isinstance(data, rfq_communication.Preview):
+        fresh = rfq_communication.prepare(con, by, data.kind, data.identity, data.revision,
+                                          data.supplier_id, data.phone)
+        return fresh, data.kind, data.supplier_id, data.identity, data.number, None
     if isinstance(data, purchase_request_communication.Preview):
         doc = data.request
         fresh = purchase_request_communication.prepare(con, by, doc.id, doc.revision_id, data.supplier_id, data.phone)
