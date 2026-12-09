@@ -1,8 +1,10 @@
-"""Owner-only POSIX storage for the application's sensitive files."""
+"""Private application storage using POSIX modes or native Windows ACLs."""
 import os
 import shutil
 import stat
 from pathlib import Path
+
+from morv.infra import windows_private_files
 
 
 def _restrict(fd, *, directory=False):
@@ -21,6 +23,8 @@ def _restrict(fd, *, directory=False):
 def directory(path):
     """Create or restrict an explicitly app-owned directory, never its parents."""
     path = Path(path)
+    if os.name == "nt":
+        return windows_private_files.directory(path)
     path.mkdir(mode=0o700 if os.name == "posix" else 0o777, parents=True, exist_ok=True)
     if os.name == "posix":
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -33,6 +37,8 @@ def directory(path):
 
 def restrict_existing(path):
     """Remove access for other accounts without following symlinks or hardlinks."""
+    if os.name == "nt":
+        return windows_private_files.restrict_existing(path)
     if os.name != "posix":
         return
     try:
@@ -48,6 +54,9 @@ def restrict_existing(path):
 
 def prepare_database(path):
     """Reserve the SQLite file before any sensitive bytes or sidecars are created."""
+    if os.name == "nt":
+        windows_private_files.prepare_database(path)
+        return
     if os.name != "posix":
         return
     path = Path(path)
@@ -82,17 +91,19 @@ def _output_opener(path, flags):
 
 
 def open_output(path, mode="wb", **kwargs):
-    """Create private plaintext output; Windows keeps the existing inherited ACL."""
+    """Create private plaintext output before writing the first sensitive byte."""
     if mode not in ("w", "wb"):
         raise ValueError("private output requires write mode")
     if os.name == "posix":
         return open(path, mode, opener=_output_opener, **kwargs)
+    if os.name == "nt":
+        return open(path, mode, opener=windows_private_files.output_opener, **kwargs)
     return open(path, mode, **kwargs)
 
 
 def copy_plain(source, destination, *, metadata=False):
     """Copy sensitive bytes without restoring a source file's permissive mode."""
-    if os.name != "posix":
+    if os.name not in ("posix", "nt"):
         copier = shutil.copy2 if metadata else shutil.copyfile
         copier(source, destination)
         return
@@ -100,4 +111,7 @@ def copy_plain(source, destination, *, metadata=False):
         shutil.copyfileobj(inp, out)
         if metadata:
             info = os.fstat(inp.fileno())
-            os.utime(out.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
+            if os.name == "posix":
+                os.utime(out.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
+    if metadata and os.name == "nt":
+        os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))

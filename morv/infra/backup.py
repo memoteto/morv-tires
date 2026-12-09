@@ -270,10 +270,15 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = key_material is not None
     final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
-    # On POSIX, do not put an encrypted export's plaintext on removable/shared storage.
-    snapshot_dir = paths.backups_dir() if encrypted and os.name == "posix" else dest
+    # Keep SQLite's plaintext and its possible sidecars on protected local storage.
+    snapshot_dir = paths.backups_dir() if encrypted else dest
+    if not encrypted and os.name == "nt":
+        source = db_path(con)
+        snapshot_dir = private_files.directory(Path(source).parent / "backups") if source else paths.backups_dir()
     tmp = snapshot_dir / f"{final.name}.snapshot"
-    mine = {tmp.resolve(), vault.part_path(final).resolve()}
+    external_plain = not encrypted and snapshot_dir.resolve() != dest.resolve()
+    part = vault.part_path(final)
+    mine = {tmp.resolve(), part.resolve()}
     _in_flight.update(mine)
     try:
         _snapshot(con, tmp)
@@ -284,11 +289,18 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
             dek, ring = key_material()
             vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
             detail += " · مشفّرة"
+        elif external_plain:
+            # Publish privately on the destination volume; do not copy SQLite sidecars there.
+            private_files.copy_plain(tmp, part)
+            _fsync(part)
+            part.replace(final)
         else:
             tmp.replace(final)
         return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
     finally:
         _discard(tmp)
+        if external_plain:
+            _discard(part)
         _in_flight.difference_update(mine)
 
 
@@ -616,6 +628,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
     src = Path(backup_path)
     tmp = Path(tempfile.mkdtemp(prefix="morv_restore_test_"))
     try:
+        private_files.directory(tmp)
         if expected_sha256 and _sha256(src) != expected_sha256:
             raise BackupError("البصمة لا تطابق المسجّلة: النسخة تغيّرت أو تلفت")
         plain = tmp / "test.db"
