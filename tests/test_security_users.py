@@ -350,3 +350,32 @@ class DelegatedUserAdminTest(unittest.TestCase):
         users.set_role(self.con, self.admin, self.victim.id, "manager")
         users.set_password(self.con, self.admin, self.victim.id, "Karim54321")
         users.set_permission(self.con, self.admin, self.delegate.id, "backup.restore", True)
+
+
+class ForcedPasswordChangeTest(unittest.TestCase):
+    """A temporary password grants no permissions in the data layer until it has been changed."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "f.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier",
+                                         must_change_pw=True)
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_flagged_user_has_no_effective_permissions_until_the_password_is_changed(self):
+        self.assertEqual(users.permissions(self.con, self.cashier), set())
+        self.assertFalse(users.has_permission(self.con, self.cashier, "sales.post"))
+        self.assertIn("sales.post", users.configured_permissions(self.con, self.cashier))
+        users.change_own_password(self.con, self.cashier, "Karim12345", "Karim54321")
+        self.assertIn("sales.post", users.permissions(self.con, self.cashier))
+
+    def test_manager_flagged_by_reset_is_also_held_until_the_change(self):
+        second = users.create_user(self.con, self.admin, "boss2", "مدير ثانٍ", "Boss123456", "manager")
+        users.set_password(self.con, self.admin, second.id, "Temp1234567", must_change=True)
+        self.assertEqual(users.permissions(self.con, second), set())

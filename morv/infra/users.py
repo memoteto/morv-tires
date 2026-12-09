@@ -185,13 +185,14 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
 
 def _permission_rows(con, user: User):
     return con.execute(
-        "SELECT u.role, u.active, p.perm FROM users u LEFT JOIN user_permissions p "
+        "SELECT u.role, u.active, p.perm, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
         "ON p.user_id=u.id AND p.allowed=1 WHERE u.id=?", (user.id,)).fetchall()
 
 
 def _permissions(con, user: User, effective: bool) -> set:
     rows = _permission_rows(con, user)
-    if not rows or (effective and not rows[0][1]):
+    # A temporary password carries no permissions until the user has set their own
+    if not rows or (effective and (not rows[0][1] or rows[0][3])):
         return set()
     if rows[0][0] == "manager":
         return set(security.PERMISSIONS)
@@ -224,10 +225,10 @@ def require(con, by, perm: str, error=AuthError) -> None:
 
 def _permission_limit(con, user: User, perm: str, effective: bool) -> int | None:
     row = con.execute(
-        "SELECT u.role, u.active, p.limit_value FROM users u LEFT JOIN user_permissions p "
+        "SELECT u.role, u.active, p.limit_value, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
         "ON p.user_id=u.id AND p.perm=? AND p.allowed=1 WHERE u.id=?",
         (perm, user.id)).fetchone()
-    if not row or (effective and not row[1]):
+    if not row or (effective and (not row[1] or row[3])):
         return 0
     return None if row[0] == "manager" else (row[2] or 0)
 
