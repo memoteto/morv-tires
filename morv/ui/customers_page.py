@@ -157,6 +157,8 @@ class CustomersPage(ListPage):
 
 
 class CustomerDialog(SectionedFormModal):
+    release_on_close = True
+
     def __init__(self, session, c: Customer | None, parent=None):
         super().__init__("تعديل عميل" if c else "عميل جديد", parent, basic_icon="user",
                          details_title="بيانات التقسيط والآجل")
