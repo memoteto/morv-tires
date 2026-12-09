@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from morv.core.money import fmt
 from morv.infra import supplier_statement
+from morv.infra.db.connection import read_snapshot
 
 RESULT_LABEL = "نتيجة الأعمال المتراكمة غير المقفلة"
 CLEARING = "3500"
@@ -53,6 +54,14 @@ def _rows(con: sqlite3.Connection, end: str):
 
 
 def build(con: sqlite3.Connection, end: str) -> Statement:
+    """Keep ledger totals and supplier balances in the same snapshot."""
+    if con.in_transaction:
+        return _build(con, end)
+    with read_snapshot(con):
+        return _build(con, end)
+
+
+def _build(con: sqlite3.Connection, end: str) -> Statement:
     """Classification follows accounts.kind, never the code prefix; asset balances are debit minus credit."""
     groups: dict[str, dict[str, list[Line]]] = {"asset": {}, "liability": {}, "equity": {}}
     names: dict[str, str] = {}
