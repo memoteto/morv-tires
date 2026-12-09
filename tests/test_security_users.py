@@ -115,6 +115,21 @@ class UsersTest(unittest.TestCase):
         finally:
             users._now = datetime.now
 
+    def test_failed_login_does_not_reveal_whether_the_user_exists(self):
+        with self.assertRaises(users.AuthError) as unknown:
+            users.login(self.con, "nobody", "bad-password-1")
+        with self.assertRaises(users.AuthError) as known:
+            users.login(self.con, "admin", "bad-password-1")
+        self.assertEqual(str(unknown.exception), str(known.exception))
+
+    def test_unknown_login_name_is_not_written_to_the_audit_trail(self):
+        typed = "Secret-Pass-9"                       # a password typed into the username field
+        with self.assertRaises(users.AuthError):
+            users.login(self.con, typed, "whatever")
+        details = " ".join(r[6] or "" for r in users.audit_rows(self.con, 100))
+        self.assertNotIn(typed, details)
+        self.assertEqual(users.audit_rows(self.con, 100, action="login.failed")[0][2], None)
+
     def test_duplicate_username_and_validation(self):
         with self.assertRaisesRegex(users.AuthError, "مستخدم من قبل"):
             users.create_user(self.con, self.admin, "ADMIN", "آخر", "Pass12345", "cashier")

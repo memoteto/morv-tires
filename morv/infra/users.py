@@ -271,6 +271,18 @@ def change_own_password(con, user: User, old_password: str, new_password: str) -
         set_password(con, user, user.id, new_password, must_change=False)
 
 
+_BAD_CREDENTIALS = "اسم المستخدم أو كلمة المرور غير صحيحة"
+_dummy_hash: str | None = None
+
+
+def _burn_verify_time(password: str) -> None:
+    """Spend the same hashing time as a real check so response time does not reveal unknown names."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = security.hash_password("unused-account-padding-1")
+    security.verify_password(password or "", _dummy_hash)
+
+
 def login(con, username: str, password: str) -> User:
     with _license_maintenance(con, "login"):
         return _login(con, username, password)
@@ -281,8 +293,10 @@ def _login(con, username: str, password: str) -> User:
     r = con.execute("SELECT * FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
     con.row_factory = None
     if not r or not r["active"]:
-        audit(con, None, "login.failed", "user", None, f"{username}: مستخدم غير موجود أو موقوف")
-        raise AuthError("اسم المستخدم أو كلمة المرور غير صحيحة")
+        _burn_verify_time(password)
+        # The typed name is not stored: it may be a password typed into the wrong field
+        audit(con, None, "login.failed", "user", None, "محاولة بمستخدم غير موجود أو موقوف")
+        raise AuthError(_BAD_CREDENTIALS)
     now = _now()
     if r["locked_until"] and datetime.strptime(r["locked_until"], _TS) > now:
         left = int((datetime.strptime(r["locked_until"], _TS) - now).total_seconds() // 60) + 1
@@ -298,7 +312,7 @@ def _login(con, username: str, password: str) -> User:
             audit(con, None, "login.failed", "user", r["id"], f"{r['username']}: كلمة مرور خطأ" + (" — قُفل الحساب" if locked else ""))
         if locked:
             raise AuthError(f"تم إيقاف الدخول {security.LOCK_MINUTES} دقائق بعد {security.MAX_LOGIN_FAILURES} محاولات خاطئة")
-        raise AuthError(f"كلمة المرور غير صحيحة. المحاولات المتبقية: {security.MAX_LOGIN_FAILURES - failed}")
+        raise AuthError(_BAD_CREDENTIALS)
     user = _row_user(r)
     with transaction(con):
         con.execute("UPDATE users SET failed_count=0, locked_until=NULL, last_login_at=? WHERE id=?",
