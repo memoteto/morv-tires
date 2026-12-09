@@ -182,7 +182,7 @@ def _check_pricing(con, by, lines: list, invoice_discount: int) -> list:
     return notes
 
 
-def _check_customer(con, customer_id, payments: list) -> None:
+def _check_customer(con, customer_id, payments: list, day: str) -> None:
     credit = sum(p.amount for p in payments if p.method == "credit")
     instalment = sum(p.amount for p in payments if p.method == "installment")
     if customer_id is None:
@@ -203,6 +203,9 @@ def _check_customer(con, customer_id, payments: list) -> None:
         outstanding = customer_receipts.customer_balance(con, customer_id)
         if outstanding + credit > room:
             raise SaleError("يتجاوز الآجل حد ائتمان العميل")
+        if day < date.today().isoformat():
+            if credit > customer_receipts.historical_credit_room(con, customer_id, day, row[1]):
+                raise SaleError("يتجاوز الآجل حد ائتمان العميل في تاريخ البيع أو بعده")
 
 
 def _payload_hash(customer_id, sale_date, lines, payments, invoice_discount, odometer, plate) -> str:
@@ -279,7 +282,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
             except defective_disposals.DefectiveError as e:
                 raise SaleError(str(e)) from e
         notes_audit = _check_pricing(con, by, shaped, invoice_discount)
-        _check_customer(con, customer_id, payments)
+        _check_customer(con, customer_id, payments, day)
         sale_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sales").fetchone()[0]
         number = f"SI-{sale_id:06d}"
         revenue: dict[str, int] = {}

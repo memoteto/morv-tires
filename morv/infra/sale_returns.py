@@ -360,6 +360,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             credit_part = total - min(total, room)
         if credit_part and credit_part > customer_receipts.customer_balance(con, owner):
             raise ReturnError("الرد على الحساب أكبر من دين العميل الآجل المتبقي؛ لا يُترك رصيد دائن للعميل")
+        if (credit_part and day < date.today().isoformat()
+                and credit_part > customer_receipts.historical_debt_room(con, owner, day)):
+            raise ReturnError("الرد على الحساب أكبر من الدين المتاح في تاريخ المرتجع أو بعده")
         return_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_returns").fetchone()[0]
         number = f"SR-{return_id:06d}"
 

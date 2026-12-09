@@ -14,7 +14,7 @@ _MOVES = (
     "WHEN cr.kind='reversal' THEN 'receipt_reversal' "
     "WHEN ob.kind='reversal' THEN 'opening_reversal' ELSE e.source_type END, e.source_id, "
     "coalesce(s.number, r.number, cr.number, cd.number, ob.number, e.source_type || '#' || e.source_id), "
-    "coalesce(s.customer_id, rs.customer_id, cr.customer_id, cd.customer_id, ol.customer_id) "
+    "coalesce(s.customer_id, rs.customer_id, cr.customer_id, cd.customer_id, ol.customer_id) AS party_id "
     "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
     "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
     "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
@@ -61,6 +61,12 @@ def statement(con: sqlite3.Connection, customer_id: int, date_from: str = "", da
         raise ledger.LedgerError("تاريخ البداية بعد تاريخ النهاية")
     amounts = summarize(con.execute(_MOVES), customer_id, date_from, date_to, TEXTS)
     return Statement(customer_id, head[0], head[1], date_from, date_to, *amounts)
+
+
+def daily_debt_movements(con: sqlite3.Connection, customer_id: int):
+    return con.execute(
+        f"SELECT entry_date, sum(debit-credit) FROM ({_MOVES}) WHERE party_id=? "
+        "GROUP BY entry_date ORDER BY entry_date", (customer_id,))
 
 
 def summarize(moves, party_id, date_from, date_to, texts, *, sign=1):

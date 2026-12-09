@@ -201,6 +201,10 @@ class RestoreBoundaryTest(unittest.TestCase):
                 source = backup.create_backup(con, "manual", root / "copies", plain=True).path
                 withdrawn = consents.revoke(con, admin, *key, expected=granted)
             original, old_live = source.read_bytes(), live.read_bytes()
+            # Windows can already have an empty private snapshot directory from the export above.
+            safety_dir = root / "backups"
+            had_safety_dir = safety_dir.exists()
+            self.assertEqual(list(safety_dir.iterdir()) if had_safety_dir else [], [])
             for module, attr, error in (
                     (backup.migrator, "migrate", MigrationError("forced migration failure")),
                     (backup, "audit", sqlite3.OperationalError("forced audit failure"))):
@@ -210,7 +214,8 @@ class RestoreBoundaryTest(unittest.TestCase):
                 self.assertEqual(live.read_bytes(), old_live)
                 self.assertEqual(source.read_bytes(), original)
                 self.assertEqual(list(root.glob("live.db.restore-new*")), [])
-                self.assertFalse((root / "backups").exists())
+                self.assertEqual(safety_dir.exists(), had_safety_dir)
+                self.assertEqual(list(safety_dir.iterdir()) if safety_dir.exists() else [], [])
             with closing(open_db(live)) as con:
                 self.assertEqual(consents.status(con, admin, *key), withdrawn)
 

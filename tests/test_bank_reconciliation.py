@@ -120,13 +120,172 @@ class BankReconciliationTest(unittest.TestCase):
         self.post("2026-10-05", "1230", 1000)
         self.assertIn("تغيّر رصيد البرنامج", br.gaps(self.con, "2026-10-31")[1])
 
-    def test_unsettled_difference_is_reported_and_warnings_never_block_a_lock(self):
+    def test_gaps_use_only_live_reconciliations_covering_the_requested_period(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        later = self.rec(700000, day="2026-11-30")
+        cutoff = "2026-10-31"
+        before = tuple(self.con.iterdump())
+        self.assertEqual(br.latest(self.con, "1210")[0], later.id)
+        self.assertIsNone(br.latest(self.con, "1210", through=cutoff))
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, cutoff)[0])
+        self.assertEqual(len(br.gaps(self.con, cutoff)), 1)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        earlier = self.rec(700000, day="2026-10-31")
+        self.assertEqual(br.latest(self.con, "1210", through=cutoff)[0], earlier.id)
+        self.assertEqual(br.gaps(self.con, cutoff), [])
+        self.post("2026-11-15", "1210", 1000)
+        self.assertTrue(br.drifted(self.con, "1210"))
+        self.assertEqual(br.gaps(self.con, cutoff), [])
+        self.post("2026-10-15", "1210", 1000)
+        self.assertIn("تغيّر رصيد البرنامج", br.gaps(self.con, cutoff)[0])
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=later.id, memo="تصحيح")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=earlier.id, memo="تصحيح")
+        self.assertIsNone(br.latest(self.con, "1210", through=cutoff))
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, cutoff)[0])
+
+    def test_unsettled_difference_is_reported_and_blocks_a_lock(self):
         self.rec(695000, day="2026-10-20", memo="رسوم")
         self.rec(90000, day="2026-10-10", account="1230")
         self.assertIn("فرق غير مسوّى", br.gaps(self.con, "2026-10-20")[0])
-        self.assertEqual(period_lock.warnings(self.con, "2026-10-31"), br.gaps(self.con, "2026-10-31"))
-        self.assertEqual(period_lock.blockers(self.con, "2026-10-31"), [])
+        self.assertEqual(period_lock.warnings(self.con, "2026-10-31"), [])
+        self.assertEqual(period_lock.blockers(self.con, "2026-10-31"), br.gaps(self.con, "2026-10-31"))
+        self._assert_bank_blocks_lock("فرق غير مسوّى")
+
+    def _assert_bank_blocks_lock(self, message):
+        cutoff = "2026-10-31"
+        self.assertTrue(any(message in gap for gap in br.gaps(self.con, cutoff)))
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(period_lock.LockError) as caught:
+            period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=cutoff)
+        self.assertIn(message, str(caught.exception))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_lock_refuses_missing_bank_and_wallet_reconciliation(self):
+        self.assertEqual(len(br.gaps(self.con, "2026-10-31")), 2)
+        self._assert_bank_blocks_lock("لم تُطابَق قط")
+
+    def test_lock_refuses_reconciliation_dated_after_cutoff(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000, day="2026-11-30")
+        self._assert_bank_blocks_lock("لم تُطابَق قط")
+
+    def test_lock_refuses_reconciliation_older_than_latest_movement(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000, day="2026-10-20")
+        self.post("2026-10-28", "1210", 1000)
+        self._assert_bank_blocks_lock("تسبق آخر حركة")
+
+    def test_lock_refuses_reconciliation_with_changed_book_balance(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000)
+        self.post("2026-10-15", "1210", 1000)
+        self._assert_bank_blocks_lock("تغيّر رصيد البرنامج")
+
+    def test_lock_refuses_unapproved_reconciliation_difference(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(695000, memo="فرق في الكشف")
+        self._assert_bank_blocks_lock("فرق غير مسوّى")
+
+    def test_lock_allows_no_activity_and_then_matched_accounts(self):
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-01")
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.rec(700000)
+        before = self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall()
+        self.assertEqual(br.gaps(self.con, "2026-10-31"), [])
         period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
+        self.assertEqual(self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall(), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_reconciliation_supporting_a_lock_cannot_be_cancelled(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        doc = self.rec(700000)
+        lock = period_lock.lock_period(
+            self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=doc.id, memo="تصحيح")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="تصحيح")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=doc.id, memo="تصحيح")
+        self.assertIn("لم تُطابَق قط", br.gaps(self.con, "2026-10-31")[0])
+
+    def test_manager_approval_is_specific_to_record_difference_and_period(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        doc = self.rec(695000, memo="تحويل بالطريق")
+        day = "2026-10-31"
+        approval = period_lock.BankApproval(doc.id, -5000, day, "تحويل بالطريق تم التحقق منه")
+        key = self.key()
+        before = tuple(self.con.iterdump())
+        invalid = (period_lock.BankApproval(doc.id, -4000, day, approval.reason),
+                   period_lock.BankApproval(doc.id, -5000, "2026-10-30", approval.reason),
+                   period_lock.BankApproval(doc.id, -5000, day, " "))
+        for item in invalid:
+            with self.assertRaises(period_lock.LockError):
+                period_lock.lock_period(self.con, self.admin, request_key=key, through_date=day,
+                                        bank_approvals=(item,))
+            self.assertEqual(tuple(self.con.iterdump()), before)
+        lines = self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall()
+        lock = period_lock.lock_period(self.con, self.admin, request_key=key, through_date=day,
+                                       memo="إقفال أكتوبر", bank_approvals=(approval,))
+        note = self.con.execute("SELECT memo FROM period_locks WHERE id=?", (lock.id,)).fetchone()[0]
+        for value in (doc.number, approval.reason, "إقفال أكتوبر"):
+            self.assertIn(value, note)
+        detail = self.con.execute("SELECT detail FROM audit_log WHERE action='period.lock' AND entity_id=?",
+                                  (str(lock.id),)).fetchone()[0]
+        self.assertIn(approval.reason, detail)
+        self.assertIn(doc.number, detail)
+        self.assertEqual(self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall(), lines)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        after = tuple(self.con.iterdump())
+        replay = period_lock.lock_period(self.con, self.admin, request_key=key, through_date=day,
+                                         memo="إقفال أكتوبر", bank_approvals=(approval,))
+        self.assertEqual((replay.id, replay.replayed), (lock.id, True))
+        self.assertEqual(tuple(self.con.iterdump()), after)
+        with self.assertRaises(period_lock.LockError):
+            period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-11-01")
+        self.assertEqual(tuple(self.con.iterdump()), after)
+
+    def test_period_permission_does_not_grant_manager_exception(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        doc = self.rec(695000, memo="تحويل بالطريق")
+        users.set_permission(self.con, self.admin, self.clerk.id, "period.lock", True)
+        self.assertTrue(users.has_permission(self.con, self.clerk, "period.lock"))
+        self.assertFalse(users.is_active_manager(self.con, self.clerk))
+        before = tuple(self.con.iterdump())
+        approval = period_lock.BankApproval(doc.id, -5000, "2026-10-31", "فرق موثق")
+        with self.assertRaisesRegex(period_lock.LockError, "المدير النشط"):
+            period_lock.lock_period(self.con, self.clerk, request_key=self.key(), through_date="2026-10-31",
+                                    bank_approvals=(approval,))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_approved_difference_does_not_override_other_missing_or_drifted_records(self):
+        doc = self.rec(695000, memo="تحويل بالطريق")
+        approval = period_lock.BankApproval(doc.id, -5000, "2026-10-31", "فرق موثق")
+        key = self.key()
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(period_lock.LockError, "لم تُطابَق قط"):
+            period_lock.lock_period(self.con, self.admin, request_key=key, through_date="2026-10-31",
+                                    bank_approvals=(approval,))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.rec(90000, day="2026-10-10", account="1230")
+        self.post("2026-10-15", "1210", 1000)
+        before = tuple(self.con.iterdump())
+        with self.assertRaisesRegex(period_lock.LockError, "لم يعد صالحًا"):
+            period_lock.lock_period(self.con, self.admin, request_key=key, through_date="2026-10-31",
+                                    bank_approvals=(approval,))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_only_reconciliation_used_by_a_live_lock_is_protected(self):
+        self.rec(90000, day="2026-10-10", account="1230")
+        original = self.rec(700000)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-10-31")
+        later = self.rec(700000, day="2026-11-01")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=later.id, memo="تصحيح")
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=original.id, memo="تصحيح")
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_statement_shortfall_can_be_booked_as_a_bank_fee_and_reconciled_in_one_call(self):
         doc = br.reconcile_fee(self.con, self.admin, request_key="fee-key-0001", account="1210",

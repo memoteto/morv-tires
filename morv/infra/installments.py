@@ -239,6 +239,10 @@ def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_i
             raise ContractError("العقد غير موجود")
         if day < contract[2]:
             raise ContractError("تاريخ التحصيل قبل تاريخ العقد")
+        latest_payment = con.execute(
+            "SELECT max(payment_date) FROM installment_payments WHERE contract_id=?", (contract_id,)).fetchone()[0]
+        if latest_payment is not None and day < latest_payment:
+            raise ContractError("تاريخ التحصيل يسبق آخر تحصيل مسجل لهذا العقد")
         due = remaining_rows(con, contract_id)
         if not due:
             raise ContractError("لا يوجد مبلغ مستحق على هذا العقد")
