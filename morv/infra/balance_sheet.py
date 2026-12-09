@@ -3,10 +3,13 @@ import sqlite3
 from dataclasses import dataclass
 
 from morv.core.money import fmt
+from morv.infra import supplier_statement
+from morv.infra.db.connection import read_snapshot
 
 RESULT_LABEL = "نتيجة الأعمال المتراكمة غير المقفلة"
 CLEARING = "3500"
 CARD_BANK = "1220"
+SUPPLIERS = "2110"
 KIND_OF_PREFIX = {"1": "asset", "2": "liability", "3": "equity", "4": "revenue", "5": "expense"}
 CARD_NOTE = "قد يشمل بطاقات غير مسوّاة"
 CARD_FOOTNOTE = ("ملاحظة بنك البطاقات (1220): رصيد بنكي؛ لا يوجد حساب لمستحقات البطاقات غير المسوّاة، "
@@ -51,6 +54,14 @@ def _rows(con: sqlite3.Connection, end: str):
 
 
 def build(con: sqlite3.Connection, end: str) -> Statement:
+    """Keep ledger totals and supplier balances in the same snapshot."""
+    if con.in_transaction:
+        return _build(con, end)
+    with read_snapshot(con):
+        return _build(con, end)
+
+
+def _build(con: sqlite3.Connection, end: str) -> Statement:
     """Classification follows accounts.kind, never the code prefix; asset balances are debit minus credit."""
     groups: dict[str, dict[str, list[Line]]] = {"asset": {}, "liability": {}, "equity": {}}
     names: dict[str, str] = {}
@@ -62,6 +73,18 @@ def build(con: sqlite3.Connection, end: str) -> Statement:
             result += credit - debit      # revenue adds, expense subtracts
             continue
         amount = (debit - credit) if kind == "asset" else (credit - debit)
+        if code == SUPPLIERS and kind == "liability":
+            parties = supplier_statement.balances_as_of(con, end)
+            if None in parties or sum(parties.values()) != amount:
+                warnings.append("حساب الموردين 2110: تعذر فصل الأرصدة حسب المورد؛ راجع الدفتر قبل اعتماد القائمة")
+            else:
+                advances = sum(-value for value in parties.values() if value < 0)
+                amount = sum(value for value in parties.values() if value > 0)
+                if advances:
+                    title = "أصول متداولة أخرى"
+                    names[title] = "15"
+                    groups["asset"].setdefault(title, []).append(
+                        Line(code, "دفعات مقدمة للموردين", advances, "إعادة تصنيف للعرض فقط من حساب 2110"))
         if amount == 0:
             continue
         note = ""
