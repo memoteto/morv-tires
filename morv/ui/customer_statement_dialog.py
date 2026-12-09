@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QFrame, 
 from morv.core.money import MoneyError, fmt
 from morv.core.text import ltr
 from morv.ui import icons, tokens
-from morv.ui.listpage import TupleModel
+from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.widgets import field, muted, style_calendar
 

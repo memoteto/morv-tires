@@ -15,7 +15,8 @@ from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
-from morv.ui.listpage import PAGE, ListPage, TupleModel
+from morv.ui.listpage import PAGE, ListPage
+from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
                               primary_button, ro_field, space_button_icon)
