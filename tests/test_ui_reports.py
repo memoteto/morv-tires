@@ -211,9 +211,45 @@ class ReportsPageTest(unittest.TestCase):
         settled(auto)
         self.assertGreater(header.sectionSize(1), initial_width)
 
+        def dump_sample(stage):
+            for name, widget in (("candidate", page), ("reference", reference)):
+                view = widget.view
+                h = view.horizontalHeader()
+                v = view.verticalHeader()
+                bar = view.verticalScrollBar()
+                viewport = view.viewport()
+                print("FQA11_SAMPLE", stage, name, {
+                    "geometry": geometry(widget),
+                    "scroll": (bar.value(), bar.minimum(), bar.maximum()),
+                    "scroll_mode": view.verticalScrollMode().name,
+                    "visible_rows": (view.rowAt(0), view.rowAt(viewport.height() - 1)),
+                    "precision": h.resizeContentsPrecision(),
+                    "row_height": v.defaultSectionSize(),
+                    "modes": [h.sectionResizeMode(i).name for i in range(h.count())],
+                    "rows": widget.model.rowCount(),
+                    "fit_pending": widget._column_fit_timer.isActive() if widget is page else None,
+                    "key_matches": widget._column_fit_key == widget._column_sizing_key()
+                    if widget is page else None,
+                }, flush=True)
+
+        dump_sample("bottom_settled")
         for widget in (page, reference):
             widget.view.scrollToTop()
-        settled(auto)
+        dump_sample("top_immediate")
+        try:
+            settled(auto)
+        except AssertionError:
+            dump_sample("top_failed")
+            for widget in (page, reference):
+                view = widget.view
+                for column in range(view.horizontalHeader().count()):
+                    if column != widget.table.stretch:
+                        view.resizeColumnToContents(column)
+            dump_sample("after_explicit_fit")
+            same = wait_until(lambda: geometry(page) == geometry(reference))
+            dump_sample("after_fit_wait")
+            print("FQA11_SAMPLE explicit_fit_equal", same, flush=True)
+            raise
         page.hide()
         page.show()
         page.reload()
