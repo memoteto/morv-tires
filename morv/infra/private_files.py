@@ -55,7 +55,7 @@ def prepare_database(path):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
         if not restrict_existing(path):
-            raise FileNotFoundError(path)
+            raise FileNotFoundError(path) from None
     else:
         try:
             _restrict(fd)
