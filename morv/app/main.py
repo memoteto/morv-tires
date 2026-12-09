@@ -14,6 +14,7 @@ EIR_PREPARE = "--eir-prepare"
 
 def _selfcheck(argv, con, paths) -> int:
     """Proves a built copy opens its database and raises Qt, creating neither a shop nor a user."""
+    from PySide6.QtCore import qVersion
     from PySide6.QtWidgets import QApplication
 
     from morv import APP_NAME
@@ -30,7 +31,8 @@ def _selfcheck(argv, con, paths) -> int:
         dialog = SetupWizard(con)
     ok = dialog.sizeHint().isValid() and bool(theme.pick_font().family())
     ms = (time.perf_counter() - T_START) * 1000
-    (paths.data_dir() / "startup.txt").write_text(f"{'ok' if ok else 'fail'} {ms:.0f}ms\n", encoding="utf-8")
+    (paths.data_dir() / "startup.txt").write_text(
+        f"{'ok' if ok else 'fail'} {ms:.0f}ms qt={qVersion()}\n", encoding="utf-8")
     from morv.ui.widgets import dispose
     dispose(dialog, app)
     return 0 if ok else 1
