@@ -33,6 +33,7 @@ PURPOSES = {
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",
     "installment_receipt": "إيصال قسط", "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع شراء", "supplier_rfq": "طلب عروض أسعار",
+    "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
 }
 EXTRA_ACTIONS = {
     "purchase.request.save": "حفظ طلب شراء",

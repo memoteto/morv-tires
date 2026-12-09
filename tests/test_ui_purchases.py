@@ -416,6 +416,57 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(dlg._rows[-1]["item_id"], new_dlg.saved.id)
         self.assertEqual(dlg._rows[-1]["name"], "خدمة سريعة وهمية")
 
+
+    def test_item_search_real_modal_releases_after_adding_new_item_to_invoice(self):
+        from threading import get_ident
+        from unittest.mock import patch
+        from PySide6.QtCore import QTimer, Qt
+        from shiboken6 import isValid
+        from morv.ui.inventory_page import ItemDialog
+        from tests.qt_app import wait_until
+
+        form = self.dialog()
+        form.show()
+        original_exec = ItemDialog.exec
+        opened, destroyed, errors, saved = [], [], [], []
+        gui_thread = get_ident()
+        invoices_before = self.invoices()
+
+        def observe(dialog):
+            opened.append(dialog)
+            dialog.destroyed.connect(lambda: destroyed.append(get_ident()),
+                                     Qt.ConnectionType.DirectConnection)
+
+            def save():
+                try:
+                    dialog.set_kind("service")
+                    dialog.widgets["name"].setText("Lifecycle service")
+                    dialog.widgets["code"].setText("STAB01-INVOICE")
+                    dialog.widgets["price_retail"].setText("100")
+                    dialog.save()
+                    self.assertIsNotNone(dialog.saved, dialog.notice.text())
+                    saved.append(dialog.saved.id)
+                except BaseException as error:
+                    errors.append(error)
+                    dialog.reject()
+
+            QTimer.singleShot(0, dialog, save)
+            return original_exec(dialog)
+
+        with patch.object(ItemDialog, "exec", observe):
+            form.item_search.new_item()
+        if errors:
+            raise errors[0]
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(form._rows[-1]["item_id"], saved[0])
+        self.assertEqual(form._rows[-1]["name"], "Lifecycle service")
+        self.assertTrue(wait_until(lambda: not isValid(opened[0])))
+        self.assertEqual(destroyed, [gui_thread])
+        self.assertTrue(isValid(form))
+        self.assertEqual(form.findChildren(ItemDialog), [])
+        self.assertEqual(self.invoices(), invoices_before)
+
     def test_stepper_buttons_have_their_own_compact_style(self):
         # Regression: a plain QPushButton inherits 14px of horizontal padding
         # from the base QSS rule, which left no room for the glyph inside a
