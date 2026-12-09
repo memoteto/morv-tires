@@ -115,6 +115,7 @@ class LicenseStore:
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(temporary, self._path)
+            self._write_witness(last_seen)
             if os.name != "nt":
                 fd = os.open(self._path.parent, os.O_RDONLY)
                 try:
@@ -129,6 +130,26 @@ class LicenseStore:
                     temporary.unlink(missing_ok=True)
                 except OSError:
                     pass
+
+    @property
+    def _witness(self) -> Path:
+        return self._path.with_name("activation.seen")
+
+    def _read_witness(self) -> int:
+        try:
+            value = int(self._witness.read_text(encoding="ascii").strip())
+        except (OSError, ValueError, UnicodeError):
+            return 0
+        return value if _valid_time(value) else 0
+
+    def _write_witness(self, last_seen: int) -> None:
+        # Best effort: a second copy only raises the cost of deleting activation.json to reset the clock floor.
+        try:
+            temporary = self._witness.with_suffix(".tmp")
+            temporary.write_text(str(last_seen), encoding="ascii")
+            os.replace(temporary, self._witness)
+        except OSError:
+            pass
 
     def _evaluate(self, license_: License, last_seen: int) -> LicenseStatus:
         wall, tick = self._wall(), self._mono()
@@ -157,6 +178,7 @@ class LicenseStore:
                 raise
             last_seen = 0
             previous = None
+        last_seen = max(last_seen, self._read_witness())
         if previous is not None and previous.kind == "permanent" and license_.kind == "trial":
             raise LicenseError("لا يمكن استبدال ترخيص دائم بترخيص تجريبي")
         status = self._evaluate(license_, last_seen)
