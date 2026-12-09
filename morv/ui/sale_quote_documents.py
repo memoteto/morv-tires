@@ -1,6 +1,5 @@
 """Branded saved quote preview and explicit, consent-checked image sharing."""
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
@@ -55,15 +54,11 @@ def quote_document(quote, *, historical=False):
 
 
 def _identity(con):
-    return replace(shop.load(con), paper="a4", show_policy=False)
+    return print_doc.a4_identity(shop.load(con))
 
 
 def _filename(quote):
     return f"{quote['number']}-R{quote['revision_no']}"
-
-
-def _write_image(image, destination):
-    printing.write_document_image(image, destination)
 
 
 def _destination(parent, quote, suffix):
@@ -77,7 +72,7 @@ def _destination(parent, quote, suffix):
 
 def _export(identity, doc, image, path):
     if image is not None:
-        _write_image(image, path)
+        printing.write_document_image(image, path)
     else:
         with temporary_pdf(doc.number, lambda file: print_doc.write_pdf(identity, doc, file, "a4")) as file:
             _save_pdf(file, path)
@@ -190,7 +185,7 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
     def _prepare(self, selected):
         data = whatsapp_quote.prepare(self.session.con, self.session.user, self.quote["quote_id"],
                                       self.quote["revision_id"], selected)
-        if data.quote != self.quote or replace(data.shop, paper="a4", show_policy=False) != self.identity:
+        if data.quote != self.quote or print_doc.a4_identity(data.shop) != self.identity:
             raise WhatsAppError("تغير العرض أو بيانات المحل؛ أعد فتح المعاينة")
         return data
 
@@ -225,7 +220,7 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
                 raise WhatsAppError("العرض طويل؛ احفظ PDF بدلًا من الصورة.")
             if self._reviewed_preview(data) is None:
                 return False
-            _write_image(image, destination)
+            printing.write_document_image(image, destination)
         except (printing.PrintError, OSError) as error:
             raise WhatsAppError(str(error)) from error
         return True

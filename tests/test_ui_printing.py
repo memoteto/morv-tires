@@ -27,6 +27,42 @@ class SaleDocumentTest(unittest.TestCase):
     def setUp(self):
         self.app = get_app()
 
+    def test_shared_a4_identity_preserves_shop_and_document_policy(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from morv.infra import shop
+        from morv.ui import email_documents, print_doc, purchase_request_documents, rfq_print_document
+        from morv.ui import sale_quote_documents
+
+        kinds = ("sale", "sale_quote", "purchase_request", "supplier_offer", "supplier_award",
+                 "customer_receipt", "installment_receipt", "customer_statement", "supplier_statement",
+                 "sale_return", "purchase_return")
+        for paper in shop.PAPERS:
+            for policy in (False, True):
+                branding = shop.Shop(name="Test shop", activity="Tires", phone="01000000000",
+                                     phone2="01000000001", whatsapp="01000000002", address="Test address",
+                                     hours="10-18", website="example.test", tax_registered=True,
+                                     tax_id="12345", commercial_register="54321", thanks="Thanks",
+                                     policy="Policy", paper=paper, printer="Test printer", show_policy=policy,
+                                     show_logo=False, show_hours=False, show_whatsapp=False)
+                original = replace(branding)
+                expected = replace(branding, paper="a4", show_policy=False)
+                with self.subTest(paper=paper, policy=policy):
+                    result = print_doc.a4_identity(branding)
+                    self.assertEqual(result, expected)
+                    self.assertIsNot(result, branding)
+                    self.assertEqual(rfq_print_document.identity(branding), expected)
+                    with patch.object(shop, "load", return_value=branding):
+                        self.assertEqual(sale_quote_documents._identity(None), expected)
+                        self.assertEqual(purchase_request_documents.identity(None), expected)
+                    for kind in kinds:
+                        data = SimpleNamespace(ref=SimpleNamespace(kind=kind), shop=branding)
+                        self.assertEqual(email_documents._identity(data),
+                                         replace(branding, paper="a4", show_policy=kind == "sale" and policy))
+                    self.assertEqual(branding, original)
+
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(), _shop())

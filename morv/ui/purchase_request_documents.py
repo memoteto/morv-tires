@@ -1,6 +1,5 @@
 """Share the same quantity-only purchase request through existing document services."""
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtWidgets import QComboBox, QFileDialog
@@ -34,7 +33,7 @@ def request_table(request):
 
 
 def identity(con):
-    return replace(shop.load(con), paper="a4", show_policy=False)
+    return print_doc.a4_identity(shop.load(con))
 
 
 def _review(session, request, expected_shop):
@@ -120,7 +119,7 @@ class RequestShareDialog(_AttachmentWhatsAppPreview):
     def _prepare(self, selected):
         preview = communication.prepare(self.session.con, self.session.user, self.request.id,
                                         self.request.revision_id, self.recipient.supplier_id, selected)
-        if preview.request != self.request or replace(preview.shop, paper="a4", show_policy=False) != self.identity:
+        if preview.request != self.request or print_doc.a4_identity(preview.shop) != self.identity:
             raise WhatsAppError("تغير الطلب أو بيانات المحل؛ أعد فتح المعاينة")
         return preview
 

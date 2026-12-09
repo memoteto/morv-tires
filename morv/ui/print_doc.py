@@ -1,6 +1,6 @@
 """Builds every printed document from the approved design in design/Shop.dc.html, for sheet and roll."""
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
@@ -73,6 +73,10 @@ class Document:
     quantity_only: bool = False
     grid: DocumentGrid | None = None
     intro: str = ""
+
+
+def a4_identity(branding, *, show_policy=False):
+    return replace(branding, paper="a4", show_policy=show_policy)
 
 
 def _pt(shape: Shape, size: float) -> str:
