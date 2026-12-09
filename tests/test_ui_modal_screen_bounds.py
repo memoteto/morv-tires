@@ -172,6 +172,59 @@ class ModalDefaultsTest(unittest.TestCase):
             self.assertTrue(available.contains(dlg.frameGeometry()))
             self.assertTrue(dlg.footer.isVisibleTo(dlg))
 
+    def test_notice_only_growth_keeps_large_form_inside_screen(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.modal import Modal
+        from tests.qt_app import wait_until
+        from tools.ui_audit import _settle
+
+        dlg = own_widget(self, Modal("نموذج طويل"))
+        body = QWidget()
+        body.setMinimumHeight(dlg.maximumHeight() * 2)
+        dlg.body.addWidget(body)
+        save = dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        _settle(self.app)
+        available = dlg.screen().availableGeometry()
+
+        def geometry():
+            return (dlg.frameGeometry().getRect(), dlg.minimumHeight(),
+                    dlg.maximumHeight(), dlg.scroll.minimumHeight(),
+                    dlg.scroll.geometry().getRect(), dlg.footer.geometry().getRect())
+
+        def fits():
+            return (dlg.minimumHeight() <= dlg.maximumHeight()
+                    and dlg.height() <= dlg.maximumHeight()
+                    and available.contains(dlg.frameGeometry())
+                    and dlg.footer.isVisibleTo(dlg)
+                    and dlg.rect().contains(QRect(dlg.footer.mapTo(dlg, QPoint()),
+                                                  dlg.footer.size()))
+                    and save.isEnabled() and save.isVisibleTo(dlg)
+                    and dlg.footer.rect().contains(QRect(save.mapTo(dlg.footer, QPoint()),
+                                                         save.size()))
+                    and not dlg._content_fit_timer.isActive())
+
+        self.assertTrue(wait_until(fits), f"invalid initial fixture: {geometry()}")
+        self.assertEqual(dlg.height(), dlg.maximumHeight())
+        self.assertGreater(dlg.scroll.verticalScrollBar().maximum(), 0)
+        self.assertFalse(dlg.notice.isVisible())
+        initial_height = dlg.height()
+
+        # Unlike folding the scroll body, this changes only the fixed chrome.
+        dlg.notice.show_message("تم الإرسال إلى خادم البريد بنجاح؛ الوصول غير مؤكد",
+                                "success")
+        _settle(self.app)
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))
+        self.assertTrue(wait_until(fits), f"notice-only overflow: {geometry()}")
+        self.assertGreater(dlg.scroll.verticalScrollBar().maximum(), 0)
+        dlg.notice.show_message("")
+        _settle(self.app)
+        self.assertTrue(wait_until(fits), f"notice-clear overflow: {geometry()}")
+        self.assertFalse(dlg.notice.isVisible())
+        self.assertEqual(dlg.height(), initial_height)
+
     def test_content_fit_stops_when_the_form_is_idle(self):
         from PySide6.QtTest import QSignalSpy, QTest
         from PySide6.QtWidgets import QLabel
