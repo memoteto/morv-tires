@@ -777,6 +777,7 @@ class ConcurrencyTest(Base):
         barrier, out = threading.Barrier(n), []
         start = time.perf_counter()
         timelines = [[] for _ in range(n)]
+        trace_sql = getattr(self, "_trace_lock_sql", True)
 
         def work(i):
             events = timelines[i]
@@ -792,7 +793,8 @@ class ConcurrencyTest(Base):
             con = open_db(self.path)
             try:
                 mark(f"open:ok busy_timeout={con.execute('PRAGMA busy_timeout').fetchone()[0]}")
-                con.set_trace_callback(trace)
+                if trace_sql:
+                    con.set_trace_callback(trace)
                 barrier.wait(timeout=10)
                 mark("operation:start")
                 out.append(("ok", fn(con, i)))
@@ -805,7 +807,8 @@ class ConcurrencyTest(Base):
                     events.append(("traceback", traceback.format_exc()))
                 out.append(("err", e))
             finally:
-                con.set_trace_callback(None)
+                if trace_sql:
+                    con.set_trace_callback(None)
                 con.close()
                 mark("close:ok")
 
@@ -814,7 +817,8 @@ class ConcurrencyTest(Base):
             t.start()
         for t in ts:
             t.join(timeout=30)
-        print(f"QA01_LOCK {self._testMethodName} sqlite={sqlite3.sqlite_version} workers={n}", flush=True)
+        print(f"QA01_LOCK {self._testMethodName} sqlite={sqlite3.sqlite_version} "
+              f"workers={n} trace_sql={trace_sql}", flush=True)
         for i, events in enumerate(timelines):
             print(f"QA01_LOCK worker={i} events={events!r}", flush=True)
         self.assertEqual(len(out), n)
@@ -866,6 +870,28 @@ class ConcurrencyTest(Base):
         self.assertEqual(inventory.on_hand(self.con, self.tire), 7)
         self.assertEqual(ledger.account_balance(self.con, "5110"), 300000)
         self.assertReconciled()
+        if os.name == "nt" and getattr(self, "_repeat_lock_diagnostic", True):
+            self.repeat_lock_diagnostic()
+
+    def repeat_lock_diagnostic(self):
+        # Keep the original test and shard order; each replay has its own database.
+        for i in range(20):
+            case = ConcurrencyTest("test_same_source_line_issues_once_under_concurrency")
+            case._repeat_lock_diagnostic = False
+            case._trace_lock_sql = bool(i % 2)
+            result = unittest.TestResult()
+            started = time.perf_counter()
+            print(f"QA01_LOCK_REPEAT start={i + 1}/20 trace_sql={case._trace_lock_sql}", flush=True)
+            with mock.patch.dict(os.environ):
+                case.run(result)
+            elapsed = round((time.perf_counter() - started) * 1000, 3)
+            print(f"QA01_LOCK_REPEAT round={i + 1} elapsed_ms={elapsed} "
+                  f"success={result.wasSuccessful()} tests={result.testsRun}", flush=True)
+            self.assertEqual(result.testsRun, 1)
+            self.assertEqual(result.skipped, [])
+            if not result.wasSuccessful():
+                self.fail(f"QA01_LOCK_REPEAT round={i + 1}: {result.failures!r} {result.errors!r}")
+        print("QA01_LOCK_REPEAT complete=20/20", flush=True)
 
 
 class FreightDiscountTest(Base):
