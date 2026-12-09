@@ -92,10 +92,12 @@ class SaleQuoteDialog(Modal):
         head.addWidget(self.notes_details.summary, 1)
         head.addWidget(self.notes_details.toggle)
         body.addWidget(self.notes_details)
-        self.reason = QLineEdit()
+        self.reason = None
         if self.quote:
+            self.reason = QLineEdit()
             body.addWidget(field("سبب التعديل", self.reason))
-        for control in (self.issued, self.expires, self.customer, self.notes, self.reason):
+            self.reason.textChanged.connect(self._mark_dirty)
+        for control in (self.issued, self.expires, self.customer, self.notes):
             control.textChanged.connect(self._mark_dirty)
         self.tier.currentIndexChanged.connect(self._tier_changed)
         return box
@@ -385,7 +387,8 @@ class SaleQuoteDialog(Modal):
                 invoice_discount=parse_money(self.discount.text() or "0"),
                 prices_tax_inclusive=self.inclusive.isChecked() if self._tax_enabled else None,
                 notes=self.notes.text(), quote_id=self.quote["quote_id"] if self.quote else None,
-                expected_revision=self.quote["revision_id"] if self.quote else None, reason=self.reason.text())
+                expected_revision=self.quote["revision_id"] if self.quote else None,
+                reason=self.reason.text() if self.reason is not None else "")
         except (sale_quotes.QuoteError, MoneyError) as error:
             self.notice.show_message(str(error))
         else:

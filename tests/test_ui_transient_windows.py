@@ -160,6 +160,7 @@ class TransientWindowTest(unittest.TestCase):
                                 window.show()
                                 self.app.processEvents()
                                 if cls is SaleQuoteDialog:
+                                    self.assertIsNone(window.reason)
                                     self.assertEqual(window.tier_field.isHidden(), len(tiers) == 1)
                                     self.assertEqual(window.inclusive.isHidden(), not tax)
                                     self.assertEqual(window.tier.count(), len(tiers))
