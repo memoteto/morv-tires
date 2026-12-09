@@ -4,6 +4,8 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
+import traceback
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -773,22 +775,48 @@ class ProtectionTest(Base):
 class ConcurrencyTest(Base):
     def run_threads(self, fn, n):
         barrier, out = threading.Barrier(n), []
+        start = time.perf_counter()
+        timelines = [[] for _ in range(n)]
 
         def work(i):
+            events = timelines[i]
+
+            def mark(event):
+                events.append((round((time.perf_counter() - start) * 1000, 3), event))
+
+            def trace(statement):
+                # Record statement kind only, never expanded SQL parameters.
+                mark("SQL " + statement.split(None, 1)[0].upper())
+
+            mark("open:start")
             con = open_db(self.path)
             try:
+                mark(f"open:ok busy_timeout={con.execute('PRAGMA busy_timeout').fetchone()[0]}")
+                con.set_trace_callback(trace)
                 barrier.wait(timeout=10)
+                mark("operation:start")
                 out.append(("ok", fn(con, i)))
+                mark("operation:ok")
             except Exception as e:  # noqa: BLE001 - every refusal is collected to be checked
+                mark(f"operation:error {type(e).__name__} in_transaction={con.in_transaction}")
+                if isinstance(e, sqlite3.Error):
+                    mark(f"sqlite code={getattr(e, 'sqlite_errorcode', None)} "
+                         f"name={getattr(e, 'sqlite_errorname', None)}")
+                    events.append(("traceback", traceback.format_exc()))
                 out.append(("err", e))
             finally:
+                con.set_trace_callback(None)
                 con.close()
+                mark("close:ok")
 
         ts = [threading.Thread(target=work, args=(i,)) for i in range(n)]
         for t in ts:
             t.start()
         for t in ts:
             t.join(timeout=30)
+        print(f"QA01_LOCK {self._testMethodName} sqlite={sqlite3.sqlite_version} workers={n}", flush=True)
+        for i, events in enumerate(timelines):
+            print(f"QA01_LOCK worker={i} events={events!r}", flush=True)
         self.assertEqual(len(out), n)
         return out
 
@@ -825,6 +853,14 @@ class ConcurrencyTest(Base):
             return inventory.issue(con, self.admin, self.tire, 3, source_type="sale", source_id=5, source_line_id=1)
         out = self.run_threads(sell, 4)
         errs = [v for k, v in out if k == "err"]
+        if any(isinstance(e, sqlite3.OperationalError) for e in errs):
+            print("QA01_LOCK persisted", {
+                "qty": inventory.on_hand(self.con, self.tire),
+                "cogs": ledger.account_balance(self.con, "5110"),
+                "issues": self.con.execute("SELECT count(*) FROM stock_issues").fetchone()[0],
+                "reconcile": inventory.reconcile(self.con),
+                "foreign_keys": self.con.execute("PRAGMA foreign_key_check").fetchall(),
+            }, flush=True)
         self.assertEqual(([k for k, _ in out].count("ok"), len(errs)), (1, 3), errs)
         self.assertTrue(all(isinstance(e, StockError) for e in errs), errs)
         self.assertEqual(inventory.on_hand(self.con, self.tire), 7)
