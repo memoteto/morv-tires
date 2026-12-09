@@ -1,0 +1,5 @@
+source_ref=fix/dep02-qt-security-110
+source_sha=60a8a0ba6037a0a3c4a237115c887dc436bf9479
+checkout_sha=577b9866de4e2e294bf54a5ab383ed11cbaea51c
+run_id=48279306045
+run_attempt=1
