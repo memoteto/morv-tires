@@ -89,13 +89,7 @@ class QuoteDocumentPreview(printing._PagedPreview):
         self.identity = _identity(session.con)
         self.doc = quote_document(quote, historical=historical)
         self.image = printing.compact_document_image(self.identity, self.doc)
-        shape = print_doc.SHAPES["a4"]
-        if self.image is None:
-            count = print_doc.preview_page_count(self.identity, self.doc, shape)
-            render = lambda index: print_doc.preview_image(self.identity, self.doc, shape, page_index=index)
-        else:
-            count = 1
-            render = lambda _index: self.image
+        count, render = printing.document_preview_spec(self.identity, self.doc, self.image)
         super().__init__(parent, f"معاينة عرض السعر · {quote['number']}", count, render)
         self.save_btn = icon_button("حفظ صورة" if self.image is not None else "حفظ PDF", "fa6-download")
         self.save_btn.clicked.connect(self.save_document)

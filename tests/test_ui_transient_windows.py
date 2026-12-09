@@ -121,3 +121,53 @@ class TransientWindowTest(unittest.TestCase):
                 dispose(window, self.app)
         self.assertEqual(watch.errors, [], "the filter raised while watching navigation")
         self.assertEqual(found, [], "these were shown before anything owned them")
+
+
+    def test_new_quotes_and_purchase_forms_do_not_show_parentless_children(self):
+        from PySide6.QtWidgets import QWidget
+        from morv.infra import sales_options, settings
+        from morv.ui.purchases_page import PurchasesPage
+        from morv.ui.sale_quote_dialog import SaleQuoteDialog
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        from morv.ui.widgets import dispose
+
+        host = own_widget(self, QWidget())
+        host.resize(1200, 650)
+        host.show()
+        self.app.processEvents()
+        for tax in (False, True):
+            settings.put(self.con, "tax.enabled", str(int(tax)))
+            settings.put(self.con, "tax.rate", "1400")
+            for tiers in (sales_options.PRICE_TIERS[:1], sales_options.PRICE_TIERS):
+                sales_options.save(self.con, self.user, payment_methods=sales_options.PAYMENT_METHODS,
+                                   price_tiers=tiers)
+                for cls in (SaleQuoteDialog, SupplierQuoteDialog, PurchasesPage):
+                    with self.subTest(screen=cls.__name__, tax=tax, tiers=tiers):
+                        watch = _parentless_show_watcher()
+                        window = None
+                        before = self.con.total_changes
+                        self.app.installEventFilter(watch)
+                        try:
+                            if cls is PurchasesPage:
+                                window = cls(self.session, host)
+                                window.show()
+                                window.open_form()
+                                self.app.processEvents()
+                                self.assertIsNotNone(window.form_page)
+                                self.assertEqual(window.form_page.tax_row.isHidden(), not tax)
+                            else:
+                                window = cls(self.session, None, host)
+                                window.show()
+                                self.app.processEvents()
+                                if cls is SaleQuoteDialog:
+                                    self.assertIsNone(window.reason)
+                                    self.assertEqual(window.tier_field.isHidden(), len(tiers) == 1)
+                                    self.assertEqual(window.inclusive.isHidden(), not tax)
+                                    self.assertEqual(window.tier.count(), len(tiers))
+                            self.assertEqual(watch.errors, [])
+                            self.assertEqual(watch.seen, [], "a child was shown before parenting")
+                            self.assertEqual(self.con.total_changes, before)
+                        finally:
+                            self.app.removeEventFilter(watch)
+                            if window is not None:
+                                dispose(window, self.app)

@@ -35,6 +35,7 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
 
         item = self.con.execute("SELECT id FROM items WHERE code='SV-1'").fetchone()[0]
         dialog = self.destroy_on_cleanup(SaleQuoteDialog(self.session))
+        self.assertIsNone(dialog.reason)
         self.assertEqual(dialog.customer.text(), "")
         self.assertFalse(dialog.customer.pending)
         dialog._add_row(item, "service", "خدمة وهمية")
@@ -45,6 +46,8 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
         self.assertEqual(quote["customer"]["name"], "عرض سعر عام")
         self.assertEqual(quote["totals"]["total"], 100)
         revised = self.destroy_on_cleanup(SaleQuoteDialog(self.session, quote))
+        self.assertIsNotNone(revised.reason)
+        self.assertTrue(revised.isAncestorOf(revised.reason))
         revised._rows[0]["qty"].setValue(2)
         revised.reason.setText("تعديل الكمية")
         revised.save()

@@ -231,6 +231,82 @@ class PartyColumnSizingTest(_Base):
                 reference.hide()
 
 
+class InvoiceColumnSizingTest(_Base):
+    def test_invoice_lists_reuse_central_sizing(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.ui import theme
+        from morv.ui.purchases_page import PurchasesListPage
+        from morv.ui.sales_page import SalesPage
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 2, 4)
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        def geometry(page):
+            h = page.view.horizontalHeader()
+            return (tuple(h.sectionSize(i) for i in range(h.count())),
+                    page.view.viewport().width(), page.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            h = page.view.horizontalHeader()
+            rh = reference.view.horizontalHeader()
+            rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (h.resizeContentsPrecision(), tuple(page.model.rows))
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(h.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, h.count()):
+                self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+        for cls in (SalesPage, PurchasesListPage):
+            with self.subTest(page=cls.__name__):
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                self.assertTrue(page.model.rows)
+                settled(page, reference)
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference)
+                    fit.assert_not_called()
+
+                    for query in ("no-such-invoice", ""):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference)
+                        self.assertEqual(bool(page.model.rows), not query)
+
+                    page.show_preview_id(page.model.rows[0][0])
+                    page.hide_preview()
+                    settled(page, reference)
+                    for widget in (page, reference):
+                        widget.resize(1000, 600)
+                    settled(page, reference)
+                    fit.reset_mock()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    settled(page, reference)
+                    self.assertGreater(fit.call_count, 0)
+                page.hide()
+                reference.hide()
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+
 class InventoryPageTest(_Base):
     def test_items_columns_follow_rows_without_manual_resize(self):
         from unittest.mock import patch
@@ -822,3 +898,89 @@ class CustomerStatementUiTest(unittest.TestCase):
         dlg.movement_filter.setCurrentIndex(dlg.movement_filter.findData("all"))
         self.assertEqual(len(dlg.model.rows), 2)
         self.assertEqual(dlg.statement.closing, 0)
+
+
+class TransientEditorLifecycleTest(_Base):
+    def _exercise(self, page_type, dialog_type, configure, lookup):
+        from threading import get_ident
+        from unittest.mock import patch
+        from PySide6.QtCore import QTimer, Qt
+        from shiboken6 import isValid
+        from morv.ui import workers
+        from tests.qt_app import wait_until
+
+        self.enterContext(patch.object(workers, "SYNC", False))
+        page = own_widget(self, page_type(self.session))
+        page.show()
+        self.assertTrue(wait_until(lambda: not workers._LIVE, 10000))
+        original_exec = dialog_type.exec
+        opened, destroyed, errors = [], [], []
+        main_thread = get_ident()
+        saved = []
+
+        def run_dialog(row_id, name=None):
+            def observe(dialog):
+                opened.append(dialog)
+                dialog.destroyed.connect(lambda: destroyed.append(get_ident()),
+                                         Qt.ConnectionType.DirectConnection)
+
+                def finish():
+                    try:
+                        if name is None:
+                            dialog.reject()
+                        else:
+                            configure(dialog, name)
+                            dialog.save()
+                            self.assertIsNotNone(dialog.saved, dialog.notice.text())
+                            saved.append(dialog.saved.id)
+                    except BaseException as error:
+                        errors.append(error)
+                        dialog.reject()
+
+                QTimer.singleShot(0, dialog, finish)
+                return original_exec(dialog)
+
+            with patch.object(dialog_type, "exec", observe):
+                page.open_dialog(row_id)
+            if errors:
+                raise errors[0]
+            self.assertTrue(wait_until(lambda: not workers._LIVE and not isValid(opened[-1]), 10000))
+            self.assertTrue(isValid(page))
+            self.assertEqual(page.findChildren(dialog_type), [])
+            self.assertEqual(destroyed, [main_thread] * len(opened))
+
+        run_dialog(None, "Lifecycle test")
+        record_id = saved[-1]
+        self.assertEqual(lookup(record_id).name, "Lifecycle test")
+        before = self.con.total_changes
+        for row_id in (None, record_id) * 5:
+            run_dialog(row_id)
+        self.assertEqual(self.con.total_changes, before)
+        run_dialog(record_id, "Lifecycle revised")
+        self.assertEqual(saved, [record_id, record_id])
+        self.assertEqual(lookup(record_id).name, "Lifecycle revised")
+
+    def test_customer_editor_released_after_real_create_edit_and_cancel(self):
+        from morv.infra import customers
+        from morv.ui.customers_page import CustomerDialog, CustomersPage
+
+        def configure(dialog, name):
+            dialog.name.setText(name)
+            dialog.mobile.setText("01099998881")
+
+        self._exercise(CustomersPage, CustomerDialog, configure,
+                       lambda record_id: customers.get(self.con, record_id))
+
+    def test_item_editor_released_after_real_create_edit_and_cancel(self):
+        from morv.infra import items
+        from morv.ui.inventory_page import ItemDialog, ItemsPage
+
+        def configure(dialog, name):
+            if dialog.it is None:
+                dialog.set_kind("service")
+            dialog.widgets["name"].setText(name)
+            dialog.widgets["code"].setText("STAB01-SVC")
+            dialog.widgets["price_retail"].setText("100")
+
+        self._exercise(ItemsPage, ItemDialog, configure,
+                       lambda record_id: items.get(self.con, record_id))
