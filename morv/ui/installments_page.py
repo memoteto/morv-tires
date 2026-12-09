@@ -74,6 +74,7 @@ KPI_TILES = (("late", "متأخر"), ("today", "مستحق اليوم"), ("week"
 
 
 class ContractsPage(ListPage):
+    cache_column_widths = True
     title = "التقسيط والتحصيل"
     add_label = "عقد تقسيط جديد"
     search_placeholder = "اسم العميل أو رقم الموبايل (F2)"

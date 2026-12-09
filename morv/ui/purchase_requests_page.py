@@ -10,6 +10,7 @@ from morv.ui.widgets import info
 
 
 class PurchaseRequestsPage(ListPage):
+    cache_column_widths = True
     title = "طلبات الشراء"
     add_label = "طلب شراء جديد"
     search_placeholder = "رقم الطلب أو المورد أو التاريخ"

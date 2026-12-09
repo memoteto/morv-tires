@@ -1574,6 +1574,13 @@ def _capture_license(win, app, out, tag, report, height):
                 dispose(dlg, app)
 
 
+def _close_audit_window(win, app) -> None:
+    from morv.ui.widgets import dispose
+
+    win.close()
+    dispose(win, app)
+
+
 def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     os.environ["MORV_DATA_DIR"] = tempfile.mkdtemp()
     from PySide6.QtWidgets import QApplication
@@ -1586,188 +1593,192 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     app = QApplication.instance() or QApplication(sys.argv)
     theme.load_bundled_fonts()
     con = open_main_db(Path(os.environ["MORV_DATA_DIR"]) / "audit.db")
-    admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
-    seed(con, admin, n_customers=60, n_items=80, n_suppliers=10)
-    _seed_search_examples(con, admin)
-    from tools.defective_demo import seed_defective
-    seed_defective(con, admin)
-    supplier_records = [
-        suppliers.create(con, admin, suppliers.Supplier(
-            None, name, mobile, vat_status="registered", vat_prices_inclusive=inclusive))
-        for name, mobile, inclusive in (
-            ("مورد تجريبي غير شامل الضريبة", "01099990001", False),
-            ("مورد تجريبي شامل الضريبة", "01099990002", True),
-        )
-    ]
-    item_id = con.execute("SELECT id FROM items ORDER BY id LIMIT 1").fetchone()[0]
-    session = Session(con, admin)
-    geo = app.primaryScreen().availableGeometry()
-    print(f"audit: app ready on {app.platformName()} screen {geo.width()}x{geo.height()}", flush=True)
-    import hashlib
-    source_hash = hashlib.sha256()
-    for path in sorted((Path(__file__).resolve().parent.parent / "morv").rglob("*.py")):
-        source_hash.update(path.read_bytes())
-    report: dict = {"source_sha256": source_hash.hexdigest(), "platform": app.platformName(), "screen": [geo.width(), geo.height()], "pages": {}, "dialogs": {}}
-    out.mkdir(parents=True, exist_ok=True)
-    for dark in (False, True):
-        mode = "dark" if dark else "light"
-        win = MainWindow(session, app)
-        win.health_timer.stop()
-        if win.dark != dark:
-            win.toggle_theme()
-        win.show()
-        for w, h in [size]:
-            win.resize(w, h - CHROME_PX)
-            _settle(app)
-            if win.collapsed:       # narrow screens start collapsed; the open sidebar is the tighter case
-                win.toggle_sidebar()
-                _settle(app)
-                win.grab().save(str(out / f"sidebar_open_{w}x{h}_{mode}.png"))
-                report["pages"][f"sidebar_open_{w}x{h}_{mode}"] = _measure(win)
-                win.toggle_sidebar()
-                _settle(app)
-            for key, _title, _icon, _phase in (() if documents_only else NAV):
-                win.go_key(key)
-                _settle(app)
-                print(f"audit: page {key} {mode}", flush=True)
-                name = f"page_{key}_{w}x{h}_{mode}"
-                win.grab().save(str(out / f"{name}.png"))
-                report["pages"][name] = _measure(win)
-                if key == "sales":
-                    win.go_key("pos")
+    try:
+        admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
+        seed(con, admin, n_customers=60, n_items=80, n_suppliers=10)
+        _seed_search_examples(con, admin)
+        from tools.defective_demo import seed_defective
+        seed_defective(con, admin)
+        supplier_records = [
+            suppliers.create(con, admin, suppliers.Supplier(
+                None, name, mobile, vat_status="registered", vat_prices_inclusive=inclusive))
+            for name, mobile, inclusive in (
+                ("مورد تجريبي غير شامل الضريبة", "01099990001", False),
+                ("مورد تجريبي شامل الضريبة", "01099990002", True),
+            )
+        ]
+        item_id = con.execute("SELECT id FROM items ORDER BY id LIMIT 1").fetchone()[0]
+        session = Session(con, admin)
+        geo = app.primaryScreen().availableGeometry()
+        print(f"audit: app ready on {app.platformName()} screen {geo.width()}x{geo.height()}", flush=True)
+        import hashlib
+        source_hash = hashlib.sha256()
+        for path in sorted((Path(__file__).resolve().parent.parent / "morv").rglob("*.py")):
+            source_hash.update(path.read_bytes())
+        report: dict = {"source_sha256": source_hash.hexdigest(), "platform": app.platformName(), "screen": [geo.width(), geo.height()], "pages": {}, "dialogs": {}}
+        out.mkdir(parents=True, exist_ok=True)
+        for dark in (False, True):
+            mode = "dark" if dark else "light"
+            win = MainWindow(session, app)
+            try:
+                win.health_timer.stop()
+                if win.dark != dark:
+                    win.toggle_theme()
+                win.show()
+                for w, h in [size]:
+                    win.resize(w, h - CHROME_PX)
                     _settle(app)
-                    page = win.pages["sales"].form_page
-                    shot = f"page_pos_{w}x{h}_{mode}"
-                    win.grab().save(str(out / f"{shot}.png"))
-                    report["pages"][shot] = _measure(win)
-                    _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
-                    _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
-                    _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
-                    win.pages["sales"].show_invoice_list()
-                    _settle(app)
-                if key == "purchases":
-                    page = win.stack.currentWidget()
-                    page.open_form()
-                    _settle(app)
-                    _capture_item_search(page.form_page, app, out,
-                                         f"popup_purchase_search_{w}x{h}_{mode}", 4, report)
-                    page.back_to_list()
-                    _settle(app)
-                    _capture_purchase_vat(win, page, session, supplier_records, app, out,
-                                          f"{w}x{h}_{mode}", report, h)
-                if _open_first_preview(win.stack.currentWidget(), app):
-                    shot = f"page_{key}_preview_{w}x{h}_{mode}"
-                    print(f"audit: preview {key} {mode}", flush=True)
-                    win.grab().save(str(out / f"{shot}.png"))
-                    report["pages"][shot] = _measure(win)
-                    win.go_key(key)          # rebuild the page so the next shot starts without a preview
-                    _settle(app)
-                if key == "settings":
-                    page = win.stack.currentWidget()
-                    win.toggle_sidebar()
-                    _settle(app)
-                    side = "collapsed" if win.collapsed else "open"
-                    shot = f"page_settings_sidebar_{side}_{w}x{h}_{mode}"
-                    win.grab().save(str(out / f"{shot}.png"))
-                    report["pages"][shot] = _measure(win)
-                    win.toggle_sidebar()
-                    _settle(app)
-                    for route in page.destinations:
-                        if route == "audit":
-                            # The isolated audit database must show the real historical payload formats.
-                            for action, entity, payload in (
-                                ("tax.settings.change", "settings",
-                                 "السبب: مراجعة النسبة | tax.rate: 1400 ← 1200 | تأكيد صريح"),
-                                ("whatsapp.contact.sale", "customer",
-                                 '{"document_id":1,"reference":"SI-000001","row_no":null,"phone_suffix":"0011"}'),
-                                ("rfq.availability", "supplier_quote_lot",
-                                 '{"mode":"balance","quantity":12,"reason":"تأكيد الكمية من المورد"}'),
-                                ("rfq.open", "rfq_request", '{"revision":2,"reason":"إضافة أصناف مطلوبة"}'),
-                                ("rfq.quote.save", "supplier_quote", '{"previous":4,"reason":"تحديث أسعار العرض"}'),
-                                ("rfq.quote.save", "supplier_quote", '{"previous":null,"reason":""}'),
-                            ):
-                                users.audit(con, admin, action, entity, 1, payload)
-                        if not page.open_page(route):
-                            raise RuntimeError(f"audit: cannot open settings/{route}")
+                    if win.collapsed:       # narrow screens start collapsed; the open sidebar is the tighter case
+                        win.toggle_sidebar()
                         _settle(app)
-                        shot = f"page_settings_tab_{route}_{w}x{h}_{mode}"
-                        win.grab().save(str(out / f"{shot}.png"))
-                        report["pages"][shot] = _measure(win)
-                    page.show_hub()
-                    _settle(app)
-                tabs = getattr(win.stack.currentWidget(), "tabs", None)
-                for tab_name, tab_index in _tabs_worth_capturing(tabs, key):
-                    tabs.setCurrentIndex(tab_index)
-                    _settle(app)
-                    tab_shot = f"page_{key}_tab_{tab_name}_{w}x{h}_{mode}"
-                    print(f"audit: tab {key}/{tab_name} {mode}", flush=True)
-                    win.grab().save(str(out / f"{tab_shot}.png"))
-                    report["pages"][tab_shot] = _measure(win)
-                    if tab_name == "defective" and _open_first_preview(tabs.currentWidget(), app):
-                        win.grab().save(str(out / f"{tab_shot}_preview.png"))
-                        report["pages"][f"{tab_shot}_preview"] = _measure(win)
-                    tabs.setCurrentIndex(0)
-                    _settle(app)
-            if not documents_only:
-                _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_deposit_balances(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)
-                _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
-                _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            _capture_shell(win, app, out, f"{w}x{h}_{mode}", report)
-            _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-            from tools.whatsapp_samples import capture_consent_dialogs
-            capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
-            from tools.email_samples import capture_email_composer
-            capture_email_composer(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
-            for dname, make in _dialogs(session, item_id):
-                name = f"dlg_{dname}_{w}x{h}_{mode}"
-                try:
-                    dlg = make()
-                    dlg.show()
-                    _settle(app)
-                    dlg.grab().save(str(out / f"{name}.png"))
-                    if dname == "period_lock":      # the calendar popup is a separate window; capture it too
-                        from morv.ui.widgets import DateEdit
-                        popup = dlg.findChild(DateEdit).calendarWidget().window()
-                        popup.show()
+                        win.grab().save(str(out / f"sidebar_open_{w}x{h}_{mode}.png"))
+                        report["pages"][f"sidebar_open_{w}x{h}_{mode}"] = _measure(win)
+                        win.toggle_sidebar()
                         _settle(app)
-                        _save_png(popup.grab(), out / f"popup_calendar_{w}x{h}_{mode}.png")
-                        popup.hide()
-                    info = _measure(dlg)
-                    info["size"] = [dlg.width(), dlg.height()]
-                    info["screen_h"] = h
-                    report["dialogs"][name] = info
-                    dlg.close()
-                    dlg.deleteLater()
-                except Exception as e:   # one broken dialog must not hide the others
-                    report["dialogs"][name] = {"error": f"{type(e).__name__}: {e}"}
-        win.close()
-        win.deleteLater()
-        app.processEvents()
-    con.close()
-    shutil.rmtree(os.environ["MORV_DATA_DIR"], ignore_errors=True)
-    return report
+                    for key, _title, _icon, _phase in (() if documents_only else NAV):
+                        win.go_key(key)
+                        _settle(app)
+                        print(f"audit: page {key} {mode}", flush=True)
+                        name = f"page_{key}_{w}x{h}_{mode}"
+                        win.grab().save(str(out / f"{name}.png"))
+                        report["pages"][name] = _measure(win)
+                        if key == "sales":
+                            win.go_key("pos")
+                            _settle(app)
+                            page = win.pages["sales"].form_page
+                            shot = f"page_pos_{w}x{h}_{mode}"
+                            win.grab().save(str(out / f"{shot}.png"))
+                            report["pages"][shot] = _measure(win)
+                            _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
+                            _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
+                            win.pages["sales"].show_invoice_list()
+                            _settle(app)
+                        if key == "purchases":
+                            page = win.stack.currentWidget()
+                            page.open_form()
+                            _settle(app)
+                            _capture_item_search(page.form_page, app, out,
+                                                 f"popup_purchase_search_{w}x{h}_{mode}", 4, report)
+                            page.back_to_list()
+                            _settle(app)
+                            _capture_purchase_vat(win, page, session, supplier_records, app, out,
+                                                  f"{w}x{h}_{mode}", report, h)
+                        if _open_first_preview(win.stack.currentWidget(), app):
+                            shot = f"page_{key}_preview_{w}x{h}_{mode}"
+                            print(f"audit: preview {key} {mode}", flush=True)
+                            win.grab().save(str(out / f"{shot}.png"))
+                            report["pages"][shot] = _measure(win)
+                            win.go_key(key)          # rebuild the page so the next shot starts without a preview
+                            _settle(app)
+                        if key == "settings":
+                            page = win.stack.currentWidget()
+                            win.toggle_sidebar()
+                            _settle(app)
+                            side = "collapsed" if win.collapsed else "open"
+                            shot = f"page_settings_sidebar_{side}_{w}x{h}_{mode}"
+                            win.grab().save(str(out / f"{shot}.png"))
+                            report["pages"][shot] = _measure(win)
+                            win.toggle_sidebar()
+                            _settle(app)
+                            for route in page.destinations:
+                                if route == "audit":
+                                    # The isolated audit database must show the real historical payload formats.
+                                    for action, entity, payload in (
+                                        ("tax.settings.change", "settings",
+                                         "السبب: مراجعة النسبة | tax.rate: 1400 ← 1200 | تأكيد صريح"),
+                                        ("whatsapp.contact.sale", "customer",
+                                         '{"document_id":1,"reference":"SI-000001","row_no":null,"phone_suffix":"0011"}'),
+                                        ("rfq.availability", "supplier_quote_lot",
+                                         '{"mode":"balance","quantity":12,"reason":"تأكيد الكمية من المورد"}'),
+                                        ("rfq.open", "rfq_request", '{"revision":2,"reason":"إضافة أصناف مطلوبة"}'),
+                                        ("rfq.quote.save", "supplier_quote", '{"previous":4,"reason":"تحديث أسعار العرض"}'),
+                                        ("rfq.quote.save", "supplier_quote", '{"previous":null,"reason":""}'),
+                                    ):
+                                        users.audit(con, admin, action, entity, 1, payload)
+                                if not page.open_page(route):
+                                    raise RuntimeError(f"audit: cannot open settings/{route}")
+                                _settle(app)
+                                shot = f"page_settings_tab_{route}_{w}x{h}_{mode}"
+                                win.grab().save(str(out / f"{shot}.png"))
+                                report["pages"][shot] = _measure(win)
+                            page.show_hub()
+                            _settle(app)
+                        tabs = getattr(win.stack.currentWidget(), "tabs", None)
+                        for tab_name, tab_index in _tabs_worth_capturing(tabs, key):
+                            tabs.setCurrentIndex(tab_index)
+                            _settle(app)
+                            tab_shot = f"page_{key}_tab_{tab_name}_{w}x{h}_{mode}"
+                            print(f"audit: tab {key}/{tab_name} {mode}", flush=True)
+                            win.grab().save(str(out / f"{tab_shot}.png"))
+                            report["pages"][tab_shot] = _measure(win)
+                            if tab_name == "defective" and _open_first_preview(tabs.currentWidget(), app):
+                                win.grab().save(str(out / f"{tab_shot}_preview.png"))
+                                report["pages"][f"{tab_shot}_preview"] = _measure(win)
+                            tabs.setCurrentIndex(0)
+                            _settle(app)
+                    if not documents_only:
+                        _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_deposit_balances(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_bank_reconciliations(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_w4(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_guidance(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_w66(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    _capture_history_states(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    _capture_defective(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    _capture_shell(win, app, out, f"{w}x{h}_{mode}", report)
+                    _capture_document_workspaces(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    from tools.whatsapp_samples import capture_consent_dialogs
+                    capture_consent_dialogs(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
+                    from tools.email_samples import capture_email_composer
+                    capture_email_composer(win, session, app, out, f"{w}x{h}_{mode}", report, h, _capture_checked)
+                    for dname, make in _dialogs(session, item_id):
+                        name = f"dlg_{dname}_{w}x{h}_{mode}"
+                        try:
+                            dlg = make()
+                            dlg.show()
+                            _settle(app)
+                            dlg.grab().save(str(out / f"{name}.png"))
+                            if dname == "period_lock":      # the calendar popup is a separate window; capture it too
+                                from morv.ui.widgets import DateEdit
+                                popup = dlg.findChild(DateEdit).calendarWidget().window()
+                                popup.show()
+                                _settle(app)
+                                _save_png(popup.grab(), out / f"popup_calendar_{w}x{h}_{mode}.png")
+                                popup.hide()
+                            info = _measure(dlg)
+                            info["size"] = [dlg.width(), dlg.height()]
+                            info["screen_h"] = h
+                            report["dialogs"][name] = info
+                            dlg.close()
+                            dlg.deleteLater()
+                        except Exception as e:   # one broken dialog must not hide the others
+                            report["dialogs"][name] = {"error": f"{type(e).__name__}: {e}"}
+            finally:
+                _close_audit_window(win, app)
+        return report
+    finally:
+        try:
+            con.close()
+        finally:
+            shutil.rmtree(os.environ["MORV_DATA_DIR"], ignore_errors=True)
 
 
 def validate_capture_report(out, report, size, *, documents_only=False):

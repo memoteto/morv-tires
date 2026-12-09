@@ -27,6 +27,7 @@ from morv.ui.widgets import field, muted, space_button_icon
 
 
 class RfqPage(ListPage):
+    cache_column_widths = True
     title = "عروض أسعار الموردين"
     view_object_name = "checkedList"
     add_label = "طلب عرض أسعار جديد"
@@ -44,6 +45,8 @@ class RfqPage(ListPage):
 
     def __init__(self, session, *, requests=False):
         self.requests_mode = requests
+        if requests:
+            self.cache_column_widths = False
         self.advisory = not requests
         self._history_open = False
         self.price_panel = None

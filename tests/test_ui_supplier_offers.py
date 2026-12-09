@@ -746,12 +746,22 @@ class IncomingUiTest(unittest.TestCase):
         for target in ('morv.ui.rfq_page.PAGE','morv.ui.listpage.PAGE'):
             paging=patch(target,3);paging.start();self.addCleanup(paging.stop)
         page=own_widget(self,RfqPage(self.session))
+        page.resize(1200, 600)
+        page.show()
+
+        def widths_settled():
+            return (not page._column_fit_timer.isActive()
+                    and page._column_fit_key == (page.view.horizontalHeader().resizeContentsPrecision(),
+                                                 tuple(page.model.rows)))
+
         self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
+        self.assertTrue(wait_until(widths_settled))
         rows=supplier_offers.list_offers(self.f.con,self.f.by)
         self.assertEqual(page.model.rows,rows[:3])
         for i in (0,1,2):page.model.setData(page.model.index(i,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         page.load_more()
         self.assertEqual(page.model.rows,rows[:6])
+        self.assertTrue(wait_until(widths_settled))
         for i in (3,4):page.model.setData(page.model.index(i,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         expected=dict(page.selected_quotes)
         self.assertEqual(len(expected),5)
@@ -780,6 +790,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==3))
         self.assertEqual(page.selected_quotes,expected)
         self.assertEqual(page.model.index(0,0).data(Qt.ItemDataRole.CheckStateRole),Qt.CheckState.Checked)
+        self.assertTrue(wait_until(widths_settled))
         page.clear_checked();self.assertEqual(page.selected_quotes,{})
 
     def test_one_selected_offer_calculates_without_purchase_action(self):
