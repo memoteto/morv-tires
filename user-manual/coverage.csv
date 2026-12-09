@@ -13,8 +13,8 @@ inventory_defective,المخزون المعيب,العمليات,29g-defective,c
 customers,العملاء,العمليات,21-customers,code_read,documented,no,yes
 customer_receipts_deposits,سندات القبض والعربون,العمليات,28c-deposits,code_read,documented,run,yes
 suppliers,الموردون,العمليات,20-suppliers,code_read,documented,no,yes
-installments_contract,التقسيط: العقد,العمليات,29-installment-contract,code_read,documented,run,missing
-installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,code_read,documented,run,yes
+installments_contract,التقسيط: العقد,العمليات,29-installment-contract,ui_run,documented,run,yes
+installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,ui_run,documented,run,yes
 treasury_movements,الخزينة: الحركات,العمليات,29b-treasury-movements,code_read,documented,run,yes
 cash_closing,إقفال الصندوق,العمليات,29c-cash-closing,code_read,documented,run,yes
 safe_count,جرد الخزنة,العمليات,29d-safe-count,code_read,documented,no,yes

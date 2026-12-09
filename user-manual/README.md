@@ -26,3 +26,8 @@ The illustrated purchase invoice and treasury chapters use `purchase-*.png`
 and `treasury-*.png` from the 1366×768 light-theme part of the same visual audit.
 
 The point-of-sale chapter uses two additional `pos-*.png` captures from the same 1366×768 main audit; both use fictional data.
+
+The installment list capture is from the same main visual audit. The two
+contract and collection form captures were taken directly from Qt at 1366×768
+on the same underlying application sources, using the temporary fixture in
+`tests/test_ui_installments.py`; the national-ID field is blank in the image.
