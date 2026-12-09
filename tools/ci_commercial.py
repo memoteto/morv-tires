@@ -34,6 +34,8 @@ def prepare(folder):
 
 
 def verify_install(folder):
+    from PySide6.QtCore import qVersion
+
     from morv.core import security
     from morv.infra import paths, setup
     from morv.infra.db.bootstrap import open_main_db
@@ -68,6 +70,12 @@ def verify_install(folder):
     run(setup_exe, *flags)
     installed = install / exe.name
     run(installed, "--selfcheck")
+    startup = (paths.data_dir() / "startup.txt").read_text(encoding="utf-8").split()
+    expected, = [line.split("==", 1)[1] for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+                 if line.startswith("PySide6-Essentials==")]
+    assert qVersion() == expected
+    assert f"qt={expected}" in startup, startup
+    print(f"DEP02_QT installed_exe={expected}", flush=True)
     assert_shop()
     run(installed, "--trial-demo", "--selfcheck")
     assert (license_state.trial_data_dir() / paths.DB_FILE).is_file()
