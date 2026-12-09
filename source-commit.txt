@@ -1,0 +1,5 @@
+source_ref=fix/manual-permissions-49
+source_sha=7712f848c4e7a6291ce7fcbf478738300c38c210
+checkout_sha=923a2d050cc417c642802343740066c004211cc0
+run_id=48420617058
+run_attempt=1
