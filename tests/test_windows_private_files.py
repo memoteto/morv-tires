@@ -1,0 +1,189 @@
+"""Windows ACL diagnostics using native access checks on synthetic shop files."""
+import ctypes
+import os
+import subprocess
+import tempfile
+import unittest
+from contextlib import contextmanager
+from ctypes import wintypes as wt
+from pathlib import Path
+from unittest import mock
+
+from morv.infra import backup, paths, private_files
+from morv.infra.db.bootstrap import open_main_db
+
+
+def native(dll, name, result, *args):
+    function = getattr(dll, name)
+    function.restype = result
+    function.argtypes = args
+    return function
+
+
+def checked(result):
+    if not result:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+class SidAndAttributes(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("attributes", wt.DWORD)]
+
+
+class GenericMapping(ctypes.Structure):
+    _fields_ = [("read", wt.DWORD), ("write", wt.DWORD),
+                ("execute", wt.DWORD), ("all", wt.DWORD)]
+
+
+@contextmanager
+def everyone_token():
+    """Require both the runner's normal rights and an explicit Everyone grant."""
+    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = ctypes.POINTER(wt.HANDLE)
+    pointer = ctypes.POINTER(ctypes.c_void_p)
+    current = native(kernel, "GetCurrentProcess", wt.HANDLE)
+    close = native(kernel, "CloseHandle", wt.BOOL, wt.HANDLE)
+    free = native(kernel, "LocalFree", ctypes.c_void_p, ctypes.c_void_p)
+    get_token = native(api, "OpenProcessToken", wt.BOOL, wt.HANDLE, wt.DWORD, handle)
+    convert = native(api, "ConvertStringSidToSidW", wt.BOOL, wt.LPCWSTR, pointer)
+    restrict = native(api, "CreateRestrictedToken", wt.BOOL, wt.HANDLE, wt.DWORD,
+                      wt.DWORD, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p,
+                      wt.DWORD, ctypes.POINTER(SidAndAttributes), handle)
+    duplicate = native(api, "DuplicateToken", wt.BOOL, wt.HANDLE, ctypes.c_int, handle)
+    original, limited, impersonation = wt.HANDLE(), wt.HANDLE(), wt.HANDLE()
+    sid = ctypes.c_void_p()
+    try:
+        checked(get_token(current(), 0x000A, ctypes.byref(original)))
+        checked(convert("S-1-1-0", ctypes.byref(sid)))
+        restriction = SidAndAttributes(sid.value, 0)
+        checked(restrict(original, 1, 0, None, 0, None, 1,
+                         ctypes.byref(restriction), ctypes.byref(limited)))
+        checked(duplicate(limited, 2, ctypes.byref(impersonation)))
+        yield impersonation
+    finally:
+        for token in (impersonation, limited, original):
+            if token:
+                close(token)
+        if sid:
+            free(sid)
+
+
+def everyone_can_read(path, token):
+    """Test FILE_READ_DATA/LIST_DIRECTORY against the actual NTFS descriptor."""
+    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    ptr = ctypes.c_void_p
+    get_security = native(api, "GetNamedSecurityInfoW", wt.DWORD, wt.LPWSTR,
+                          ctypes.c_int, wt.DWORD, ptr, ptr, ptr, ptr, ctypes.POINTER(ptr))
+    access = native(api, "AccessCheck", wt.BOOL, ptr, wt.HANDLE, wt.DWORD,
+                    ctypes.POINTER(GenericMapping), ptr, ctypes.POINTER(wt.DWORD),
+                    ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.BOOL))
+    free = native(kernel, "LocalFree", ptr, ptr)
+    descriptor = ptr()
+    error = get_security(str(path), 1, 7, None, None, None, None, ctypes.byref(descriptor))
+    if error:
+        raise ctypes.WinError(error)
+    try:
+        mapping = GenericMapping(0x120089, 0x120116, 0x1200A0, 0x1F01FF)
+        privileges = ctypes.create_string_buffer(1024)
+        size = wt.DWORD(ctypes.sizeof(privileges))
+        granted, allowed = wt.DWORD(), wt.BOOL()
+        checked(access(descriptor, token, 1, ctypes.byref(mapping), privileges,
+                       ctypes.byref(size), ctypes.byref(granted), ctypes.byref(allowed)))
+        return bool(allowed.value)
+    finally:
+        free(descriptor)
+
+
+def allow_everyone(path, *, directory=False):
+    rights = "(OI)(CI)(RX)" if directory else "(RX)"
+    subprocess.run(["icacls.exe", str(path), "/grant", f"*S-1-1-0:{rights}"],
+                   check=True, capture_output=True, timeout=20)
+
+
+@unittest.skipUnless(os.name == "nt", "Windows NTFS ACL diagnostics")
+class WindowsPrivateFilesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="morv_acl_probe_")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        allow_everyone(self.root, directory=True)
+        self.data = self.root / "shop"
+        self.enterContext(mock.patch.dict(os.environ, {"MORV_DATA_DIR": str(self.data)}))
+        self.token = self.enterContext(everyone_token())
+        control = self.root / "public-control.txt"
+        control.write_bytes(b"synthetic")
+        allow_everyone(control)
+        self.assertTrue(everyone_can_read(control, self.token), "invalid permissive fixture")
+        self.assertEqual(control.read_bytes(), b"synthetic")
+
+    def check_private(self, path):
+        self.assertTrue(path.exists(), str(path))
+        exposed = everyone_can_read(path, self.token)
+        print(f"SEC02_WINDOWS path={path.name} everyone_read={exposed}", flush=True)
+        self.assertFalse(exposed, f"Everyone can read {path.name}")
+
+    def test_control_restricted_token_denies_private_descriptor(self):
+        # This independent control validates the access probe, not the product.
+        target = self.root / "private-control.txt"
+        target.write_bytes(b"synthetic")
+        command = (
+            "$ErrorActionPreference = 'Stop'; "
+            "$p=$env:MORV_ACL_CONTROL; $acl=Get-Acl -LiteralPath $p; "
+            "$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+            "$acl.SetSecurityDescriptorSddlForm(('D:P(A;;FA;;;'+$sid+')(A;;FA;;;SY)'),"
+            "[System.Security.AccessControl.AccessControlSections]::Access); "
+            "Set-Acl -LiteralPath $p -AclObject $acl"
+        )
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       env={**os.environ, "MORV_ACL_CONTROL": str(target)},
+                       check=True, capture_output=True, timeout=30)
+        self.assertEqual(target.read_bytes(), b"synthetic")
+        self.check_private(target)
+
+    def test_existing_shop_live_database_and_sidecars_deny_everyone(self):
+        self.data.mkdir()
+        allow_everyone(self.data, directory=True)
+        con = open_main_db()
+        self.addCleanup(con.close)
+        con.execute("CREATE TABLE privacy_probe (value TEXT)")
+        con.execute("INSERT INTO privacy_probe VALUES ('synthetic')")
+        self.assertEqual(con.execute("SELECT value FROM privacy_probe").fetchone(), ("synthetic",))
+        db = paths.db_path()
+        for path in (self.data, db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+            with self.subTest(path=path.name):
+                self.check_private(path)
+        self.assertEqual(con.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_plaintext_snapshot_and_restore_output_deny_everyone(self):
+        con = open_main_db()
+        self.addCleanup(con.close)
+        outside = self.root / "exports"
+        outside.mkdir()
+        allow_everyone(outside, directory=True)
+        observed = []
+        snapshot = backup._snapshot
+
+        def inspect_snapshot(connection, target):
+            snapshot(connection, target)
+            observed.append((target.name, everyone_can_read(target, self.token)))
+
+        with mock.patch.object(backup, "_snapshot", inspect_snapshot):
+            result = backup.create_backup(con, "manual", dest_dir=outside, plain=True)
+        self.assertTrue(result.ok)
+        self.assertTrue(backup.verify_db_file(result.path)[0])
+        self.assertEqual(len(observed), 1)
+        name, exposed = observed[0]
+        print(f"SEC02_WINDOWS path={name} everyone_read={exposed}", flush=True)
+        with self.subTest(path="snapshot"):
+            self.assertFalse(exposed, "Everyone can read the plaintext snapshot")
+        with self.subTest(path="published plaintext"):
+            self.check_private(result.path)
+        staged = outside / "restore-new.part"
+        with private_files.open_output(staged) as stream:
+            stream.write(b"synthetic")
+        self.assertEqual(staged.read_bytes(), b"synthetic")
+        with self.subTest(path="decryption staging"):
+            self.check_private(staged)
+        self.assertTrue(everyone_can_read(outside, self.token),
+                        "a user-selected external directory must remain unchanged")
