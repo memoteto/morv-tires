@@ -1,0 +1,35 @@
+# Temporary diagnostic; do not merge.
+name: REL01-C nested table baseline
+on:
+  push:
+    branches: ["diag/rel01-c-nested-tables-c3d465e"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Compile diagnostic
+        run: python -m py_compile tools/diag_nested_tables.py
+      - name: Measure new table scope
+        run: python -u -m tools.diag_nested_tables
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nested-table-evidence-${{ matrix.os }}
+          path: nested-table-evidence.json
+          if-no-files-found: error
