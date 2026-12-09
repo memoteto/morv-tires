@@ -53,10 +53,7 @@ def _render(data):
 
 
 def _identity(data):
-    if data.ref.kind in ("supplier_offer", "supplier_award"):
-        from morv.ui.rfq_print_document import identity
-        return identity(data.shop)
-    return replace(data.shop, paper="a4", show_policy=data.ref.kind == "sale" and data.shop.show_policy)
+    return print_doc.a4_identity(data.shop, show_policy=data.ref.kind == "sale" and data.shop.show_policy)
 
 
 def _make_pdf(data, document):
