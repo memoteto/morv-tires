@@ -33,8 +33,11 @@ class PartyReconciliationTest(opening.OpeningBase):
         self.assertFalse(con.in_transaction)
         self.historical(day, ar, ap)
         sheet = balance_sheet.build(con, day)
+        advances = sum(-amount for amount in ap if amount < 0)
+        payables = sum(amount for amount in ap if amount > 0)
         self.assertEqual((sheet.assets_total, sheet.liabilities_total, sheet.equity.total, sheet.difference),
-                         (cash + sum(ar) + stock, sum(ap) + sum(held), 950_000 + revenue, 0))
+                         (cash + sum(ar) + stock + advances, payables + sum(held), 950_000 + revenue, 0),
+                         "Supplier advances must not offset amounts owed to other suppliers")
 
     def historical(self, day, ar, ap):
         con = self.con
@@ -133,4 +136,7 @@ class PartyReconciliationTest(opening.OpeningBase):
         self.historical(first, (100_000, 50_000), (120_000, 80_000))
         self.historical(trade, (160_000, 140_000), (200_000, 140_000))
         self.historical(settle, (130_000, 70_000), (100_000, -20_000))
+        prior = balance_sheet.build(self.con, settle)
+        self.assertEqual((prior.assets_total, prior.liabilities_total, prior.equity.total, prior.difference),
+                         (1_210_000, 110_000, 1_100_000, 0))
         self.assertEqual(customer_statement.unassigned(self.con), [])
