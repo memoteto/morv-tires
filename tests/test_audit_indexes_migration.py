@@ -49,8 +49,9 @@ class AuditIndexesMigrationTest(unittest.TestCase):
         for name in INDEXES:
             self.assertIsNone(self.con.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone())
         before, balance = self.posted(), ledger.account_balance(self.con, "1110")
-        self.assertEqual(migrate(self.con, self.migrations), [self.index.version])
-        self.assertEqual(migrate(self.con, self.migrations), [])
+        through_index = [m for m in self.migrations if m.version <= self.index.version]   # later ones may exist
+        self.assertEqual(migrate(self.con, through_index), [self.index.version])
+        self.assertEqual(migrate(self.con, through_index), [])
         self.assertEqual(self.posted(), before)
         self.assertEqual(ledger.account_balance(self.con, "1110"), balance)
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
