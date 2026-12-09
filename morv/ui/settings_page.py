@@ -11,7 +11,7 @@ from morv.core.text import ltr
 from morv.infra import backup, settings, users, vault
 from morv.ui import theme, tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns, PageFrame
-from morv.ui.listpage import TupleModel
+from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.models import AuditModel, BackupsModel
 from morv.ui.audit_display import entity_label

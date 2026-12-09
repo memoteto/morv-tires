@@ -136,6 +136,12 @@ class LayersTest(unittest.TestCase):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     self.assertIsNone(sql.search(node.value), f"SQL داخل {f.name}")
 
+    def test_shared_models_are_imported_from_their_owners(self):
+        reexports = tuple("morv.ui.listpage." + name
+                          for name in ("TupleModel", "SummaryAdaptiveTable", "SummaryDetailRow"))
+        for f in py_files(PKG / "ui"):
+            self.assertFalse(self.imports_from_file(f, reexports), str(f))
+
     def test_shared_sales_components_do_not_import_business_pages(self):
         for filename in ("party_search.py", "sale_quote_dialog.py", "dashboard_page.py", "sales_presentation.py"):
             path = PKG / "ui" / filename

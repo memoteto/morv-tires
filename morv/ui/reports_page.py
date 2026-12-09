@@ -13,7 +13,8 @@ from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import report_export, tokens
 from morv.ui.guidance_dialog import refuse
-from morv.ui.listpage import ListPage, TupleModel
+from morv.ui.listpage import ListPage
+from morv.ui.table_model import TupleModel
 from morv.ui.widgets import DateEdit, muted
 from morv.ui.workers import run_async
 
