@@ -1,0 +1,5 @@
+source_ref=diag/qa01-windows-stock-lock-70361af
+source_sha=e1e2d3bd3d18b192ba2a732eb79460baa4998a54
+checkout_sha=97074d0b643c8d7ef7005eb65b97acb3be28e848
+run_id=48353642118
+run_attempt=1
