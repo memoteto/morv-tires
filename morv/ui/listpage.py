@@ -34,6 +34,7 @@ class ListPage(QWidget):
     search_placeholder = "بحث"
     view_object_name = None
     cache_column_widths = False
+    cache_sampled_column_widths = False
 
     def __init__(self, session):
         super().__init__()
@@ -197,6 +198,8 @@ class ListPage(QWidget):
             self.model.rowsInserted.connect(self._schedule_column_fit)
             self.view.installEventFilter(self)
             self.view.horizontalHeader().installEventFilter(self)
+            if self.cache_sampled_column_widths:
+                self.view.verticalScrollBar().valueChanged.connect(self._schedule_column_fit)
         self.reload()
         self._update_responsive_layout()
 
@@ -215,16 +218,39 @@ class ListPage(QWidget):
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
 
+    def _column_sizing_key(self) -> tuple:
+        header = self.view.horizontalHeader()
+        precision = header.resizeContentsPrecision()
+        rows = tuple(self.model.rows)
+        key = (precision, rows)
+        if self.cache_sampled_column_widths and precision >= 0 and len(rows) > precision:
+            viewport = self.view.viewport()
+            key += (viewport.width(), viewport.height(), self.view.verticalScrollBar().value(),
+                    self.view.verticalHeader().defaultSectionSize())
+        return key
+
+    def _freeze_sampled_columns(self) -> None:
+        # Freeze only a settled native measurement, not an unfinished or invalidated fit.
+        key = self._column_sizing_key()
+        if len(key) == 2 or key != self._column_fit_key or self._column_fit_timer.isActive():
+            return
+        header = self.view.horizontalHeader()
+        widths = [(i, header.sectionSize(i)) for i in range(header.count()) if i != self._stretch_column]
+        for i, width in widths:
+            if header.sectionResizeMode(i) == QHeaderView.ResizeMode.ResizeToContents:
+                header.setSectionResizeMode(i, QHeaderView.ResizeMode.Fixed)
+                if header.sectionSize(i) != width:
+                    header.resizeSection(i, width)
+
     def _fit_columns(self) -> None:
         if not self.view.isVisible():
             return
         header = self.view.horizontalHeader()
-        rows = tuple(self.model.rows)
-        precision = header.resizeContentsPrecision()
-        key = (precision, rows)
+        key = self._column_sizing_key()
         if key == self._column_fit_key:
             return
-        # Preserve Qt viewport-dependent sizing beyond its content sampling limit.
+        precision, rows = key[:2]
+        # Changed sampling conditions restore native Qt sizing until the next settled hide.
         automatic = precision >= 0 and len(rows) > precision
         mode = QHeaderView.ResizeMode.ResizeToContents if automatic else QHeaderView.ResizeMode.Fixed
         for column in range(header.count()):
@@ -232,7 +258,8 @@ class ListPage(QWidget):
                 continue
             if header.sectionResizeMode(column) != mode:
                 header.setSectionResizeMode(column, mode)
-            if not automatic:
+            # A changed sample needs a new measurement even if the native mode is unchanged.
+            if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
 
@@ -245,6 +272,12 @@ class ListPage(QWidget):
                 self._schedule_column_fit()
             elif event.type() == QEvent.Type.Show:
                 self._schedule_column_fit()
+            elif (self.cache_sampled_column_widths and watched is self.view
+                  and event.type() == QEvent.Type.Hide):
+                self._freeze_sampled_columns()
+        if (self.cache_sampled_column_widths and getattr(self, "_column_fit_timer", None) is not None
+                and watched is self._list_viewport and event.type() == QEvent.Type.Resize):
+            self._schedule_column_fit()
         if (event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick)
                 and watched is getattr(self,'_list_viewport',None)):
             self._check_indicator_click = False

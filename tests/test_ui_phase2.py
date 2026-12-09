@@ -307,6 +307,141 @@ class InvoiceColumnSizingTest(_Base):
                 theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
 
 
+class AdditionalColumnSizingTest(_Base):
+    def test_measured_lists_reuse_central_sizing_and_refit_changed_rows(self):
+        from datetime import date, timedelta
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QHeaderView
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.core.sales_rules import Payment
+        from morv.infra import installments, purchase_requests, rfq, sale_quotes, sales
+        from morv.infra.sales import SaleLineIn
+        from morv.ui import theme
+        from morv.ui.installments_page import ContractsPage
+        from morv.ui.purchase_requests_page import PurchaseRequestsPage
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.sale_quotes_page import SaleQuotesPage
+        from morv.ui.stock_pages import LotsPage, StockPage
+        from morv.ui.treasury_page import TreasuryPage
+        from morv.ui.widgets import dispose
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 3, 4)
+        supplier = self.con.execute("SELECT min(id) FROM suppliers").fetchone()[0]
+        items = self.con.execute("SELECT id, price_retail FROM items WHERE kind='tire' ORDER BY id").fetchall()
+        service = self.con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES ('service','FQA-SVC','Service','service',300000,300000,300000) RETURNING id"
+        ).fetchone()[0]
+        customer = self.con.execute(
+            "INSERT INTO customers(name,name_norm,mobile,credit_limit) "
+            "VALUES ('FQA Customer','fqa customer','01012345678',0) RETURNING id"
+        ).fetchone()[0]
+        sale = sales.post_sale(
+            self.con, self.admin, request_key="fqa-cache-sale", customer_id=customer,
+            lines=[SaleLineIn(service, 1, 300000)], payments=[Payment("installment", 300000)],
+            sale_date="2026-11-10",
+        )
+        installments.post_contract(
+            self.con, self.admin, request_key="fqa-cache-contract", sale_id=sale.id,
+            down=20000, rate_bp=1500, months=10, first_due="2026-12-13",
+            national_id="29001011201234", down_method="cash", contract_date="2026-11-13",
+            tax_method="cash",
+        )
+        issued = date.today().isoformat()
+        expires = (date.today() + timedelta(days=7)).isoformat()
+        for n, (item, price) in enumerate(items):
+            purchase_requests.save(self.con, self.admin, request_key=f"fqa-cache-request-{n}",
+                                   day=issued, lines=((item, 7),), supplier_id=supplier)
+            lines = (sale_quotes.QuoteLine(item, 4, price),)
+            totals = sale_quotes.preview(self.con, self.admin, lines, 0, prices_tax_inclusive=None)
+            sale_quotes.save_quote(self.con, self.admin, request_key=f"fqa-cache-quote-{n}",
+                                   issued=issued, expires=expires, lines=lines, expected_totals=totals,
+                                   customer_name="FQA Customer")
+            rfq.save_quote(self.con, self.admin, request_key=f"fqa-cache-offer-{n}", rfq_revision_id=None,
+                           supplier_id=supplier, reference=f"FQA-{n}", issued=issued, expires=expires,
+                           terms=QuoteTerms(price_mode="none"),
+                           lines=(QuoteLine(None, "stable", 10, 12500, offered_item_id=item, dot="2324"),))
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+        fixed = QHeaderView.ResizeMode.Fixed
+        stretch = QHeaderView.ResizeMode.Stretch
+
+        def geometry(widget):
+            header = widget.view.horizontalHeader()
+            return (tuple(header.sectionSize(i) for i in range(header.count())),
+                    widget.view.viewport().width(), widget.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            header = page.view.horizontalHeader()
+            self.assertTrue(wait_until(
+                lambda: not page._column_fit_timer.isActive()
+                and page._column_fit_key == (header.resizeContentsPrecision(), tuple(page.model.rows))
+                and geometry(page) == geometry(reference)),
+                (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(header.sectionResizeMode(0), stretch)
+            for i in range(1, header.count()):
+                self.assertEqual(header.sectionResizeMode(i), fixed)
+
+        for cls in (TreasuryPage, ContractsPage, LotsPage, StockPage, SaleQuotesPage,
+                    PurchaseRequestsPage, RfqPage):
+            with self.subTest(page=cls.__name__):
+                page = self.destroy_on_cleanup(cls(self.session))
+                # Keep the real page identity so the registered action placement remains valid.
+                with patch.object(cls, "cache_column_widths", False):
+                    reference = self.destroy_on_cleanup(cls(self.session))
+                    reference.cache_column_widths = False
+                try:
+                    for widget in (page, reference):
+                        widget.resize(1200, 600)
+                        widget.show()
+                    self.assertTrue(page.cache_column_widths)
+                    self.assertFalse(reference.cache_column_widths)
+                    self.assertFalse(page.cache_sampled_column_widths)
+                    self.assertTrue(page.model.rows)
+
+                    settled(page, reference)
+                    with patch.object(page.view, "resizeColumnToContents",
+                                      wraps=page.view.resizeColumnToContents) as fit:
+                        generation = page._fetch_gen
+                        page.hide()
+                        page.show()
+                        page.reload()
+                        settled(page, reference)
+                        self.assertGreater(page._fetch_gen, generation)
+                        fit.assert_not_called()
+                        for query in ("no-such-fqa-cache-record", ""):
+                            fit.reset_mock()
+                            for widget in (page, reference):
+                                widget.search.setText(query)
+                                widget._debounce.stop()
+                                widget.reload()
+                            settled(page, reference)
+                            self.assertEqual(bool(page.model.rows), not query)
+                            self.assertGreater(fit.call_count, 0)
+                        page.show_preview_id(page.model.rows[0][0])
+                        page.hide_preview()
+                        settled(page, reference)
+                        for widget in (page, reference):
+                            widget.resize(1000, 600)
+                        settled(page, reference)
+                        fit.reset_mock()
+                        theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                        settled(page, reference)
+                        self.assertGreater(fit.call_count, 0)
+                finally:
+                    dispose(page, self.app)
+                    dispose(reference, self.app)
+                    theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        legacy = self.destroy_on_cleanup(RfqPage(self.session, requests=True))
+        self.assertFalse(legacy.cache_column_widths)
+
+
 class InventoryPageTest(_Base):
     def test_items_columns_follow_rows_without_manual_resize(self):
         from unittest.mock import patch
