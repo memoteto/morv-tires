@@ -3,13 +3,16 @@ from morv.ui.modal import Modal
 from morv.ui.widgets import icon_button, muted
 
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QComboBox, QFileDialog
 
 from morv.infra import rfq_documents, shop
 from morv.infra.db.connection import DatabaseFailure
-from morv.ui import printing, report_export
+from morv.infra.whatsapp_attachments import temporary_pdf
+from morv.ui import print_doc, printing, report_export, rfq_print_document
+from morv.ui.whatsapp_documents import _save_pdf
 
 
 class SupplierDocumentsDialog(Modal):
@@ -38,7 +41,7 @@ class SupplierDocumentsDialog(Modal):
         self.accept()
 
 
-class SavedDocumentsDialog(printing.ReportPreview):
+class SavedDocumentsDialog(printing._PagedPreview):
     release_on_close = True
 
     def __init__(self, session, parent=None, *, offer_id=None, revision_id=None, award_id=None,
@@ -59,8 +62,8 @@ class SavedDocumentsDialog(printing.ReportPreview):
         self.preview_table = self.table()
         self.identity = shop.load(session.con)
         self.printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-        super().__init__(parent, self.preview_table, self.identity, self.printed_at,
-                         session.user.display_name)
+        pages, render, self.document, self.image = self._presentation(self.preview_table, self.identity)
+        super().__init__(parent, self.preview_table.title, pages, render)
         self._set_title()
         self.source = None
         if sources:
@@ -109,9 +112,21 @@ class SavedDocumentsDialog(printing.ReportPreview):
             return "supplier_offer", self.offer_id
         return "supplier_award", self.award_id
 
+    def _presentation(self, table, branding):
+        if self.internal:
+            pages, render = printing.ReportPreview._report_spec(
+                table, branding, self.printed_at, self.session.user.display_name)
+            return pages, render, None, None
+        doc = rfq_print_document.document(table)
+        identity = rfq_print_document.identity(branding)
+        image = printing.compact_document_image(identity, doc)
+        pages, render = printing.document_preview_spec(identity, doc, image)
+        return pages, render, doc, image
+
     def _sync_actions(self):
-        self.image_button.setEnabled(self.page_count == 1)
-        self.image_button.setToolTip("" if self.page_count == 1 else "المستند طويل؛ احفظ PDF")
+        image_supported = self.page_count == 1 if self.internal else self.image is not None
+        self.image_button.setEnabled(image_supported)
+        self.image_button.setToolTip("" if image_supported else "المستند طويل؛ احفظ PDF")
         if self.email_button is not None:
             from morv.infra import email_documents
             kind, identity = self._scope()
@@ -130,7 +145,8 @@ class SavedDocumentsDialog(printing.ReportPreview):
         self.revision_id = revision
         try:
             table, identity = self.table(), shop.load(self.session.con)
-            self.replace_report(table, identity, self.printed_at, self.session.user.display_name)
+            pages, render, document, image = self._presentation(table, identity)
+            self.replace_pages(pages, render)
         except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             self.revision_id = previous
             with QSignalBlocker(self.source):
@@ -139,6 +155,7 @@ class SavedDocumentsDialog(printing.ReportPreview):
             self.notice.show_message(str(error))
             return
         self.preview_table, self.identity = table, identity
+        self.document, self.image = document, image
         self._set_title()
         self._sync_actions()
 
@@ -200,9 +217,21 @@ class SavedDocumentsDialog(printing.ReportPreview):
             if not path:
                 return
             self._review()
-            writer = {"pdf": report_export.export_pdf, "png": printing.export_report_image,
-                      "xlsx": report_export.export_xlsx}[kind]
-            writer(self.preview_table, path, shop=self.identity, operator=self.session.user.display_name)
+            if Path(path).suffix.lower() != "." + kind:
+                raise printing.PrintError("اختر امتداد الملف الصحيح")
+            if self.internal:
+                writer = {"pdf": report_export.export_pdf, "png": printing.export_report_image,
+                          "xlsx": report_export.export_xlsx}[kind]
+                writer(self.preview_table, path, shop=self.identity, operator=self.session.user.display_name)
+            elif kind == "png":
+                if self.image is None:
+                    raise printing.PrintError("المستند طويل؛ احفظ PDF")
+                printing.write_document_image(self.image, path)
+            else:
+                identity = rfq_print_document.identity(self.identity)
+                with temporary_pdf(self.document.number, lambda file: print_doc.write_pdf(
+                        identity, self.document, file, "a4")) as file:
+                    _save_pdf(file, path)
             self.notice.show_message("تم حفظ المستند.", "success")
         except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             self.notice.show_message(str(error))

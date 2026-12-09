@@ -131,3 +131,105 @@ class SupplierShareUiTest(unittest.TestCase):
             dialog.open_whatsapp()
             opening.assert_not_called()
         self.assertFalse(dialog.open_button.isEnabled())
+
+
+    def test_supplier_documents_use_one_commercial_projection_in_all_channels(self):
+        from morv.core.email_policy import EmailConfig
+        from morv.infra import email_config, email_contacts, email_documents
+        from morv.infra.db.connection import transaction
+        from morv.ui import email_documents as email_ui, print_doc, printing, rfq_print_document, theme
+        from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
+        from morv.ui.rfq_share_dialog import SupplierShareDialog
+        from morv.ui.session import Session
+        from PySide6.QtGui import QImage
+
+        app = get_app()
+        theme.load_bundled_fonts()
+        theme.apply(app)
+        session = Session(self.con, self.by)
+        with transaction(self.con):
+            email_contacts.apply(self.con, self.by, "supplier", self.supplier, "supplier@example.com",
+                                 True, expected=("", False), confirmed=True)
+        email_config.save(self.con, self.by, EmailConfig(enabled=True, host="smtp.example.com",
+                          username="shop@example.com", sender="shop@example.com"),
+                          expected=email_config.load(self.con))
+        for kind, document_id, kwargs in (
+                ("supplier_offer", self.offer, dict(offer_id=self.offer)),
+                ("supplier_award", self.award, dict(award_id=self.award))):
+            with self.subTest(kind=kind):
+                self.grant(kind)
+                before = self.f.snapshot()
+                dialog = own_widget(self, SavedDocumentsDialog(session, revision_id=self.revision, **kwargs))
+                self.assertIsInstance(dialog.document, print_doc.Document)
+                self.assertEqual(dialog.document.grid.headers, dialog.preview_table.headers)
+                self.assertEqual(len(dialog.document.grid.rows), len(dialog.preview_table.rows))
+                self.assertEqual(dialog.document.intro, dialog.preview_table.subtitle)
+                self.assertIsNotNone(dialog.image)
+                self.assertEqual(dialog.image.width(), 1440)
+                shape = print_doc.SHAPES["a4"]
+                self.assertLess(dialog.image.height() * shape.width_mm, dialog.image.width() * shape.height_mm)
+                self.assertEqual(dialog._source.size(), dialog.image.size())
+                recipient = rfq_communication.recipient(self.con, self.by, kind, document_id, self.revision)
+                wa = own_widget(self, SupplierShareDialog(session, kind, document_id, self.revision, recipient))
+                wa.phone.setCurrentIndex(wa.phone.findData("+201000000042"))
+                self.assertIsNotNone(wa.prepared)
+                wp = own_widget(self, wa._render_preview(wa.prepared))
+                self.assertEqual(wp.doc, dialog.document)
+                self.assertEqual(wp.shop, rfq_print_document.identity(dialog.identity))
+                self.assertEqual(wa.prepared.table, dialog.preview_table)
+                data = email_documents.prepare(self.con, self.by,
+                                              email_documents.Ref(kind, document_id, self.revision))
+                self.assertEqual(data.document, dialog.preview_table)
+                self.assertEqual(email_ui._render(data), dialog.document)
+                self.assertEqual(email_ui._identity(data), wp.shop)
+                with tempfile.TemporaryDirectory() as folder:
+                    direct_png = Path(folder) / "direct.png"
+                    wa_png = Path(folder) / "wa.png"
+                    direct_pdf = Path(folder) / "direct.pdf"
+                    with patch("morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName",
+                               return_value=(str(direct_png), "")):
+                        dialog.image_button.click()
+                    self.assertTrue(direct_png.is_file(), dialog.notice.text())
+                    with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName",
+                               return_value=(str(wa_png), "")):
+                        wa.image_button.click()
+                    self.assertTrue(wa_png.is_file(), wa.notice.text())
+                    self.assertEqual(QImage(str(direct_png)), QImage(str(wa_png)))
+                    with patch.object(print_doc, "write_pdf", wraps=print_doc.write_pdf) as writer:
+                        with patch("morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName",
+                                   return_value=(str(direct_pdf), "")):
+                            dialog.export("pdf")
+                        self.assertTrue(direct_pdf.read_bytes().startswith(b"%PDF-"))
+                        with wa._attachment(wa.prepared) as (_, attachment):
+                            self.assertTrue(attachment.read_bytes().startswith(b"%PDF-"))
+                        self.assertTrue(email_ui._make_pdf(data, email_ui._render(data)).startswith(b"%PDF-"))
+                        self.assertEqual(writer.call_count, 3)
+                        for call in writer.call_args_list:
+                            self.assertEqual(call.args[0], wp.shop)
+                            self.assertEqual(call.args[1], dialog.document)
+                            self.assertEqual(call.args[3], "a4")
+                self.assertEqual(before, self.f.snapshot())
+
+    def test_supplier_grid_preserves_unknown_and_zero_and_long_documents_use_pdf(self):
+        from morv.ui import print_doc, printing, rfq_print_document, theme
+
+        app = get_app()
+        theme.load_bundled_fonts()
+        theme.apply(app)
+        _, _, table = rfq_documents.external_offer(self.con, self.by, self.offer, self.revision)
+        name, dot, qty, _price, _rate = table.rows[0][1]
+        projected = replace(table, rows=(("line", (name, "", qty, None, "")),
+                                         ("line", (name, dot, qty, 0, "0.00%"))))
+        doc = rfq_print_document.document(projected)
+        self.assertEqual(doc.grid.rows[0], (name, "غير محدد", qty, "غير مقدم", "غير محدد"))
+        self.assertEqual(doc.grid.rows[1], (name, dot, qty, "0.00", "0.00%"))
+        self.assertEqual(doc.totals, [])
+        branding = rfq_print_document.identity(shop.load(self.con))
+        html = print_doc.document_html(branding, doc, print_doc.SHAPES["a4"])
+        self.assertIn("غير مقدم", html)
+        self.assertIn("غير محدد", html)
+        self.assertIn(print_doc.BLUE, html)
+        self.assertNotIn("الاقتصادي", html)
+        long_doc = rfq_print_document.document(replace(table, rows=table.rows * 250))
+        self.assertIsNone(printing.compact_document_image(branding, long_doc))
+        self.assertGreater(print_doc.preview_page_count(branding, long_doc, print_doc.SHAPES["a4"]), 1)

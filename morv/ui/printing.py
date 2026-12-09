@@ -164,6 +164,15 @@ class _PagedPreview(Modal):
         self._fit_page()
         self.preview_area.verticalScrollBar().setValue(0)
 
+    def replace_pages(self, pages, render):
+        image = render(0)
+        if image.isNull():
+            raise PrintError("تعذر تجهيز معاينة المستند")
+        self._render_page, self.page_count = render, pages
+        for control in (self.previous_btn, self.page_number, self.next_btn):
+            control.setVisible(pages > 1)
+        self._show_page(0, image=image)
+
     def _fit_page(self, *_args):
         if self._source.isNull():
             return
@@ -244,6 +253,14 @@ def compact_document_image(shop, doc, *, width=1440):
     return image
 
 
+def document_preview_spec(shop, doc, image=None):
+    if image is not None:
+        return 1, lambda _index: image
+    shape = print_doc.SHAPES["a4"]
+    return (print_doc.preview_page_count(shop, doc, shape),
+            lambda index: print_doc.preview_image(shop, doc, shape, page_index=index))
+
+
 class PrintPreview(_PagedPreview):
     def __init__(self, parent, shop, doc: print_doc.Document):
         self.shop, self.doc = shop, doc
@@ -275,13 +292,3 @@ class ReportPreview(_PagedPreview):
         return pages, lambda index: report_export.preview_image(
             table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
 
-    def replace_report(self, table, shop, printed_at, operator=""):
-        pages, render = self._report_spec(table, shop, printed_at, operator)
-        image = render(0)
-        if image.isNull():
-            raise PrintError("تعذر تجهيز معاينة المستند")
-        self._render_page, self.page_count = render, pages
-        for control in (self.previous_btn, self.page_number, self.next_btn):
-            control.setVisible(pages > 1)
-        self.title_label.setText(table.title)
-        self._show_page(0, image=image)

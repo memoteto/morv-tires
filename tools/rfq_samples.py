@@ -497,10 +497,18 @@ def capture(out):
                                     raise RuntimeError(f'{tag}: sharing footer actions missing: {list(buttons)}')
                                 if root._source.isNull() or root.preview_area.viewport().height() <= 0:
                                     raise RuntimeError(f'{tag}: document preview is missing')
+                                if root.image is None or root.image.width() != 1440:
+                                    raise RuntimeError(f'{tag}: compact commercial document not rendered')
+                                if root.image.height() * 210 >= root.image.width() * 297:
+                                    raise RuntimeError(f'{tag}: short sample occupies a full A4 sheet')
+                                if not root.document.grid or root.document.grid.headers != root.preview_table.headers:
+                                    raise RuntimeError(f'{tag}: commercial grid does not match supplier projection')
                                 info['share_geometry'] = {
                                     'window': list(root.size().toTuple()),
                                     'viewport': list(root.preview_area.viewport().size().toTuple()),
                                     'pages': root.page_count,
+                                    'document_pixels': list(root.image.size().toTuple()),
+                                    'preview_pixels': list(root.page.size().toTuple()),
                                     'buttons': {label: list(b.size().toTuple()) for label,b in buttons.items()}}
                                 for label,button in buttons.items():
                                     bounds = QRect(button.mapTo(root,QPoint()),button.size())

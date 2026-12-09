@@ -1,11 +1,10 @@
 """Reuse the shared WhatsApp attachment preview for supplier-facing RFQ documents."""
 from contextlib import contextmanager
-from datetime import datetime
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import rfq_communication as communication
 from morv.infra.whatsapp_attachments import temporary_pdf
-from morv.ui import printing, report_export
+from morv.ui import print_doc, printing, rfq_print_document
 from morv.ui.whatsapp_documents import _AttachmentWhatsAppPreview
 from morv.ui.widgets import icon_button, info
 
@@ -21,8 +20,9 @@ class SupplierShareDialog(_AttachmentWhatsAppPreview):
                                      self.identity, self.revision, self.recipient.supplier_id, selected)
 
     def _render_preview(self, data):
-        dialog = printing.ReportPreview(self, data.table, data.shop, datetime.now().strftime("%Y-%m-%d %H:%M"),
-                                        self.session.user.display_name)
+        dialog = printing.PrintPreview(self, rfq_print_document.identity(data.shop),
+                                       rfq_print_document.document(data.table))
+        dialog.print_btn.hide()
         dialog.release_on_close = True
         return dialog
 
@@ -32,22 +32,42 @@ class SupplierShareDialog(_AttachmentWhatsAppPreview):
     @contextmanager
     def _attachment(self, data):
         fresh = self._prepare(data.phone)
-        with temporary_pdf(self._filename(fresh), lambda path: report_export.export_pdf(
-                fresh.table, path, shop=fresh.shop, operator=self.session.user.display_name)) as path:
-            yield fresh, path
+        try:
+            doc = rfq_print_document.document(fresh.table)
+            identity = rfq_print_document.identity(fresh.shop)
+            with temporary_pdf(self._filename(fresh), lambda path: print_doc.write_pdf(
+                    identity, doc, path, "a4")) as path:
+                yield fresh, path
+        except (printing.PrintError, OSError, ValueError) as error:
+            raise WhatsAppError(str(error)) from error
 
     def _extra_attachment_actions(self):
-        button = icon_button("حفظ صورة", "fa6-download")
-        button.clicked.connect(lambda: self._save_document(".png", self._write_image_attachment))
-        return (button,)
+        self.image_button = icon_button("حفظ صورة", "fa6-image")
+        self.image_button.clicked.connect(lambda: self._save_document(".png", self._write_image_attachment))
+        return (self.image_button,)
+
+    def refresh_preview(self, *_args):
+        super().refresh_preview(*_args)
+        if self.prepared is not None:
+            try:
+                image = printing.compact_document_image(rfq_print_document.identity(self.prepared.shop),
+                    rfq_print_document.document(self.prepared.table))
+                self.image_button.setEnabled(image is not None)
+                self.image_button.setToolTip("" if image is not None else "المستند طويل؛ احفظ PDF")
+            except (ValueError, printing.PrintError, OSError) as error:
+                self.image_button.setEnabled(False)
+                self.notice.show_message(str(error))
 
     def _write_image_attachment(self, data, destination):
         if self._reviewed_preview(data) is None:
             return False
         try:
-            printing.export_report_image(data.table, destination, shop=data.shop,
-                                         operator=self.session.user.display_name)
-        except (printing.PrintError, OSError) as error:
+            image = printing.compact_document_image(rfq_print_document.identity(data.shop),
+                rfq_print_document.document(data.table))
+            if image is None:
+                raise printing.PrintError("المستند طويل؛ احفظ PDF")
+            printing.write_document_image(image, destination)
+        except (printing.PrintError, OSError, ValueError) as error:
             raise WhatsAppError(str(error)) from error
         return True
 
