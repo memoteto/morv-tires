@@ -71,11 +71,11 @@ def verify_install(folder):
     installed = install / exe.name
     run(installed, "--selfcheck")
     startup = (paths.data_dir() / "startup.txt").read_text(encoding="utf-8").split()
-    expected, = [line.split("==", 1)[1] for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-                 if line.startswith("PySide6-Essentials==")]
-    assert qVersion() == expected
-    assert f"qt={expected}" in startup, startup
-    print(f"DEP02_QT installed_exe={expected}", flush=True)
+    expected_qt, = [line.split("==", 1)[1] for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+                    if line.startswith("PySide6-Essentials==")]
+    assert qVersion() == expected_qt
+    assert f"qt={expected_qt}" in startup, startup
+    print(f"DEP02_QT installed_exe={expected_qt}", flush=True)
     assert_shop()
     run(installed, "--trial-demo", "--selfcheck")
     assert (license_state.trial_data_dir() / paths.DB_FILE).is_file()
