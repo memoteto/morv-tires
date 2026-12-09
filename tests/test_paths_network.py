@@ -1,4 +1,5 @@
 """Check that network and synced data folders are recognised on every platform."""
+import os
 import unittest
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
@@ -18,15 +19,20 @@ class NetworkFolderTest(unittest.TestCase):
         self.assertFalse(paths.looks_synced_or_network(Path("/home/u/.local/share/morv")))
 
     def test_network_mount_is_recognised_from_mount_table(self):
+        self.assertTrue(paths._remote_mount("/mnt/shop/data", MOUNTS))
+        self.assertTrue(paths._remote_mount("/srv/nfs", MOUNTS))
+        self.assertFalse(paths._remote_mount("/home/u/data", MOUNTS))
+        self.assertFalse(paths._remote_mount("/mnt/shopping", MOUNTS))
+        self.assertFalse(paths._remote_mount("/mnt/shop", ""))
+        nested = "//n/s /mnt cifs rw 0 0\n/dev/x /mnt/a ext4 rw 0 0\n"
+        self.assertFalse(paths._remote_mount("/mnt/a/b", nested))
+        self.assertTrue(paths._remote_mount("/mnt/other", nested))
+
+    @unittest.skipIf(os.name == "nt", "mount table is read on Linux only")
+    def test_linux_path_uses_the_mount_table(self):
         with patch.object(paths, "_mount_table", return_value=MOUNTS), patch.object(paths.sys, "platform", "linux"):
             self.assertTrue(paths.looks_synced_or_network(Path("/mnt/shop/data")))
-            self.assertTrue(paths.looks_synced_or_network(Path("/srv/nfs")))
             self.assertFalse(paths.looks_synced_or_network(Path("/home/u/data")))
-            self.assertFalse(paths.looks_synced_or_network(Path("/mnt/shopping")))
-
-    def test_unreadable_mount_table_is_not_an_error(self):
-        with patch.object(paths, "_mount_table", return_value=""), patch.object(paths.sys, "platform", "linux"):
-            self.assertFalse(paths.looks_synced_or_network(Path("/mnt/shop")))
 
     def test_mapped_windows_drive_is_recognised(self):
         with patch.object(paths.sys, "platform", "win32"), patch.object(paths, "_drive_is_remote", return_value=True):

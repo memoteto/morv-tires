@@ -69,10 +69,9 @@ def _drive_is_remote(root: str) -> bool:
     return ctypes.windll.kernel32.GetDriveTypeW(root) == _DRIVE_REMOTE
 
 
-def _on_network_mount(path: Path) -> bool:
-    target = str(path.resolve())
+def _remote_mount(target: str, table: str) -> bool:
     best, remote = "", False
-    for line in _mount_table().splitlines():
+    for line in table.splitlines():
         parts = line.split()
         if len(parts) < 3:
             continue
@@ -89,4 +88,4 @@ def looks_synced_or_network(path: Path) -> bool:
     if sys.platform.startswith("win"):
         drive = path.drive
         return bool(drive) and not drive.startswith("\\\\") and _drive_is_remote(drive + "\\")
-    return sys.platform.startswith("linux") and _on_network_mount(Path(path))
+    return sys.platform.startswith("linux") and _remote_mount(str(Path(path).resolve()), _mount_table())
