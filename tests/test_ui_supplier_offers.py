@@ -1181,3 +1181,73 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:all(not isValid(dialog) for dialog in created)))
         self.assertTrue(isValid(page))
         self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['state'],'offered')
+
+
+    def test_supplier_editor_exec_releases_each_dialog_with_real_readers(self):
+        from threading import get_ident
+        from PySide6.QtCore import QTimer, Qt
+        from shiboken6 import isValid
+        from morv.infra import rfq, supplier_offers
+        from morv.ui import workers
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+
+        saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args())
+        self.enterContext(patch.object(workers, 'SYNC', False))
+        page = own_widget(self, RfqPage(self.session))
+        page.show()
+        self.assertTrue(wait_until(lambda: not workers._LIVE and page.model.rowCount() == 1, 10000))
+        before = self.f.con.total_changes
+        original_exec = SupplierQuoteDialog.exec
+        destroyed, opened, errors = [], [], []
+        gui_thread = get_ident()
+
+        def observe(dialog):
+            opened.append(dialog)
+            dialog.destroyed.connect(lambda: destroyed.append(get_ident()),
+                                      Qt.ConnectionType.DirectConnection)
+            QTimer.singleShot(0, dialog, dialog.reject)
+            return original_exec(dialog)
+
+        with patch.object(SupplierQuoteDialog, 'exec', observe):
+            for row_id in (None, saved.offer_id) * 5:
+                page.open_dialog(row_id)
+                page.reload()
+                self.assertTrue(wait_until(lambda: not workers._LIVE and not isValid(opened[-1]), 10000))
+                self.assertEqual(page.findChildren(SupplierQuoteDialog), [])
+                self.assertTrue(isValid(page))
+
+        self.assertEqual(len(opened), 10)
+        self.assertEqual(destroyed, [gui_thread] * 10)
+        self.assertEqual(self.f.con.total_changes, before)
+
+        def save_and_observe(dialog):
+            opened.append(dialog)
+            dialog.destroyed.connect(lambda: destroyed.append(get_ident()),
+                                      Qt.ConnectionType.DirectConnection)
+
+            def save():
+                try:
+                    dialog._rows[0]['price'].setText('150.00')
+                    dialog.save()
+                    self.assertIsNotNone(dialog.saved)
+                except BaseException as error:
+                    errors.append(error)
+                finally:
+                    if dialog.saved is None:
+                        dialog.reject()
+
+            QTimer.singleShot(0, dialog, save)
+            return original_exec(dialog)
+
+        with patch.object(SupplierQuoteDialog, 'exec', save_and_observe):
+            page.open_dialog(saved.offer_id)
+        if errors:
+            raise errors[0]
+        self.assertTrue(wait_until(lambda: not workers._LIVE and not isValid(opened[-1]), 10000))
+        self.assertEqual(destroyed, [gui_thread] * 11)
+        self.assertEqual(page.findChildren(SupplierQuoteDialog), [])
+        self.assertTrue(isValid(page))
+        current = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        self.assertEqual(current['lines'][0].unit_price, 15000)
+        self.assertEqual(current['revision_no'], 2)
