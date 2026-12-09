@@ -1,0 +1,5 @@
+source_ref=fix/ui-audit-shutdown
+source_sha=1e2838864ebe771b8f8ab22cbc15824871ab9aaa
+checkout_sha=fa4a5749ff1fc5bf3d94cced47d5c7f227c4971d
+run_id=48256283270
+run_attempt=1
