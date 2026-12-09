@@ -61,10 +61,6 @@ def _filename(quote):
     return f"{quote['number']}-R{quote['revision_no']}"
 
 
-def _write_image(image, destination):
-    printing.write_document_image(image, destination)
-
-
 def _destination(parent, quote, suffix):
     path, _ = QFileDialog.getSaveFileName(
         parent, "حفظ عرض السعر", _filename(quote) + suffix,
@@ -76,7 +72,7 @@ def _destination(parent, quote, suffix):
 
 def _export(identity, doc, image, path):
     if image is not None:
-        _write_image(image, path)
+        printing.write_document_image(image, path)
     else:
         with temporary_pdf(doc.number, lambda file: print_doc.write_pdf(identity, doc, file, "a4")) as file:
             _save_pdf(file, path)
@@ -224,7 +220,7 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
                 raise WhatsAppError("العرض طويل؛ احفظ PDF بدلًا من الصورة.")
             if self._reviewed_preview(data) is None:
                 return False
-            _write_image(image, destination)
+            printing.write_document_image(image, destination)
         except (printing.PrintError, OSError) as error:
             raise WhatsAppError(str(error)) from error
         return True
