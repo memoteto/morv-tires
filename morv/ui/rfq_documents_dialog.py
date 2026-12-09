@@ -4,6 +4,7 @@ from morv.ui.widgets import icon_button, muted
 
 from datetime import datetime
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QComboBox, QFileDialog
 
 from morv.infra import rfq_documents, shop
@@ -37,89 +38,171 @@ class SupplierDocumentsDialog(Modal):
         self.accept()
 
 
-class SavedDocumentsDialog(Modal):
+class SavedDocumentsDialog(printing.ReportPreview):
     release_on_close = True
 
-    def __init__(self, session, parent=None, *, offer_id=None, revision_id=None, award_id=None):
-        super().__init__('مستند العرض المحفوظ' if award_id is None else 'بيان اعتماد مورد', parent)
+    def __init__(self, session, parent=None, *, offer_id=None, revision_id=None, award_id=None,
+                 internal=False, source_offer_id=None):
         self.session = session
         self.offer_id, self.revision_id, self.award_id = offer_id, revision_id, award_id
-        self.source = QComboBox(self)
-        self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.source.setMinimumContentsLength(12)
-        self.source.currentTextChanged.connect(self.source.setToolTip)
+        self.internal = internal
+        sources = ()
         if award_id is not None:
-            for qid, supplier, identity, revision, reference in rfq_documents.award_sources(
-                    session.con, session.user, award_id):
-                self.source.addItem(f'{supplier} · عرض {identity} · {reference} · إصدار {revision}', qid)
-            self.body.addWidget(self.source)
-        self.body.addWidget(muted('نسخة للقراءة من الإصدار المحفوظ؛ لا تُنشئ فاتورة أو حركة مخزون. '
-            'بيان الاعتماد يخص عرض مورد واحد، ولا يتضمن عروض المنافسين.'))
-        for label, symbol, action in (('معاينة المستند', 'fa6-eye', self.preview),
-                ('حفظ PDF', 'fa6-download', lambda: self.export('pdf')),
-                ('حفظ صورة', 'fa6-download', lambda: self.export('png')),
-                ('حفظ Excel للقراءة', 'fa6-download', lambda: self.export('xlsx'))):
-            button = icon_button(label, symbol)
-            button.clicked.connect(action)
-            self.body.addWidget(button)
-        if session.can("whatsapp.communicate"):
-            wa = icon_button("إرسال عبر واتساب", "fa6-whatsapp")
-            wa.clicked.connect(self.whatsapp)
-            self.body.addWidget(wa)
-        from morv.ui.email_documents import can_open
-        scope = "supplier_offer" if award_id is None else "supplier_award"
-        identity = offer_id if award_id is None else award_id
-        if can_open(session, scope, identity):
-            email = icon_button("إرسال بيان المورد بالبريد", "fa6-envelope")
-            email.clicked.connect(self.email)
-            self.body.addWidget(email)
-        self.add_close_footer()
+            sources = rfq_documents.award_sources(session.con, session.user, award_id)
+            if not sources:
+                raise ValueError("لا توجد عروض ضمن الاعتماد")
+            if revision_id is None:
+                preferred = next((row for row in sources if row[2] == source_offer_id), None)
+                self.revision_id = (preferred or sources[0])[0]
+            if self.revision_id not in {row[0] for row in sources}:
+                raise ValueError("العرض ليس ضمن الاعتماد")
+        self.preview_table = self.table()
+        self.identity = shop.load(session.con)
+        self.printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+        super().__init__(parent, self.preview_table, self.identity, self.printed_at,
+                         session.user.display_name)
+        self._set_title()
+        self.source = None
+        if sources:
+            self.source = QComboBox(self)
+            self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.source.setMinimumContentsLength(12)
+            for qid, supplier, offer, revision, reference in sources:
+                self.source.addItem(f"{supplier} · عرض {offer} · {reference} · إصدار {revision}", qid)
+            self.source.setCurrentIndex(self.source.findData(self.revision_id))
+            self.source.setToolTip(self.source.currentText())
+            self.source.currentTextChanged.connect(self.source.setToolTip)
+            self.source.currentIndexChanged.connect(self._source_changed)
+            self.body.insertWidget(0, self.source)
+
+        self.image_button = icon_button("حفظ صورة", "fa6-image")
+        self.image_button.clicked.connect(lambda: self.export("png"))
+        self.add_footer_widget(self.image_button)
+        pdf = icon_button("PDF", "fa6-file-pdf")
+        pdf.clicked.connect(lambda: self.export("pdf"))
+        self.add_footer_widget(pdf)
+        self.email_button = None
+        if internal:
+            excel = icon_button("Excel", "fa6-file-excel")
+            excel.clicked.connect(lambda: self.export("xlsx"))
+            self.add_footer_widget(excel)
+        else:
+            if session.can("whatsapp.communicate"):
+                wa = icon_button("واتساب", "fa6-whatsapp")
+                wa.clicked.connect(self.whatsapp)
+                self.add_footer_widget(wa)
+            if session.can("email.communicate"):
+                self.email_button = icon_button("البريد", "fa6-envelope")
+                self.email_button.clicked.connect(self.email)
+                self.add_footer_widget(self.email_button)
+            local = icon_button("نسخة داخلية", "fa6-eye")
+            local.clicked.connect(self.open_internal)
+            self.add_footer_widget(local)
+        self._sync_actions()
+
+    def _set_title(self):
+        title = "عرض سعر المورد" if self.award_id is None else "بيان الاعتماد"
+        self.title_label.setText(title + " — نسخة داخلية" if self.internal else title)
+
+    def _scope(self):
+        if self.award_id is None:
+            return "supplier_offer", self.offer_id
+        return "supplier_award", self.award_id
+
+    def _sync_actions(self):
+        self.image_button.setEnabled(self.page_count == 1)
+        self.image_button.setToolTip("" if self.page_count == 1 else "المستند طويل؛ احفظ PDF")
+        if self.email_button is not None:
+            from morv.infra import email_documents
+            kind, identity = self._scope()
+            try:
+                choices = email_documents.choices(self.session.con, self.session.user, kind, identity)
+                allowed = any(ref.revision == self.revision_id for ref, _ in choices)
+            except (ValueError, LookupError, DatabaseFailure):
+                allowed = False
+            self.email_button.setVisible(allowed)
+
+    def _source_changed(self, _index):
+        revision = self.source.currentData()
+        if revision is None or revision == self.revision_id:
+            return
+        previous = self.revision_id
+        self.revision_id = revision
+        try:
+            table, identity = self.table(), shop.load(self.session.con)
+            self.replace_report(table, identity, self.printed_at, self.session.user.display_name)
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
+            self.revision_id = previous
+            with QSignalBlocker(self.source):
+                self.source.setCurrentIndex(self.source.findData(previous))
+            self.source.setToolTip(self.source.currentText())
+            self.notice.show_message(str(error))
+            return
+        self.preview_table, self.identity = table, identity
+        self._set_title()
+        self._sync_actions()
+
+    def table(self):
+        con, by = self.session.con, self.session.user
+        if self.award_id is not None:
+            if self.internal:
+                return rfq_documents.award_table(con, by, award_id=self.award_id, quote_id=self.revision_id)
+            return rfq_documents.external_award(con, by, self.award_id, self.revision_id)[2]
+        if self.internal:
+            return rfq_documents.offer_table(con, by, self.offer_id, revision_id=self.revision_id)
+        return rfq_documents.external_offer(con, by, self.offer_id, self.revision_id)[2]
+
+    def _review(self):
+        if self.table() != self.preview_table or shop.load(self.session.con) != self.identity:
+            raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
+
+    def open_internal(self):
+        try:
+            self._review()
+            dialog = SavedDocumentsDialog(self.session, self, offer_id=self.offer_id,
+                revision_id=self.revision_id, award_id=self.award_id, internal=True)
+            dialog.exec()
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
+            self.notice.show_message(str(error))
 
     def whatsapp(self):
         from morv.ui.rfq_share_dialog import open_whatsapp
-        if self.award_id is not None:
-            revision = self.source.currentData()
-            if revision is not None:
-                open_whatsapp(self, self.session, "supplier_award", self.award_id, revision)
-        else:
-            open_whatsapp(self, self.session, "supplier_offer", self.offer_id, self.revision_id)
+        if self.internal:
+            return
+        try:
+            self._review()
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+            return
+        kind, identity = self._scope()
+        open_whatsapp(self, self.session, kind, identity, self.revision_id)
 
     def email(self):
         from morv.ui.email_documents import open_documents
-        if self.award_id is not None:
-            if self.source.currentData() is not None:
-                open_documents(self, self.session, "supplier_award", self.award_id,
-                               revision=self.source.currentData())
-        else:
-            open_documents(self, self.session, "supplier_offer", self.offer_id, revision=self.revision_id)
-
-    def table(self):
-        if self.award_id is not None:
-            return rfq_documents.award_table(self.session.con, self.session.user,
-                award_id=self.award_id, quote_id=self.source.currentData())
-        return rfq_documents.offer_table(self.session.con, self.session.user,
-            self.offer_id, revision_id=self.revision_id)
-
-    def preview(self):
-        try:
-            table = self.table()
-            dialog = printing.ReportPreview(self, table, shop.load(self.session.con),
-                datetime.now().strftime('%Y-%m-%d %H:%M'), self.session.user.display_name)
-            dialog.release_on_close = True
-            dialog.exec()
-        except (ValueError, DatabaseFailure, OSError) as error:
-            self.notice.show_message(str(error))
-
-    def export(self, kind):
-        path, _ = QFileDialog.getSaveFileName(self, 'حفظ مستند المورد', f'مستند المورد.{kind}',
-            {'pdf': 'PDF (*.pdf)', 'png': 'PNG (*.png)', 'xlsx': 'Excel (*.xlsx)'}[kind])
-        if not path:
+        if self.internal:
             return
         try:
-            table = self.table()
-            writer = {'pdf': report_export.export_pdf, 'png': printing.export_report_image,
-                      'xlsx': report_export.export_xlsx}[kind]
-            writer(table, path, shop=shop.load(self.session.con), operator=self.session.user.display_name)
-            self.notice.show_message('تم حفظ المستند.')
+            self._review()
+        except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+            return
+        kind, identity = self._scope()
+        open_documents(self, self.session, kind, identity, revision=self.revision_id)
+
+    def export(self, kind):
+        if kind == "xlsx" and not self.internal:
+            return
+        try:
+            self._review()
+            prefix = "نسخة داخلية" if self.internal else "عرض المورد" if self.award_id is None else "بيان الاعتماد"
+            path, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", f"{prefix}.{kind}",
+                {"pdf": "PDF (*.pdf)", "png": "PNG (*.png)", "xlsx": "Excel (*.xlsx)"}[kind])
+            if not path:
+                return
+            self._review()
+            writer = {"pdf": report_export.export_pdf, "png": printing.export_report_image,
+                      "xlsx": report_export.export_xlsx}[kind]
+            writer(self.preview_table, path, shop=self.identity, operator=self.session.user.display_name)
+            self.notice.show_message("تم حفظ المستند.", "success")
         except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
             self.notice.show_message(str(error))

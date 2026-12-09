@@ -153,11 +153,11 @@ class _PagedPreview(Modal):
         self._fit_timer.timeout.connect(self._fit_page)
         self._show_page(0)
 
-    def _show_page(self, index):
+    def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
             return
         self.page_index = index
-        self._source = QPixmap.fromImage(self._render_page(index))
+        self._source = QPixmap.fromImage(self._render_page(index) if image is None else image)
         self.page_number.setText(f"{index + 1} / {self.page_count}")
         self.previous_btn.setEnabled(index > 0)
         self.next_btn.setEnabled(index + 1 < self.page_count)
@@ -266,7 +266,22 @@ class PrintPreview(_PagedPreview):
 
 class ReportPreview(_PagedPreview):
     def __init__(self, parent, table, shop, printed_at, operator=""):
+        pages, render = self._report_spec(table, shop, printed_at, operator)
+        super().__init__(parent, table.title, pages, render)
+
+    @staticmethod
+    def _report_spec(table, shop, printed_at, operator):
         pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
-        super().__init__(parent, table.title, pages,
-                         lambda index: report_export.preview_image(
-                             table, shop=shop, printed_at=printed_at, operator=operator, page_index=index))
+        return pages, lambda index: report_export.preview_image(
+            table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+
+    def replace_report(self, table, shop, printed_at, operator=""):
+        pages, render = self._report_spec(table, shop, printed_at, operator)
+        image = render(0)
+        if image.isNull():
+            raise PrintError("تعذر تجهيز معاينة المستند")
+        self._render_page, self.page_count = render, pages
+        for control in (self.previous_btn, self.page_number, self.next_btn):
+            control.setVisible(pages > 1)
+        self.title_label.setText(table.title)
+        self._show_page(0, image=image)
