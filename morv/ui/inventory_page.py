@@ -170,6 +170,8 @@ class ItemsPage(ListPage):
 
 
 class ItemDialog(Modal):
+    release_on_close = True
+
     FIRST = ("brand", "model", "barcode", "name", "code", "price_retail", "price_wholesale", "price_super", "min_qty")
 
     def __init__(self, session, it: Item | None, parent=None):
