@@ -389,8 +389,8 @@ class PurchaseForm(QWidget):
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
         self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad)
-        self.tax_row.setVisible(self._vat_enabled)
         sbody.addWidget(self.tax_row)
+        self.tax_row.setVisible(self._vat_enabled)
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()

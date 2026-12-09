@@ -80,7 +80,8 @@ class SaleQuoteDialog(Modal):
             self.tier.addItem(TIER_LABELS[key], key)
         self.tier.setEnabled(users.is_active_manager(self.session.con, self.session.user))
         self.tier_field = field("فئة السعر", self.tier)
-        self.tier_field.setVisible(len(self._sales_options.price_tiers) > 1)
+        if len(self._sales_options.price_tiers) == 1:
+            self.tier_field.hide()
         body.addWidget(AdaptiveFields([self.customer_field, self.tier_field,
                                       field("تاريخ العرض", self.issued), field("صالح حتى", self.expires)]))
         self.notes = QLineEdit()
@@ -121,7 +122,8 @@ class SaleQuoteDialog(Modal):
         box, body, head = section_card("ملخص العرض", "sales", compact=True)
         self.inclusive = QCheckBox("شامل الضريبة")
         self.inclusive.setChecked(True)
-        self.inclusive.setVisible(self._tax_enabled)
+        if not self._tax_enabled:
+            self.inclusive.hide()
         self.inclusive.toggled.connect(self._changed)
         head.addWidget(self.inclusive)
         if not self._tax_enabled:
