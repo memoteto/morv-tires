@@ -1,0 +1,5 @@
+source_ref=phase-diag-fqa11-sqlite-contention
+source_sha=70361afd7e1dc098d8364aaa6d918dca6c393be7
+checkout_sha=70361afd7e1dc098d8364aaa6d918dca6c393be7
+run_id=48356794849
+run_attempt=1
