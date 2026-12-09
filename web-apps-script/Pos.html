@@ -1,0 +1,118 @@
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{--ink:#121d32;--blue:#205ccc;--navy:#0e1a30;--line:#dbe4ee}*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f1f4f8;font:15px system-ui,Arial}header{background:var(--navy);color:white;padding:16px 28px}h1{font-size:22px;margin:0}header a{display:inline-block;color:#e5efff;margin:9px 0 0;font-weight:600}header p{margin:7px 0 0;color:#c8d8ef}main{max-width:1340px;margin:auto;padding:18px}h2{font-size:16px;margin:0 0 14px}section,aside{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:12px}.frame{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;align-items:start}.line{display:grid;grid-template-columns:minmax(140px,2fr) 1fr 1fr 1fr auto;align-items:end;gap:8px;padding-block:10px;border-top:1px solid var(--line)}body.purchase .line{grid-template-columns:repeat(4,minmax(0,1fr))}label{display:block;font-weight:650;font-size:13px}select,input,button{font:inherit;min-height:40px;border-radius:8px}select,input{width:100%;margin:4px 0;padding:6px 8px;border:1px solid #aebed4;background:white}input[inputmode]{direction:ltr}button{background:var(--blue);color:#fff;border:1px solid var(--blue);padding:6px 12px;cursor:pointer}.outline{background:#fff;color:var(--blue)}button:disabled{opacity:.55;cursor:not-allowed}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.total{font-size:18px;color:#154fae;background:#e9f1ff;padding:10px;border-radius:6px}#result{background:#e9f1ff;padding:12px;border-radius:8px;margin-bottom:12px}#result.err{background:#ffecea;color:#80261b}.foot{margin-top:9px}.muted{color:#4f6074}[hidden]{display:none!important}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:right;border-bottom:1px solid var(--line)}th{background:#eff4fc}kbd{font-size:11px}.history{overflow:auto}fieldset{border:0;padding:0;margin:0;min-width:0}@media(max-width:735px){main{padding:10px}.frame{grid-template-columns:1fr}.line,body.purchase .line{grid-template-columns:1fr 1fr}.line label:first-child{grid-column:1/-1}section,aside{padding:12px}}
+</style></head><body><header><h1 id="title">نقطة بيع مورف · فاتورة بيع جديدة</h1><p>بيانات وهمية فقط · دفتر مستقل · الدفع نقدًا</p><a id="switchMode" target="_top" hidden>مرتجع بيع نقدي</a></header>
+<main><div id="result" role="status" aria-live="polite">جارٍ تحميل التجربة…</div><button id="lookup" type="button" hidden>التحقق من الطلب المعلّق</button><button id="retry" class="outline" type="button" hidden>إعادة نفس الطلب</button>
+<form id="form" hidden><fieldset id="fields"><div class="frame">
+<div><section id="returnOptions" hidden><h2>الفاتورة الأصلية</h2><label>رقم فاتورة البيع<select id="original"></select></label><label>سبب المرتجع<input id="reason" maxlength="200" autocomplete="off"></label><p class="muted">مرتجع كامل للأصناف السليمة. يُرد الإجمالي من الخزنة وتُعاد الكميات لدفعاتها الأصلية دون تعديل الفاتورة.</p><p id="restoreList" hidden></p></section><section id="saleLines"><h2 id="lineTitle">الأصناف والخدمات</h2><button id="add" class="outline" type="button">+ إضافة بند</button><div id="lines"></div></section><section id="buyOptions" hidden><h2>بيانات المورد والشحن</h2><label>المورد<input value="مورد تجريبي" readonly></label><label>رقم فاتورة المورد<input id="supplierNo" maxlength="40" placeholder="مثال: SUP-001"></label><label>الشحن (جنيه)<input id="freight" inputmode="decimal" value="0"></label><label>توزيع الشحن<select id="freightBasis"><option value="qty">حسب الكمية</option><option value="value">حسب القيمة</option><option value="manual">يدوي</option></select></label><label>معاملة الشحن ضريبيًا<select id="freightTaxable"><option value="no">غير خاضع للضريبة</option><option value="yes">خاضع للضريبة</option></select></label></section>
+<section id="taxOptions"><h2>الخصم والضريبة</h2><label>خصم الفاتورة (جنيه)<input id="discount" inputmode="decimal" value="0"></label><label>أساس الأسعار<select id="vat"><option value="exclusive">غير شاملة للضريبة</option><option value="inclusive">شاملة للضريبة</option></select></label></section></div>
+<aside><h2>ملخص الفاتورة والدفع</h2><div class="row"><span>صافي الأصناف</span><strong id="net">—</strong></div><div class="row"><span>الضريبة</span><strong id="tax">—</strong></div><div class="row total"><b>الإجمالي النهائي</b><strong id="total">—</strong></div><label id="receivedLabel">المبلغ المستلم (جنيه)<input id="received" inputmode="decimal" autocomplete="off"></label><div class="row" id="changeRow"><span>الباقي للعميل</span><strong id="change">—</strong></div><button id="quote" class="outline" type="button">مراجعة الفاتورة</button><button id="commit" type="submit" disabled>اعتماد وتحصيل <kbd>F9</kbd></button></aside></div></fieldset></form>
+<section class="history"><div class="row"><h2 id="historyTitle">سجل فواتير البيع التجريبي</h2><b id="cash"></b></div><table><thead><tr><th>رقم الفاتورة</th><th>الإجمالي</th><th id="historyThird">الضريبة</th></tr></thead><tbody id="history"></tbody></table></section></main>
+<script>
+const purchase=false;
+const returning=false;
+const matches=x=>x&&(returning?x.kind==='sale_return':purchase?x.kind==='purchase':!x.kind);
+const $=s=>document.getElementById(s), storage='morv-pos-parity:v1:pending';
+let model, busy=false, quote=null, pending=null, retryReady=false;
+const fmt=n=>new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)+' جنيه';
+const say=(msg,err=false)=>{$('result').textContent=msg;$('result').className=err?'err':'';};
+const call=(name,...args)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
+const num=t=>{const s=t.trim();if(!/^\d{1,9}(\.\d{1,2})?$/.test(s))throw Error('اكتب المبلغ بأرقام وخانتين عشريتين بحد أقصى.');const [a,b='']=s.split('.');return +a*100+Number(b.padEnd(2,'0'));};
+function controls(){$('fields').disabled=busy||!!pending;$('commit').disabled=busy||!!pending||!quote?.payment.enough;$('lookup').hidden=!pending;$('lookup').disabled=busy;$('retry').hidden=!retryReady||!pending;$('retry').disabled=busy;}
+function quoteClear(){quote=null;$('restoreList').hidden=true;for(const x of ['net','tax','total','change'])$(x).textContent='—';controls();}
+function append(data={}){
+ if($('lines').children.length>=12)return;
+ const line=document.createElement('div');line.className='line';
+ const field=(tag,name,label,props={})=>{const wrap=document.createElement('label');wrap.textContent=label;const x=Object.assign(document.createElement(tag),props);x.dataset.field=name;wrap.append(x);line.append(wrap);return x;};
+ const product=field('select','item','الصنف');
+ product.add(new Option('اختر صنفًا',''));
+ for(const i of model.products.filter(x=>!purchase||x.id!==3))product.add(new Option(i.name+(i.available==null?'':' · متاح '+i.available),i.id));
+ product.value=data.item_id||'';
+ field('input','qty','الكمية',{type:'number',min:'1',step:'1',value:data.qty||'1'});
+ const price=field('input','price',purchase?'تكلفة القطعة':'سعر القطعة',{inputMode:'decimal',value:(data.unit_price??data.unit_cost)!=null?((data.unit_price??data.unit_cost)/100).toFixed(2):''});
+ field('input','discount','خصم السطر',{inputMode:'decimal',value:data.line_discount!=null?(data.line_discount/100).toFixed(2):'0'});
+ if(purchase){
+  field('input','dot','رمز DOT للإطارات',{maxLength:10,value:data.dot||''});
+  field('input','rate','ضريبة المورد %',{inputMode:'decimal',value:data.input_tax_rate!=null?(data.input_tax_rate/100).toFixed(2):'14'});
+  const deductible=field('select','deductible','خصم ضريبة الشراء');
+  deductible.add(new Option('قابلة للخصم','yes'));deductible.add(new Option('غير قابلة للخصم','no'));deductible.value=data.input_tax_deductible===false?'no':'yes';
+  const manual=field('input','manual','شحن يدوي للسطر',{inputMode:'decimal',value:data.freight_share!=null?(data.freight_share/100).toFixed(2):'0'});
+  manual.parentElement.hidden=$('freightBasis').value!=='manual';
+ }
+ const del=document.createElement('button');del.type='button';del.className='outline';del.textContent='حذف';del.onclick=()=>{if($('lines').children.length>1){line.remove();quoteClear();}};line.append(del);
+ product.onchange=()=>{const p=model.products.find(i=>i.id===+product.value);price.value=p&&!purchase?(p.price/100).toFixed(2):'';quoteClear();};
+ $('lines').append(line);
+}
+function render(state){
+ model=state;$('cash').textContent='الخزنة التجريبية: '+fmt(state.cash);$('history').replaceChildren();
+ if(returning){
+  const selector=$('original'),previous=selector.value;
+  selector.replaceChildren(new Option('اختر فاتورة البيع',''));
+  for(const sale of state.sales.filter(x=>!x.returned))selector.add(new Option(sale.number+' · '+sale.day+' · '+fmt(sale.amount),sale.number));
+  if([...selector.options].some(x=>x.value===previous))selector.value=previous;
+ }
+ const docs=returning?state.returns:state.invoices.filter(i=>i.number.startsWith(purchase?'PI-':'SI-'));for(const i of docs){const tr=document.createElement('tr');for(const value of [i.number,fmt(i.amount),returning?i.original:fmt(i.tax)]){const td=document.createElement('td');td.textContent=value;tr.append(td);}$('history').append(tr);}
+ if(!docs.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=3;td.textContent=returning?'لا توجد مرتجعات محفوظة.':'لا توجد فواتير محفوظة.';tr.append(td);$('history').append(tr);}
+ $('form').hidden=false;
+}
+function draft(input){
+ if(returning){$('original').value=input?.original||'';$('reason').value=input?.reason||'';quoteClear();return;}
+ if(purchase){$('supplierNo').value=input?.supplierNo||'';$('freight').value=input?(input.freight/100).toFixed(2):'0';$('freightBasis').value=input?.freightBasis||'qty';$('freightTaxable').value=input?.freightTaxable?'yes':'no';}
+ $('vat').value=input?.inclusive?'inclusive':'exclusive';$('discount').value=input?(input.invoiceDiscount/100).toFixed(2):'0';$('received').value=pending?(pending.received/100).toFixed(2):'';
+ $('lines').replaceChildren();for(const r of input?.lines||[{}])append(r);quoteClear();
+}
+function input(){
+ if(returning)return {kind:'sale_return',original:$('original').value,reason:$('reason').value};
+ const invoiceDiscount=num($('discount').value),inclusive=$('vat').value==='inclusive';
+ const lines=[...$('lines').children].map(r=>{const f=id=>r.querySelector('[data-field="'+id+'"]').value;
+  const item_id=+f('item'),qty=+f('qty'),price=num(f('price')),line_discount=num(f('discount'));
+  return purchase?{item_id,qty,unit_cost:price,line_discount,dot:f('dot'),input_tax_rate:num(f('rate')),
+   input_tax_deductible:f('deductible')==='yes',freight_share:$('freightBasis').value==='manual'?num(f('manual')):null}:
+   {item_id,qty,unit_price:price,line_discount};});
+ return purchase?{kind:'purchase',supplierId:1,supplierNo:$('supplierNo').value,freight:num($('freight').value),freightBasis:$('freightBasis').value,freightTaxable:$('freightTaxable').value==='yes',lines,invoiceDiscount,inclusive}:{inclusive,invoiceDiscount,lines};
+}
+function clear(){localStorage.removeItem(storage);pending=null;retryReady=false;}
+async function sendPending(){
+ if(busy||!pending)return;busy=true;retryReady=false;controls();say('جارٍ اعتماد الفاتورة…');
+ try{const r=await call('posCommit',pending);
+ if(r.rejected){const x=pending.input;clear();draft(matches(x)?x:null);say(r.message,true);}
+ else{render(r.snapshot);clear();draft();say((r.duplicate?'المستند مسجل بالفعل: ':returning?'تم اعتماد المرتجع: ':'تم اعتماد الفاتورة: ')+r.number);}}
+ catch(e){say((e.message||'لم يتأكد الحفظ.')+' اضغط التحقق من الطلب المعلّق.',true);}
+ finally{busy=false;controls();}
+}
+$('quote').onclick=async()=>{
+ if(busy||pending)return;busy=true;quoteClear();controls();say('جارٍ احتساب الفاتورة…');
+ try{const x=input();const tender=purchase||returning||!$('received').value.trim()?null:num($('received').value);quote=await call('posQuote',x,tender);$('net').textContent=fmt(quote.payment.net);$('tax').textContent=fmt(quote.summary.tax_total);$('total').textContent=fmt(quote.summary.total);if(returning){const restored=quote.summary.stock.map(i=>i.item+' × '+i.qty).join('، ');$('restoreList').textContent=restored?'سيعود إلى المخزون: '+restored:'الفاتورة لا تحتوي على أصناف مخزنية.';$('restoreList').hidden=false;}
+ else $('change').textContent=quote.payment.change===null?'—':fmt(quote.payment.change);say(!purchase&&!returning&&!quote.payment.enough?'سجّل المبلغ المستلم وراجع الفاتورة مرة تانية.':returning?'راجع مبلغ الرد ثم اعتمد المرتجع.':'راجع الإجمالي ثم اعتمد الفاتورة.');}
+ catch(e){say(e.message,true);}finally{busy=false;controls();}
+};
+$('form').onsubmit=e=>{e.preventDefault();if(!quote?.payment.enough||pending||busy)return;
+ try{const r=quote.payment.received;
+ const id='POS-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ const obj={key:id,input:input(),token:quote.token,day:quote.day,amount:quote.summary.total,received:r};
+ localStorage.setItem(storage,JSON.stringify(obj));pending=obj;void sendPending();
+ }catch(e){say(e.message,true);}};
+$('lookup').onclick=async()=>{if(!pending||busy)return;busy=true;controls();
+ try{const r=await call('posCheckCommit',pending.key);
+ if(r.found){render(r.snapshot);clear();draft();say('تم العثور على الفاتورة '+r.number+' من غير إعادة ترحيل.');}
+ else if(r.uncertain)say('نتيجة الحفظ غير محسومة. لا تسجّل طلبًا جديدًا.',true);
+ else{retryReady=true;say('لم نجد الطلب. يمكنك إعادة نفس الطلب من الزر الظاهر.')}}
+ catch(e){say(e.message,true);}finally{busy=false;controls();}};
+$('retry').onclick=()=>{void sendPending();};$('add').onclick=()=>{append();quoteClear();};$('lines').oninput=quoteClear;
+$('vat').onchange=quoteClear;$('discount').oninput=quoteClear;$('received').oninput=quoteClear;
+if(purchase){document.body.classList.add('purchase');$('title').textContent='المشتريات · فاتورة شراء / استلام بضاعة';$('lineTitle').textContent='الأصناف المستلمة';$('historyTitle').textContent='سجل فواتير الشراء التجريبي';
+ $('buyOptions').hidden=false;$('receivedLabel').hidden=true;$('changeRow').hidden=true;$('commit').textContent='اعتماد وسداد من الصندوق';
+ $('supplierNo').oninput=$('freight').oninput=$('freightTaxable').onchange=quoteClear;
+ $('freightBasis').onchange=()=>{for(const w of document.querySelectorAll('[data-field=manual]'))w.parentElement.hidden=$('freightBasis').value!=='manual';quoteClear();};
+}
+if(returning){
+ $('switchMode').textContent='العودة إلى نقطة البيع';$('title').textContent='المبيعات · مرتجع بيع نقدي كامل';
+ $('historyTitle').textContent='سجل مرتجعات البيع';$('historyThird').textContent='الفاتورة الأصلية';
+ for(const id of ['saleLines','taxOptions','receivedLabel','changeRow'])$(id).hidden=true;
+ $('returnOptions').hidden=false;$('quote').textContent='مراجعة المرتجع';$('commit').textContent='اعتماد وردّ من الخزنة';
+ $('original').onchange=$('reason').oninput=quoteClear;
+}
+document.addEventListener('keydown',e=>{if(e.key==='F9'&&!$('commit').disabled){e.preventDefault();$('form').requestSubmit();}});
+(async()=>{try{pending=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
+ try{render(await call('posSnapshot'));draft(matches(pending?.input)?pending.input:null);say(pending?'هناك طلب سابق غير محسوم. افحصه قبل تسجيل فاتورة جديدة.':returning?'اختر فاتورة البيع ثم اكتب سبب المرتجع.':'اختر الصنف والكمية ثم راجع الفاتورة.');}
+ catch(e){say(e.message,true);}})();
+</script></body></html>
