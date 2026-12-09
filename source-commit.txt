@@ -1,0 +1,5 @@
+source_ref=test/fqa11-financial-acceptance
+source_sha=5475e2039b5aa333f4d516eef696bb23d7a2b6ba
+checkout_sha=db19f0650a6897d1b508e3ee6bde4d5d69a00b4c
+run_id=48350088490
+run_attempt=1
