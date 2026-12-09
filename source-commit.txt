@@ -1,0 +1,5 @@
+source_ref=fix/qa94-selected-customer-refresh
+source_sha=814d109a44e694d68182d0a9d8b0a225740c4a52
+checkout_sha=d2d5c24076f9aba0b27ce4341a31486827db64d9
+run_id=48365933677
+run_attempt=1
