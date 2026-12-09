@@ -90,3 +90,134 @@ class PosCustomerLookupBeyond300Test(PosFixture):
         self.assertIsNone(p._customer[0])
         self.assertTrue(p.customer.pending)
         self.assertEqual(len(p.customer.popup.buttons), 2)
+
+@require_qt()
+class PosSelectedCustomerRefreshTest(PosFixture):
+    def workspace(self):
+        from morv.ui.sales_page import SalesWorkspace
+        from morv.ui.widgets import dispose
+        ws = SalesWorkspace(self.session)
+        self.addCleanup(dispose, ws, self.app)
+        ws.resize(1366, 768)
+        ws.show()
+        self.assertTrue(ws.open_form())
+        self.app.processEvents()
+        return ws
+
+    def customer_with_draft(self):
+        from morv.core.text import norm_ar
+        ws = self.workspace()
+        p = ws.form_page
+        cid = self.con.execute(
+            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES(?,?,?,?) RETURNING id",
+            ("عميل قديم", norm_ar("عميل قديم"), "01012345678", 15000)).fetchone()[0]
+        item = self.con.execute(
+            "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('service','QA94','Test','test',10000,9000,8000) RETURNING id").fetchone()[0]
+        p.customer.setText("01012345678")
+        p.customer.close_results()
+        p.customer.accept_query()
+        self.assertEqual(p._customer[0], cid)
+        self.assertEqual(p.customer.text(), "عميل قديم")
+        row = p._add_row(item, "service", "Test", qty=2)
+        self.assertEqual(row["price_edit"].text(), "100.00")
+        row["disc_edit"].setText("5.00")
+        p.invoice_disc.setText("3.00")
+        p.note.setText("QA94 draft")
+        p.plate.setText("123")
+        p.odometer.setText("100")
+        index = p.pay1_method.findData("credit")
+        self.assertGreaterEqual(index, 0)
+        p.pay1_method.setCurrentIndex(index)
+        self.assertEqual(p.pay1_method.currentData(), "credit")
+        return ws, p, cid, row
+
+    @staticmethod
+    def draft(p, row):
+        return (
+            p._request_key, p._customer[0], p.tier, row["qty_spin"].value(),
+            row["price_edit"].text(), row["auto_price"], row["disc_edit"].text(),
+            p.invoice_disc.text(), p.note.text(), p.plate.text(), p.odometer.text(),
+            p.pay1_method.currentData(), p.total_minor(), len(p._rows),
+        )
+
+    def test_resuming_draft_refreshes_customer_without_repricing_or_writing(self):
+        from morv.infra import customers
+        ws, p, cid, row = self.customer_with_draft()
+        saved = self.draft(p, row)
+        old_hint = p.credit_hint.text()
+        ws.show_invoice_list()
+        self.app.processEvents()
+        c = customers.get(self.con, cid)
+        c.name, c.mobile, c.credit_limit = "عميل جديد", "01087654321", 25000
+        c.price_level = "wholesale"
+        c.vehicles = [customers.Vehicle(make="Toyota", model="Corolla")]
+        customers.update(self.con, self.session.user, c)
+        before = tuple(self.con.iterdump())
+        self.assertTrue(ws.open_form())
+        self.app.processEvents()
+        self.assertIs(ws.form_page, p)
+        self.assertEqual(self.draft(p, row), saved)
+        self.assertIs(p._rows[0], row)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(p.customer.text(), "عميل جديد")
+        self.assertEqual(p.customer.selected_text, "عميل جديد")
+        self.assertIn("01087654321", p.cust_stats.text())
+        self.assertNotEqual(p.credit_hint.text(), old_hint)
+        self.assertIn("250.00", p.credit_hint.text())
+        self.assertIn("Toyota Corolla", p.plate.placeholderText())
+        self.assertEqual(p._customer, customers.search(self.con, "01087654321")[0])
+        self.assertFalse(p.customer.pending)
+        p.customer.setText("01087654321")
+        p.customer.close_results()
+        p.customer.accept_query()
+        self.assertEqual(p._customer[0], cid)
+        self.assertEqual(p.customer.text(), "عميل جديد")
+        self.assertEqual(p._customer[2], "01087654321")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_refresh_keeps_pending_query_and_updates_escape_target(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import customers
+        ws, p, cid, row = self.customer_with_draft()
+        p.customer.setText("بحث بديل")
+        p.customer.close_results()
+        self.assertTrue(p.customer.pending)
+        saved = self.draft(p, row)
+        ws.show_invoice_list()
+        c = customers.get(self.con, cid)
+        c.name = "عميل جديد"
+        customers.update(self.con, self.session.user, c)
+        before = tuple(self.con.iterdump())
+        self.assertTrue(ws.open_form())
+        self.assertEqual(p.customer.text(), "بحث بديل")
+        self.assertTrue(p.customer.pending)
+        self.assertEqual(p.customer.selected_text, "عميل جديد")
+        QTest.keyClick(p.customer, Qt.Key.Key_Escape)
+        self.assertEqual(p.customer.text(), "عميل جديد")
+        self.assertFalse(p.customer.pending)
+        self.assertEqual(self.draft(p, row), saved)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_inactive_and_deleted_customer_remain_selected_and_are_refused(self):
+        from morv.infra import customers
+        ws, p, cid, row = self.customer_with_draft()
+        saved = self.draft(p, row)
+        for change, message in (
+            (lambda: customers.set_active(self.con, self.session.user, cid, False), "العميل موقوف"),
+            (lambda: customers.delete(self.con, self.session.user, cid), "العميل غير موجود"),
+        ):
+            with self.subTest(message=message):
+                ws.show_invoice_list()
+                change()
+                before = tuple(self.con.iterdump())
+                self.assertTrue(ws.open_form())
+                self.assertEqual(self.draft(p, row), saved)
+                self.assertEqual(p.cust_kind.text(), message)
+                self.assertIn(message, p.credit_hint.text())
+                self.assertFalse(p.customer.pending)
+                p.post()
+                self.assertIsNone(p.posted)
+                self.assertEqual(tuple(self.con.iterdump()), before)
+

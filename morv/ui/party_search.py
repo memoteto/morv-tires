@@ -133,6 +133,14 @@ class PartySearch(QLineEdit):
         with QSignalBlocker(self):
             self.setText(text)
 
+    def refresh_selected_text(self, text):
+        """Update the committed name without discarding a pending replacement query."""
+        if self.pending:
+            self.selected_text = text
+            self.close_results()
+        elif self.selected_text != text or self.text() != text:
+            self.commit_text(text)
+
     def open_search(self):
         self.setFocus()
         self.selectAll()
