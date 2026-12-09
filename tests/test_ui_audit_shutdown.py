@@ -78,3 +78,59 @@ class AuditShutdownTest(unittest.TestCase):
             result.stderr,
             r"Exception ignored|Traceback \(most recent call last\)|already deleted|Error calling Python override",
         )
+
+    def test_audit_releases_windows_when_capture_raises(self):
+        script = textwrap.dedent("""
+            import os
+            import tempfile
+            from pathlib import Path
+            from unittest.mock import patch
+
+            from PySide6.QtWidgets import QApplication, QTableView
+            from shiboken6 import isValid
+
+            from morv.ui import workers
+            from tools import ui_audit
+
+            original = RuntimeError("injected audit capture failure")
+            observed = {}
+
+            def fail_capture(win, session, app, *args):
+                win.go_key("customers")
+                ui_audit._settle(app)
+                tables = win.findChildren(QTableView)
+                assert tables, "capture fixture did not create tables"
+                observed.update(window=win, tables=tables,
+                                data_dir=Path(os.environ["MORV_DATA_DIR"]))
+                raise original
+
+            app = QApplication([])
+            with tempfile.TemporaryDirectory() as folder:
+                with patch.object(ui_audit, "_capture_history_states", side_effect=fail_capture):
+                    try:
+                        ui_audit.run(Path(folder), (1366, 768), documents_only=True)
+                    except RuntimeError as exc:
+                        assert exc is original, f"original capture error was replaced: {exc}"
+                    else:
+                        raise AssertionError("capture failure was suppressed")
+
+                assert observed, "injected capture was never reached"
+                assert not isValid(observed["window"]), "audit window survived failure"
+                assert not any(map(isValid, observed["tables"])), "audit tables survived failure"
+                assert not app.allWidgets(), "audit widgets survived failure"
+                assert not workers._LIVE, "audit readers survived failure"
+                assert not observed["data_dir"].exists(), "audit data directory survived failure"
+            print("AUDIT_FAILURE_CLEANUP_COMPLETE", flush=True)
+        """)
+        result = subprocess.run(
+            [sys.executable, "-B", "-u", "-X", "faulthandler", "-c", script],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            capture_output=True, encoding="utf-8", errors="replace", timeout=240,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("AUDIT_FAILURE_CLEANUP_COMPLETE", result.stdout)
+        self.assertNotRegex(
+            result.stderr,
+            r"Exception ignored|Traceback \(most recent call last\)|already deleted|Error calling Python override",
+        )
