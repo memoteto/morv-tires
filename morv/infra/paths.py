@@ -1,9 +1,11 @@
 """Where the application's files live on the device."""
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from morv import APP_NAME
+from morv.infra import private_files
 
 DB_FILE = "morv_tires.db"
 
@@ -18,8 +20,14 @@ def data_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
         d = base / APP_NAME
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    if override and os.name == "posix":
+        # An override must be a dedicated shop folder, not a general system/user directory.
+        resolved = d.resolve()
+        broad = (Path(resolved.anchor), Path.home(), Path.cwd(), Path(tempfile.gettempdir()),
+                 Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")))
+        if any(resolved == path.resolve() for path in broad):
+            raise PermissionError("اختر مجلدًا خاصًا ببيانات البرنامج، وليس مجلدًا عامًا")
+    return private_files.directory(d)
 
 
 def db_path() -> Path:
@@ -28,14 +36,12 @@ def db_path() -> Path:
 
 def backups_dir() -> Path:
     d = data_dir() / "backups"
-    d.mkdir(exist_ok=True)
-    return d
+    return private_files.directory(d)
 
 
 def logs_dir() -> Path:
     d = data_dir() / "logs"
-    d.mkdir(exist_ok=True)
-    return d
+    return private_files.directory(d)
 
 
 _SYNC_MARKERS = ("google drive", "googledrive", "onedrive", "dropbox", "icloud", "my drive")

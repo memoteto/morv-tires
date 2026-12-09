@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from morv import APP_ID
 from morv.core.security import normalize_recovery_key
+from morv.infra import private_files
 
 MAGIC = b"MORVBK1\n"
 EXT = ".mtb"
@@ -279,7 +280,7 @@ def open_vault(vault_path, out_plain_path, *, dek: bytes | None = None, secret: 
                 if secret is None:
                     raise VaultError("مطلوب كلمة المرور أو مفتاح الاسترداد")
                 dek = unlock(header["keyring"], secret)
-            with open(part, "wb") as g:
+            with private_files.open_output(part) as g:
                 _open_body(f, header, hdr, dek, g.write)
                 g.flush()
                 os.fsync(g.fileno())

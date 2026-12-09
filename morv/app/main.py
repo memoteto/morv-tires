@@ -175,7 +175,11 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
     from morv.infra import paths
     from morv.infra.db.connection import bind_live_license
 
-    with bind_live_license(paths.db_path(), license_gate):
+    try:
+        database = paths.db_path()
+    except OSError as e:
+        return _startup_error(argv, "حماية بيانات المحل", str(e))
+    with bind_live_license(database, license_gate):
         return _run(argv, license_gate)
 
 
@@ -190,7 +194,10 @@ def _run(argv, license_gate) -> int:
     from morv.infra.db.migrator import MigrationError
     from morv.infra.logs import log, setup_logging
 
-    setup_logging()
+    try:
+        setup_logging()
+    except OSError as e:
+        return _startup_error(argv, "حماية بيانات المحل", str(e))
     log.info("بدء التشغيل %s", argv[1:])
     from morv.infra import instance_lock
     if not instance_lock.acquire(paths.data_dir(), wait=4.0):      # a relaunch may overlap a closing copy
@@ -221,7 +228,7 @@ def _run(argv, license_gate) -> int:
         if selfcheck:
             return 1
         return _license_open_error(argv, e)
-    except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError) as e:
+    except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError, OSError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
         return _cannot_open(argv, e)
     _mark(log, "db_opened")
