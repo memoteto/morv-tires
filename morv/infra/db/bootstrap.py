@@ -25,7 +25,7 @@ def open_main_db(path: Path | None = None, *, license_gate: LicenseGate | None =
 
 
 def _discard_plain_copies(folder: Path) -> None:
-    """Plain pre-upgrade copies hold unencrypted data: kept only until an upgrade succeeds, including older failed ones."""
+    """Unencrypted pre-upgrade copies, including older failed ones, go once an upgrade succeeds."""
     for copy in folder.glob("morv_tires_*_pre_migration.db"):
         copy.unlink(missing_ok=True)
         for side in folder.glob(copy.name + ".snapshot*"):   # sidecar files the snapshot leaves behind
