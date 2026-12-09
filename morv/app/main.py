@@ -313,12 +313,14 @@ def _run(argv, license_gate) -> int:
             info(state["window"], "الاستعادة", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز أولًا من تبويب النسخ الاحتياطي", error=True)
             return
         win = state["window"]
+        restoring_user = win.session.user
         win.health_timer.stop()
         win.hide()
         state["eir"].stop()
         state["con"].close()
         try:
-            backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate)
+            backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate,
+                                by=restoring_user)
             log.info("تمت الاستعادة من %s", path)
         except Exception as e:   # noqa: BLE001 - any failure here must reach the user
             # restore_file is atomic: a failure lands before the swap, so the database stands

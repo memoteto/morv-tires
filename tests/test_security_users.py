@@ -277,3 +277,61 @@ class UsersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DelegatedUserAdminTest(unittest.TestCase):
+    """A non-manager holding users.manage must not be able to become or control a manager."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "d.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.delegate = users.create_user(self.con, self.admin, "delegate", "مفوض", "Delegate123", "cashier")
+        users.set_permission(self.con, self.admin, self.delegate.id, "users.manage", True)
+        self.victim = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_cannot_promote_self_or_others_to_manager(self):
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.delegate.id, "manager")
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.victim.id, "manager")
+        with self.assertRaises(users.AuthError):
+            users.create_user(self.con, self.delegate, "newboss", "مدير جديد", "Newboss1234", "manager")
+        self.assertEqual(users.get_user(self.con, self.delegate.id).role, "cashier")
+
+    def test_cannot_reset_manager_password_or_deactivate_manager(self):
+        second = users.create_user(self.con, self.admin, "boss2", "مدير ثانٍ", "Boss123456", "manager")
+        with self.assertRaises(users.AuthError):
+            users.set_password(self.con, self.delegate, self.admin.id, "Attacker12345")
+        with self.assertRaises(users.AuthError):
+            users.set_active(self.con, self.delegate, second.id, False)
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, second.id, "cashier")
+        self.assertEqual(users.login(self.con, "admin", "Admin12345").id, self.admin.id)
+
+    def test_cannot_grant_more_than_it_holds(self):
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.victim.id, "backup.restore", True)
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.delegate.id, "backup.restore", True)
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.victim.id, "users.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.victim, "backup.restore"))
+
+    def test_can_still_manage_ordinary_users(self):
+        users.set_permission(self.con, self.delegate, self.victim.id, "sales.post", False)
+        users.set_password(self.con, self.delegate, self.victim.id, "Karim54321", must_change=True)
+        users.set_active(self.con, self.delegate, self.victim.id, False)
+        made = users.create_user(self.con, self.delegate, "sara", "سارة", "Sara123456", "cashier")
+        self.assertEqual(made.role, "cashier")
+
+    def test_manager_keeps_full_control(self):
+        users.set_role(self.con, self.admin, self.victim.id, "manager")
+        users.set_password(self.con, self.admin, self.victim.id, "Karim54321")
+        users.set_permission(self.con, self.admin, self.delegate.id, "backup.restore", True)

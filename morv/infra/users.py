@@ -87,6 +87,7 @@ def create_user(con, by: User | None, username: str, display_name: str, password
     with transaction(con):
         if not (by is None and con.execute("SELECT 1 FROM users").fetchone() is None):
             require(con, by, "users.manage")
+            _guard_manager_scope(con, by, None, role)
         uid = insert_user(con, by, u, display_name.strip(), role, pw_hash, must_change_pw)
     return get_user(con, uid)
 
@@ -130,6 +131,14 @@ def _active_managers(con, excluding: int | None = None) -> int:
                        (excluding,)).fetchone()[0]
 
 
+def _guard_manager_scope(con, by: User, target: User | None = None, new_role: str | None = None) -> None:
+    """Only an active manager may create, promote, demote or control a manager account."""
+    if is_active_manager(con, by):
+        return
+    if new_role == "manager" or (target is not None and target.is_manager):
+        raise AuthError("إدارة حسابات المديرين تتطلب مديرًا")
+
+
 def set_active(con, by: User, user_id: int, active: bool) -> None:
     with transaction(con):
         require(con, by, "users.manage", AuthError)
@@ -139,6 +148,7 @@ def set_active(con, by: User, user_id: int, active: bool) -> None:
                 raise AuthError("لا يمكنك إيقاف حسابك الحالي")
             if target.is_manager and _active_managers(con, excluding=user_id) == 0:
                 raise AuthError("لا بد من مدير واحد نشط على الأقل")
+        _guard_manager_scope(con, by, target)
         con.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
         audit(con, by, "user.activate" if active else "user.deactivate", "user", user_id, target.username)
 
@@ -151,6 +161,7 @@ def set_role(con, by: User, user_id: int, role: str) -> None:
         target = get_user(con, user_id)
         if target.is_manager and role != "manager" and _active_managers(con, excluding=user_id) == 0:
             raise AuthError("لا بد من مدير واحد نشط على الأقل")
+        _guard_manager_scope(con, by, target, role)
         con.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
         _reset_permissions(con, user_id, role)
         audit(con, by, "user.role", "user", user_id, f"{target.username} → {security.ROLES[role]}")
@@ -161,6 +172,11 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
         require(con, by, "users.manage", AuthError)
         if perm not in security.PERMISSIONS:
             raise AuthError("صلاحية غير معروفة")
+        _guard_manager_scope(con, by, get_user(con, user_id))
+        if not is_active_manager(con, by) and allowed:
+            held = permission_limit(con, by, perm) or 0
+            if not has_permission(con, by, perm) or perm == "users.manage" or (limit_value or 0) > held:
+                raise AuthError("لا يمكن منح صلاحية لا تملكها أو منح إدارة المستخدمين")
         con.execute("INSERT INTO user_permissions (user_id, perm, allowed, limit_value) VALUES (?,?,?,?) "
                     "ON CONFLICT(user_id, perm) DO UPDATE SET allowed=excluded.allowed, limit_value=excluded.limit_value",
                     (user_id, perm, int(allowed), limit_value))
@@ -234,6 +250,7 @@ def set_password(con, by: User, user_id: int, new_password: str, must_change: bo
     with transaction(con):
         if by is None or by.id != user_id:
             require(con, by, "users.manage")
+            _guard_manager_scope(con, by, get_user(con, user_id))
         elif not get_user(con, by.id).active:
             raise AuthError("الحساب موقوف")
         con.execute("UPDATE users SET pw_hash=?, must_change_pw=?, failed_count=0, locked_until=NULL WHERE id=?",
