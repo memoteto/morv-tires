@@ -375,42 +375,43 @@ class AdditionalColumnSizingTest(_Base):
             return (tuple(header.sectionSize(i) for i in range(header.count())),
                     widget.view.viewport().width(), widget.view.horizontalScrollBar().maximum())
 
+        def settled(page, reference):
+            header = page.view.horizontalHeader()
+            self.assertTrue(wait_until(
+                lambda: not page._column_fit_timer.isActive()
+                and page._column_fit_key == (header.resizeContentsPrecision(), tuple(page.model.rows))
+                and geometry(page) == geometry(reference)),
+                (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(header.sectionResizeMode(0), stretch)
+            for i in range(1, header.count()):
+                self.assertEqual(header.sectionResizeMode(i), fixed)
+
         for cls in (TreasuryPage, ContractsPage, LotsPage, StockPage, SaleQuotesPage,
                     PurchaseRequestsPage, RfqPage):
             with self.subTest(page=cls.__name__):
-                class AutomaticPage(cls):
-                    cache_column_widths = False
-
                 page = self.destroy_on_cleanup(cls(self.session))
-                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                # Keep the real page identity so the registered action placement remains valid.
+                with patch.object(cls, "cache_column_widths", False):
+                    reference = self.destroy_on_cleanup(cls(self.session))
+                    reference.cache_column_widths = False
                 try:
                     for widget in (page, reference):
                         widget.resize(1200, 600)
                         widget.show()
-                    header = page.view.horizontalHeader()
                     self.assertTrue(page.cache_column_widths)
+                    self.assertFalse(reference.cache_column_widths)
                     self.assertFalse(page.cache_sampled_column_widths)
                     self.assertTrue(page.model.rows)
 
-                    def settled():
-                        self.assertTrue(wait_until(
-                            lambda: not page._column_fit_timer.isActive()
-                            and page._column_fit_key == (header.resizeContentsPrecision(), tuple(page.model.rows))
-                            and geometry(page) == geometry(reference)),
-                            (geometry(page), geometry(reference)))
-                        self.assertEqual(page.model.rows, reference.model.rows)
-                        self.assertEqual(header.sectionResizeMode(0), stretch)
-                        for i in range(1, header.count()):
-                            self.assertEqual(header.sectionResizeMode(i), fixed)
-
-                    settled()
+                    settled(page, reference)
                     with patch.object(page.view, "resizeColumnToContents",
                                       wraps=page.view.resizeColumnToContents) as fit:
                         generation = page._fetch_gen
                         page.hide()
                         page.show()
                         page.reload()
-                        settled()
+                        settled(page, reference)
                         self.assertGreater(page._fetch_gen, generation)
                         fit.assert_not_called()
                         for query in ("no-such-fqa-cache-record", ""):
@@ -419,18 +420,18 @@ class AdditionalColumnSizingTest(_Base):
                                 widget.search.setText(query)
                                 widget._debounce.stop()
                                 widget.reload()
-                            settled()
+                            settled(page, reference)
                             self.assertEqual(bool(page.model.rows), not query)
                             self.assertGreater(fit.call_count, 0)
                         page.show_preview_id(page.model.rows[0][0])
                         page.hide_preview()
-                        settled()
+                        settled(page, reference)
                         for widget in (page, reference):
                             widget.resize(1000, 600)
-                        settled()
+                        settled(page, reference)
                         fit.reset_mock()
                         theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
-                        settled()
+                        settled(page, reference)
                         self.assertGreater(fit.call_count, 0)
                 finally:
                     dispose(page, self.app)
