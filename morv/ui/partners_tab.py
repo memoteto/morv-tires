@@ -10,7 +10,8 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import profit, treasury
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveSplit, AdaptiveTableColumns, scroll_content
-from morv.ui.listpage import SummaryDetailRow, TupleModel
+from morv.ui.summary_widgets import SummaryDetailRow
+from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.profit_dialogs import ShareSetDialog
 from morv.ui.tokens import LAYOUT
