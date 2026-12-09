@@ -204,6 +204,18 @@ def get(con, customer_id: int) -> Customer:
     return c
 
 
+_PARTY_ROW_SQL = (
+    "SELECT c.id, c.name, c.mobile, c.price_level, c.customer_type, "
+    "(SELECT make || ' ' || COALESCE(model,'') FROM customer_vehicles v "
+    "WHERE v.customer_id=c.id ORDER BY v.id LIMIT 1), c.active FROM customers c"
+)
+
+
+def get_search_row(con, customer_id: int) -> tuple | None:
+    """Read the selected party by identity, including an inactive customer."""
+    return con.execute(_PARTY_ROW_SQL + " WHERE c.id=?", (customer_id,)).fetchone()
+
+
 def search(con, query: str = "", level: str | None = None, include_inactive: bool = False,
            limit: int = 300, offset: int = 0) -> list[tuple]:
     q = (query or "").strip()
@@ -219,9 +231,7 @@ def search(con, query: str = "", level: str | None = None, include_inactive: boo
         where.append("(c.name_norm LIKE ? OR (? <> '' AND c.mobile LIKE ?) OR EXISTS "
                      "(SELECT 1 FROM customer_vehicles v WHERE v.customer_id=c.id AND v.plate_norm LIKE ?))")
         params += [nq, digits, f"%{digits}%", f"%{norm_ar(q).replace(' ', '')}%"]
-    sql = ("SELECT c.id, c.name, c.mobile, c.price_level, c.customer_type, "
-           "(SELECT make || ' ' || COALESCE(model,'') FROM customer_vehicles v WHERE v.customer_id=c.id ORDER BY v.id LIMIT 1), "
-           "c.active FROM customers c" + (" WHERE " + " AND ".join(where) if where else "") +
+    sql = (_PARTY_ROW_SQL + (" WHERE " + " AND ".join(where) if where else "") +
            " ORDER BY c.name_norm LIMIT ? OFFSET ?")
     return con.execute(sql, (*params, limit, offset)).fetchall()
 

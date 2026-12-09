@@ -619,16 +619,34 @@ class PosPage(QWidget):
             self._pick_customer(row)
 
     def _on_customer_changed(self, *_args) -> None:
-        cid, _name, mobile, level, _kind, vehicle, _active = self._customer
+        self._show_customer_info()
+        self._set_tier(self._customer[3] or "retail")
+        self._refresh_credit()
+
+    def _show_customer_info(self) -> None:
+        cid, _name, mobile, _level, _kind, vehicle, active = self._customer
         vehicle = (vehicle or "").strip()
         self.plate.setPlaceholderText(f"{vehicle} · رقم اللوحة" if vehicle else "رقم اللوحة")
         if cid:
             n, last = sale_view.customer_stats(self.session.con, cid)
             history = f"{ltr(str(n))} فواتير سابقة" + (f" · آخر زيارة {ltr(last)}" if last else "")
-            self.party_info.set_info("عميل مسجّل", registered=True, mobile=mobile, description=history)
+            status = "عميل مسجّل" if active else "العميل موقوف"
+            self.party_info.set_info(status, registered=bool(active), mobile=mobile, description=history)
         else:
             self.party_info.set_info("عميل نقدي", description="بيع نقدي بدون حساب عميل")
-        self._set_tier(level or "retail")
+
+    def _refresh_selected_customer(self) -> None:
+        cid = self._customer[0]
+        if cid is not None:
+            row = customers.get_search_row(self.session.con, cid)
+            if row is None:
+                # Retain the identity; the posting engine must refuse a missing customer.
+                self.plate.setPlaceholderText("رقم اللوحة")
+                self.party_info.set_info("العميل غير موجود")
+            else:
+                self._customer = row
+                self.customer.refresh_selected_text(row[1])
+                self._show_customer_info()
         self._refresh_credit()
 
     # ---------- Lines: one self-contained row per item, added on pick ----------
@@ -939,9 +957,10 @@ class PosPage(QWidget):
         return self.subtotal_minor() - self._line_discount_minor() - inv_disc
 
     def refresh(self) -> None:
-        """Re-read settings without silently changing a draft's payment or prices."""
+        """Re-read settings and party facts without repricing or changing draft payments."""
         if not self.has_draft() and self._sales_options != sales_options.load(self.session.con):
             self._apply_sales_options()
+        self._refresh_selected_customer()
         self._refresh_total()
 
     def _refresh_total(self, *_args) -> None:
