@@ -16,7 +16,7 @@ from uuid import uuid4
 from morv import APP_ID
 from morv.core.licensing import LicenseError
 from morv.core.text import ltr
-from morv.infra import instance_lock, keystore, paths, settings, vault
+from morv.infra import instance_lock, keystore, paths, private_files, settings, vault
 from morv.infra.db import migrator
 from morv.infra.db.connection import (_license_maintenance, db_path, license_readonly, open_db, open_reader,
                                      read_snapshot, require_connection_write, resolve_license_gate, transaction)
@@ -258,6 +258,7 @@ def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str) -> 
 # ---------- Making backups ----------
 
 def _snapshot(con, dest: Path) -> None:
+    private_files.prepare_database(dest)
     target = sqlite3.connect(dest)
     try:
         con.backup(target)
@@ -269,8 +270,15 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = key_material is not None
     final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
-    tmp = dest / f"{final.name}.snapshot"
-    mine = {tmp.resolve(), vault.part_path(final).resolve()}
+    # Keep SQLite's plaintext and its possible sidecars on protected local storage.
+    snapshot_dir = paths.backups_dir() if encrypted else dest
+    if not encrypted and os.name == "nt":
+        source = db_path(con)
+        snapshot_dir = private_files.directory(Path(source).parent / "backups") if source else paths.backups_dir()
+    tmp = snapshot_dir / f"{final.name}.snapshot"
+    external_plain = not encrypted and snapshot_dir.resolve() != dest.resolve()
+    part = vault.part_path(final)
+    mine = {tmp.resolve(), part.resolve()}
     _in_flight.update(mine)
     try:
         _snapshot(con, tmp)
@@ -281,11 +289,18 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
             dek, ring = key_material()
             vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
             detail += " · مشفّرة"
+        elif external_plain:
+            # Publish privately on the destination volume; do not copy SQLite sidecars there.
+            private_files.copy_plain(tmp, part)
+            _fsync(part)
+            part.replace(final)
         else:
             tmp.replace(final)
         return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
     finally:
         _discard(tmp)
+        if external_plain:
+            _discard(part)
         _in_flight.difference_update(mine)
 
 
@@ -613,6 +628,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
     src = Path(backup_path)
     tmp = Path(tempfile.mkdtemp(prefix="morv_restore_test_"))
     try:
+        private_files.directory(tmp)
         if expected_sha256 and _sha256(src) != expected_sha256:
             raise BackupError("البصمة لا تطابق المسجّلة: النسخة تغيّرت أو تلفت")
         plain = tmp / "test.db"
@@ -622,7 +638,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
                 raise BackupError("مفتاح الجهاز مفقود؛ أدخل كلمة مرور النسخ للاختبار")
             vault.open_vault(src, plain, dek=dek, secret=secret)
         else:
-            shutil.copy2(src, plain)
+            private_files.copy_plain(src, plain, metadata=True)
         ok, detail = verify_db_file(plain)
         result = BackupResult(ok, src, src.stat().st_size, _sha256(src), detail)
     except (OSError, BackupError, vault.VaultError) as e:
@@ -685,11 +701,10 @@ def _settle_live_db(db: Path) -> bool:
 
 
 def _keep_damaged(db: Path, stamp: str) -> None:
-    sdir = db.parent / "backups"
-    sdir.mkdir(exist_ok=True)
+    sdir = private_files.directory(db.parent / "backups")
     for f in (db, *_sidecars(db)):
         if f.exists():
-            shutil.copy2(f, sdir / f"damaged_{stamp}_{f.name}")
+            private_files.copy_plain(f, sdir / f"damaged_{stamp}_{f.name}", metadata=True)
 
 
 def _protect_restored_consents(staged: Path) -> None:
@@ -771,7 +786,7 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             if dek is None:
                 dek = vault.unlock(ring, secret)
         else:
-            shutil.copyfile(src, staged)
+            private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)
         if not ok:
             raise BackupError(detail)
@@ -786,14 +801,13 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)
             elif _has_users(db):                           # A database with no users is a new device: no safety copy needed
-                sdir = db.parent / "backups"
-                sdir.mkdir(exist_ok=True)
+                sdir = private_files.directory(db.parent / "backups")
                 if encrypted:
                     safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
                     vault.seal(db, safety, dek, ring, {"kind": "safety"})
                 else:
                     safety = sdir / f"morv_tires_{stamp}_safety.db"
-                    shutil.copy2(db, safety)
+                    private_files.copy_plain(db, safety, metadata=True)
             for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
                 f.unlink(missing_ok=True)
         os.replace(staged, db)

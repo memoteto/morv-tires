@@ -501,6 +501,16 @@ def installment_interest(con, end: str) -> Table:
                  (CODE, TEXT, CODE, MONEY, TEXT, TEXT), tuple(rows), 5)
 
 
+# The current-only view drops an opening even when its reversal is after the report cutoff.
+_OPENING_LINES_AS_OF = (
+    "(SELECT l.*, o.opening_date FROM opening_balance_lines l "
+    "JOIN opening_balances o ON o.id = l.opening_id "
+    "WHERE o.kind = 'opening' AND o.opening_date <= :end "
+    "AND NOT EXISTS (SELECT 1 FROM opening_balances r WHERE r.reverses_id = o.id "
+    "AND r.opening_date <= :end))"
+)
+
+
 def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
     """Open credit invoices per customer by days past due; receipts settle the oldest first."""
     _s, end = _range("0001-01-01", end)
@@ -516,8 +526,8 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
         invoices.setdefault(cid, [name, []])[1].append(entry)
         by_sale[sid] = entry
     for cid, name, day, days, amount in con.execute(
-            "SELECT cu.id, cu.name, o.opening_date, cu.credit_days, o.amount FROM active_opening_lines o "
-            "JOIN customers cu ON cu.id = o.customer_id WHERE o.opening_date <= ?", (end,)):
+            f"SELECT cu.id, cu.name, o.opening_date, cu.credit_days, o.amount FROM {_OPENING_LINES_AS_OF} o "
+            "JOIN customers cu ON cu.id = o.customer_id ORDER BY o.opening_date DESC, o.id DESC", {"end": end}):
         due = (date.fromisoformat(day) + timedelta(days=days)).isoformat()
         invoices.setdefault(cid, [name, []])[1].insert(0, [None, due, amount])   # the opening is the oldest debt
     for sid, refunded in con.execute(
@@ -889,8 +899,8 @@ def supplier_balances(con, end: str) -> Table:
             "JOIN journal_entries e ON e.id = r.journal_entry_id WHERE e.entry_date <= ? GROUP BY s.id", (end,)):
         per.setdefault(sid, [name, 0, 0])[1] -= back
     for sid, name, opening in con.execute(
-            "SELECT s.id, s.name, sum(o.amount) FROM active_opening_lines o JOIN suppliers s ON s.id = o.supplier_id "
-            "WHERE o.opening_date <= ? GROUP BY s.id", (end,)):
+            f"SELECT s.id, s.name, sum(o.amount) FROM {_OPENING_LINES_AS_OF} o "
+            "JOIN suppliers s ON s.id = o.supplier_id GROUP BY s.id", {"end": end}):
         per.setdefault(sid, [name, 0, 0])[1] += opening
     for sid, name, paid in con.execute(
             "SELECT s.id, s.name, sum(m.effect) FROM supplier_payment_events m "
@@ -1206,8 +1216,8 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
         due = fixed_due or (date.fromisoformat(day) + timedelta(days=days)).isoformat()
         invoices.setdefault(sid, [name, []])[1].append([due, total])
     for sid, name, days, day, amount in con.execute(
-            "SELECT s.id, s.name, s.payment_days, o.opening_date, o.amount FROM active_opening_lines o "
-            "JOIN suppliers s ON s.id = o.supplier_id WHERE o.opening_date <= ?", (end,)):
+            f"SELECT s.id, s.name, s.payment_days, o.opening_date, o.amount FROM {_OPENING_LINES_AS_OF} o "
+            "JOIN suppliers s ON s.id = o.supplier_id ORDER BY o.opening_date DESC, o.id DESC", {"end": end}):
         due = (date.fromisoformat(day) + timedelta(days=days)).isoformat()
         invoices.setdefault(sid, [name, []])[1].insert(0, [due, amount])        # the opening is the oldest debt
     settled: dict[int, int] = {}
@@ -1289,8 +1299,9 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
     after = con.execute("SELECT coalesce(sum(qty), 0) FROM stock_movements WHERE item_id = ? AND date(at) > ?",
                         (item[0], end)).fetchone()[0]
     tie = "يطابق رصيد الدفعات" if closing + after == on_hand else f"تحذير: رصيد الدفعات الحالي = {on_hand}"
-    return Table("item_card", TITLES["item_card"], f"{item[1]} · {item[2]} · من {start} إلى {end} · {tie}",
-                 ("التاريخ", "الحركة", "الدفعة", "المرجع", "الكمية", "الرصيد"),
+    return Table("item_card", TITLES["item_card"],
+                 f"{item[1]} · {item[2]} · تاريخ التسجيل من {start} إلى {end} · {tie}",
+                 ("تاريخ التسجيل", "الحركة", "الدفعة", "المرجع", "الكمية", "الرصيد"),
                  (DATE, TEXT, CODE, CODE, CODE, CODE), tuple(rows), 1)
 
 

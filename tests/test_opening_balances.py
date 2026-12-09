@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
@@ -79,6 +80,51 @@ class OpeningTest(OpeningBase):
         sup = reports.supplier_balances(self.con, "2026-11-20")
         self.assertEqual(sup.rows[-1][1][1], 200000)
         self.assertEqual(reports.supplier_aging(self.con, "2026-11-20").rows[-1][1][-1], 200000)
+
+    def test_historical_reports_keep_openings_until_the_reversal_date(self):
+        today = date.today()
+        first = (today - timedelta(days=60)).isoformat()
+        before = (today - timedelta(days=61)).isoformat()
+        middle = (today - timedelta(days=1)).isoformat()
+        through = today.isoformat()
+        doc = self.post(date=first)
+
+        def check(day, customer, supplier):
+            snapshot = tuple(self.con.iterdump())
+            credit = reports.credit_aging(self.con, day)
+            balances = reports.supplier_balances(self.con, day)
+            aging = reports.supplier_aging(self.con, day)
+            self.assertEqual(credit.rows[-1][1][-1], customer)
+            self.assertEqual(balances.rows[-1][1][-1], supplier)
+            self.assertEqual(aging.rows[-1][1][-1], supplier)
+            for table in (credit, balances, aging):
+                self.assertIn("يطابق الدفتر", table.subtitle)
+            self.assertEqual(customer_statement.statement(self.con, self.cust, date_to=day).closing, customer)
+            for code, expected in (("1310", customer), ("2110", -supplier)):
+                actual = self.con.execute(
+                    "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
+                    "JOIN journal_entries e ON e.id=l.entry_id WHERE e.status='posted' "
+                    "AND l.account_code=? AND e.entry_date<=?", (code, day)).fetchone()[0]
+                self.assertEqual(actual, expected)
+            self.assertEqual(tuple(self.con.iterdump()), snapshot)
+
+        check(before, 0, 0)
+        check(first, 100000, 200000)
+        check(middle, 100000, 200000)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-asof-0001",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        check(before, 0, 0)
+        check(first, 100000, 200000)
+        check(middle, 100000, 200000)
+        check(through, 0, 0)
+        self.assertEqual(customer_receipts.customer_balance(self.con, self.cust), 0)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.post(date=through)
+        check(middle, 100000, 200000)
+        check(through, 100000, 200000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertEqual(ledger.incomplete_entries(self.con), [])
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_credit_limit_counts_the_opening_debt(self):
         self.post()

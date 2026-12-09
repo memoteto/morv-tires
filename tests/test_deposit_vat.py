@@ -27,7 +27,8 @@ class DepositVatTest(_Fixture, unittest.TestCase):
         self.n += 1
         return f"dep-vat-{self.n:04d}"
 
-    def deposit(self, kind, amount, method="cash", day="2026-11-05"):
+    def deposit(self, kind, amount, method="cash", day=None):
+        day = day or ("2026-11-10" if kind == "apply" else "2026-11-05")
         return cd.post_document(self.con, self.admin, request_key=self.key(), customer_id=self.customer, kind=kind,
                                 amount=amount, method=None if kind == "apply" else method, doc_date=day)
 
@@ -140,7 +141,7 @@ class DepositVatTest(_Fixture, unittest.TestCase):
             clock.today.return_value = date(2026, 11, 20)
             cd.reverse_document(self.con, self.admin, request_key=self.key(), document_id=self.last_apply(),
                                 reason="اختبار عكس")
-        self.deposit("apply", 114000)
+        self.deposit("apply", 114000, day="2026-11-20")
         self.assertEqual((self.debt(), self.held(), self.balance("2350")), (0, 0, -14000))
         self.assertEqual(self.con.execute("SELECT tax_total, total FROM sales WHERE id=?", (sale.id,)).fetchone(),
                          (14000, 114000))

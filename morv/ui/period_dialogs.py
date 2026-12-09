@@ -4,8 +4,9 @@ from datetime import date, timedelta
 
 from PySide6.QtWidgets import QDialog, QLineEdit
 
+from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import ledger, period_lock
+from morv.infra import bank_reconciliation, ledger, period_lock, users
 from morv.infra.period_lock import LockError
 from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, danger_button, document_detail, form, muted
@@ -27,6 +28,15 @@ class PeriodLockDialog(Modal):
         self.memo.setPlaceholderText("ملاحظة (اختياري)")
         f.addRow("قفل حتى تاريخ *", self.through)
         f.addRow("ملاحظة", self.memo)
+        self._approval_form = f
+        self._approval_fields = {}
+        self._approval_preview = {}
+        for account in bank_reconciliation.ACCOUNTS:
+            field = QLineEdit()
+            field.setPlaceholderText("سبب اعتماد الفرق")
+            f.addRow("اعتماد فرق", field)
+            f.setRowVisible(field, False)
+            self._approval_fields[account] = field
         self.body.addLayout(f)
         self.blockers = document_detail()
         self.body.addWidget(self.blockers)
@@ -38,23 +48,49 @@ class PeriodLockDialog(Modal):
         self.add_footer("قفل الفترة", self.save)
         self._check()
 
+    def _refresh_approvals(self, day) -> None:
+        checks = {}
+        if day and users.is_active_manager(self.session.con, self.session.user):
+            checks = {c.account: c.record for c in bank_reconciliation.lock_checks(self.session.con, day)
+                      if c.approvable}
+        preview = {}
+        for account, field in self._approval_fields.items():
+            record = checks.get(account)
+            if record:
+                preview[account] = (record[0], record[5], day)
+                label = self._approval_form.labelForField(field)
+                label.setText(f"اعتماد {ltr(record[1])} ({fmt(record[5])})")
+            if preview.get(account) != self._approval_preview.get(account):
+                field.clear()
+            self._approval_form.setRowVisible(field, record is not None)
+        self._approval_preview = preview
+
     def _check(self) -> None:
         try:
             day = ledger.valid_date(self.through.text().strip())
         except ledger.LedgerError:
             self.blockers.setPlainText("")
+            self._refresh_approvals(None)
             return
+        self._refresh_approvals(day)
         found = period_lock.blockers(self.session.con, day)
         notes = period_lock.warnings(self.session.con, day)
         if notes:
-            found += ["تنبيه لا يمنع القفل: جرد الخزنة أو مطابقة البنك والمحافظ ناقصة:"] + [f"   • {n}" for n in notes]
+            found += ["تنبيهات لا تمنع القفل:"] + [f"   • {n}" for n in notes]
         self.blockers.setPlainText("\n".join(found))
 
     def save(self) -> None:
+        approvals = tuple(
+            period_lock.BankApproval(*self._approval_preview[account], field.text())
+            for account, field in self._approval_fields.items()
+            if account in self._approval_preview and field.text().strip()
+        )
         try:
-            self.saved = period_lock.lock_period(self.session.con, self.session.user, request_key=self._key,
-                                                 through_date=self.through.text().strip(), memo=self.memo.text())
+            self.saved = period_lock.lock_period(
+                self.session.con, self.session.user, request_key=self._key,
+                through_date=self.through.text().strip(), memo=self.memo.text(), bank_approvals=approvals)
         except (LockError, ledger.LedgerError) as e:
+            self._check()
             self.notice.show_message(str(e))
             return
         self.accept()

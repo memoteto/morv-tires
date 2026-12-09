@@ -1,5 +1,6 @@
 """Balance sheet over real documents: instalments, defective stock, NRV, VAT and customer deposits."""
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from morv.core.sales_rules import Payment
 from morv.infra import (customer_deposits, defective_disposals as dd, installments, interest_recognition,
@@ -146,9 +147,12 @@ class DocumentsTest(SheetChecks, base._Base):
         after_apply = self.lines(self.assert_sound("2026-11-06"))
         self.assertEqual(after_apply["2340"].amount, 30_000)
         self.assertNotIn("1310", after_apply)
-        customer_deposits.reverse_document(self.con, self.admin, request_key=self.key("rev"), document_id=applied.id,
-                                           reason="خطأ")
-        reversed_ = self.lines(self.assert_sound(TODAY))
+        with patch("morv.infra.customer_deposits.date") as clock:
+            clock.today.return_value = date(2026, 11, 7)
+            customer_deposits.reverse_document(self.con, self.admin, request_key=self.key("rev"), document_id=applied.id,
+                                               reason="خطأ")
+        self.assertEqual(self.lines(self.assert_sound("2026-11-06"))["2340"].amount, 30_000)
+        reversed_ = self.lines(self.assert_sound("2026-11-07"))
         self.assertEqual((reversed_["2340"].amount, reversed_["1310"].amount), (80_000, 50_000))
         line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
         sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=sale.id,
