@@ -292,7 +292,7 @@ def capture(out):
                 theme.apply(app,dark=dark)
                 mode = 'dark' if dark else 'light'
                 for name,make in [(f'decision_{state}',lambda:DecisionDialog(session,decisions))
-                                  for state in ('empty','best','suggestion','partial','details','search','lots','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
+                                  for state in ('empty','best','suggestion','partial','details','search','terms','needs','matches')]+[('request_empty',lambda:RequestDialog(session)),
                                   ('quote_empty',lambda:QuoteDialog(session,request.request_id)),
                                   ('advisory_empty',lambda:SupplierQuoteDialog(session)),
                                   ('advisory_filled',lambda:SupplierQuoteDialog(session,supplier_offers.get_offer(con,user,incoming.offer_id))),
@@ -492,10 +492,9 @@ def capture(out):
                                     from morv.ui import rfq_decision_options as options
                                     _capture_decision_option(root,lambda root=root:options.show_offer_terms(root,0),app,out,
                                         tag+'_terms',report,height)
-                                if name in ('decision_lots','decision_terms','decision_needs','decision_matches'):
+                                if name in ('decision_terms','decision_needs','decision_matches'):
                                     from morv.ui import rfq_decision_options as options
                                     actions = {
-                                        'decision_lots':lambda root=root:options.choose_lots(root,root.matrix.index(0,3)),
                                         'decision_terms':lambda root=root:options.show_offer_terms(root,0),
                                         'decision_needs':lambda root=root:options.edit_need(root,0),
                                         'decision_matches':lambda root=root:options.edit_matches(root)}
@@ -540,6 +539,18 @@ def capture(out):
                                             info['advisory_layout']['summary_left'] != 0 or
                                             abs(info['advisory_layout']['summary_bottom_gap']) > LAYOUT['document_spacing']):
                                         raise RuntimeError(f'{tag}: comparison summary not at bottom left: '+str(info['advisory_layout']))
+                                    info['advisory_layout'].update(
+                                        window_size=list(root.size().toTuple()),
+                                        supplier_minimum=table.supplier_minimum,
+                                        supplier_viewport=table.view.viewport().width(),
+                                        horizontal_range=table.view.horizontalScrollBar().maximum(),
+                                        vertical_range=table.view.verticalScrollBar().maximum())
+                                    if not table.fixed.isColumnHidden(1) or table.fixed.isColumnHidden(2):
+                                        raise RuntimeError(f'{tag}: quantity/history column visibility incorrect')
+                                    if (table.view.viewport().width() >=
+                                            table.supplier_minimum * (root.matrix.columnCount()-3)
+                                            and table.view.horizontalScrollBar().maximum()):
+                                        raise RuntimeError(f'{tag}: unnecessary horizontal scrolling')
                                     print(f'RFQ_LAYOUT_DIAG {tag} '+json.dumps(info['advisory_layout'],ensure_ascii=False),flush=True)
                                     if len({w.geometry().right() for w in economic_values})>1:
                                         raise RuntimeError(f'{tag}: tax-adjusted amounts not aligned')
@@ -786,6 +797,25 @@ def _measure_decision_text(root, tag, info):
         sections.append(dict(text=title, width=header.sectionSize(col),
             hint=header.sectionSizeHint(col), label_width=label.width(),
             text_width=required, bold=header.font().bold()))
+    if root.advisory:
+        header = root.table.view.horizontalHeader()
+        for col in range(3,root.matrix.columnCount()):
+            title = root.matrix.headerData(col,Qt.Orientation.Horizontal)
+            icon = root.matrix.headerData(col,Qt.Orientation.Horizontal,Qt.ItemDataRole.DecorationRole)
+            option = QStyleOptionHeader()
+            option.initFrom(header)
+            option.rect = QRect(0,0,header.sectionSize(col),header.height())
+            option.text = title
+            option.icon = icon
+            label = header.style().subElementRect(QStyle.SubElement.SE_HeaderLabel,option,header)
+            font = QFont(header.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            text_width = max(QFontMetrics(font).horizontalAdvance(line) for line in title.splitlines())
+            indicator_width, _ = root.matrix.header_check_size()
+            if icon.isNull() or label.width() < text_width+indicator_width:
+                raise RuntimeError(f'{tag}: supplier header checkbox/text is clipped: {title}')
+            sections.append(dict(text=title,width=header.sectionSize(col),label_width=label.width(),
+                                 text_width=text_width,indicator_width=indicator_width))
     info['decision_text_measurements'] = dict(buttons=buttons, headers=sections)
     print(f'RFQ_TEXT_DIAG {tag} '+json.dumps(info['decision_text_measurements'], ensure_ascii=False), flush=True)
 

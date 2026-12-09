@@ -159,23 +159,115 @@ class TreasuryConfirmationTest(unittest.TestCase):
     def count(self):
         return self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0]
 
-    def test_review_keeps_the_form_and_posts_nothing_then_explicit_proceed_posts_once(self):
+    def test_funding_action_is_left_of_review_and_never_default(self):
+        from dataclasses import replace
+        detail = replace(CASH, kind="error", proceed_label="تغطية العجز", split_actions=True)
+        from morv.ui.guidance_dialog import GuidanceDialog
+        from morv.ui.widgets import dispose
+        from PySide6.QtCore import Qt
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        dlg = GuidanceDialog(detail)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.show()
+        self.app.processEvents()
+        self.assertGreater(dlg.primary.x(), dlg.proceed.x())
+        self.assertTrue(dlg.primary.isDefault())
+        self.assertFalse(dlg.proceed.autoDefault())
+
+    def test_supplemental_funding_dialog_posts_both_movements_once(self):
         from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        partner = treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        dlg = self.movement()
+
+        def select(dialog):
+            self.assertIsNone(dialog.selected)
+            self.assertFalse(dialog.confirm_btn.isEnabled())
+            dialog.source.setCurrentIndex(1)
+            self.assertFalse(dialog.confirm_btn.isEnabled())
+            dialog.actual.setChecked(True)
+            self.assertTrue(dialog.confirm_btn.isEnabled())
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True) as shown, \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.save()
+        self.assertEqual(shown.call_args.args[1].proceed_label, "تغطية العجز")
+        self.assertIsNotNone(dlg.saved.funding_id)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 150_000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_registered_personal_creditor_is_selectable_and_creates_named_claim(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        person = treasury.add_personal_creditor(self.con, self.session.user, "مسؤول اختبار")
+        dlg = self.movement()
+
+        def select(dialog):
+            self.assertEqual(len(dialog.options), 1)
+            self.assertEqual(dialog.options[0][1].creditor_id, person)
+            dialog.source.setCurrentIndex(1)
+            dialog.actual.setChecked(True)
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.save()
+        self.assertIsNotNone(dlg.saved.personal_funding_id)
+        self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 150_000)])
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_cancel_funding_selector_preserves_draft_and_writes_nothing(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import treasury
+        treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        dlg = self.movement()
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", return_value=QDialog.DialogCode.Rejected):
+            dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.count(), 0)
+        self.assertEqual((dlg.amount.text(), dlg.memo.text()), ("5000", "تحويل اختبار"))
+
+    def test_review_keeps_the_form_and_only_actual_funding_allows_posting(self):
+        from unittest import mock
+        from morv.infra import ledger, treasury
         dlg = self.movement()
         with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=False) as shown:
             dlg.save()
         shown.assert_called_once()
         detail = shown.call_args.args[1]
-        self.assertEqual((detail.kind, detail.window_title, detail.headline), ("warning", "تأكيد حركة الخزينة",
+        self.assertEqual((detail.kind, detail.window_title, detail.headline), ("error", "تعذّر تسجيل حركة الخزينة",
                                                                               "رصيد الصندوق غير كافٍ"))
         self.assertEqual([f.value for f in detail.facts], ["3,500.00 ج.م", "5,000.00 ج.م", "1,500.00 ج.م"])
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.count(), 0)
         self.assertEqual((dlg.amount.text(), dlg.memo.text()), ("5000", "تحويل اختبار"))
+        self.assertEqual(detail.proceed_label, "")
         with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True):
             dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 350_000)
+        partner = treasury.add_partner(self.con, self.session.user, "ممول الاختبار")
+        treasury.post_movement(self.con, self.session.user, request_key="ui-funding-0001",
+                               kind="partner_deposit", amount=150_000, memo="تمويل اختبار",
+                               money_account="1110", partner_id=partner.id)
+        dlg.save()
         self.assertIsNotNone(dlg.saved)
-        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(ledger.account_balance(self.con, "1110"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
 
 if __name__ == "__main__":

@@ -18,23 +18,22 @@ from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
 from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
-from morv.infra.purchase_payment import post_invoice_with_payment
-from morv.infra.treasury import NeedsConfirmation
+from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
-from morv.infra import suppliers as sup_infra
-from morv.ui import icons
+from morv.ui import guidance_dialog, icons
+from morv.ui.funding_dialog import post_with_funding
 from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
-                                  QuickPartyDialog, create_party_from_search, party_field)
+                                  create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
-from morv.ui.purchase_vat import PurchaseVatDialog, SupplierVatFields, VAT_MODES
+from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
@@ -138,6 +137,7 @@ class PurchasesPage(QWidget):
 
 
 class PurchasesListPage(ListPage):
+    cache_column_widths = True
     title = "المشتريات"
     add_label = "فاتورة شراء جديدة"
     search_placeholder = "رقم الفاتورة، المورد، أو رقم فاتورة المورد (F2)"
@@ -243,28 +243,6 @@ class PurchasesListPage(ListPage):
 # ---------------------------------------------------------------------------
 # Supplier search popup (live search, shown below the supplier field)
 # ---------------------------------------------------------------------------
-
-class _NewSupplierDialog(QuickPartyDialog):
-    def __init__(self, name_hint: str, mobile_hint: str, session, parent=None):
-        super().__init__(session, "المورد", name_hint, mobile_hint, sup_infra.SupplierError,
-                         consent_kind="supplier", optional=True, parent=parent)
-        self.tax_id = ltr_edit("")
-        self.body.addWidget(field("رقم التسجيل الضريبي", self.tax_id))
-        self.vat_fields = SupplierVatFields(self.body)
-
-    def _create_party(self, name, mobile):
-        return sup_infra.create(self.session.con, self.session.user,
-                                sup_infra.Supplier(id=None, name=name, mobile=mobile,
-                                                   address=self.addr_edit.text().strip(),
-                                                   notes=self.notes_edit.text().strip(),
-                                                   tax_id=self.tax_id.text().strip(),
-                                                   vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
-                                **self.wa.save_options())
-
-    def _save(self):
-        self.save()
-
 
 def _resolve_amount_or_percent(edit: QLineEdit, unit_btn: QPushButton, base: int) -> int | None:
     """None means the field could not be parsed; caller decides how to surface that."""
@@ -1040,14 +1018,19 @@ class PurchaseForm(QWidget):
                 **self._vat_kwargs(),
             )
             pay = dict(paid=paid, money_account=self.pay_method.currentData())
-            try:
-                done = post_invoice_with_payment(self.session.con, self.session.user, request, **pay)
-            except NeedsConfirmation as e:
+            def confirm_payment(e):
                 warnings = "\n".join(f"• {w}" for w in e.warnings)
-                if not ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True):
-                    return
-                done = post_invoice_with_payment(self.session.con, self.session.user, request, confirmed=True, **pay)
+                return ask(self, "تأكيد الدفع", f"{warnings}\n\nهل تريد اعتماد الفاتورة والدفعة؟", danger=True)
+
+            done = post_with_funding(
+                self, self.session,
+                lambda **extra: post_invoice_with_payment(self.session.con, self.session.user, request, **pay, **extra),
+                confirm_payment)
+            if done is None:
+                return
             self.posted = done.invoice
+        except PurchaseFundingRequired as e:
+            guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:
             refuse(self, f"لم تُرحَّل الفاتورة: {e}", "تعذّر اعتماد الفاتورة")
         except Exception:

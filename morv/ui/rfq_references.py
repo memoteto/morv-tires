@@ -22,7 +22,12 @@ class RfqReferences(QObject):
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self._start)
         self.delegate = RfqReferenceDelegate(window.table.fixed)
-        window.table.fixed.setItemDelegateForColumn(2,self.delegate)
+        if not getattr(window, 'advisory', False):
+            window.table.fixed.setItemDelegateForColumn(2,self.delegate)
+        else:
+            window.table.view.viewport().installEventFilter(self)
+            window.table.view.installEventFilter(self)
+            window.table.fixed.installEventFilter(self)
         window.table.fixed.viewport().installEventFilter(self)
         window.table.fixed.clicked.connect(self.open_history)
 
@@ -70,7 +75,7 @@ class RfqReferences(QObject):
     def check_access(self):
         allowed = (self.w.session.can('purchases.rfq.view')
                    and rfq_prices.can_see_purchases(self.w.session.con, self.w.session.user))
-        if not allowed:
+        if not allowed and any(value.cost_visible or value.purchases for value in self.values.values()):
             self.values = {i: replace(value, purchases=(), cost_visible=False)
                            for i, value in self.values.items()}
             self.changed()
@@ -80,7 +85,40 @@ class RfqReferences(QObject):
         model = self.w.matrix
         if model.rowCount():
             first = 0 if getattr(self.w,'advisory',False) else 2
-            model.dataChanged.emit(model.index(0,first), model.index(model.rowCount()-1,2), [])
+            last = model.columnCount()-1 if getattr(self.w, 'advisory', False) else 2
+            model.dataChanged.emit(model.index(0,first), model.index(model.rowCount()-1,last), [])
+
+    def purchase_data(self, item_id, role):
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return self.data(item_id, role)
+        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
+            return None
+        value = self.values.get(item_id)
+        if value is None:
+            return 'تعذر التحميل' if item_id in self.errors else 'جار التحميل…'
+        if not value.cost_visible:
+            return 'غير متاح بالصلاحية'
+        if not value.purchases:
+            return 'لا يوجد شراء سابق'
+        prices = {p.unit_price for p in value.purchases}
+        dots = {p.dot for p in value.purchases}
+        price = ltr(fmt(next(iter(prices)))) if len(prices)==1 else 'عدة أسعار'
+        dot = next(iter(dots)) if len(dots)==1 else None
+        return f'{price}\n{ltr(value.purchases[0].day)}\nDOT {ltr(dot) if dot else "متعدد" if len(dots)>1 else "غير محدد"}'
+
+    def change_label(self, item_id, price, basis):
+        value = self.values.get(item_id)
+        if not value or not value.cost_visible or not value.purchases or price is None:
+            return ''
+        prices = {p.unit_price for p in value.purchases}
+        if len(prices)!=1 or any(p.basis!=basis for p in value.purchases):
+            return ''
+        previous = next(iter(prices))
+        if not previous:
+            return ''
+        delta = price-previous
+        bp = (abs(delta)*10000+previous//2)//previous
+        return ('↑ ' if delta>0 else '↓ ' if delta<0 else '= ')+ltr(fmt(bp)+'%')
 
     def data(self, item_id, role):
         value = self.values.get(item_id)
@@ -108,7 +146,7 @@ class RfqReferences(QObject):
                       f' · {p.basis} · {p.status}' for p in value.purchases]
             lines.append('سعر الوحدة التاريخي المدخل قبل توزيع الخصومات والشحن؛ لا يتغير بالمرتجع أو عكسه.')
             lines.append('ليس التكلفة الاقتصادية ولا يدخل في اختيار المورد الفائز.')
-        lines.append('اضغط لعرض تاريخ أسعار الصنف.')
+        lines.append('اضغط لعرض العروض السابقة وأسعار شراء الصنف.')
         return '\n'.join(lines)
 
     def eventFilter(self, watched, event):

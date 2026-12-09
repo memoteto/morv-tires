@@ -33,6 +33,7 @@ class ListPage(QWidget):
     filters_as_dropdown = False  # a combo box instead of a row of buttons, for long filter lists
     search_placeholder = "بحث"
     view_object_name = None
+    cache_column_widths = False
 
     def __init__(self, session):
         super().__init__()
@@ -119,8 +120,7 @@ class ListPage(QWidget):
         self.view.setShowGrid(False)
         # Titles start where their cell text starts, instead of floating centred over wide columns
         self.view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
-        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)   # the name column stretches
+        self._configure_column_sizing(0)   # the name column stretches
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
         self._check_indicator_click = False
@@ -189,10 +189,62 @@ class ListPage(QWidget):
         QShortcut(QKeySequence("F2"), self, activated=self.search.setFocus)
         self.current_id = None
         self._action_groups = []
+        if self.cache_column_widths:
+            self._column_fit_key = None
+            self._column_fit_timer = QTimer(self, singleShot=True, interval=0)
+            self._column_fit_timer.timeout.connect(self._fit_columns)
+            self.model.modelReset.connect(self._schedule_column_fit)
+            self.model.rowsInserted.connect(self._schedule_column_fit)
+            self.view.installEventFilter(self)
+            self.view.horizontalHeader().installEventFilter(self)
         self.reload()
         self._update_responsive_layout()
 
+    def _configure_column_sizing(self, stretch: int) -> None:
+        """Configure a new column schema and invalidate any measured widths."""
+        self._stretch_column = stretch
+        header = self.view.horizontalHeader()
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
+        )
+        header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+        if getattr(self, "_column_fit_timer", None) is not None:
+            self._column_fit_key = None
+            self._schedule_column_fit()
+
+    def _schedule_column_fit(self, *_args) -> None:
+        self._column_fit_timer.start()
+
+    def _fit_columns(self) -> None:
+        if not self.view.isVisible():
+            return
+        header = self.view.horizontalHeader()
+        rows = tuple(self.model.rows)
+        precision = header.resizeContentsPrecision()
+        key = (precision, rows)
+        if key == self._column_fit_key:
+            return
+        # Preserve Qt viewport-dependent sizing beyond its content sampling limit.
+        automatic = precision >= 0 and len(rows) > precision
+        mode = QHeaderView.ResizeMode.ResizeToContents if automatic else QHeaderView.ResizeMode.Fixed
+        for column in range(header.count()):
+            if column == self._stretch_column:
+                continue
+            if header.sectionResizeMode(column) != mode:
+                header.setSectionResizeMode(column, mode)
+            if not automatic:
+                self.view.resizeColumnToContents(column)
+        self._column_fit_key = key
+
     def eventFilter(self, watched, event):
+        if getattr(self, "_column_fit_timer", None) is not None and (
+                watched is self.view or watched is self.view.horizontalHeader()):
+            if event.type() in (QEvent.Type.FontChange, QEvent.Type.ApplicationFontChange,
+                                QEvent.Type.StyleChange, QEvent.Type.LayoutDirectionChange):
+                self._column_fit_key = None
+                self._schedule_column_fit()
+            elif event.type() == QEvent.Type.Show:
+                self._schedule_column_fit()
         if (event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick)
                 and watched is getattr(self,'_list_viewport',None)):
             self._check_indicator_click = False
@@ -374,7 +426,6 @@ class ListPage(QWidget):
         self.empty_label.setText(getattr(self, "empty_message", "لا توجد نتائج"))
         self.model.reset_rows(rows)
         self.on_loaded(rows)
-        self.view.resizeColumnsToContents()
         self.more_btn.setVisible(len(rows) == PAGE)
         self.empty_label.setVisible(not rows)
         self.count_label.setText(self.total())

@@ -35,7 +35,7 @@ def _dialogs(session, item_id):
     from morv.ui.purchase_return_dialogs import ReversePurchaseReturnDialog
     from morv.ui.opening_dialogs import ReverseOpeningDialog
     from morv.ui.interest_dialogs import ReverseInterestDialog
-    from morv.ui.purchases_page import _NewSupplierDialog
+    from morv.ui.party_search import _NewSupplierDialog
     from datetime import datetime
     from types import SimpleNamespace
     from morv.ui.lot_price_dialog import LotPriceDialog
@@ -208,9 +208,11 @@ def _settle(app) -> None:
     from PySide6.QtCore import QEvent, QTimer
     from morv.ui import workers
 
+    # The initial read barrier is blocking and may outlast the layout budget.
+    # Start that budget after the barrier, not before the result can reach Qt.
+    workers.wait_all()
     deadline = time.monotonic() + 3
     while True:
-        workers.wait_all()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         app.processEvents()
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
@@ -223,6 +225,7 @@ def _settle(app) -> None:
         # On Windows processEvents() alone can return before a zero timer is delivered.
         # Poll a completion condition, not a guessed paint duration or a desired geometry.
         _wait_for_events()
+        workers.wait_all()
 
 
 def _flush_deleted(app) -> None:
@@ -1482,7 +1485,7 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
 
     win.go_key("pos")
     _settle(app)
-    page = win.pages["pos"]
+    page = win.pages["sales"].form_page
     page._reset_after_post()
     sid, service = session.con.execute(
         "SELECT id, name FROM items WHERE code='AUDIT-SEARCH-4'").fetchone()
@@ -1630,13 +1633,18 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                 name = f"page_{key}_{w}x{h}_{mode}"
                 win.grab().save(str(out / f"{name}.png"))
                 report["pages"][name] = _measure(win)
-                if key == "pos":
-                    _capture_item_search(win.stack.currentWidget(), app, out,
-                                         f"popup_pos_search_{w}x{h}_{mode}", 5, report)
-                    _capture_pos_vat(win, win.stack.currentWidget(), session, app, out,
-                                     f"{w}x{h}_{mode}", report)
-                    _capture_pos_lots(win, win.stack.currentWidget(), session, app, out,
-                                      f"{w}x{h}_{mode}", report, h)
+                if key == "sales":
+                    win.go_key("pos")
+                    _settle(app)
+                    page = win.pages["sales"].form_page
+                    shot = f"page_pos_{w}x{h}_{mode}"
+                    win.grab().save(str(out / f"{shot}.png"))
+                    report["pages"][shot] = _measure(win)
+                    _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
+                    _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                    _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
+                    win.pages["sales"].show_invoice_list()
+                    _settle(app)
                 if key == "purchases":
                     page = win.stack.currentWidget()
                     page.open_form()

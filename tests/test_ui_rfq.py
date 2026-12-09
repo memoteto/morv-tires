@@ -21,7 +21,7 @@ class RfqUiTest(unittest.TestCase):
 
     def test_request_registers_supplier_and_preserves_selection(self):
         from unittest.mock import patch
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         from morv.ui.rfq_dialogs import RequestDialog
         from morv.infra import suppliers
 
@@ -443,7 +443,7 @@ class RfqCompareUiTest(unittest.TestCase):
         dlg.item.setText('Tire 0')
         self.assertTrue(wait_until(lambda:bool(dlg.model.rows) and all(p.item == 'Tire 0' for p in dlg.model.rows)))
         page = own_widget(self, RfqPage(self.session,requests=True))
-        self.assertTrue(any(b.text().strip() == 'تاريخ الأسعار' for b in page.findChildren(QPushButton)))
+        self.assertTrue(any(b.text().strip() == 'العروض السابقة' for b in page.findChildren(QPushButton)))
 
     def test_request_pdf_is_written_through_the_central_exporter(self):
         import tempfile

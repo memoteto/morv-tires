@@ -222,7 +222,7 @@ class SettingsTest(_Base):
         k = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         admin_page = own_widget(self, SettingsPage(self.session()))
         self.assertEqual(set(admin_page.destinations), {
-            "shop", "printing", "whatsapp", "email", "item_fields", "partners", "opening", "tax",
+            "shop", "printing", "whatsapp", "email", "item_fields", "partners", "opening", "tax", "sales_options",
             "users", "audit", "backup", "appearance", "shortcuts",
         })
         self.assertIsNone(admin_page.fields_tab)

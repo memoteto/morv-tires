@@ -38,6 +38,106 @@ class ReportsPageTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_report_column_sizing_reuses_schema_and_preserves_native_fallback(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.ui import theme
+        from morv.ui.reports_page import ReportsPage
+        from tests.qt_app import wait_until
+
+        class AutomaticReports(ReportsPage):
+            cache_column_widths = False
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+        page = self.page()
+        from morv.ui.widgets import dispose
+        reference = AutomaticReports(self.session)
+        self.addCleanup(dispose, reference, self.app)
+        for widget in (page, reference):
+            widget.resize(1200, 600)
+            widget.show()
+
+        h = page.view.horizontalHeader()
+        rh = reference.view.horizontalHeader()
+
+        def geometry(widget):
+            header = widget.view.horizontalHeader()
+            return (tuple(header.sectionSize(i) for i in range(header.count())),
+                    widget.view.viewport().width(), widget.view.horizontalScrollBar().maximum())
+
+        def settled():
+            stretch = page.table.stretch
+            rh.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (h.resizeContentsPrecision(), tuple(page.model.rows))
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.table, reference.table)
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(h.sectionResizeMode(stretch), QHeaderView.ResizeMode.Stretch)
+            precision = h.resizeContentsPrecision()
+            automatic = precision >= 0 and page.model.rowCount() > precision
+            for i in range(h.count()):
+                if i != stretch:
+                    expected = (QHeaderView.ResizeMode.ResizeToContents if automatic
+                                else QHeaderView.ResizeMode.Fixed)
+                    self.assertEqual(h.sectionResizeMode(i), expected)
+
+        settled()
+        with patch.object(page.view, "resizeColumnToContents",
+                          wraps=page.view.resizeColumnToContents) as fit:
+            page.hide()
+            page.show()
+            page.reload()
+            settled()
+            fit.assert_not_called()
+            for widget in (page, reference):
+                widget.compare_box.setChecked(True)
+            settled()
+            self.assertGreater(fit.call_count, 0)
+
+            for widget in (page, reference):
+                widget.compare_box.setChecked(False)
+                widget.report_combo.setCurrentIndex(widget.report_combo.findData("ledger"))
+            settled()
+            self.assertNotEqual(page.table.stretch, 0)
+            for query in ("no-such-line", ""):
+                for widget in (page, reference):
+                    widget.search.setText(query)
+                    widget._debounce.stop()
+                    widget.reload()
+                settled()
+
+            for widget in (page, reference):
+                widget.resize(1000, 600)
+            settled()
+            fit.reset_mock()
+            theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+            settled()
+            self.assertGreater(fit.call_count, 0)
+
+            # A low sampling limit exercises the same fallback as a large report.
+            h.setResizeContentsPrecision(1)
+            rh.setResizeContentsPrecision(1)
+            for widget in (page, reference):
+                widget.reload()
+            self.assertGreater(page.model.rowCount(), 1)
+            settled()
+            h.setResizeContentsPrecision(1000)
+            rh.setResizeContentsPrecision(1000)
+            for widget in (page, reference):
+                widget.reload()
+            settled()
+
+        # Losing the table clears its schema, including when that report returns.
+        page._drop_table("Unavailable")
+        self.assertIsNone(page._column_schema)
+        self.assertFalse(page.export_pdf_btn.isEnabled())
+        page.reload()
+        settled()
+
     def test_manager_sees_the_statement_ending_with_the_net_result(self):
         page = self.page()
         self.assertEqual(page.model.rows[-1][1], "grand")

@@ -37,7 +37,7 @@ class InvoiceLineLayoutTest(PosFixture):
             page = stack.form_page
             page._pick_supplier(supplier.id, supplier.name, supplier.mobile)
         else:
-            page = win.pages["pos"]
+            page = win.pages["sales"].form_page
         for item_id, kind, name in items:
             page._add_row(item_id, kind, name)
             if purchase:

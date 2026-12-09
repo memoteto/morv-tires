@@ -101,7 +101,372 @@ class SuppliersPageTest(_Base):
         self.assertEqual(dlg.saved.name, "شركة الإطارات")
 
 
+class PartyColumnSizingTest(_Base):
+    def test_party_columns_refit_only_when_needed(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import customers, suppliers
+        from morv.infra.customers import Customer, Vehicle
+        from morv.infra.suppliers import Supplier
+        from morv.ui import theme
+        from morv.ui.customers_page import CustomersPage
+        from morv.ui.suppliers_page import SuppliersPage
+        from tests.qt_app import wait_until
+
+        customer = customers.create(self.con, self.admin, Customer(
+            None, "عميل", "01012345678", vehicles=[Vehicle("Car", "A")]))
+        supplier = suppliers.create(self.con, self.admin, Supplier(
+            None, "مورد", "01222222222", address="A"))
+        self.addCleanup(theme.apply, self.app)
+        def widths(widget):
+            h = widget.view.horizontalHeader()
+            return [h.sectionSize(i) for i in range(h.count())]
+
+        def settled(page, reference, header):
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (header.resizeContentsPrecision(), tuple(page.model.rows))))
+            # A global content resize ignores the Stretch mode of the name column.
+            reference_header = reference.view.horizontalHeader()
+            self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            self.assertEqual(reference_header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, reference_header.count()):
+                self.assertEqual(reference_header.sectionResizeMode(i), QHeaderView.ResizeMode.ResizeToContents)
+            # Reapply the existing mode to schedule Qt's native mixed-mode resize.
+            reference_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            # Closing the preview posts a layout update; equal column widths alone
+            # do not establish that the viewport and scroll range have settled.
+            self.assertTrue(wait_until(
+                lambda: widths(page) == widths(reference)
+                and page.view.viewport().width() == reference.view.viewport().width()
+                and page.view.horizontalScrollBar().maximum() == reference.view.horizontalScrollBar().maximum()),
+                (widths(page), widths(reference),
+                 page.view.viewport().width(), reference.view.viewport().width(),
+                 page.view.horizontalScrollBar().maximum(), reference.view.horizontalScrollBar().maximum()))
+            self.assertEqual(widths(page), widths(reference))
+            self.assertEqual(page.view.viewport().width(), reference.view.viewport().width())
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(page.view.horizontalScrollBar().maximum(),
+                             reference.view.horizontalScrollBar().maximum())
+
+        for cls, module, record, column in (
+            (CustomersPage, customers, customer, 4),
+            (SuppliersPage, suppliers, supplier, 2),
+        ):
+            with self.subTest(page=cls.__name__):
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                header = page.view.horizontalHeader()
+                self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+                for i in range(1, header.count()):
+                    self.assertEqual(header.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+                settled(page, reference, header)
+                initial = header.sectionSize(column)
+                self.assertEqual([r[0] for r in page.model.rows], [record.id])
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference, header)
+                    fit.assert_not_called()
+
+                    if cls is CustomersPage:
+                        record.vehicles[0].model = "W" * 32
+                    else:
+                        record.address = "W" * 32
+                    module.update(self.con, self.admin, record)
+                    for widget in (page, reference):
+                        widget.reload()
+                    settled(page, reference, header)
+                    self.assertGreater(header.sectionSize(column), initial)
+                    self.assertGreater(fit.call_count, 0)
+
+                    for query, ids in (("no-such-record", []), (record.mobile, [record.id])):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference, header)
+                        self.assertEqual([r[0] for r in page.model.rows], ids)
+
+                    module.set_active(self.con, self.admin, record.id, False)
+                    for widget in (page, reference):
+                        widget.open_filter("all")
+                    settled(page, reference, header)
+                    self.assertEqual(page.model.rows, [])
+                    for widget in (page, reference):
+                        widget.open_filter("inactive")
+                    settled(page, reference, header)
+                    self.assertEqual([r[0] for r in page.model.rows], [record.id])
+
+                    module.set_active(self.con, self.admin, record.id, True)
+                    for widget in (page, reference):
+                        widget.open_filter("all")
+                    settled(page, reference, header)
+                    page.show_preview_id(record.id)
+                    self.assertEqual(page.current_id, record.id)
+                    self.assertTrue(page.preview.isVisibleTo(page))
+                    page.hide_preview()
+                    self.assertIsNone(page.current_id)
+                    settled(page, reference, header)
+
+                    fit.reset_mock()
+                    page.hide()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    page.show()
+                    settled(page, reference, header)
+                    self.assertGreater(fit.call_count, 0)
+
+                page.hide()
+                reference.hide()
+
+
+class InvoiceColumnSizingTest(_Base):
+    def test_invoice_lists_reuse_central_sizing(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.ui import theme
+        from morv.ui.purchases_page import PurchasesListPage
+        from morv.ui.sales_page import SalesPage
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 2, 4)
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        def geometry(page):
+            h = page.view.horizontalHeader()
+            return (tuple(h.sectionSize(i) for i in range(h.count())),
+                    page.view.viewport().width(), page.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            h = page.view.horizontalHeader()
+            rh = reference.view.horizontalHeader()
+            rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (h.resizeContentsPrecision(), tuple(page.model.rows))
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(h.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, h.count()):
+                self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+        for cls in (SalesPage, PurchasesListPage):
+            with self.subTest(page=cls.__name__):
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                self.assertTrue(page.model.rows)
+                settled(page, reference)
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference)
+                    fit.assert_not_called()
+
+                    for query in ("no-such-invoice", ""):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference)
+                        self.assertEqual(bool(page.model.rows), not query)
+
+                    page.show_preview_id(page.model.rows[0][0])
+                    page.hide_preview()
+                    settled(page, reference)
+                    for widget in (page, reference):
+                        widget.resize(1000, 600)
+                    settled(page, reference)
+                    fit.reset_mock()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    settled(page, reference)
+                    self.assertGreater(fit.call_count, 0)
+                page.hide()
+                reference.hide()
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+
 class InventoryPageTest(_Base):
+    def test_items_columns_follow_rows_without_manual_resize(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import items
+        from morv.infra.items import Item
+        from morv.ui import theme
+        from morv.ui.inventory_page import ItemsPage
+        from tests.qt_app import wait_until
+
+        short = items.create(self.con, self.admin, Item(None, "service", "S1", "Service", price_retail=1000))
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app)
+        class AutoItemsPage(ItemsPage):
+            cache_column_widths = False
+
+        page = self.destroy_on_cleanup(AutoItemsPage(self.session))
+        page.resize(1200, 600)
+        page.show()
+        header = page.view.horizontalHeader()
+        self.app.processEvents()
+        self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+        for column in range(1, header.count()):
+            self.assertEqual(header.sectionResizeMode(column), QHeaderView.ResizeMode.ResizeToContents)
+        short_width = header.sectionSize(2)
+        with patch.object(page.view, "resizeColumnsToContents", wraps=page.view.resizeColumnsToContents) as manual:
+            page.reload()
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            short.code = "SERVICE-" + "W" * 24
+            items.update(self.con, self.admin, short)
+            page.reload()
+            self.assertEqual(page.model.rows[0][2], short.code)
+            self.assertTrue(wait_until(lambda: header.sectionSize(2) > short_width))
+            page.open_filter("tire")
+            self.assertEqual(page.model.rows, [])
+            page.open_filter("service")
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            page.search.setText("does-not-exist")
+            page._debounce.stop()
+            page.reload()
+            self.assertEqual(page.model.rows, [])
+            page.open_filter("service")
+            self.assertEqual([row[0] for row in page.model.rows], [short.id])
+            manual.assert_not_called()
+
+        for dark, font_size in ((False, 13), (True, 18)):
+            with self.subTest(dark=dark, font_size=font_size):
+                theme.apply(self.app, dark, theme.DEFAULT_FONT, font_size)
+                page.reload()
+                self.app.processEvents()
+                auto = [header.sectionSize(i) for i in range(1, header.count())]
+                page.view.resizeColumnsToContents()
+                self.app.processEvents()
+                self.assertEqual(auto, [header.sectionSize(i) for i in range(1, header.count())])
+                self.assertEqual(page.model.rows[0][2], short.code)
+
+    def test_cached_item_columns_match_automatic_sizing_and_refit_on_changes(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import items
+        from morv.infra.items import Item
+        from morv.ui import theme
+        from morv.ui.inventory_page import ItemsPage
+        from tests.qt_app import wait_until
+
+        class AutoItemsPage(ItemsPage):
+            cache_column_widths = False
+
+        item = items.create(self.con, self.admin, Item(None, "service", "S1", "Service", price_retail=1000))
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+        page = self.destroy_on_cleanup(ItemsPage(self.session))
+        reference = self.destroy_on_cleanup(AutoItemsPage(self.session))
+        for widget in (page, reference):
+            widget.resize(1200, 600)
+            widget.show()
+        header = page.view.horizontalHeader()
+        self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+        self.assertEqual(header.sectionResizeMode(2), QHeaderView.ResizeMode.Fixed)
+
+        def widths(widget):
+            h = widget.view.horizontalHeader()
+            return [h.sectionSize(i) for i in range(1, h.count())]
+
+        def settled():
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and widths(page) == widths(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+
+        settled()
+        initial = widths(page)
+        with patch.object(page.view, "resizeColumnToContents", wraps=page.view.resizeColumnToContents) as fit:
+            page.hide()
+            page.show()
+            page.reload()
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()))
+            fit.assert_not_called()
+            self.assertEqual(widths(page), initial)
+
+            item.code = "SERVICE-" + "W" * 24
+            items.update(self.con, self.admin, item)
+            for widget in (page, reference):
+                widget.reload()
+            settled()
+            self.assertGreater(header.sectionSize(2), initial[1])
+            self.assertGreater(fit.call_count, 0)
+
+            for key in ("tire", "service"):
+                for widget in (page, reference):
+                    widget.open_filter(key)
+                settled()
+
+            for query in ("does-not-exist", ""):
+                for widget in (page, reference):
+                    widget.search.setText(query)
+                    widget._debounce.stop()
+                    widget.reload()
+                settled()
+
+            fit.reset_mock()
+            page.hide()
+            theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+            page.show()
+            settled()
+            self.assertGreater(fit.call_count, 0)
+
+            before_append = header.sectionSize(2)
+            fit.reset_mock()
+            extra = list(page.model.rows[0])
+            extra[0] = item.id + 1
+            extra[2] = "X" * 70
+            for widget in (page, reference):
+                with patch.object(widget, "fetch", return_value=[tuple(extra)]):
+                    widget.load_more()
+
+            # Qt's automatic reference can retain stale widths after rowsInserted.
+            # Verify the candidate grows on its own before refreshing the oracle.
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and header.sectionSize(2) > before_append))
+            self.assertGreater(fit.call_count, 0)
+            self.assertEqual(len(page.model.rows), 2)
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(page.model.rows[-1][2], extra[2])
+            expected = max(header.minimumSectionSize(), header.sectionSizeHint(2),
+                           page.view.sizeHintForColumn(2))
+            self.assertEqual(header.sectionSize(2), min(expected, header.maximumSectionSize()))
+            reference.view.resizeColumnsToContents()
+            settled()
+
+            header.setResizeContentsPrecision(1)
+            page.reload()
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()))
+            with patch.object(page, "fetch", return_value=[tuple(extra)]):
+                page.load_more()
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()))
+            self.assertEqual(header.sectionResizeMode(2), QHeaderView.ResizeMode.ResizeToContents)
+            page.reload()
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()))
+            self.assertEqual(header.sectionResizeMode(2), QHeaderView.ResizeMode.Fixed)
+
     def test_tabs_and_item_dialog_from_fields(self):
         from morv.infra import items
         from morv.ui.inventory_page import InventoryPage, ItemDialog

@@ -390,12 +390,12 @@ class PurchasesUiTest(unittest.TestCase):
         page.open_dialog(None)       # opens no form; one would hang the test if it tried exec
 
     def test_new_supplier_dialog_saves_and_is_picked(self):
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         dlg = self.dialog()
         new_dlg = self.destroy_on_cleanup(
             _NewSupplierDialog(name_hint="مورد ثاني", mobile_hint="", session=self.session, parent=dlg))
         new_dlg.mobile_edit.setText("01099998888")
-        new_dlg._save()
+        new_dlg.save()
         self.assertIsNotNone(new_dlg.created)
         self.assertEqual(new_dlg.created.name, "مورد ثاني")
         dlg._pick_supplier(new_dlg.created.id, new_dlg.created.name, new_dlg.created.mobile)
@@ -677,7 +677,7 @@ class PurchasesUiTest(unittest.TestCase):
 
     def test_full_and_quick_supplier_vat_defaults_are_saved(self):
         from morv.infra import suppliers
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import _NewSupplierDialog
         from morv.ui.suppliers_page import SupplierDialog
 
         full = self.destroy_on_cleanup(SupplierDialog(self.session, suppliers.get(self.con, self.sup)))
@@ -841,19 +841,53 @@ class PurchasesUiTest(unittest.TestCase):
                 self.assertIn(expected, refusal_text(dlg, self.shown))
                 self.assertEqual((self.invoices(), self.movements()), (0, []))
 
-    def test_unfunded_account_asks_for_confirmation_before_anything_is_posted(self):
+    def test_purchase_funding_selector_posts_invoice_and_both_movements(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from morv.infra import ledger, treasury
+        partner = treasury.add_partner(self.con, self.admin, "ممول الاختبار")
+        dlg = self.payment_dialog("50")
+
+        def select(dialog):
+            dialog.source.setCurrentIndex(1)
+            dialog.actual.setChecked(True)
+            dialog.confirm_btn.click()
+            return QDialog.DialogCode.Accepted
+
+        with mock.patch("morv.ui.guidance_dialog.show_guidance", return_value=True), \
+                mock.patch("morv.ui.funding_dialog.FundingDialog.exec", autospec=True, side_effect=select):
+            dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 2)
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, partner.id), 5000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_unfunded_account_refuses_and_only_actual_funding_allows_posting(self):
         from unittest import mock
 
         dlg = self.payment_dialog("50")
         with mock.patch("morv.ui.purchases_page.ask", return_value=False) as asked:
             dlg.post()
-        self.assertIn("رصيد الحساب الدافع لا يكفي", asked.call_args.args[2])
+        asked.assert_not_called()
+        self.assertEqual(len(self.shown), 1)
+        detail = self.shown[0]
+        self.assertEqual((detail.kind, detail.proceed_label), ("error", ""))
+        self.assertEqual([f.value for f in detail.facts], ["0.00 ج.م", "50.00 ج.م", "50.00 ج.م"])
         self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
         self.assertTrue(dlg.post_btn.isEnabled())
-        with mock.patch("morv.ui.purchases_page.ask", return_value=True):
+        with mock.patch("morv.ui.purchases_page.ask", return_value=True) as asked:
             dlg.post()
+        asked.assert_not_called()
+        self.assertEqual((dlg.posted, self.invoices(), self.movements()), (None, 0, []))
+        self.fund("1130", 5000)
+        dlg.post()
         self.assertIsNotNone(dlg.posted)
         self.assertEqual((self.invoices(), len(self.movements())), (1, 1))
+        from morv.infra import ledger
+        self.assertEqual(ledger.account_balance(self.con, "1130"), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_disabled_tax_field_never_affects_the_shown_or_posted_total(self):
         dlg = self.dialog()

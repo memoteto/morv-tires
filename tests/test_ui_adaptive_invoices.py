@@ -111,7 +111,7 @@ class AdaptiveInvoiceTest(PosFixture):
         customer = customers.create(self.con, self.session.user,
                                     customers.Customer(None, "عميل تجريبي", "01012345678"))
         win = self.window("pos")
-        p = win.pages["pos"]
+        p = win.pages["sales"].form_page
         p._pick_customer(customers.search(self.con, customer.mobile)[0])
         self.settle()
         area = self.area(p)
@@ -229,7 +229,7 @@ class AdaptiveInvoiceTest(PosFixture):
         c = customers.create(self.con, self.session.user,
                              customers.Customer(None, "عميل تجريبي", "01012345678"))
         win = self.window("pos")
-        p = win.pages["pos"]
+        p = win.pages["sales"].form_page
         p._pick_customer(customers.search(self.con, c.mobile)[0])
         p.odometer.setText("125000")
         p.note.setText("اختبار")
