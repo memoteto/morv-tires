@@ -28,6 +28,12 @@ _STATEMENT = ("customer_statement", "supplier_statement")
 
 
 def _render(data):
+    if data.ref.kind in ("supplier_offer", "supplier_award"):
+        from morv.ui.rfq_print_document import document
+        try:
+            return document(data.document)
+        except ValueError as error:
+            raise EmailError(str(error)) from error
     if isinstance(data.document, Table):
         return data.document
     if data.ref.kind == "purchase_request":
@@ -47,6 +53,9 @@ def _render(data):
 
 
 def _identity(data):
+    if data.ref.kind in ("supplier_offer", "supplier_award"):
+        from morv.ui.rfq_print_document import identity
+        return identity(data.shop)
     return replace(data.shop, paper="a4", show_policy=data.ref.kind == "sale" and data.shop.show_policy)
 
 

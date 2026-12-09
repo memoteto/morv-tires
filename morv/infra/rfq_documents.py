@@ -1,11 +1,15 @@
 """Printable table of an RFQ revision for suppliers; it never names the other invited suppliers."""
 import json
+from contextlib import nullcontext
+from dataclasses import dataclass
+from datetime import date
 
 from morv.core.money import fmt
 from morv.core.rfq import RfqError, decode_line, integer
-from morv.infra import rfq, rfq_purchase, supplier_offers
+from morv.infra import rfq, rfq_purchase, supplier_offers, suppliers
+from morv.infra.db.connection import read_snapshot
 from morv.infra.rfq_prices import BASIS
-from morv.infra.rfq_pricing import price_basket
+from morv.infra.rfq_pricing import price_basket, quote_amounts
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 
 
@@ -122,3 +126,138 @@ def award_table(con, by, *, award_id, quote_id):
     return Table('supplier_award', f'بيان اعتماد شراء {award_id}', subtitle,
         ('الصنف', 'DOT', 'المعتمد', 'المستلم', 'الملغى', 'المتبقي', 'الاقتصادي (ج.م)', 'المستحق (ج.م)'),
         (TEXT, CODE, CODE, CODE, CODE, CODE, MONEY, MONEY), tuple(rows), 0)
+
+
+@dataclass(frozen=True)
+class SupplierDocument(Table):
+    document_date: str = ""
+    info: tuple[tuple[str, str], ...] = ()
+    totals: tuple[tuple[str, str], ...] = ()
+    payment_details: tuple[tuple[str, str], ...] = ()
+
+
+def _supplier_info(con, supplier_id):
+    supplier = suppliers.get(con, supplier_id)
+    fields = (("المورد", supplier.name), ("الموبايل", supplier.mobile),
+              ("هاتف إضافي", supplier.phone2), ("مسؤول التواصل", supplier.contact_person),
+              ("العنوان", supplier.address), ("البريد الإلكتروني", supplier.email),
+              ("رقم التسجيل الضريبي", supplier.tax_id), ("السجل التجاري", supplier.commercial_reg))
+    return tuple((label, value) for label, value in fields if value)
+
+
+def _payment_details(terms):
+    fields = []
+    if terms.payment_method:
+        fields.append(("طريقة الدفع", terms.payment_method))
+    if terms.payment_days:
+        basis = "الفاتورة" if terms.payment_from == "invoice_date" else "الاستلام"
+        fields.append(("الأجل", f"{terms.payment_days} يومًا من {basis}"))
+    if terms.lead_days is not None:
+        fields.append(("التوريد", f"{terms.lead_days} يومًا"))
+    if terms.warranty:
+        fields.append(("الضمان", terms.warranty))
+    return tuple(fields)
+
+
+def _money_totals(price, terms, final_label):
+    gross_label = "الإجمالي قبل الخصم"
+    if terms.price_mode == "inclusive":
+        gross_label += " (شامل الضريبة)"
+    rows = [(gross_label, fmt(price.gross))]
+    if price.discounts:
+        rows.append(("الخصم", fmt(price.discounts)))
+    if price.freight:
+        rows.append(("الشحن", fmt(price.freight)))
+    if terms.price_mode in ("inclusive", "exclusive"):
+        rows.extend((("الإجمالي قبل الضريبة", fmt(price.before_tax)),
+                     ("ضريبة القيمة المضافة", fmt(price.tax))))
+    rows.append((final_label, fmt(price.payable) + " ج.م"))
+    return tuple(rows)
+
+
+def external_offer(con, by, offer_id, revision_id):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        return _external_offer(con, by, offer_id, revision_id)
+
+
+def _external_offer(con, by, offer_id, revision_id):
+    quote = supplier_offers.get_offer(con, by, offer_id)
+    if quote["id"] != revision_id or quote["state"] != "offered" or quote["expires"] < date.today().isoformat():
+        raise RfqError("العرض غير حالي أو منتهي أو مسحوب")
+    # Only the original supplier's offer and public payable figures leave the application.
+    lines, terms = quote["lines"], quote["terms"]
+    quantities = tuple(line.available_qty for line in lines)
+    price = None
+    if not terms.unmodeled_conditions.strip():
+        try:
+            price = quote_amounts(lines, terms, quantities)
+        except RfqError:
+            pass
+    rows = tuple(("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
+                          line.unit_price, "" if line.tax_rate_bp is None else fmt(line.tax_rate_bp) + "%",
+                          None if price is None else price.line_payables[index]))
+                 for index, (line, detail) in enumerate(zip(lines, quote["line_details"], strict=True)))
+    number = f"عرض {offer_id} / {quote['revision_no']}"
+    info = _supplier_info(con, quote["supplier_id"]) + (
+        ("مرجع العرض", quote["reference"]), ("صالح حتى", quote["expires"]),
+        ("الإصدار", str(quote["revision_no"])), ("الأسعار", BASIS[terms.price_mode]))
+    note = "تأكيد بيانات العرض فقط؛ ليس قبولًا أو طلب شراء."
+    totals = (("عدد الأصناف", str(len({line.offered_item_id or line.request_line_id for line in lines}))),
+              ("إجمالي الكمية المعروضة", str(sum(quantities))))
+    if price is None:
+        totals += (("الإجمالي التقديري", "غير مكتمل"),)
+        note += " لم يكتمل التسعير أو الشروط؛ لا يوجد إجمالي مالي مؤكد."
+    else:
+        totals += _money_totals(price, terms, "الإجمالي التقديري")
+        if terms.freight_scope == "per_delivery":
+            note += " التقدير لتسليم واحد."
+    table = SupplierDocument("email_supplier_offer", f"تأكيد بيانات {number}", note,
+                   ("الصنف", "DOT", "الكمية المعروضة", "سعر الوحدة (ج.م)", "نسبة الضريبة",
+                    "المستحق التقديري (ج.م)"),
+                   (TEXT, CODE, CODE, MONEY, TEXT, MONEY), rows,
+                   document_date=quote["issued"], info=tuple((k, v) for k, v in info if v),
+                   totals=totals, payment_details=_payment_details(terms))
+    return quote["supplier_id"], number, table
+
+
+def external_award(con, by, award_id, revision_id):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        return _external_award(con, by, award_id, revision_id)
+
+
+def _external_award(con, by, award_id, revision_id):
+    rfq._require(con, by, "purchases.rfq.view")
+    integer(award_id, "الاعتماد", 1)
+    integer(revision_id, "إصدار العرض", 1)
+    basket = rfq_purchase._basket(con, award_id, revision_id)
+    quote = rfq.get_quote(con, by, revision_id)
+    approved = con.execute("SELECT created_at FROM rfq_awards WHERE id=? AND sealed=1",
+                           (award_id,)).fetchone()
+    if approved is None:
+        raise RfqError("المستند غير موجود")
+    rows = []
+    for snapshot, encoded, qty, payable, received, cancelled in con.execute(
+            "SELECT q.item_snapshot,q.data_json,a.qty,a.payable,"
+            "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p "
+            "ON p.id=k.purchase_line_id WHERE k.award_line_id=a.id),0),"
+            "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) "
+            "FROM rfq_award_lines a JOIN supplier_quote_lines q ON q.id=a.quote_line_id "
+            "WHERE a.award_id=? AND q.quote_revision_id=? ORDER BY a.id", (award_id, revision_id)):
+        rows.append(("line", (json.loads(snapshot)["name"], decode_line(encoded).dot or "",
+                             str(qty), str(received), str(cancelled), str(qty-received-cancelled), payable)))
+    if not rows or sum(row[1][-1] for row in rows) != basket["price"].payable:
+        raise RfqError("بيان الاعتماد لا يطابق السلة المحفوظة")
+    info = _supplier_info(con, basket["supplier_id"]) + (
+        ("مرجع العرض", quote["reference"]), ("تاريخ العرض", quote["issued"]),
+        ("الإصدار", str(quote["revision_no"])), ("الأسعار", BASIS[basket["terms"].price_mode]))
+    totals = tuple((label, str(sum(int(cells[index]) for _, cells in rows)))
+                   for index, label in ((2, "الكمية المعتمدة"), (3, "الكمية المستلمة"),
+                                        (4, "الكمية الملغاة"), (5, "الكمية المتبقية")))
+    totals += _money_totals(basket["price"], basket["terms"], "إجمالي المستحق الأصلي")
+    table = SupplierDocument("email_award", f"بيان اعتماد مورد {award_id}",
+                   "بيان تاريخي للكميات والمبالغ الأصلية؛ ليس مديونية جديدة.",
+                   ("الصنف", "DOT", "المعتمد", "المستلم", "الملغى", "المتبقي", "المستحق الأصلي"),
+                   (TEXT, CODE, CODE, CODE, CODE, CODE, MONEY), tuple(rows),
+                   document_date=approved[0][:10], info=tuple((k, v) for k, v in info if v),
+                   totals=totals, payment_details=_payment_details(basket["terms"]))
+    return basket["supplier_id"], f"{award_id}-R{revision_id}", table

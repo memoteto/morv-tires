@@ -187,7 +187,9 @@ def capture(out):
                 lines=tuple(RequestLine(str(i),iid,8 if i==0 else 3) for i,iid in enumerate(iids)),
                 supplier_ids=sids+extra_sids)
 
-            from morv.infra import whatsapp,whatsapp_consents
+            from morv.infra import email_config,email_contacts,whatsapp,whatsapp_consents
+            from morv.core.email_policy import EmailConfig
+            from morv.infra.db.connection import transaction
             from morv.ui.whatsapp_documents import RfqWhatsAppPreview
             from morv.ui.rfq_documents_dialog import SupplierDocumentsDialog
             from morv.infra import shop
@@ -335,6 +337,14 @@ def capture(out):
                     selected = os.environ.get('MORV_RFQ_SAMPLE_FILTER')
                     if selected and selected not in name:
                         continue
+                    share_sample = name in ('r4_documents','r4_long_documents','r4_offer')
+                    if share_sample:
+                        old_email = email_config.load(con)
+                        with transaction(con):
+                            email_contacts.apply(con,user,'supplier',sids[0],'supplier@example.com',
+                                True,expected=('',False),confirmed=True)
+                        email_config.save(con,user,EmailConfig(enabled=True,host='smtp.example.com',
+                            username='shop@example.com',sender='shop@example.com'),expected=old_email)
                     root = make()
                     try:
                         if name.startswith('workbench') or name in ('incoming_list','incoming_selected'):
@@ -480,6 +490,36 @@ def capture(out):
                                 if name=='r4_receive':
                                     _capture_decision_option(root,root.show_financial_details,app,out,
                                         tag+'_financial',report,height)
+                            if share_sample:
+                                from PySide6.QtWidgets import QPushButton
+                                buttons = {b.text(): b for b in root.footer.findChildren(QPushButton) if b.isVisible()}
+                                if set(buttons) != {'حفظ صورة','PDF','واتساب','البريد','نسخة داخلية'}:
+                                    raise RuntimeError(f'{tag}: sharing footer actions missing: {list(buttons)}')
+                                if root._source.isNull() or root.preview_area.viewport().height() <= 0:
+                                    raise RuntimeError(f'{tag}: document preview is missing')
+                                if root.image is None or root.image.width() != 1440:
+                                    raise RuntimeError(f'{tag}: compact commercial document not rendered')
+                                if root.image.height() * 210 >= root.image.width() * 297:
+                                    raise RuntimeError(f'{tag}: short sample occupies a full A4 sheet')
+                                if not root.document.grid or root.document.grid.headers != root.preview_table.headers:
+                                    raise RuntimeError(f'{tag}: commercial grid does not match supplier projection')
+                                if not root.document.date or not root.document.totals:
+                                    raise RuntimeError(f'{tag}: commercial date or summary missing')
+                                if not dict(root.document.info).get('المورد'):
+                                    raise RuntimeError(f'{tag}: commercial supplier field missing')
+                                info['share_geometry'] = {
+                                    'window': list(root.size().toTuple()),
+                                    'info_fields': [label for label, _ in root.document.info],
+                                    'summary_fields': [label for label, _ in root.document.totals],
+                                    'viewport': list(root.preview_area.viewport().size().toTuple()),
+                                    'pages': root.page_count,
+                                    'document_pixels': list(root.image.size().toTuple()),
+                                    'preview_pixels': list(root.page.size().toTuple()),
+                                    'buttons': {label: list(b.size().toTuple()) for label,b in buttons.items()}}
+                                for label,button in buttons.items():
+                                    bounds = QRect(button.mapTo(root,QPoint()),button.size())
+                                    if not root.rect().contains(bounds) or not button.visibleRegion().contains(button.rect()):
+                                        raise RuntimeError(f'{tag}: sharing action is clipped: {label}')
                             if name in ('r4_documents','r4_long_documents'):
                                 bounds=QRect(root.source.mapTo(root,QPoint()),root.source.size())
                                 if not root.rect().contains(bounds):
@@ -662,6 +702,11 @@ def capture(out):
                         if isinstance(root,RfqWorkspace) and root.editing:
                             root.editing.clear()
                         dispose(root,app)
+                        if share_sample:
+                            email_config.save(con,user,old_email,expected=email_config.load(con))
+                            with transaction(con):
+                                email_contacts.apply(con,user,'supplier',sids[0],'',False,
+                                    expected=('supplier@example.com',True))
                         if name in ('compare_award','receive','workbench_award'):
                             rfq_awards.cancel_award(con,user,award_id=rfq_awards.get_awards(
                                 con,user,request.request_id)[-1]['id'],request_key=f'rfq-visual-cancel-{name}-{mode}',

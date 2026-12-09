@@ -19,6 +19,7 @@ STORAGE_PERMISSIONS = {"archive": "sales.quote.archive", "trash": "sales.quote.d
 
 
 class SaleQuotesPage(ListPage):
+    cache_column_widths = True
     title = "عروض أسعار المبيعات"
     add_label = "عرض سعر جديد"
     search_placeholder = "رقم العرض أو اسم العميل"

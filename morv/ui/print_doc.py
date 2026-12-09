@@ -51,6 +51,13 @@ class Line:
     tax_amount: int | None = None
 
 
+@dataclass(frozen=True)
+class DocumentGrid:
+    headers: tuple[str, ...]
+    widths: tuple[int, ...]
+    rows: tuple[tuple[str, ...], ...]
+
+
 @dataclass
 class Document:
     title: str
@@ -64,6 +71,8 @@ class Document:
     payment_details: list[tuple[str, str]] = field(default_factory=list)
     contact_in_header: bool = False
     quantity_only: bool = False
+    grid: DocumentGrid | None = None
+    intro: str = ""
 
 
 def _pt(shape: Shape, size: float) -> str:
@@ -174,9 +183,10 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
 
 
 def _info_box(doc: Document, shape: Shape) -> str:
-    if not doc.info:
+    if not doc.info and not doc.intro:
         return ""
-    rows = ""
+    rows = (f"<tr><td colspan='4' align='right' dir='rtl' style='color:{INK};"
+            f"font-size:{_pt(shape, 9)}'>{escape(doc.intro)}</td></tr>") if doc.intro else ""
     for i in range(0, len(doc.info), 2):
         pair = doc.info[i:i + 2]
         cells = ""
@@ -203,7 +213,29 @@ def _has_vat_lines(doc: Document) -> bool:
     return any(line.tax_amount is not None for line in doc.lines)
 
 
+def _sheet_table(head: str, body: str, shape: Shape) -> str:
+    return _gap(5) + (f"<table width='100%' cellspacing='0' cellpadding='0' border='1' dir='ltr'"
+                      f" style='border-color:{LINE};font-size:{_pt(shape, 9.5)}'>"
+                      f"<tr bgcolor='{FILL}'>{head}</tr>{body}</table>")
+
+
+def _grid_table(grid: DocumentGrid, shape: Shape) -> str:
+    columns = tuple(zip(grid.headers, grid.widths, strict=True))
+    head = "".join(f"<td width='{width}%' align='center' style='padding:4px;color:{MUTED};"
+                   f"font-weight:bold'>{escape(label)}</td>" for label, width in reversed(columns))
+    body = ""
+    for values in grid.rows:
+        cells = tuple(zip(grid.headers, values, strict=True))
+        body += "<tr>" + "".join(
+            f"<td dir='{'rtl' if i == 0 else 'ltr'}' align='{'right' if i == 0 else 'center'}'"
+            f" style='padding:4px'>{escape(value)}</td>"
+            for i, (_, value) in reversed(tuple(enumerate(cells)))) + "</tr>"
+    return _sheet_table(head, body, shape)
+
+
 def _lines_table(doc: Document, shape: Shape) -> str:
+    if doc.grid is not None:
+        return _grid_table(doc.grid, shape)
     if not doc.lines:
         return ""
     vat = not doc.quantity_only and _has_vat_lines(doc)
@@ -228,9 +260,7 @@ def _lines_table(doc: Document, shape: Shape) -> str:
                  f"<td align='center' dir='ltr' style='padding:4px;color:{MUTED}'>{i}</td></tr>")
     # Columns are emitted in visual left-to-right order inside an LTR table: Qt then puts
     # the serial on the right and the total on the left, as the design shows them.
-    return _gap(5) + (f"<table width='100%' cellspacing='0' cellpadding='0' border='1' dir='ltr'"
-                      f" style='border-color:{LINE};font-size:{_pt(shape, 9.5)}'>"
-                      f"<tr bgcolor='{FILL}'>{head}</tr>{body}</table>")
+    return _sheet_table(head, body, shape)
 
 
 def _totals_block(doc: Document, shape: Shape) -> str:
@@ -321,10 +351,17 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
     out += f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 10.5)}'>{doc.title}</div>"
     out += f"<div align='center' dir='ltr' style='font-size:{_pt(shape, 9)}'>{doc.number}</div>"
     out += f"<div align='center' dir='ltr' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{doc.date}</div>"
+    if doc.intro:
+        out += rule() + f"<div dir='rtl'>{escape(doc.intro)}</div>"
     if doc.info:
         out += rule()
         for label, value in doc.info:
             out += row(escape(str(label)), escape(str(value)))
+    if doc.grid is not None:
+        for values in doc.grid.rows:
+            out += rule()
+            for label, value in zip(doc.grid.headers, values, strict=True):
+                out += row(escape(label), escape(value))
     if doc.lines:
         out += rule()
         for line in doc.lines:

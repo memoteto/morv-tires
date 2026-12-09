@@ -21,6 +21,7 @@ def _cost_ok(session, con=None) -> bool:
 
 
 class LotsPage(ListPage):
+    cache_column_widths = True
     title = "الدفعات (DOT)"
     search_placeholder = "الصنف، الكود، رمز DOT، أو مرجع الدفعة (F2)"
     filters = [("stock", "بها رصيد"), ("all", "كل الدفعات")]
@@ -102,6 +103,7 @@ class LotsPage(ListPage):
 
 
 class StockPage(ListPage):
+    cache_column_widths = True
     title = "الجرد والتسويات"
     # Nothing is created here: an adjustment belongs to one item and opens from its row,
     # and matching is a check, not a new document, so neither sits in the create slot

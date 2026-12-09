@@ -1,4 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
+from datetime import datetime
+
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
@@ -151,16 +153,25 @@ class _PagedPreview(Modal):
         self._fit_timer.timeout.connect(self._fit_page)
         self._show_page(0)
 
-    def _show_page(self, index):
+    def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
             return
         self.page_index = index
-        self._source = QPixmap.fromImage(self._render_page(index))
+        self._source = QPixmap.fromImage(self._render_page(index) if image is None else image)
         self.page_number.setText(f"{index + 1} / {self.page_count}")
         self.previous_btn.setEnabled(index > 0)
         self.next_btn.setEnabled(index + 1 < self.page_count)
         self._fit_page()
         self.preview_area.verticalScrollBar().setValue(0)
+
+    def replace_pages(self, pages, render):
+        image = render(0)
+        if image.isNull():
+            raise PrintError("تعذر تجهيز معاينة المستند")
+        self._render_page, self.page_count = render, pages
+        for control in (self.previous_btn, self.page_number, self.next_btn):
+            control.setVisible(pages > 1)
+        self._show_page(0, image=image)
 
     def _fit_page(self, *_args):
         if self._source.isNull():
@@ -208,6 +219,14 @@ def write_document_image(image, destination):
 
 
 
+def export_report_image(table, destination, *, shop, operator=""):
+    printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator) != 1:
+        raise PrintError("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+    image = report_export.preview_image(table, shop=shop, printed_at=printed_at, operator=operator)
+    write_document_image(image, destination)
+
+
 def compact_document_image(shop, doc, *, width=1440):
     """Render a bounded full-width document without sheet whitespace, or request PDF for long ones."""
     shape = print_doc.SHAPES["a4"]
@@ -234,6 +253,14 @@ def compact_document_image(shop, doc, *, width=1440):
     return image
 
 
+def document_preview_spec(shop, doc, image=None):
+    if image is not None:
+        return 1, lambda _index: image
+    shape = print_doc.SHAPES["a4"]
+    return (print_doc.preview_page_count(shop, doc, shape),
+            lambda index: print_doc.preview_image(shop, doc, shape, page_index=index))
+
+
 class PrintPreview(_PagedPreview):
     def __init__(self, parent, shop, doc: print_doc.Document):
         self.shop, self.doc = shop, doc
@@ -256,7 +283,12 @@ class PrintPreview(_PagedPreview):
 
 class ReportPreview(_PagedPreview):
     def __init__(self, parent, table, shop, printed_at, operator=""):
+        pages, render = self._report_spec(table, shop, printed_at, operator)
+        super().__init__(parent, table.title, pages, render)
+
+    @staticmethod
+    def _report_spec(table, shop, printed_at, operator):
         pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
-        super().__init__(parent, table.title, pages,
-                         lambda index: report_export.preview_image(
-                             table, shop=shop, printed_at=printed_at, operator=operator, page_index=index))
+        return pages, lambda index: report_export.preview_image(
+            table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+
