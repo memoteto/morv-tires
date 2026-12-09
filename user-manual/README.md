@@ -31,3 +31,7 @@ The installment list capture is from the same main visual audit. The two
 contract and collection form captures were taken directly from Qt at 1366×768
 on the same underlying application sources, using the temporary fixture in
 `tests/test_ui_installments.py`; the national-ID field is blank in the image.
+
+The settings map, backup page and in-app restore confirmation use three
+numbered `settings-*.png` captures from the same main visual audit. The
+restore capture depicts an existing installation, not the setup wizard.
