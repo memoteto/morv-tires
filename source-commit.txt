@@ -1,0 +1,5 @@
+source_ref=fix/transient-quote-purchase-windows
+source_sha=c0ab838fdc93f1cbe0472717e5b416ca41225d09
+checkout_sha=4bdf8f3ba2924a0677338e7cb60ad4f135dadb38
+run_id=48232779509
+run_attempt=1
