@@ -24,3 +24,5 @@ from the 1366×768 light-theme sample set.
 
 The illustrated purchase invoice and treasury chapters use `purchase-*.png`
 and `treasury-*.png` from the 1366×768 light-theme part of the same visual audit.
+
+The point-of-sale chapter uses two additional `pos-*.png` captures from the same 1366×768 main audit; both use fictional data.

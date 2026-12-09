@@ -53,3 +53,5 @@ code,.num{background:var(--code);padding:1px 6px;border-radius:6px;direction:ltr
 .guide-annotated svg{position:absolute;inset:0 auto auto 0;width:100%;height:auto;pointer-events:none}
 
 ol.steps[start="2"]{counter-reset:s 1}
+
+tr.report-total>td{font-weight:700;border-top:2px solid var(--line)}
