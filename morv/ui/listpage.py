@@ -258,7 +258,8 @@ class ListPage(QWidget):
                 continue
             if header.sectionResizeMode(column) != mode:
                 header.setSectionResizeMode(column, mode)
-            if not automatic:
+            # A changed sample needs a new measurement even if the native mode is unchanged.
+            if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
 
