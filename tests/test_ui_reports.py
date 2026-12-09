@@ -48,10 +48,14 @@ class ReportsPageTest(unittest.TestCase):
         class AutomaticReports(ReportsPage):
             cache_column_widths = False
 
+        class FallbackReports(ReportsPage):
+            cache_sampled_column_widths = False
+
         self.addCleanup(theme.apply, self.app)
         theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
-        page = self.page()
         from morv.ui.widgets import dispose
+        page = FallbackReports(self.session)
+        self.addCleanup(dispose, page, self.app)
         reference = AutomaticReports(self.session)
         self.addCleanup(dispose, reference, self.app)
         for widget in (page, reference):
@@ -137,6 +141,105 @@ class ReportsPageTest(unittest.TestCase):
         self.assertFalse(page.export_pdf_btn.isEnabled())
         page.reload()
         settled()
+
+    def test_sampled_report_widths_are_reused_only_for_unchanged_context(self):
+        from datetime import date
+
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui import theme
+        from morv.ui.reports_page import ReportsPage
+        from morv.ui.widgets import dispose
+        from tests.qt_app import wait_until
+
+        class AutomaticReports(ReportsPage):
+            cache_column_widths = False
+
+        with transaction(self.con):
+            for n in range(80):
+                source = "test_" + ("W" * 32 if n == 79 else "short")
+                ledger.post_entry(self.con, self.session.user, date.today().isoformat(),
+                                  source, n + 2, "sample",
+                                  [("1110", 100, 0), ("4110", 0, 100)])
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+        page = self.page()
+        reference = AutomaticReports(self.session)
+        self.addCleanup(dispose, reference, self.app)
+        for widget in (page, reference):
+            widget.resize(1200, 600)
+            widget.view.horizontalHeader().setResizeContentsPrecision(10)
+            widget.report_combo.setCurrentIndex(widget.report_combo.findData("ledger"))
+            widget.show()
+
+        header = page.view.horizontalHeader()
+        rh = reference.view.horizontalHeader()
+        auto = QHeaderView.ResizeMode.ResizeToContents
+        fixed = QHeaderView.ResizeMode.Fixed
+        stretch = QHeaderView.ResizeMode.Stretch
+
+        def geometry(widget):
+            h = widget.view.horizontalHeader()
+            return (tuple(h.sectionSize(i) for i in range(h.count())),
+                    widget.view.viewport().size(), widget.view.horizontalScrollBar().maximum())
+
+        def settled(mode):
+            rh.setSectionResizeMode(reference.table.stretch, stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.table, reference.table)
+            self.assertEqual(page.model.rows, reference.model.rows)
+            for i in range(header.count()):
+                self.assertEqual(header.sectionResizeMode(i), stretch if i == page.table.stretch else mode)
+
+        self.assertGreater(page.model.rowCount(), header.resizeContentsPrecision())
+        settled(auto)
+        initial_width = header.sectionSize(1)
+        page.hide()
+        self.assertEqual(header.sectionResizeMode(1), fixed)
+        page.show()
+        page.reload()
+        settled(fixed)
+        self.assertEqual(header.sectionSize(1), initial_width)
+
+        # The wide document identifier is outside the first sampled window.
+        for widget in (page, reference):
+            widget.view.scrollToBottom()
+        settled(auto)
+        self.assertGreater(header.sectionSize(1), initial_width)
+
+        for widget in (page, reference):
+            widget.view.scrollToTop()
+        settled(auto)
+        page.hide()
+        page.show()
+        page.reload()
+        settled(fixed)
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, date.today().isoformat(),
+                              "test_new", 100, "fresh",
+                              [("1110", 100, 0), ("4110", 0, 100)])
+        for widget in (page, reference):
+            widget.reload()
+        settled(auto)
+
+        page.hide()
+        page.show()
+        page.reload()
+        settled(fixed)
+        for widget in (page, reference):
+            widget.resize(1000, 600)
+        settled(auto)
+
+        page.hide()
+        page.show()
+        page.reload()
+        settled(fixed)
+        theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+        settled(auto)
 
     def test_manager_sees_the_statement_ending_with_the_net_result(self):
         page = self.page()

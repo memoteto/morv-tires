@@ -58,6 +58,7 @@ class ReportModel(TupleModel):
 
 class ReportsPage(ListPage):
     cache_column_widths = True
+    cache_sampled_column_widths = True
     model_class = ReportModel
     title = "التقارير"
     add_label = None               # reading and exporting only; the financial actions live in the treasury
