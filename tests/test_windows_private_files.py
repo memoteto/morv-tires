@@ -1,6 +1,7 @@
 """Windows ACL diagnostics using native access checks on synthetic shop files."""
 import ctypes
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -127,17 +128,21 @@ class WindowsPrivateFilesTest(unittest.TestCase):
         # This independent control validates the access probe, not the product.
         target = self.root / "private-control.txt"
         target.write_bytes(b"synthetic")
-        command = (
-            "$ErrorActionPreference = 'Stop'; "
-            "$p=$env:MORV_ACL_CONTROL; $acl=Get-Acl -LiteralPath $p; "
-            "$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-            "$acl.SetSecurityDescriptorSddlForm(('D:P(A;;FA;;;'+$sid+')(A;;FA;;;SY)'),"
-            "[System.Security.AccessControl.AccessControlSections]::Access); "
-            "Set-Acl -LiteralPath $p -AclObject $acl"
-        )
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                       env={**os.environ, "MORV_ACL_CONTROL": str(target)},
-                       check=True, capture_output=True, timeout=30)
+        self.assertTrue(everyone_can_read(target, self.token), "invalid inherited ACL control")
+
+        def run_control(*args):
+            result = subprocess.run(args, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0,
+                             f"{args[0]}: {result.stdout!r} {result.stderr!r}")
+            return result.stdout
+
+        identity = run_control("whoami.exe", "/user", "/fo", "csv", "/nh")
+        match = re.search(rb"S-1-\d+(?:-\d+)+", identity)
+        self.assertIsNotNone(match, f"Cannot resolve current user SID: {identity!r}")
+        owner = match.group().decode("ascii")
+        run_control("icacls.exe", str(target), "/grant:r", f"*{owner}:F", "*S-1-5-18:F")
+        run_control("icacls.exe", str(target), "/inheritance:r")
+        run_control("icacls.exe", str(target), "/remove", "*S-1-1-0")
         self.assertEqual(target.read_bytes(), b"synthetic")
         self.check_private(target)
 
