@@ -304,7 +304,6 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
           _summary_cell_text(row[pos], name, one_line_dates=one_line_dates))
          for index, header in enumerate(headers)],
         column_alignments=column_alignments)
-    model.reset_rows(rows)
     table._summary_model = model
     table.setModel(model)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -345,6 +344,8 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
         layout.addWidget(adaptive)
     else:
         layout.addWidget(table)
+    # Avoid measuring populated cells while the table is still being configured.
+    model.reset_rows(rows)
     return table
 
 

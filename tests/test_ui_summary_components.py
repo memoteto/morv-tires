@@ -216,6 +216,59 @@ class SharedSummaryComponentsTest(unittest.TestCase):
                          QHeaderView.ResizeMode.ResizeToContents)
         self.assertEqual(table.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
+    def test_summary_population_follows_table_configuration(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView, QVBoxLayout, QWidget
+        from morv.ui import summary_widgets
+        from morv.ui.table_model import TupleModel
+        from morv.ui.widgets import dispose
+
+        for headers, rows, options in (
+                (["الحركة", "الكمية", "التاريخ"], [("صرف\nسبب", "1", "2026-12-01 12:00")],
+                 {"multiline_rows": True, "one_line_dates": True}),
+                (["القسط", "الاستحقاق", "المبلغ", "الأصل"], [("1", "2026-12-01", "10", "9")],
+                 {"keep_table": True}),
+                (["القسط", "التاريخ", "المبلغ", "الأصل"], [("1", "2026-12-01 12:00", "10", "9")], {}),
+                (["الصنف", "المطلوب"], [], {})):
+            with self.subTest(headers=headers, options=options):
+                root = QWidget()
+                layout = QVBoxLayout(root)
+                original = TupleModel.reset_rows
+                populated = []
+
+                def populate(model, values, *, root=root, layout=layout, original=original,
+                             populated=populated, headers=headers):
+                    self.assertEqual(layout.count(), 1)
+                    view = root.findChild(QTableView, "summaryTable")
+                    self.assertIsNotNone(view)
+                    self.assertIs(view.model(), model)
+                    self.assertEqual(model.rowCount(), 0)
+                    self.assertEqual(view.editTriggers(), QAbstractItemView.EditTrigger.NoEditTriggers)
+                    mode = (QHeaderView.ResizeMode.Stretch if len(headers) <= 3
+                            else QHeaderView.ResizeMode.ResizeToContents)
+                    self.assertEqual(view.horizontalHeader().sectionResizeMode(0), mode)
+                    populated.append(tuple(values))
+                    original(model, values)
+
+                try:
+                    with patch.object(TupleModel, "reset_rows", populate):
+                        view = summary_widgets.add_table(layout, headers, rows, **options)
+                    self.assertEqual(populated, [tuple(rows)])
+                    self.assertEqual(view.model().rows, rows)
+                    self.assertEqual(view.model().rowCount(), len(rows))
+                    if options.get("multiline_rows"):
+                        self.assertEqual(view.verticalHeader().sectionResizeMode(0),
+                                         QHeaderView.ResizeMode.ResizeToContents)
+                    if rows:
+                        expected = summary_widgets._summary_cell_text(
+                            rows[0][0], headers[0], one_line_dates=options.get("one_line_dates", False))
+                        self.assertEqual(view.model().data(view.model().index(0, 0),
+                                                           Qt.ItemDataRole.DisplayRole), expected)
+                finally:
+                    dispose(root, self.app)
+
     def test_summary_widgets_refresh_as_one_group(self):
         from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QFrame
