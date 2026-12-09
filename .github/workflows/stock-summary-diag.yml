@@ -1,0 +1,32 @@
+# Diagnostic branch only; never merge.
+name: REL01-C stock summary A/B
+on:
+  push:
+    branches: ["diag/rel01-c-stock-summary-70361af"]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Compare original and candidate on fully migrated fake data
+        run: python -u -m tools.diag_stock_summary
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-summary-evidence-${{ matrix.os }}
+          path: stock-summary-evidence.json
+          if-no-files-found: error
