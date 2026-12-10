@@ -2,7 +2,7 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTableView,
                                QVBoxLayout, QWidget)
@@ -14,7 +14,7 @@ from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
-from morv.infra import installment_clauses
+from morv.infra import installment_clauses, interest_review, interest_reversal
 from morv.ui import summary_widgets, tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, scroll_content
 from morv.ui.installment_clause_dialog import ClauseControl
@@ -22,6 +22,7 @@ from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestD
 from morv.ui.listpage import PAGE, ListPage
 from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
+from morv.ui.workers import run_async
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
                               primary_button, ro_field)
 
@@ -73,6 +74,7 @@ class InstallmentsPage(QStackedWidget):
     def back_to_list(self, keep_id: int | None = None) -> None:
         self.setCurrentWidget(self.list_page)
         self.list_page.reload(keep_id=keep_id)
+        self.list_page.refresh_interest_actions()
 
 
 KPI_TILES = (("late", "متأخر"), ("today", "مستحق اليوم"), ("week", "خلال 7 أيام"), ("active", "المتبقي على العقود النشطة"))
@@ -102,6 +104,14 @@ class ContractsPage(ListPage):
         self._kpi_values: dict[str, tuple] = {}
         self._kpi_buttons: dict[str, QPushButton] = {}
         super().__init__(session)       # Qt refuses attributes set before its own init
+        self._interest_generation = 0
+        self._interest_running = False
+        self._interest_through = None
+        self._interest_calendar = QTimer(self)
+        self._interest_calendar.setInterval(60_000)
+        self._interest_calendar.timeout.connect(self._check_interest_month)
+        self._interest_calendar.start()
+        self.refresh_interest_actions()
 
     def can_edit(self, con=None) -> bool:
         return self.session.can("installments.manage", con)
@@ -128,29 +138,79 @@ class ContractsPage(ListPage):
         self.interest_btn.clicked.connect(self.recognise_interest)
         self.reverse_interest_btn = QPushButton("عكس اعتراف بفائدة")
         self.reverse_interest_btn.clicked.connect(self.reverse_interest)
-        if not self.session.can("installments.manage"):
-            # Only hiding here: showing one before the page's layout owns it flashes a native window
-            self.interest_btn.hide()
-            self.reverse_interest_btn.hide()
+        # Never show before the layout owns the buttons, or before eligibility is known.
+        self.interest_btn.hide()
+        self.reverse_interest_btn.hide()
         return [self.interest_btn, self.reverse_interest_btn]
+
+    def refresh(self) -> None:
+        super().refresh()
+        self.refresh_interest_actions()
+
+    def _check_interest_month(self) -> None:
+        if self.isVisible() and self._interest_through != interest_review.default_through():
+            self.refresh_interest_actions()
+
+    def refresh_interest_actions(self) -> None:
+        """Refresh only on entry, relevant operations or a month change, not on every search."""
+        self._interest_generation += 1
+        self._interest_through = interest_review.default_through()
+        self.interest_btn.hide()
+        self.reverse_interest_btn.hide()
+        if not self._interest_running:
+            self._start_interest_check()
+
+    def _start_interest_check(self) -> None:
+        if not self.can_edit():
+            return
+        generation, through = self._interest_generation, self._interest_through
+        self._interest_running = True
+
+        def fetch(con):
+            if not self.can_edit(con):
+                return False, False
+            return (interest_review.has_dialog_items(con, through),
+                    interest_reversal.has_reversible(con))
+
+        def deliver(result, error):
+            self._interest_running = False
+            if generation != self._interest_generation:
+                self._start_interest_check()
+                return
+            if not self.can_edit():
+                return
+            if error:
+                # Unknown is not empty: retain authorised access rather than hide work on a read failure.
+                self.notice.show_message("تعذّر التحقق من حالة فوائد التقسيط؛ أعد فتح القسم للمراجعة.", "warn")
+                result = True, True
+            pending, reversible = result
+            self.interest_btn.setVisible(pending)
+            self.reverse_interest_btn.setVisible(reversible)
+
+        run_async(fetch, deliver, self, self.session.con)
 
     def reverse_interest(self) -> None:
         if not self.session.can("installments.manage", self.session.con):
             self.notice.show_message("لا تملك صلاحية الاعتراف بفوائد التقسيط")
             return
         dlg = ReverseInterestDialog(self.session, self)
-        if dlg.exec() and dlg.saved:
+        accepted = dlg.exec()
+        if accepted and dlg.saved:
             self.notice.show_message("")
             notify(self, "تم عكس الاعتراف", "الشهر جاهز للاعتراف من جديد")
+        self.refresh_interest_actions()
 
     def recognise_interest(self) -> None:
         if not self.session.can("installments.manage", self.session.con):
             self.notice.show_message("لا تملك صلاحية الاعتراف بفوائد التقسيط")
             return
         dlg = InterestRecognitionDialog(self.session, self)
-        if dlg.exec() and dlg.saved:
+        accepted = dlg.exec()
+        if accepted and dlg.saved:
             self.notice.show_message("")
             notify(self, "تم الاعتراف بالفوائد", f"رُحِّلت فوائد {dlg.saved.posted} شهر")
+        # Even a partially successful batch may close with Rejected.
+        self.refresh_interest_actions()
 
     def _pick_kpi(self, key: str) -> None:
         self.set_filter("all" if self.filter_key == key else key)
