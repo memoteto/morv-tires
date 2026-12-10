@@ -15,7 +15,7 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button
+from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button, space_button_icon
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -35,6 +35,7 @@ class ListPage(QWidget):
     view_object_name = None
     cache_column_widths = False
     cache_sampled_column_widths = False
+    fit_preview_to_columns = False
 
     def __init__(self, session):
         super().__init__()
@@ -262,6 +263,13 @@ class ListPage(QWidget):
             if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
+        if self.fit_preview_to_columns:
+            name_width = max(header.minimumSectionSize(), header.sectionSizeHint(self._stretch_column),
+                             self.view.sizeHintForColumn(self._stretch_column))
+            self._measured_list_min = (name_width + sum(header.sectionSize(i) for i in range(header.count())
+                                       if i != self._stretch_column) + 2 * self.view.frameWidth()
+                                       + self.view.verticalScrollBar().sizeHint().width())
+            self._update_responsive_layout()
 
     def eventFilter(self, watched, event):
         if getattr(self, "_column_fit_timer", None) is not None and (
@@ -337,7 +345,8 @@ class ListPage(QWidget):
 
     def _update_responsive_layout(self) -> None:
         available = max(0, self.width() - 2 * LAYOUT["page_margin"])
-        compact = available < LAYOUT["list_min"] + LAYOUT["preview_min"] + LAYOUT["pane_gap"]
+        list_min = max(LAYOUT["list_min"], getattr(self, "_measured_list_min", 0))
+        compact = available < list_min + LAYOUT["preview_min"] + LAYOUT["pane_gap"]
         preview_open = self.current_id is not None and not self.preview.isHidden()
         self.list_panel.setVisible(not (compact and preview_open))
         if compact and preview_open:
@@ -348,7 +357,7 @@ class ListPage(QWidget):
             preview_width = min(
                 LAYOUT["preview_max"],
                 max(LAYOUT["preview_min"], available * LAYOUT["preview_share_pct"] // 100),
-                max(LAYOUT["preview_min"], available - LAYOUT["list_min"] - LAYOUT["pane_gap"]),
+                max(LAYOUT["preview_min"], available - list_min - LAYOUT["pane_gap"]),
             )
             self.preview.setFixedWidth(preview_width)
         list_width = (available if not preview_open or compact else
@@ -547,9 +556,9 @@ class ListPage(QWidget):
         if metrics:
             self.preview_layout.addWidget(summary_widgets.metrics(metrics))
 
-    def summary_details(self, details: list[tuple[str, str]]) -> None:
+    def summary_details(self, details: list[tuple[str, str]], *, adaptive=False) -> None:
         if details:
-            self.preview_layout.addWidget(summary_widgets.details(details))
+            self.preview_layout.addWidget(summary_widgets.details(details, adaptive=adaptive))
 
     def _summary_records_widget(self, headers: list[str], rows: list[tuple]) -> QWidget:
         return summary_widgets.records(headers, rows)
@@ -561,11 +570,12 @@ class ListPage(QWidget):
 
     def summary_table(self, headers: list[str], rows: list[tuple], *,
                       column_alignments=None, one_line_dates: bool = False,
-                      keep_table: bool = False, multiline_rows: bool = False) -> QTableView:
+                      keep_table: bool = False, multiline_rows: bool = False,
+                      flow_rows: bool = False) -> QTableView:
         return summary_widgets.add_table(
             self.preview_layout, headers, rows, column_alignments=column_alignments,
             one_line_dates=one_line_dates, keep_table=keep_table, multiline_rows=multiline_rows,
-            records_factory=self._summary_records_widget)
+            flow_rows=flow_rows, records_factory=self._summary_records_widget)
 
     def summary_note(self, message: str, icon_name: str = "alert") -> None:
         self.preview_layout.addWidget(summary_widgets.note(message, icon_name))
@@ -587,21 +597,25 @@ class ListPage(QWidget):
         """Return a registered secondary header action from extra_actions()."""
         return self._feature_button(feature, "page_actions", text, on_click, icon_name, enabled)
 
-    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None):
+    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None, spaced_icon=False):
         """Place a registered action, optionally beside the existing primary record action."""
         button = self._feature_button(feature, "record_actions", text, on_click, icon_name, enabled)
+        if spaced_icon:
+            space_button_icon(button)
         if beside is None:
             self.actions(button)
         else:
             # Different themed borders produce different fixed vertical size hints.
+            height = max(max(action.sizeHint().height(), action.minimumHeight()) for action in (beside, button))
             for action in (beside, button):
+                action.setMinimumHeight(height)
                 policy = action.sizePolicy()
                 policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
                 action.setSizePolicy(policy)
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs, *, more=None) -> None:
+    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False) -> None:
         """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
@@ -610,8 +624,17 @@ class ListPage(QWidget):
             cls = type(self)
             for feature, *_ in entries:
                 placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
-            buttons.append(menu_button(title, [(label, callback, enabled)
-                                              for _, label, callback, enabled in entries], icon))
+            menu = menu_button(title, [(label, callback, enabled)
+                                       for _, label, callback, enabled in entries], icon)
+            if primary is not None:
+                buttons = [primary, menu, *buttons]
+            else:
+                buttons.append(menu)
+        elif primary is not None:
+            buttons.insert(0, primary)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button)
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
 

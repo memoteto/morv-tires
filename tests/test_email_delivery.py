@@ -102,6 +102,34 @@ class EmailDeliveryTest(DeliveryFixture, unittest.TestCase):
         with patch.object(email_delivery, "_PROCESS", "new-process"):
             self.assertEqual(email_delivery.previous(self.con, data).status, "unknown")
 
+    def test_installment_attachments_are_bound_to_the_contract_buyer(self):
+        from morv.infra import installments, installment_view
+
+        sale = sales.post_sale(self.con, self.admin, request_key="email-installment-sale",
+                               customer_id=self.c.id, sale_date=self.today,
+                               lines=[sales.SaleLineIn(self.item, 4, 10000)],
+                               payments=[Payment("installment", 40000)])
+        contract = installments.post_contract(
+            self.con, self.admin, request_key="email-installment-contract", sale_id=sale.id,
+            down=0, rate_bp=1500, months=4, first_due=(date.today() + timedelta(days=30)).isoformat(),
+            national_id="29001011201234", contract_date=self.today)
+        before = self.snapshot()
+        kinds = ("installment_contract", "installment_original_schedule", "installment_bundle")
+        choices = email_documents.choices(self.con, self.admin, "installment_schedule", contract.id)
+        self.assertTrue(set(kinds).issubset({ref.kind for ref, _ in choices}))
+        for kind in kinds:
+            ref = email_documents.Ref(kind, contract.id)
+            data = email_documents.prepare(self.con, self.admin, ref)
+            self.assertEqual(data.recipient, self.c.email)
+            self.assertEqual(data.party_id, self.c.id)
+            self.assertEqual(data.document, installment_view.get_contract(self.con, contract.id))
+            self.assertEqual(data.number, contract.number)
+        self.assertEqual(self.snapshot(), before)
+        self.con.execute("UPDATE customers SET email_ok=0 WHERE id=?", (self.c.id,))
+        for kind in kinds:
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, email_documents.Ref(kind, contract.id))
+
     def test_stale_address_and_document_permission(self):
         data = self.prepare()
         self.con.execute("UPDATE customers SET email='new@example.com',email_ok=0 WHERE id=?", (self.c.id,))

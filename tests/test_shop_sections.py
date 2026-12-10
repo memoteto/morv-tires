@@ -11,7 +11,8 @@ from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import open_db
 
 IDENTITY = {"name", "activity", "phone", "phone2", "whatsapp", "address", "hours", "website",
-            "tax_registered", "tax_id", "commercial_register"}
+            "tax_registered", "tax_id", "commercial_register", "legal_kind", "owner_name", "legal_name",
+            "company_form", "representative_name", "representative_role"}
 PRINTING = {"thanks", "policy", "paper", "printer", "show_logo", "show_whatsapp", "show_hours", "show_policy"}
 
 
@@ -74,7 +75,7 @@ class ShopSectionsTest(unittest.TestCase):
                            phone2="01234567890", whatsapp="01012345678", address="Alexandria",
                            hours="8-9", website="new.invalid", tax_registered=False,
                            tax_id="789", commercial_register="999")
-        expected_identity = replace(identity, tax_id="", commercial_register="")
+        expected_identity = replace(identity, tax_id="")
         saved = shop.save_identity(self.con, self.admin, identity)
         self.assertEqual(self.saved_values(PRINTING), new_print)
         for name in IDENTITY:
@@ -116,6 +117,28 @@ class ShopSectionsTest(unittest.TestCase):
                          ("Shop", "01012345678", "01111111111", "01222222222"))
         self.assertEqual((saved.tax_id, saved.commercial_register), ("123", "456"))
         self.assertEqual(self.audits(), [("identity",)])
+
+    def test_legal_options_and_independent_commercial_registration(self):
+        self.seed()
+        individual = replace(self.original, legal_kind="individual", owner_name="مالك تجريبي",
+                             tax_registered=False, commercial_register="٤٥٦")
+        saved = shop.save_identity(self.con, self.admin, individual)
+        self.assertEqual(saved.commercial_register, "456")
+        self.assertEqual(saved.tax_id, "")
+        self.assertIn(("صاحب المنشأة", "مالك تجريبي"), shop.seller_fields(saved))
+        self.assertNotIn("اسم الشركة", dict(shop.seller_fields(saved)))
+        before = self.rows()
+        with self.assertRaises(shop.ShopError):
+            shop.save_identity(self.con, self.admin, replace(individual, representative_name="مفوض"))
+        self.assertEqual(self.rows(), before)
+        company = replace(individual, legal_kind="company", legal_name="شركة تجريبية",
+                          company_form="شركة شخص واحد", representative_name="مدير تجريبي",
+                          representative_role="مدير مفوض")
+        saved = shop.save_identity(self.con, self.admin, company)
+        self.assertEqual(saved.owner_name, "")
+        self.assertIn(("يمثلها", "مدير تجريبي"), shop.seller_fields(saved))
+        self.assertEqual(shop.load(self.con), saved)
+        self.assertEqual(shop.load(self.con).paper, self.original.paper)
 
     def test_permission_checked_on_each_save(self):
         self.seed()

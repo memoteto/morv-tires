@@ -136,7 +136,7 @@ class InstallmentReceiptTest(unittest.TestCase):
         self.f.setUp()
         self.con, self.admin = self.f.con, self.f.admin
         self.cid = self.f.customer("11", False)
-        self.contract = self.f.contract(False, self.cid)
+        self.contract = self.f.contract(self.cid)
         self.payment = installments.collect_payment(self.con, self.admin, request_key="wa-installment-pay",
                                                     contract_id=self.contract, amount=230000, method="card")
         shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
@@ -155,6 +155,8 @@ class InstallmentReceiptTest(unittest.TestCase):
         data = self.preview()
         doc = data.document
         self.assertEqual(doc.amount, self.payment.amount)
+        self.assertEqual(doc.at, self.con.execute("SELECT at FROM installment_payments WHERE id=?",
+                                                  (doc.id,)).fetchone()[0])
         self.assertEqual(doc.number, self.payment.number)
         self.assertGreater(len(doc.allocations), 1)
         self.assertEqual(sum(row[2] for row in doc.allocations), doc.amount)
@@ -168,6 +170,27 @@ class InstallmentReceiptTest(unittest.TestCase):
         history.finish(self.con, self.admin, attempt, False)
         self.assertEqual(history.history(self.con, self.admin, "customer", self.cid)[0].status, "failed")
         assert_contact_additions(self, self.con, before, ("installment_receipt", "failed"))
+
+    def test_internal_history_survives_disabled_whatsapp_and_revocation(self):
+        from morv.infra import installment_view
+
+        grant = consents.status(self.con, self.admin, "customer", self.cid, "installment_receipt", "01100000011")
+        consents.revoke(self.con, self.admin, "customer", self.cid, "installment_receipt",
+                        "01100000011", expected=grant)
+        config = whatsapp.load(self.con)
+        whatsapp.save(self.con, self.admin, replace(config, enabled=False), expected=config)
+        before = tuple(self.con.iterdump())
+        doc, = installment_view.payment_receipts(self.con, self.admin, self.contract)
+        self.assertEqual(doc.id, self.payment.id)
+        self.assertEqual(doc.amount, self.payment.amount)
+        self.assertEqual(sum(r[2] for r in doc.allocations), doc.amount)
+        self.assertEqual(installment_view.payment_receipt(self.con, self.admin, doc.id), doc)
+        self.assertEqual(installment_view.payment_receipts(self.con, self.admin, self.contract, offset=1), ())
+        with self.assertRaises(WhatsAppError):
+            receipts.installment_receipts(self.con, self.admin, self.contract)
+        with self.assertRaises(installment_view.ReceiptError):
+            installment_view.payment_receipts(self.con, None, self.contract)
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_reminder_flags_do_not_substitute_for_receipt_consent(self):
         grant = consents.status(self.con, self.admin, "customer", self.cid, "installment_receipt", "01100000011")

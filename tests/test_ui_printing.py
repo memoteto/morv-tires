@@ -63,6 +63,271 @@ class SaleDocumentTest(unittest.TestCase):
                                          replace(branding, paper="a4", show_policy=kind == "sale" and policy))
                     self.assertEqual(branding, original)
 
+    def test_installment_schedule_uses_saved_dates_and_includes_monthly_tax(self):
+        from dataclasses import replace
+        from morv.infra.installment_view import ContractView
+        from morv.ui import print_doc, printing
+
+        contract = ContractView(
+            id=1, number="IC-2026-000001", sale_number="S-2026-000001",
+            customer_name="عميل تجريبي", customer_mobile="", contract_date="2026-12-01",
+            cash_price=100000, down=20000, financed=80000, rate_bp=1000,
+            markup=8000, months=2, instalments_total=88000, contract_total=108000,
+            national_id="", address="", work_place="", whatsapp_ok=0, guarantor_name="",
+            rows=((1, "2027-01-01", 44000, 40000, 4000, 44000, 101),
+                  (2, "2027-02-01", 44000, 40000, 4000, 0, 102)),
+            interest_tax=203, tax_collection="monthly")
+        doc = printing.installment_schedule_document(contract)
+        self.assertEqual(doc.number, contract.number)
+        self.assertEqual(doc.grid.rows, (("1", "2027-01-01", "441.01", "400.00", "40.00", "1.01", "441.02"),
+                                         ("2", "2027-02-01", "441.02", "400.00", "40.00", "1.02", "0.00")))
+        self.assertEqual(doc.totals[-1][1], "882.03 ج.م")
+        signed = printing.installment_contract_document(replace(contract, clauses=("1. بند <خاص>",)))
+        html = print_doc.body_html(_shop(), signed, print_doc.SHAPES["a4"])
+        self.assertIn("1. بند &lt;خاص&gt;", html)
+        self.assertNotIn("1. 1. بند", html)
+        self.assertIn("توقيع المشتري", html)
+        self.assertIn("الطرف الأول — البائع", html)
+        self.assertIn("الطرف الثاني — المشتري", html)
+        self.assertIn("توقيع البائع", html)
+        self.assertNotIn("ختم المنشأة", html)
+        self.assertIn(print_doc.BLUE, html)
+        self.assertNotIn(print_doc.FILL, html)
+        self.assertNotIn("border:1px", html)
+        self.assertNotIn("توقيع الضامن", html)
+        guaranteed = printing.installment_contract_document(replace(
+            contract, guarantor_name="ضامن تجريبي", guarantor_nid="29001011201234"))
+        guaranteed_html = print_doc.body_html(_shop(), guaranteed, print_doc.SHAPES["a4"])
+        self.assertIn("توقيع الضامن", guaranteed_html)
+        self.assertIn("29001011201234", guaranteed_html)
+        self.assertIsNone(signed.grid)
+        self.assertIsNone(signed.appendix)
+        bundle = printing.installment_contract_document(contract, combined=True)
+        self.assertEqual(bundle.appendix.grid, doc.grid)
+        self.assertGreaterEqual(print_doc.preview_page_count(_shop(), bundle, print_doc.SHAPES["a4"]), 2)
+        long_contract = replace(contract, clause_title="شروط خاصة", clauses=("بند طويل " * 100,) * 15)
+        long_doc = printing.installment_contract_document(long_contract, combined=True)
+        pages = print_doc.preview_page_count(_shop(), long_doc, print_doc.SHAPES["a4"])
+        self.assertGreater(pages, 2)
+        self.assertFalse(print_doc.preview_image(_shop(), long_doc, print_doc.SHAPES["a4"],
+                                                page_index=pages - 1).isNull())
+        self.assertEqual(signed.totals[-1][1], "1,082.03 ج.م")
+        self.assertIn(("الثمن الإجمالي", "1,080.00 ج.م"), signed.totals)
+        self.assertIn("إجمالي ما سيدفعه العميل", html)
+        self.assertIn("الثمن وطريقة السداد", html)
+        self.assertNotIn("جميع المبالغ بالجنيه المصري", html)
+        self.assertIn(("القسط الشهري", "441.01 ج.م"), signed.info)
+        self.assertIn(("الثمن النقدي (قيمة البضاعة)", "1,000.00 ج.م"), signed.totals)
+        self.assertIn(("إجمالي عائد التقسيط", "80.00 ج.م"), signed.totals)
+        self.assertIn(("إجمالي الأقساط", "882.03 ج.م"), signed.totals)
+        for label in ("أصل المبلغ المموّل", "آخر استحقاق", "قيمة القسط الأخير"):
+            self.assertNotIn(label, dict(signed.info + signed.totals))
+        self.assertIn(print_doc._band(print_doc.BLUE, 1.4), html)
+        identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
+        shape = printing.shape_for(identity)
+        self.assertEqual(shape.key, "a4")
+        self.assertEqual(print_doc.preview_page_count(identity, doc, shape), 1)
+        self.assertFalse(print_doc.preview_image(identity, doc, shape).isNull())
+
+        upfront = replace(contract, tax_collection="upfront",
+                          rows=tuple((*r[:6], 0) for r in contract.rows))
+        doc = printing.installment_schedule_document(upfront)
+        self.assertEqual(len(doc.grid.headers), 6)
+        self.assertEqual(doc.totals[-1][1], "880.00 ج.م")
+
+    def test_receipt_uses_configured_paper_without_warranty_policy(self):
+        from dataclasses import replace
+        from morv.infra.installment_view import ReceiptDocument
+        from morv.ui import print_doc, printing
+
+        receipt = ReceiptDocument("installment_receipt", 1, "IP-2026-000001", 1, "عميل",
+                                  "2026-12-10", "cash", 20000, "IC-2026-000001",
+                                  ((1, "2027-01-10", 20000),))
+        doc = printing.receipt_document(receipt)
+        for paper in print_doc.SHAPES:
+            branding = replace(_shop(), paper=paper, show_policy=True)
+            identity = print_doc.receipt_identity(branding)
+            self.assertEqual(identity.paper, paper)
+            self.assertFalse(identity.show_policy)
+            self.assertTrue(branding.show_policy)
+            self.assertFalse(print_doc.preview_image(identity, doc, print_doc.SHAPES[paper]).isNull())
+            self.assertIn("200.00", print_doc.body_html(identity, doc, print_doc.SHAPES[paper]))
+
+    def test_agreement_uses_shared_branding_and_preserves_all_clauses(self):
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        clauses = tuple(f"نص تجريبي للبند {i} لاختبار قياس التفاف النص ووضوح الطباعة "
+                        "وتوزيع مساحة البيانات والتوقيعات في المستند المطبوع."
+                        for i in range(1, 13))
+        doc = printing.installment_contract_document(printing.sample_installment_contract(ClauseSet(clauses=clauses)))
+        shape = print_doc.SHAPES["a4"]
+        html = print_doc.body_html(_shop(), doc, shape)
+        self.assertEqual(doc.agreement.clauses, clauses)
+        self.assertNotIn(print_doc.FILL, html)
+        self.assertIn(print_doc.BLUE, html)
+        self.assertNotIn("ختم المنشأة", html)
+        self.assertEqual(html.count(doc.title), 1)
+        self.assertLess(html.index(doc.title), html.index(doc.number))
+        self.assertIn("توقيع البائع", html)
+        self.assertIn("توقيع المشتري", html)
+        width, height = print_doc.content_px(shape)
+        body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+        self.assertGreater(body_h, 0)
+        self.assertLessEqual(body.idealWidth(), width + 1)
+        pages = print_doc.preview_page_count(_shop(), doc, shape)
+        self.assertEqual(pages, 1)
+        self.assertEqual(doc.agreement.heading, "شروط العقد")
+        self.assertIn("الثمن وطريقة السداد", body.toPlainText())
+        self.assertIn("شروط العقد", body.toPlainText())
+        self.assertNotIn("جميع المبالغ بالجنيه المصري", body.toPlainText())
+        cash = body.find("الثمن النقدي (قيمة البضاعة)")
+        total = body.find("الثمن الإجمالي")
+        self.assertFalse(cash.isNull())
+        self.assertFalse(total.isNull())
+        table = total.currentTable()
+        self.assertIsNotNone(table)
+        self.assertEqual(cash.currentTable().firstPosition(), table.firstPosition())
+        self.assertEqual(table.rows(), len(doc.totals))
+
+        def ink_rect(cell):
+            block = cell.firstCursorPosition().block()
+            layout = block.layout()
+            self.assertEqual(layout.lineCount(), 1)
+            rect = layout.lineAt(0).naturalTextRect()
+            return rect.translated(body.documentLayout().blockBoundingRect(block).topLeft())
+
+        right_edges = []
+        for row in range(table.rows()):
+            value_rect = ink_rect(table.cellAt(row, 0))
+            label_rect = ink_rect(table.cellAt(row, 1))
+            self.assertFalse(value_rect.isEmpty())
+            self.assertFalse(label_rect.isEmpty())
+            self.assertGreaterEqual(label_rect.left() - value_rect.right(), -2)
+            right_edges.append(label_rect.right())
+        self.assertLessEqual(max(right_edges) - min(right_edges), 2)
+        cash_cell, total_cell = table.cellAt(cash), table.cellAt(total)
+        cash_value = ink_rect(table.cellAt(cash_cell.row(), 0))
+        total_value = ink_rect(table.cellAt(total_cell.row(), 0))
+        total_label = ink_rect(total_cell)
+        gap = total_label.left() - total_value.right()
+        print(f"MORV-440-ALIGN cash_right={cash_value.right():.2f}, total_right={total_value.right():.2f}, "
+              f"gap={gap:.2f}, width={width:.2f}", flush=True)
+        self.assertAlmostEqual(cash_value.right(), total_value.right(), delta=2)
+        self.assertGreaterEqual(gap, -2)
+        self.assertAlmostEqual(ink_rect(cash_cell).right(), total_label.right(), delta=2)
+        print(f"MORV-440-PRINT fixture: pages={pages}, body={body.size().height()}, limit={body_h}",
+              flush=True)
+        clause = body.find("نص تجريبي للبند")
+        self.assertFalse(clause.isNull())
+        size = clause.charFormat().fontPointSize()
+        self.assertIn(size, print_doc.CLAUSE_FONT_SIZES)
+        image = print_doc.preview_image(_shop(), doc, shape)
+        self.assertFalse(image.isNull())
+        self.assertTrue(any(
+            image.pixelColor(x, y).blue() > image.pixelColor(x, y).red() + 40
+            for y in range(0, image.height() // 4, 3)
+            for x in range(0, image.width(), 3)
+        ), "shared blue title or logo must survive rendering")
+
+    def test_agreement_prints_saved_seller_not_current_identity(self):
+        from dataclasses import replace
+        from morv.infra import shop
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        old = shop.Shop(name="اسم تجاري سابق", phone="01000000000", legal_kind="company",
+                        legal_name="شركة محفوظة", company_form="شركة شخص واحد",
+                        representative_name="مدير سابق", representative_role="مدير مفوض",
+                        commercial_register="12345", whatsapp="01000000002", hours="ساعات سابقة")
+        contract = replace(printing.sample_installment_contract(ClauseSet()), id=5,
+                           seller=shop.identity_snapshot(old))
+        doc = printing.installment_contract_document(contract)
+        current = shop.Shop(name="هوية حالية مختلفة", phone="01000000001",
+                            whatsapp="01000000003", hours="ساعات حالية")
+        shape = print_doc.SHAPES["a4"]
+        body = print_doc.render(current, doc, shape).toPlainText()
+        for value in ("شركة محفوظة", "مدير سابق", "12345", "اسم تجاري سابق", "ساعات سابقة"):
+            self.assertIn(value, body)
+        self.assertNotIn("هوية حالية مختلفة", body)
+        self.assertNotIn("ساعات حالية", body)
+        width, height = print_doc.content_px(shape)
+        _, foot, _ = print_doc._page_documents(current, doc, shape, width, height)
+        self.assertIsNotNone(foot)
+        self.assertIn("ساعات سابقة", foot.toPlainText())
+        self.assertNotIn("ساعات حالية", foot.toPlainText())
+        legacy = printing.installment_contract_document(replace(contract, seller=None))
+        self.assertIn("لم تحفظ هويته", print_doc.render(current, legacy, shape).toPlainText())
+
+    def test_contract_clause_size_is_bounded_and_single_page_has_no_number(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        shape = print_doc.SHAPES["a4"]
+        width, height = print_doc.content_px(shape)
+        short = printing.installment_contract_document(printing.sample_installment_contract(
+            ClauseSet(clauses=("شرط تجريبي قصير",))))
+        long = replace(short, agreement=replace(short.agreement,
+                       clauses=("شرط تجريبي طويل " * 100,) * 15))
+        with patch.object(print_doc, "_page_number_document", wraps=print_doc._page_number_document) as number:
+            body, _, body_h = print_doc._page_documents(_shop(), short, shape, width, height)
+            self.assertEqual(body.pageCount(), 1)
+            self.assertEqual(body_h, height)
+            self.assertEqual(body.find(short.agreement.clauses[0]).charFormat().fontPointSize(), 11)
+            self.assertFalse(print_doc.preview_image(_shop(), short, shape).isNull())
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "single.pdf"
+                print_doc.write_pdf(_shop(), short, str(path))
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            number.assert_not_called()
+        body, _, body_h = print_doc._page_documents(_shop(), long, shape, width, height)
+        self.assertGreater(body.pageCount(), 1)
+        self.assertLess(body_h, height)
+        self.assertEqual(body.find("شرط تجريبي طويل").charFormat().fontPointSize(), 10)
+        self.assertEqual(body.toPlainText().count("شرط تجريبي طويل"), 1500)
+        print(f"MORV-440-CLAUSES short=11pt long=10pt pages={body.pageCount()}", flush=True)
+
+    def test_contract_keeps_its_saved_custom_clause_heading(self):
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        saved = ClauseSet("عنوان خاص محفوظ", ("بند تجريبي",))
+        doc = printing.installment_contract_document(printing.sample_installment_contract(saved))
+        self.assertEqual(doc.agreement.heading, saved.title)
+        self.assertIn(saved.title, print_doc.body_html(_shop(), doc, print_doc.SHAPES["a4"]))
+
+    def test_contract_page_numbers_use_document_layout_at_printer_dpi(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        contract = printing.sample_installment_contract(ClauseSet(clauses=("بند تجريبي",) * 24))
+        doc = printing.installment_contract_document(contract, combined=True)
+        shape = print_doc.SHAPES["a4"]
+        width, height = print_doc.content_px(shape)
+        # Both PDF and raster preview must use the same logical text layout.
+        with patch.object(print_doc, "_page_number_document", wraps=print_doc._page_number_document) as numbering:
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "contract.pdf"
+                print_doc.write_pdf(_shop(), doc, str(path))
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            pages = print_doc.preview_page_count(_shop(), doc, shape)
+            self.assertGreaterEqual(pages, 2)
+            self.assertGreaterEqual(numbering.call_count, pages)
+            for index in range(pages):
+                footer = print_doc._page_number_document(_shop(), doc, shape, width, index, pages)
+                body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+                self.assertEqual(body.pageCount(), pages)
+                self.assertLessEqual(footer.size().height() + 2, height - body_h)
+                self.assertIn(f"{index + 1} / {pages}", footer.toPlainText())
+                self.assertFalse(print_doc.preview_image(_shop(), doc, shape, page_index=index).isNull())
+
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(), _shop())

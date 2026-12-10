@@ -27,7 +27,10 @@ KINDS = {
     "installment_receipt": ("customer", "installments.manage", "إيصال تحصيل قسط"),
     "sale_return": ("customer", "sales.return", "مرتجع بيع"),
     "purchase_return": ("supplier", "purchases.post", "مرتجع شراء"),
-    "installment_schedule": ("customer", "installments.manage", "جدول أقساط"),
+    "installment_schedule": ("customer", "installments.manage", "كشف حالة سداد الأقساط"),
+    "installment_contract": ("customer", "installments.manage", "عقد بيع بالتقسيط"),
+    "installment_original_schedule": ("customer", "installments.manage", "جدول سداد الأقساط الشهرية"),
+    "installment_bundle": ("customer", "installments.manage", "العقد وجدول السداد"),
     "installment_reminder": ("customer", "installments.manage", "تذكير بقسط"),
     "supplier_payment": ("supplier", "treasury.manage", "سند سداد مورد"),
 }
@@ -193,10 +196,14 @@ def _document(con, by, ref, party_kind):
         return _purchase(con, identity)
     if kind in ("installment_schedule", "installment_reminder"):
         return _schedule(con, identity, ref.row_no)
+    if kind in ("installment_contract", "installment_original_schedule", "installment_bundle"):
+        cid, = _one(con, "SELECT customer_id FROM installment_contracts WHERE id=?", (identity,))
+        contract = installment_view.get_contract(con, identity)
+        return cid, contract.number, contract
     if kind == "supplier_payment":
         return _payment(con, identity)
     if kind in ("customer_receipt", "installment_receipt"):
-        doc = whatsapp_receipts._document(con, kind, identity)
+        doc = whatsapp_receipts._document(con, kind, identity, by=by)
         return doc.customer_id, doc.number, doc
     if kind in ("sale_return", "purchase_return"):
         doc = whatsapp_returns._document(con, kind, identity)
@@ -317,7 +324,8 @@ def choices(con, by, scope, identity):
                                       (identity,), "supplier_payment")
         elif scope == "installment_schedule":
             users.require(con, by, "installments.manage", EmailError)
-            candidates.append((Ref(scope, identity), KINDS[scope][2]))
+            candidates.extend((Ref(kind, identity), KINDS[kind][2]) for kind in (
+                "installment_contract", "installment_original_schedule", "installment_bundle", scope))
             view = installment_view.collection_view(con, identity)
             candidates.extend((Ref("installment_reminder", identity, row_no=row.no), f"تذكير بالقسط {row.no}")
                               for row in view.rows if row.remaining > 0)

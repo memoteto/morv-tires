@@ -40,6 +40,7 @@ EXTRA_ACTIONS = {
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
     "sales.settings.change": "تغيير طرق الدفع وفئات الأسعار",
+    "installment.clauses.save": "تغيير شروط عقود التقسيط",
     "inventory.writedown.prepare": "إعداد تخفيض قيمة المخزون",
     "inventory.writedown.approve": "اعتماد تخفيض قيمة المخزون",
     "inventory.writedown.reject": "رفض تخفيض قيمة المخزون",
