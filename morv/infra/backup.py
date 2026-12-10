@@ -14,15 +14,17 @@ from pathlib import Path
 from uuid import uuid4
 
 from morv import APP_ID
+from morv.core import security
 from morv.core.licensing import LicenseError
 from morv.core.text import ltr
 from morv.infra import instance_lock, keystore, paths, private_files, settings, vault
+from morv.infra import users as users_db
 from morv.infra.db import migrator
 from morv.infra.db.connection import (_license_maintenance, db_path, license_readonly, open_db, open_reader,
                                      read_snapshot, require_connection_write, resolve_license_gate, transaction)
 from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
-from morv.infra.users import audit
+from morv.infra.users import User, audit
 
 KINDS = ("manual", "daily", "pre_migration", "safety")
 KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة"}
@@ -44,6 +46,10 @@ _TS = "%Y-%m-%d %H:%M:%S"
 
 class BackupError(RuntimeError):
     """Making, checking or restoring a backup failed."""
+
+
+class RestoreRecordError(BackupError):
+    """The restore completed but its audit row could not be written."""
 
 
 @dataclass
@@ -767,11 +773,41 @@ def _require_restore_license(license_gate: LicenseGate | None) -> None:
             raise BackupError(str(e)) from e
 
 
+def _require_restore_permission(db: Path, by: User | None) -> None:
+    """A database that already has users is replaced only by an active user holding backup.restore."""
+    if not _has_users(db):
+        return
+    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    try:
+        allowed = by is not None and users_db.has_permission(con, by, "backup.restore")
+    finally:
+        con.close()
+    if not allowed:
+        raise BackupError(f"لا تملك صلاحية: {security.PERMISSIONS['backup.restore']}")
+
+
+def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -> None:
+    """Write the audit row into the restored database, the only place it can survive the swap."""
+    if by is None:                                         # New device: the setup flow records it after migrating
+        return
+    detail = src.name + (f" (نسخة أمان: {safety.name})" if safety else "")
+    try:
+        con = sqlite3.connect(db, isolation_level=None, timeout=10)
+        try:
+            with transaction(con):
+                users_db.audit(con, by, "backup.restore", None, None, detail)
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        raise RestoreRecordError(f"استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: {e}") from e
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
-                 *, license_gate: LicenseGate | None = None) -> Path | None:
+                 *, license_gate: LicenseGate | None = None, by: User | None = None) -> Path | None:
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
     db = Path(db_path)
+    _require_restore_permission(db, by)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
     staged = db.with_name(db.name + ".restore-new")
@@ -822,18 +858,25 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             _save_device_key(dek)
         except BackupError as e:
             log.warning("استُعيدت البيانات لكن تعذّر حفظ مفتاح الجهاز: %s", e)
+    _record_restore(db, by, src, safety)                   # Last: its failure is reported only after the restore is whole
     return safety
 
 
 def _has_users(db_path) -> bool:
+    """False for a missing, user-less or genuinely corrupt file; a locked or unknown failure fails closed."""
     try:
         con = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
         try:
             return con.execute("SELECT count(*) FROM users").fetchone()[0] > 0
         finally:
             con.close()
-    except sqlite3.Error:
-        return False
+    except sqlite3.OperationalError as e:
+        msg = str(e).lower()
+        if "no such table" in msg or "unable to open" in msg or "malformed" in msg or "not a database" in msg:
+            return False
+        raise BackupError(_BUSY) from e
+    except sqlite3.DatabaseError:
+        return False                                       # Corrupt file: recovery must stay possible
 
 
 # ---------- Schedule and health ----------

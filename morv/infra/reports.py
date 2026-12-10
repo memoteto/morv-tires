@@ -530,16 +530,21 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
             "JOIN customers cu ON cu.id = o.customer_id ORDER BY o.opening_date DESC, o.id DESC", {"end": end}):
         due = (date.fromisoformat(day) + timedelta(days=days)).isoformat()
         invoices.setdefault(cid, [name, []])[1].insert(0, [None, due, amount])   # the opening is the oldest debt
-    for sid, refunded in con.execute(
-            f"SELECT r.sale_id, sum({customer_receipts.CREDIT_PART}) FROM sale_returns r WHERE r.return_date <= ? "
-            "GROUP BY r.sale_id", (end,)):
-        if sid in by_sale:
-            by_sale[sid][2] -= min(refunded, by_sale[sid][2])
     settled: dict[int, int] = {}
+    for sid, cid, refunded in con.execute(
+            f"SELECT r.sale_id, s.customer_id, sum({customer_receipts.CREDIT_PART}) FROM sale_returns r "
+            "JOIN sales s ON s.id = r.sale_id WHERE r.return_date <= ? AND s.customer_id IS NOT NULL "
+            "GROUP BY r.sale_id", (end,)):
+        take = min(refunded, by_sale[sid][2]) if sid in by_sale else 0
+        if sid in by_sale:
+            by_sale[sid][2] -= take
+        # A credit refund beyond the invoice's own credit still lowers the customer's balance
+        if refunded > take:
+            settled[cid] = settled.get(cid, 0) + refunded - take
     for cid, net in con.execute(
             "SELECT customer_id, sum(CASE kind WHEN 'receipt' THEN amount ELSE -amount END) "
             "FROM customer_receipts WHERE receipt_date <= ? GROUP BY customer_id", (end,)):
-        settled[cid] = net
+        settled[cid] = settled.get(cid, 0) + net
     for cid, net in con.execute(
             "SELECT d.customer_id, sum(CASE WHEN d.kind = 'apply' THEN d.amount WHEN d.kind = 'reversal' "
             "AND o.kind = 'apply' THEN -d.amount ELSE 0 END) FROM customer_deposits d "

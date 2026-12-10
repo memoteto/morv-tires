@@ -323,10 +323,3 @@ def current(con: sqlite3.Connection) -> tuple | None:
         "SELECT o.id, o.number, o.opening_date, (SELECT count(*) FROM opening_balance_lines WHERE opening_id = o.id) "
         "FROM opening_balances o WHERE o.kind = 'opening' "
         "AND NOT EXISTS (SELECT 1 FROM opening_balances r WHERE r.reverses_id = o.id)").fetchone()
-
-
-def opening_of(con: sqlite3.Connection, kind: str, party_id: int) -> int:
-    """The live opening balance of one customer or supplier, zero when none or reversed."""
-    column = "customer_id" if kind == "customer" else "supplier_id"
-    return con.execute(f"SELECT coalesce(sum(amount), 0) FROM active_opening_lines WHERE {column}=?",
-                       (party_id,)).fetchone()[0]
