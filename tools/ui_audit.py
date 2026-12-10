@@ -936,8 +936,11 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     page.open_form_for_sale(sale.id)
     form = page.form_page
     form.national_id.setText("29001011201234")
-    form._set_clauses(installment_clauses.ClauseSet("بنود وشروط وأحكام العقد",
-                                                 ("بند تجريبي أول", "بند تجريبي ثان")))
+    # Match the owner's twelve-clause layout case with synthetic, non-contractual text.
+    clauses = tuple(f"نص تجريبي للبند {i} لاختبار قياس التفاف النص ووضوح الطباعة "
+                    "وتوزيع مساحة البيانات والتوقيعات في المستند المطبوع."
+                    for i in range(1, 13))
+    form._set_clauses(installment_clauses.ClauseSet("بنود وشروط وأحكام العقد", clauses))
     form.clause_control.refresh()
     _capture_checked(win, app, out, f"page_installment_contract_{tag}", report, stable_table=form.view)
     dialog = ClauseDialog(win, form.clauses, form._set_clauses)
@@ -955,6 +958,14 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     for name, doc in (("contract", printing.installment_contract_document(contract)),
                       ("schedule", printing.installment_schedule_document(contract)),
                       ("bundle", printing.installment_contract_document(contract, combined=True))):
+        shape = print_doc.SHAPES["a4"]
+        count = print_doc.preview_page_count(identity, doc, shape)
+        print(f"MORV-440-PRINT {tag} {name}: {count} pages", flush=True)
+        print_doc.write_pdf(identity, doc, str(out / f"installment_{name}_{tag}.pdf"))
+        for index in range(count):
+            image = print_doc.preview_image(identity, doc, shape, page_index=index)
+            if not image.save(str(out / f"installment_{name}_{tag}_p{index + 1}.png")):
+                raise RuntimeError("audit: failed saving printed page")
         preview = printing.PrintPreview(win, identity, doc, allow_export=True)
         try:
             preview.show()
@@ -969,6 +980,7 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
         history.show()
         app.processEvents()
         history.view.columns.reflow()
+        from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         index = history.model.index(0, 0)
         history.view.scrollTo(index)
@@ -980,6 +992,10 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
                          dialog=True, screen_h=screen_h)
         if history.selected() is None or history.selected().id != payment.id:
             raise RuntimeError("audit: posted receipt is missing from the history")
+        history.tabs.setCurrentIndex(0)
+        _capture_checked(history, app, out, f"dlg_installment_statement_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+        history.tabs.setCurrentIndex(1)
         receipt = installment_view.payment_receipt(con, by, payment.id)
         preview = printing.PrintPreview(win, print_doc.receipt_identity(shop.load(con)),
                                         printing.receipt_document(receipt), allow_export=True)

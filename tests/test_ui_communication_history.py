@@ -89,7 +89,7 @@ class DocumentPaginationUiTest(unittest.TestCase):
                     communication_history, "channels", return_value=("whatsapp",)), patch.object(
                     module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch, patch.object(
                     installment_view, "collection_view", return_value=SimpleNamespace(
-                        rows=(), paid_total=0, remaining_total=0)), patch(
+                        rows=(), paid_total=0, remaining_total=0, customer_name="Test", number="IC-TEST")), patch(
                     "morv.ui.whatsapp_receipt_dialogs.whatsapp_receipts.receipt_recipient",
                     side_effect=WhatsAppError("Not configured")), patch(
                     "morv.ui.whatsapp_receipt_dialogs.prepare", side_effect=EmailError("Not configured")):

@@ -170,11 +170,11 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         def action_for(contract_id):
             listing.show_preview_id(contract_id)
             actions = {b.text(): b for _, buttons in listing._action_groups for b in buttons}
-            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "سجل التحصيلات", "طباعة"})
-            self.assertTrue(actions["سجل التحصيلات"].isEnabled())
+            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "طباعة"})
+            self.assertTrue(actions["كشف حساب العقد"].isEnabled())
             self.assertEqual({a.text() for a in actions["طباعة"].menu().actions()},
                              {"طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})
-            return actions["سجل التحصيلات"]
+            return actions["كشف حساب العقد"]
 
         def inspect(expected_ids, whatsapp_allowed):
             def run(dialog):
@@ -193,6 +193,15 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                     click_history_row(dialog, 0)
                     self.assertTrue(dialog.print_button.isEnabled())
                     self.assertEqual(dialog.preview_button.isEnabled(), whatsapp_allowed)
+                    self.assertEqual(dialog.model.columnCount(), 4)
+                    self.assertIn(dialog.selected().at[11:], dialog.receipt_date(dialog.selected()))
+                    dialog.tabs.setCurrentIndex(0)
+                    self.assertTrue(dialog.statement_view.isVisible())
+                    self.assertFalse(dialog.view.isVisible())
+                    self.assertEqual(sum(r.paid for r in dialog.statement_model.rows),
+                                     sum(r.amount for r in dialog.model.rows))
+                    dialog.tabs.setCurrentIndex(1)
+                    self.assertTrue(dialog.view.isVisible())
                     with patch("morv.ui.printing.PrintPreview") as preview:
                         dialog.print_button.click()
                         self.assertEqual(preview.call_args.args[2].number, f.payment.number)

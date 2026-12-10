@@ -155,6 +155,8 @@ class InstallmentReceiptTest(unittest.TestCase):
         data = self.preview()
         doc = data.document
         self.assertEqual(doc.amount, self.payment.amount)
+        self.assertEqual(doc.at, self.con.execute("SELECT at FROM installment_payments WHERE id=?",
+                                                  (doc.id,)).fetchone()[0])
         self.assertEqual(doc.number, self.payment.number)
         self.assertGreater(len(doc.allocations), 1)
         self.assertEqual(sum(row[2] for row in doc.allocations), doc.amount)

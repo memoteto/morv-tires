@@ -233,7 +233,7 @@ class ContractsPage(ListPage):
             [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2] + r[6])), ltr(fmt(r[3])), ltr(fmt(r[4])),
               *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
             column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
-            flow_rows=True)
+            keep_table=True, flow_rows=True)
         primary = None
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
@@ -249,10 +249,11 @@ class ContractsPage(ListPage):
         from morv.ui.email_documents import can_open, open_documents
         specs = []
         if self.can_edit():
-            specs.append(("installment.receipts.history", "سجل التحصيلات",
+            specs.append(("installment.receipts.history", "كشف حساب العقد",
                           lambda: self.preview_receipts(row_id), "fa6-clock"))
-        specs.append(("installment.statement.print", "كشف حساب العقد",
-                      lambda: self.preview_statement(row_id), "fa6-file-pdf"))
+        else:
+            specs.append(("installment.statement.print", "كشف حساب العقد",
+                          lambda: self.preview_statement(row_id), "fa6-file-pdf"))
         if can_open(self.session, "installment_schedule", row_id):
             specs.append(("installment.email.documents", "إرسال بالبريد",
                           lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))

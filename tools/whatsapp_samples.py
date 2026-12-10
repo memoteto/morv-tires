@@ -498,7 +498,7 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
         listing.show_preview_id(contract_id)
         settle(app)
         actions = [b for _, buttons in listing._action_groups for b in buttons]
-        action = next((b for b in actions if b.text() == "سجل التحصيلات"), None)
+        action = next((b for b in actions if b.text() == "كشف حساب العقد"), None)
         if action is None or not action.isEnabled() or not action.isVisible():
             raise RuntimeError(f"audit: receipt contract entry point missing at {tag}")
         if not listing.preview_footer.rect().contains(

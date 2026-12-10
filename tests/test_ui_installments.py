@@ -351,10 +351,7 @@ class InstallmentsUiTest(unittest.TestCase):
         p.list_page.show_preview_id(row_id)
         table = p.list_page.preview_body.findChild(QTableView, "summaryTable")
         self.assertIsNotNone(table)
-        from morv.ui.summary_widgets import SummaryAdaptiveTable
-        adaptive = table.parentWidget()
-        self.assertIsInstance(adaptive, SummaryAdaptiveTable)
-        self.assertIsNone(adaptive.cards_scroll)
+        self.assertIs(table.parentWidget(), p.list_page.preview_body)
         self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.assertEqual(table.model().columnCount(), 5)
         self.assertEqual(table.model().rowCount(), 10)

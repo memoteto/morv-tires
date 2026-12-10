@@ -173,6 +173,7 @@ class ReceiptDocument:
     amount: int
     contract_number: str = ""
     allocations: tuple[tuple[int, str, int], ...] = ()
+    at: str = ""
 
 
 def payment_receipt(con, by, payment_id):
@@ -182,7 +183,7 @@ def payment_receipt(con, by, payment_id):
         if type(payment_id) is not int or payment_id <= 0:
             raise ReceiptError("هوية الإيصال غير صالحة")
         row = con.execute(
-            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id "
+            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id,p.at "
             "FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
             "JOIN customers c ON c.id=k.customer_id WHERE p.id=?", (payment_id,)).fetchone()
         if row is None:
@@ -190,11 +191,11 @@ def payment_receipt(con, by, payment_id):
         allocations = tuple(con.execute(
             "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
             "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
-            (payment_id, row[-1])).fetchall())
+            (payment_id, row[-2])).fetchall())
         if (not allocations or sum(line[2] for line in allocations) != row[6]
                 or row[5] not in METHOD_LABELS or type(row[6]) is not int or row[6] <= 0):
             raise ReceiptError("توزيع التحصيل لا يطابق مبلغ الإيصال؛ راجع المستند")
-        return ReceiptDocument("installment_receipt", *row[:-1], allocations)
+        return ReceiptDocument("installment_receipt", *row[:-2], allocations, at=row[-1])
 
 
 def payment_receipts(con, by, contract_id, *, offset=0, limit=100):

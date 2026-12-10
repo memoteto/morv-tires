@@ -1,4 +1,6 @@
 """Review posted installment receipts and use authorized print or communication actions."""
+from PySide6.QtWidgets import QTabBar
+
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
@@ -15,23 +17,43 @@ from morv.ui.widgets import icon_button, muted, space_button_icon
 
 class InstallmentReceiptsDialog(PagedDocumentTableDialog):
     def __init__(self, session, contract_id, parent=None):
-        super().__init__("سجل تحصيلات العقد", parent)
+        super().__init__("كشف حساب العقد", parent)
         self.session, self.contract_id, self.offset = session, contract_id, 0
-        self.body.addWidget(muted("اختر عملية تحصيل للاطلاع على إيصالها أو طباعته أو إرساله."))
+        view = installment_view.collection_view(session.con, contract_id)
+        self.body.addWidget(muted(f"{view.customer_name} · {ltr(view.number)}"))
+        self.tabs = QTabBar()
+        self.tabs.addTab("الأقساط وحالة السداد")
+        self.tabs.addTab("التحصيلات")
+        self.tabs.setExpanding(False)
+        self.tabs.setCurrentIndex(1)
+        self.body.addWidget(self.tabs)
         self.count = muted("")
         self.body.addWidget(self.count)
-        view = installment_view.collection_view(session.con, contract_id)
         self.add_document_metrics((
             ("إجمالي الأقساط بعد التسويات", ltr(fmt(sum(r.amount for r in view.rows)))),
             ("المحصّل", ltr(fmt(view.paid_total))),
             ("المتبقي", ltr(fmt(view.remaining_total))),
         ))
         self.model = TupleModel([
-            ("رقم الإيصال", lambda doc: ltr(doc.number)), ("التاريخ", lambda doc: ltr(doc.day)),
+            ("رقم الإيصال", lambda doc: ltr(doc.number)), ("التاريخ والوقت", self.receipt_date),
             ("المبلغ المحصّل", lambda doc: ltr(fmt(doc.amount))),
             ("طريقة الدفع", lambda doc: installment_view.METHOD_LABELS[doc.method]),
         ])
-        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 2, 2: 2, 3: 1})
+        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 2, 2: 2, 3: 1},
+                                         multiline_rows=True)
+        self.statement_model = TupleModel([
+            ("القسط", lambda row: ltr(str(row.no))),
+            ("الاستحقاق", lambda row: ltr(row.due_date)),
+            ("المبلغ", lambda row: ltr(fmt(row.amount))),
+            ("المسدّد", lambda row: ltr(fmt(row.paid))),
+            ("المتبقي", lambda row: ltr(fmt(row.remaining))),
+            ("الحالة", lambda row: row.status),
+        ])
+        self.statement_model.reset_rows(view.rows)
+        self.statement_view = self.read_only_table(self.statement_model, self.body,
+                                                   {0: 1, 1: 2, 2: 2, 3: 2, 4: 2, 5: 2})
+        self.statement_button = icon_button("معاينة كشف الحساب", "fa6-print")
+        self.statement_button.clicked.connect(self.print_statement)
         self.print_button = icon_button("معاينة الإيصال", "fa6-print")
         self.print_button.clicked.connect(self.print_selected)
         self.email_button = icon_button("البريد الإلكتروني", "fa6-envelope")
@@ -40,9 +62,41 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.preview_button.setAutoDefault(False)
         space_button_icon(self.preview_button)
         self.preview_button.clicked.connect(self.preview_selected)
-        self.add_page_footer(self.print_button, extra_actions=(self.preview_button, self.email_button),
+        self.add_page_footer(self.print_button,
+                             extra_actions=(self.preview_button, self.email_button, self.statement_button),
                              compact=True)
+        self.tabs.currentChanged.connect(self.change_tab)
         self.reload()
+        self.change_tab(self.tabs.currentIndex())
+
+    @staticmethod
+    def receipt_date(doc):
+        day = ltr(doc.day)
+        if not doc.at:
+            return day
+        if doc.at[:10] == doc.day:
+            return day + "\n" + ltr(doc.at[11:])
+        return day + "\n" + "سُجل: " + ltr(doc.at)
+
+    def change_tab(self, index):
+        receipts = index == 1
+        for widget in (self.view, self.count, self.print_button, self.preview_button, self.email_button):
+            widget.setVisible(receipts)
+        self.statement_view.setVisible(not receipts)
+        self.statement_button.setVisible(not receipts)
+        multiple = receipts and (self.offset > 0 or self.next.isEnabled())
+        self.previous.setVisible(multiple)
+        self.next.setVisible(multiple)
+        if self.isVisible():
+            active = self.view if receipts else self.statement_view
+            active.columns.reflow()
+            self._fit_history_content()
+
+    def print_statement(self):
+        view = installment_view.collection_view(self.session.con, self.contract_id)
+        identity = print_doc.a4_identity(shop.load(self.session.con))
+        printing.PrintPreview(self, identity, printing.installment_statement_document(view),
+                              allow_export=True).exec()
 
     def update_selection(self, *_args):
         record = self.selected()

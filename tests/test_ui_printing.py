@@ -89,7 +89,11 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertIn("توقيع المشتري", html)
         self.assertIn("الطرف الأول — البائع", html)
         self.assertIn("الطرف الثاني — المشتري", html)
-        self.assertIn("توقيع البائع وختم المنشأة", html)
+        self.assertIn("توقيع البائع", html)
+        self.assertNotIn("ختم المنشأة", html)
+        self.assertNotIn(print_doc.BLUE, html)
+        self.assertNotIn(print_doc.FILL, html)
+        self.assertNotIn("border:1px", html)
         self.assertNotIn("توقيع الضامن", html)
         guaranteed = printing.installment_contract_document(replace(
             contract, guarantor_name="ضامن تجريبي", guarantor_nid="29001011201234"))
@@ -137,6 +141,39 @@ class SaleDocumentTest(unittest.TestCase):
             self.assertTrue(branding.show_policy)
             self.assertFalse(print_doc.preview_image(identity, doc, print_doc.SHAPES[paper]).isNull())
             self.assertIn("200.00", print_doc.body_html(identity, doc, print_doc.SHAPES[paper]))
+
+    def test_agreement_has_monochrome_render_and_preserves_all_clauses(self):
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        clauses = tuple(f"نص تجريبي للبند {i} لاختبار قياس التفاف النص ووضوح الطباعة "
+                        "وتوزيع مساحة البيانات والتوقيعات في المستند المطبوع."
+                        for i in range(1, 13))
+        doc = printing.installment_contract_document(printing.sample_installment_contract(ClauseSet(clauses=clauses)))
+        shape = print_doc.SHAPES["a4"]
+        html = print_doc.body_html(_shop(), doc, shape)
+        self.assertEqual(doc.agreement.clauses, clauses)
+        self.assertNotIn(print_doc.FILL, html)
+        self.assertNotIn(print_doc.BLUE, html)
+        self.assertNotIn("ختم المنشأة", html)
+        self.assertIn("توقيع البائع", html)
+        self.assertIn("توقيع المشتري", html)
+        width, height = print_doc.content_px(shape)
+        body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+        self.assertGreater(body_h, 0)
+        self.assertLessEqual(body.idealWidth(), width + 1)
+        pages = print_doc.preview_page_count(_shop(), doc, shape)
+        print(f"MORV-440-PRINT fixture: pages={pages}, body={body.size().height()}, limit={body_h}",
+              flush=True)
+        for index in range(pages):
+            image = print_doc.preview_image(_shop(), doc, shape, page_index=index)
+            self.assertFalse(image.isNull())
+            # Rendered ink must have no chromatic pixels, including the logo resource.
+            for y in range(0, image.height(), 5):
+                for x in range(0, image.width(), 5):
+                    color = image.pixelColor(x, y)
+                    self.assertEqual(color.red(), color.green())
+                    self.assertEqual(color.green(), color.blue())
 
     def test_contract_page_numbers_use_document_layout_at_printer_dpi(self):
         from pathlib import Path

@@ -273,8 +273,8 @@ class DocumentTableDialog(Modal):
         return view
 
     @staticmethod
-    def read_only_table(model, layout, weights):
-        return read_only_table(model, layout, weights)
+    def read_only_table(model, layout, weights, *, multiline_rows=False):
+        return read_only_table(model, layout, weights, multiline_rows=multiline_rows)
 
     @staticmethod
     def amount_row(layout, caption, *, strong=False):
@@ -324,17 +324,15 @@ class PagedDocumentTableDialog(DocumentTableDialog):
         if not self.isVisible():
             return
         self.body.activate()
-        header = self.view.horizontalHeader()
-        rows_height = self.view.verticalHeader().length()
-        table_height = max(LAYOUT["document_table_min"], header.sizeHint().height()
-                           + rows_height + 2 * self.view.frameWidth())
         margins = self.body.contentsMargins()
         heights = []
         for i in range(self.body.count()):
             item = self.body.itemAt(i)
             widget = item.widget()
-            if widget is self.view:
-                heights.append(table_height)
+            if isinstance(widget, QTableView) and widget.isVisibleTo(self):
+                header = widget.horizontalHeader()
+                heights.append(max(LAYOUT["document_table_min"], header.sizeHint().height()
+                                   + widget.verticalHeader().length() + 2 * widget.frameWidth()))
             elif widget is not None and widget.isVisibleTo(self):
                 hint = widget.sizeHint().height()
                 heights.append(max(hint, widget.heightForWidth(widget.width()))

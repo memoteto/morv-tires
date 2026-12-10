@@ -311,7 +311,15 @@ def fit_table_rows(table):
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     header = table.horizontalHeader()
     height = header.sizeHint().height() + table.verticalHeader().length()
-    table.setFixedHeight(height + 2 * table.frameWidth() + 2)
+    bar = table.horizontalScrollBar()
+    if bar.maximum() > 0 or header.length() > table.viewport().width():
+        height += bar.sizeHint().height()
+    height += 2 * table.frameWidth() + 2
+    if table.minimumHeight() != height or table.maximumHeight() != height:
+        table.setFixedHeight(height)
+    if not getattr(table, "_flow_rows_connected", False):
+        table._flow_rows_connected = True
+        bar.rangeChanged.connect(lambda *_: fit_table_rows(table))
 
 
 def add_table(layout, headers: list[str], rows: list[tuple], *,
@@ -375,7 +383,7 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
     return table
 
 
-def read_only_table(model, layout, weights):
+def read_only_table(model, layout, weights, *, multiline_rows=False):
     """Own the shared table styling for bounded document drafts, histories and summaries."""
     view = QTableView()
     view.setObjectName("summaryTable")
@@ -388,5 +396,5 @@ def read_only_table(model, layout, weights):
     view.verticalHeader().hide()
     view.setMinimumHeight(LAYOUT["document_table_min"])
     layout.addWidget(view, 1)
-    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=False)
+    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=multiline_rows)
     return view

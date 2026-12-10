@@ -190,14 +190,16 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
             f"{shop.name}</div>"
             f"<div align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{shop.activity}</div>"
             f"{tax}{_header_contact(shop, shape, 'right') if doc.contact_in_header else ''}</td>")
+    title = (f"<div align='left' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 12)}'>"
+             f"{escape(doc.title)}</div>") if not doc.agreement else ""
     doc_block = (f"<td width='32%' valign='middle' align='left' dir='ltr'>"
-                 f"<div align='left' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 16 if doc.agreement else 12)}'>"
-                 f"{doc.title}</div>"
+                 f"{title}"
                  f"<div align='left' style='color:{INK};font-size:{_pt(shape, 9.5)}'>{doc.number}</div>"
                  f"<div align='left' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{doc.date}</div></td>")
     # The wrapper runs LTR so the cells land where the design puts them whatever Qt does with RTL tables.
     return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'>"
-            f"<tr>{doc_block}{name}{logo}</tr></table>{_band(BLUE, 1.4)}")
+            f"<tr>{doc_block}{name}{logo}</tr></table>"
+            + (_band(BLUE, 1.4) if not doc.agreement else ""))
 
 
 def _info_box(doc: Document, shape: Shape) -> str:
@@ -419,17 +421,61 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
 
 
 def _agreement_section(title, shape):
-    return (_gap(6) + f"<div dir='rtl' style='font-weight:bold;color:{INK};"
-            f"font-size:{_pt(shape, 12)}'>{escape(title)}</div>" + _band(LINE))
+    return (_gap(4) + f"<div dir='rtl' align='right' style='font-weight:bold;"
+            f"font-size:{_pt(shape, 12)}'>{escape(title)}</div>")
 
 
 def _agreement_card(title, entries, shape):
-    lines = "".join(f"<div dir='rtl' style='font-size:{_pt(shape, 10.5)}'>"
+    lines = "".join(f"<div dir='rtl' align='right' style='font-size:{_pt(shape, 10)}'>"
                     f"<b>{escape(label)}:</b> {escape(str(value) or '—')}</div>"
                     for label, value in entries)
-    return (f"<table width='100%' cellspacing='0' cellpadding='6' style='border:1px solid {LINE}'><tr>"
-            f"<td valign='top' align='right' dir='rtl'><div style='font-weight:bold;color:{INK};"
-            f"font-size:{_pt(shape, 11.5)}'>{escape(title)}</div>{_band(LINE)}{lines}</td></tr></table>")
+    return (f"<div dir='rtl' align='right' style='font-weight:bold;font-size:{_pt(shape, 11.5)}'>"
+            f"{escape(title)}</div>{lines}")
+
+
+def _agreement_financial(doc, shape):
+    """Measure both label and value before assigning widths."""
+    groups = ([(label, value if "ج.م" in value else value + " ج.م")
+               for label, value in doc.totals[:-1]], doc.info)
+    font = print_font(shape)
+    font.setPointSizeF(9.5 * shape.scale)
+    measure = QTextDocument()
+    measure.setDocumentMargin(0)
+    measure.setDefaultFont(font)
+
+    def width(text):
+        measure.setPlainText(str(text))
+        measure.setTextWidth(-1)
+        return int(measure.idealWidth()) + 1
+
+    def needs(entries):
+        return (max((width(label + ":") for label, _ in entries), default=0) + 8,
+                max((width(value) for _, value in entries), default=0) + 8)
+
+    def panel(entries, space):
+        _, value_width = needs(entries)
+        label_percent = max(1, min(90, (space - value_width) * 100 // max(1, space)))
+        rows = "".join(
+            f"<tr><td width='{100 - label_percent}%' dir='rtl' align='left' valign='top' "
+            f"style='font-size:{_pt(shape, 9.5)}'>"
+            f"{escape(str(value))}</td><td width='{label_percent}%' dir='rtl' align='right' valign='top' "
+            f"style='font-size:{_pt(shape, 9.5)}'>"
+            f"{escape(label)}:</td></tr>" for label, value in entries)
+        return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr' "
+                f"style='font-size:{_pt(shape, 9.5)}'>{rows}</table>")
+
+    available = int(content_px(shape)[0])
+    right_need, left_need = (sum(needs(entries)) for entries in groups)
+    if right_need + left_need + 16 > available:
+        return "".join(panel(entries, available) for entries in groups)
+    remaining = available - 16 - right_need - left_need
+    right_width = right_need + remaining // 2
+    left_width = left_need + remaining - remaining // 2
+    return (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
+            f"<td width='{left_width * 100 // available}%' valign='top'>{panel(groups[1], left_width)}</td>"
+            f"<td width='16'></td>"
+            f"<td width='{right_width * 100 // available}%' valign='top'>{panel(groups[0], right_width)}</td>"
+            f"</tr></table>")
 
 
 def _agreement_body(shop, doc, shape):
@@ -444,15 +490,13 @@ def _agreement_body(shop, doc, shape):
     parties = (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
                f"<td width='49%' valign='top'>{left}</td><td width='2%'></td>"
                f"<td width='49%' valign='top'>{right}</td></tr></table>")
-    body = _sheet_head(shop, doc, shape) + _gap(8) + parties
+    body = _sheet_head(shop, doc, shape) + _agreement_section(doc.title, shape) + _gap(4) + parties
     if agreement.guarantor:
         body += _gap(6) + _agreement_card("الضامن", agreement.guarantor, shape)
     body += _agreement_section("البيانات المالية وشروط التقسيط", shape)
-    entries = doc.info + [(label, value if 'ج.م' in value else value + ' ج.م')
-                          for label, value in doc.totals[:-1]]
-    body += _info_box(replace(doc, info=entries, intro=""), shape)
+    body += _agreement_financial(doc, shape)
     label, value = doc.totals[-1]
-    body += (f"<table width='100%' cellspacing='0' cellpadding='6' bgcolor='{FILL}' dir='ltr'><tr>"
+    body += (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'><tr>"
              f"<td align='left' style='font-weight:bold;font-size:{_pt(shape, 12)}'>{escape(value)}</td>"
              f"<td dir='rtl' align='right' style='font-weight:bold;font-size:{_pt(shape, 12)}'>"
              f"{escape(label)}</td></tr></table>")
@@ -464,9 +508,9 @@ def _agreement_body(shop, doc, shape):
     else:
         for i, clause in enumerate(agreement.clauses, 1):
             text = escape(clause).replace(chr(10), "<br>")
-            body += (f"<p dir='rtl' align='right' style='font-size:{_pt(shape, 11)};"
-                     f"margin-top:4px;margin-bottom:4px'>{i}. {text}</p>")
-    labels = ["توقيع البائع وختم المنشأة", "توقيع المشتري"]
+            body += (f"<p dir='rtl' align='right' style='font-size:{_pt(shape, 10)};"
+                     f"margin-top:1px;margin-bottom:1px'>{i}. {text}</p>")
+    labels = ["توقيع البائع", "توقيع المشتري"]
     if agreement.guarantor:
         labels.append("توقيع الضامن")
     cells = "".join(f"<td width='{100 // len(labels)}%' align='center' valign='top' dir='rtl'>"
@@ -487,11 +531,26 @@ def _sheet_body(shop, doc, shape):
     return body
 
 
+def _monochrome(html):
+    # Change presentation attributes only, not the wording of a signed contract.
+    colors = {BLUE: "#000000", INK: "#000000", MUTED: "#000000",
+              LINE: "#B0B0B0", DASH: "#B0B0B0", FILL: "#FFFFFF"}
+
+    def convert(match):
+        tag = match.group()
+        for original, neutral in colors.items():
+            tag = tag.replace(original, neutral)
+        return tag
+
+    return re.sub(r"<[^>]+>", convert, html)
+
+
 def body_html(shop, doc: Document, shape: Shape) -> str:
     if shape.roll:
         return _shell(_roll(shop, doc, shape)
                       + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header))
-    return _shell(_sheet_body(shop, doc, shape))
+    html = _shell(_sheet_body(shop, doc, shape))
+    return _monochrome(html) if doc.agreement else html
 
 
 def footer_html(shop, shape: Shape, *, contact_in_header=False) -> str:
@@ -506,7 +565,8 @@ def document_html(shop, doc: Document, shape: Shape) -> str:
     if shape.roll:
         return body_html(shop, doc, shape)
     inner = _sheet_body(shop, doc, shape) + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header)
-    return _shell(inner)
+    html = _shell(inner)
+    return _monochrome(html) if doc.agreement else html
 
 
 def print_font(shape: Shape) -> QFont:
@@ -523,19 +583,26 @@ def page_layout(shape: Shape) -> QPageLayout:
     return QPageLayout(size, QPageLayout.Orientation.Portrait, margin, QPageLayout.Unit.Millimeter)
 
 
-def _load_images(text: QTextDocument, shop) -> None:
+def _load_images(text: QTextDocument, shop, *, monochrome=False) -> None:
     """Qt draws an image on paper only from a resource it holds, never from a file path in the markup."""
     for name in FOOT_ICONS:
-        image = icons.icon(name, MUTED, 48).pixmap(48, 48).toImage()
+        image = icons.icon(name, "#000000" if monochrome else MUTED, 48).pixmap(48, 48).toImage()
         text.addResource(QTextDocument.ResourceType.ImageResource, QUrl(f"{ICON_URL}{name}"), image)
     if shop.logo_path:
-        text.addResource(QTextDocument.ResourceType.ImageResource, QUrl(LOGO_URL),
-                         QImage(str(shop.logo_path)))
+        image = QImage(str(shop.logo_path))
+        if monochrome and not image.isNull():
+            white = QImage(image.size(), QImage.Format.Format_RGB32)
+            white.fill(Qt.GlobalColor.white)
+            painter = QPainter(white)
+            painter.drawImage(0, 0, image)
+            painter.end()
+            image = white.convertToFormat(QImage.Format.Format_Grayscale8)
+        text.addResource(QTextDocument.ResourceType.ImageResource, QUrl(LOGO_URL), image)
 
 
-def _layout(html: str, shop, shape: Shape, width_px: float) -> QTextDocument:
+def _layout(html: str, shop, shape: Shape, width_px: float, *, monochrome=False) -> QTextDocument:
     text = QTextDocument()
-    _load_images(text, shop)
+    _load_images(text, shop, monochrome=monochrome)
     text.setDefaultFont(print_font(shape))
     text.setDocumentMargin(0)
     text.setTextWidth(width_px)
@@ -546,7 +613,8 @@ def _layout(html: str, shop, shape: Shape, width_px: float) -> QTextDocument:
 def render(shop, doc: Document, shape: Shape) -> QTextDocument:
     layout = page_layout(shape)
     size = layout.paintRectPixels(96).size().toSizeF()
-    text = _layout(document_html(shop, doc, shape), shop, shape, size.width())
+    text = _layout(document_html(shop, doc, shape), shop, shape, size.width(),
+                   monochrome=bool(doc.agreement))
     text.setPageSize(size)
     return text
 
@@ -563,18 +631,20 @@ def _page_number_document(shop, doc, shape, width_px, index, pages):
     text = escape(f"{doc.number}  |  {index + 1} / {pages}")
     html = _shell(f"<div dir='ltr' align='center' style='font-size:{_pt(shape, 8.5)};"
                   f"color:{MUTED}'>{text}</div>")
-    return _layout(html, shop, shape, width_px)
+    return _layout(_monochrome(html), shop, shape, width_px, monochrome=True)
 
 
 def _page_documents(shop, doc, shape, width_px, height_px):
     """One pagination path for printer and preview."""
     foot_html = footer_html(shop, shape, contact_in_header=doc.contact_in_header)
-    foot = _layout(foot_html, shop, shape, width_px) if foot_html else None
+    if doc.agreement:
+        foot_html = _monochrome(foot_html)
+    foot = _layout(foot_html, shop, shape, width_px, monochrome=bool(doc.agreement)) if foot_html else None
     foot_h = (foot.size().height() + 8) if foot else 0
     if doc.agreement and not shape.roll:
         foot_h += _page_number_document(shop, doc, shape, width_px, 0, 1).size().height() + 4
     body_h = max(60.0, height_px - foot_h)
-    body = _layout(body_html(shop, doc, shape), shop, shape, width_px)
+    body = _layout(body_html(shop, doc, shape), shop, shape, width_px, monochrome=bool(doc.agreement))
     body.setPageSize(QSizeF(width_px, body_h))
     return body, foot, body_h
 
