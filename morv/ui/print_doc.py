@@ -89,6 +89,10 @@ def a4_identity(branding, *, show_policy=False):
     return replace(branding, paper="a4", show_policy=show_policy)
 
 
+def receipt_identity(branding):
+    return replace(branding, show_policy=False)
+
+
 def _pt(shape: Shape, size: float) -> str:
     return f"{round(size * shape.scale, 1)}pt"
 
@@ -552,13 +556,23 @@ def content_px(shape: Shape) -> tuple[float, float]:
     return rect.width(), rect.height()
 
 
+def _page_number_document(shop, doc, shape, width_px, index, pages):
+    # Use the same logical 96-DPI document layout as the rest of the sheet.
+    # QPainter point-sized fonts on a high-resolution printer are device-DPI sized
+    # before the existing painter scale and would scale a second time.
+    text = escape(f"{doc.number}  |  {index + 1} / {pages}")
+    html = _shell(f"<div dir='ltr' align='center' style='font-size:{_pt(shape, 8.5)};"
+                  f"color:{MUTED}'>{text}</div>")
+    return _layout(html, shop, shape, width_px)
+
+
 def _page_documents(shop, doc, shape, width_px, height_px):
     """One pagination path for printer and preview."""
     foot_html = footer_html(shop, shape, contact_in_header=doc.contact_in_header)
     foot = _layout(foot_html, shop, shape, width_px) if foot_html else None
     foot_h = (foot.size().height() + 8) if foot else 0
     if doc.agreement and not shape.roll:
-        foot_h += 20
+        foot_h += _page_number_document(shop, doc, shape, width_px, 0, 1).size().height() + 4
     body_h = max(60.0, height_px - foot_h)
     body = _layout(body_html(shop, doc, shape), shop, shape, width_px)
     body.setPageSize(QSizeF(width_px, body_h))
@@ -586,9 +600,9 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
             painter.restore()
         if doc.agreement and not shape.roll:
             painter.save()
-            painter.setFont(print_font(shape))
-            painter.drawText(QRectF(0, body_h, width_px, 20), Qt.AlignmentFlag.AlignCenter,
-                             f"{doc.number}  |  {index + 1} / {pages}")
+            numbering = _page_number_document(shop, doc, shape, width_px, index, pages)
+            painter.translate(0, body_h + 2)
+            numbering.drawContents(painter)
             painter.restore()
     return pages
 

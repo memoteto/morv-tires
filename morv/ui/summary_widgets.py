@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHeaderVi
 
 from morv.core.text import RLM
 from morv.ui import icons, tokens
-from morv.ui.adaptive_layout import AdaptiveTableColumns
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -124,14 +124,18 @@ def metrics(metrics: list[tuple[str, str]]) -> QWidget:
     return wrapper
 
 
-def details(details: list[tuple[str, str]]) -> QWidget:
+def details(details: list[tuple[str, str]], *, adaptive=False) -> QWidget:
     card = QFrame()
     card.setObjectName("summaryDetails")
     layout = QVBoxLayout(card)
     layout.setContentsMargins(*([LAYOUT["summary_card_padding"]] * 4))
     layout.setSpacing(LAYOUT["summary_detail_gap"])
-    for key, value in details:
-        layout.addWidget(SummaryDetailRow(key, str(value)))
+    rows = [SummaryDetailRow(key, str(value)) for key, value in details]
+    if adaptive:
+        layout.addWidget(AdaptiveFields(rows, minimum_width=LAYOUT["summary_field_stack_below"]))
+    else:
+        for row in rows:
+            layout.addWidget(row)
     return card
 
 

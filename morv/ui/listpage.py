@@ -556,9 +556,9 @@ class ListPage(QWidget):
         if metrics:
             self.preview_layout.addWidget(summary_widgets.metrics(metrics))
 
-    def summary_details(self, details: list[tuple[str, str]]) -> None:
+    def summary_details(self, details: list[tuple[str, str]], *, adaptive=False) -> None:
         if details:
-            self.preview_layout.addWidget(summary_widgets.details(details))
+            self.preview_layout.addWidget(summary_widgets.details(details, adaptive=adaptive))
 
     def _summary_records_widget(self, headers: list[str], rows: list[tuple]) -> QWidget:
         return summary_widgets.records(headers, rows)
@@ -615,7 +615,7 @@ class ListPage(QWidget):
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs, *, more=None) -> None:
+    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False) -> None:
         """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
@@ -624,8 +624,17 @@ class ListPage(QWidget):
             cls = type(self)
             for feature, *_ in entries:
                 placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
-            buttons.append(menu_button(title, [(label, callback, enabled)
-                                              for _, label, callback, enabled in entries], icon))
+            menu = menu_button(title, [(label, callback, enabled)
+                                       for _, label, callback, enabled in entries], icon)
+            if primary is not None:
+                buttons = [primary, menu, *buttons]
+            else:
+                buttons.append(menu)
+        elif primary is not None:
+            buttons.insert(0, primary)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button)
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
 

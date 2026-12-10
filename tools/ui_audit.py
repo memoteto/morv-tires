@@ -967,13 +967,22 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     history = InstallmentReceiptsDialog(session, contract.id, win)
     try:
         history.show()
-        history.view.selectRow(0)
+        app.processEvents()
+        history.view.columns.reflow()
+        from PySide6.QtTest import QTest
+        index = history.model.index(0, 0)
+        history.view.scrollTo(index)
+        point = history.view.visualRect(index).center()
+        if not history.view.viewport().rect().contains(point) or history.view.indexAt(point) != index:
+            raise RuntimeError("audit: posted receipt row cannot be clicked")
+        QTest.mouseClick(history.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
         _capture_checked(history, app, out, f"dlg_installment_payment_history_{tag}", report,
                          dialog=True, screen_h=screen_h)
         if history.selected() is None or history.selected().id != payment.id:
             raise RuntimeError("audit: posted receipt is missing from the history")
         receipt = installment_view.payment_receipt(con, by, payment.id)
-        preview = printing.PrintPreview(win, identity, printing.receipt_document(receipt), allow_export=True)
+        preview = printing.PrintPreview(win, print_doc.receipt_identity(shop.load(con)),
+                                        printing.receipt_document(receipt), allow_export=True)
         try:
             preview.show()
             _capture_checked(preview, app, out, f"dlg_installment_payment_receipt_{tag}", report,

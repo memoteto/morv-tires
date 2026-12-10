@@ -120,6 +120,52 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual(len(doc.grid.headers), 6)
         self.assertEqual(doc.totals[-1][1], "880.00 ج.م")
 
+    def test_receipt_uses_configured_paper_without_warranty_policy(self):
+        from dataclasses import replace
+        from morv.infra.installment_view import ReceiptDocument
+        from morv.ui import print_doc, printing
+
+        receipt = ReceiptDocument("installment_receipt", 1, "IP-2026-000001", 1, "عميل",
+                                  "2026-12-10", "cash", 20000, "IC-2026-000001",
+                                  ((1, "2027-01-10", 20000),))
+        doc = printing.receipt_document(receipt)
+        for paper in print_doc.SHAPES:
+            branding = replace(_shop(), paper=paper, show_policy=True)
+            identity = print_doc.receipt_identity(branding)
+            self.assertEqual(identity.paper, paper)
+            self.assertFalse(identity.show_policy)
+            self.assertTrue(branding.show_policy)
+            self.assertFalse(print_doc.preview_image(identity, doc, print_doc.SHAPES[paper]).isNull())
+            self.assertIn("200.00", print_doc.body_html(identity, doc, print_doc.SHAPES[paper]))
+
+    def test_contract_page_numbers_use_document_layout_at_printer_dpi(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        contract = printing.sample_installment_contract(ClauseSet(clauses=("بند تجريبي",) * 24))
+        doc = printing.installment_contract_document(contract, combined=True)
+        shape = print_doc.SHAPES["a4"]
+        width, height = print_doc.content_px(shape)
+        # Both PDF and raster preview must use the same logical text layout.
+        with patch.object(print_doc, "_page_number_document", wraps=print_doc._page_number_document) as numbering:
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "contract.pdf"
+                print_doc.write_pdf(_shop(), doc, str(path))
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            pages = print_doc.preview_page_count(_shop(), doc, shape)
+            self.assertGreaterEqual(pages, 2)
+            self.assertGreaterEqual(numbering.call_count, pages)
+            for index in range(pages):
+                footer = print_doc._page_number_document(_shop(), doc, shape, width, index, pages)
+                body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+                self.assertEqual(body.pageCount(), pages)
+                self.assertLessEqual(footer.size().height() + 2, height - body_h)
+                self.assertIn(f"{index + 1} / {pages}", footer.toPlainText())
+                self.assertFalse(print_doc.preview_image(_shop(), doc, shape, page_index=index).isNull())
+
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(), _shop())

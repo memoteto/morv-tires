@@ -10,7 +10,7 @@ from morv.core.email_policy import EmailError
 from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.whatsapp_documents import open_receipt_whatsapp
-from morv.ui.widgets import action_row, icon_button, muted, space_button_icon
+from morv.ui.widgets import icon_button, muted, space_button_icon
 
 
 class InstallmentReceiptsDialog(PagedDocumentTableDialog):
@@ -32,7 +32,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
             ("طريقة الدفع", lambda doc: installment_view.METHOD_LABELS[doc.method]),
         ])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 2, 2: 2, 3: 1})
-        self.print_button = icon_button("معاينة وطباعة / PDF", "fa6-print")
+        self.print_button = icon_button("معاينة الإيصال", "fa6-print")
         self.print_button.clicked.connect(self.print_selected)
         self.email_button = icon_button("البريد الإلكتروني", "fa6-envelope")
         self.email_button.clicked.connect(self.email_selected)
@@ -40,8 +40,8 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.preview_button.setAutoDefault(False)
         space_button_icon(self.preview_button)
         self.preview_button.clicked.connect(self.preview_selected)
-        self.body.addLayout(action_row(self.preview_button, self.email_button))
-        self.add_page_footer(self.print_button)
+        self.add_page_footer(self.print_button, extra_actions=(self.preview_button, self.email_button),
+                             compact=True)
         self.reload()
 
     def update_selection(self, *_args):
@@ -49,18 +49,20 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.print_button.setEnabled(record is not None)
         self.preview_button.setEnabled(False)
         self.email_button.setEnabled(False)
+        self.preview_button.setToolTip("اختر إيصالًا وتحقق من إعدادات وموافقة واتساب")
+        self.email_button.setToolTip("اختر إيصالًا وتحقق من إعدادات وموافقة البريد")
         if record is None or self.session.readonly or self.session.trial_demo:
             return
         try:
             whatsapp_receipts.receipt_recipient(self.session.con, self.session.user, record.kind, record.id)
-        except WhatsAppError:
-            pass
+        except WhatsAppError as error:
+            self.preview_button.setToolTip(str(error))
         else:
             self.preview_button.setEnabled(True)
         try:
             prepare(self.session.con, self.session.user, Ref(record.kind, record.id))
-        except EmailError:
-            pass
+        except EmailError as error:
+            self.email_button.setToolTip(str(error))
         else:
             self.email_button.setEnabled(True)
 
@@ -73,7 +75,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         except installment_view.ReceiptError as error:
             self.notice.show_message(str(error))
             return
-        printing.PrintPreview(self, print_doc.a4_identity(shop.load(self.session.con)),
+        printing.PrintPreview(self, print_doc.receipt_identity(shop.load(self.session.con)),
                               printing.receipt_document(fresh), allow_export=True).exec()
 
     def email_selected(self):

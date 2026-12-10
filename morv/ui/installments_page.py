@@ -203,11 +203,11 @@ class ContractsPage(ListPage):
     def build_preview(self, row_id: int) -> None:
         c = installment_view.get_contract(self.session.con, row_id)
         self.heading(ltr(c.number), f"{c.customer_name} · {ltr(c.customer_mobile)}")
+        paid = installment_view.collection_view(self.session.con, row_id)
         self.summary_metrics([
-            ("إجمالي ثمن البيع بالتقسيط", ltr(fmt(c.contract_total))),
-            ("إجمالي الأقساط" + (" (شامل الضريبة)" if c.tax_collection == "monthly" else ""),
-             ltr(fmt(c.instalments_due))),
-            ("أصل المبلغ المموّل", ltr(fmt(c.financed))),
+            ("إجمالي الأقساط بعد التسويات", ltr(fmt(sum(r.amount for r in paid.rows)))),
+            ("المحصّل", ltr(fmt(paid.paid_total))),
+            ("المتبقي", ltr(fmt(paid.remaining_total))),
         ])
         self.summary_section("بيانات العقد", "calendar")
         details = [
@@ -215,6 +215,8 @@ class ContractsPage(ListPage):
             ("تاريخ العقد", ltr(c.contract_date)),
             ("الثمن النقدي (قيمة البضاعة)", ltr(fmt(c.cash_price))),
             ("الدفعة المقدمة", ltr(fmt(c.down))),
+            ("أصل المبلغ المموّل", ltr(fmt(c.financed))),
+            ("إجمالي ثمن البيع بالتقسيط", ltr(fmt(c.contract_total))),
             (f"عائد التقسيط عن كامل المدة {ltr(f'{c.rate_bp / 100:g}%')}", ltr(fmt(c.markup))),
         ]
         if c.interest_tax:
@@ -223,7 +225,7 @@ class ContractsPage(ListPage):
             details.append(("إجمالي ما سيدفعه العميل", ltr(fmt(c.customer_total))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
-        self.summary_details(details)
+        self.summary_details(details, adaptive=True)
         self.summary_section("جدول الأقساط", "cash")
         spread = c.tax_collection == "monthly"
         self.summary_table(
@@ -232,13 +234,14 @@ class ContractsPage(ListPage):
               *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
             column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
             flow_rows=True)
+        primary = None
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
             btn.clicked.connect(lambda: self.stack.open_collect(row_id))
             try:
                 whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
             except WhatsAppError:
-                self.actions(btn)
+                primary = btn
             else:
                 self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
                                            lambda: self.preview_whatsapp(row_id),
@@ -257,7 +260,7 @@ class ContractsPage(ListPage):
             ("installment.contract.print", "طباعة العقد", lambda: self.preview_contract(row_id), True),
             ("installment.schedule.print", "طباعة جدول السداد", lambda: self.preview_schedule(row_id), True),
             ("installment.bundle.print", "طباعة العقد والجدول", lambda: self.preview_contract(row_id, combined=True), True),
-        ]))
+        ]), primary=primary, spaced_icons=True)
 
     def preview_statement(self, contract_id):
         from morv.infra import shop
@@ -882,7 +885,7 @@ class CollectPage(QWidget):
                 from morv.ui import print_doc, printing
                 try:
                     receipt = installment_view.payment_receipt(self.session.con, self.session.user, payment.id)
-                    printing.PrintPreview(self, print_doc.a4_identity(shop.load(self.session.con)),
+                    printing.PrintPreview(self, print_doc.receipt_identity(shop.load(self.session.con)),
                                           printing.receipt_document(receipt), allow_export=True).exec()
                 except (installment_view.ReceiptError, printing.PrintError) as error:
                     self.notice.show_message(f"تم التحصيل؛ تعذرت معاينة الإيصال: {error}")

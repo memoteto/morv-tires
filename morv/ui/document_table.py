@@ -286,12 +286,13 @@ class PagedDocumentTableDialog(DocumentTableDialog):
 
     PAGE_SIZE = 100
 
-    def add_page_footer(self, action):
+    def add_page_footer(self, action, *, extra_actions=(), compact=False):
+        self._compact_history = compact
         self.previous = icon_button("السابق", "fa6-chevron-right")
         self.next = icon_button("التالي", "fa6-chevron-left")
         self.previous.clicked.connect(lambda: self.move_page(-self.PAGE_SIZE))
         self.next.clicked.connect(lambda: self.move_page(self.PAGE_SIZE))
-        for button in (action, self.previous, self.next):
+        for button in (action, *extra_actions, self.previous, self.next):
             self.add_footer_widget(button)
         self.add_close_footer()
         self.view.selectionModel().selectionChanged.connect(self.update_selection)
@@ -307,6 +308,43 @@ class PagedDocumentTableDialog(DocumentTableDialog):
         self.next.setEnabled(len(records) == self.PAGE_SIZE)
         self.update_selection()
         self.view.columns.schedule()
+        if getattr(self, "_compact_history", False):
+            multiple = self.offset > 0 or self.next.isEnabled()
+            self.previous.setVisible(multiple)
+            self.next.setVisible(multiple)
+            if self.isVisible():
+                QTimer.singleShot(0, self._fit_history_content)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_compact_history", False):
+            QTimer.singleShot(0, self._fit_history_content)
+
+    def _fit_history_content(self):
+        if not self.isVisible():
+            return
+        self.body.activate()
+        header = self.view.horizontalHeader()
+        rows_height = self.view.verticalHeader().length()
+        table_height = max(LAYOUT["document_table_min"], header.sizeHint().height()
+                           + rows_height + 2 * self.view.frameWidth())
+        margins = self.body.contentsMargins()
+        heights = []
+        for i in range(self.body.count()):
+            item = self.body.itemAt(i)
+            widget = item.widget()
+            if widget is self.view:
+                heights.append(table_height)
+            elif widget is not None and widget.isVisibleTo(self):
+                hint = widget.sizeHint().height()
+                heights.append(max(hint, widget.heightForWidth(widget.width()))
+                               if widget.hasHeightForWidth() else hint)
+            elif item.layout() is not None:
+                heights.append(item.layout().sizeHint().height())
+        chrome = self.height() - self.body.parentWidget().height()
+        height = chrome + margins.top() + margins.bottom() + sum(heights)
+        height += max(0, len(heights) - 1) * self.body.spacing()
+        self.set_table_content_size(self._preferred_width, min(LAYOUT["document_dialog_height"], height))
 
     def move_page(self, delta):
         self.offset = max(0, self.offset + delta)

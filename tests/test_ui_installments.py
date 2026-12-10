@@ -366,6 +366,7 @@ class InstallmentsUiTest(unittest.TestCase):
         view = installment_view.get_contract(self.con, row_id)
         before = tuple(self.con.iterdump())
         actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
+        self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["طباعة"].parentWidget())
         menu = {a.text(): a for a in actions["طباعة"].menu().actions()}
         self.assertEqual(set(menu), {"طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})
         for label, title in (("طباعة العقد", "عقد بيع بالتقسيط"),

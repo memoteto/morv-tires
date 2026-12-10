@@ -184,7 +184,13 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                 self.assertFalse(dialog.preview_button.isEnabled())
                 self.assertFalse(dialog.print_button.isEnabled())
                 if expected_ids:
-                    dialog.view.selectRow(0)
+                    from tests.whatsapp_history_checks import click_history_row
+                    dialog.show()
+                    get_app().processEvents()
+                    dialog.view.columns.reflow()
+                    self.assertFalse(dialog.previous.isVisible())
+                    self.assertFalse(dialog.next.isVisible())
+                    click_history_row(dialog, 0)
                     self.assertTrue(dialog.print_button.isEnabled())
                     self.assertEqual(dialog.preview_button.isEnabled(), whatsapp_allowed)
                     with patch("morv.ui.printing.PrintPreview") as preview:
