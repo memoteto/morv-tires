@@ -6,7 +6,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit,
                                QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
 
-from morv.infra import shop, users
+from morv.infra import installment_clauses, shop, users
+from morv.ui.installment_clause_dialog import ClauseControl
 from morv.ui import print_doc, tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, FormBody
 from morv.ui.widgets import action_row, field, icon_button, ltr_edit, muted, section_card
@@ -188,6 +189,11 @@ class PrintingTab(FormBody):
         self.policy.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         inner.addWidget(field("عبارة الشكر", self.thanks))
         inner.addWidget(field("سياسة الاستبدال والضمان", self.policy))
+        self.clause_control = ClauseControl(
+            "شروط عقد التقسيط", lambda: installment_clauses.load(session.con),
+            lambda clauses: installment_clauses.save(session.con, session.user, clauses), self)
+        self.clause_control.setEnabled(self.editable)
+        inner.addWidget(self.clause_control)
         layout.addWidget(words)
         layout.addStretch(1)
         preview_card, inner, _ = section_card("معاينة المستند", "eye")

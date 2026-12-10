@@ -9,7 +9,7 @@ from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.core import installment_tax as tax_calc
-from morv.infra import installment_tax, ledger, settings
+from morv.infra import installment_clauses, installment_tax, ledger, settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -81,7 +81,8 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
                   contract_date: str | None = None, address: str = "", work_place: str = "",
                   whatsapp_ok: bool = False, guarantor: Guarantor | None = None,
                   notes: str | None = None, tax_method: str | None = None,
-                  expected_tax: int | None = None, tax_collection: str = tax_calc.UPFRONT) -> PostedContract:
+                  expected_tax: int | None = None, tax_collection: str = tax_calc.UPFRONT,
+                  clauses: tuple[str, ...] | None = None) -> PostedContract:
     """Posts the contract, its schedule and its entry together, or writes nothing at all.
 
     Interest VAT, when active, is booked to output VAT in full at signing, never into the interest or EIR.
@@ -108,12 +109,21 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         if by is None or not has_permission(con, by, "installments.manage"):
             raise ContractError("لا تملك صلاحية اعتماد عقود التقسيط")
         h = _hash(sale_id, day, down, rate_bp, months, first_due, down_method, tax_method, tax_collection)
-        old = con.execute("SELECT id, number, months, instalments_total, contract_total, payload_hash "
+        try:
+            explicit_clauses = None if clauses is None else installment_clauses.validate(clauses)
+        except installment_clauses.ClauseError as e:
+            raise ContractError(str(e)) from e
+        old = con.execute("SELECT id, number, months, instalments_total, contract_total, payload_hash, contract_clauses "
                           "FROM installment_contracts WHERE request_key=?", (key,)).fetchone()
         if old:
-            if old[5] != h:
+            if old[5] != h or (explicit_clauses is not None and
+                               installment_clauses.decode(old[6]) != explicit_clauses):
                 raise ContractError("مفتاح الطلب سبق استخدامه لعقد بمحتوى مختلف")
             return PostedContract(old[0], old[1], old[2], old[3] // old[2], old[4], True)
+        try:
+            snapshot = installment_clauses.load(con) if explicit_clauses is None else explicit_clauses
+        except installment_clauses.ClauseError as e:
+            raise ContractError(str(e)) from e
         sale = _sale(con, sale_id)
         if day < sale[2]:
             raise ContractError("تاريخ العقد قبل تاريخ الفاتورة")
@@ -159,12 +169,13 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         columns = ("id, number, request_key, payload_hash, sale_id, customer_id, contract_date, cash_price, down, "
                    "financed, rate_bp, markup, months, instalments_total, contract_total, first_due, down_method, "
                    "national_id, address, work_place, whatsapp_ok, guarantor_name, guarantor_mobile, guarantor_nid, "
-                   "guarantor_relation, notes, journal_entry_id, user_id")
+                   "guarantor_relation, notes, journal_entry_id, user_id, contract_clauses")
         values = [contract_id, number, key, h, sale_id, sale[4], day, terms.cash_price, down, terms.financed, rate_bp,
                   terms.markup, months, terms.instalments_total, terms.contract_total, terms.rows[0].due_date,
                   down_method, nid, address.strip() or None, work_place.strip() or None, int(bool(whatsapp_ok)),
                   g.name.strip() or None, g.mobile.strip() or None, g.national_id.strip() or None,
-                  g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id]
+                  g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id,
+                  installment_clauses.encode(snapshot)]
         if itax:
             columns += ", " + ", ".join(_TAX_COLUMNS)
             values += _tax_values(con, itax, None if monthly else tax_method, tax_collection)

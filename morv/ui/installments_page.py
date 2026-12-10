@@ -14,6 +14,8 @@ from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
+from morv.infra import installment_clauses
+from morv.ui.installment_clause_dialog import ClauseControl
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage
 from morv.ui.table_model import TupleModel
@@ -253,12 +255,21 @@ class ContractsPage(ListPage):
                 space_button_icon(receipt_button)
             else:
                 self.actions(statement_btn)
+        self.record_feature_action("installment.contract.print", "طباعة العقد",
+                                   lambda: self.preview_contract(row_id), "fa6-print")
         self.record_feature_action("installment.schedule.print", "طباعة جدول السداد",
                                    lambda: self.preview_schedule(row_id), "fa6-print")
         from morv.ui.email_documents import can_open, open_documents
         if can_open(self.session, "installment_schedule", row_id):
             self.record_feature_action("installment.email.documents", "إرسال بالبريد",
                                        lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope")
+
+    def preview_contract(self, contract_id):
+        from morv.infra import shop
+        from morv.ui import print_doc, printing
+        contract = installment_view.get_contract(self.session.con, contract_id)
+        identity = print_doc.a4_identity(shop.load(self.session.con))
+        printing.PrintPreview(self, identity, printing.installment_contract_document(contract)).exec()
 
     def preview_schedule(self, contract_id):
         from morv.infra import shop
@@ -320,6 +331,7 @@ class ContractForm(QWidget):
         self._request_key = uuid.uuid4().hex
         self._terms = None
         self._itax = None
+        self.clauses = installment_clauses.load(session.con)
 
         # The form + schedule table are taller than the default window; scroll rather than overlap.
         scroll = QScrollArea(self)
@@ -446,6 +458,8 @@ class ContractForm(QWidget):
         else:
             self.tax_collection.hide()
         terms_lay.addLayout(t)
+        self.clause_control = ClauseControl("شروط وأحكام العقد", lambda: self.clauses, self._set_clauses, self)
+        terms_lay.addWidget(self.clause_control)
         col.addWidget(terms_box)
 
         sched_box, sched_lay = card("جدول التوزيع الشهري · الفائدة موزّعة بالتساوي")
@@ -520,6 +534,9 @@ class ContractForm(QWidget):
             col.addWidget(b)
         col.addStretch(1)
         return col
+
+    def _set_clauses(self, clauses):
+        self.clauses = clauses
 
     def _collection(self) -> str:
         return self.tax_collection.currentData() or tax_calc.UPFRONT
@@ -620,7 +637,7 @@ class ContractForm(QWidget):
                 work_place=self.work_place.text(), whatsapp_ok=self.whatsapp_ok.isChecked(), guarantor=g,
                 tax_method=self.down_method.currentData() if self._itax else None,
                 tax_collection=self._collection(),
-                expected_tax=self._itax.tax if self._itax else None)
+                expected_tax=self._itax.tax if self._itax else None, clauses=self.clauses)
         except ContractError as e:
             self.notice.show_message(f"لم يُعتمد العقد: {e}")
         except Exception as e:      # the engine is atomic, so nothing half-written remains

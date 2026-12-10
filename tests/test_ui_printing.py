@@ -82,6 +82,11 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual(doc.grid.rows, (("1", "2027-01-01", "441.01", "400.00", "40.00", "1.01"),
                                          ("2", "2027-02-01", "441.02", "400.00", "40.00", "1.02")))
         self.assertEqual(doc.totals[-1][1], "882.03 ج.م")
+        signed = printing.installment_contract_document(replace(contract, clauses=("بند <خاص>",)))
+        self.assertIn("بند &lt;خاص&gt;", signed.note)
+        self.assertIn("توقيع المشتري", signed.note)
+        self.assertEqual(signed.grid, doc.grid)
+        self.assertEqual(signed.totals[-1][1], "1,082.03 ج.م")
         identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
         shape = printing.shape_for(identity)
         self.assertEqual(shape.key, "a4")

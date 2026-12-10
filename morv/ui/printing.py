@@ -1,5 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
+from html import escape
 
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
@@ -106,6 +107,38 @@ def installment_schedule_document(contract) -> print_doc.Document:
         totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
         note="هذا الجدول يوضح مواعيد الاستحقاق الأصلية، وليس كشفًا بالمبالغ المحصلة أو المتبقية.",
         contact_in_header=True)
+
+
+def installment_contract_document(contract) -> print_doc.Document:
+    schedule = installment_schedule_document(contract)
+    info = [("المشتري", contract.customer_name), ("الرقم القومي", contract.national_id),
+            ("الموبايل", contract.customer_mobile), ("العنوان", contract.address),
+            ("فاتورة البيع", contract.sale_number), ("عدد الأقساط", str(contract.months))]
+    if contract.guarantor_name:
+        info.append(("الضامن", contract.guarantor_name))
+    totals = [("سعر البيع النقدي", fmt(contract.cash_price)), ("المقدم", fmt(contract.down)),
+              ("المبلغ المموّل", fmt(contract.financed)), ("فائدة التقسيط", fmt(contract.markup))]
+    if contract.interest_tax:
+        totals.append(("ضريبة الفوائد", fmt(contract.interest_tax)))
+        method = "موزعة على الأقساط" if contract.tax_collection == "monthly" else "عند التعاقد"
+        info.append(("تحصيل ضريبة الفوائد", method))
+    totals.extend([("إجمالي الأقساط", fmt(contract.instalments_due)),
+                   ("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م")])
+    note = "<p><b>الشروط والأحكام</b></p>"
+    if contract.clauses is None:
+        note += "<p>عقد سابق: لم تُحفظ شروط تعاقدية في النظام عند اعتماده.</p>"
+    elif not contract.clauses:
+        note += "<p>لا توجد شروط إضافية محفوظة.</p>"
+    else:
+        note += "".join(f"<p>{i}. {escape(text).replace(chr(10), '<br>')}</p>"
+                        for i, text in enumerate(contract.clauses, 1))
+    signatures = ["توقيع البائع", "توقيع المشتري"]
+    if contract.guarantor_name:
+        signatures.append("توقيع الضامن")
+    note += "<p>" + " &nbsp; | &nbsp; ".join(f"{label}: ................" for label in signatures) + "</p>"
+    return print_doc.Document(title="عقد بيع بالتقسيط", number=contract.number, date=contract.contract_date,
+                              info=[(label, value) for label, value in info if value],
+                              grid=schedule.grid, totals=totals, note=note, contact_in_header=True)
 
 
 def printer_for(shop) -> QPrinter:
