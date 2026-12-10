@@ -1,0 +1,5 @@
+source_ref=fix/audit-credit-bank
+source_sha=d79fc07daf3d65ab261f9e6d92d0920eaec0724e
+checkout_sha=178ff2735da5e32d4ecb7213dab94709f2256640
+run_id=48556344870
+run_attempt=1
