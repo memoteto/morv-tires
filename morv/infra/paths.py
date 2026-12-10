@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from morv import APP_NAME
@@ -53,6 +54,54 @@ def logs_dir() -> Path:
 _SYNC_MARKERS = ("google drive", "googledrive", "onedrive", "dropbox", "icloud", "my drive")
 
 
+_NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "afs", "ncpfs", "9p", "fuse.sshfs"}
+_DRIVE_REMOTE = 4   # Win32 GetDriveTypeW value for a network drive
+
+
+def _mount_table() -> str:
+    try:
+        return Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _drive_is_remote(root: str) -> bool:
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(root) == _DRIVE_REMOTE
+
+
+def _remote_mount(target: str, table: str) -> bool:
+    best, remote = "", False
+    for line in table.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        point = parts[1].replace("\\040", " ")
+        if (target == point or target.startswith(point.rstrip("/") + "/")) and len(point) >= len(best):
+            best, remote = point, parts[2] in _NETWORK_FS
+    return remote
+
+
+_RESOLVE_SECONDS = 2.0
+
+
+def _resolve_bounded(path: Path) -> Path | None:
+    """Resolve symlinks without hanging on a dead mount; None means it did not answer in time."""
+    box: list[Path] = []
+    worker = threading.Thread(target=lambda: box.append(path.resolve()), daemon=True)
+    worker.start()
+    worker.join(_RESOLVE_SECONDS)
+    return box[0] if box else None
+
+
 def looks_synced_or_network(path: Path) -> bool:
     p = str(path).lower()
-    return p.startswith("\\\\") or any(m in p for m in _SYNC_MARKERS)
+    if p.startswith("\\\\") or any(m in p for m in _SYNC_MARKERS):
+        return True
+    if sys.platform.startswith("win"):
+        drive = path.drive
+        return bool(drive) and not drive.startswith("\\\\") and _drive_is_remote(drive + "\\")
+    if not sys.platform.startswith("linux"):
+        return False
+    resolved = _resolve_bounded(Path(path))
+    return resolved is None or _remote_mount(str(resolved), _mount_table())

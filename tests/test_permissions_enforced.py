@@ -13,7 +13,7 @@ from morv.infra.items import ItemError
 from morv.infra.suppliers import SupplierError
 
 # Read-only or file-level permissions that have no data-layer write to guard yet.
-UI_ONLY = {"items.cost_view", "treasury.view", "reports.view", "backup.restore"}
+UI_ONLY = {"items.cost_view", "treasury.view", "reports.view"}
 
 
 class PermissionsEnforcedTest(unittest.TestCase):
