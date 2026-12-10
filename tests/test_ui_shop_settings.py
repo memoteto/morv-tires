@@ -74,6 +74,42 @@ class ShopSettingsTest(unittest.TestCase):
         self.assertEqual(shop.load(self.con).thanks, "New thanks")
         self.assertEqual(printing.printer.currentData(), self.original.printer)
 
+    def test_legal_identity_fields_follow_selected_kind(self):
+        from morv.infra import shop
+        page = self.make_page()
+        self.assertTrue(page.open_page("shop"))
+        tab = page.shop_tab
+        tab.legal_kind.setCurrentIndex(tab.legal_kind.findData("individual"))
+        self.settle()
+        self.assertFalse(tab.owner_field.isHidden())
+        self.assertTrue(tab.company_name_field.isHidden())
+        self.assertTrue(tab.representative_field.isHidden())
+        tab.owner_name.setText("مالك تجريبي")
+        tab.delegate.setChecked(True)
+        self.assertFalse(tab.representative_field.isHidden())
+        tab.delegate.setChecked(False)
+        tab.tax_registered.setChecked(False)
+        self.assertTrue(tab.register_no.isEnabled())
+        tab.register_no.setText("12345")
+        tab.save()
+        saved = shop.load(self.con)
+        self.assertEqual(saved.owner_name, "مالك تجريبي")
+        self.assertEqual(saved.commercial_register, "12345")
+        tab.legal_kind.setCurrentIndex(tab.legal_kind.findData("company"))
+        self.settle()
+        self.assertTrue(tab.owner_field.isHidden())
+        self.assertFalse(tab.company_name_field.isHidden())
+        self.assertFalse(tab.representative_field.isHidden())
+        tab.legal_name.setText("شركة تجريبية")
+        tab.company_form.setCurrentText("شركة شخص واحد")
+        tab.representative_name.setText("مدير تجريبي")
+        tab.representative_role.setText("مدير مفوض")
+        tab.save()
+        saved = shop.load(self.con)
+        self.assertEqual(saved.legal_name, "شركة تجريبية")
+        self.assertEqual(saved.owner_name, "")
+        self.assertEqual(saved.representative_role, "مدير مفوض")
+
     def test_missing_printer_and_paper_options(self):
         from morv.infra import shop
         from morv.ui import print_doc
@@ -169,13 +205,20 @@ class ShopSettingsTest(unittest.TestCase):
                     for width, height in ((1920, 1080), (1093, 614), (1366, 768)):
                         win.setMinimumSize(min(1024, width - 40), min(640, height - 80))
                         win.resize(width, height - 40)
-                        for key in ("shop", "printing"):
+                        for key, kind, delegated in (
+                                ("shop", "", False), ("shop", "individual", False),
+                                ("shop", "individual", True), ("shop", "company", False),
+                                ("printing", None, False)):
                             self.assertTrue(page.open_page(key))
                             self.settle()
                             tab = page.destinations[key]
+                            if key == "shop":
+                                tab.legal_kind.setCurrentIndex(tab.legal_kind.findData(kind))
+                                tab.delegate.setChecked(delegated)
+                                self.settle()
                             area = tab.area
                             with self.subTest(font=font, dark=dark, collapsed=collapsed,
-                                              size=(width, height), route=key):
+                                              size=(width, height), route=key, kind=kind, delegated=delegated):
                                 self.assertEqual((width, height - 40), (win.width(), win.height()))
                                 self.assertFalse(area.horizontalScrollBar().isVisible())
                                 self.assertLessEqual(area.content.minimumSizeHint().width(), area.viewport().width())
@@ -183,10 +226,23 @@ class ShopSettingsTest(unittest.TestCase):
                                     self.assertFalse(first.geometry().intersects(second.geometry()))
                                 for card in area.cards:
                                     self.assertTrue(area.content.rect().contains(card.geometry()))
+                                if key == "shop":
+                                    expected = {
+                                        tab.owner_field: kind == "individual",
+                                        tab.company_name_field: kind == "company",
+                                        tab.company_form_field: kind == "company",
+                                        tab.representative_field: kind == "company" or delegated,
+                                        tab.role_field: kind == "company" or delegated,
+                                        tab.delegate: kind == "individual",
+                                    }
+                                    for widget, visible in expected.items():
+                                        self.assertEqual(widget.isVisibleTo(tab), visible)
                                 for grid in tab.findChildren(AdaptiveFields):
-                                    for first, second in combinations(grid.fields, 2):
+                                    # Hidden widgets keep stale geometry in Qt, as measured on the owner's device.
+                                    allocated = tuple(w for w in grid.fields if w.isVisibleTo(tab))
+                                    for first, second in combinations(allocated, 2):
                                         self.assertFalse(first.geometry().intersects(second.geometry()))
-                                    for field_widget in grid.fields:
+                                    for field_widget in allocated:
                                         self.assertTrue(grid.rect().contains(field_widget.geometry()))
                                         self.assertGreaterEqual(field_widget.height(),
                                                                 field_widget.minimumSizeHint().height())

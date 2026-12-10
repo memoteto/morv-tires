@@ -48,7 +48,7 @@ class DocumentPaginationUiTest(unittest.TestCase):
         from PySide6.QtTest import QTest
         from morv.core.email_policy import EmailError
         from morv.core.whatsapp import WhatsAppError
-        from morv.infra import communication_history, whatsapp_receipts, whatsapp_returns
+        from morv.infra import communication_history, installment_view, whatsapp_returns
         from morv.ui.document_table import PagedDocumentTableDialog
         from morv.ui.whatsapp_history import WhatsAppHistoryDialog
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
@@ -69,7 +69,7 @@ class DocumentPaginationUiTest(unittest.TestCase):
             QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
             self.assertEqual([i.row() for i in dlg.view.selectionModel().selectedRows()], [0])
 
-        session = SimpleNamespace(con=object(), user=SimpleNamespace(id=7))
+        session = SimpleNamespace(con=object(), user=SimpleNamespace(id=7), readonly=False, trial_demo=False)
         records = tuple(SimpleNamespace(
             id=i, kind="sale_return", number=f"TEST-{i}", day="2026-01-01",
             amount=100, method="cash", at="2026-01-01 10:00", username="Test",
@@ -77,8 +77,8 @@ class DocumentPaginationUiTest(unittest.TestCase):
             status="opened", user_id=7, confirmed_at=None, customer_id=1, party_id=1
         ) for i in range(101))
         cases = (
-            (whatsapp_receipts, "installment_receipts", InstallmentReceiptsDialog, (session, 1),
-             "preview_button", "لا توجد إيصالات متاحة", WhatsAppError),
+            (installment_view, "payment_receipts", InstallmentReceiptsDialog, (session, 1),
+             "print_button", "لا توجد إيصالات متاحة", installment_view.ReceiptError),
             (whatsapp_returns, "sale_return_documents", SaleReturnsWhatsAppDialog, (session, 1),
              "preview_button", "لا توجد مرتجعات متاحة", WhatsAppError),
             (communication_history, "history", WhatsAppHistoryDialog, (session, "customer", 1, "Test"),
@@ -87,7 +87,12 @@ class DocumentPaginationUiTest(unittest.TestCase):
         for module, reader, dialog, args, action_name, empty_text, error in cases:
             with self.subTest(dialog=dialog.__name__), patch.object(
                     communication_history, "channels", return_value=("whatsapp",)), patch.object(
-                    module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch:
+                    module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch, patch.object(
+                    installment_view, "collection_view", return_value=SimpleNamespace(
+                        rows=(), paid_total=0, remaining_total=0, customer_name="Test", number="IC-TEST")), patch(
+                    "morv.ui.whatsapp_receipt_dialogs.whatsapp_receipts.receipt_recipient",
+                    side_effect=WhatsAppError("Not configured")), patch(
+                    "morv.ui.whatsapp_receipt_dialogs.prepare", side_effect=EmailError("Not configured")):
                 dlg = own_widget(self, dialog(*args))
                 action = getattr(dlg, action_name)
                 dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)

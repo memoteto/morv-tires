@@ -76,7 +76,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(WhatsAppError):
                 whatsapp.load(self.con)
 
-    def contract(self, consent, customer_id):
+    def contract(self, customer_id):
         item = self.con.execute(
             "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
             "VALUES('service',?,?,?,1200000,1200000,1200000) RETURNING id",
@@ -88,8 +88,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
         return installments.post_contract(
             self.con, self.admin, request_key=f"contract-wa-{customer_id}", sale_id=sale.id, down=200000,
             rate_bp=1500, months=10, first_due=(today + timedelta(days=30)).isoformat(),
-            national_id="29001011201234", down_method="cash", contract_date=today.isoformat(),
-            whatsapp_ok=consent).id
+            national_id="29001011201234", down_method="cash", contract_date=today.isoformat()).id
 
     def customer(self, suffix, consent):
         return self.con.execute(
@@ -98,9 +97,9 @@ class WhatsAppSettingsTest(unittest.TestCase):
 
     def test_reminder_requires_current_customer_contract_identity_phone_and_consent(self):
         customer_id = self.customer("11", True)
-        contract_id = self.contract(True, customer_id)
+        contract_id = self.contract(customer_id)
         other = self.customer("22", True)
-        other_contract = self.contract(False, other)
+        other_contract = self.contract(other)
         whatsapp_consents.grant(self.con, self.admin, "customer", other, "installment_reminder",
                                 "01100000022", confirmed=True, expected=None)
 
@@ -129,9 +128,10 @@ class WhatsAppSettingsTest(unittest.TestCase):
             phone(by=self.cashier)
         self.assertTrue(users.has_permission(self.con, self.cashier, "installments.manage"))
         for args in (dict(cid=other), dict(by=self.cashier), dict(selected="01100000022"),
-                     dict(cid=other, contract=other_contract, selected="01100000022")):
+                     dict(contract=other_contract)):
             with self.subTest(args=args), self.assertRaises(WhatsAppError):
                 phone(**args)
+        self.assertEqual(phone(cid=other, contract=other_contract, selected="01100000022"), "+201100000022")
         self.con.execute("UPDATE customers SET whatsapp_ok=0 WHERE id=?", (customer_id,))
         with self.assertRaises(WhatsAppError):
             phone()
@@ -152,7 +152,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
         if with_identity:
             shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
         cid = self.customer("11", True)
-        contract = self.contract(True, cid)
+        contract = self.contract(cid)
         config = self.config()
         whatsapp.save(self.con, self.admin, config, expected=self.default)
         grant = whatsapp_consents.grant(self.con, self.admin, "customer", cid, "installment_reminder",
@@ -240,11 +240,11 @@ class WhatsAppSettingsTest(unittest.TestCase):
     def test_reminder_filter_precedes_paging_and_preserves_search_kpis(self):
         _, first, row, _ = self.reminder_fixture()
         second_cid = self.customer("22", True)
-        second = self.contract(True, second_cid)
+        second = self.contract(second_cid)
         whatsapp_consents.grant(self.con, self.admin, "customer", second_cid, "installment_reminder",
                                 "01100000022", confirmed=True, expected=None)
         denied_cid = self.customer("33", True)
-        self.contract(False, denied_cid)
+        self.contract(denied_cid)
         self.customer("44", True)
         before = tuple(self.con.iterdump())
         day = row.due_date
@@ -406,7 +406,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
         contract = installments.post_contract(
             self.con, self.admin, request_key="wa-tax-contract", sale_id=sale.id, down=0, rate_bp=3000,
             months=12, first_due=due, national_id="29001011201234", contract_date=today,
-            tax_collection=calc.MONTHLY, whatsapp_ok=True).id
+            tax_collection=calc.MONTHLY).id
         whatsapp.save(self.con, self.admin, self.config(), expected=self.default)
         whatsapp_consents.grant(self.con, self.admin, "customer", cid, "installment_reminder",
                                 "01100000055", confirmed=True, expected=None)

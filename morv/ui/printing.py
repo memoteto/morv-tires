@@ -4,10 +4,15 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea
+from pathlib import Path
 
 from morv.core.money import fmt
-from morv.infra.whatsapp_receipts import METHOD_LABELS
+from morv.core.whatsapp import WhatsAppError
+from morv.infra.whatsapp_attachments import temporary_pdf
+from morv.ui.widgets import icon_button
+from morv.infra.installment_view import METHOD_LABELS
+from morv.infra.installment_clauses import clause_text
 from morv.ui import print_doc, report_export
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
@@ -87,6 +92,91 @@ def receipt_document(receipt) -> print_doc.Document:
         totals=[("المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
         payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
         note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
+
+
+def installment_schedule_document(contract) -> print_doc.Document:
+    monthly_tax = contract.tax_collection == "monthly"
+    headers = ("م", "تاريخ الاستحقاق", "قيمة القسط", "أصل القسط", "عائد القسط")
+    widths = (6, 22, 20, 17, 17, 18)
+    if monthly_tax:
+        headers += ("الضريبة",)
+        widths = (6, 20, 17, 14, 14, 13, 16)
+    headers += ("الرصيد المتبقي",)
+    rows = tuple((str(r[0]), r[1], fmt(r[2] + r[6]), fmt(r[3]), fmt(r[4]),
+                  *((fmt(r[6]),) if monthly_tax else ()),
+                  fmt(r[5] + sum(later[6] for later in contract.rows[i + 1:])))
+                 for i, r in enumerate(contract.rows))
+    return print_doc.Document(
+        title="جدول سداد الأقساط الشهرية", number=contract.number, date=contract.contract_date,
+        info=[("المشتري", contract.customer_name), ("فاتورة البيع", contract.sale_number),
+              ("مدة التقسيط (شهر)", str(contract.months))],
+        grid=print_doc.DocumentGrid(headers, widths, rows),
+        totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
+        note="هذا الجدول يوضح مواعيد الاستحقاق والأرصدة المجدولة الأصلية، وليس كشفًا بالمبالغ المحصلة.",
+        contact_in_header=True)
+
+
+def installment_statement_document(view):
+    rows = tuple((str(r.no), r.due_date, fmt(r.amount), fmt(r.paid), fmt(r.remaining), r.status) for r in view.rows)
+    return print_doc.Document(
+        title="كشف حساب عقد التقسيط", number=view.number, date=datetime.now().date().isoformat(),
+        info=[("المشتري", view.customer_name), ("فاتورة البيع", view.sale_number)],
+        grid=print_doc.DocumentGrid(("م", "الاستحقاق", "المبلغ", "المسدد", "المتبقي", "الحالة"),
+                                    (5, 20, 18, 18, 18, 21), rows),
+        totals=[("إجمالي الأقساط بعد التسويات", f"{fmt(sum(r.amount for r in view.rows))} ج.م"),
+                ("المحصّل من الأقساط", f"{fmt(view.paid_total)} ج.م"),
+                ("المتبقي", f"{fmt(view.remaining_total)} ج.م")],
+        note="كشف بحالة السداد الفعلية بعد التسويات، وليس جدول الاستحقاقات الأصلي.",
+        contact_in_header=True)
+
+
+def installment_contract_document(contract, *, combined=False) -> print_doc.Document:
+    buyer = (("الاسم", contract.customer_name), ("الرقم القومي", contract.national_id),
+             ("الموبايل", contract.customer_mobile), ("العنوان", contract.address),
+             ("جهة العمل", contract.work_place))
+    guarantor = (("الاسم", contract.guarantor_name), ("الرقم القومي", contract.guarantor_nid),
+                 ("الموبايل", contract.guarantor_mobile), ("الصلة", contract.guarantor_relation))
+    info = [("فاتورة البيع", contract.sale_number),
+            ("مدة التقسيط", f"{contract.months} شهر"),
+            ("العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
+    if contract.rows:
+        first = contract.rows[0]
+        info.extend([("أول استحقاق", first[1]),
+                     ("القسط الشهري", f"{fmt(first[2] + first[6])} ج.م")])
+    totals = [("الثمن النقدي (قيمة البضاعة)", f"{fmt(contract.cash_price)} ج.م"),
+              ("الدفعة المقدمة", f"{fmt(contract.down)} ج.م"),
+              ("إجمالي عائد التقسيط", f"{fmt(contract.markup)} ج.م")]
+    if contract.interest_tax:
+        totals.append(("ضريبة الفوائد", f"{fmt(contract.interest_tax)} ج.م"))
+        method = "موزعة على الأقساط" if contract.tax_collection == "monthly" else "عند التعاقد"
+        info.append(("تحصيل ضريبة الفوائد", method))
+    totals.extend([("إجمالي الأقساط", f"{fmt(contract.instalments_due)} ج.م"),
+                   ("الثمن الإجمالي", f"{fmt(contract.contract_total)} ج.م")])
+    if contract.interest_tax:
+        totals.append(("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م"))
+    clauses = None if contract.clauses is None else tuple(clause_text(text) for text in contract.clauses)
+    agreement = print_doc.Agreement(buyer, guarantor if contract.guarantor_name else (),
+                                    contract.clause_title, clauses, seller=contract.seller,
+                                    legacy_seller=contract.id != 0 and contract.seller is None)
+    return print_doc.Document(title="عقد بيع بالتقسيط", number=contract.number, date=contract.contract_date,
+                              info=[(label, value) for label, value in info if value],
+                              totals=totals, agreement=agreement, contact_in_header=True,
+                              appendix=installment_schedule_document(contract) if combined else None)
+
+
+def sample_installment_contract(clauses):
+    from morv.core.installments import plan
+    from morv.infra.installment_view import ContractView
+
+    terms = plan(200000, 0, 1500, 10, "2027-01-10")
+    return ContractView(
+        id=0, number="IC-DEMO", sale_number="SI-DEMO", customer_name="مشتري تجريبي",
+        customer_mobile="01000000011", contract_date="2026-12-10", cash_price=terms.cash_price,
+        down=terms.down, financed=terms.financed, rate_bp=terms.rate_bp, markup=terms.markup,
+        months=terms.months, instalments_total=terms.instalments_total, contract_total=terms.contract_total,
+        national_id="29001011201234", address="عنوان تجريبي", work_place="", whatsapp_ok=0, guarantor_name="",
+        rows=tuple((r.no, r.due_date, r.amount, r.principal, r.markup, r.balance_after, 0) for r in terms.rows),
+        clauses=clauses.clauses, clause_title=clauses.title)
 
 
 def printer_for(shop) -> QPrinter:
@@ -205,6 +295,25 @@ class _PagedPreview(Modal):
         super().showEvent(event)
         self._fit_timer.start()
 
+def save_pdf_file(source: Path, destination: str):
+    target = QSaveFile(destination)
+    target.setDirectWriteFallback(False)
+    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise PrintError("تعذر فتح مسار حفظ المستند")
+    try:
+        with source.open("rb") as stream:
+            while chunk := stream.read(65536):
+                if target.write(chunk) != len(chunk):
+                    raise PrintError("تعذر حفظ المستند كاملًا")
+        if not target.commit():
+            raise PrintError("تعذر حفظ ملف المستند")
+    except OSError as error:
+        raise PrintError("تعذر قراءة ملف المستند المؤقت") from error
+    finally:
+        if target.isOpen():
+            target.cancelWriting()
+
+
 def write_document_image(image, destination):
     target = QSaveFile(destination)
     target.setDirectWriteFallback(False)
@@ -262,7 +371,7 @@ def document_preview_spec(shop, doc, image=None):
 
 
 class PrintPreview(_PagedPreview):
-    def __init__(self, parent, shop, doc: print_doc.Document):
+    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False):
         self.shop, self.doc = shop, doc
         self.printed = False
         self.shape = shape_for(shop)
@@ -270,6 +379,26 @@ class PrintPreview(_PagedPreview):
                          print_doc.preview_page_count(shop, doc, self.shape),
                          lambda index: print_doc.preview_image(shop, doc, self.shape, page_index=index),
                          roll=self.shape.roll, print_action=self._print)
+        if allow_export:
+            self.save_button = icon_button("حفظ PDF", "fa6-download")
+            self.save_button.clicked.connect(self.save_pdf)
+            self.body.itemAt(self.body.count() - 1).layout().insertWidget(1, self.save_button)
+
+    def save_pdf(self):
+        destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
+        if not destination:
+            return
+        if Path(destination).suffix.lower() != ".pdf":
+            self.notice.show_message("اختر اسم ملف ينتهي بـ PDF")
+            return
+        try:
+            with temporary_pdf(self.doc.number, lambda path: print_doc.write_pdf(
+                    self.shop, self.doc, path, self.shape.key)) as source:
+                save_pdf_file(source, destination)
+        except (PrintError, WhatsAppError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ المستند", "success")
 
     def _print(self) -> None:
         try:

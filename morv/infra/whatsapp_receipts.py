@@ -5,27 +5,11 @@ from dataclasses import dataclass
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import shop, whatsapp, whatsapp_consents
+from morv.infra import installment_view, shop, whatsapp, whatsapp_consents
+from morv.infra.installment_view import METHOD_LABELS as METHOD_LABELS, ReceiptDocument as ReceiptDocument
 from morv.infra.db.connection import read_snapshot
 
 PERMISSIONS = {"customer_receipt": "receipts.post", "installment_receipt": "installments.manage"}
-METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة إلكترونية"}
-
-
-@dataclass(frozen=True)
-class ReceiptDocument:
-    kind: str
-    id: int
-    number: str
-    customer_id: int
-    customer_name: str
-    day: str
-    method: str
-    amount: int
-    contract_number: str = ""
-    allocations: tuple[tuple[int, str, int], ...] = ()
-
-
 @dataclass(frozen=True)
 class ReceiptRecipient:
     customer_id: int
@@ -50,7 +34,7 @@ def _authorize(con, by, kind):
     return config
 
 
-def _document(con, kind, document_id):
+def _document(con, kind, document_id, *, by=None):
     if type(document_id) is not int or document_id <= 0:
         raise WhatsAppError("هوية الإيصال غير صالحة")
     if kind == "customer_receipt":
@@ -64,22 +48,17 @@ def _document(con, kind, document_id):
             raise WhatsAppError("سند القبض غير موجود أو معكوس أو العميل موقوف")
         doc = ReceiptDocument(kind, *row)
     else:
-        row = con.execute(
-            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id "
-            "FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
-            "JOIN customers c ON c.id=k.customer_id "
-            "WHERE p.id=? AND c.active=1 "
+        eligible = con.execute(
+            "SELECT 1 FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
+            "JOIN customers c ON c.id=k.customer_id WHERE p.id=? AND c.active=1 "
             "AND NOT EXISTS(SELECT 1 FROM sale_returns r WHERE r.sale_id=k.sale_id)",
             (document_id,)).fetchone()
-        if row is None:
+        if not eligible:
             raise WhatsAppError("الإيصال غير موجود أو للعقد مرتجعات أو العميل موقوف")
-        allocations = tuple(con.execute(
-            "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
-            "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
-            (document_id, row[-1])).fetchall())
-        if not allocations or sum(line[2] for line in allocations) != row[6]:
-            raise WhatsAppError("توزيع التحصيل لا يطابق مبلغ الإيصال؛ راجع المستند")
-        doc = ReceiptDocument(kind, *row[:-1], allocations)
+        try:
+            doc = installment_view.payment_receipt(con, by, document_id)
+        except installment_view.ReceiptError as error:
+            raise WhatsAppError(str(error)) from error
     if doc.method not in METHOD_LABELS or type(doc.amount) is not int or doc.amount <= 0:
         raise WhatsAppError("بيانات الإيصال المرحّل غير صالحة")
     return doc
@@ -88,7 +67,7 @@ def _document(con, kind, document_id):
 def receipt_recipient(con, by, kind, document_id):
     with read_snapshot(con):
         _authorize(con, by, kind)
-        doc = _document(con, kind, document_id)
+        doc = _document(con, kind, document_id, by=by)
         phones = whatsapp_consents.consented_phones(con, "customer", doc.customer_id, kind)
         if not phones:
             raise WhatsAppError("لا توجد موافقة واتساب سارية لهذا النوع من الإيصالات")
@@ -98,7 +77,7 @@ def receipt_recipient(con, by, kind, document_id):
 def prepare_receipt_preview(con, by, kind, document_id, customer_id, selected_phone):
     with nullcontext() if con.in_transaction else read_snapshot(con):
         config = _authorize(con, by, kind)
-        doc = _document(con, kind, document_id)
+        doc = _document(con, kind, document_id, by=by)
         if type(customer_id) is not int or customer_id != doc.customer_id:
             raise WhatsAppError("الإيصال لا يخص العميل المحدد")
         phone = whatsapp_consents.require_current(con, "customer", customer_id, kind, selected_phone)
@@ -126,6 +105,7 @@ def installment_receipts(con, by, contract_id, *, offset=0, limit=100):
             raise WhatsAppError("العقد غير موجود أو له مرتجعات أو العميل موقوف")
         if not whatsapp_consents.consented_phones(con, "customer", row[0], "installment_receipt"):
             raise WhatsAppError("لا توجد موافقة واتساب سارية على إيصالات التحصيل")
-        ids = con.execute("SELECT id FROM installment_payments WHERE contract_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                          (contract_id, limit, offset)).fetchall()
-        return tuple(_document(con, "installment_receipt", identity) for (identity,) in ids)
+        try:
+            return installment_view.payment_receipts(con, by, contract_id, offset=offset, limit=limit)
+        except installment_view.ReceiptError as error:
+            raise WhatsAppError(str(error)) from error

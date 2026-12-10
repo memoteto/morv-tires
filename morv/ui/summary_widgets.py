@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHeaderVi
 
 from morv.core.text import RLM
 from morv.ui import icons, tokens
-from morv.ui.adaptive_layout import AdaptiveTableColumns
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -124,14 +124,18 @@ def metrics(metrics: list[tuple[str, str]]) -> QWidget:
     return wrapper
 
 
-def details(details: list[tuple[str, str]]) -> QWidget:
+def details(details: list[tuple[str, str]], *, adaptive=False) -> QWidget:
     card = QFrame()
     card.setObjectName("summaryDetails")
     layout = QVBoxLayout(card)
     layout.setContentsMargins(*([LAYOUT["summary_card_padding"]] * 4))
     layout.setSpacing(LAYOUT["summary_detail_gap"])
-    for key, value in details:
-        layout.addWidget(SummaryDetailRow(key, str(value)))
+    rows = [SummaryDetailRow(key, str(value)) for key, value in details]
+    if adaptive:
+        layout.addWidget(AdaptiveFields(rows, minimum_width=LAYOUT["summary_field_stack_below"]))
+    else:
+        for row in rows:
+            layout.addWidget(row)
     return card
 
 
@@ -259,23 +263,29 @@ def _summary_cell_text(value: object, header: str, *, one_line_dates: bool = Fal
 
 
 class SummaryAdaptiveTable(QWidget):
-    def __init__(self, table: QTableView, cards: QWidget, row_count: int):
+    def __init__(self, table: QTableView, cards: QWidget, row_count: int, *, flow_rows=False):
         super().__init__()
+        self.flow_rows = flow_rows
+        self.cards = cards
         self.setObjectName("summaryAdaptiveTable")
         self.table = table
-        self.cards_scroll = QScrollArea()
-        self.cards_scroll.setObjectName("summaryCardsScroll")
-        self.cards_scroll.setWidgetResizable(True)
-        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.cards_scroll.setWidget(cards)
-        self.cards_scroll.setFixedHeight(min(
-            LAYOUT["summary_cards_max_height"],
-            max(LAYOUT["summary_cards_min_height"], row_count * LAYOUT["summary_cards_row_height"])))
         self.stack = QStackedLayout(self)
         self.stack.setContentsMargins(0, 0, 0, 0)
         self.stack.addWidget(table)
-        self.stack.addWidget(self.cards_scroll)
+        self.cards_scroll = None
+        if flow_rows:
+            self.stack.addWidget(cards)
+        else:
+            self.cards_scroll = QScrollArea()
+            self.cards_scroll.setObjectName("summaryCardsScroll")
+            self.cards_scroll.setWidgetResizable(True)
+            self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.cards_scroll.setWidget(cards)
+            self.cards_scroll.setFixedHeight(min(
+                LAYOUT["summary_cards_max_height"],
+                max(LAYOUT["summary_cards_min_height"], row_count * LAYOUT["summary_cards_row_height"])))
+            self.stack.addWidget(self.cards_scroll)
         self._adapt()
 
     def resizeEvent(self, event) -> None:
@@ -284,18 +294,38 @@ class SummaryAdaptiveTable(QWidget):
 
     def _adapt(self) -> None:
         use_cards = self.width() < LAYOUT["summary_table_cards_below"]
-        target = self.cards_scroll if use_cards else self.table
+        target = (self.cards if self.flow_rows else self.cards_scroll) if use_cards else self.table
         if self.stack.currentWidget() is not target:
             self.stack.setCurrentWidget(target)
-        height = target.height()
+        if self.flow_rows and use_cards:
+            height = max(self.cards.sizeHint().height(),
+                         self.cards.layout().totalHeightForWidth(self.width()))
+        else:
+            height = target.height()
         if self.minimumHeight() != height or self.maximumHeight() != height:
             self.setFixedHeight(height)
+
+
+def fit_table_rows(table):
+    """Size a bounded table for its entire contents when its parent owns vertical scrolling."""
+    table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    header = table.horizontalHeader()
+    height = header.sizeHint().height() + table.verticalHeader().length()
+    bar = table.horizontalScrollBar()
+    if bar.maximum() > 0 or header.length() > table.viewport().width():
+        height += bar.sizeHint().height()
+    height += 2 * table.frameWidth() + 2
+    if table.minimumHeight() != height or table.maximumHeight() != height:
+        table.setFixedHeight(height)
+    if not getattr(table, "_flow_rows_connected", False):
+        table._flow_rows_connected = True
+        bar.rangeChanged.connect(lambda *_: fit_table_rows(table))
 
 
 def add_table(layout, headers: list[str], rows: list[tuple], *,
               column_alignments=None, one_line_dates: bool = False,
               keep_table: bool = False, multiline_rows: bool = False,
-              records_factory=records) -> QTableView:
+              flow_rows: bool = False, records_factory=records) -> QTableView:
     """Add a read-only summary table or responsive cards and return the table."""
     table = QTableView()
     table.setObjectName("summaryTable")
@@ -338,18 +368,22 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
     table.setFixedHeight(40 + row_height *
                          min(len(rows), LAYOUT["summary_table_visible_rows"]) +
                          (18 if len(headers) > 3 else 0))
+    if flow_rows:
+        model.reset_rows(rows)
+        fit_table_rows(table)
     if len(headers) > 3 and not keep_table:
         cards = records_factory(headers, rows)
-        adaptive = SummaryAdaptiveTable(table, cards, len(rows))
+        adaptive = SummaryAdaptiveTable(table, cards, len(rows), flow_rows=flow_rows)
         layout.addWidget(adaptive)
     else:
         layout.addWidget(table)
     # Avoid measuring populated cells while the table is still being configured.
-    model.reset_rows(rows)
+    if not flow_rows:
+        model.reset_rows(rows)
     return table
 
 
-def read_only_table(model, layout, weights):
+def read_only_table(model, layout, weights, *, multiline_rows=False):
     """Own the shared table styling for bounded document drafts, histories and summaries."""
     view = QTableView()
     view.setObjectName("summaryTable")
@@ -362,5 +396,5 @@ def read_only_table(model, layout, weights):
     view.verticalHeader().hide()
     view.setMinimumHeight(LAYOUT["document_table_min"])
     layout.addWidget(view, 1)
-    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=False)
+    view.columns = AdaptiveTableColumns(view, weights, {}, multiline_rows=multiline_rows)
     return view

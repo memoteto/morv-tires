@@ -312,12 +312,18 @@ class ShopPrintFieldsTest(unittest.TestCase):
         self.session = Session(self.con, self.admin)
         self.app = get_app()
 
-    def test_an_unregistered_shop_cannot_keep_tax_ids_on_file(self):
+    def test_registration_identifiers_have_independent_lifecycles(self):
+        from dataclasses import replace
         from morv.infra import shop
-        saved = shop.save(self.con, self.admin, shop.Shop(
-            name="مورف", phone="01000000000", tax_id="123", commercial_register="9"))
-        self.assertEqual("", saved.tax_id)
-        self.assertEqual("", saved.commercial_register)
+        registered = shop.save(self.con, self.admin, shop.Shop(
+            name="مورف", phone="01000000000", tax_registered=True,
+            tax_id="123", commercial_register="9"))
+        self.assertEqual(("123", "9"), (registered.tax_id, registered.commercial_register))
+        unregistered = shop.save(self.con, self.admin, replace(registered, tax_registered=False))
+        self.assertEqual(("", "9"), (unregistered.tax_id, unregistered.commercial_register))
+        self.assertEqual(unregistered, shop.load(self.con))
+        self.assertEqual("", shop.save(self.con, self.admin,
+                                       replace(unregistered, commercial_register="")).commercial_register)
 
     def test_a_second_number_is_refused_unless_it_is_a_real_mobile(self):
         from morv.infra import shop

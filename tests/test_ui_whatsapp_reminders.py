@@ -228,4 +228,8 @@ class ReminderWhatsAppTest(unittest.TestCase):
         listing.filter_buttons["all"].click()
         listing.show_preview_id(self.contract)
         actions = [b for _layout, buttons in listing._action_groups for b in buttons]
-        self.assertEqual({b.text() for b in actions}, {"تحصيل قسط", "كشف حساب العقد"})
+        self.assertEqual({b.text() for b in actions},
+                         {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد"})
+        print_button = next(b for b in actions if b.text() == "طباعة العقد")
+        self.assertEqual({a.text() for a in print_button.menu().actions()},
+                         {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})

@@ -916,6 +916,111 @@ def _capture_overview_reports(win, app, out, tag, report):
         _capture_whole_report(win, app, out, tag, report, key, _seed_overview, end)
 
 
+def _capture_installment_contract(win, session, app, out, tag, report, screen_h):
+    from morv.core.sales_rules import Payment
+    from morv.infra import installment_clauses, installment_view, installments, sales, shop
+    from morv.infra.sales import SaleLineIn
+    from morv.ui import print_doc, printing
+    from morv.ui.installment_clause_dialog import ClauseDialog
+    from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+    from morv.ui.widgets import dispose
+
+    con, by = session.con, session.user
+    customer = con.execute("SELECT id FROM customers WHERE active=1 AND coalesce(national_id,'')='' "
+                           "ORDER BY id LIMIT 1").fetchone()[0]
+    item = con.execute("SELECT id FROM items WHERE kind='service' AND active=1 ORDER BY id LIMIT 1").fetchone()[0]
+    con.execute("UPDATE customers SET credit_limit=max(credit_limit, 10000000) WHERE id=?", (customer,))
+    sale = sales.post_sale(con, by, request_key=f"audit-installment-{tag}", customer_id=customer,
+                          lines=[SaleLineIn(item, 1, 200000)], payments=[Payment("installment", 200000)],
+                          sale_date=date.today().isoformat())
+    page = win.pages["installments"]
+    page.open_form_for_sale(sale.id)
+    form = page.form_page
+    form.national_id.setText("29001011201234")
+    # Match the owner's twelve-clause layout case with synthetic, non-contractual text.
+    clauses = tuple(f"نص تجريبي للبند {i} لاختبار قياس التفاف النص ووضوح الطباعة "
+                    "وتوزيع مساحة البيانات والتوقيعات في المستند المطبوع."
+                    for i in range(1, 13))
+    form._set_clauses(installment_clauses.ClauseSet(clauses=clauses))
+    form.clause_control.refresh()
+    _capture_checked(win, app, out, f"page_installment_contract_{tag}", report, stable_table=form.view)
+    dialog = ClauseDialog(win, form.clauses, form._set_clauses)
+    try:
+        dialog.show()
+        _capture_checked(dialog, app, out, f"dlg_installment_clauses_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+    finally:
+        dispose(dialog, app)
+    form.post()
+    if form.posted is None:
+        raise RuntimeError("audit: installment contract was not posted")
+    contract = installment_view.get_contract(con, form.posted.id)
+    identity = print_doc.a4_identity(shop.load(con))
+    for name, doc in (("contract", printing.installment_contract_document(contract)),
+                      ("schedule", printing.installment_schedule_document(contract)),
+                      ("bundle", printing.installment_contract_document(contract, combined=True))):
+        shape = print_doc.SHAPES["a4"]
+        count = print_doc.preview_page_count(identity, doc, shape)
+        if doc.agreement and doc.agreement.clauses:
+            width, height = print_doc.content_px(shape)
+            body, _, body_h = print_doc._page_documents(identity, doc, shape, width, height)
+            clause = body.find("نص تجريبي للبند")
+            if clause.isNull():
+                raise RuntimeError("audit: first agreement clause is missing")
+            size = clause.charFormat().fontPointSize()
+            if size not in print_doc.CLAUSE_FONT_SIZES:
+                raise RuntimeError(f"audit: agreement clause font out of bounds: {size}")
+            print(f"MORV-440-CLAUSES {tag} {name}: {size}pt, body={body_h:.2f}", flush=True)
+        print(f"MORV-440-PRINT {tag} {name}: {count} pages", flush=True)
+        print_doc.write_pdf(identity, doc, str(out / f"installment_{name}_{tag}.pdf"))
+        for index in range(count):
+            image = print_doc.preview_image(identity, doc, shape, page_index=index)
+            if not image.save(str(out / f"installment_{name}_{tag}_p{index + 1}.png")):
+                raise RuntimeError("audit: failed saving printed page")
+        preview = printing.PrintPreview(win, identity, doc, allow_export=True)
+        try:
+            preview.show()
+            _capture_checked(preview, app, out, f"dlg_installment_{name}_print_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(preview, app)
+    payment = installments.collect_payment(con, by, request_key=f"audit-payment-{tag}", contract_id=contract.id,
+                                           amount=5000, method="cash")
+    history = InstallmentReceiptsDialog(session, contract.id, win)
+    try:
+        history.show()
+        app.processEvents()
+        history.view.columns.reflow()
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        index = history.model.index(0, 0)
+        history.view.scrollTo(index)
+        point = history.view.visualRect(index).center()
+        if not history.view.viewport().rect().contains(point) or history.view.indexAt(point) != index:
+            raise RuntimeError("audit: posted receipt row cannot be clicked")
+        QTest.mouseClick(history.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        _capture_checked(history, app, out, f"dlg_installment_payment_history_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+        if history.selected() is None or history.selected().id != payment.id:
+            raise RuntimeError("audit: posted receipt is missing from the history")
+        history.tabs.setCurrentIndex(0)
+        _capture_checked(history, app, out, f"dlg_installment_statement_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+        history.tabs.setCurrentIndex(1)
+        receipt = installment_view.payment_receipt(con, by, payment.id)
+        preview = printing.PrintPreview(win, print_doc.receipt_identity(shop.load(con)),
+                                        printing.receipt_document(receipt), allow_export=True)
+        try:
+            preview.show()
+            _capture_checked(preview, app, out, f"dlg_installment_payment_receipt_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(preview, app)
+    finally:
+        dispose(history, app)
+    page.back_to_list()
+
+
 def _capture_installment_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
@@ -1663,6 +1768,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
+                        if key == "installments":
+                            _capture_installment_contract(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         if key == "purchases":
                             page = win.stack.currentWidget()
                             page.open_form()
@@ -1711,6 +1818,11 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                                 shot = f"page_settings_tab_{route}_{w}x{h}_{mode}"
                                 win.grab().save(str(out / f"{shot}.png"))
                                 report["pages"][shot] = _measure(win)
+                                if route == "printing":
+                                    page.printing_tab.preview_kind.setCurrentIndex(1)
+                                    _capture_checked(win, app, out, f"page_settings_contract_preview_{w}x{h}_{mode}",
+                                                     report)
+                                    page.printing_tab.preview_kind.setCurrentIndex(0)
                             page.show_hub()
                             _settle(app)
                         tabs = getattr(win.stack.currentWidget(), "tabs", None)

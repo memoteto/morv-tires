@@ -55,6 +55,38 @@ class PaymentTest(unittest.TestCase):
     def balance(self, code):
         return ledger.account_balance(self.con, code)
 
+    def test_contract_clauses_are_frozen_and_replay_cannot_replace_them(self):
+        from morv.infra import installment_clauses
+
+        original = installment_view.get_contract(self.con, self.contract.id)
+        self.assertEqual(original.clauses, ())
+        installment_clauses.save(self.con, self.admin, installment_clauses.ClauseSet("عنوان افتراضي", ("الأول", "الثاني")))
+        sale = sales.post_sale(self.con, self.admin, request_key="sale-key-0002", customer_id=self.cust,
+                               lines=[SaleLineIn(self.service, 1, 1200000)],
+                               payments=[Payment("installment", 1200000)], sale_date="2026-11-10")
+        args = dict(request_key="ic-key-0002", sale_id=sale.id, down=200000, rate_bp=1500,
+                    months=10, first_due="2026-12-13", national_id=NID, down_method="cash",
+                    contract_date="2026-11-13", clauses=installment_clauses.ClauseSet("عنوان مخصص", ("الثاني", "بند مخصص")))
+        result = installments.post_contract(self.con, self.admin, **args)
+        view = installment_view.get_contract(self.con, result.id)
+        self.assertEqual(view.clauses, ("الثاني", "بند مخصص"))
+        self.assertEqual(view.clause_title, "عنوان مخصص")
+        installment_clauses.save(self.con, self.admin, installment_clauses.ClauseSet("عنوان جديد", ("جديد",)))
+        self.assertEqual(installment_view.get_contract(self.con, result.id), view)
+        self.assertEqual(installment_view.get_contract(self.con, original.id), original)
+        self.assertTrue(installments.post_contract(self.con, self.admin, **args).replayed)
+        with self.assertRaises(ContractError):
+            installments.post_contract(self.con, self.admin, **dict(args, clauses=installment_clauses.ClauseSet("عنوان مخصص", ("مختلف",))))
+        with self.assertRaises(ContractError):
+            installments.post_contract(self.con, self.admin, **dict(
+                args, clauses=installment_clauses.ClauseSet("عنوان آخر", view.clauses)))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.con.execute("UPDATE installment_contracts SET contract_clauses='[]' WHERE id=?", (result.id,))
+        with self.assertRaises(installment_clauses.ClauseError):
+            installment_clauses.save(self.con, self.cashier, installment_clauses.ClauseSet(clauses=("ممنوع",)))
+        self.assertEqual(installment_clauses.load(self.con), installment_clauses.ClauseSet("عنوان جديد", ("جديد",)))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     # ---------- Accepted ----------
     def test_exact_row_payment_books_cash_against_receivable(self):
         before = self.balance("1320")

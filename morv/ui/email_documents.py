@@ -44,6 +44,10 @@ def _render(data):
     if data.ref.kind == "sale_quote":
         from morv.ui.sale_quote_documents import quote_document
         return quote_document(data.document)
+    if data.ref.kind in ("installment_contract", "installment_bundle"):
+        return printing.installment_contract_document(data.document, combined=data.ref.kind == "installment_bundle")
+    if data.ref.kind == "installment_original_schedule":
+        return printing.installment_schedule_document(data.document)
     if data.ref.kind in ("customer_receipt", "installment_receipt"):
         return printing.receipt_document(data.document)
     if data.ref.kind in ("sale_return", "purchase_return"):
