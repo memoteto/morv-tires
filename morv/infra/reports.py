@@ -544,7 +544,7 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
     for cid, net in con.execute(
             "SELECT customer_id, sum(CASE kind WHEN 'receipt' THEN amount ELSE -amount END) "
             "FROM customer_receipts WHERE receipt_date <= ? GROUP BY customer_id", (end,)):
-        settled[cid] = net
+        settled[cid] = settled.get(cid, 0) + net
     for cid, net in con.execute(
             "SELECT d.customer_id, sum(CASE WHEN d.kind = 'apply' THEN d.amount WHEN d.kind = 'reversal' "
             "AND o.kind = 'apply' THEN -d.amount ELSE 0 END) FROM customer_deposits d "
