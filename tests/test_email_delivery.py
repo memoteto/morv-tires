@@ -103,7 +103,13 @@ class EmailDeliveryTest(DeliveryFixture, unittest.TestCase):
             self.assertEqual(email_delivery.previous(self.con, data).status, "unknown")
 
     def test_installment_attachments_are_bound_to_the_contract_buyer(self):
+        from dataclasses import replace
         from morv.infra import installments, installment_view
+
+        self.c = customers.update(
+            self.con, self.admin,
+            replace(self.c, credit_limit=46000)
+        )
 
         sale = sales.post_sale(self.con, self.admin, request_key="email-installment-sale",
                                customer_id=self.c.id, sale_date=self.today,
