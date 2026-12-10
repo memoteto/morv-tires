@@ -339,6 +339,33 @@ class DelegatedUserAdminTest(unittest.TestCase):
             users.set_permission(self.con, self.delegate, self.victim.id, "users.manage", True)
         self.assertFalse(users.has_permission(self.con, self.victim, "backup.restore"))
 
+    def test_create_scope(self):
+        users.set_permission(self.con, self.admin, self.delegate.id, "sales.post", False)
+        self.assertFalse(users.has_permission(self.con, self.delegate, "sales.post"))
+        count = users.count_users(self.con)
+        audit_before = users.audit_rows(self.con)
+        with self.assertRaises(users.AuthError):
+            users.create_user(self.con, self.delegate, "scope_test", "اختبار", "Scope12345", "cashier")
+        self.assertEqual(users.count_users(self.con), count)
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_role_scope(self):
+        users.set_permission(self.con, self.admin, self.delegate.id, "sales.post", False)
+        users.set_permission(self.con, self.admin, self.victim.id, "sales.post", False)
+        self.assertFalse(users.has_permission(self.con, self.delegate, "sales.post"))
+        before = users.configured_permissions(self.con, self.victim)
+        audit_before = users.audit_rows(self.con)
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.victim.id, "cashier")
+        self.assertEqual(users.configured_permissions(self.con, self.victim), before)
+        self.assertFalse(users.has_permission(self.con, self.victim, "sales.post"))
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_role_reset_still_allowed_with_full_template(self):
+        users.set_permission(self.con, self.admin, self.victim.id, "sales.post", False)
+        users.set_role(self.con, self.delegate, self.victim.id, "cashier")
+        self.assertEqual(users.permissions(self.con, self.victim), security.ROLE_DEFAULTS["cashier"])
+
     def test_can_still_manage_ordinary_users(self):
         users.set_permission(self.con, self.delegate, self.victim.id, "sales.post", False)
         users.set_password(self.con, self.delegate, self.victim.id, "Karim54321", must_change=True)

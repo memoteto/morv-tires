@@ -131,12 +131,24 @@ def _active_managers(con, excluding: int | None = None) -> int:
                        (excluding,)).fetchone()[0]
 
 
+def _guard_permission_grant(con, by: User, perm: str, limit_value: int | None = None) -> None:
+    """Use the same delegation rule for direct grants and role templates."""
+    if is_active_manager(con, by):
+        return
+    held = permission_limit(con, by, perm) or 0
+    if not has_permission(con, by, perm) or perm == "users.manage" or (limit_value or 0) > held:
+        raise AuthError("لا يمكن منح صلاحية لا تملكها أو منح إدارة المستخدمين")
+
+
 def _guard_manager_scope(con, by: User, target: User | None = None, new_role: str | None = None) -> None:
-    """Only an active manager may create, promote, demote or control a manager account."""
+    """Protect managers and check every grant in a new role before any write."""
     if is_active_manager(con, by):
         return
     if new_role == "manager" or (target is not None and target.is_manager):
         raise AuthError("إدارة حسابات المديرين تتطلب مديرًا")
+    if new_role is not None:
+        for perm in security.role_permissions(new_role):
+            _guard_permission_grant(con, by, perm)
 
 
 def set_active(con, by: User, user_id: int, active: bool) -> None:
@@ -173,10 +185,8 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
         if perm not in security.PERMISSIONS:
             raise AuthError("صلاحية غير معروفة")
         _guard_manager_scope(con, by, get_user(con, user_id))
-        if not is_active_manager(con, by) and allowed:
-            held = permission_limit(con, by, perm) or 0
-            if not has_permission(con, by, perm) or perm == "users.manage" or (limit_value or 0) > held:
-                raise AuthError("لا يمكن منح صلاحية لا تملكها أو منح إدارة المستخدمين")
+        if allowed:
+            _guard_permission_grant(con, by, perm, limit_value)
         con.execute("INSERT INTO user_permissions (user_id, perm, allowed, limit_value) VALUES (?,?,?,?) "
                     "ON CONFLICT(user_id, perm) DO UPDATE SET allowed=excluded.allowed, limit_value=excluded.limit_value",
                     (user_id, perm, int(allowed), limit_value))
