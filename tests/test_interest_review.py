@@ -42,6 +42,30 @@ class InterestReviewTest(unittest.TestCase):
         return interest_recognition.recognise_month(self.con, self.admin, contract_id=self.contract.id,
                                                     period=period, entry_date=entry_date)
 
+    def test_dialog_availability_matches_the_review_and_stops_at_first_item(self):
+        from unittest.mock import patch
+        from morv.infra import interest_reversal
+
+        before = tuple(self.con.iterdump())
+        self.assertFalse(R.has_dialog_items(self.con, "2025-06-30"))
+        self.assertFalse(interest_reversal.has_reversible(self.con))
+        with patch.object(interest_recognition, "evaluate", wraps=interest_recognition.evaluate) as evaluate:
+            self.assertTrue(R.has_dialog_items(self.con, "2025-08-31"))
+            self.assertEqual(evaluate.call_count, 1)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        recognition = self.recognise("2025-07", "2025-08-01")
+        self.assertEqual([i.status for i in R.review(self.con, "2025-07-31")], [R.MISDATED])
+        self.assertFalse(R.has_dialog_items(self.con, "2025-07-31"))
+        self.assertTrue(interest_reversal.has_reversible(self.con))
+        self.assertEqual(interest_reversal.has_reversible(self.con), bool(interest_reversal.reversible(self.con)))
+        interest_reversal.reverse(self.con, self.admin, request_key="irev-visibility-reverse",
+                                  recognition_id=recognition.id, reason="اختبار الظهور")
+        self.assertFalse(interest_reversal.has_reversible(self.con))
+        self.assertTrue(R.has_dialog_items(self.con, "2025-07-31"))
+        self.add_return()
+        self.assertTrue(R.has_dialog_items(self.con, "2025-07-31"))
+        self.assertEqual(R.review(self.con, "2025-07-31")[0].status, R.BLOCKED)
+
     def test_unrecognised_months_are_ready_and_chain_without_posting(self):
         self.pay("2025-08-13", "irev-pay-0001")
         items = R.review(self.con, "2025-08-31")

@@ -23,15 +23,23 @@ class PostedReversal:
     replayed: bool
 
 
+_REVERSIBLE_SQL = (
+    "SELECT r.id, c.number, r.period, r.amount, r.entry_date FROM active_interest_recognitions r "
+    "JOIN installment_contracts c ON c.id = r.contract_id "
+    "WHERE r.period = (SELECT max(x.period) FROM active_interest_recognitions x WHERE x.contract_id = r.contract_id) "
+    "AND NOT EXISTS (SELECT 1 FROM sale_returns sr WHERE sr.sale_id = c.sale_id) "
+    "AND NOT EXISTS (SELECT 1 FROM installment_return_adjustments a WHERE a.contract_id = c.id)"
+)
+
+
 def reversible(con: sqlite3.Connection) -> list[tuple]:
     """Latest active month per contract: (recognition id, contract number, period, amount, entry date)."""
-    return con.execute(
-        "SELECT r.id, c.number, r.period, r.amount, r.entry_date FROM active_interest_recognitions r "
-        "JOIN installment_contracts c ON c.id = r.contract_id "
-        "WHERE r.period = (SELECT max(x.period) FROM active_interest_recognitions x WHERE x.contract_id = r.contract_id) "
-        "AND NOT EXISTS (SELECT 1 FROM sale_returns sr WHERE sr.sale_id = c.sale_id) "
-        "AND NOT EXISTS (SELECT 1 FROM installment_return_adjustments a WHERE a.contract_id = c.id) "
-        "ORDER BY c.number, r.period").fetchall()
+    return con.execute(_REVERSIBLE_SQL + " ORDER BY c.number, r.period").fetchall()
+
+
+def has_reversible(con: sqlite3.Connection) -> bool:
+    """The same eligibility as the reversal dialog, without materialising or sorting its records."""
+    return con.execute(_REVERSIBLE_SQL + " LIMIT 1").fetchone() is not None
 
 
 def reverse(con: sqlite3.Connection, by, *, request_key: str, recognition_id: int, reason: str) -> PostedReversal:
