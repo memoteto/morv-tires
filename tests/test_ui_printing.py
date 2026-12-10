@@ -63,6 +63,37 @@ class SaleDocumentTest(unittest.TestCase):
                                          replace(branding, paper="a4", show_policy=kind == "sale" and policy))
                     self.assertEqual(branding, original)
 
+    def test_installment_schedule_uses_saved_dates_and_includes_monthly_tax(self):
+        from dataclasses import replace
+        from morv.infra.installment_view import ContractView
+        from morv.ui import print_doc, printing
+
+        contract = ContractView(
+            id=1, number="IC-2026-000001", sale_number="S-2026-000001",
+            customer_name="عميل تجريبي", customer_mobile="", contract_date="2026-12-01",
+            cash_price=100000, down=20000, financed=80000, rate_bp=1000,
+            markup=8000, months=2, instalments_total=88000, contract_total=108000,
+            national_id="", address="", work_place="", whatsapp_ok=0, guarantor_name="",
+            rows=((1, "2027-01-01", 44000, 40000, 4000, 44000, 101),
+                  (2, "2027-02-01", 44000, 40000, 4000, 0, 102)),
+            interest_tax=203, tax_collection="monthly")
+        doc = printing.installment_schedule_document(contract)
+        self.assertEqual(doc.number, contract.number)
+        self.assertEqual(doc.grid.rows, (("1", "2027-01-01", "441.01", "400.00", "40.00", "1.01"),
+                                         ("2", "2027-02-01", "441.02", "400.00", "40.00", "1.02")))
+        self.assertEqual(doc.totals[-1][1], "882.03 ج.م")
+        identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
+        shape = printing.shape_for(identity)
+        self.assertEqual(shape.key, "a4")
+        self.assertEqual(print_doc.preview_page_count(identity, doc, shape), 1)
+        self.assertFalse(print_doc.preview_image(identity, doc, shape).isNull())
+
+        upfront = replace(contract, tax_collection="upfront",
+                          rows=tuple((*r[:6], 0) for r in contract.rows))
+        doc = printing.installment_schedule_document(upfront)
+        self.assertEqual(len(doc.grid.headers), 5)
+        self.assertEqual(doc.totals[-1][1], "880.00 ج.م")
+
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(), _shop())

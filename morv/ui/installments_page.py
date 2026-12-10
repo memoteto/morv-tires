@@ -253,10 +253,19 @@ class ContractsPage(ListPage):
                 space_button_icon(receipt_button)
             else:
                 self.actions(statement_btn)
+        self.record_feature_action("installment.schedule.print", "طباعة جدول السداد",
+                                   lambda: self.preview_schedule(row_id), "fa6-print")
         from morv.ui.email_documents import can_open, open_documents
         if can_open(self.session, "installment_schedule", row_id):
             self.record_feature_action("installment.email.documents", "إرسال بالبريد",
                                        lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope")
+
+    def preview_schedule(self, contract_id):
+        from morv.infra import shop
+        from morv.ui import print_doc, printing
+        contract = installment_view.get_contract(self.session.con, contract_id)
+        identity = print_doc.a4_identity(shop.load(self.session.con))
+        printing.PrintPreview(self, identity, printing.installment_schedule_document(contract)).exec()
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog

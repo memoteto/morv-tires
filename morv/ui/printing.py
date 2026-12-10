@@ -89,6 +89,25 @@ def receipt_document(receipt) -> print_doc.Document:
         note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
 
 
+def installment_schedule_document(contract) -> print_doc.Document:
+    monthly_tax = contract.tax_collection == "monthly"
+    headers = ("القسط", "تاريخ الاستحقاق", "قيمة القسط", "منها أصل", "منها فائدة")
+    widths = (10, 24, 24, 21, 21)
+    if monthly_tax:
+        headers += ("منها ضريبة",)
+        widths = (8, 22, 19, 17, 17, 17)
+    rows = tuple((str(r[0]), r[1], fmt(r[2] + r[6]), fmt(r[3]), fmt(r[4]),
+                  *((fmt(r[6]),) if monthly_tax else ())) for r in contract.rows)
+    return print_doc.Document(
+        title="جدول مواعيد سداد الأقساط", number=contract.number, date=contract.contract_date,
+        info=[("العميل", contract.customer_name), ("فاتورة البيع", contract.sale_number),
+              ("عدد الأقساط", str(contract.months))],
+        grid=print_doc.DocumentGrid(headers, widths, rows),
+        totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
+        note="هذا الجدول يوضح مواعيد الاستحقاق الأصلية، وليس كشفًا بالمبالغ المحصلة أو المتبقية.",
+        contact_in_header=True)
+
+
 def printer_for(shop) -> QPrinter:
     chosen = QPrinterInfo.printerInfo(shop.printer) if shop.printer else QPrinterInfo.defaultPrinter()
     if chosen.isNull():
