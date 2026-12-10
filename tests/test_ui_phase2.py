@@ -996,6 +996,32 @@ class CustomerStatementUiTest(unittest.TestCase):
         dlg.period_filter.setCurrentIndex(dlg.period_filter.findData("all"))
         self.assertEqual((dlg.statement.date_from, dlg.statement.date_to), ("", ""))
 
+    def test_statement_order_and_balance_caption_preserve_ledger_values(self):
+        from dataclasses import replace
+        from morv.infra.customer_statement import StatementRow
+        from morv.ui.customer_statement_dialog import CustomerStatementDialog
+
+        original = self.dialog().statement
+        rows = (StatementRow("2026-02-01", "SI-1", "فاتورة بيع آجلة", 100000, 0, 100000),
+                StatementRow("2026-02-01", "CR-1", "سند قبض", 0, 40000, 60000),
+                StatementRow("2026-02-02", "CR-2", "سند قبض", 0, 60000, 0))
+        data = replace(original, rows=rows, debit_total=100000, credit_total=100000, closing=0)
+        dlg = own_widget(self, CustomerStatementDialog(data.customer_name, lambda f, t: data))
+        self.assertEqual(dlg.order_filter.currentData(), "newest")
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows],
+                         [("CR-2", 0), ("CR-1", 60000), ("SI-1", 100000)])
+        self.assertEqual(dlg.balance_caption.text(), "مسدد بالكامل")
+        dlg.movement_filter.setCurrentIndex(dlg.movement_filter.findData("credit"))
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows], [("CR-2", 0), ("CR-1", 60000)])
+        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("oldest"))
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows], [("CR-1", 60000), ("CR-2", 0)])
+        self.assertEqual(dlg.statement.rows, rows)
+        for closing, title in ((100000, "الرصيد غير المسدد"), (-5000, "رصيد مستحق للعميل")):
+            data = replace(data, closing=closing)
+            dlg.reload()
+            self.assertEqual(dlg.balance_caption.text(), title)
+            self.assertEqual(dlg.statement.closing, closing)
+
     def test_type_filter_does_not_change_financial_totals(self):
         dlg = self.dialog()
         original = (dlg.kpi_debit.text(), dlg.kpi_credit.text(), dlg.kpi_balance.text())

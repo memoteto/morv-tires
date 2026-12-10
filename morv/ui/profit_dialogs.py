@@ -108,15 +108,21 @@ class DistributionDialog(Modal):
         self.reverse_btn.clicked.connect(self.reverse_last)
         self.body.addWidget(self.reverse_btn)
         self._last = last
-        self.add_footer("اعتماد التوزيع", self.save)
+        self.submit_btn = self.add_footer("اعتماد التوزيع", self.save)
+        self.amount.textChanged.connect(self._sync_submit)
+        self.memo.textChanged.connect(self._sync_submit)
         self._refresh()
 
     def _refresh(self) -> None:
         self._preview = None
+        self.submit_btn.setEnabled(False)
+        self.notice.show_message("")
         self.share_model.reset_rows([])
         self.share_table.hide()
         if not self.through.text().strip():      # nothing chosen yet is a prompt, not an error
-            self.info.setText("اختر تاريخ نهاية فترة مقفلة لعرض الربح القابل للتوزيع.")
+            self.info.setText("اختر تاريخ نهاية فترة مقفلة لعرض الربح القابل للتوزيع."
+                              if ledger.locked_through(self.session.con) else
+                              "لا يُوزَّع ربح فترة غير مقفلة؛ اقفل الفترة أولًا")
             return
         try:
             p = profit.preview(self.session.con, self.through.text().strip())
@@ -131,6 +137,33 @@ class DistributionDialog(Modal):
         self.info.setText(f"الفترة من {ltr(p.from_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
                           f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}")
         self.amount.setText(fmt(p.max_amount).replace(",", ""))
+        self._sync_submit()
+
+    def _sync_submit(self, *_args) -> None:
+        p = self._preview
+        if p is None:
+            self.submit_btn.setEnabled(False)
+            return
+        if not self.session.can("profit.manage"):
+            reason = "لا تملك صلاحية توزيع الأرباح"
+        elif p.max_amount <= 0:
+            reason = "لا يوجد ربح قابل للتوزيع"
+        else:
+            try:
+                amount = parse_money(self.amount.text())
+            except MoneyError:
+                reason = "أدخل مبلغًا صالحًا"
+            else:
+                if amount <= 0:
+                    reason = "المبلغ المطلوب للتوزيع يجب أن يكون موجبًا"
+                elif amount > p.max_amount:
+                    reason = "المبلغ يتجاوز الربح القابل للتوزيع"
+                elif not self.memo.text().strip():
+                    reason = "البيان مطلوب"
+                else:
+                    reason = ""
+        self.submit_btn.setEnabled(not reason)
+        self.notice.show_message(reason, "warn")
 
     def save(self) -> None:
         if self._preview is None:

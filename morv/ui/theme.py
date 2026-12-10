@@ -214,6 +214,10 @@ QProgressBar#toastProgress {{ background:{t['surface2']}; border:0; border-radiu
 QProgressBar#toastProgress::chunk {{ background:{t['primary']}; border-radius:2px; }}
 QProgressBar#toastProgress[toastLevel="success"]::chunk {{ background:{t['success']}; }}
 QLabel#fieldError {{ color:{t['danger']}; font-weight:600; }}
+QLabel[financialTone="neutral"] {{ color:{t['muted']}; }}
+QLabel[financialTone="danger"] {{ color:{t['danger']}; }}
+QLabel[financialTone="warn"] {{ color:{t['warn']}; }}
+QLabel[financialTone="success"] {{ color:{t['success']}; }}
 QLabel#noticeError {{ background:{t['danger_soft']}; color:{t['danger']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeSuccess {{ background:{t['success_soft']}; color:{t['success']}; border-radius:8px; padding:8px 12px; }}
 QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radius:8px; padding:8px 12px; }}
