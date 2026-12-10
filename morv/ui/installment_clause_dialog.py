@@ -38,7 +38,7 @@ class ClauseDialog(Modal):
         self.body.addWidget(self.view)
         add = icon_button("إضافة", "fa6-plus")
         edit = icon_button("تعديل", "fa6-pen")
-        delete = icon_button("حذف", "fa6-trash")
+        delete = icon_button("حذف", "fa6-trash-can")
         up = icon_button("لأعلى", "fa6-arrow-up")
         down = icon_button("لأسفل", "fa6-arrow-down")
         add.clicked.connect(lambda: self.edit_clause(False))
