@@ -184,6 +184,31 @@ class InstalmentCreditLimitTest(unittest.TestCase):
         with self.assertRaises(SaleError):
             self.sell(c, "installment", 1)
 
+    def test_signing_cannot_add_interest_above_the_limit_and_refusal_is_atomic(self):
+        from morv.infra import installments
+        c = self.customer(1_000_000)
+        s = self.sell(c, "installment", 1_000_000)
+        tables = ("installment_contracts", "installment_rows", "journal_entries", "journal_lines", "audit_log")
+        before = {t: tuple(self.con.execute(f"SELECT * FROM {t} ORDER BY rowid")) for t in tables}
+        args = dict(request_key="ic-limit-0001", sale_id=s.id, rate_bp=1500, months=10,
+                    first_due="2026-12-13", national_id="29001011201234", contract_date="2026-11-13")
+        with self.assertRaisesRegex(installments.ContractError, "حد ائتمان"):
+            installments.post_contract(self.con, self.admin, down=0, **args)
+        self.assertEqual({t: tuple(self.con.execute(f"SELECT * FROM {t} ORDER BY rowid")) for t in tables}, before)
+        installments.post_contract(self.con, self.admin, down=200_000, down_method="cash", **args)
+        self.assertEqual(customer_receipts.installment_balance(self.con, c), 920_000)
+        self.assertTrue(installments.post_contract(self.con, self.admin, down=200_000,
+                                                   down_method="cash", **args).replayed)
+
+    def test_contract_interest_can_use_the_exact_remaining_limit(self):
+        from morv.infra import installments
+        c = self.customer(1_150_000)
+        s = self.sell(c, "installment", 1_000_000)
+        installments.post_contract(self.con, self.admin, request_key="ic-limit-0002", sale_id=s.id,
+                                   down=0, rate_bp=1500, months=10, first_due="2026-12-13",
+                                   national_id="29001011201234", contract_date="2026-11-13")
+        self.assertEqual(customer_receipts.installment_balance(self.con, c), 1_150_000)
+
     def test_deposit_backs_instalments_like_credit(self):
         c = self.customer(0)
         customer_deposits.post_document(self.con, self.admin, request_key="dep-key-0001", customer_id=c,
