@@ -177,6 +177,7 @@ class InstallmentsUiTest(unittest.TestCase):
             theme.apply(self.app)
 
     def test_shared_editor_preserves_title_and_order(self):
+        from PySide6.QtWidgets import QPushButton
         from morv.infra import installment_clauses
         from morv.ui.installment_clause_dialog import ClauseDialog, ClauseTextDialog
         from morv.ui.widgets import dispose
@@ -186,6 +187,13 @@ class InstallmentsUiTest(unittest.TestCase):
         dialog = ClauseDialog(None, original, saved.append)
         editor = ClauseTextDialog(dialog)
         try:
+            # Native window positioning must remain independent of clause ordering.
+            # The former ClauseDialog.move(step) raised TypeError here and in Modal.showEvent.
+            dialog.move(dialog.x(), dialog.y())
+            dialog.show()
+            self.app.processEvents()
+            self.assertTrue(dialog.isVisible())
+            self.assertEqual(dialog.values, list(original.clauses))
             editor.editor.setPlainText(" ")
             editor.finish()
             self.assertFalse(hasattr(editor, "value"))
@@ -193,8 +201,13 @@ class InstallmentsUiTest(unittest.TestCase):
             editor.finish()
             self.assertEqual(editor.value, "نص جديد")
             dialog.heading.setText("عنوان مخصص")
-            dialog.move(1)
-            dialog.remove()
+            buttons = {button.text(): button for button in dialog.findChildren(QPushButton)}
+            buttons["لأسفل"].click()
+            self.assertEqual(dialog.values, ["ثان", "أول", "ثالث"])
+            buttons["لأعلى"].click()
+            self.assertEqual(dialog.values, list(original.clauses))
+            buttons["لأسفل"].click()
+            buttons["حذف"].click()
             self.assertEqual(dialog.values, ["ثان", "ثالث"])
             self.assertEqual(saved, [])
             dialog.finish()

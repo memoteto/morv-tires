@@ -50,8 +50,8 @@ class ClauseDialog(Modal):
         add.clicked.connect(lambda: self.edit_clause(False))
         edit.clicked.connect(lambda: self.edit_clause(True))
         delete.clicked.connect(self.remove)
-        up.clicked.connect(lambda: self.move(-1))
-        down.clicked.connect(lambda: self.move(1))
+        up.clicked.connect(lambda: self.move_clause(-1))
+        down.clicked.connect(lambda: self.move_clause(1))
         self.view.doubleClicked.connect(lambda _index: self.edit_clause(True))
         self.body.addLayout(action_row(add, edit, delete, up, down))
         self.add_footer("حفظ البنود", self.finish)
@@ -84,7 +84,7 @@ class ClauseDialog(Modal):
             del self.values[row]
             self.refresh(row)
 
-    def move(self, step):
+    def move_clause(self, step):
         row = self.selected()
         target = row + step
         if row >= 0 and 0 <= target < len(self.values):
