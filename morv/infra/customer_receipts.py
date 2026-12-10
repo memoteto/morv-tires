@@ -72,6 +72,16 @@ def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
         "AND coalesce(s.customer_id, c.customer_id, pc.customer_id, rs.customer_id) = ?", (customer_id,)).fetchone()[0]
 
 
+def credit_exposure(con, customer_id: int) -> int:
+    """Existing credit and instalment receivables, each counted once."""
+    return customer_balance(con, customer_id) + installment_balance(con, customer_id)
+
+
+def credit_capacity(con, customer_id: int, limit: int) -> int:
+    """Current approved limit plus deposits still held as security."""
+    return limit + max(0, deposit_balance(con, customer_id))
+
+
 _DEPOSIT_JOIN = "FROM customer_deposits d LEFT JOIN customer_deposits o ON o.id = d.reverses_id WHERE d.customer_id=?"
 _DEPOSIT_EFFECT = ("CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
                    "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END")

@@ -142,9 +142,8 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         # Reducing existing debt remains possible even above the current limit.
         increase = terms.markup + (tax if monthly else 0) - down
         if increase > 0:
-            capacity = customer[1] + max(0, customer_receipts.deposit_balance(con, sale[4]))
-            debt = (customer_receipts.customer_balance(con, sale[4])
-                    + customer_receipts.installment_balance(con, sale[4]))
+            capacity = customer_receipts.credit_capacity(con, sale[4], customer[1])
+            debt = customer_receipts.credit_exposure(con, sale[4])
             if debt + increase > capacity:
                 raise ContractError("يتجاوز اعتماد العقد حد ائتمان العميل؛ عدّل المقدم أو شروط التقسيط")
 

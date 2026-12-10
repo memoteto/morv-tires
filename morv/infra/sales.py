@@ -198,12 +198,11 @@ def _check_customer(con, customer_id, payments: list, day: str) -> None:
         raise SaleError("العميل موقوف")
     if credit or instalment:
         kind = "آجل" if credit else "تقسيط"
-        room = row[1] + max(0, customer_receipts.deposit_balance(con, customer_id))   # a held deposit backs credit
+        room = customer_receipts.credit_capacity(con, customer_id, row[1])
         if room <= 0:
             raise SaleError(f"لهذا العميل حد ائتمان صفر ولا عربون؛ لا يُقبل {kind}")
         # Each ledger account counts once: 1310 holds credit debt, 1320 holds instalment receivables.
-        outstanding = (customer_receipts.customer_balance(con, customer_id)
-                       + customer_receipts.installment_balance(con, customer_id))
+        outstanding = customer_receipts.credit_exposure(con, customer_id)
         if outstanding + credit + instalment > room:
             raise SaleError("يتجاوز الآجل والتقسيط حد ائتمان العميل" if instalment else "يتجاوز الآجل حد ائتمان العميل")
     if credit and day < date.today().isoformat():
