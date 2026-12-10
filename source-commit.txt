@@ -1,0 +1,5 @@
+source_ref=ui/finish-open-financial-ux
+source_sha=e44f47e0e8e80bd287db1cbd884110837572d1b6
+checkout_sha=0e647325c614185bdffd6818344fa1e3fd5d1e89
+run_id=48619450023
+run_attempt=1
