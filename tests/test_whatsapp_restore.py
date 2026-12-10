@@ -124,7 +124,8 @@ class WhatsAppRestoreTest(unittest.TestCase):
                     sale_recipient(con, admin, sale.id)
 
             target = root / "new-device.db" if new_device else live
-            safety = backup.restore_file(target, source, secret=password if encrypted else None)
+            safety = backup.restore_file(target, source, secret=password if encrypted else None,
+                                         by=None if new_device else admin)
             if new_device:
                 self.assertIsNone(safety)
             else:
@@ -210,7 +211,7 @@ class RestoreBoundaryTest(unittest.TestCase):
                     (backup, "audit", sqlite3.OperationalError("forced audit failure"))):
                 with self.subTest(attr=attr), patch.object(module, attr, side_effect=error):
                     with self.assertRaisesRegex(backup.BackupError, "forced"):
-                        backup.restore_file(live, source)
+                        backup.restore_file(live, source, by=admin)
                 self.assertEqual(live.read_bytes(), old_live)
                 self.assertEqual(source.read_bytes(), original)
                 self.assertEqual(list(root.glob("live.db.restore-new*")), [])

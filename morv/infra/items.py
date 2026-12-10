@@ -1,4 +1,5 @@
 """Items, their attributes and item-card field setup (database layer)."""
+import re
 import sqlite3
 from dataclasses import dataclass, field
 
@@ -99,17 +100,6 @@ def visible_fields(con, kind: str) -> list[Field]:
     return out
 
 
-def all_fields(con) -> list[Field]:
-    out = []
-    seen = set()
-    for kind in ("common", *KINDS):
-        for f in fields(con, kind):
-            if (f.kind, f.key) not in seen:
-                seen.add((f.kind, f.key))
-                out.append(f)
-    return out
-
-
 def set_field(con, by, kind: str, key: str, *, show=None, required=None, print_=None, filter_=None) -> None:
     require(con, by, "items.manage", ItemError)
     r = con.execute("SELECT builtin, show FROM item_fields WHERE kind=? AND key=?", (kind, key)).fetchone()
@@ -154,6 +144,9 @@ def add_custom_field(con, by, kind: str, label: str, ftype: str, options: list |
 
 # ---------- Items ----------
 
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d{1,15}(\.\d{0,15})?|\.\d{1,15})")   # keeps every plain decimal float() took; no nan, inf or exponent
+
+
 def _clean(con, it: Item, previous_category: str = "") -> Item:
     if it.kind not in KINDS:
         raise ItemError("نوع الصنف غير معروف")
@@ -190,10 +183,8 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
                 raise ItemError(str(e)) from e
         if f.ftype == "num" and val:
             val = validate.to_latin(val).replace(",", "")
-            try:
-                float(val)
-            except ValueError as e:
-                raise ItemError(f"«{f.label}» يجب أن يكون رقمًا") from e
+            if not _PLAIN_NUMBER.fullmatch(val):
+                raise ItemError(f"«{f.label}» يجب أن يكون رقمًا")
         if f.ftype == "sel" and val and val not in f.options:
             legacy = ((f.kind, f.key) == ("tire", "cat") and val == previous_category
                       and val in tire_catalog.LEGACY_CATEGORIES)
