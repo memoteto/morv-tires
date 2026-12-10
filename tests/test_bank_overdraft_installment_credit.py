@@ -1,4 +1,4 @@
-"""Bank accounts never go negative by default, and instalment sales respect the customer credit limit."""
+"""Bank outflows cannot overdraw the available balance, and instalment sales respect the customer credit limit."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +10,7 @@ from morv.infra.db.connection import transaction
 from morv.infra.sales import SaleError, SaleLineIn
 
 
-class BankOverdraftTest(unittest.TestCase):
+class BankBalanceProtectionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -48,31 +48,35 @@ class BankOverdraftTest(unittest.TestCase):
                 self.spend(account=account, amount=1)
             self.assertEqual(ledger.account_balance(self.con, account), 0)
 
-    def test_allowance_is_off_by_default_and_set_by_a_manager_only(self):
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1210"), 0)
-        with self.assertRaises(treasury.TreasuryError):
-            treasury.set_bank_overdraft_allowance(self.con, self.cashier, "1210", 500, "سياسة معتمدة")
-        with self.assertRaises(treasury.TreasuryError):
-            treasury.set_bank_overdraft_allowance(self.con, self.admin, "1110", 500, "سياسة معتمدة")
-        for bad in (-1, 1.5, True):
-            with self.assertRaises(treasury.TreasuryError):
-                treasury.set_bank_overdraft_allowance(self.con, self.admin, "1210", bad, "سياسة معتمدة")
-        with self.assertRaises(treasury.TreasuryError):
-            treasury.set_bank_overdraft_allowance(self.con, self.admin, "1210", 500, "x")
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1210"), 0)
+    def test_personal_funding_covers_only_actual_bank_shortfall(self):
+        self.fund("1210", 100)
+        person = treasury.add_personal_creditor(self.con, self.admin, "مسؤول اختبار")
+        key = self.key()
+        with self.assertRaises(treasury.FundingRequired) as refused:
+            self.spend(amount=300, request_key=key)
+        options = treasury.supplemental_sources(self.con, self.admin, refused.exception)
+        funding = next(f for _label, f in options if f.creditor_id == person)
+        self.assertEqual(funding.amount, 200)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 100)
+        self.assertEqual(ledger.account_balance(self.con, "2360"), 0)
+        done = self.spend(amount=300, request_key=key, funding=funding)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
+        self.assertEqual(ledger.account_balance(self.con, "2360"), -200)
+        self.assertEqual(ledger.account_balance(self.con, "5210"), 300)
+        self.assertEqual(treasury.personal_claims(self.con, self.admin), [(person, "مسؤول اختبار", 200)])
+        again = self.spend(amount=300, request_key=key, funding=funding)
+        self.assertTrue(again.replayed)
+        self.assertEqual(again.personal_funding_id, done.personal_funding_id)
+        self.assertEqual(ledger.account_balance(self.con, "2360"), -200)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
-    def test_approved_allowance_permits_overdraft_up_to_the_limit_only(self):
-        treasury.set_bank_overdraft_allowance(self.con, self.admin, "1210", 500, "سقف معتمد من المالك")
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1210"), 500)
-        self.spend(amount=400)
-        self.assertEqual(ledger.account_balance(self.con, "1210"), -400)
-        with self.assertRaises(treasury.FundingRequired):
-            self.spend(amount=101)
-        self.spend(amount=100)
-        self.assertEqual(ledger.account_balance(self.con, "1210"), -500)
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1220"), 0)
-        change = self.con.execute("SELECT detail FROM audit_log WHERE action='treasury.overdraft.change'").fetchone()
-        self.assertIn("سقف معتمد", change[0])
+    def test_legacy_overdraft_setting_cannot_override_bank_protection(self):
+        from morv.infra import settings
+        for account in ("1210", "1220"):
+            settings.put(self.con, f"treasury.overdraft.{account}", "500")
+            with self.assertRaises(treasury.FundingRequired):
+                self.spend(account=account, amount=1)
+            self.assertEqual(ledger.account_balance(self.con, account), 0)
 
     def test_ledger_outflows_that_bypass_treasury_respect_the_bank_guard(self):
         self.fund("1210", 100)
@@ -86,7 +90,7 @@ class BankOverdraftTest(unittest.TestCase):
         with self.assertRaises(treasury.FundingRequired):
             self.spend(amount=1, movement_date="2026-11-05")
 
-    def test_bank_fee_that_would_overdraw_is_refused_without_an_allowance(self):
+    def test_bank_fee_that_would_overdraw_is_refused(self):
         self.fund("1210", 100)
         with self.assertRaises(bank_reconciliation.ReconciliationError):
             bank_reconciliation.reconcile_fee(
@@ -99,10 +103,14 @@ class BankOverdraftTest(unittest.TestCase):
         self.assertEqual(ledger.account_balance(self.con, "1210"), 40)
 
     def test_deposits_into_a_negative_bank_are_never_blocked(self):
-        treasury.set_bank_overdraft_allowance(self.con, self.admin, "1210", 500, "سقف معتمد من المالك")
-        self.spend(amount=300)
+        # Seed an already posted historical deficit, not a new permitted bank outflow.
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-01", "test", 777, "رصيد تاريخي وهمي",
+                              [("5210", 300, 0), ("1210", 0, 300)])
         self.fund("1210", 50)
         self.assertEqual(ledger.account_balance(self.con, "1210"), -250)
+        with self.assertRaises(treasury.FundingRequired):
+            self.spend(amount=1)
 
 
 class InstalmentCreditLimitTest(unittest.TestCase):

@@ -3,13 +3,10 @@ import sqlite3
 from datetime import date
 
 from morv.core.money import MAX_MINOR
-from morv.infra import settings
 from morv.infra.users import audit
 
 
-BANK_ACCOUNTS = ("1210", "1220")
-PROTECTED_MONEY_ACCOUNTS = ("1110", "1130") + BANK_ACCOUNTS + ("1230",)
-OVERDRAFT_KEY = "treasury.overdraft.{}"
+PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1210", "1220", "1230")
 # These operational documents post directly, bypassing treasury's funding workflow.
 _PROTECTED_OUTFLOW_SOURCES = frozenset(("customer_deposit", "customer_receipt", "sale_return",
                                         "cash_closing", "safe_count"))
@@ -36,16 +33,8 @@ def locked_through(con: sqlite3.Connection) -> str | None:
         "AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id = l.id)").fetchone()[0]
 
 
-def overdraft_allowance(con, account: str) -> int:
-    """Approved overdraft ceiling of a bank account in piasters; zero unless the manager set a policy."""
-    if account not in BANK_ACCOUNTS:
-        return 0
-    text = settings.get(con, OVERDRAFT_KEY.format(account), "0")
-    return int(text) if text.isdigit() else 0
-
-
 def available_for_debit(con, account: str, day: str) -> int:
-    """Lowest posted balance from the posting date onward, plus a bank's approved overdraft ceiling."""
+    """Lowest posted balance from the proposed posting date onward, before the new outflow."""
     balance = con.execute(
         "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
         "JOIN journal_entries e ON e.id=l.entry_id "
@@ -58,7 +47,7 @@ def available_for_debit(con, account: str, day: str) -> int:
         "GROUP BY e.entry_date, e.id ORDER BY e.entry_date, e.id", (account, day)):
         balance += delta
         available = min(available, balance)
-    return available + overdraft_allowance(con, account)
+    return available
 
 
 def _guard_operational_outflow(con, source_type, day, lines):

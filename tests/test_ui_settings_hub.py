@@ -46,8 +46,7 @@ class SettingsHubTest(unittest.TestCase):
         self.assertEqual(page.description.text(), "")
         self.assertEqual(len(page.hub.cards), 4)
         self.assertEqual(set(page.destinations), set(page.links))
-        self.assertEqual(len(page.links), 15)
-        self.assertIn("bank_overdraft", page.destinations)
+        self.assertEqual(len(page.links), 14)
         self.assertIn("sales_options", page.destinations)
         self.assertIn("email", page.destinations)
         self.assertEqual(page.stack.count(), 1)
@@ -70,13 +69,13 @@ class SettingsHubTest(unittest.TestCase):
             self.assertEqual(page.title.text(), page.title_for(key))
             page.show_hub()
         built = dict(page.destinations)
-        self.assertEqual(page.stack.count(), 16)
+        self.assertEqual(page.stack.count(), 15)
         for key, widget in built.items():
             self.assertIsNotNone(widget)
             self.assertTrue(page.open_page(key))
             self.assertIs(page.stack.currentWidget(), widget)
         self.assertEqual(page.destinations, built)
-        self.assertEqual(page.stack.count(), 16)
+        self.assertEqual(page.stack.count(), 15)
         self.assertTrue(page.open_page("shop"))
         self.assertEqual(page.shop_tab.name.text(), "Unsaved example")
         self.assertFalse(page.open_page("unknown"))
@@ -104,33 +103,6 @@ class SettingsHubTest(unittest.TestCase):
         self.assertFalse(page.open_page("item_fields"))
         self.assertIsNone(page.destinations["item_fields"])
         self.assertEqual(page.stack.count(), 4)
-
-    def test_bank_overdraft_route_is_manager_only_and_saves_one_account(self):
-        from morv.infra import ledger, users
-        from morv.ui.session import Session
-        from morv.ui.settings_page import SettingsPage
-        from morv.ui.widgets import dispose
-        page = SettingsPage(self.session)
-        self.addCleanup(dispose, page, self.app)
-        self.assertTrue(page.open_page("bank_overdraft"))
-        tab = page.destinations["bank_overdraft"]
-        self.assertEqual(tab.amount.text(), "0.00")
-        tab.amount.setText("25.50")
-        tab.save()
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1210"), 0)
-        tab.reason.setText("سقف تجريبي")
-        tab.save()
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1210"), 2550)
-        self.assertEqual(ledger.overdraft_allowance(self.con, "1220"), 0)
-        self.assertEqual(tab.reason.text(), "")
-        tab.account.setCurrentIndex(tab.account.findData("1220"))
-        self.assertEqual(tab.amount.text(), "0.00")
-        cashier = users.create_user(self.con, self.admin, "overdraft_cashier", "Cashier", "Cashier12345", "cashier")
-        users.set_permission(self.con, self.admin, cashier.id, "treasury.manage", True)
-        restricted = SettingsPage(Session(self.con, cashier))
-        self.addCleanup(dispose, restricted, self.app)
-        self.assertNotIn("bank_overdraft", restricted.destinations)
-        self.assertFalse(restricted.open_page("bank_overdraft"))
 
     def test_adaptive_grid_reflows_without_losing_widgets(self):
         from itertools import combinations

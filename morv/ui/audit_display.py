@@ -39,7 +39,6 @@ EXTRA_ACTIONS = {
     "purchase.request.save": "حفظ طلب شراء",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
-    "treasury.overdraft.change": "تغيير سقف السحب على المكشوف",
     "sales.settings.change": "تغيير طرق الدفع وفئات الأسعار",
     "inventory.writedown.prepare": "إعداد تخفيض قيمة المخزون",
     "inventory.writedown.approve": "اعتماد تخفيض قيمة المخزون",

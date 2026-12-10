@@ -7,10 +7,10 @@ from datetime import date
 
 from morv.core.guidance import Fact, Guidance
 from morv.core.money import MAX_MINOR, fmt
-from morv.infra import cash_closing, ledger, settings
+from morv.infra import cash_closing, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
-from morv.infra.users import audit, has_permission, is_active_manager
+from morv.infra.users import audit, has_permission
 
 SUPPLIERS_ACCOUNT = "2110"
 PROTECTED_MONEY_ACCOUNTS = ledger.PROTECTED_MONEY_ACCOUNTS
@@ -712,26 +712,6 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
     with transaction(con):
         return _post_locked(con, by, key, kind, amount, memo, money_account, None, None, None,
                             day, reference, confirmed, False, expected_vat=expected)
-
-
-def set_bank_overdraft_allowance(con: sqlite3.Connection, by, account: str, amount: int, reason: str) -> int:
-    """Manager-approved overdraft ceiling for a bank account; zero restores the no-overdraft default."""
-    with transaction(con):
-        if by is None or not is_active_manager(con, by) or not has_permission(con, by, "treasury.manage"):
-            raise TreasuryError("تحديد سقف السحب على المكشوف للمدير فقط")
-        if account not in ledger.BANK_ACCOUNTS:
-            raise TreasuryError("السحب على المكشوف خاص بالحسابات البنكية")
-        if type(amount) is not int or not 0 <= amount <= MAX_MINOR:
-            raise TreasuryError("سقف السحب على المكشوف غير صالح")
-        if len((reason or "").strip()) < 3:
-            raise TreasuryError("اكتب سبب التغيير أو مرجع السياسة المعتمدة (3 أحرف على الأقل)")
-        before = ledger.overdraft_allowance(con, account)
-        if before == amount:
-            raise TreasuryError("لا تغيير لحفظه")
-        settings.put(con, ledger.OVERDRAFT_KEY.format(account), str(amount))
-        audit(con, by, "treasury.overdraft.change", entity="settings",
-              detail=f"{account}: {before} ← {amount} | السبب: {reason.strip()}")
-    return amount
 
 
 def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = (),
