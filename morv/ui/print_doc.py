@@ -172,6 +172,11 @@ def _header_contact(shop, shape: Shape, align: str) -> str:
                    f"font-size:{_pt(shape, 9)}'>{row}</div>" for row in rows)
 
 
+def _document_title(doc, shape, *, align="left"):
+    return (f"<div align='{align}' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 12)}'>"
+            f"{escape(doc.title)}</div>")
+
+
 def _sheet_head(shop, doc: Document, shape: Shape) -> str:
     tax = ""
     if shop.tax_registered and (shop.commercial_register or shop.tax_id):
@@ -190,8 +195,7 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
             f"{shop.name}</div>"
             f"<div align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{shop.activity}</div>"
             f"{tax}{_header_contact(shop, shape, 'right') if doc.contact_in_header else ''}</td>")
-    title = (f"<div align='left' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 12)}'>"
-             f"{escape(doc.title)}</div>") if not doc.agreement else ""
+    title = _document_title(doc, shape) if not doc.agreement else ""
     doc_block = (f"<td width='32%' valign='middle' align='left' dir='ltr'>"
                  f"{title}"
                  f"<div align='left' style='color:{INK};font-size:{_pt(shape, 9.5)}'>{doc.number}</div>"
@@ -202,7 +206,46 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
             + (_band(BLUE, 1.4) if not doc.agreement else ""))
 
 
-def _info_box(doc: Document, shape: Shape) -> str:
+def _field_widths(entries, shape, *, emphasize_last=False, colon=False):
+    measure = QTextDocument()
+    measure.setDocumentMargin(0)
+    widths = [0, 0]
+    for i, (label, value) in enumerate(entries):
+        last = emphasize_last and i == len(entries) - 1
+        font = print_font(shape)
+        font.setPointSizeF((11.5 if last else 9.5) * shape.scale)
+        font.setBold(last)
+        measure.setDefaultFont(font)
+        for column, text in enumerate((str(label) + (":" if colon else ""), str(value))):
+            measure.setPlainText(text)
+            measure.setTextWidth(-1)
+            widths[column] = max(widths[column], int(measure.idealWidth()) + 1)
+    return tuple(width + 8 for width in widths)
+
+
+def _compact_field_table(entries, shape, widths, *, emphasize_last=False, colon=False):
+    if not entries:
+        return ""
+    label_width, value_width = widths
+    total = label_width + value_width
+    label_percent = max(1, min(99, (label_width * 100 + total - 1) // total))
+    rows = []
+    for i, (label, value) in enumerate(entries):
+        last = emphasize_last and i == len(entries) - 1
+        style = (f"color:{BLUE};font-weight:bold;font-size:{_pt(shape, 11.5)}" if last
+                 else f"color:{INK};font-size:{_pt(shape, 9.5)}")
+        suffix = ":&#8207;" if colon else ""
+        rows.append(f"<tr><td width='{100 - label_percent}%' align='right' valign='top' dir='rtl' "
+                    f"style='{style}'>{escape(str(value))}</td>"
+                    f"<td width='{label_percent}%' align='right' valign='top' dir='rtl' "
+                    f"style='{style}'>{escape(str(label))}{suffix}</td></tr>")
+    return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'>"
+            f"{''.join(rows)}</table>")
+
+
+def _info_box(doc: Document, shape: Shape, *, compact_widths=None) -> str:
+    if compact_widths is not None:
+        return _compact_field_table(doc.info, shape, compact_widths, colon=True)
     if not doc.info and not doc.intro:
         return ""
     rows = (f"<tr><td colspan='4' align='right' dir='rtl' style='color:{INK};"
@@ -283,7 +326,9 @@ def _lines_table(doc: Document, shape: Shape) -> str:
     return _sheet_table(head, body, shape)
 
 
-def _totals_block(doc: Document, shape: Shape) -> str:
+def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
+    if compact_widths is not None:
+        return _compact_field_table(doc.totals, shape, compact_widths, emphasize_last=True)
     if not doc.totals:
         return ""
     rows = ""
@@ -433,49 +478,23 @@ def _agreement_card(title, entries, shape):
             f"{escape(title)}</div>{lines}")
 
 
-def _agreement_financial(doc, shape):
-    """Measure both label and value before assigning widths."""
-    groups = ([(label, value if "ج.م" in value else value + " ج.م")
-               for label, value in doc.totals[:-1]], doc.info)
-    font = print_font(shape)
-    font.setPointSizeF(9.5 * shape.scale)
-    measure = QTextDocument()
-    measure.setDocumentMargin(0)
-    measure.setDefaultFont(font)
-
-    def width(text):
-        measure.setPlainText(str(text))
-        measure.setTextWidth(-1)
-        return int(measure.idealWidth()) + 1
-
-    def needs(entries):
-        return (max((width(label + ":") for label, _ in entries), default=0) + 8,
-                max((width(value) for _, value in entries), default=0) + 8)
-
-    def panel(entries, space):
-        _, value_width = needs(entries)
-        label_percent = max(1, min(90, (space - value_width) * 100 // max(1, space)))
-        rows = "".join(
-            f"<tr><td width='{100 - label_percent}%' dir='rtl' align='left' valign='top' "
-            f"style='font-size:{_pt(shape, 9.5)}'>"
-            f"{escape(str(value))}</td><td width='{label_percent}%' dir='rtl' align='right' valign='top' "
-            f"style='font-size:{_pt(shape, 9.5)}'>"
-            f"{escape(label)}:</td></tr>" for label, value in entries)
-        return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr' "
-                f"style='font-size:{_pt(shape, 9.5)}'>{rows}</table>")
-
+def _side_by_side_details(doc, shape):
+    """Use measured common information and totals tables without spreading a pair across the page."""
+    left_widths = _field_widths(doc.info, shape, colon=True)
+    right_widths = _field_widths(doc.totals, shape, emphasize_last=True)
+    left = _info_box(doc, shape, compact_widths=left_widths)
+    right = _totals_block(doc, shape, compact_widths=right_widths)
     available = int(content_px(shape)[0])
-    right_need, left_need = (sum(needs(entries)) for entries in groups)
-    if right_need + left_need + 16 > available:
-        return "".join(panel(entries, available) for entries in groups)
-    remaining = available - 16 - right_need - left_need
-    right_width = right_need + remaining // 2
-    left_width = left_need + remaining - remaining // 2
+    left_need, right_need = sum(left_widths), sum(right_widths)
+    if left_need + right_need + 16 > available:
+        return right + left
+    left_percent = (left_need * 100 + available - 1) // available
+    right_percent = (right_need * 100 + available - 1) // available
+    gap_percent = 100 - left_percent - right_percent
     return (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
-            f"<td width='{left_width * 100 // available}%' valign='top'>{panel(groups[1], left_width)}</td>"
-            f"<td width='16'></td>"
-            f"<td width='{right_width * 100 // available}%' valign='top'>{panel(groups[0], right_width)}</td>"
-            f"</tr></table>")
+            f"<td width='{left_percent}%' valign='top'>{left}</td>"
+            f"<td width='{gap_percent}%'></td>"
+            f"<td width='{right_percent}%' valign='top'>{right}</td></tr></table>")
 
 
 def _agreement_body(shop, doc, shape):
@@ -490,16 +509,14 @@ def _agreement_body(shop, doc, shape):
     parties = (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
                f"<td width='49%' valign='top'>{left}</td><td width='2%'></td>"
                f"<td width='49%' valign='top'>{right}</td></tr></table>")
-    body = _sheet_head(shop, doc, shape) + _agreement_section(doc.title, shape) + _gap(4) + parties
+    body = _sheet_head(shop, doc, shape) + _gap(4) + _document_title(doc, shape, align="right") + _gap(4) + parties
     if agreement.guarantor:
         body += _gap(6) + _agreement_card("الضامن", agreement.guarantor, shape)
-    body += _agreement_section("البيانات المالية وشروط التقسيط", shape)
-    body += _agreement_financial(doc, shape)
-    label, value = doc.totals[-1]
-    body += (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'><tr>"
-             f"<td align='left' style='font-weight:bold;font-size:{_pt(shape, 12)}'>{escape(value)}</td>"
-             f"<td dir='rtl' align='right' style='font-weight:bold;font-size:{_pt(shape, 12)}'>"
-             f"{escape(label)}</td></tr></table>")
+    body += _agreement_section("الثمن وطريقة السداد", shape)
+    financial = replace(doc, totals=[(label, str(value).removesuffix(" ج.م")) for label, value in doc.totals])
+    body += _side_by_side_details(financial, shape)
+    body += (f"<div dir='rtl' align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>"
+             "جميع المبالغ بالجنيه المصري</div>")
     body += _agreement_section(agreement.heading, shape)
     if agreement.clauses is None:
         body += "<p dir='rtl'>عقد سابق: لم تُحفظ شروط تعاقدية عند اعتماده.</p>"

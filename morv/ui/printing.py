@@ -137,12 +137,12 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
     guarantor = (("الاسم", contract.guarantor_name), ("الرقم القومي", contract.guarantor_nid),
                  ("الموبايل", contract.guarantor_mobile), ("الصلة", contract.guarantor_relation))
     info = [("فاتورة البيع", contract.sale_number),
-            ("مدة التقسيط (شهر)", str(contract.months)),
-            ("نسبة العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
+            ("مدة التقسيط", f"{contract.months} شهر"),
+            ("العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
     if contract.rows:
         first, last = contract.rows[0], contract.rows[-1]
-        info.extend([("استحقاق أول قسط", first[1]), ("استحقاق آخر قسط", last[1]),
-                     ("قيمة القسط الشهري", fmt(first[2] + first[6]))])
+        info.extend([("أول استحقاق", first[1]), ("آخر استحقاق", last[1]),
+                     ("القسط الشهري", fmt(first[2] + first[6]))])
         if last[2] + last[6] != first[2] + first[6]:
             info.append(("قيمة القسط الأخير", fmt(last[2] + last[6])))
     totals = [("الثمن النقدي (قيمة البضاعة)", fmt(contract.cash_price)), ("الدفعة المقدمة", fmt(contract.down)),
@@ -152,7 +152,7 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
         method = "موزعة على الأقساط" if contract.tax_collection == "monthly" else "عند التعاقد"
         info.append(("تحصيل ضريبة الفوائد", method))
     totals.extend([("إجمالي الأقساط", fmt(contract.instalments_due)),
-                   ("إجمالي ثمن البيع بالتقسيط", f"{fmt(contract.contract_total)} ج.م")])
+                   ("الثمن الإجمالي", f"{fmt(contract.contract_total)} ج.م")])
     if contract.interest_tax:
         totals.append(("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م"))
     clauses = None if contract.clauses is None else tuple(clause_text(text) for text in contract.clauses)

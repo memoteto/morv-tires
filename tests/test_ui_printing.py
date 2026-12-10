@@ -112,6 +112,10 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertFalse(print_doc.preview_image(_shop(), long_doc, print_doc.SHAPES["a4"],
                                                 page_index=pages - 1).isNull())
         self.assertEqual(signed.totals[-1][1], "1,082.03 ج.م")
+        self.assertIn(("الثمن الإجمالي", "1,080.00 ج.م"), signed.totals)
+        self.assertIn("إجمالي ما سيدفعه العميل", html)
+        self.assertIn("الثمن وطريقة السداد", html)
+        self.assertIn("جميع المبالغ بالجنيه المصري", html)
         identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
         shape = printing.shape_for(identity)
         self.assertEqual(shape.key, "a4")
@@ -163,6 +167,40 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertGreater(body_h, 0)
         self.assertLessEqual(body.idealWidth(), width + 1)
         pages = print_doc.preview_page_count(_shop(), doc, shape)
+        self.assertEqual(pages, 1)
+        self.assertEqual(doc.agreement.heading, "شروط العقد")
+        self.assertIn("الثمن وطريقة السداد", body.toPlainText())
+        self.assertIn("شروط العقد", body.toPlainText())
+        self.assertIn("جميع المبالغ بالجنيه المصري", body.toPlainText())
+        cash = body.find("الثمن النقدي (قيمة البضاعة)")
+        total = body.find("الثمن الإجمالي")
+        self.assertFalse(cash.isNull())
+        self.assertFalse(total.isNull())
+        table = total.currentTable()
+        self.assertIsNotNone(table)
+        self.assertEqual(cash.currentTable().firstPosition(), table.firstPosition())
+        self.assertEqual(table.rows(), len(doc.totals))
+
+        def ink_rect(cell):
+            block = cell.firstCursorPosition().block()
+            layout = block.layout()
+            self.assertEqual(layout.lineCount(), 1)
+            rect = layout.lineAt(0).naturalTextRect()
+            return rect.translated(body.documentLayout().blockBoundingRect(block).topLeft())
+
+        for row in range(table.rows()):
+            self.assertFalse(ink_rect(table.cellAt(row, 0)).isEmpty())
+            self.assertFalse(ink_rect(table.cellAt(row, 1)).isEmpty())
+        cash_cell, total_cell = table.cellAt(cash), table.cellAt(total)
+        cash_value = ink_rect(table.cellAt(cash_cell.row(), 0))
+        total_value = ink_rect(table.cellAt(total_cell.row(), 0))
+        total_label = ink_rect(total_cell)
+        gap = total_label.left() - total_value.right()
+        print(f"MORV-440-ALIGN cash_right={cash_value.right():.2f}, total_right={total_value.right():.2f}, "
+              f"gap={gap:.2f}, width={width:.2f}", flush=True)
+        self.assertAlmostEqual(cash_value.right(), total_value.right(), delta=2)
+        self.assertGreaterEqual(gap, -2)
+        self.assertLess(gap, width / 4)
         print(f"MORV-440-PRINT fixture: pages={pages}, body={body.size().height()}, limit={body_h}",
               flush=True)
         for index in range(pages):
@@ -174,6 +212,15 @@ class SaleDocumentTest(unittest.TestCase):
                     color = image.pixelColor(x, y)
                     self.assertEqual(color.red(), color.green())
                     self.assertEqual(color.green(), color.blue())
+
+    def test_contract_keeps_its_saved_custom_clause_heading(self):
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        saved = ClauseSet("عنوان خاص محفوظ", ("بند تجريبي",))
+        doc = printing.installment_contract_document(printing.sample_installment_contract(saved))
+        self.assertEqual(doc.agreement.heading, saved.title)
+        self.assertIn(saved.title, print_doc.body_html(_shop(), doc, print_doc.SHAPES["a4"]))
 
     def test_contract_page_numbers_use_document_layout_at_printer_dpi(self):
         from pathlib import Path

@@ -9,7 +9,7 @@ from morv.infra.db.migrator import current_version
 
 SCHEMA_VERSION = 72
 KEY = "installment.clauses"
-DEFAULT_TITLE = "بنود وشروط وأحكام العقد"
+DEFAULT_TITLE = "شروط العقد"
 
 
 class ClauseError(ValueError):

@@ -940,7 +940,7 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     clauses = tuple(f"نص تجريبي للبند {i} لاختبار قياس التفاف النص ووضوح الطباعة "
                     "وتوزيع مساحة البيانات والتوقيعات في المستند المطبوع."
                     for i in range(1, 13))
-    form._set_clauses(installment_clauses.ClauseSet("بنود وشروط وأحكام العقد", clauses))
+    form._set_clauses(installment_clauses.ClauseSet(clauses=clauses))
     form.clause_control.refresh()
     _capture_checked(win, app, out, f"page_installment_contract_{tag}", report, stable_table=form.view)
     dialog = ClauseDialog(win, form.clauses, form._set_clauses)
