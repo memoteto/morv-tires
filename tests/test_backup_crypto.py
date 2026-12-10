@@ -228,10 +228,10 @@ class NewDeviceRestoreTest(unittest.TestCase):
     def test_restore_over_existing_db_makes_safety_copy(self):
         os.environ["MORV_DATA_DIR"] = str(self.b)
         con = open_main_db(self.b / "morv_tires.db")
-        users.create_user(con, None, "other", "جهاز آخر", "Other12345", "manager")
+        other = users.create_user(con, None, "other", "جهاز آخر", "Other12345", "manager")
         con.close()
         f = next(self.usb.glob("*.mtb"))
-        safety = backup.restore_file(self.b / "morv_tires.db", f, secret=PW)
+        safety = backup.restore_file(self.b / "morv_tires.db", f, secret=PW, by=other)
         self.assertTrue(safety and safety.exists() and safety.suffix == vault.EXT)
         vault.open_vault(safety, self.b / "s.db", secret=PW)
         import sqlite3
