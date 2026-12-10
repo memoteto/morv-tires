@@ -34,8 +34,13 @@ class Migration:
     checksum: str
 
 
-# Merged migration text later corrected; only an exact old checksum is tolerated, and only for its own version.
-_KNOWN_EDITED = {32: {"4dd9c02873e350f6d160df5b85f7ea4823d05a546a954de3ce1d589762ef10c5"}}
+# Known historical checksum -> exact corrected checksum, scoped to its own migration.
+_KNOWN_EDITED = {
+    32: {
+        "4dd9c02873e350f6d160df5b85f7ea4823d05a546a954de3ce1d589762ef10c5":
+        "34913941bbe072ce597ca339c27a444cb298fc99c9e3ef3cfa6124bbb4afb076",
+    },
+}
 
 
 def _checksum(sql: str) -> str:
@@ -75,7 +80,8 @@ def pending(con: sqlite3.Connection, migrations=None) -> list:
     for v, checksum in done.items():
         if v not in by_version:
             raise MigrationError(f"القاعدة فيها ترقية {v:04d} غير موجودة في هذا الإصدار (إصدار أقدم من القاعدة؟)")
-        if by_version[v].checksum != checksum and checksum not in _KNOWN_EDITED.get(v, ()):
+        expected = _KNOWN_EDITED.get(v, {}).get(checksum, checksum)
+        if by_version[v].checksum != expected:
             raise MigrationError(f"ملف الترقية {v:04d} تغيّر بعد تطبيقه — ممنوع تعديل ترقية قديمة")
     return [m for m in migrations if m.version not in done]
 

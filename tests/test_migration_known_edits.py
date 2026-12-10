@@ -44,6 +44,27 @@ class KnownEditedMigrationTest(unittest.TestCase):
         with self.assertRaises(migrator.MigrationError):
             migrator.pending(self.con, migrator.load_migrations(folder))
 
+    def test_old_checksum_with_modified_current_file(self):
+        self.set_checksum(32, OLD_0032)
+        folder = Path(self.tmp.name) / "modified"
+        shutil.copytree(migrator.MIGRATIONS_DIR, folder)
+        path = folder / "0032_purchase_return_settlement.sql"
+        path.write_text(path.read_text(encoding="utf-8") + "\n-- tamper\n", encoding="utf-8")
+        with self.assertRaises(migrator.MigrationError):
+            migrator.pending(self.con, migrator.load_migrations(folder))
+
+    def test_old_checksum_does_not_allow_reverting_the_current_file(self):
+        self.set_checksum(32, OLD_0032)
+        folder = Path(self.tmp.name) / "reverted"
+        shutil.copytree(migrator.MIGRATIONS_DIR, folder)
+        path = folder / "0032_purchase_return_settlement.sql"
+        prefix = path.read_text(encoding="utf-8").split("\n\n-- backfill", 1)[0]
+        path.write_text(prefix + "\nUPDATE purchase_returns SET settlement_amount = total;\n", encoding="utf-8")
+        migrations = migrator.load_migrations(folder)
+        self.assertEqual(migrations[31].checksum, OLD_0032)
+        with self.assertRaises(migrator.MigrationError):
+            migrator.pending(self.con, migrations)
+
 
 if __name__ == "__main__":
     unittest.main()
