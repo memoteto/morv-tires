@@ -1059,7 +1059,7 @@ class PosPage(QWidget):
             self.pay1_received.setText(f"{due // 100}.{due % 100:02d}")
 
     def _refresh_credit(self) -> None:
-        credit = "credit" in self._selected_methods()
+        credit = bool({"credit", "installment"} & set(self._selected_methods()))
         self.credit_hint.setVisible(credit)
         if not credit:
             return
@@ -1076,9 +1076,8 @@ class PosPage(QWidget):
         if not customer.active:
             self.credit_hint.setText("العميل موقوف")
             return
-        debt = customer_receipts.customer_balance(con, cid)
-        deposit = max(0, customer_receipts.deposit_balance(con, cid))
-        room = customer.credit_limit + deposit
+        debt = customer_receipts.credit_exposure(con, cid)
+        room = customer_receipts.credit_capacity(con, cid, customer.credit_limit)
         available = max(0, room - debt) if room > 0 else 0
         self.credit_hint.setText(f"حد الائتمان: {ltr(fmt(customer.credit_limit))} · المديونية: {ltr(fmt(debt))}"
                                  f"\nالمتاح: {ltr(fmt(available))} ج.م")

@@ -27,7 +27,7 @@ class PaymentTest(unittest.TestCase):
             "VALUES ('service','SV-1','خدمة','خدمه',1200000,1200000,1200000) RETURNING id").fetchone()[0]
         self.cust = self.con.execute(
             "INSERT INTO customers (name, name_norm, mobile, credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000011',0) RETURNING id").fetchone()[0]
+            "VALUES ('عميل وهمي','عميل وهمي','01000000011',100000000) RETURNING id").fetchone()[0]
         self.n = 0
         sale = sales.post_sale(self.con, self.admin, request_key="sale-key-0001", customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, 1200000)],

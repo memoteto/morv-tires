@@ -6,7 +6,7 @@ from morv.core.money import MAX_MINOR
 from morv.infra.users import audit
 
 
-PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1230")
+PROTECTED_MONEY_ACCOUNTS = ("1110", "1130", "1210", "1220", "1230")
 # These operational documents post directly, bypassing treasury's funding workflow.
 _PROTECTED_OUTFLOW_SOURCES = frozenset(("customer_deposit", "customer_receipt", "sale_return",
                                         "cash_closing", "safe_count"))

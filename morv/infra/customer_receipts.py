@@ -58,6 +58,30 @@ def customer_balance(con: sqlite3.Connection, customer_id: int) -> int:
     return opening + sold - refunded - received(con, customer_id) - applied_deposits(con, customer_id)
 
 
+def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
+    """Instalment receivable the customer owes on 1320, attributed from each ledger line's source document."""
+    return con.execute(
+        "SELECT coalesce(sum(l.debit - l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+        "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
+        "LEFT JOIN installment_contracts c ON e.source_type = 'installment_contract' AND c.id = e.source_id "
+        "LEFT JOIN installment_payments p ON e.source_type = 'installment_payment' AND p.id = e.source_id "
+        "LEFT JOIN installment_contracts pc ON pc.id = p.contract_id "
+        "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
+        "LEFT JOIN sales rs ON rs.id = r.sale_id "
+        "WHERE l.account_code = '1320' AND e.status = 'posted' "
+        "AND coalesce(s.customer_id, c.customer_id, pc.customer_id, rs.customer_id) = ?", (customer_id,)).fetchone()[0]
+
+
+def credit_exposure(con, customer_id: int) -> int:
+    """Existing credit and instalment receivables, each counted once."""
+    return customer_balance(con, customer_id) + installment_balance(con, customer_id)
+
+
+def credit_capacity(con, customer_id: int, limit: int) -> int:
+    """Current approved limit plus deposits still held as security."""
+    return limit + max(0, deposit_balance(con, customer_id))
+
+
 _DEPOSIT_JOIN = "FROM customer_deposits d LEFT JOIN customer_deposits o ON o.id = d.reverses_id WHERE d.customer_id=?"
 _DEPOSIT_EFFECT = ("CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
                    "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END")

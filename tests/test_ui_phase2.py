@@ -337,7 +337,7 @@ class AdditionalColumnSizingTest(_Base):
         ).fetchone()[0]
         customer = self.con.execute(
             "INSERT INTO customers(name,name_norm,mobile,credit_limit) "
-            "VALUES ('FQA Customer','fqa customer','01012345678',0) RETURNING id"
+            "VALUES ('FQA Customer','fqa customer','01012345678',100000000) RETURNING id"
         ).fetchone()[0]
         sale = sales.post_sale(
             self.con, self.admin, request_key="fqa-cache-sale", customer_id=customer,

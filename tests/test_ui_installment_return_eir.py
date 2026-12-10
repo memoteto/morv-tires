@@ -22,7 +22,7 @@ class InstallmentReturnEirUiTest(unittest.TestCase):
         self.manager = users.create_user(self.con, None, "eir_return_ui", "مدير اختبار", "Admin12345", "manager")
         customer = self.con.execute(
             "INSERT INTO customers (name,name_norm,mobile,credit_limit) "
-            "VALUES ('عميل اختبار','عميل اختبار','01000000057',0) RETURNING id"
+            "VALUES ('عميل اختبار','عميل اختبار','01000000057',100000000) RETURNING id"
         ).fetchone()[0]
         item = self.con.execute(
             "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "

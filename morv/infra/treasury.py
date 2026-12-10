@@ -224,7 +224,7 @@ def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, 
         if _personal_floor(con, creditor_id, day) < amount:
             raise TreasuryError("المبلغ يتجاوز مستحقات هذا المسؤول")
         if supplier_id is None:
-            _require_funded(con, by, account, day, amount, protect_bank=True)
+            _require_funded(con, by, account, day, amount)
     new_id = con.execute("SELECT coalesce(max(id),0)+1 FROM personal_funding_documents").fetchone()[0]
     number = f"PF-{day[:4]}-{new_id:06d}"
     lines = [(counterpart, amount, 0), (PERSONAL_ACCOUNT, 0, amount)] if effect > 0 else [
@@ -459,7 +459,7 @@ def _post_funding(con, by, key, funding, account, day, amount, confirmed) -> Pos
                     funding.partner_id, None, day, key)
     fkey, memo, reference, fday, pid, sid = args
     if kind == "transfer":
-        _require_funded(con, by, source, fday, funding.amount, protect_bank=True)
+        _require_funded(con, by, source, fday, funding.amount)
     return _post_locked(con, by, fkey, kind, funding.amount, memo, source, other, pid, sid,
                         fday, reference, confirmed, False)
 
@@ -715,8 +715,8 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
 
 
 def _require_funded(con, by, account: str, day: str, amount: int, *, notes: tuple[str, ...] = (),
-                    protect_bank: bool = False, offer_funding: bool = False, exclude=None) -> None:
-    if account not in PROTECTED_MONEY_ACCOUNTS and not protect_bank:
+                    offer_funding: bool = False, exclude=None) -> None:
+    if account not in PROTECTED_MONEY_ACCOUNTS:
         return
     available = ledger.available_for_debit(con, account, day)
     if available >= amount:
@@ -757,36 +757,9 @@ def supplemental_sources(con, by, error: FundingRequired) -> list[tuple[str, Sup
     return result
 
 
-def _short_cash(con, by, kind: str, account: str, other: str, amount: int) -> tuple[str, Guidance]:
-    """Figures appear only for users who may view the treasury; others get the plain warning."""
-    action = "راجع الحركة لتعديل المبلغ أو اختيار حساب آخر، أو تابع ليصبح الرصيد سالبًا."
-    def name(code: str) -> str:
-        return con.execute("SELECT name FROM accounts WHERE code=?", (code,)).fetchone()[0]
-
-    summary = f"{LABELS[kind]} إلى «{name(other)}»" if kind == "transfer" else LABELS[kind]
-    if by is None or not has_permission(con, by, "treasury.view"):
-        detail = Guidance("warning", "تأكيد حركة الخزينة", "رصيد الحساب الدافع غير كافٍ", summary=summary,
-                          action=action, primary_label="مراجعة الحركة", proceed_label="متابعة رغم العجز")
-        return "رصيد الحساب الدافع لا يكفي، وسيصبح سالبًا", detail
-    balance = ledger.account_balance(con, account)
-    payer = name(account)
-    detail = Guidance(
-        "warning", "تأكيد حركة الخزينة", f"رصيد {payer} غير كافٍ", summary=summary, facts_layout="rows",
-        facts=(Fact("الرصيد المتاح", f"{fmt(balance)} ج.م"), Fact("المبلغ المطلوب", f"{fmt(amount)} ج.م"),
-               Fact("العجز", f"{fmt(amount - balance)} ج.م", True)),
-        action=f"إذا تابعت سيصبح رصيد {payer} سالبًا. يمكنك العودة لتعديل المبلغ أو اختيار حساب آخر.",
-        primary_label="مراجعة الحركة", proceed_label="متابعة رغم العجز")
-    return (f"رصيد الحساب الدافع لا يكفي: «{payer}» رصيده {fmt(balance)} والمطلوب {fmt(amount)} "
-            f"والعجز {fmt(amount - balance)}؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو تابع ليصبح الرصيد سالبًا"), detail
-
-
 def _warnings(con, by, kind, day, amount, debit, credit, partner_id, supplier_id,
               skip_closed=False) -> tuple[list[str], tuple[Guidance, ...]]:
     out, details = [], []
-    if credit in MONEY_ACCOUNTS and credit not in PROTECTED_MONEY_ACCOUNTS and ledger.account_balance(con, credit) < amount:
-        text, detail = _short_cash(con, by, kind, credit, debit, amount)
-        out.append(text)
-        details.append(detail)
     closed = cash_closing.last_closed_date(con)
     if closed and day < closed and not skip_closed:
         out.append(f"التاريخ يقع في فترة مُقفلة (آخر إقفال {closed})")

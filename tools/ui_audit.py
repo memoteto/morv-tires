@@ -929,6 +929,7 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     customer = con.execute("SELECT id FROM customers WHERE active=1 AND coalesce(national_id,'')='' "
                            "ORDER BY id LIMIT 1").fetchone()[0]
     item = con.execute("SELECT id FROM items WHERE kind='service' AND active=1 ORDER BY id LIMIT 1").fetchone()[0]
+    con.execute("UPDATE customers SET credit_limit=max(credit_limit, 10000000) WHERE id=?", (customer,))
     sale = sales.post_sale(con, by, request_key=f"audit-installment-{tag}", customer_id=customer,
                           lines=[SaleLineIn(item, 1, 200000)], payments=[Payment("installment", 200000)],
                           sale_date=date.today().isoformat())

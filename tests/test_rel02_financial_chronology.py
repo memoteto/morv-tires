@@ -121,6 +121,7 @@ class FinancialChronologyTest(unittest.TestCase):
         self._refuse_credit_return(sale, "2026-02-10", "2026-02-25")
 
     def _contract(self):
+        self.con.execute("UPDATE customers SET credit_limit=100000000 WHERE id=?", (self.shop.cust,))
         sale = sales.post_sale(
             self.con, self.shop.admin, request_key="chronology-contract-sale",
             customer_id=self.shop.cust, lines=[sales.SaleLineIn(self.shop.service, 1, 1200000)],

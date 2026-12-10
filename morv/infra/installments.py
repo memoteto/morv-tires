@@ -9,7 +9,7 @@ from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.core import installment_tax as tax_calc
-from morv.infra import installment_clauses, installment_tax, ledger, settings, shop
+from morv.infra import customer_receipts, installment_clauses, installment_tax, ledger, settings, shop
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -136,7 +136,7 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
             raise ContractError(str(e)) from e
         if terms.rows[0].due_date < day:
             raise ContractError("تاريخ أول قسط قبل تاريخ العقد")
-        customer = con.execute("SELECT active,national_id,address,work_place FROM customers WHERE id=?",
+        customer = con.execute("SELECT active,national_id,address,work_place,credit_limit FROM customers WHERE id=?",
                                (sale[4],)).fetchone()
         if not customer or not customer[0]:
             raise ContractError("العميل موقوف")
@@ -160,6 +160,15 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
         monthly = bool(itax) and tax_collection == tax_calc.MONTHLY
         if tax and not monthly and tax_method not in DOWN_METHODS:
             raise ContractError("طريقة دفع ضريبة الفوائد عند التعاقد مطلوبة")
+
+        # The invoice is already in receivables. Count only net new debt at signing.
+        # Reducing existing debt remains possible even above the current limit.
+        increase = terms.markup + (tax if monthly else 0) - down
+        if increase > 0:
+            capacity = customer_receipts.credit_capacity(con, sale[4], customer[4])
+            debt = customer_receipts.credit_exposure(con, sale[4])
+            if debt + increase > capacity:
+                raise ContractError("يتجاوز اعتماد العقد حد ائتمان العميل؛ عدّل المقدم أو شروط التقسيط")
 
         contract_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM installment_contracts").fetchone()[0]
         number = f"IC-{day[:4]}-{contract_id:06d}"

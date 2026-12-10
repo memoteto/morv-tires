@@ -27,7 +27,7 @@ class ReviewCacheEquivalenceTest(unittest.TestCase):
         SHARED.clear()
         self.admin = users.create_user(self.con, None, "rc_admin", "مدير وهمي", "Admin12345", "manager")
         self.customer = self.con.execute(
-            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000051',0) "
+            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000051',100000000) "
             "RETURNING id").fetchone()[0]
         self.service = self.con.execute(
             "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "

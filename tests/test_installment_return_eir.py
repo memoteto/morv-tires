@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
-from morv.infra import (installment_view, installments, interest_recognition, inventory,
+from morv.infra import (customer_receipts, installment_view, installments, interest_recognition, inventory,
                         ledger, purchasing, sale_returns, sales, users)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.installments import ContractError
@@ -23,7 +23,7 @@ class FullInstallmentReturnTest(unittest.TestCase):
         )
         self.customer = self.con.execute(
             "INSERT INTO customers (name,name_norm,mobile,credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000099',0) RETURNING id"
+            "VALUES ('عميل وهمي','عميل وهمي','01000000099',100000000) RETURNING id"
         ).fetchone()[0]
         self.supplier = self.con.execute(
             "INSERT INTO suppliers (name,name_norm,mobile) "
@@ -110,7 +110,9 @@ class FullInstallmentReturnTest(unittest.TestCase):
                           preview.receivable_reduced, preview.recognized_reversal),
                          (1200000, 150000, 315000, 1035000, 0))
         self.assertEqual(dict(preview.refunds), {"cash": 115000, "card": 200000})
+        self.assertEqual(customer_receipts.installment_balance(self.con, self.customer), 1035000)
         result = self.cancel(sale, self.lines(line))
+        self.assertEqual(customer_receipts.installment_balance(self.con, self.customer), 0)
         self.assertEqual(result.total, 1200000)
         self.assertEqual(self.con.execute(
             "SELECT principal,markup,refunded,receivable_reduced "

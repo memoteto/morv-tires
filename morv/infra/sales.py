@@ -196,16 +196,18 @@ def _check_customer(con, customer_id, payments: list, day: str) -> None:
         raise SaleError("العميل غير موجود")
     if not row[0]:
         raise SaleError("العميل موقوف")
-    if credit:
-        room = row[1] + max(0, customer_receipts.deposit_balance(con, customer_id))   # a held deposit backs credit
+    if credit or instalment:
+        kind = "آجل" if credit else "تقسيط"
+        room = customer_receipts.credit_capacity(con, customer_id, row[1])
         if room <= 0:
-            raise SaleError("لهذا العميل حد ائتمان صفر ولا عربون؛ لا يُقبل آجل")
-        outstanding = customer_receipts.customer_balance(con, customer_id)
-        if outstanding + credit > room:
-            raise SaleError("يتجاوز الآجل حد ائتمان العميل")
-        if day < date.today().isoformat():
-            if credit > customer_receipts.historical_credit_room(con, customer_id, day, row[1]):
-                raise SaleError("يتجاوز الآجل حد ائتمان العميل في تاريخ البيع أو بعده")
+            raise SaleError(f"لهذا العميل حد ائتمان صفر ولا عربون؛ لا يُقبل {kind}")
+        # Each ledger account counts once: 1310 holds credit debt, 1320 holds instalment receivables.
+        outstanding = customer_receipts.credit_exposure(con, customer_id)
+        if outstanding + credit + instalment > room:
+            raise SaleError("يتجاوز الآجل والتقسيط حد ائتمان العميل" if instalment else "يتجاوز الآجل حد ائتمان العميل")
+    if credit and day < date.today().isoformat():
+        if credit > customer_receipts.historical_credit_room(con, customer_id, day, row[1]):
+            raise SaleError("يتجاوز الآجل حد ائتمان العميل في تاريخ البيع أو بعده")
 
 
 def _payload_hash(customer_id, sale_date, lines, payments, invoice_discount, odometer, plate) -> str:

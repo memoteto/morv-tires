@@ -92,7 +92,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
 
     def customer(self, suffix, consent):
         return self.con.execute(
-            "INSERT INTO customers(name,name_norm,mobile,mobile2,whatsapp_ok) VALUES(?,?,?,?,?) RETURNING id",
+            "INSERT INTO customers(name,name_norm,mobile,mobile2,whatsapp_ok,credit_limit) VALUES(?,?,?,?,?,100000000) RETURNING id",
             ("Test", "test", f"010000000{suffix}", f"011000000{suffix}", int(consent))).fetchone()[0]
 
     def test_reminder_requires_current_customer_contract_identity_phone_and_consent(self):
