@@ -58,6 +58,14 @@ class DocumentGrid:
     rows: tuple[tuple[str, ...], ...]
 
 
+@dataclass(frozen=True)
+class Agreement:
+    buyer: tuple[tuple[str, str], ...]
+    guarantor: tuple[tuple[str, str], ...]
+    heading: str
+    clauses: tuple[str, ...] | None
+
+
 @dataclass
 class Document:
     title: str
@@ -74,6 +82,7 @@ class Document:
     grid: DocumentGrid | None = None
     intro: str = ""
     appendix: "Document | None" = None
+    agreement: Agreement | None = None
 
 
 def a4_identity(branding, *, show_policy=False):
@@ -178,7 +187,7 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
             f"<div align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{shop.activity}</div>"
             f"{tax}{_header_contact(shop, shape, 'right') if doc.contact_in_header else ''}</td>")
     doc_block = (f"<td width='32%' valign='middle' align='left' dir='ltr'>"
-                 f"<div align='left' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 12)}'>"
+                 f"<div align='left' style='color:{BLUE};font-weight:bold;font-size:{_pt(shape, 16 if doc.agreement else 12)}'>"
                  f"{doc.title}</div>"
                  f"<div align='left' style='color:{INK};font-size:{_pt(shape, 9.5)}'>{doc.number}</div>"
                  f"<div align='left' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{doc.date}</div></td>")
@@ -405,8 +414,68 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
     return out
 
 
+def _agreement_section(title, shape):
+    return (_gap(6) + f"<div dir='rtl' style='font-weight:bold;color:{INK};"
+            f"font-size:{_pt(shape, 12)}'>{escape(title)}</div>" + _band(LINE))
+
+
+def _agreement_card(title, entries, shape):
+    lines = "".join(f"<div dir='rtl' style='font-size:{_pt(shape, 10.5)}'>"
+                    f"<b>{escape(label)}:</b> {escape(str(value) or '—')}</div>"
+                    for label, value in entries)
+    return (f"<table width='100%' cellspacing='0' cellpadding='6' style='border:1px solid {LINE}'><tr>"
+            f"<td valign='top' align='right' dir='rtl'><div style='font-weight:bold;color:{INK};"
+            f"font-size:{_pt(shape, 11.5)}'>{escape(title)}</div>{_band(LINE)}{lines}</td></tr></table>")
+
+
+def _agreement_body(shop, doc, shape):
+    agreement = doc.agreement
+    seller = (("الاسم", shop.name), ("العنوان", shop.address), ("الهاتف", shop.phone))
+    if shop.commercial_register:
+        seller += (("السجل التجاري", shop.commercial_register),)
+    if shop.tax_registered and shop.tax_id:
+        seller += (("الرقم الضريبي", shop.tax_id),)
+    left = _agreement_card("الطرف الثاني — المشتري", agreement.buyer, shape)
+    right = _agreement_card("الطرف الأول — البائع", seller, shape)
+    parties = (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
+               f"<td width='49%' valign='top'>{left}</td><td width='2%'></td>"
+               f"<td width='49%' valign='top'>{right}</td></tr></table>")
+    body = _sheet_head(shop, doc, shape) + _gap(8) + parties
+    if agreement.guarantor:
+        body += _gap(6) + _agreement_card("الضامن", agreement.guarantor, shape)
+    body += _agreement_section("البيانات المالية وشروط التقسيط", shape)
+    entries = doc.info + [(label, value if 'ج.م' in value else value + ' ج.م')
+                          for label, value in doc.totals[:-1]]
+    body += _info_box(replace(doc, info=entries, intro=""), shape)
+    label, value = doc.totals[-1]
+    body += (f"<table width='100%' cellspacing='0' cellpadding='6' bgcolor='{FILL}' dir='ltr'><tr>"
+             f"<td align='left' style='font-weight:bold;font-size:{_pt(shape, 12)}'>{escape(value)}</td>"
+             f"<td dir='rtl' align='right' style='font-weight:bold;font-size:{_pt(shape, 12)}'>"
+             f"{escape(label)}</td></tr></table>")
+    body += _agreement_section(agreement.heading, shape)
+    if agreement.clauses is None:
+        body += "<p dir='rtl'>عقد سابق: لم تُحفظ شروط تعاقدية عند اعتماده.</p>"
+    elif not agreement.clauses:
+        body += "<p dir='rtl'>لا توجد شروط إضافية محفوظة.</p>"
+    else:
+        for i, clause in enumerate(agreement.clauses, 1):
+            text = escape(clause).replace(chr(10), "<br>")
+            body += (f"<p dir='rtl' align='right' style='font-size:{_pt(shape, 11)};"
+                     f"margin-top:4px;margin-bottom:4px'>{i}. {text}</p>")
+    labels = ["توقيع البائع وختم المنشأة", "توقيع المشتري"]
+    if agreement.guarantor:
+        labels.append("توقيع الضامن")
+    cells = "".join(f"<td width='{100 // len(labels)}%' align='center' valign='top' dir='rtl'>"
+                    f"<b>{escape(label)}</b>{_gap(32)}<div>________________</div></td>"
+                    for label in reversed(labels))
+    body += (_gap(8) + f"<table width='100%' cellspacing='0' cellpadding='5' dir='ltr'>"
+             f"<tr>{cells}</tr></table>")
+    return body
+
+
 def _sheet_body(shop, doc, shape):
-    body = (_sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
+    body = (_agreement_body(shop, doc, shape) if doc.agreement else
+            _sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
             + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape))
     if doc.appendix is not None:
         body += "<p style='page-break-before:always;margin:0'>&nbsp;</p>"
@@ -488,6 +557,8 @@ def _page_documents(shop, doc, shape, width_px, height_px):
     foot_html = footer_html(shop, shape, contact_in_header=doc.contact_in_header)
     foot = _layout(foot_html, shop, shape, width_px) if foot_html else None
     foot_h = (foot.size().height() + 8) if foot else 0
+    if doc.agreement and not shape.roll:
+        foot_h += 20
     body_h = max(60.0, height_px - foot_h)
     body = _layout(body_html(shop, doc, shape), shop, shape, width_px)
     body.setPageSize(QSizeF(width_px, body_h))
@@ -512,6 +583,12 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
             painter.save()
             painter.translate(0, height_px - foot.size().height())
             foot.drawContents(painter)
+            painter.restore()
+        if doc.agreement and not shape.roll:
+            painter.save()
+            painter.setFont(print_font(shape))
+            painter.drawText(QRectF(0, body_h, width_px, 20), Qt.AlignmentFlag.AlignCenter,
+                             f"{doc.number}  |  {index + 1} / {pages}")
             painter.restore()
     return pages
 

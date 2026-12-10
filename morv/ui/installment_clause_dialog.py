@@ -2,7 +2,7 @@
 from PySide6.QtCore import QStringListModel, Signal
 from PySide6.QtWidgets import QLineEdit, QListView, QPlainTextEdit, QVBoxLayout, QWidget
 
-from morv.infra.installment_clauses import ClauseError, ClauseSet, validate
+from morv.infra.installment_clauses import ClauseError, ClauseSet, clause_text, validate
 from morv.ui.modal import Modal
 from morv.ui.widgets import action_row, field, icon_button, muted
 
@@ -58,7 +58,7 @@ class ClauseDialog(Modal):
         self.refresh()
 
     def refresh(self, row=0):
-        self.model.setStringList([f"{i}. {text}" for i, text in enumerate(self.values, 1)])
+        self.model.setStringList([f"{i}. {clause_text(text)}" for i, text in enumerate(self.values, 1)])
         if self.values:
             self.view.setCurrentIndex(self.model.index(min(row, len(self.values) - 1), 0))
 

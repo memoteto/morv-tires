@@ -12,10 +12,10 @@ from morv.core import installments as calc
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
+from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.infra import installment_clauses
-from morv.ui import tokens
+from morv.ui import summary_widgets, tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, scroll_content
 from morv.ui.installment_clause_dialog import ClauseControl
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
@@ -23,7 +23,7 @@ from morv.ui.listpage import PAGE, ListPage
 from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
 from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
-                              primary_button, ro_field, space_button_icon)
+                              primary_button, ro_field)
 
 DOWN_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"))
 COLLECT_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"),
@@ -80,6 +80,7 @@ KPI_TILES = (("late", "متأخر"), ("today", "مستحق اليوم"), ("week"
 
 class ContractsPage(ListPage):
     cache_column_widths = True
+    fit_preview_to_columns = True
     title = "التقسيط والتحصيل"
     add_label = "عقد تقسيط جديد"
     search_placeholder = "اسم العميل أو رقم الموبايل (F2)"
@@ -222,7 +223,6 @@ class ContractsPage(ListPage):
             details.append(("إجمالي ما سيدفعه العميل", ltr(fmt(c.customer_total))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
-        details.append(("تذكيرات واتساب", "موافق" if c.whatsapp_ok else "لم يوافق"))
         self.summary_details(details)
         self.summary_section("جدول الأقساط", "cash")
         spread = c.tax_collection == "monthly"
@@ -231,7 +231,7 @@ class ContractsPage(ListPage):
             [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2] + r[6])), ltr(fmt(r[3])), ltr(fmt(r[4])),
               *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
             column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
-            keep_table=True)
+            flow_rows=True)
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
             btn.clicked.connect(lambda: self.stack.open_collect(row_id))
@@ -240,58 +240,53 @@ class ContractsPage(ListPage):
             except WhatsAppError:
                 self.actions(btn)
             else:
-                reminder_button = self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
-                                                             lambda: self.preview_whatsapp(row_id),
-                                                             "fa6-whatsapp", beside=btn)
-                space_button_icon(reminder_button)
-            statement_btn = deferred_button("كشف حساب العقد")
-            try:
-                receipts = whatsapp_receipts.installment_receipts(
-                    self.session.con, self.session.user, row_id, limit=1)
-            except WhatsAppError:
-                receipts = ()
-            if receipts:
-                receipt_button = self.record_feature_action(
-                    "installment.whatsapp.receipts", "إيصالات التحصيل",
-                    lambda: self.preview_receipts(row_id), "fa6-whatsapp", beside=statement_btn)
-                space_button_icon(receipt_button)
-            else:
-                self.actions(statement_btn)
-        self.record_feature_action("installment.contract.print", "طباعة العقد",
-                                   lambda: self.preview_contract(row_id), "fa6-print")
-        self.record_feature_action("installment.schedule.print", "طباعة جدول السداد",
-                                   lambda: self.preview_schedule(row_id), "fa6-print")
-        self.record_feature_action("installment.bundle.print", "طباعة العقد والجدول",
-                                   lambda: self.preview_contract(row_id, combined=True), "fa6-print")
+                self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                                           lambda: self.preview_whatsapp(row_id),
+                                           "fa6-whatsapp", beside=btn, spaced_icon=True)
         from morv.ui.email_documents import can_open, open_documents
+        specs = []
+        if self.can_edit():
+            specs.append(("installment.receipts.history", "سجل التحصيلات",
+                          lambda: self.preview_receipts(row_id), "fa6-clock"))
+        specs.append(("installment.statement.print", "كشف حساب العقد",
+                      lambda: self.preview_statement(row_id), "fa6-file-pdf"))
         if can_open(self.session, "installment_schedule", row_id):
-            self.record_feature_action("installment.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope")
+            specs.append(("installment.email.documents", "إرسال بالبريد",
+                          lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))
+        self.record_feature_actions(specs, more=("طباعة", "fa6-print", [
+            ("installment.contract.print", "طباعة العقد", lambda: self.preview_contract(row_id), True),
+            ("installment.schedule.print", "طباعة جدول السداد", lambda: self.preview_schedule(row_id), True),
+            ("installment.bundle.print", "طباعة العقد والجدول", lambda: self.preview_contract(row_id, combined=True), True),
+        ]))
+
+    def preview_statement(self, contract_id):
+        from morv.infra import shop
+        from morv.ui import print_doc, printing
+        view = installment_view.collection_view(self.session.con, contract_id)
+        identity = print_doc.a4_identity(shop.load(self.session.con))
+        printing.PrintPreview(self, identity, printing.installment_statement_document(view), allow_export=True).exec()
 
     def preview_contract(self, contract_id, *, combined=False):
         from morv.infra import shop
         from morv.ui import print_doc, printing
         contract = installment_view.get_contract(self.session.con, contract_id)
         identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined)).exec()
+        printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined),
+                              allow_export=True).exec()
 
     def preview_schedule(self, contract_id):
         from morv.infra import shop
         from morv.ui import print_doc, printing
         contract = installment_view.get_contract(self.session.con, contract_id)
         identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_schedule_document(contract)).exec()
+        printing.PrintPreview(self, identity, printing.installment_schedule_document(contract), allow_export=True).exec()
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
         from morv.ui.widgets import info
 
-        try:
-            if not whatsapp_receipts.installment_receipts(
-                    self.session.con, self.session.user, contract_id, limit=1):
-                raise WhatsAppError("لا توجد إيصالات تحصيل متاحة لهذا العقد")
-        except WhatsAppError as error:
-            info(self, "واتساب", str(error), error=True)
+        if not self.can_edit():
+            info(self, "سجل التحصيلات", "لا تملك صلاحية عرض التحصيلات", error=True)
             return
         dialog = InstallmentReceiptsDialog(self.session, contract_id, self)
         try:
@@ -354,7 +349,8 @@ class ContractForm(QWidget):
         summary.setLayout(self._right())
         root.addWidget(AdaptiveFields((primary, summary), minimum_width=0, column_weights=(3, 2)))
         root.addWidget(self._schedule(), 1)
-        outer.addWidget(scroll_content(inner), 1)
+        self.form_scroll = scroll_content(inner)
+        outer.addWidget(self.form_scroll, 1)
         footer = QHBoxLayout()
         footer.addStretch(1)
         footer.addWidget(self.post_btn)
@@ -480,8 +476,10 @@ class ContractForm(QWidget):
         self.schedule_columns = AdaptiveTableColumns(
             self.view, {i: 1 for i in range(1, self.model.columnCount())}, {},
             multiline_rows=False, compact_columns={0: None})
-        self.view.setMinimumHeight(220)
-        sched_lay.addWidget(self.view, 1)
+        self.view.setShowGrid(False)
+        self.view.verticalHeader().setDefaultSectionSize(tokens.LAYOUT["summary_table_row_height"])
+        summary_widgets.fit_table_rows(self.view)
+        sched_lay.addWidget(self.view)
         self.diff_hint = muted("فرق القروش يُجمع في القسط الأخير.")
         sched_lay.addWidget(self.diff_hint)
         return sched_box
@@ -556,6 +554,7 @@ class ContractForm(QWidget):
                               self.months.value(), self.first_due.text().strip())
         except (calc.InstalmentError, MoneyError, ValueError) as e:
             self.model.reset_rows([])
+            summary_widgets.fit_table_rows(self.view)
             self._show_summary(None)
             self.notice.show_message(str(e), "warn")
             self.post_btn.setEnabled(False)
@@ -580,6 +579,7 @@ class ContractForm(QWidget):
         self.model.reset_rows([(r.no, r.due_date, r.amount + s, r.principal, r.markup,
                                 r.balance_after + sum(shares[i + 1:]), s)
                                for i, (r, s) in enumerate(zip(terms.rows, shares, strict=True))])
+        summary_widgets.fit_table_rows(self.view)
         self.schedule_columns.schedule()
         self._show_summary(terms)
 
@@ -619,6 +619,11 @@ class ContractForm(QWidget):
 
     def post(self) -> None:
         if self._busy or self._terms is None:
+            return
+        if not self.national_id.text().strip():
+            self.notice.show_message("الرقم القومي مطلوب لاعتماد العقد")
+            self.form_scroll.ensureWidgetVisible(self.national_id)
+            self.national_id.setFocus()
             return
         self._busy = True
         self.post_btn.setEnabled(False)
@@ -775,8 +780,9 @@ class CollectPage(QWidget):
         self.collect_btn = primary_button("تحصيل")
         self.collect_btn.clicked.connect(self.collect)
         inner.addWidget(self.collect_btn)
-        print_btn = deferred_button("تحصيل وطباعة الإيصال")
-        inner.addWidget(print_btn)
+        self.print_btn = QPushButton("تحصيل وطباعة الإيصال")
+        self.print_btn.clicked.connect(lambda: self.collect(print_after=True))
+        inner.addWidget(self.print_btn)
         col.addWidget(box)
         col.addStretch(1)
         return col
@@ -823,6 +829,7 @@ class CollectPage(QWidget):
         over = amount > self.view_data.remaining_total
         valid = amount > 0 and not over
         self.collect_btn.setEnabled(valid and not self._busy)
+        self.print_btn.setEnabled(valid and not self._busy)
         if over:
             self.notice.show_message(
                 f"المبلغ أكبر من المتبقي على العقد ({ltr(fmt(self.view_data.remaining_total))})", "warn")
@@ -846,7 +853,7 @@ class CollectPage(QWidget):
             f"القسط القادم: {ltr(self.view_data.next_due[0])} · {ltr(fmt(self.view_data.next_due[1]))}"
             if self.view_data.next_due else "القسط القادم: لا يوجد — العقد مسدَّد بالكامل")
 
-    def collect(self) -> None:
+    def collect(self, _checked=False, *, print_after=False) -> None:
         if self._busy or self.view_data is None:
             return
         try:
@@ -856,8 +863,9 @@ class CollectPage(QWidget):
             return
         self._busy = True
         self.collect_btn.setEnabled(False)
+        self.print_btn.setEnabled(False)
         try:
-            installments.collect_payment(
+            payment = installments.collect_payment(
                 self.session.con, self.session.user, request_key=self._request_key, contract_id=self.contract_id,
                 amount=amount, method=self.method.currentData())
         except ContractError as e:
@@ -869,6 +877,15 @@ class CollectPage(QWidget):
             self.notice.show_message("")
             self.reload()
             notify(self, "تم التحصيل بنجاح")
+            if print_after:
+                from morv.infra import shop
+                from morv.ui import print_doc, printing
+                try:
+                    receipt = installment_view.payment_receipt(self.session.con, self.session.user, payment.id)
+                    printing.PrintPreview(self, print_doc.a4_identity(shop.load(self.session.con)),
+                                          printing.receipt_document(receipt), allow_export=True).exec()
+                except (installment_view.ReceiptError, printing.PrintError) as error:
+                    self.notice.show_message(f"تم التحصيل؛ تعذرت معاينة الإيصال: {error}")
         finally:
             self._busy = False
             self._recompute()

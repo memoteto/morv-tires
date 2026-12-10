@@ -1,5 +1,6 @@
 """Store reusable installment clauses and encode immutable contract snapshots."""
 import json
+import re
 from dataclasses import dataclass
 
 from morv.infra import settings, users
@@ -17,6 +18,10 @@ class ClauseError(ValueError):
 
 def supported(con):
     return current_version(con) >= SCHEMA_VERSION
+
+
+def clause_text(text):
+    return re.sub(r"^\s*[0-9٠-٩]+[.)،:-]\s+", "", text, count=1)
 
 
 def validate(values):

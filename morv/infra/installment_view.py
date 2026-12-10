@@ -4,7 +4,9 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from morv.infra import installment_clauses
+from morv.infra import installment_clauses, users
+from morv.infra.db.connection import read_snapshot
+from contextlib import nullcontext
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,9 @@ class ContractView:
     tax_collection: str | None = None
     clauses: tuple[str, ...] | None = None
     clause_title: str = installment_clauses.DEFAULT_TITLE
+    guarantor_mobile: str = ""
+    guarantor_nid: str = ""
+    guarantor_relation: str = ""
 
     @property
     def instalments_due(self) -> int:
@@ -137,13 +142,72 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
                       "ON c.journal_entry_id = l.entry_id WHERE c.id=? AND l.account_code='2350'",
                       (contract_id,)).fetchone()[0]
     clause_column = "contract_clauses" if installment_clauses.supported(con) else "NULL"
-    collection, clauses = con.execute(f"SELECT tax_collection, {clause_column} FROM installment_contracts WHERE id=?",
-                                      (contract_id,)).fetchone()
+    collection, clauses, mobile, nid, relation = con.execute(
+        f"SELECT tax_collection, {clause_column}, coalesce(guarantor_mobile,''), "
+        "coalesce(guarantor_nid,''), coalesce(guarantor_relation,'') FROM installment_contracts WHERE id=?",
+        (contract_id,)).fetchone()
     snapshot = installment_clauses.decode(clauses)
     return ContractView(*head, rows=tuple(rows), interest_tax=tax,
                         tax_collection=collection or ("upfront" if tax else None),
                         clauses=snapshot.clauses if snapshot else None,
-                        clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE)
+                        clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE,
+                        guarantor_mobile=mobile, guarantor_nid=nid, guarantor_relation=relation)
+
+
+class ReceiptError(ValueError):
+    pass
+
+
+METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة إلكترونية"}
+
+
+@dataclass(frozen=True)
+class ReceiptDocument:
+    kind: str
+    id: int
+    number: str
+    customer_id: int
+    customer_name: str
+    day: str
+    method: str
+    amount: int
+    contract_number: str = ""
+    allocations: tuple[tuple[int, str, int], ...] = ()
+
+
+def payment_receipt(con, by, payment_id):
+    """Read a posted installment receipt independently of communication eligibility."""
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if type(payment_id) is not int or payment_id <= 0:
+            raise ReceiptError("هوية الإيصال غير صالحة")
+        row = con.execute(
+            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id "
+            "FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
+            "JOIN customers c ON c.id=k.customer_id WHERE p.id=?", (payment_id,)).fetchone()
+        if row is None:
+            raise ReceiptError("الإيصال غير موجود")
+        allocations = tuple(con.execute(
+            "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
+            "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
+            (payment_id, row[-1])).fetchall())
+        if (not allocations or sum(line[2] for line in allocations) != row[6]
+                or row[5] not in METHOD_LABELS or type(row[6]) is not int or row[6] <= 0):
+            raise ReceiptError("توزيع التحصيل لا يطابق مبلغ الإيصال؛ راجع المستند")
+        return ReceiptDocument("installment_receipt", *row[:-1], allocations)
+
+
+def payment_receipts(con, by, contract_id, *, offset=0, limit=100):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if (type(contract_id) is not int or contract_id <= 0 or type(offset) is not int or offset < 0
+                or type(limit) is not int or not 1 <= limit <= 100):
+            raise ReceiptError("مرجع سجل التحصيل غير صالح")
+        if not con.execute("SELECT 1 FROM installment_contracts WHERE id=?", (contract_id,)).fetchone():
+            raise ReceiptError("العقد غير موجود")
+        ids = con.execute("SELECT id FROM installment_payments WHERE contract_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                          (contract_id, limit, offset)).fetchall()
+        return tuple(payment_receipt(con, by, identity) for (identity,) in ids)
 
 
 @dataclass(frozen=True)

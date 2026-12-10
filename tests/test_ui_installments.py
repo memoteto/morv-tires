@@ -168,9 +168,13 @@ class InstallmentsUiTest(unittest.TestCase):
                                 self.assertTrue(form.post_btn.isVisibleTo(form))
                                 self.assertFalse(scroll.widget().isAncestorOf(form.post_btn))
                                 self.assertLess(form.clause_control.button.width(), form.clause_control.width())
+                                self.assertEqual(form.view.verticalScrollBar().maximum(), 0)
+                                self.assertGreaterEqual(form.view.viewport().height(),
+                                                        form.view.verticalHeader().length())
+                                self.assertEqual(len([s for s in form.findChildren(QScrollArea)
+                                                      if s.isVisible()]), 1)
                                 if width == 1366:
                                     self.assertGreater(form.view.viewport().width(), 687)
-                                    self.assertLess(scroll.verticalScrollBar().maximum(), 362)
                 finally:
                     dispose(win, self.app)
         finally:
@@ -347,7 +351,11 @@ class InstallmentsUiTest(unittest.TestCase):
         p.list_page.show_preview_id(row_id)
         table = p.list_page.preview_body.findChild(QTableView, "summaryTable")
         self.assertIsNotNone(table)
-        self.assertIs(table.parentWidget(), p.list_page.preview_body)
+        from morv.ui.summary_widgets import SummaryAdaptiveTable
+        adaptive = table.parentWidget()
+        self.assertIsInstance(adaptive, SummaryAdaptiveTable)
+        self.assertIsNone(adaptive.cards_scroll)
+        self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.assertEqual(table.model().columnCount(), 5)
         self.assertEqual(table.model().rowCount(), 10)
         self.assertEqual(table.model().headerData(
@@ -358,25 +366,52 @@ class InstallmentsUiTest(unittest.TestCase):
         view = installment_view.get_contract(self.con, row_id)
         before = tuple(self.con.iterdump())
         actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
+        menu = {a.text(): a for a in actions["طباعة"].menu().actions()}
+        self.assertEqual(set(menu), {"طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})
         for label, title in (("طباعة العقد", "عقد بيع بالتقسيط"),
                              ("طباعة جدول السداد", "جدول سداد الأقساط الشهرية"),
                              ("طباعة العقد والجدول", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
-                actions[label].click()
+                menu[label].trigger()
                 preview.assert_called_once()
                 _parent, identity, doc = preview.call_args.args
                 self.assertEqual((identity.paper, doc.title, doc.number), ("a4", title, view.number))
+                self.assertTrue(preview.call_args.kwargs["allow_export"])
                 schedule = doc if label == "طباعة جدول السداد" else doc.appendix
                 if label == "طباعة العقد":
                     self.assertIsNone(doc.grid)
                     self.assertIsNone(schedule)
-                    self.assertIn("توقيع المشتري", doc.note)
+                    from morv.ui import print_doc
+                    self.assertIn("توقيع المشتري", print_doc.body_html(identity, doc, print_doc.SHAPES["a4"]))
                 else:
                     self.assertEqual(tuple(r[1] for r in schedule.grid.rows), tuple(r[1] for r in view.rows))
                     self.assertEqual(tuple(r[2] for r in schedule.grid.rows),
                                      tuple(fmt(r[2] + r[6]) for r in view.rows))
                 preview.return_value.exec.assert_called_once()
         self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_collect_and_print_uses_the_posted_receipt_without_reposting(self):
+        from unittest.mock import patch
+        from morv.infra import installment_view
+        from morv.ui.installments_page import CollectPage
+        p, form = self.opened_form()
+        form.national_id.setText(NID)
+        form.post()
+        contract_id = form.posted.id
+        page = CollectPage(self.session, p, contract_id)
+        self.addCleanup(page.deleteLater)
+        page.amount.setText("500.00")
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            page.print_btn.click()
+            preview.assert_called_once()
+            receipt, = installment_view.payment_receipts(self.con, self.admin, contract_id)
+            doc = preview.call_args.args[2]
+            self.assertEqual(doc.number, receipt.number)
+            self.assertEqual(receipt.amount, 50000)
+            self.assertEqual(sum(r[2] for r in receipt.allocations), 50000)
+            self.assertTrue(preview.call_args.kwargs["allow_export"])
+        self.assertEqual(installment_view.collection_view(self.con, contract_id).paid_total, 50000)
+        self.assertEqual(len(installment_view.payment_receipts(self.con, self.admin, contract_id)), 1)
 
     def test_missing_national_id_is_refused_by_the_engine(self):
         _p, f = self.opened_form()

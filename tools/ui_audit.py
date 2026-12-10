@@ -918,10 +918,11 @@ def _capture_overview_reports(win, app, out, tag, report):
 
 def _capture_installment_contract(win, session, app, out, tag, report, screen_h):
     from morv.core.sales_rules import Payment
-    from morv.infra import installment_clauses, installment_view, sales, shop
+    from morv.infra import installment_clauses, installment_view, installments, sales, shop
     from morv.infra.sales import SaleLineIn
     from morv.ui import print_doc, printing
     from morv.ui.installment_clause_dialog import ClauseDialog
+    from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
     from morv.ui.widgets import dispose
 
     con, by = session.con, session.user
@@ -952,14 +953,35 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     contract = installment_view.get_contract(con, form.posted.id)
     identity = print_doc.a4_identity(shop.load(con))
     for name, doc in (("contract", printing.installment_contract_document(contract)),
-                      ("schedule", printing.installment_schedule_document(contract))):
-        preview = printing.PrintPreview(win, identity, doc)
+                      ("schedule", printing.installment_schedule_document(contract)),
+                      ("bundle", printing.installment_contract_document(contract, combined=True))):
+        preview = printing.PrintPreview(win, identity, doc, allow_export=True)
         try:
             preview.show()
             _capture_checked(preview, app, out, f"dlg_installment_{name}_print_{tag}", report,
                              dialog=True, screen_h=screen_h)
         finally:
             dispose(preview, app)
+    payment = installments.collect_payment(con, by, request_key=f"audit-payment-{tag}", contract_id=contract.id,
+                                           amount=5000, method="cash")
+    history = InstallmentReceiptsDialog(session, contract.id, win)
+    try:
+        history.show()
+        history.view.selectRow(0)
+        _capture_checked(history, app, out, f"dlg_installment_payment_history_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+        if history.selected() is None or history.selected().id != payment.id:
+            raise RuntimeError("audit: posted receipt is missing from the history")
+        receipt = installment_view.payment_receipt(con, by, payment.id)
+        preview = printing.PrintPreview(win, identity, printing.receipt_document(receipt), allow_export=True)
+        try:
+            preview.show()
+            _capture_checked(preview, app, out, f"dlg_installment_payment_receipt_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(preview, app)
+    finally:
+        dispose(history, app)
     page.back_to_list()
 
 

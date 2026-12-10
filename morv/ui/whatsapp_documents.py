@@ -4,7 +4,7 @@ from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QIODevice, QSaveFile, Qt, QUrl
+from PySide6.QtCore import QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdit
 
@@ -30,23 +30,10 @@ def sale_attachment(con, by, sale_id: int, customer_id: int, selected_phone: str
 
 
 def _save_pdf(source: Path, destination: str) -> None:
-    """Commit a complete PDF atomically, without falling back to a partial direct write."""
-    target = QSaveFile(destination)
-    target.setDirectWriteFallback(False)
-    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise WhatsAppError("تعذر فتح مسار حفظ المستند")
     try:
-        with source.open("rb") as stream:
-            while chunk := stream.read(65536):
-                if target.write(chunk) != len(chunk):
-                    raise WhatsAppError("تعذر حفظ المستند كاملًا")
-        if not target.commit():
-            raise WhatsAppError("تعذر حفظ ملف المستند")
-    except OSError as error:
-        raise WhatsAppError("تعذر قراءة ملف المستند المؤقت") from error
-    finally:
-        if target.isOpen():
-            target.cancelWriting()
+        printing.save_pdf_file(source, destination)
+    except printing.PrintError as error:
+        raise WhatsAppError(str(error)) from error
 
 
 class _AttachmentWhatsAppPreview(Modal):
