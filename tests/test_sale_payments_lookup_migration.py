@@ -1,6 +1,7 @@
 """Regression tests for migration 0016: sale-payment lookup index only."""
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
@@ -39,9 +40,11 @@ class SalePaymentsLookupMigrationTest(unittest.TestCase):
             "VALUES ('عميل اختبار', 'عميل اختبار', '01000000123', 0) RETURNING id"
         ).fetchone()[0]
 
-        self.pending = self._post_sale("installment", "index-pending-sale")
-        self.contracted = self._post_sale("installment", "index-contracted-sale")
-        self.cash = self._post_sale("cash", "index-cash-sale")
+        # Schema 15 predates the tables the credit-limit check reads, so the check is skipped for these old-schema posts.
+        with mock.patch.object(sales, "_check_customer"):
+            self.pending = self._post_sale("installment", "index-pending-sale")
+            self.contracted = self._post_sale("installment", "index-contracted-sale")
+            self.cash = self._post_sale("cash", "index-cash-sale")
         installments.post_contract(
             self.con, self.manager, request_key="index-contract-0001",
             sale_id=self.contracted.id, down=200000, rate_bp=1500, months=10,

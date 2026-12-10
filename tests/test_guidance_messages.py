@@ -10,7 +10,7 @@ from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleError, SaleLineIn
-from morv.infra.treasury import FundingRequired, NeedsConfirmation
+from morv.infra.treasury import FundingRequired
 
 
 class GuidanceDataTest(unittest.TestCase):
@@ -125,13 +125,12 @@ class TreasuryBalanceWarningTest(_Base):
         self.assertEqual(ledger.account_balance(self.con, "1110"), 350_000)
 
     def test_other_warnings_travel_with_the_short_cash_guidance(self):
-        bank = dict(money_account="1210", other_account="1110")
-        self.move(self.admin, confirmed=True, **bank)
-        with self.assertRaises(NeedsConfirmation) as ctx:
-            self.move(self.admin, **bank)
-        self.assertEqual(len(ctx.exception.warnings), 2)
-        detail, = ctx.exception.guidances
-        self.assertEqual(detail.notes, (ctx.exception.warnings[1],))
+        first = dict(amount=300_000)
+        self.move(self.admin, **first)
+        with self.assertRaises(FundingRequired) as ctx:
+            self.move(self.admin, **first)
+        detail = ctx.exception.guidance
+        self.assertEqual(len(detail.notes), 1)
         self.assertIn("مماثلة", detail.notes[0])
 
     def test_a_user_without_treasury_view_gets_no_balance_figures(self):

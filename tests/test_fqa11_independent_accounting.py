@@ -186,6 +186,7 @@ class IndependentAccountingTest(opening.OpeningBase):
     def test_eir_independent_reference_early_collection_and_full_return(self):
         settings.put(self.con, "tax.enabled", "0")
         service = self.item("service", "FQA11-EIR")
+        self.con.execute("UPDATE customers SET credit_limit=100000000 WHERE id=?", (self.cust,))
         sold = self.sale("2025-07-10", [sales.SaleLineIn(service, 1, 1_200_000)],
                          [Payment("installment", 1_200_000)], customer=self.cust)
         self.checkpoint("2025-07-10", {"1320": 1_200_000, "4130": -1_200_000})

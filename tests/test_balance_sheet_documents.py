@@ -71,7 +71,7 @@ class DocumentsTest(SheetChecks, base._Base):
         self.sup = self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('م','م','01000000001') "
                                     "RETURNING id").fetchone()[0]
         self.cust = self.con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES "
-                                     "('ع','ع','01000000012',0) RETURNING id").fetchone()[0]
+                                     "('ع','ع','01000000012',100000000) RETURNING id").fetchone()[0]
         self.service = self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
             "VALUES ('service','SV-1','خدمة','خدمه',1200000,1200000,1200000) RETURNING id").fetchone()[0]

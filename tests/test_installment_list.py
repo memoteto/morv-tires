@@ -33,7 +33,7 @@ class ListViewTest(unittest.TestCase):
     def _make_contract(self, name, mobile):
         self.n += 1
         cust = self.con.execute(
-            "INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 0) RETURNING id",
+            "INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 100000000) RETURNING id",
             (name, name, mobile)).fetchone()[0]
         sale = sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=cust,
                                lines=[SaleLineIn(self.service, 1, 1200000)],
@@ -205,7 +205,7 @@ class ListViewParityTest(unittest.TestCase):
     def _contract(self, name, mobile, qty=1):
         self.n += 1
         cust = self.con.execute(
-            "INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 0) RETURNING id",
+            "INSERT INTO customers (name, name_norm, mobile, credit_limit) VALUES (?, ?, ?, 100000000) RETURNING id",
             (name, name, mobile)).fetchone()[0]
         sale = sales.post_sale(self.con, self.admin, request_key=f"pk-sale-{self.n:04d}", customer_id=cust,
                                lines=[SaleLineIn(self.service, qty, 1200000)],

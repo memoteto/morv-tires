@@ -87,7 +87,7 @@ class AgingTest(_Base):
     def setUp(self):
         super().setUp()
         customer = self.con.execute(
-            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000041',0) "
+            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000041',100000000) "
             "RETURNING id").fetchone()[0]
         service = self.item("service", "IR-SVC")
         sale = sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=customer,

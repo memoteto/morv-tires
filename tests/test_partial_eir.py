@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from pathlib import Path
@@ -152,11 +153,13 @@ class PartialModificationMigrationTest(unittest.TestCase):
                 "VALUES ('service','PART-EIR-SVC','خدمة','خدمه',1200000,1200000,1200000) "
                 "RETURNING id"
             ).fetchone()[0]
-            sale = sales.post_sale(
-                con, manager, request_key="part-eir-sale-test",
-                customer_id=customer_id, lines=[SaleLineIn(service_id, 1, 1200000)],
-                payments=[Payment("installment", 1200000)], sale_date="2025-07-10",
-            )
+            # Schema 14 predates the tables the credit-limit check reads, so the check is skipped here.
+            with mock.patch.object(sales, "_check_customer"):
+                sale = sales.post_sale(
+                    con, manager, request_key="part-eir-sale-test",
+                    customer_id=customer_id, lines=[SaleLineIn(service_id, 1, 1200000)],
+                    payments=[Payment("installment", 1200000)], sale_date="2025-07-10",
+                )
             contract = installments.post_contract(
                 con, manager, request_key="part-eir-contract-test",
                 sale_id=sale.id, down=200000, rate_bp=1500, months=10,

@@ -31,7 +31,7 @@ class InstallmentsUiTest(unittest.TestCase):
             "VALUES ('service','SV-1','خدمة','خدمه',1200000,1200000,1200000) RETURNING id").fetchone()[0]
         self.cust = self.con.execute(
             "INSERT INTO customers (name, name_norm, mobile, credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000011',0) RETURNING id").fetchone()[0]
+            "VALUES ('عميل وهمي','عميل وهمي','01000000011',100000000) RETURNING id").fetchone()[0]
         self.sale = sales.post_sale(self.con, self.admin, request_key="ui-ic-sale-1", customer_id=self.cust,
                                     lines=[SaleLineIn(item, 1, 1200000)],
                                     payments=[Payment("installment", 1200000)], sale_date="2026-11-10")
@@ -285,7 +285,7 @@ class PosToContractTest(unittest.TestCase):
             "VALUES ('service','SV-1','خدمة','خدمه',1200000,1200000,1200000)")
         self.con.execute(
             "INSERT INTO customers (name, name_norm, mobile, credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000011',0)")
+            "VALUES ('عميل وهمي','عميل وهمي','01000000011',100000000)")
 
     def tearDown(self):
         self.con.close()

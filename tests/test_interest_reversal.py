@@ -24,7 +24,7 @@ class InterestReversalTest(unittest.TestCase):
         self.admin = users.create_user(self.con, None, "irs_admin", "مدير وهمي", "Admin12345", "manager")
         self.clerk = users.create_user(self.con, self.admin, "irs_clerk", "موظف", "Clerk12345", "cashier")
         customer = self.con.execute(
-            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000051',0) "
+            "INSERT INTO customers (name,name_norm,mobile,credit_limit) VALUES ('عميل وهمي','عميل وهمي','01000000051',100000000) "
             "RETURNING id").fetchone()[0]
         service = self.con.execute(
             "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
