@@ -243,6 +243,7 @@ def _audit_contract(con, by, party, prefix, *, reminders):
         return existing[0]
     today = date.today()
     item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
+    con.execute("UPDATE customers SET credit_limit=max(credit_limit, 100000) WHERE id=?", (party.id,))
     sale = sales.post_sale(con, by, request_key=f"{prefix}-sale", customer_id=party.id,
                           lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("installment", 20000)],
                           sale_date=today.isoformat())
