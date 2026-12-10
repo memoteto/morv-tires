@@ -34,6 +34,18 @@ class NetworkFolderTest(unittest.TestCase):
             self.assertTrue(paths.looks_synced_or_network(Path("/mnt/shop/data")))
             self.assertFalse(paths.looks_synced_or_network(Path("/home/u/data")))
 
+    @unittest.skipIf(os.name == "nt", "mount table is read on Linux only")
+    def test_unresponsive_mount_is_treated_as_network_without_hanging(self):
+        import threading
+        import time
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with patch.object(paths, "_RESOLVE_SECONDS", 0.2), patch.object(paths.sys, "platform", "linux"), \
+                patch.object(Path, "resolve", lambda self, *a, **k: (release.wait(10), self)[1]):
+            started = time.monotonic()
+            self.assertTrue(paths.looks_synced_or_network(Path("/mnt/dead/data")))
+            self.assertLess(time.monotonic() - started, 2)
+
     def test_mapped_windows_drive_is_recognised(self):
         with patch.object(paths.sys, "platform", "win32"), patch.object(paths, "_drive_is_remote", return_value=True):
             self.assertTrue(paths.looks_synced_or_network(PureWindowsPath("Z:\\morv")))

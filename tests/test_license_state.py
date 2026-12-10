@@ -108,6 +108,13 @@ class LicenseStateTest(unittest.TestCase):
         self.wall += 60
         self.assertEqual(self.new_store().activate(token).state, "active")
 
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_witness_file_is_owner_only(self):
+        self.store.activate(self.token())
+        witness = self.path.with_name("activation.seen")
+        self.assertTrue(witness.exists())
+        self.assertEqual(witness.stat().st_mode & 0o077, 0)
+
     def test_corrupt_witness_is_ignored(self):
         token = self.token()
         self.store.activate(token)

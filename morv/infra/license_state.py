@@ -145,9 +145,10 @@ class LicenseStore:
     def _write_witness(self, last_seen: int) -> None:
         # Best effort: a second copy only raises the cost of deleting activation.json to reset the clock floor.
         try:
-            temporary = self._witness.with_suffix(".tmp")
-            temporary.write_text(str(last_seen), encoding="ascii")
-            os.replace(temporary, self._witness)
+            fd, name = tempfile.mkstemp(prefix=".seen-", suffix=".tmp", dir=self._witness.parent)   # 0600 like activation.json
+            with os.fdopen(fd, "w", encoding="ascii") as out:
+                out.write(str(last_seen))
+            os.replace(name, self._witness)
         except OSError:
             pass
 

@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from morv import APP_NAME
@@ -81,6 +82,18 @@ def _remote_mount(target: str, table: str) -> bool:
     return remote
 
 
+_RESOLVE_SECONDS = 2.0
+
+
+def _resolve_bounded(path: Path) -> Path | None:
+    """Resolve symlinks without hanging on a dead mount; None means it did not answer in time."""
+    box: list[Path] = []
+    worker = threading.Thread(target=lambda: box.append(path.resolve()), daemon=True)
+    worker.start()
+    worker.join(_RESOLVE_SECONDS)
+    return box[0] if box else None
+
+
 def looks_synced_or_network(path: Path) -> bool:
     p = str(path).lower()
     if p.startswith("\\\\") or any(m in p for m in _SYNC_MARKERS):
@@ -88,4 +101,7 @@ def looks_synced_or_network(path: Path) -> bool:
     if sys.platform.startswith("win"):
         drive = path.drive
         return bool(drive) and not drive.startswith("\\\\") and _drive_is_remote(drive + "\\")
-    return sys.platform.startswith("linux") and _remote_mount(str(Path(path).resolve()), _mount_table())
+    if not sys.platform.startswith("linux"):
+        return False
+    resolved = _resolve_bounded(Path(path))
+    return resolved is None or _remote_mount(str(resolved), _mount_table())
