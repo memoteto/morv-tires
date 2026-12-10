@@ -923,7 +923,6 @@ class BackupTab(QWidget):
             return
         if not self._allow_sensitive(restore=True):
             return
-        users.audit(self.session.con, self.session.user, "backup.restore", None, None, b.path.name)
         self.session.on_restore(str(b.path), dlg.secret)
 
 
