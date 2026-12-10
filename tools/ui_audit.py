@@ -960,6 +960,16 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
                       ("bundle", printing.installment_contract_document(contract, combined=True))):
         shape = print_doc.SHAPES["a4"]
         count = print_doc.preview_page_count(identity, doc, shape)
+        if doc.agreement and doc.agreement.clauses:
+            width, height = print_doc.content_px(shape)
+            body, _, body_h = print_doc._page_documents(identity, doc, shape, width, height)
+            clause = body.find("نص تجريبي للبند")
+            if clause.isNull():
+                raise RuntimeError("audit: first agreement clause is missing")
+            size = clause.charFormat().fontPointSize()
+            if size not in print_doc.CLAUSE_FONT_SIZES:
+                raise RuntimeError(f"audit: agreement clause font out of bounds: {size}")
+            print(f"MORV-440-CLAUSES {tag} {name}: {size}pt, body={body_h:.2f}", flush=True)
         print(f"MORV-440-PRINT {tag} {name}: {count} pages", flush=True)
         print_doc.write_pdf(identity, doc, str(out / f"installment_{name}_{tag}.pdf"))
         for index in range(count):

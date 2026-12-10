@@ -91,7 +91,7 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertIn("الطرف الثاني — المشتري", html)
         self.assertIn("توقيع البائع", html)
         self.assertNotIn("ختم المنشأة", html)
-        self.assertNotIn(print_doc.BLUE, html)
+        self.assertIn(print_doc.BLUE, html)
         self.assertNotIn(print_doc.FILL, html)
         self.assertNotIn("border:1px", html)
         self.assertNotIn("توقيع الضامن", html)
@@ -115,7 +115,9 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertIn(("الثمن الإجمالي", "1,080.00 ج.م"), signed.totals)
         self.assertIn("إجمالي ما سيدفعه العميل", html)
         self.assertIn("الثمن وطريقة السداد", html)
-        self.assertIn("جميع المبالغ بالجنيه المصري", html)
+        self.assertNotIn("جميع المبالغ بالجنيه المصري", html)
+        self.assertIn(("القسط الشهري", "441.01 ج.م"), signed.info)
+        self.assertIn(("الثمن النقدي (قيمة البضاعة)", "1,000.00 ج.م"), signed.totals)
         identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
         shape = printing.shape_for(identity)
         self.assertEqual(shape.key, "a4")
@@ -146,7 +148,7 @@ class SaleDocumentTest(unittest.TestCase):
             self.assertFalse(print_doc.preview_image(identity, doc, print_doc.SHAPES[paper]).isNull())
             self.assertIn("200.00", print_doc.body_html(identity, doc, print_doc.SHAPES[paper]))
 
-    def test_agreement_has_monochrome_render_and_preserves_all_clauses(self):
+    def test_agreement_uses_shared_branding_and_preserves_all_clauses(self):
         from morv.infra.installment_clauses import ClauseSet
         from morv.ui import print_doc, printing
 
@@ -158,8 +160,10 @@ class SaleDocumentTest(unittest.TestCase):
         html = print_doc.body_html(_shop(), doc, shape)
         self.assertEqual(doc.agreement.clauses, clauses)
         self.assertNotIn(print_doc.FILL, html)
-        self.assertNotIn(print_doc.BLUE, html)
+        self.assertIn(print_doc.BLUE, html)
         self.assertNotIn("ختم المنشأة", html)
+        self.assertEqual(html.count(doc.title), 1)
+        self.assertLess(html.index(doc.title), html.index(doc.number))
         self.assertIn("توقيع البائع", html)
         self.assertIn("توقيع المشتري", html)
         width, height = print_doc.content_px(shape)
@@ -171,7 +175,7 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual(doc.agreement.heading, "شروط العقد")
         self.assertIn("الثمن وطريقة السداد", body.toPlainText())
         self.assertIn("شروط العقد", body.toPlainText())
-        self.assertIn("جميع المبالغ بالجنيه المصري", body.toPlainText())
+        self.assertNotIn("جميع المبالغ بالجنيه المصري", body.toPlainText())
         cash = body.find("الثمن النقدي (قيمة البضاعة)")
         total = body.find("الثمن الإجمالي")
         self.assertFalse(cash.isNull())
@@ -189,8 +193,12 @@ class SaleDocumentTest(unittest.TestCase):
             return rect.translated(body.documentLayout().blockBoundingRect(block).topLeft())
 
         for row in range(table.rows()):
-            self.assertFalse(ink_rect(table.cellAt(row, 0)).isEmpty())
-            self.assertFalse(ink_rect(table.cellAt(row, 1)).isEmpty())
+            value_rect = ink_rect(table.cellAt(row, 0))
+            label_rect = ink_rect(table.cellAt(row, 1))
+            self.assertFalse(value_rect.isEmpty())
+            self.assertFalse(label_rect.isEmpty())
+            self.assertGreaterEqual(label_rect.left() - value_rect.right(), -2)
+            self.assertLessEqual(label_rect.left() - value_rect.right(), 12)
         cash_cell, total_cell = table.cellAt(cash), table.cellAt(total)
         cash_value = ink_rect(table.cellAt(cash_cell.row(), 0))
         total_value = ink_rect(table.cellAt(total_cell.row(), 0))
@@ -200,18 +208,52 @@ class SaleDocumentTest(unittest.TestCase):
               f"gap={gap:.2f}, width={width:.2f}", flush=True)
         self.assertAlmostEqual(cash_value.right(), total_value.right(), delta=2)
         self.assertGreaterEqual(gap, -2)
-        self.assertLess(gap, width / 4)
+        self.assertLessEqual(gap, 12)
         print(f"MORV-440-PRINT fixture: pages={pages}, body={body.size().height()}, limit={body_h}",
               flush=True)
-        for index in range(pages):
-            image = print_doc.preview_image(_shop(), doc, shape, page_index=index)
-            self.assertFalse(image.isNull())
-            # Rendered ink must have no chromatic pixels, including the logo resource.
-            for y in range(0, image.height(), 5):
-                for x in range(0, image.width(), 5):
-                    color = image.pixelColor(x, y)
-                    self.assertEqual(color.red(), color.green())
-                    self.assertEqual(color.green(), color.blue())
+        clause = body.find("نص تجريبي للبند")
+        self.assertFalse(clause.isNull())
+        size = clause.charFormat().fontPointSize()
+        self.assertIn(size, print_doc.CLAUSE_FONT_SIZES)
+        image = print_doc.preview_image(_shop(), doc, shape)
+        self.assertFalse(image.isNull())
+        self.assertTrue(any(
+            image.pixelColor(x, y).blue() > image.pixelColor(x, y).red() + 40
+            for y in range(0, image.height() // 4, 3)
+            for x in range(0, image.width(), 3)
+        ), "shared blue title or logo must survive rendering")
+
+    def test_contract_clause_size_is_bounded_and_single_page_has_no_number(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        shape = print_doc.SHAPES["a4"]
+        width, height = print_doc.content_px(shape)
+        short = printing.installment_contract_document(printing.sample_installment_contract(
+            ClauseSet(clauses=("شرط تجريبي قصير",))))
+        long = replace(short, agreement=replace(short.agreement,
+                       clauses=("شرط تجريبي طويل " * 100,) * 15))
+        with patch.object(print_doc, "_page_number_document", wraps=print_doc._page_number_document) as number:
+            body, _, body_h = print_doc._page_documents(_shop(), short, shape, width, height)
+            self.assertEqual(body.pageCount(), 1)
+            self.assertEqual(body_h, height)
+            self.assertEqual(body.find(short.agreement.clauses[0]).charFormat().fontPointSize(), 11)
+            self.assertFalse(print_doc.preview_image(_shop(), short, shape).isNull())
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "single.pdf"
+                print_doc.write_pdf(_shop(), short, str(path))
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            number.assert_not_called()
+        body, _, body_h = print_doc._page_documents(_shop(), long, shape, width, height)
+        self.assertGreater(body.pageCount(), 1)
+        self.assertLess(body_h, height)
+        self.assertEqual(body.find("شرط تجريبي طويل").charFormat().fontPointSize(), 10)
+        self.assertEqual(body.toPlainText().count("شرط تجريبي طويل"), 1500)
+        print(f"MORV-440-CLAUSES short=11pt long=10pt pages={body.pageCount()}", flush=True)
 
     def test_contract_keeps_its_saved_custom_clause_heading(self):
         from morv.infra.installment_clauses import ClauseSet
