@@ -144,7 +144,7 @@ def add_custom_field(con, by, kind: str, label: str, ftype: str, options: list |
 
 # ---------- Items ----------
 
-_PLAIN_NUMBER = re.compile(r"-?\d{1,15}(\.\d{0,6})?")   # no nan, inf or exponent: the value is stored as text
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d{1,15}(\.\d{0,15})?|\.\d{1,15})")   # keeps every plain decimal float() took; no nan, inf or exponent
 
 
 def _clean(con, it: Item, previous_category: str = "") -> Item:

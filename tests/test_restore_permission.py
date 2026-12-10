@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from morv.core import security
@@ -67,3 +68,31 @@ class RestorePermissionTest(unittest.TestCase):
         fresh.parent.mkdir()
         backup.restore_file(fresh, self.backup, secret=PW)
         self.assertTrue(fresh.exists())
+
+
+class RestoreGuardEdgeTest(RestorePermissionTest):
+    def test_locked_database_fails_closed_for_an_anonymous_restore(self):
+        err = sqlite3.OperationalError("database is locked")
+        with mock.patch.object(backup.sqlite3, "connect", side_effect=err):
+            with self.assertRaises(backup.BackupError):
+                backup._require_restore_permission(self.db, None)
+
+    def test_unreadable_corrupt_database_still_allows_recovery(self):
+        self.db.write_bytes(b"not a database" * 100)
+        backup.restore_file(self.db, self.backup, secret=PW)
+        self.assertIn("karim", self._names())
+
+    def test_restore_row_carries_the_user_id(self):
+        backup.restore_file(self.db, self.backup, secret=PW, by=self.admin)
+        con = sqlite3.connect(self.db)
+        try:
+            uid = con.execute("SELECT user_id FROM audit_log WHERE action='backup.restore'").fetchone()[0]
+        finally:
+            con.close()
+        self.assertEqual(uid, self.admin.id)
+
+    def test_failed_audit_write_is_reported_after_the_restore_completed(self):
+        with mock.patch.object(backup.users_db, "audit", side_effect=sqlite3.OperationalError("boom")):
+            with self.assertRaises(backup.RestoreRecordError):
+                backup.restore_file(self.db, self.backup, secret=PW, by=self.admin)
+        self.assertNotIn("later", self._names())

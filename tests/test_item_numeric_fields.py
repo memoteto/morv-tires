@@ -32,6 +32,7 @@ class NumericFieldTest(unittest.TestCase):
                 self._create(bad, f"BAD{i}")
 
     def test_plain_decimals_including_arabic_digits_are_kept(self):
-        for i, good in enumerate(("12", "12.5", "-3", "١٢٫٥".replace("٫", "."), "1,250.5")):
+        for i, good in enumerate(("12", "12.5", "-3", "١٢٫٥".replace("٫", "."), "1,250.5",
+                                  ".5", "5.", "+5", "0.1234567", "007")):
             with self.subTest(value=good):
                 self._create(good, f"OK{i}")

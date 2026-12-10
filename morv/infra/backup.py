@@ -48,6 +48,10 @@ class BackupError(RuntimeError):
     """Making, checking or restoring a backup failed."""
 
 
+class RestoreRecordError(BackupError):
+    """The restore completed but its audit row could not be written."""
+
+
 @dataclass
 class BackupResult:
     ok: bool
@@ -791,12 +795,11 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
         con = sqlite3.connect(db, isolation_level=None, timeout=10)
         try:
             with transaction(con):
-                con.execute("INSERT INTO audit_log (username, action, detail) VALUES (?,?,?)",
-                            (by.username, "backup.restore", detail))
+                users_db.audit(con, by, "backup.restore", None, None, detail)
         finally:
             con.close()
     except sqlite3.Error as e:
-        log.warning("استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: %s", e)
+        raise RestoreRecordError(f"استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: {e}") from e
 
 
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
@@ -850,24 +853,30 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
     _fsync_dir(db.parent)
-    _record_restore(db, by, src, safety)
     if encrypted:
         try:
             _save_device_key(dek)
         except BackupError as e:
             log.warning("استُعيدت البيانات لكن تعذّر حفظ مفتاح الجهاز: %s", e)
+    _record_restore(db, by, src, safety)                   # Last: its failure is reported only after the restore is whole
     return safety
 
 
 def _has_users(db_path) -> bool:
+    """False for a missing, user-less or genuinely corrupt file; a locked or unknown failure fails closed."""
     try:
         con = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
         try:
             return con.execute("SELECT count(*) FROM users").fetchone()[0] > 0
         finally:
             con.close()
-    except sqlite3.Error:
-        return False
+    except sqlite3.OperationalError as e:
+        msg = str(e).lower()
+        if "no such table" in msg or "unable to open" in msg or "malformed" in msg or "not a database" in msg:
+            return False
+        raise BackupError(_BUSY) from e
+    except sqlite3.DatabaseError:
+        return False                                       # Corrupt file: recovery must stay possible
 
 
 # ---------- Schedule and health ----------

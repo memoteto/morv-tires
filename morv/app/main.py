@@ -322,6 +322,10 @@ def _run(argv, license_gate) -> int:
             backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate,
                                 by=restoring_user)
             log.info("تمت الاستعادة من %s", path)
+        except backup.RestoreRecordError as e:
+            log.warning("%s", e)
+            from morv.ui.widgets import info
+            info(None, "الاستعادة", str(e), error=True)
         except Exception as e:   # noqa: BLE001 - any failure here must reach the user
             # restore_file is atomic: a failure lands before the swap, so the database stands
             log.exception("فشلت الاستعادة")
