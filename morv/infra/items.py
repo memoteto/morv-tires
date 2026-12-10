@@ -99,17 +99,6 @@ def visible_fields(con, kind: str) -> list[Field]:
     return out
 
 
-def all_fields(con) -> list[Field]:
-    out = []
-    seen = set()
-    for kind in ("common", *KINDS):
-        for f in fields(con, kind):
-            if (f.kind, f.key) not in seen:
-                seen.add((f.kind, f.key))
-                out.append(f)
-    return out
-
-
 def set_field(con, by, kind: str, key: str, *, show=None, required=None, print_=None, filter_=None) -> None:
     require(con, by, "items.manage", ItemError)
     r = con.execute("SELECT builtin, show FROM item_fields WHERE kind=? AND key=?", (kind, key)).fetchone()

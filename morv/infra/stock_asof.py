@@ -56,13 +56,15 @@ def per_item(con, end: str) -> dict[int, tuple[int, int]]:
 def _negative_days(con, item_id: int | None = None) -> list[tuple[int, str, int]]:
     """(item, date, running quantity) for every event date on which an item's quantity is below zero."""
     joins, event_date = _paths(con, "a")
+    # The item filter sits inside both branches so one item never scans the whole shop's history.
+    own_layer, own_alloc = ("WHERE item_id = ?", "WHERE l.item_id = ?") if item_id is not None else ("", "")
     return con.execute(
         "WITH ev AS (SELECT item_id, d, sum(q) q FROM ("
-        "SELECT item_id, received_date AS d, qty_received AS q FROM cost_layers "
+        f"SELECT item_id, received_date AS d, qty_received AS q FROM cost_layers {own_layer} "
         f"UNION ALL SELECT l.item_id, {event_date} AS d, -a.qty FROM cost_allocations a "
-        f"JOIN cost_layers l ON l.id = a.layer_id {joins}) WHERE d IS NOT NULL AND (? IS NULL OR item_id = ?) "
+        f"JOIN cost_layers l ON l.id = a.layer_id {joins} {own_alloc}) WHERE d IS NOT NULL "
         "GROUP BY item_id, d), run AS (SELECT item_id, d, sum(q) OVER (PARTITION BY item_id ORDER BY d) r FROM ev) "
-        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", (item_id, item_id)).fetchall()
+        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", (item_id, item_id) if item_id is not None else ()).fetchall()
 
 
 def first_shortfall(con, item_id: int, from_day: str) -> tuple[str, int] | None:
