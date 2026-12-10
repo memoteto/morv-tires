@@ -118,6 +118,11 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertNotIn("جميع المبالغ بالجنيه المصري", html)
         self.assertIn(("القسط الشهري", "441.01 ج.م"), signed.info)
         self.assertIn(("الثمن النقدي (قيمة البضاعة)", "1,000.00 ج.م"), signed.totals)
+        self.assertIn(("إجمالي عائد التقسيط", "80.00 ج.م"), signed.totals)
+        self.assertIn(("إجمالي الأقساط", "882.03 ج.م"), signed.totals)
+        for label in ("أصل المبلغ المموّل", "آخر استحقاق", "قيمة القسط الأخير"):
+            self.assertNotIn(label, dict(signed.info + signed.totals))
+        self.assertIn(print_doc._band(print_doc.BLUE, 1.4), html)
         identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
         shape = printing.shape_for(identity)
         self.assertEqual(shape.key, "a4")

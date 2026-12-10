@@ -207,7 +207,7 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
     # The wrapper runs LTR so the cells land where the design puts them whatever Qt does with RTL tables.
     return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'>"
             f"<tr>{doc_block}{name}{logo}</tr></table>"
-            + (_band(BLUE, 1.4) if not doc.agreement else ""))
+            + _band(BLUE, 1.4))
 
 
 def _field_widths(entries, shape, *, emphasize_last=False, colon=False, bold_labels=False):

@@ -339,9 +339,9 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0], 1)
         self.assertNotIn("فاتورة بلا عقد", p.list_page.total())
 
-    def test_posted_contract_preview_has_central_schedule(self):
-        from PySide6.QtCore import Qt
+    def test_contract_summary_and_original_schedule_bundle_are_distinct(self):
         from PySide6.QtWidgets import QTableView
+        from morv.ui.tokens import LAYOUT
         p, f = self.opened_form()
         f.down.setText("2000.00")
         f.national_id.setText(NID)
@@ -349,39 +349,49 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertIsNotNone(f.posted)
         row_id = p.list_page.model.rows[0][0]
         p.list_page.show_preview_id(row_id)
-        table = p.list_page.preview_body.findChild(QTableView, "summaryTable")
-        self.assertIsNotNone(table)
-        self.assertIs(table.parentWidget(), p.list_page.preview_body)
-        self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.assertEqual(table.model().columnCount(), 5)
-        self.assertEqual(table.model().rowCount(), 10)
-        self.assertEqual(table.model().headerData(
-            1, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole), "الاستحقاق")
+        listing = p.list_page
+        self.assertIsNone(listing.preview_body.findChild(QTableView, "summaryTable"))
+        self.assertFalse(listing.fit_preview_to_columns)
+        p.show()
+        for width in (1170, 1340):
+            p.resize(width, 700)
+            for _ in range(12):
+                self.app.processEvents()
+            available = listing.width() - 2 * LAYOUT["page_margin"]
+            expected = min(LAYOUT["preview_max"],
+                           max(LAYOUT["preview_min"], available * LAYOUT["preview_share_pct"] // 100),
+                           max(LAYOUT["preview_min"], available - LAYOUT["list_min"] - LAYOUT["pane_gap"]))
+            self.assertFalse(listing.list_panel.isHidden())
+            self.assertEqual(listing.preview.width(), expected)
+            self.assertEqual(listing.preview_scroll.horizontalScrollBar().maximum(), 0)
+            print(f"MORV-440-PREVIEW width={listing.width()} preview={listing.preview.width()} "
+                  f"list={listing.list_panel.width()}", flush=True)
 
         from unittest.mock import patch
         from morv.infra import installment_view
         view = installment_view.get_contract(self.con, row_id)
         before = tuple(self.con.iterdump())
         actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
-        self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["طباعة"].parentWidget())
-        menu = {a.text(): a for a in actions["طباعة"].menu().actions()}
-        self.assertEqual(set(menu), {"طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})
-        for label, title in (("طباعة العقد", "عقد بيع بالتقسيط"),
-                             ("طباعة جدول السداد", "جدول سداد الأقساط الشهرية"),
-                             ("طباعة العقد والجدول", "عقد بيع بالتقسيط")):
+        self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["طباعة العقد"].parentWidget())
+        menu = {a.text(): a for a in actions["طباعة العقد"].menu().actions()}
+        self.assertEqual(set(menu), {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertIn("كشف حساب العقد", actions)
+        for label, title in (("العقد فقط", "عقد بيع بالتقسيط"),
+                             ("العقد مع جدول الأقساط الأصلي", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
                 menu[label].trigger()
                 preview.assert_called_once()
                 _parent, identity, doc = preview.call_args.args
                 self.assertEqual((identity.paper, doc.title, doc.number), ("a4", title, view.number))
                 self.assertTrue(preview.call_args.kwargs["allow_export"])
-                schedule = doc if label == "طباعة جدول السداد" else doc.appendix
-                if label == "طباعة العقد":
+                schedule = doc.appendix
+                if label == "العقد فقط":
                     self.assertIsNone(doc.grid)
                     self.assertIsNone(schedule)
                     from morv.ui import print_doc
                     self.assertIn("توقيع المشتري", print_doc.body_html(identity, doc, print_doc.SHAPES["a4"]))
                 else:
+                    self.assertEqual(len(schedule.grid.rows), 10)
                     self.assertEqual(tuple(r[1] for r in schedule.grid.rows), tuple(r[1] for r in view.rows))
                     self.assertEqual(tuple(r[2] for r in schedule.grid.rows),
                                      tuple(fmt(r[2] + r[6]) for r in view.rows))

@@ -80,7 +80,6 @@ KPI_TILES = (("late", "متأخر"), ("today", "مستحق اليوم"), ("week"
 
 class ContractsPage(ListPage):
     cache_column_widths = True
-    fit_preview_to_columns = True
     title = "التقسيط والتحصيل"
     add_label = "عقد تقسيط جديد"
     search_placeholder = "اسم العميل أو رقم الموبايل (F2)"
@@ -205,7 +204,7 @@ class ContractsPage(ListPage):
         self.heading(ltr(c.number), f"{c.customer_name} · {ltr(c.customer_mobile)}")
         paid = installment_view.collection_view(self.session.con, row_id)
         self.summary_metrics([
-            ("إجمالي الأقساط بعد التسويات", ltr(fmt(sum(r.amount for r in paid.rows)))),
+            ("إجمالي الأقساط", ltr(fmt(sum(r.amount for r in paid.rows)))),
             ("المحصّل", ltr(fmt(paid.paid_total))),
             ("المتبقي", ltr(fmt(paid.remaining_total))),
         ])
@@ -225,15 +224,7 @@ class ContractsPage(ListPage):
             details.append(("إجمالي ما سيدفعه العميل", ltr(fmt(c.customer_total))))
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
-        self.summary_details(details, adaptive=True)
-        self.summary_section("جدول الأقساط", "cash")
-        spread = c.tax_collection == "monthly"
-        self.summary_table(
-            ["القسط", "الاستحقاق", "المبلغ", "أصل القسط", "عائد القسط", *(["الضريبة"] if spread else [])],
-            [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2] + r[6])), ltr(fmt(r[3])), ltr(fmt(r[4])),
-              *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
-            column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
-            keep_table=True, flow_rows=True)
+        self.summary_details(details)
         primary = None
         if self.can_edit() and self.stack is not None:
             btn = primary_button("تحصيل قسط")
@@ -257,10 +248,10 @@ class ContractsPage(ListPage):
         if can_open(self.session, "installment_schedule", row_id):
             specs.append(("installment.email.documents", "إرسال بالبريد",
                           lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))
-        self.record_feature_actions(specs, more=("طباعة", "fa6-print", [
-            ("installment.contract.print", "طباعة العقد", lambda: self.preview_contract(row_id), True),
-            ("installment.schedule.print", "طباعة جدول السداد", lambda: self.preview_schedule(row_id), True),
-            ("installment.bundle.print", "طباعة العقد والجدول", lambda: self.preview_contract(row_id, combined=True), True),
+        self.record_feature_actions(specs, more=("طباعة العقد", "fa6-print", [
+            ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True),
+            ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
+             lambda: self.preview_contract(row_id, combined=True), True),
         ]), primary=primary, spaced_icons=True)
 
     def preview_statement(self, contract_id):
@@ -277,13 +268,6 @@ class ContractsPage(ListPage):
         identity = print_doc.a4_identity(shop.load(self.session.con))
         printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined),
                               allow_export=True).exec()
-
-    def preview_schedule(self, contract_id):
-        from morv.infra import shop
-        from morv.ui import print_doc, printing
-        contract = installment_view.get_contract(self.session.con, contract_id)
-        identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_schedule_document(contract), allow_export=True).exec()
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog

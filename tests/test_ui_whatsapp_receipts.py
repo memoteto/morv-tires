@@ -170,10 +170,10 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         def action_for(contract_id):
             listing.show_preview_id(contract_id)
             actions = {b.text(): b for _, buttons in listing._action_groups for b in buttons}
-            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "طباعة"})
+            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
-            self.assertEqual({a.text() for a in actions["طباعة"].menu().actions()},
-                             {"طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})
+            self.assertEqual({a.text() for a in actions["طباعة العقد"].menu().actions()},
+                             {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
             return actions["كشف حساب العقد"]
 
         def inspect(expected_ids, whatsapp_allowed):
@@ -190,14 +190,31 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                     dialog.view.columns.reflow()
                     self.assertFalse(dialog.previous.isVisible())
                     self.assertFalse(dialog.next.isVisible())
+                    self.assertFalse(dialog.count.isVisible())
                     click_history_row(dialog, 0)
                     self.assertTrue(dialog.print_button.isEnabled())
                     self.assertEqual(dialog.preview_button.isEnabled(), whatsapp_allowed)
                     self.assertEqual(dialog.model.columnCount(), 4)
                     self.assertIn(dialog.selected().at[11:], dialog.receipt_date(dialog.selected()))
+                    if dialog.selected().at[:10] == dialog.selected().day:
+                        self.assertNotIn("\n", dialog.receipt_date(dialog.selected()))
                     dialog.tabs.setCurrentIndex(0)
                     self.assertTrue(dialog.statement_view.isVisible())
                     self.assertFalse(dialog.view.isVisible())
+                    self.assertTrue(dialog.statement_button.isVisible())
+                    self.assertFalse(dialog.print_button.isVisible())
+                    from morv.ui import theme
+                    for i, row in enumerate(dialog.statement_model.rows):
+                        key = {"ok": "success", "danger": "danger", "warn": "warn"}.get(row.tone)
+                        if key:
+                            index = dialog.statement_model.index(i, 5)
+                            brush = dialog.statement_model.data(index, Qt.ItemDataRole.ForegroundRole)
+                            self.assertEqual(brush.color().name(), theme.current_colors()[key].lower())
+                    with patch("morv.ui.printing.PrintPreview") as preview:
+                        dialog.statement_button.click()
+                        statement = preview.call_args.args[2]
+                        self.assertEqual(statement.title, "كشف حساب عقد التقسيط")
+                        self.assertEqual(len(statement.grid.rows), len(dialog.statement_model.rows))
                     self.assertEqual(sum(r.paid for r in dialog.statement_model.rows),
                                      sum(r.amount for r in dialog.model.rows))
                     dialog.tabs.setCurrentIndex(1)

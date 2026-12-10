@@ -140,14 +140,11 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
             ("مدة التقسيط", f"{contract.months} شهر"),
             ("العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
     if contract.rows:
-        first, last = contract.rows[0], contract.rows[-1]
-        info.extend([("أول استحقاق", first[1]), ("آخر استحقاق", last[1]),
+        first = contract.rows[0]
+        info.extend([("أول استحقاق", first[1]),
                      ("القسط الشهري", f"{fmt(first[2] + first[6])} ج.م")])
-        if last[2] + last[6] != first[2] + first[6]:
-            info.append(("قيمة القسط الأخير", f"{fmt(last[2] + last[6])} ج.م"))
     totals = [("الثمن النقدي (قيمة البضاعة)", f"{fmt(contract.cash_price)} ج.م"),
               ("الدفعة المقدمة", f"{fmt(contract.down)} ج.م"),
-              ("أصل المبلغ المموّل", f"{fmt(contract.financed)} ج.م"),
               ("إجمالي عائد التقسيط", f"{fmt(contract.markup)} ج.م")]
     if contract.interest_tax:
         totals.append(("ضريبة الفوائد", f"{fmt(contract.interest_tax)} ج.م"))

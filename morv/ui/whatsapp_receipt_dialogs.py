@@ -1,11 +1,13 @@
 """Review posted installment receipts and use authorized print or communication actions."""
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QTabBar
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_view, shop, whatsapp_receipts
-from morv.ui import print_doc, printing
+from morv.ui import print_doc, printing, theme
 from morv.ui.email_documents import open_ref
 from morv.infra.email_documents import Ref, prepare
 from morv.core.email_policy import EmailError
@@ -13,6 +15,15 @@ from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.whatsapp_documents import open_receipt_whatsapp
 from morv.ui.widgets import icon_button, muted, space_button_icon
+
+
+class _StatementModel(TupleModel):
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if index.isValid() and index.column() == 5 and role == Qt.ItemDataRole.ForegroundRole:
+            key = {"ok": "success", "danger": "danger", "warn": "warn"}.get(self.rows[index.row()].tone)
+            if key:
+                return QBrush(QColor(theme.current_colors()[key]))
+        return super().data(index, role)
 
 
 class InstallmentReceiptsDialog(PagedDocumentTableDialog):
@@ -29,11 +40,12 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.body.addWidget(self.tabs)
         self.count = muted("")
         self.body.addWidget(self.count)
-        self.add_document_metrics((
-            ("إجمالي الأقساط بعد التسويات", ltr(fmt(sum(r.amount for r in view.rows)))),
+        metrics = self.add_document_metrics((
+            ("إجمالي الأقساط", ltr(fmt(sum(r.amount for r in view.rows)))),
             ("المحصّل", ltr(fmt(view.paid_total))),
             ("المتبقي", ltr(fmt(view.remaining_total))),
         ))
+        metrics["إجمالي الأقساط"].setToolTip("إجمالي الأقساط بعد التسويات والمرتجعات")
         self.model = TupleModel([
             ("رقم الإيصال", lambda doc: ltr(doc.number)), ("التاريخ والوقت", self.receipt_date),
             ("المبلغ المحصّل", lambda doc: ltr(fmt(doc.amount))),
@@ -41,7 +53,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         ])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 2, 2: 2, 3: 1},
                                          multiline_rows=True)
-        self.statement_model = TupleModel([
+        self.statement_model = _StatementModel([
             ("القسط", lambda row: ltr(str(row.no))),
             ("الاستحقاق", lambda row: ltr(row.due_date)),
             ("المبلغ", lambda row: ltr(fmt(row.amount))),
@@ -52,7 +64,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.statement_model.reset_rows(view.rows)
         self.statement_view = self.read_only_table(self.statement_model, self.body,
                                                    {0: 1, 1: 2, 2: 2, 3: 2, 4: 2, 5: 2})
-        self.statement_button = icon_button("معاينة كشف الحساب", "fa6-print")
+        self.statement_button = icon_button("طباعة كشف الحساب", "fa6-print")
         self.statement_button.clicked.connect(self.print_statement)
         self.print_button = icon_button("معاينة الإيصال", "fa6-print")
         self.print_button.clicked.connect(self.print_selected)
@@ -75,18 +87,19 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         if not doc.at:
             return day
         if doc.at[:10] == doc.day:
-            return day + "\n" + ltr(doc.at[11:])
+            return day + " " + ltr(doc.at[11:])
         return day + "\n" + "سُجل: " + ltr(doc.at)
 
     def change_tab(self, index):
         receipts = index == 1
-        for widget in (self.view, self.count, self.print_button, self.preview_button, self.email_button):
+        for widget in (self.view, self.print_button, self.preview_button, self.email_button):
             widget.setVisible(receipts)
         self.statement_view.setVisible(not receipts)
         self.statement_button.setVisible(not receipts)
         multiple = receipts and (self.offset > 0 or self.next.isEnabled())
         self.previous.setVisible(multiple)
         self.next.setVisible(multiple)
+        self.count.setVisible(receipts and (multiple or not self.model.rows))
         if self.isVisible():
             active = self.view if receipts else self.statement_view
             active.columns.reflow()
@@ -148,6 +161,8 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
             self.notice.show_message(str(error))
             records = ()
         self.set_page_records(records, "لا توجد إيصالات متاحة")
+        self.count.setVisible(self.tabs.currentIndex() == 1 and
+                              (self.offset > 0 or self.next.isEnabled() or not records))
 
     def preview_selected(self):
         record = self.selected()
