@@ -9,13 +9,13 @@ TEXTS = {"sale": "فاتورة بيع آجلة", "sale_return": "مرتجع بي
          "opening_balance": "رصيد افتتاحي", "receipt_reversal": "عكس سند قبض",
          "opening_reversal": "عكس رصيد افتتاحي"}
 
-_MOVES = (
+_MOVES_TEMPLATE = (
     "SELECT e.entry_date, l.debit, l.credit, CASE "
     "WHEN cr.kind='reversal' THEN 'receipt_reversal' "
     "WHEN ob.kind='reversal' THEN 'opening_reversal' ELSE e.source_type END, e.source_id, "
     "coalesce(s.number, r.number, cr.number, cd.number, ob.number, e.source_type || '#' || e.source_id), "
     "coalesce(s.customer_id, rs.customer_id, cr.customer_id, cd.customer_id, ol.customer_id) AS party_id "
-    "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+    "{source}"
     "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
     "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
     "LEFT JOIN sales rs ON rs.id = r.sale_id "
@@ -23,8 +23,25 @@ _MOVES = (
     "LEFT JOIN customer_deposits cd ON e.source_type = 'customer_deposit' AND cd.id = e.source_id "
     "LEFT JOIN opening_balance_lines ol ON e.source_type = 'opening_balance' AND ol.id = e.source_id "
     "LEFT JOIN opening_balances ob ON ob.id = ol.opening_id "
-    f"WHERE l.account_code = '{CUSTOMER_ACCOUNT}' AND e.status = 'posted' "
-    "ORDER BY e.entry_date, e.id, l.line_no")
+    f"WHERE l.account_code = '{CUSTOMER_ACCOUNT}' AND e.status = 'posted'")
+_ORDER = " ORDER BY e.entry_date, e.id, l.line_no"
+_ALL_LINES = "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+_MOVES_BASE = _MOVES_TEMPLATE.format(source=_ALL_LINES)
+_MOVES = _MOVES_BASE + _ORDER
+# Starts from one customer's documents so cost does not grow with other customers' history.
+_OWNED_BY_ONE = (
+    "FROM (SELECT e2.id FROM sales s2 CROSS JOIN journal_entries e2 "
+    "ON e2.source_type = 'sale' AND e2.source_id = s2.id WHERE s2.customer_id = ? "
+    "UNION ALL SELECT e2.id FROM sales s2 CROSS JOIN sale_returns r2 ON r2.sale_id = s2.id CROSS JOIN journal_entries e2 "
+    "ON e2.source_type = 'sale_return' AND e2.source_id = r2.id WHERE s2.customer_id = ? "
+    "UNION ALL SELECT e2.id FROM customer_receipts c2 CROSS JOIN journal_entries e2 "
+    "ON e2.source_type = 'customer_receipt' AND e2.source_id = c2.id WHERE c2.customer_id = ? "
+    "UNION ALL SELECT e2.id FROM customer_deposits d2 CROSS JOIN journal_entries e2 "
+    "ON e2.source_type = 'customer_deposit' AND e2.source_id = d2.id WHERE d2.customer_id = ? "
+    "UNION ALL SELECT e2.id FROM opening_balance_lines o2 CROSS JOIN journal_entries e2 "
+    "ON e2.source_type = 'opening_balance' AND e2.source_id = o2.id WHERE o2.customer_id = ?) m "
+    "CROSS JOIN journal_entries e ON e.id = m.id CROSS JOIN journal_lines l ON l.entry_id = e.id ")
+_MOVES_OF_ONE = _MOVES_TEMPLATE.format(source=_OWNED_BY_ONE)
 
 
 @dataclass(frozen=True)
@@ -65,8 +82,8 @@ def statement(con: sqlite3.Connection, customer_id: int, date_from: str = "", da
 
 def daily_debt_movements(con: sqlite3.Connection, customer_id: int):
     return con.execute(
-        f"SELECT entry_date, sum(debit-credit) FROM ({_MOVES}) WHERE party_id=? "
-        "GROUP BY entry_date ORDER BY entry_date", (customer_id,))
+        f"SELECT entry_date, sum(debit-credit) FROM ({_MOVES_OF_ONE}) WHERE party_id=? "
+        "GROUP BY entry_date ORDER BY entry_date", (customer_id,) * 6)
 
 
 def summarize(moves, party_id, date_from, date_to, texts, *, sign=1):
