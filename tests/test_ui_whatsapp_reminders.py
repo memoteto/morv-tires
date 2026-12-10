@@ -229,4 +229,4 @@ class ReminderWhatsAppTest(unittest.TestCase):
         listing.show_preview_id(self.contract)
         actions = [b for _layout, buttons in listing._action_groups for b in buttons]
         self.assertEqual({b.text() for b in actions},
-                         {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد", "طباعة جدول السداد"})
+                         {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"})

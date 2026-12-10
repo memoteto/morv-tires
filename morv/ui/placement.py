@@ -61,6 +61,7 @@ FEATURE_SLOT = {
     "installment.email.documents": "record_actions",
     "installment.schedule.print": "record_actions",
     "installment.contract.print": "record_actions",
+    "installment.bundle.print": "record_actions",
     "sale.whatsapp.preview": "record_actions",
     "sale.whatsapp.returns": "record_actions",
     "customer.whatsapp.statement": "record_actions",
@@ -121,6 +122,7 @@ FEATURE_HOST = {
     "installment.email.documents": ("installments_page", "ContractsPage"),
     "installment.schedule.print": ("installments_page", "ContractsPage"),
     "installment.contract.print": ("installments_page", "ContractsPage"),
+    "installment.bundle.print": ("installments_page", "ContractsPage"),
     "sale.quote.edit": ("sale_quotes_page", "SaleQuotesPage"),
     **{f"sale.quote.storage.{name}": ("sale_quotes_page", "SaleQuotesPage")
        for name in ("trash", "archive", "active")},

@@ -79,13 +79,23 @@ class SaleDocumentTest(unittest.TestCase):
             interest_tax=203, tax_collection="monthly")
         doc = printing.installment_schedule_document(contract)
         self.assertEqual(doc.number, contract.number)
-        self.assertEqual(doc.grid.rows, (("1", "2027-01-01", "441.01", "400.00", "40.00", "1.01"),
-                                         ("2", "2027-02-01", "441.02", "400.00", "40.00", "1.02")))
+        self.assertEqual(doc.grid.rows, (("1", "2027-01-01", "441.01", "400.00", "40.00", "1.01", "441.02"),
+                                         ("2", "2027-02-01", "441.02", "400.00", "40.00", "1.02", "0.00")))
         self.assertEqual(doc.totals[-1][1], "882.03 ج.م")
         signed = printing.installment_contract_document(replace(contract, clauses=("بند <خاص>",)))
         self.assertIn("بند &lt;خاص&gt;", signed.note)
         self.assertIn("توقيع المشتري", signed.note)
-        self.assertEqual(signed.grid, doc.grid)
+        self.assertIsNone(signed.grid)
+        self.assertIsNone(signed.appendix)
+        bundle = printing.installment_contract_document(contract, combined=True)
+        self.assertEqual(bundle.appendix.grid, doc.grid)
+        self.assertGreaterEqual(print_doc.preview_page_count(_shop(), bundle, print_doc.SHAPES["a4"]), 2)
+        long_contract = replace(contract, clause_title="شروط خاصة", clauses=("بند طويل " * 100,) * 15)
+        long_doc = printing.installment_contract_document(long_contract, combined=True)
+        pages = print_doc.preview_page_count(_shop(), long_doc, print_doc.SHAPES["a4"])
+        self.assertGreater(pages, 2)
+        self.assertFalse(print_doc.preview_image(_shop(), long_doc, print_doc.SHAPES["a4"],
+                                                page_index=pages - 1).isNull())
         self.assertEqual(signed.totals[-1][1], "1,082.03 ج.م")
         identity = print_doc.a4_identity(replace(_shop(), paper="r80"))
         shape = printing.shape_for(identity)
@@ -96,7 +106,7 @@ class SaleDocumentTest(unittest.TestCase):
         upfront = replace(contract, tax_collection="upfront",
                           rows=tuple((*r[:6], 0) for r in contract.rows))
         doc = printing.installment_schedule_document(upfront)
-        self.assertEqual(len(doc.grid.headers), 5)
+        self.assertEqual(len(doc.grid.headers), 6)
         self.assertEqual(doc.totals[-1][1], "880.00 ج.م")
 
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):

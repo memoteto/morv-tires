@@ -92,39 +92,51 @@ def receipt_document(receipt) -> print_doc.Document:
 
 def installment_schedule_document(contract) -> print_doc.Document:
     monthly_tax = contract.tax_collection == "monthly"
-    headers = ("القسط", "تاريخ الاستحقاق", "قيمة القسط", "منها أصل", "منها فائدة")
-    widths = (10, 24, 24, 21, 21)
+    headers = ("م", "تاريخ الاستحقاق", "قيمة القسط", "أصل القسط", "عائد القسط")
+    widths = (6, 22, 20, 17, 17, 18)
     if monthly_tax:
-        headers += ("منها ضريبة",)
-        widths = (8, 22, 19, 17, 17, 17)
+        headers += ("الضريبة",)
+        widths = (6, 20, 17, 14, 14, 13, 16)
+    headers += ("الرصيد المتبقي",)
     rows = tuple((str(r[0]), r[1], fmt(r[2] + r[6]), fmt(r[3]), fmt(r[4]),
-                  *((fmt(r[6]),) if monthly_tax else ())) for r in contract.rows)
+                  *((fmt(r[6]),) if monthly_tax else ()),
+                  fmt(r[5] + sum(later[6] for later in contract.rows[i + 1:])))
+                 for i, r in enumerate(contract.rows))
     return print_doc.Document(
-        title="جدول مواعيد سداد الأقساط", number=contract.number, date=contract.contract_date,
-        info=[("العميل", contract.customer_name), ("فاتورة البيع", contract.sale_number),
-              ("عدد الأقساط", str(contract.months))],
+        title="جدول سداد الأقساط الشهرية", number=contract.number, date=contract.contract_date,
+        info=[("المشتري", contract.customer_name), ("فاتورة البيع", contract.sale_number),
+              ("مدة التقسيط (شهر)", str(contract.months))],
         grid=print_doc.DocumentGrid(headers, widths, rows),
         totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
-        note="هذا الجدول يوضح مواعيد الاستحقاق الأصلية، وليس كشفًا بالمبالغ المحصلة أو المتبقية.",
+        note="هذا الجدول يوضح مواعيد الاستحقاق والأرصدة المجدولة الأصلية، وليس كشفًا بالمبالغ المحصلة.",
         contact_in_header=True)
 
 
-def installment_contract_document(contract) -> print_doc.Document:
-    schedule = installment_schedule_document(contract)
+def installment_contract_document(contract, *, combined=False) -> print_doc.Document:
     info = [("المشتري", contract.customer_name), ("الرقم القومي", contract.national_id),
             ("الموبايل", contract.customer_mobile), ("العنوان", contract.address),
-            ("فاتورة البيع", contract.sale_number), ("عدد الأقساط", str(contract.months))]
+            ("جهة العمل", contract.work_place), ("فاتورة البيع", contract.sale_number),
+            ("مدة التقسيط (شهر)", str(contract.months)),
+            ("نسبة العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
+    if contract.rows:
+        first, last = contract.rows[0], contract.rows[-1]
+        info.extend([("استحقاق أول قسط", first[1]), ("استحقاق آخر قسط", last[1]),
+                     ("قيمة القسط الشهري", fmt(first[2] + first[6]))])
+        if last[2] + last[6] != first[2] + first[6]:
+            info.append(("قيمة القسط الأخير", fmt(last[2] + last[6])))
     if contract.guarantor_name:
         info.append(("الضامن", contract.guarantor_name))
-    totals = [("سعر البيع النقدي", fmt(contract.cash_price)), ("المقدم", fmt(contract.down)),
-              ("المبلغ المموّل", fmt(contract.financed)), ("فائدة التقسيط", fmt(contract.markup))]
+    totals = [("الثمن النقدي (قيمة البضاعة)", fmt(contract.cash_price)), ("الدفعة المقدمة", fmt(contract.down)),
+              ("أصل المبلغ المموّل", fmt(contract.financed)), ("إجمالي عائد التقسيط", fmt(contract.markup))]
     if contract.interest_tax:
         totals.append(("ضريبة الفوائد", fmt(contract.interest_tax)))
         method = "موزعة على الأقساط" if contract.tax_collection == "monthly" else "عند التعاقد"
         info.append(("تحصيل ضريبة الفوائد", method))
     totals.extend([("إجمالي الأقساط", fmt(contract.instalments_due)),
-                   ("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م")])
-    note = "<p><b>الشروط والأحكام</b></p>"
+                   ("إجمالي ثمن البيع بالتقسيط", f"{fmt(contract.contract_total)} ج.م")])
+    if contract.interest_tax:
+        totals.append(("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م"))
+    note = f"<p><b>{escape(contract.clause_title)}</b></p>"
     if contract.clauses is None:
         note += "<p>عقد سابق: لم تُحفظ شروط تعاقدية في النظام عند اعتماده.</p>"
     elif not contract.clauses:
@@ -138,7 +150,23 @@ def installment_contract_document(contract) -> print_doc.Document:
     note += "<p>" + " &nbsp; | &nbsp; ".join(f"{label}: ................" for label in signatures) + "</p>"
     return print_doc.Document(title="عقد بيع بالتقسيط", number=contract.number, date=contract.contract_date,
                               info=[(label, value) for label, value in info if value],
-                              grid=schedule.grid, totals=totals, note=note, contact_in_header=True)
+                              totals=totals, note=note, contact_in_header=True,
+                              appendix=installment_schedule_document(contract) if combined else None)
+
+
+def sample_installment_contract(clauses):
+    from morv.core.installments import plan
+    from morv.infra.installment_view import ContractView
+
+    terms = plan(200000, 0, 1500, 10, "2027-01-10")
+    return ContractView(
+        id=0, number="IC-DEMO", sale_number="SI-DEMO", customer_name="مشتري تجريبي",
+        customer_mobile="01000000011", contract_date="2026-12-10", cash_price=terms.cash_price,
+        down=terms.down, financed=terms.financed, rate_bp=terms.rate_bp, markup=terms.markup,
+        months=terms.months, instalments_total=terms.instalments_total, contract_total=terms.contract_total,
+        national_id="29001011201234", address="عنوان تجريبي", work_place="", whatsapp_ok=0, guarantor_name="",
+        rows=tuple((r.no, r.due_date, r.amount, r.principal, r.markup, r.balance_after, 0) for r in terms.rows),
+        clauses=clauses.clauses, clause_title=clauses.title)
 
 
 def printer_for(shop) -> QPrinter:

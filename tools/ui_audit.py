@@ -916,6 +916,53 @@ def _capture_overview_reports(win, app, out, tag, report):
         _capture_whole_report(win, app, out, tag, report, key, _seed_overview, end)
 
 
+def _capture_installment_contract(win, session, app, out, tag, report, screen_h):
+    from morv.core.sales_rules import Payment
+    from morv.infra import installment_clauses, installment_view, sales, shop
+    from morv.infra.sales import SaleLineIn
+    from morv.ui import print_doc, printing
+    from morv.ui.installment_clause_dialog import ClauseDialog
+    from morv.ui.widgets import dispose
+
+    con, by = session.con, session.user
+    customer = con.execute("SELECT id FROM customers WHERE active=1 AND coalesce(national_id,'')='' "
+                           "ORDER BY id LIMIT 1").fetchone()[0]
+    item = con.execute("SELECT id FROM items WHERE kind='service' AND active=1 ORDER BY id LIMIT 1").fetchone()[0]
+    sale = sales.post_sale(con, by, request_key=f"audit-installment-{tag}", customer_id=customer,
+                          lines=[SaleLineIn(item, 1, 200000)], payments=[Payment("installment", 200000)],
+                          sale_date=date.today().isoformat())
+    page = win.pages["installments"]
+    page.open_form_for_sale(sale.id)
+    form = page.form_page
+    form.national_id.setText("29001011201234")
+    form._set_clauses(installment_clauses.ClauseSet("بنود وشروط وأحكام العقد",
+                                                 ("بند تجريبي أول", "بند تجريبي ثان")))
+    form.clause_control.refresh()
+    _capture_checked(win, app, out, f"page_installment_contract_{tag}", report, stable_table=form.view)
+    dialog = ClauseDialog(win, form.clauses, form._set_clauses)
+    try:
+        dialog.show()
+        _capture_checked(dialog, app, out, f"dlg_installment_clauses_{tag}", report,
+                         dialog=True, screen_h=screen_h)
+    finally:
+        dispose(dialog, app)
+    form.post()
+    if form.posted is None:
+        raise RuntimeError("audit: installment contract was not posted")
+    contract = installment_view.get_contract(con, form.posted.id)
+    identity = print_doc.a4_identity(shop.load(con))
+    for name, doc in (("contract", printing.installment_contract_document(contract)),
+                      ("schedule", printing.installment_schedule_document(contract))):
+        preview = printing.PrintPreview(win, identity, doc)
+        try:
+            preview.show()
+            _capture_checked(preview, app, out, f"dlg_installment_{name}_print_{tag}", report,
+                             dialog=True, screen_h=screen_h)
+        finally:
+            dispose(preview, app)
+    page.back_to_list()
+
+
 def _capture_installment_reports(win, app, out, tag, report):
     end = date.today().isoformat()
     for key in ("installment_expected", "installment_efficiency", "installment_late", "installment_interest"):
@@ -1663,6 +1710,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
+                        if key == "installments":
+                            _capture_installment_contract(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         if key == "purchases":
                             page = win.stack.currentWidget()
                             page.open_form()
@@ -1711,6 +1760,11 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                                 shot = f"page_settings_tab_{route}_{w}x{h}_{mode}"
                                 win.grab().save(str(out / f"{shot}.png"))
                                 report["pages"][shot] = _measure(win)
+                                if route == "printing":
+                                    page.printing_tab.preview_kind.setCurrentIndex(1)
+                                    _capture_checked(win, app, out, f"page_settings_contract_preview_{w}x{h}_{mode}",
+                                                     report)
+                                    page.printing_tab.preview_kind.setCurrentIndex(0)
                             page.show_hub()
                             _settle(app)
                         tabs = getattr(win.stack.currentWidget(), "tabs", None)

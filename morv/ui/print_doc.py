@@ -73,6 +73,7 @@ class Document:
     quantity_only: bool = False
     grid: DocumentGrid | None = None
     intro: str = ""
+    appendix: "Document | None" = None
 
 
 def a4_identity(branding, *, show_policy=False):
@@ -404,12 +405,20 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
     return out
 
 
+def _sheet_body(shop, doc, shape):
+    body = (_sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
+            + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape))
+    if doc.appendix is not None:
+        body += "<p style='page-break-before:always;margin:0'>&nbsp;</p>"
+        body += _sheet_body(shop, doc.appendix, shape)
+    return body
+
+
 def body_html(shop, doc: Document, shape: Shape) -> str:
     if shape.roll:
         return _shell(_roll(shop, doc, shape)
                       + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header))
-    return _shell(_sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
-                  + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape))
+    return _shell(_sheet_body(shop, doc, shape))
 
 
 def footer_html(shop, shape: Shape, *, contact_in_header=False) -> str:
@@ -423,9 +432,7 @@ def footer_html(shop, shape: Shape, *, contact_in_header=False) -> str:
 def document_html(shop, doc: Document, shape: Shape) -> str:
     if shape.roll:
         return body_html(shop, doc, shape)
-    inner = _sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape) \
-        + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape) \
-        + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header)
+    inner = _sheet_body(shop, doc, shape) + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header)
     return _shell(inner)
 
 

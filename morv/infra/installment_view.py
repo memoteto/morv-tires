@@ -32,6 +32,7 @@ class ContractView:
     interest_tax: int = 0
     tax_collection: str | None = None
     clauses: tuple[str, ...] | None = None
+    clause_title: str = installment_clauses.DEFAULT_TITLE
 
     @property
     def instalments_due(self) -> int:
@@ -125,7 +126,7 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
     head = con.execute(
         "SELECT c.id, c.number, s.number, cu.name, coalesce(cu.mobile, ''), c.contract_date, c.cash_price, c.down, "
         "c.financed, c.rate_bp, c.markup, c.months, c.instalments_total, c.contract_total, c.national_id, "
-        "coalesce(c.address, ''), coalesce(c.work_place, ''), c.whatsapp_ok, coalesce(c.guarantor_name, '') "
+        "coalesce(c.address, ''), coalesce(c.work_place, ''), cu.whatsapp_ok, coalesce(c.guarantor_name, '') "
         "FROM installment_contracts c JOIN sales s ON s.id = c.sale_id JOIN customers cu ON cu.id = c.customer_id "
         "WHERE c.id=?", (contract_id,)).fetchone()
     if not head:
@@ -138,9 +139,11 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
     clause_column = "contract_clauses" if installment_clauses.supported(con) else "NULL"
     collection, clauses = con.execute(f"SELECT tax_collection, {clause_column} FROM installment_contracts WHERE id=?",
                                       (contract_id,)).fetchone()
+    snapshot = installment_clauses.decode(clauses)
     return ContractView(*head, rows=tuple(rows), interest_tax=tax,
                         tax_collection=collection or ("upfront" if tax else None),
-                        clauses=installment_clauses.decode(clauses))
+                        clauses=snapshot.clauses if snapshot else None,
+                        clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE)
 
 
 @dataclass(frozen=True)
@@ -295,6 +298,12 @@ def invoices_without_contract(con: sqlite3.Connection) -> list[tuple]:
         "AND NOT EXISTS (SELECT 1 FROM installment_contracts c WHERE c.sale_id = s.id) "
         "AND NOT EXISTS (SELECT 1 FROM sale_returns r WHERE r.sale_id = s.id) "
         "ORDER BY s.id DESC").fetchall()
+
+
+def buyer_national_id(con: sqlite3.Connection, sale_id: int) -> str:
+    row = con.execute("SELECT cu.national_id FROM sales s JOIN customers cu ON cu.id=s.customer_id "
+                      "WHERE s.id=?", (sale_id,)).fetchone()
+    return (row[0] or "") if row else ""
 
 
 def invoice_for_contract(con: sqlite3.Connection, sale_id: int) -> tuple:

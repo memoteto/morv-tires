@@ -136,7 +136,7 @@ class InstallmentReceiptTest(unittest.TestCase):
         self.f.setUp()
         self.con, self.admin = self.f.con, self.f.admin
         self.cid = self.f.customer("11", False)
-        self.contract = self.f.contract(False, self.cid)
+        self.contract = self.f.contract(self.cid)
         self.payment = installments.collect_payment(self.con, self.admin, request_key="wa-installment-pay",
                                                     contract_id=self.contract, amount=230000, method="card")
         shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))

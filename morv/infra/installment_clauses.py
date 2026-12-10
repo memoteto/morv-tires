@@ -1,5 +1,6 @@
 """Store reusable installment clauses and encode immutable contract snapshots."""
 import json
+from dataclasses import dataclass
 
 from morv.infra import settings, users
 from morv.infra.db.connection import transaction
@@ -7,6 +8,7 @@ from morv.infra.db.migrator import current_version
 
 SCHEMA_VERSION = 72
 KEY = "installment.clauses"
+DEFAULT_TITLE = "بنود وشروط وأحكام العقد"
 
 
 class ClauseError(ValueError):
@@ -26,15 +28,34 @@ def validate(values):
     return cleaned
 
 
+@dataclass(frozen=True)
+class ClauseSet:
+    title: str = DEFAULT_TITLE
+    clauses: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not isinstance(self.title, str) or not self.title.strip():
+            raise ClauseError("عنوان شروط العقد مطلوب")
+        object.__setattr__(self, "title", self.title.strip())
+        object.__setattr__(self, "clauses", validate(self.clauses))
+
+
 def encode(values):
-    return json.dumps(validate(values), ensure_ascii=False)
+    if not isinstance(values, ClauseSet):
+        raise ClauseError("شروط العقد غير صالحة")
+    return json.dumps({"title": values.title, "clauses": values.clauses}, ensure_ascii=False)
 
 
 def decode(raw):
     if raw is None:
         return None
     try:
-        return validate(json.loads(raw))
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return ClauseSet(clauses=tuple(data))
+        if isinstance(data, dict) and set(data) == {"title", "clauses"}:
+            return ClauseSet(data["title"], data["clauses"])
+        raise ClauseError("صيغة شروط العقد غير صالحة")
     except (TypeError, ValueError) as error:
         raise ClauseError("تعذر قراءة شروط العقد المحفوظة") from error
 
@@ -48,10 +69,11 @@ def save(con, by, values):
         users.require(con, by, "settings.edit", ClauseError)
         if not supported(con):
             raise ClauseError("يلزم ترقية قاعدة البيانات لحفظ شروط العقد")
-        new = validate(values)
+        encoded = encode(values)
         old = load(con)
-        if old != new:
-            settings.put(con, KEY, encode(new))
+        if old != values:
+            settings.put(con, KEY, encoded)
             users.audit(con, by, "installment.clauses.save", "settings",
-                        detail=json.dumps({"before": old, "after": new}, ensure_ascii=False))
-    return new
+                        detail=json.dumps({"before": json.loads(encode(old)), "after": json.loads(encoded)},
+                                          ensure_ascii=False))
+    return values

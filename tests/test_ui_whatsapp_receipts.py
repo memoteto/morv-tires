@@ -122,7 +122,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
             "VALUES('service','AUDIT-WA','Test','test',10000,10000,10000)")
         party = _party(self.session, "customer", "Reminder fixture", "01099997777", "01199997777")
-        contract = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
+        contract = _audit_contract(con, by, party, "audit-wa-reminder")
         before = installment_view.collection_view(con, contract)
         offset = (date.today() - date.fromisoformat(before.rows[0].due_date)).days
         config = whatsapp.load(con)
@@ -177,7 +177,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
 
         def receipt_action(contract_id, expected):
             listing.show_preview_id(contract_id)
-            labels = {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد", "طباعة جدول السداد"}
+            labels = {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد", "طباعة جدول السداد", "طباعة العقد والجدول"}
             if expected:
                 labels.add("إيصالات التحصيل")
             self.assertEqual(set(actions()), labels)
@@ -218,7 +218,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         self.assertEqual(tuple(con.iterdump()), before)
 
         other_customer = f.f.customer("22", False)
-        other_contract = f.f.contract(False, other_customer)
+        other_contract = f.f.contract(other_customer)
         whatsapp_consents.grant(con, by, "customer", other_customer, "installment_receipt",
                                 "01100000022", confirmed=True, expected=None)
         receipt_action(other_contract, False)

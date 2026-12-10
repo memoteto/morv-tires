@@ -156,7 +156,6 @@ def confirmed_phone(primary: str, alternate: str, selected: str) -> str:
     raise WhatsAppError("رقم المستلم تغير أو لا يطابق بياناته الحالية")
 
 
-def require_reminder_consent(active: bool, customer_ok: bool, contract_ok: bool) -> None:
-    """Both existing reminder permissions must be positive; either refusal blocks reminders."""
-    if not all(value is True for value in (active, customer_ok, contract_ok)):
+def require_reminder_consent(active: bool, customer_ok: bool) -> None:
+    if not all(value is True for value in (active, customer_ok)):
         raise WhatsAppError("العميل موقوف أو لا توجد موافقة حالية على تذكيرات هذا العقد")

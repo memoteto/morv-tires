@@ -126,6 +126,97 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0], 0)
         page.close()
 
+    def test_workspace_geometry_against_measured_baseline(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QScrollArea
+        from morv.infra import settings
+        from morv.ui import theme
+        from morv.ui.shell import MainWindow
+        from morv.ui.widgets import dispose
+
+        theme.load_bundled_fonts()
+        try:
+            for collapsed in ("1", "0"):
+                settings.put(self.con, "ui.sidebar_collapsed", collapsed)
+                win = MainWindow(self.session, self.app)
+                try:
+                    win.health_timer.stop()
+                    win.alert_feed.timer.stop()
+                    win.show()
+                    win.go_key("installments")
+                    page = win.pages["installments"]
+                    page.open_form_for_sale(self.sale.id)
+                    form = page.form_page
+                    for dark in (False, True):
+                        theme.apply(self.app, dark=dark)
+                        for width, height in ((1093, 614), (1366, 768), (1920, 1080)):
+                            win.resize(width, height)
+                            for _ in range(10):
+                                self.app.processEvents()
+                                QTest.qWait(0)
+                            scroll = form.findChild(QScrollArea)
+                            measured = (width, height, dark, collapsed, form.view.viewport().width(),
+                                        form.view.horizontalHeader().length(),
+                                        scroll.verticalScrollBar().maximum(), form.rate.width(),
+                                        form.months.width(), form.clause_control.button.width())
+                            print("MORV-440-AFTER", measured, flush=True)
+                            with self.subTest(measured=measured):
+                                self.assertEqual(form.view.horizontalScrollBar().maximum(), 0)
+                                self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+                                self.assertLessEqual(form.rate.width(), 160)
+                                self.assertLessEqual(form.months.width(), 100)
+                                self.assertTrue(form.post_btn.isVisibleTo(form))
+                                self.assertFalse(scroll.widget().isAncestorOf(form.post_btn))
+                                self.assertLess(form.clause_control.button.width(), form.clause_control.width())
+                                if width == 1366:
+                                    self.assertGreater(form.view.viewport().width(), 687)
+                                    self.assertLess(scroll.verticalScrollBar().maximum(), 362)
+                finally:
+                    dispose(win, self.app)
+        finally:
+            theme.apply(self.app)
+
+    def test_shared_editor_preserves_title_and_order(self):
+        from morv.infra import installment_clauses
+        from morv.ui.installment_clause_dialog import ClauseDialog, ClauseTextDialog
+        from morv.ui.widgets import dispose
+
+        original = installment_clauses.ClauseSet("شروط تجريبية", ("أول", "ثان", "ثالث"))
+        saved = []
+        dialog = ClauseDialog(None, original, saved.append)
+        editor = ClauseTextDialog(dialog)
+        try:
+            editor.editor.setPlainText(" ")
+            editor.finish()
+            self.assertFalse(hasattr(editor, "value"))
+            editor.editor.setPlainText("نص جديد")
+            editor.finish()
+            self.assertEqual(editor.value, "نص جديد")
+            dialog.heading.setText("عنوان مخصص")
+            dialog.move(1)
+            dialog.remove()
+            self.assertEqual(dialog.values, ["ثان", "ثالث"])
+            self.assertEqual(saved, [])
+            dialog.finish()
+            self.assertEqual(saved, [installment_clauses.ClauseSet("عنوان مخصص", ("ثان", "ثالث"))])
+            self.assertEqual(original.clauses, ("أول", "ثان", "ثالث"))
+        finally:
+            dispose(editor, self.app)
+            dispose(dialog, self.app)
+
+    def test_customer_identity_is_loaded_without_duplicate_inputs(self):
+        self.con.execute("UPDATE customers SET national_id=?, address=?, work_place=? WHERE id=?",
+                         (NID, "عنوان تجريبي", "جهة تجريبية", self.cust))
+        _page, form = self.opened_form()
+        self.assertEqual(form.national_id.text(), NID)
+        self.assertTrue(form.national_id.isReadOnly())
+        self.assertFalse(any(hasattr(form, name) for name in ("address", "work_place", "whatsapp_ok")))
+        form.post()
+        self.assertIsNotNone(form.posted)
+        self.assertEqual(self.con.execute(
+            "SELECT national_id,address,work_place FROM installment_contracts WHERE id=?",
+            (form.posted.id,)).fetchone(), (NID, "عنوان تجريبي", "جهة تجريبية"))
+
     def test_form_opens_with_a_live_schedule(self):
         p, f = self.opened_form()
         self.assertIsNotNone(f)
@@ -204,7 +295,7 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(sum(r[2] for r in rows), f._terms.instalments_total + tax)       # shown instalments
         for i, r in enumerate(rows):
             self.assertEqual(r[5], sum(x[2] for x in rows[i + 1:]))                       # remaining after paying
-        shown = f.summary["إجمالي الأقساط (بدون المقدم)"].text()
+        shown = f.summary["إجمالي الأقساط"].text()
         self.assertIn(fmt(f._terms.instalments_total + tax), "".join(ch for ch in shown if unicodedata.category(ch) != "Cf"))
         f.national_id.setText(NID)
         f.post()
@@ -255,14 +346,22 @@ class InstallmentsUiTest(unittest.TestCase):
         before = tuple(self.con.iterdump())
         actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
         for label, title in (("طباعة العقد", "عقد بيع بالتقسيط"),
-                             ("طباعة جدول السداد", "جدول مواعيد سداد الأقساط")):
+                             ("طباعة جدول السداد", "جدول سداد الأقساط الشهرية"),
+                             ("طباعة العقد والجدول", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
                 actions[label].click()
                 preview.assert_called_once()
                 _parent, identity, doc = preview.call_args.args
                 self.assertEqual((identity.paper, doc.title, doc.number), ("a4", title, view.number))
-                self.assertEqual(tuple(r[1] for r in doc.grid.rows), tuple(r[1] for r in view.rows))
-                self.assertEqual(tuple(r[2] for r in doc.grid.rows), tuple(fmt(r[2] + r[6]) for r in view.rows))
+                schedule = doc if label == "طباعة جدول السداد" else doc.appendix
+                if label == "طباعة العقد":
+                    self.assertIsNone(doc.grid)
+                    self.assertIsNone(schedule)
+                    self.assertIn("توقيع المشتري", doc.note)
+                else:
+                    self.assertEqual(tuple(r[1] for r in schedule.grid.rows), tuple(r[1] for r in view.rows))
+                    self.assertEqual(tuple(r[2] for r in schedule.grid.rows),
+                                     tuple(fmt(r[2] + r[6]) for r in view.rows))
                 preview.return_value.exec.assert_called_once()
         self.assertEqual(tuple(self.con.iterdump()), before)
 

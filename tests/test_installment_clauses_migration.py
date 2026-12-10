@@ -24,9 +24,9 @@ class ContractClausesMigrationTest(_Fixture, unittest.TestCase):
             "PRAGMA table_info(installment_contracts)")})
         before = tuple(self.con.iterdump())
         with self.assertRaises(installments.ContractError):
-            installments.post_contract(self.con, self.admin, **args, clauses=("بند",))
+            installments.post_contract(self.con, self.admin, **args, clauses=installment_clauses.ClauseSet(clauses=("بند",)))
         with self.assertRaises(installment_clauses.ClauseError):
-            installment_clauses.save(self.con, self.admin, ("بند",))
+            installment_clauses.save(self.con, self.admin, installment_clauses.ClauseSet(clauses=("بند",)))
         self.assertEqual(tuple(self.con.iterdump()), before)
         old = installments.post_contract(self.con, self.admin, **args)
         view = installment_view.get_contract(self.con, old.id)
@@ -47,14 +47,15 @@ class ContractClausesMigrationTest(_Fixture, unittest.TestCase):
         self.assertEqual(installment_view.get_contract(self.con, old.id), view)
         self.assertTrue(installments.post_contract(self.con, self.admin, **args).replayed)
         with self.assertRaises(installments.ContractError):
-            installments.post_contract(self.con, self.admin, **args, clauses=())
+            installments.post_contract(self.con, self.admin, **args, clauses=installment_clauses.ClauseSet())
         self.assertEqual(migrate(self.con, self.migrations[:72]), [])
-        installment_clauses.save(self.con, self.admin, ("بند جديد",))
+        installment_clauses.save(self.con, self.admin, installment_clauses.ClauseSet("عنوان جديد", ("بند جديد",)))
         sale = self.post("clauses-new-sale", [SaleLineIn(self.service, 1, 100000)],
                          [Payment("installment", 100000)], customer_id=self.customer)
         new = installments.post_contract(self.con, self.admin, **dict(
             args, request_key="clauses-new-contract", sale_id=sale.id))
         self.assertEqual(installment_view.get_contract(self.con, new.id).clauses, ("بند جديد",))
+        self.assertEqual(installment_view.get_contract(self.con, new.id).clause_title, "عنوان جديد")
         self.assertEqual(installment_view.get_contract(self.con, old.id), view)
         with self.assertRaises(sqlite3.IntegrityError):
             self.con.execute("UPDATE installment_contracts SET contract_clauses='[]' WHERE id=?", (new.id,))

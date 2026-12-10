@@ -15,6 +15,8 @@ from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_tax, installment_view, installments, tax_settings, whatsapp_receipts, whatsapp_reminders
 from morv.infra.installments import ContractError, Guarantor
 from morv.infra import installment_clauses
+from morv.ui import tokens
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, scroll_content
 from morv.ui.installment_clause_dialog import ClauseControl
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
 from morv.ui.listpage import PAGE, ListPage
@@ -201,18 +203,18 @@ class ContractsPage(ListPage):
         c = installment_view.get_contract(self.session.con, row_id)
         self.heading(ltr(c.number), f"{c.customer_name} · {ltr(c.customer_mobile)}")
         self.summary_metrics([
-            ("إجمالي العقد", ltr(fmt(c.contract_total))),
+            ("إجمالي ثمن البيع بالتقسيط", ltr(fmt(c.contract_total))),
             ("إجمالي الأقساط" + (" (شامل الضريبة)" if c.tax_collection == "monthly" else ""),
              ltr(fmt(c.instalments_due))),
-            ("المبلغ المموّل", ltr(fmt(c.financed))),
+            ("أصل المبلغ المموّل", ltr(fmt(c.financed))),
         ])
         self.summary_section("بيانات العقد", "calendar")
         details = [
             ("فاتورة البيع", ltr(c.sale_number)),
             ("تاريخ العقد", ltr(c.contract_date)),
-            ("سعر الكاش", ltr(fmt(c.cash_price))),
-            ("المقدم", ltr(fmt(c.down))),
-            (f"الفائدة {ltr(f'{c.rate_bp / 100:g}%')}", ltr(fmt(c.markup))),
+            ("الثمن النقدي (قيمة البضاعة)", ltr(fmt(c.cash_price))),
+            ("الدفعة المقدمة", ltr(fmt(c.down))),
+            (f"عائد التقسيط عن كامل المدة {ltr(f'{c.rate_bp / 100:g}%')}", ltr(fmt(c.markup))),
         ]
         if c.interest_tax:
             how = "موزعة على الأقساط" if c.tax_collection == "monthly" else "دُفعت عند التعاقد"
@@ -225,7 +227,7 @@ class ContractsPage(ListPage):
         self.summary_section("جدول الأقساط", "cash")
         spread = c.tax_collection == "monthly"
         self.summary_table(
-            ["القسط", "الاستحقاق", "المبلغ", "الأصل", "الفائدة", *(["الضريبة"] if spread else [])],
+            ["القسط", "الاستحقاق", "المبلغ", "أصل القسط", "عائد القسط", *(["الضريبة"] if spread else [])],
             [(ltr(str(r[0])), ltr(r[1]), ltr(fmt(r[2] + r[6])), ltr(fmt(r[3])), ltr(fmt(r[4])),
               *([ltr(fmt(r[6]))] if spread else [])) for r in c.rows],
             column_alignments=(Qt.AlignmentFlag.AlignCenter,) * (6 if spread else 5),
@@ -259,17 +261,19 @@ class ContractsPage(ListPage):
                                    lambda: self.preview_contract(row_id), "fa6-print")
         self.record_feature_action("installment.schedule.print", "طباعة جدول السداد",
                                    lambda: self.preview_schedule(row_id), "fa6-print")
+        self.record_feature_action("installment.bundle.print", "طباعة العقد والجدول",
+                                   lambda: self.preview_contract(row_id, combined=True), "fa6-print")
         from morv.ui.email_documents import can_open, open_documents
         if can_open(self.session, "installment_schedule", row_id):
             self.record_feature_action("installment.email.documents", "إرسال بالبريد",
                                        lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope")
 
-    def preview_contract(self, contract_id):
+    def preview_contract(self, contract_id, *, combined=False):
         from morv.infra import shop
         from morv.ui import print_doc, printing
         contract = installment_view.get_contract(self.session.con, contract_id)
         identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_contract_document(contract)).exec()
+        printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined)).exec()
 
     def preview_schedule(self, contract_id):
         from morv.infra import shop
@@ -333,47 +337,41 @@ class ContractForm(QWidget):
         self._itax = None
         self.clauses = installment_clauses.load(session.con)
 
-        # The form + schedule table are taller than the default window; scroll rather than overlap.
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        inner = QWidget()
-        scroll.setWidget(inner)
+        self.buyer_nid = installment_view.buyer_national_id(session.con, sale[0])
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll)
-
-        root = QVBoxLayout(inner)
-        root.setContentsMargins(16, 12, 16, 12)
-        root.setSpacing(12)
+        outer.setContentsMargins(16, 12, 16, 12)
+        outer.setSpacing(tokens.LAYOUT["pane_gap"])
         self.notice = Notice()
-        root.addWidget(self._header())
-        root.addWidget(self.notice)
-        body = QHBoxLayout()
-        body.setSpacing(14)
-        body.addLayout(self._left(), 3)
-        body.addLayout(self._right(), 2)
-        content = QWidget()
-        content.setLayout(body)
-        root.addWidget(content, 1)
+        outer.addWidget(self._header())
+        outer.addWidget(self.notice)
+        inner = QWidget()
+        root = QVBoxLayout(inner)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(tokens.LAYOUT["pane_gap"])
+        primary = QWidget()
+        primary.setLayout(self._left())
+        summary = QWidget()
+        summary.setLayout(self._right())
+        root.addWidget(AdaptiveFields((primary, summary), minimum_width=0, column_weights=(3, 2)))
+        root.addWidget(self._schedule(), 1)
+        outer.addWidget(scroll_content(inner), 1)
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        footer.addWidget(self.post_btn)
+        outer.addLayout(footer)
         self.recompute()
 
     def _header(self) -> QFrame:
         w = QFrame()
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("عقد تقسيط جديد")
+        title = QLabel("عقد بيع بالتقسيط")
         title.setObjectName("cardTitle")
-        draft_chip = QLabel("مسودة")
-        draft_chip.setObjectName("chip")
         back = QPushButton("رجوع للقائمة")
         back.clicked.connect(lambda: self.stack.back_to_list())
-        preview = deferred_button("معاينة العقد")
         h.addWidget(title)
-        h.addWidget(draft_chip)
         h.addWidget(muted(f"من فاتورة البيع {ltr(self.sale[1])}"))
         h.addStretch(1)
-        h.addWidget(preview)
         h.addWidget(back)
         return w
 
@@ -381,21 +379,15 @@ class ContractForm(QWidget):
         col = QVBoxLayout()
         col.setSpacing(12)
 
-        client_box, client_lay = card("العميل والضامن")
-        f = QGridLayout()
-        f.setSpacing(10)
+        client_box, client_lay = card("بيانات المشتري والضامن", compact=True)
         self.national_id = ltr_edit("14 رقمًا")
-        self.address = QLineEdit()
-        self.work_place = QLineEdit()
-        self.work_place.setPlaceholderText("مثال: مدرس — مدرسة النصر الإعدادية")
-        self.whatsapp_ok = QCheckBox("يوافق العميل على تلقي تذكيرات الأقساط عبر واتساب")
-        f.addWidget(field("الرقم القومي *", self.national_id), 0, 0)
-        f.addWidget(ro_field("الموبايل", ltr(self.sale[5]), is_ltr=True), 0, 1)
-        f.addWidget(ro_field("العميل", self.sale[2]), 0, 2)
-        f.addWidget(field("العنوان", self.address), 1, 0, 1, 2)
-        f.addWidget(field("جهة العمل", self.work_place), 1, 2)
-        client_lay.addLayout(f)
-        client_lay.addWidget(self.whatsapp_ok)
+        self.national_id.setText(self.buyer_nid)
+        self.national_id.setReadOnly(bool(self.buyer_nid))
+        client_lay.addWidget(AdaptiveFields((
+            ro_field("المشتري", self.sale[2]),
+            ro_field("الموبايل", ltr(self.sale[5]), is_ltr=True),
+            field("الرقم القومي *", self.national_id),
+        ), max_columns=3, minimum_width=132))
 
         self.has_guarantor = QCheckBox("إضافة ضامن (اختياري)")
         self.has_guarantor.toggled.connect(self._toggle_guarantor)
@@ -419,9 +411,7 @@ class ContractForm(QWidget):
         client_lay.addWidget(self.guarantor)
         col.addWidget(client_box)
 
-        terms_box, terms_lay = card("بنود العقد")
-        t = QGridLayout()
-        t.setSpacing(10)
+        terms_box, terms_lay = card("شروط التقسيط", compact=True)
         self.contract_date = DateEdit()
         self.contract_date.setText(max(date.today().isoformat(), self.sale[3]))
         self.rate = ltr_edit("مثال: 15")
@@ -440,37 +430,46 @@ class ContractForm(QWidget):
         self.down_method = QComboBox()
         for key, label in DOWN_METHODS:
             self.down_method.addItem(label, key)
-        t.addWidget(ro_field("رقم الفاتورة", ltr(self.sale[1]), is_ltr=True), 0, 0)
-        t.addWidget(ro_field("سعر الكاش (قطاعي)", f"{ltr(fmt(self.sale[4]))} جنيه", is_ltr=True), 0, 1)
-        t.addWidget(field("تاريخ العقد", self.contract_date), 0, 2)
-        t.addWidget(field("الفائدة % *", self.rate), 1, 0)
-        t.addWidget(field("المقدم *", self.down), 1, 1)
-        t.addWidget(field("عدد الأشهر", self.months), 1, 2)
-        t.addWidget(field("تاريخ أول قسط", self.first_due), 2, 0)
-        t.addWidget(field("طريقة الدفع عند التعاقد" if self._tax_is_active() else "تحصيل المقدم",
-                          self.down_method), 2, 1)
+        self.down_field = field("طريقة السداد عند التعاقد" if self._tax_is_active()
+                                else "طريقة سداد المقدم", self.down_method)
+        self.rate.setMaximumWidth(160)
+        self.down.setMaximumWidth(160)
+        self.months.setMaximumWidth(100)
+        self.first_due.setMaximumWidth(160)
+        self.contract_date.setMaximumWidth(160)
+        fields = [
+            ro_field("الثمن النقدي (قيمة البضاعة)", f"{ltr(fmt(self.sale[4]))} جنيه", is_ltr=True),
+            field("تاريخ العقد", self.contract_date),
+            field("نسبة عائد التقسيط (%)", self.rate),
+            field("الدفعة المقدمة", self.down),
+            field("مدة التقسيط (شهر)", self.months),
+            field("استحقاق أول قسط", self.first_due),
+            self.down_field,
+        ]
+        terms_lay.addWidget(muted("نسبة العائد عن كامل مدة التقسيط، وليست نسبة سنوية."))
         self.tax_collection = QComboBox(self)
         self.tax_collection.addItem("تُحصَّل كاملة عند التعاقد (الافتراضي)", tax_calc.UPFRONT)
         self.tax_collection.addItem("موزعة على الأقساط الشهرية", tax_calc.MONTHLY)
         if self._tax_is_active():
-            t.addWidget(field("طريقة تحصيل ضريبة الفوائد", self.tax_collection), 2, 2)
+            fields.append(field("طريقة تحصيل ضريبة الفوائد", self.tax_collection))
             self.tax_collection.currentIndexChanged.connect(self.recompute)
         else:
             self.tax_collection.hide()
-        terms_lay.addLayout(t)
-        self.clause_control = ClauseControl("شروط وأحكام العقد", lambda: self.clauses, self._set_clauses, self)
-        terms_lay.addWidget(self.clause_control)
+        terms_lay.addWidget(AdaptiveFields(fields, max_columns=3, minimum_width=150))
         col.addWidget(terms_box)
+        col.addStretch(1)
+        return col
 
-        sched_box, sched_lay = card("جدول التوزيع الشهري · الفائدة موزّعة بالتساوي")
+    def _schedule(self):
+        sched_box, sched_lay = card("جدول سداد الأقساط الشهرية", compact=True)
         self.model = TupleModel([
             ("م", lambda r: ltr(str(r[0]))),
             ("تاريخ الاستحقاق", lambda r: ltr(r[1])),
             ("قيمة القسط", lambda r: ltr(fmt(r[2]))),
-            ("منها أصل", lambda r: ltr(fmt(r[3]))),
-            ("منها فائدة", lambda r: ltr(fmt(r[4]))),
+            ("أصل القسط", lambda r: ltr(fmt(r[3]))),
+            ("عائد القسط", lambda r: ltr(fmt(r[4]))),
             *([("منها ضريبة", lambda r: ltr(fmt(r[6])) if r[6] else "—")] if self._tax_is_active() else []),
-            ("المتبقي بعد السداد", lambda r: ltr(fmt(r[5]))),
+            ("الرصيد المتبقي", lambda r: ltr(fmt(r[5]))),
         ])
         self.view = QTableView()
         self.view.setModel(self.model)
@@ -478,31 +477,26 @@ class ContractForm(QWidget):
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.setAlternatingRowColors(True)
         self.view.verticalHeader().setVisible(False)
-        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.view.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.schedule_columns = AdaptiveTableColumns(
+            self.view, {i: 1 for i in range(1, self.model.columnCount())}, {},
+            multiline_rows=False, compact_columns={0: None})
         self.view.setMinimumHeight(220)
         sched_lay.addWidget(self.view, 1)
         self.diff_hint = muted("فرق القروش يُجمع في القسط الأخير.")
         sched_lay.addWidget(self.diff_hint)
-        col.addWidget(sched_box, 1)
-        return col
+        return sched_box
 
     def _right(self) -> QVBoxLayout:
         col = QVBoxLayout()
         col.setSpacing(12)
-        card = QFrame()
-        card.setObjectName("card")
-        inner = QVBoxLayout(card)
-        inner.setContentsMargins(14, 12, 14, 12)
-        inner.setSpacing(8)
-        inner.addWidget(muted("ملخص العقد"))
+        summary_card, inner = card("ملخص العقد", compact=True)
         self.monthly_label = QLabel()
         self.monthly_label.setObjectName("cardTitle")
         inner.addWidget(self.monthly_label)
         grid = QGridLayout()
         self.summary = {}
-        for row, key in enumerate(("سعر الكاش (قطاعي)", "المقدم", "المبلغ المموّل", "الفائدة",
-                                   "فائدة كل شهر", "إجمالي الأقساط (بدون المقدم)", "إجمالي العقد")):
+        for row, key in enumerate(("الثمن النقدي (قيمة البضاعة)", "الدفعة المقدمة", "أصل المبلغ المموّل", "إجمالي عائد التقسيط",
+                                   "العائد الشهري", "إجمالي الأقساط", "إجمالي ثمن البيع بالتقسيط")):
             value = QLabel()
             self.summary[key] = value
             grid.addWidget(muted(key), row, 0)
@@ -524,14 +518,14 @@ class ContractForm(QWidget):
         for widget in self._tax_widgets:
             widget.hide()
         inner.addLayout(grid)
-        col.addWidget(card)
+        col.addWidget(summary_card)
 
-        self.post_btn = primary_button("اعتماد العقد وتحصيل المقدم")
+        conditions, body = card("الشروط التعاقدية", compact=True)
+        self.clause_control = ClauseControl("مراجعة البنود", lambda: self.clauses, self._set_clauses, self)
+        body.addWidget(self.clause_control)
+        col.addWidget(conditions)
+        self.post_btn = primary_button("اعتماد العقد")
         self.post_btn.clicked.connect(self.post)
-        col.addWidget(self.post_btn)
-        for label in ("حفظ كمسودة", "طباعة العقد والجدول"):
-            b = deferred_button(label)
-            col.addWidget(b)
         col.addStretch(1)
         return col
 
@@ -552,7 +546,7 @@ class ContractForm(QWidget):
         try:
             return parse_money(text)      # a percentage with two decimals is basis points
         except MoneyError as e:
-            raise ValueError("نسبة الفائدة غير صالحة") from e
+            raise ValueError("نسبة عائد التقسيط غير صالحة") from e
 
     def recompute(self, *_args) -> None:
         self._terms = None
@@ -577,6 +571,8 @@ class ContractForm(QWidget):
             self.post_btn.setEnabled(False)
             return
         self._terms = terms
+        needs_tax = bool(self._itax and self._itax.tax and self._collection() == tax_calc.UPFRONT)
+        self.down_field.setVisible(bool(terms.down or needs_tax))
         self.notice.show_message("")
         self.post_btn.setEnabled(True)
         shares = (tax_calc.split_monthly(self._itax.tax, terms.months)
@@ -584,6 +580,7 @@ class ContractForm(QWidget):
         self.model.reset_rows([(r.no, r.due_date, r.amount + s, r.principal, r.markup,
                                 r.balance_after + sum(shares[i + 1:]), s)
                                for i, (r, s) in enumerate(zip(terms.rows, shares, strict=True))])
+        self.schedule_columns.schedule()
         self._show_summary(terms)
 
     def _show_summary(self, terms) -> None:
@@ -608,14 +605,14 @@ class ContractForm(QWidget):
             return
         self.monthly_label.setText(f"القسط الشهري: {ltr(fmt(monthly))} جنيه × {ltr(str(terms.months))}")
         shown = {
-            "سعر الكاش (قطاعي)": terms.cash_price,
-            "المقدم": terms.down,
-            "المبلغ المموّل": terms.financed,
-            "الفائدة": terms.markup,
-            "فائدة كل شهر": terms.markup // terms.months,
-            "إجمالي الأقساط (بدون المقدم)": terms.instalments_total + (
+            "الثمن النقدي (قيمة البضاعة)": terms.cash_price,
+            "الدفعة المقدمة": terms.down,
+            "أصل المبلغ المموّل": terms.financed,
+            "إجمالي عائد التقسيط": terms.markup,
+            "العائد الشهري": terms.markup // terms.months,
+            "إجمالي الأقساط": terms.instalments_total + (
                 self._itax.tax if self._itax and self._collection() == tax_calc.MONTHLY else 0),
-            "إجمالي العقد": terms.contract_total,
+            "إجمالي ثمن البيع بالتقسيط": terms.contract_total,
         }
         for key, value in shown.items():
             self.summary[key].setText(f"{ltr(fmt(value))} جنيه")
@@ -633,9 +630,9 @@ class ContractForm(QWidget):
                 down=self._terms.down, rate_bp=self._terms.rate_bp, months=self._terms.months,
                 first_due=self.first_due.text().strip(), national_id=self.national_id.text(),
                 down_method=self.down_method.currentData() if self._terms.down else None,
-                contract_date=self.contract_date.text().strip(), address=self.address.text(),
-                work_place=self.work_place.text(), whatsapp_ok=self.whatsapp_ok.isChecked(), guarantor=g,
-                tax_method=self.down_method.currentData() if self._itax else None,
+                contract_date=self.contract_date.text().strip(), guarantor=g,
+                tax_method=(self.down_method.currentData() if self._itax and self._itax.tax
+                            and self._collection() == tax_calc.UPFRONT else None),
                 tax_collection=self._collection(),
                 expected_tax=self._itax.tax if self._itax else None, clauses=self.clauses)
         except ContractError as e:

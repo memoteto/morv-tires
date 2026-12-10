@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QLabel, QLineE
 
 from morv.infra import installment_clauses, shop, users
 from morv.ui.installment_clause_dialog import ClauseControl
-from morv.ui import print_doc, tokens
+from morv.ui import print_doc, printing, tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, FormBody
 from morv.ui.widgets import action_row, field, icon_button, ltr_edit, muted, section_card
 
@@ -186,17 +186,26 @@ class PrintingTab(FormBody):
         self.policy = QPlainTextEdit(data.policy)
         self.policy.setPlaceholderText("الاستبدال خلال 14 يومًا بالفاتورة · الضمان لا يغطي سوء الاستخدام")
         self.policy.setMinimumHeight(tokens.LAYOUT["print_policy_min_height"])
-        self.policy.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.policy.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.policy.setMaximumHeight(tokens.LAYOUT["print_policy_min_height"] + tokens.LAYOUT["form_input_min_height"])
         inner.addWidget(field("عبارة الشكر", self.thanks))
         inner.addWidget(field("سياسة الاستبدال والضمان", self.policy))
+        layout.addWidget(words)
+        clauses_card, inner, _ = section_card("شروط عقد التقسيط", "edit", compact=True)
+        inner.addWidget(muted("تُطبّق التعديلات على العقود الجديدة فقط."))
         self.clause_control = ClauseControl(
-            "شروط عقد التقسيط", lambda: installment_clauses.load(session.con),
+            "إدارة البنود", lambda: installment_clauses.load(session.con),
             lambda clauses: installment_clauses.save(session.con, session.user, clauses), self)
         self.clause_control.setEnabled(self.editable)
         inner.addWidget(self.clause_control)
-        layout.addWidget(words)
+        layout.addWidget(clauses_card)
         layout.addStretch(1)
         preview_card, inner, _ = section_card("معاينة المستند", "eye")
+        self.preview_kind = QComboBox()
+        self.preview_kind.addItem("فاتورة بيع", "sale")
+        self.preview_kind.addItem("عقد بيع بالتقسيط", "contract")
+        self.preview_kind.addItem("جدول سداد الأقساط الشهرية", "schedule")
+        inner.addWidget(self.preview_kind)
         self.preview = QLabel()
         self.preview.setMinimumSize(tokens.LAYOUT["print_preview_min_width"],
                                     tokens.LAYOUT["print_preview_min_height"])
@@ -206,7 +215,9 @@ class PrintingTab(FormBody):
         inner.addWidget(self.preview, 1)
         self.trial_btn = icon_button("طباعة صفحة تجريبية", "printer")
         self.trial_btn.clicked.connect(self.trial_print)
-        inner.addLayout(action_row(self.trial_btn))
+        self.full_preview_btn = icon_button("معاينة كاملة", "eye")
+        self.full_preview_btn.clicked.connect(self.open_preview)
+        inner.addLayout(action_row(self.full_preview_btn, self.trial_btn))
         self.area = AdaptiveCards((options, preview_card), minimum_width=tokens.LAYOUT["settings_card_min"],
                                   column_weights=(3, 2), fill_height=True)
         self.body.addWidget(self.area)
@@ -221,6 +232,8 @@ class PrintingTab(FormBody):
                        self.save_btn, self.trial_btn):
             widget.setEnabled(self.editable)
         self.preview.installEventFilter(self)
+        self.preview_kind.currentIndexChanged.connect(self._draw_preview)
+        self.clause_control.changed.connect(self._draw_preview)
 
     def collect(self):
         return replace(shop.load(self.session.con), thanks=self.thanks.text(), policy=self.policy.toPlainText(),
@@ -246,9 +259,24 @@ class PrintingTab(FormBody):
         self.preview.setPixmap(QPixmap.fromImage(self.page).scaled(
             box, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
+    def _preview_document(self):
+        identity = self.collect()
+        kind = self.preview_kind.currentData()
+        if kind == "sale":
+            return identity, print_doc.sample_document(), self.shape()
+        contract = printing.sample_installment_contract(installment_clauses.load(self.session.con))
+        doc = (printing.installment_schedule_document(contract) if kind == "schedule"
+               else printing.installment_contract_document(contract))
+        return print_doc.a4_identity(identity), doc, print_doc.SHAPES["a4"]
+
     def _draw_preview(self):
-        self.page = print_doc.preview_image(self.collect(), print_doc.sample_document(), self.shape())
+        identity, doc, shape = self._preview_document()
+        self.page = print_doc.preview_image(identity, doc, shape)
         self._fit()
+
+    def open_preview(self):
+        identity, doc, _shape = self._preview_document()
+        printing.PrintPreview(self, identity, doc).exec()
 
     def refresh_preview(self):
         if self.isVisible():
@@ -270,7 +298,8 @@ class PrintingTab(FormBody):
             self.notice.show_message("لا توجد طابعة مثبتة على هذا الجهاز")
             return
         printer = QPrinter(chosen, QPrinter.PrinterMode.HighResolution)
-        print_doc.to_printer(self.collect(), print_doc.sample_document(), printer, self.shape())
+        identity, doc, shape = self._preview_document()
+        print_doc.to_printer(identity, doc, printer, shape)
         self.notify_success("أُرسلت صفحة تجريبية", chosen.printerName())
 
     def save(self):

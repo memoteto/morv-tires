@@ -227,7 +227,7 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
     finally:
         whatsapp.save(con, by, original, expected=enabled)
 
-def _audit_contract(con, by, party, prefix, *, reminders):
+def _audit_contract(con, by, party, prefix):
     """A real posted contract owned by one audit scenario; repeated themes reuse it."""
     from datetime import date, timedelta
 
@@ -249,7 +249,7 @@ def _audit_contract(con, by, party, prefix, *, reminders):
     return installments.post_contract(
         con, by, request_key=f"{prefix}-contract", sale_id=sale.id, down=5000, rate_bp=1500,
         months=2, first_due=(today + timedelta(days=30)).isoformat(), national_id="29001011201234",
-        down_method="cash", contract_date=today.isoformat(), whatsapp_ok=reminders).id
+        down_method="cash", contract_date=today.isoformat()).id
 
 
 def _audit_receipt_payment(session):
@@ -258,7 +258,7 @@ def _audit_receipt_payment(session):
 
     con, by = session.con, session.user
     party = _party(session, "customer", "عميل تحصيل تجريبي", "01099997780", "01199997780")
-    contract_id = _audit_contract(con, by, party, "audit-wa-receipt-installment", reminders=False)
+    contract_id = _audit_contract(con, by, party, "audit-wa-receipt-installment")
     existing = con.execute("SELECT id,contract_id FROM installment_payments WHERE request_key=?",
                            ("audit-wa-payment",)).fetchone()
     if existing:
@@ -285,7 +285,7 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         whatsapp_consents.grant(con, by, "customer", party.id, "installment_reminder", party.mobile,
                                 confirmed=True, expected=grant)
     today = date.today()
-    contract_id = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
+    contract_id = _audit_contract(con, by, party, "audit-wa-reminder")
     row = installment_view.collection_view(con, contract_id).rows[0]
     print(f"audit: reminder fixture {tag}: contract={contract_id}; first_due={row.due_date}; "
           f"amount={row.amount}; paid={row.paid}; remaining={row.remaining}", flush=True)
