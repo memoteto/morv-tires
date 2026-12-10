@@ -126,6 +126,90 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0], 0)
         page.close()
 
+    def test_diagnostic_contract_layout_baseline(self):
+        import json
+
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QScrollArea
+        from morv.infra import settings
+        from morv.ui import theme
+        from morv.ui.shell import MainWindow
+        from morv.ui.widgets import dispose
+
+        def settle():
+            for _ in range(8):
+                self.app.processEvents()
+                QTest.qWait(0)
+
+        def geometry(widget):
+            return dict(width=widget.width(), height=widget.height(),
+                        minimum_width=widget.minimumSizeHint().width(),
+                        minimum_height=widget.minimumSizeHint().height(),
+                        visible=widget.isVisible())
+
+        def scrolls(root):
+            return [dict(viewport=geometry(area.viewport()),
+                         content=geometry(area.widget()),
+                         horizontal=area.horizontalScrollBar().maximum(),
+                         vertical=area.verticalScrollBar().maximum())
+                    for area in root.findChildren(QScrollArea)
+                    if area.widget() is not None and area.isVisibleTo(root)]
+
+        def report(payload):
+            print("MORV-440-BASELINE " + json.dumps(payload, ensure_ascii=True), flush=True)
+
+        theme.load_bundled_fonts()
+        try:
+            for collapsed in ("1", "0"):
+                settings.put(self.con, "ui.sidebar_collapsed", collapsed)
+                win = MainWindow(self.session, self.app)
+                try:
+                    win.health_timer.stop()
+                    win.alert_feed.timer.stop()
+                    win.show()
+                    win.go_key("installments")
+                    page = win.pages["installments"]
+                    page.open_form_for_sale(self.sale.id)
+                    form = page.form_page
+                    self.assertIsNotNone(form)
+                    for dark in (False, True):
+                        theme.apply(self.app, dark=dark)
+                        for width, height in ((1093, 614), (1366, 768), (1920, 1080)):
+                            win.resize(width, height)
+                            settle()
+                            header = form.view.horizontalHeader()
+                            report(dict(
+                                screen=[width, height], dark=dark, sidebar=collapsed,
+                                window=geometry(win), form=geometry(form),
+                                fields={name: geometry(getattr(form, name)) for name in (
+                                    "national_id", "address", "work_place", "whatsapp_ok", "contract_date",
+                                    "rate", "down", "months", "first_due", "down_method",
+                                    "clause_control", "post_btn")},
+                                schedule=geometry(form.view),
+                                schedule_viewport=geometry(form.view.viewport()),
+                                column_sizes=[header.sectionSize(i) for i in range(header.count())],
+                                column_hints=[header.sectionSizeHint(i) for i in range(header.count())],
+                                cell_hints=[form.view.sizeHintForColumn(i) for i in range(header.count())],
+                                schedule_horizontal=form.view.horizontalScrollBar().maximum(),
+                                scroll_areas=scrolls(form)))
+                    win.go_key("settings")
+                    settings_page = win.pages["settings"]
+                    self.assertTrue(settings_page.open_page("printing"))
+                    printing = settings_page.printing_tab
+                    for dark in (False, True):
+                        theme.apply(self.app, dark=dark)
+                        for width, height in ((1093, 614), (1366, 768), (1920, 1080)):
+                            win.resize(width, height)
+                            settle()
+                            report(dict(screen=[width, height], dark=dark, sidebar=collapsed,
+                                        printing=geometry(printing), policy=geometry(printing.policy),
+                                        clauses=geometry(printing.clause_control),
+                                        preview=geometry(printing.preview), scroll_areas=scrolls(printing)))
+                finally:
+                    dispose(win, self.app)
+        finally:
+            theme.apply(self.app)
+
     def test_form_opens_with_a_live_schedule(self):
         p, f = self.opened_form()
         self.assertIsNotNone(f)
