@@ -168,7 +168,7 @@ def seal(plain_path, out_path, dek: bytes, ring: dict, meta: dict | None = None)
     hdr = json.dumps(header, ensure_ascii=False, sort_keys=True).encode("utf-8")
     part = part_path(out)
     try:
-        with open(src, "rb") as fin, open(part, "wb") as f:
+        with open(src, "rb") as fin, private_files.open_output(part) as f:
             f.write(MAGIC)
             f.write(struct.pack(">I", len(hdr)))
             f.write(hdr)

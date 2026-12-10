@@ -115,6 +115,21 @@ class UsersTest(unittest.TestCase):
         finally:
             users._now = datetime.now
 
+    def test_failed_login_does_not_reveal_whether_the_user_exists(self):
+        with self.assertRaises(users.AuthError) as unknown:
+            users.login(self.con, "nobody", "bad-password-1")
+        with self.assertRaises(users.AuthError) as known:
+            users.login(self.con, "admin", "bad-password-1")
+        self.assertEqual(str(unknown.exception), str(known.exception))
+
+    def test_unknown_login_name_is_not_written_to_the_audit_trail(self):
+        typed = "Secret-Pass-9"                       # a password typed into the username field
+        with self.assertRaises(users.AuthError):
+            users.login(self.con, typed, "whatever")
+        details = " ".join(r[6] or "" for r in users.audit_rows(self.con, 100))
+        self.assertNotIn(typed, details)
+        self.assertEqual(users.audit_rows(self.con, 100, action="login.failed")[0][2], None)
+
     def test_duplicate_username_and_validation(self):
         with self.assertRaisesRegex(users.AuthError, "مستخدم من قبل"):
             users.create_user(self.con, self.admin, "ADMIN", "آخر", "Pass12345", "cashier")
@@ -277,3 +292,117 @@ class UsersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DelegatedUserAdminTest(unittest.TestCase):
+    """A non-manager holding users.manage must not be able to become or control a manager."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "d.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.delegate = users.create_user(self.con, self.admin, "delegate", "مفوض", "Delegate123", "cashier")
+        users.set_permission(self.con, self.admin, self.delegate.id, "users.manage", True)
+        self.victim = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_cannot_promote_self_or_others_to_manager(self):
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.delegate.id, "manager")
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.victim.id, "manager")
+        with self.assertRaises(users.AuthError):
+            users.create_user(self.con, self.delegate, "newboss", "مدير جديد", "Newboss1234", "manager")
+        self.assertEqual(users.get_user(self.con, self.delegate.id).role, "cashier")
+
+    def test_cannot_reset_manager_password_or_deactivate_manager(self):
+        second = users.create_user(self.con, self.admin, "boss2", "مدير ثانٍ", "Boss123456", "manager")
+        with self.assertRaises(users.AuthError):
+            users.set_password(self.con, self.delegate, self.admin.id, "Attacker12345")
+        with self.assertRaises(users.AuthError):
+            users.set_active(self.con, self.delegate, second.id, False)
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, second.id, "cashier")
+        self.assertEqual(users.login(self.con, "admin", "Admin12345").id, self.admin.id)
+
+    def test_cannot_grant_more_than_it_holds(self):
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.victim.id, "backup.restore", True)
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.delegate.id, "backup.restore", True)
+        with self.assertRaises(users.AuthError):
+            users.set_permission(self.con, self.delegate, self.victim.id, "users.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.victim, "backup.restore"))
+
+    def test_create_scope(self):
+        users.set_permission(self.con, self.admin, self.delegate.id, "sales.post", False)
+        self.assertFalse(users.has_permission(self.con, self.delegate, "sales.post"))
+        count = users.count_users(self.con)
+        audit_before = users.audit_rows(self.con)
+        with self.assertRaises(users.AuthError):
+            users.create_user(self.con, self.delegate, "scope_test", "اختبار", "Scope12345", "cashier")
+        self.assertEqual(users.count_users(self.con), count)
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_role_scope(self):
+        users.set_permission(self.con, self.admin, self.delegate.id, "sales.post", False)
+        users.set_permission(self.con, self.admin, self.victim.id, "sales.post", False)
+        self.assertFalse(users.has_permission(self.con, self.delegate, "sales.post"))
+        before = users.configured_permissions(self.con, self.victim)
+        audit_before = users.audit_rows(self.con)
+        with self.assertRaises(users.AuthError):
+            users.set_role(self.con, self.delegate, self.victim.id, "cashier")
+        self.assertEqual(users.configured_permissions(self.con, self.victim), before)
+        self.assertFalse(users.has_permission(self.con, self.victim, "sales.post"))
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_role_reset_still_allowed_with_full_template(self):
+        users.set_permission(self.con, self.admin, self.victim.id, "sales.post", False)
+        users.set_role(self.con, self.delegate, self.victim.id, "cashier")
+        self.assertEqual(users.permissions(self.con, self.victim), security.ROLE_DEFAULTS["cashier"])
+
+    def test_can_still_manage_ordinary_users(self):
+        users.set_permission(self.con, self.delegate, self.victim.id, "sales.post", False)
+        users.set_password(self.con, self.delegate, self.victim.id, "Karim54321", must_change=True)
+        users.set_active(self.con, self.delegate, self.victim.id, False)
+        made = users.create_user(self.con, self.delegate, "sara", "سارة", "Sara123456", "cashier")
+        self.assertEqual(made.role, "cashier")
+
+    def test_manager_keeps_full_control(self):
+        users.set_role(self.con, self.admin, self.victim.id, "manager")
+        users.set_password(self.con, self.admin, self.victim.id, "Karim54321")
+        users.set_permission(self.con, self.admin, self.delegate.id, "backup.restore", True)
+
+
+class ForcedPasswordChangeTest(unittest.TestCase):
+    """A temporary password grants no permissions in the data layer until it has been changed."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "f.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.cashier = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier",
+                                         must_change_pw=True)
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_flagged_user_has_no_effective_permissions_until_the_password_is_changed(self):
+        self.assertEqual(users.permissions(self.con, self.cashier), set())
+        self.assertFalse(users.has_permission(self.con, self.cashier, "sales.post"))
+        self.assertIn("sales.post", users.configured_permissions(self.con, self.cashier))
+        users.change_own_password(self.con, self.cashier, "Karim12345", "Karim54321")
+        self.assertIn("sales.post", users.permissions(self.con, self.cashier))
+
+    def test_manager_flagged_by_reset_is_also_held_until_the_change(self):
+        second = users.create_user(self.con, self.admin, "boss2", "مدير ثانٍ", "Boss123456", "manager")
+        users.set_password(self.con, self.admin, second.id, "Temp1234567", must_change=True)
+        self.assertEqual(users.permissions(self.con, second), set())

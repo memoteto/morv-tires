@@ -45,6 +45,33 @@ class PartialEirMathTest(unittest.TestCase):
         self.assertEqual(result.modified_future, tuple(self.value().modified_future))
         self.assertEqual(len(result.fingerprint), 64)
 
+    def test_malformed_inputs_are_refused_not_guessed(self):
+        cases = [
+            dict(effective_date=20260101),
+            dict(effective_date="2026-1-1"),
+            dict(effective_date="not-a-date"),
+            dict(carrying_before=-1),
+            dict(received=1.5),
+            dict(modified_future="2027-01-01"),
+            dict(modified_future=[("2027-01-01", 1, 1)]),
+            dict(classification="derecognition"),
+            dict(original_annual_rate=Decimal("-0.1")),
+            dict(original_annual_rate=Decimal("NaN")),
+        ]
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(ModificationError):
+                self.value(**case)
+
+    def test_more_than_24_instalments_are_refused_for_that_reason(self):
+        flows = [(date(2027, 1, 1).replace(day=1 + i % 28, month=1 + i // 28).isoformat(), 1) for i in range(25)]
+        for name in ("original_future", "modified_future"):
+            with self.subTest(name=name), self.assertRaisesRegex(ModificationError, "at most 24"):
+                self.value(**{name: flows})
+
+    def test_an_astronomical_rate_is_refused_cleanly(self):
+        with self.assertRaises(ModificationError):
+            self.value(original_annual_rate=Decimal("1E+400"))
+
     def test_original_contract_rate_matches_the_separate_eir_engine(self):
         reference = calculate(10000, "2026-01-01", self.ORIGINAL)
         result = self.value(original_annual_rate=reference.annual_rate,

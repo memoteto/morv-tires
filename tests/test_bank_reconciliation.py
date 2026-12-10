@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from morv.infra import bank_reconciliation as br
+from morv.infra import bank_report
 from morv.infra import cash_closing, ledger, period_lock, safe_count, users
 from morv.infra.bank_reconciliation import ReconciliationError
 from morv.infra.db.bootstrap import open_main_db
@@ -44,6 +45,19 @@ class BankReconciliationTest(unittest.TestCase):
         expected = br.program_balance(self.con, account, day) if expected is None else expected
         return br.reconcile(self.con, self.admin, request_key=kw.pop("key", self.key()), account=account,
                             statement_date=day, statement_balance=statement, expected_program=expected, **kw)
+
+    def test_history_report_lists_saved_values_and_marks_cancelled_records(self):
+        self.assertEqual([code for code, _ in bank_report.choices(self.con)], ["all", "1210", "1220", "1230"])
+        first = self.rec(695000, memo="رسوم لم تُسجَّل")
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=first.id, memo="خطأ إدخال")
+        self.rec(700000, day="2026-10-31")
+        rows = bank_report.rows(self.con, "1210", "2026-10-01", "2026-10-31")
+        self.assertEqual([r[2] for r in rows], ["مطابقة", "إلغاء", "مطابقة (ملغاة)"])
+        by_kind = {r[2]: r for r in rows}
+        self.assertEqual(by_kind["مطابقة (ملغاة)"][5:8], (695000, 700000, -5000))
+        self.assertEqual(by_kind["إلغاء"][8], first.number)
+        self.assertEqual(bank_report.rows(self.con, "1230", "2026-10-01", "2026-10-31"), [])
+        self.assertEqual(len(bank_report.rows(self.con, "all", "2026-11-01", "2026-11-30")), 0)
 
     def test_program_balance_is_taken_up_to_the_date_only(self):
         self.assertEqual(br.program_balance(self.con, "1210", "2026-10-10"), 500000)
