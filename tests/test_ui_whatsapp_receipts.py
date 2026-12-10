@@ -177,7 +177,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
 
         def receipt_action(contract_id, expected):
             listing.show_preview_id(contract_id)
-            labels = {"تحصيل قسط", "كشف حساب العقد"}
+            labels = {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد", "طباعة جدول السداد"}
             if expected:
                 labels.add("إيصالات التحصيل")
             self.assertEqual(set(actions()), labels)
@@ -189,6 +189,8 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                             f"Expected visible actions {expected_visible}; got {visible_labels()}")
             self.assertEqual(visible_labels(), expected_visible)
             self.assertTrue(actions()["تحصيل قسط"].isEnabled())
+            self.assertTrue(actions()["طباعة العقد"].isEnabled())
+            self.assertTrue(actions()["طباعة جدول السداد"].isEnabled())
             print(f"WA13 contract actions: expected_receipt={expected}; registered={sorted(labels)}; "
                   f"visible={sorted(visible_labels())}; statement_hidden={statement.isHidden()}; "
                   f"statement_enabled={statement.isEnabled()}", flush=True)

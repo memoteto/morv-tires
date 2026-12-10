@@ -135,7 +135,8 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
     tax = con.execute("SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN installment_contracts c "
                       "ON c.journal_entry_id = l.entry_id WHERE c.id=? AND l.account_code='2350'",
                       (contract_id,)).fetchone()[0]
-    collection, clauses = con.execute("SELECT tax_collection, contract_clauses FROM installment_contracts WHERE id=?",
+    clause_column = "contract_clauses" if installment_clauses.supported(con) else "NULL"
+    collection, clauses = con.execute(f"SELECT tax_collection, {clause_column} FROM installment_contracts WHERE id=?",
                                       (contract_id,)).fetchone()
     return ContractView(*head, rows=tuple(rows), interest_tax=tax,
                         tax_collection=collection or ("upfront" if tax else None),

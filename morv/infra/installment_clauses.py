@@ -3,12 +3,18 @@ import json
 
 from morv.infra import settings, users
 from morv.infra.db.connection import transaction
+from morv.infra.db.migrator import current_version
 
+SCHEMA_VERSION = 72
 KEY = "installment.clauses"
 
 
 class ClauseError(ValueError):
     pass
+
+
+def supported(con):
+    return current_version(con) >= SCHEMA_VERSION
 
 
 def validate(values):
@@ -40,6 +46,8 @@ def load(con):
 def save(con, by, values):
     with transaction(con):
         users.require(con, by, "settings.edit", ClauseError)
+        if not supported(con):
+            raise ClauseError("يلزم ترقية قاعدة البيانات لحفظ شروط العقد")
         new = validate(values)
         old = load(con)
         if old != new:

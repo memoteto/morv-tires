@@ -249,6 +249,23 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(table.model().headerData(
             1, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole), "الاستحقاق")
 
+        from unittest.mock import patch
+        from morv.infra import installment_view
+        view = installment_view.get_contract(self.con, row_id)
+        before = tuple(self.con.iterdump())
+        actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
+        for label, title in (("طباعة العقد", "عقد بيع بالتقسيط"),
+                             ("طباعة جدول السداد", "جدول مواعيد سداد الأقساط")):
+            with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
+                actions[label].click()
+                preview.assert_called_once()
+                _parent, identity, doc = preview.call_args.args
+                self.assertEqual((identity.paper, doc.title, doc.number), ("a4", title, view.number))
+                self.assertEqual(tuple(r[1] for r in doc.grid.rows), tuple(r[1] for r in view.rows))
+                self.assertEqual(tuple(r[2] for r in doc.grid.rows), tuple(fmt(r[2] + r[6]) for r in view.rows))
+                preview.return_value.exec.assert_called_once()
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_missing_national_id_is_refused_by_the_engine(self):
         _p, f = self.opened_form()
         f.down.setText("2000.00")
