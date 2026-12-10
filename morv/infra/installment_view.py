@@ -38,6 +38,7 @@ class ContractView:
     guarantor_mobile: str = ""
     guarantor_nid: str = ""
     guarantor_relation: str = ""
+    seller: dict | None = None
 
     @property
     def instalments_due(self) -> int:
@@ -151,7 +152,8 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
                         tax_collection=collection or ("upfront" if tax else None),
                         clauses=snapshot.clauses if snapshot else None,
                         clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE,
-                        guarantor_mobile=mobile, guarantor_nid=nid, guarantor_relation=relation)
+                        guarantor_mobile=mobile, guarantor_nid=nid, guarantor_relation=relation,
+                        seller=installment_clauses.decode_seller(clauses))
 
 
 class ReceiptError(ValueError):

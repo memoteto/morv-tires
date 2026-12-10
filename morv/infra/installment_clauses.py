@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from morv.infra import settings, users
+from morv.infra import settings, shop, users
 from morv.infra.db.connection import transaction
 from morv.infra.db.migrator import current_version
 
@@ -51,6 +51,25 @@ def encode(values):
     return json.dumps({"title": values.title, "clauses": values.clauses}, ensure_ascii=False)
 
 
+def encode_contract(values, identity):
+    """Extend the immutable contract JSON; settings retain the clause-only format."""
+    data = json.loads(encode(values))
+    data["seller"] = shop.identity_snapshot(identity)
+    return json.dumps(data, ensure_ascii=False)
+
+
+def decode_seller(raw):
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    if not isinstance(data, dict) or "seller" not in data:
+        return None
+    identity = data["seller"]
+    if not shop.valid_identity_snapshot(identity):
+        raise ClauseError("هوية البائع المحفوظة غير صالحة")
+    return identity
+
+
 def decode(raw):
     if raw is None:
         return None
@@ -58,7 +77,8 @@ def decode(raw):
         data = json.loads(raw)
         if isinstance(data, list):
             return ClauseSet(clauses=tuple(data))
-        if isinstance(data, dict) and set(data) == {"title", "clauses"}:
+        if isinstance(data, dict) and set(data) in ({"title", "clauses"}, {"title", "clauses", "seller"}):
+            decode_seller(raw)
             return ClauseSet(data["title"], data["clauses"])
         raise ClauseError("صيغة شروط العقد غير صالحة")
     except (TypeError, ValueError) as error:

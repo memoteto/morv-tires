@@ -159,7 +159,8 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
         totals.append(("إجمالي ما سيدفعه العميل", f"{fmt(contract.customer_total)} ج.م"))
     clauses = None if contract.clauses is None else tuple(clause_text(text) for text in contract.clauses)
     agreement = print_doc.Agreement(buyer, guarantor if contract.guarantor_name else (),
-                                    contract.clause_title, clauses)
+                                    contract.clause_title, clauses, seller=contract.seller,
+                                    legacy_seller=contract.id != 0 and contract.seller is None)
     return print_doc.Document(title="عقد بيع بالتقسيط", number=contract.number, date=contract.contract_date,
                               info=[(label, value) for label, value in info if value],
                               totals=totals, agreement=agreement, contact_in_header=True,

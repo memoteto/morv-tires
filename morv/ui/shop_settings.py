@@ -50,6 +50,33 @@ class ShopTab(FormBody):
         inner.addWidget(AdaptiveFields([field("هاتف 1 *", self.phone), field("هاتف 2", self.phone2),
                                         field("واتساب المحل", self.whatsapp), field("فيسبوك أو موقع", self.website)]))
         legal, inner, _ = section_card("البيانات القانونية", "shield")
+        self.legal_kind = QComboBox()
+        for key, label in (("", "لم يحدد"), ("individual", "منشأة فردية"),
+                           ("company", "شركة / شخصية اعتبارية")):
+            self.legal_kind.addItem(label, key)
+        self.legal_kind.setCurrentIndex(max(0, self.legal_kind.findData(data.legal_kind)))
+        self.owner_name = QLineEdit(data.owner_name)
+        self.legal_name = QLineEdit(data.legal_name)
+        self.company_form = QComboBox()
+        self.company_form.setEditable(True)
+        self.company_form.addItems(("", "شركة ذات مسؤولية محدودة", "شركة شخص واحد",
+                                    "شركة تضامن", "شركة توصية بسيطة", "شركة مساهمة"))
+        self.company_form.setCurrentText(data.company_form)
+        self.representative_name = QLineEdit(data.representative_name)
+        self.representative_role = QLineEdit(data.representative_role)
+        self.delegate = QCheckBox("يوجد مفوض بالتوقيع")
+        self.delegate.setChecked(data.legal_kind == "individual" and bool(data.representative_name))
+        self.owner_field = field("اسم صاحب المنشأة", self.owner_name)
+        self.company_name_field = field("الاسم القانوني للشركة", self.legal_name)
+        self.company_form_field = field("الشكل القانوني للشركة", self.company_form)
+        self.representative_field = field("اسم الممثل القانوني أو المفوض", self.representative_name)
+        self.role_field = field("صفته", self.representative_role)
+        inner.addWidget(field("نوع المنشأة", self.legal_kind))
+        inner.addWidget(AdaptiveFields([self.owner_field, self.company_name_field, self.company_form_field]))
+        inner.addWidget(self.delegate)
+        inner.addWidget(AdaptiveFields([self.representative_field, self.role_field]))
+        self.legal_kind.currentIndexChanged.connect(self._legal_toggled)
+        self.delegate.toggled.connect(self._legal_toggled)
         self.tax_registered = QCheckBox("المحل مسجل ضريبيًا")
         self.tax_registered.setChecked(data.tax_registered)
         self.tax_registered.toggled.connect(self._tax_toggled)
@@ -71,21 +98,44 @@ class ShopTab(FormBody):
         inner.addStretch(1)
         self.area = AdaptiveCards((basic, contact, legal, logo), minimum_width=tokens.LAYOUT["settings_card_min"])
         self.body.addWidget(self.area)
-        for widget in (*self.lines, self.tax_registered, self.pick, self.drop, self.save_btn):
+        for widget in (*self.lines, self.tax_registered, self.pick, self.drop, self.save_btn,
+                       self.legal_kind, self.owner_name, self.legal_name, self.company_form,
+                       self.delegate, self.representative_name, self.representative_role):
             widget.setEnabled(self.editable)
         self._tax_toggled()
+        self._legal_toggled()
         self._show_logo()
 
     def collect(self):
+        kind = self.legal_kind.currentData()
+        represent = kind == "company" or (kind == "individual" and self.delegate.isChecked())
+        if represent and not all((self.representative_name.text().strip(), self.representative_role.text().strip())):
+            raise shop.ShopError("اسم الممثل أو المفوض وصفته مطلوبان")
         return shop.Shop(name=self.name.text(), activity=self.activity.text(), phone=self.phone.text(),
                          phone2=self.phone2.text(), whatsapp=self.whatsapp.text(), address=self.address.text(),
                          hours=self.hours.text(), website=self.website.text(),
                          tax_registered=self.tax_registered.isChecked(), tax_id=self.tax_id.text(),
-                         commercial_register=self.register_no.text())
+                         commercial_register=self.register_no.text(), legal_kind=kind,
+                         owner_name=self.owner_name.text(), legal_name=self.legal_name.text(),
+                         company_form=self.company_form.currentText(),
+                         representative_name=self.representative_name.text() if represent else "",
+                         representative_role=self.representative_role.text() if represent else "")
 
     def _tax_toggled(self):
-        for widget in (self.tax_id, self.register_no):
-            widget.setEnabled(self.tax_registered.isChecked() and self.editable)
+        self.tax_id.setEnabled(self.tax_registered.isChecked() and self.editable)
+        self.register_no.setEnabled(self.editable)
+
+    def _legal_toggled(self):
+        kind = self.legal_kind.currentData()
+        individual = kind == "individual"
+        company = kind == "company"
+        self.owner_field.setVisible(individual)
+        self.company_name_field.setVisible(company)
+        self.company_form_field.setVisible(company)
+        self.delegate.setVisible(individual)
+        represent = company or (individual and self.delegate.isChecked())
+        self.representative_field.setVisible(represent)
+        self.role_field.setVisible(represent)
 
     def _show_logo(self):
         path = shop.Shop().logo_path
@@ -140,6 +190,12 @@ class ShopTab(FormBody):
                                               saved.phone, saved.phone2, saved.whatsapp, saved.website,
                                               saved.tax_id, saved.commercial_register), strict=True):
             widget.setText(value)
+        self.owner_name.setText(saved.owner_name)
+        self.legal_name.setText(saved.legal_name)
+        self.company_form.setCurrentText(saved.company_form)
+        self.representative_name.setText(saved.representative_name)
+        self.representative_role.setText(saved.representative_role)
+        self.delegate.setChecked(saved.legal_kind == "individual" and bool(saved.representative_name))
         self.notify_success("تم الحفظ")
         self.changed.emit()
 

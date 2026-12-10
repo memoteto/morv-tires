@@ -74,6 +74,42 @@ class ShopSettingsTest(unittest.TestCase):
         self.assertEqual(shop.load(self.con).thanks, "New thanks")
         self.assertEqual(printing.printer.currentData(), self.original.printer)
 
+    def test_legal_identity_fields_follow_selected_kind(self):
+        from morv.infra import shop
+        page = self.make_page()
+        self.assertTrue(page.open_page("shop"))
+        tab = page.shop_tab
+        tab.legal_kind.setCurrentIndex(tab.legal_kind.findData("individual"))
+        self.settle()
+        self.assertFalse(tab.owner_field.isHidden())
+        self.assertTrue(tab.company_name_field.isHidden())
+        self.assertTrue(tab.representative_field.isHidden())
+        tab.owner_name.setText("مالك تجريبي")
+        tab.delegate.setChecked(True)
+        self.assertFalse(tab.representative_field.isHidden())
+        tab.delegate.setChecked(False)
+        tab.tax_registered.setChecked(False)
+        self.assertTrue(tab.register_no.isEnabled())
+        tab.register_no.setText("12345")
+        tab.save()
+        saved = shop.load(self.con)
+        self.assertEqual(saved.owner_name, "مالك تجريبي")
+        self.assertEqual(saved.commercial_register, "12345")
+        tab.legal_kind.setCurrentIndex(tab.legal_kind.findData("company"))
+        self.settle()
+        self.assertTrue(tab.owner_field.isHidden())
+        self.assertFalse(tab.company_name_field.isHidden())
+        self.assertFalse(tab.representative_field.isHidden())
+        tab.legal_name.setText("شركة تجريبية")
+        tab.company_form.setCurrentText("شركة شخص واحد")
+        tab.representative_name.setText("مدير تجريبي")
+        tab.representative_role.setText("مدير مفوض")
+        tab.save()
+        saved = shop.load(self.con)
+        self.assertEqual(saved.legal_name, "شركة تجريبية")
+        self.assertEqual(saved.owner_name, "")
+        self.assertEqual(saved.representative_role, "مدير مفوض")
+
     def test_missing_printer_and_paper_options(self):
         from morv.infra import shop
         from morv.ui import print_doc

@@ -9,7 +9,7 @@ from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.core import installment_tax as tax_calc
-from morv.infra import installment_clauses, installment_tax, ledger, settings
+from morv.infra import installment_clauses, installment_tax, ledger, settings, shop
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -190,7 +190,7 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
                   g.relation.strip() or None, (notes or "").strip() or None, entry_id, by.id]
         if clauses_supported:
             columns += ", contract_clauses"
-            values.append(installment_clauses.encode(snapshot))
+            values.append(installment_clauses.encode_contract(snapshot, shop.load(con)))
         if itax:
             columns += ", " + ", ".join(_TAX_COLUMNS)
             values += _tax_values(con, itax, None if monthly else tax_method, tax_collection)

@@ -3,7 +3,7 @@ import sqlite3
 import unittest
 
 from morv.core.sales_rules import Payment
-from morv.infra import installment_clauses, installment_view, installments, ledger
+from morv.infra import installment_clauses, installment_view, installments, ledger, shop
 from morv.infra.db.migrator import current_version, migrate
 from morv.infra.sales import SaleLineIn
 from tests.test_sale_output_vat import _Fixture
@@ -11,6 +11,15 @@ from tests.test_sale_output_vat import _Fixture
 
 class ContractClausesMigrationTest(_Fixture, unittest.TestCase):
     version = 71
+
+    def test_existing_json_formats_do_not_invent_seller_identity(self):
+        clauses = installment_clauses.ClauseSet(clauses=("بند",))
+        for raw in (installment_clauses.encode(clauses), '["بند"]'):
+            self.assertEqual(installment_clauses.decode(raw), clauses)
+            self.assertIsNone(installment_clauses.decode_seller(raw))
+        raw = installment_clauses.encode_contract(clauses, shop.Shop())
+        self.assertEqual(installment_clauses.decode(raw), clauses)
+        self.assertEqual(installment_clauses.decode_seller(raw), shop.identity_snapshot(shop.Shop()))
 
     def test_upgrade_preserves_existing_contract_and_rejects_unstorable_clauses(self):
         sale = self.post("clauses-old-sale", [SaleLineIn(self.service, 1, 100000)],
@@ -50,12 +59,22 @@ class ContractClausesMigrationTest(_Fixture, unittest.TestCase):
             installments.post_contract(self.con, self.admin, **args, clauses=installment_clauses.ClauseSet())
         self.assertEqual(migrate(self.con, self.migrations[:72]), [])
         installment_clauses.save(self.con, self.admin, installment_clauses.ClauseSet("عنوان جديد", ("بند جديد",)))
+        identity = shop.Shop(name="اسم تجاري", phone="01000000000", legal_kind="individual",
+                             owner_name="صاحب المحل وقت العقد", commercial_register="123")
+        shop.save_identity(self.con, self.admin, identity)
         sale = self.post("clauses-new-sale", [SaleLineIn(self.service, 1, 100000)],
                          [Payment("installment", 100000)], customer_id=self.customer)
         new = installments.post_contract(self.con, self.admin, **dict(
             args, request_key="clauses-new-contract", sale_id=sale.id))
         self.assertEqual(installment_view.get_contract(self.con, new.id).clauses, ("بند جديد",))
         self.assertEqual(installment_view.get_contract(self.con, new.id).clause_title, "عنوان جديد")
+        saved = installment_view.get_contract(self.con, new.id)
+        self.assertEqual(saved.seller, shop.identity_snapshot(shop.load(self.con)))
+        shop.save_identity(self.con, self.admin, shop.Shop(name="اسم جديد", phone="01000000001"))
+        self.assertEqual(installment_view.get_contract(self.con, new.id), saved)
+        self.assertIsNone(view.seller)
+        self.assertTrue(installments.post_contract(self.con, self.admin, **dict(
+            args, request_key="clauses-new-contract", sale_id=sale.id)).replayed)
         self.assertEqual(installment_view.get_contract(self.con, old.id), view)
         with self.assertRaises(sqlite3.IntegrityError):
             self.con.execute("UPDATE installment_contracts SET contract_clauses='[]' WHERE id=?", (new.id,))

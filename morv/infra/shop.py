@@ -13,7 +13,8 @@ LOGO_FILE = "shop_logo.png"
 PAPERS = ("a4", "a5", "r80", "r58")
 _PHONE = re.compile(r"^01[0-9]{9}$")
 _IDENTITY_TEXT = ("name", "activity", "phone", "phone2", "whatsapp", "address", "hours", "website",
-                  "tax_id", "commercial_register")
+                  "tax_id", "commercial_register", "legal_kind", "owner_name", "legal_name",
+                  "company_form", "representative_name", "representative_role")
 _IDENTITY_FLAGS = ("tax_registered",)
 _PRINT_TEXT = ("thanks", "policy", "paper", "printer")
 _PRINT_FLAGS = ("show_logo", "show_whatsapp", "show_hours", "show_policy")
@@ -42,6 +43,12 @@ class Shop:
     show_policy: bool = True
     paper: str = "a4"
     printer: str = ""
+    legal_kind: str = ""  # do not infer legal status for existing installations
+    owner_name: str = ""
+    legal_name: str = ""
+    company_form: str = ""
+    representative_name: str = ""
+    representative_role: str = ""
 
     @property
     def logo_path(self) -> Path | None:
@@ -103,7 +110,66 @@ def _clean_identity(out: Shop) -> None:
     out.tax_id = to_latin(out.tax_id)
     out.commercial_register = to_latin(out.commercial_register)
     if not out.tax_registered:
-        out.tax_id = out.commercial_register = ""
+        out.tax_id = ""
+    _clean_legal(out)
+
+
+def _clean_legal(out: Shop) -> None:
+    if out.legal_kind not in ("", "individual", "company"):
+        raise ShopError("نوع المنشأة غير معروف")
+    if out.legal_kind == "individual":
+        if not out.owner_name:
+            raise ShopError("اسم صاحب المنشأة مطلوب")
+        out.legal_name = out.company_form = ""
+    elif out.legal_kind == "company":
+        if not all((out.legal_name, out.company_form, out.representative_name, out.representative_role)):
+            raise ShopError("اسم الشركة وشكلها القانوني واسم الممثل وصفته مطلوبة")
+        out.owner_name = ""
+    else:
+        out.owner_name = out.legal_name = out.company_form = ""
+        out.representative_name = out.representative_role = ""
+    if bool(out.representative_name) != bool(out.representative_role):
+        raise ShopError("اسم المفوض بالتوقيع وصفته مطلوبان معًا")
+
+
+# Fixed v1 contract identity format; future settings additions must not change its decoder.
+_SELLER_TEXT = ("name", "activity", "phone", "phone2", "whatsapp", "address", "hours", "website",
+                "tax_id", "commercial_register", "legal_kind", "owner_name", "legal_name",
+                "company_form", "representative_name", "representative_role")
+
+
+def identity_snapshot(data: Shop) -> dict:
+    """Capture identity only, never printer preferences or logo files."""
+    return {name: getattr(data, name) for name in (*_SELLER_TEXT, "tax_registered")}
+
+
+def valid_identity_snapshot(data) -> bool:
+    return (isinstance(data, dict)
+            and set(data) == set((*_SELLER_TEXT, "tax_registered"))
+            and all(isinstance(data[name], str) for name in _SELLER_TEXT)
+            and type(data["tax_registered"]) is bool
+            and data["legal_kind"] in ("", "individual", "company"))
+
+
+def seller_fields(data: Shop) -> tuple[tuple[str, str], ...]:
+    if data.legal_kind == "individual":
+        rows = (("صاحب المنشأة", data.owner_name), ("الاسم التجاري", data.name),
+                ("نوع المنشأة", "منشأة فردية"))
+    elif data.legal_kind == "company":
+        rows = (("اسم الشركة", data.legal_name), ("الشكل القانوني", data.company_form))
+        if data.name and data.name != data.legal_name:
+            rows += (("الاسم التجاري", data.name),)
+    else:
+        rows = (("الاسم التجاري", data.name), ("الهوية القانونية", "لم تحدد"))
+    if data.legal_kind and data.representative_name:
+        rows += (("يمثلها" if data.legal_kind == "company" else "المفوض بالتوقيع", data.representative_name),
+                 ("الصفة", data.representative_role))
+    rows += (("العنوان", data.address), ("الهاتف", data.phone))
+    if data.commercial_register:
+        rows += (("السجل التجاري", data.commercial_register),)
+    if data.tax_registered and data.tax_id:
+        rows += (("الرقم الضريبي", data.tax_id),)
+    return rows
 
 
 def _clean_print(out: Shop) -> None:

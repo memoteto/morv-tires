@@ -192,13 +192,15 @@ class SaleDocumentTest(unittest.TestCase):
             rect = layout.lineAt(0).naturalTextRect()
             return rect.translated(body.documentLayout().blockBoundingRect(block).topLeft())
 
+        right_edges = []
         for row in range(table.rows()):
             value_rect = ink_rect(table.cellAt(row, 0))
             label_rect = ink_rect(table.cellAt(row, 1))
             self.assertFalse(value_rect.isEmpty())
             self.assertFalse(label_rect.isEmpty())
             self.assertGreaterEqual(label_rect.left() - value_rect.right(), -2)
-            self.assertLessEqual(label_rect.left() - value_rect.right(), 12)
+            right_edges.append(label_rect.right())
+        self.assertLessEqual(max(right_edges) - min(right_edges), 2)
         cash_cell, total_cell = table.cellAt(cash), table.cellAt(total)
         cash_value = ink_rect(table.cellAt(cash_cell.row(), 0))
         total_value = ink_rect(table.cellAt(total_cell.row(), 0))
@@ -208,7 +210,7 @@ class SaleDocumentTest(unittest.TestCase):
               f"gap={gap:.2f}, width={width:.2f}", flush=True)
         self.assertAlmostEqual(cash_value.right(), total_value.right(), delta=2)
         self.assertGreaterEqual(gap, -2)
-        self.assertLessEqual(gap, 12)
+        self.assertAlmostEqual(ink_rect(cash_cell).right(), total_label.right(), delta=2)
         print(f"MORV-440-PRINT fixture: pages={pages}, body={body.size().height()}, limit={body_h}",
               flush=True)
         clause = body.find("نص تجريبي للبند")
@@ -222,6 +224,35 @@ class SaleDocumentTest(unittest.TestCase):
             for y in range(0, image.height() // 4, 3)
             for x in range(0, image.width(), 3)
         ), "shared blue title or logo must survive rendering")
+
+    def test_agreement_prints_saved_seller_not_current_identity(self):
+        from dataclasses import replace
+        from morv.infra import shop
+        from morv.infra.installment_clauses import ClauseSet
+        from morv.ui import print_doc, printing
+
+        old = shop.Shop(name="اسم تجاري سابق", phone="01000000000", legal_kind="company",
+                        legal_name="شركة محفوظة", company_form="شركة شخص واحد",
+                        representative_name="مدير سابق", representative_role="مدير مفوض",
+                        commercial_register="12345", whatsapp="01000000002", hours="ساعات سابقة")
+        contract = replace(printing.sample_installment_contract(ClauseSet()), id=5,
+                           seller=shop.identity_snapshot(old))
+        doc = printing.installment_contract_document(contract)
+        current = shop.Shop(name="هوية حالية مختلفة", phone="01000000001",
+                            whatsapp="01000000003", hours="ساعات حالية")
+        shape = print_doc.SHAPES["a4"]
+        body = print_doc.render(current, doc, shape).toPlainText()
+        for value in ("شركة محفوظة", "مدير سابق", "12345", "اسم تجاري سابق", "ساعات سابقة"):
+            self.assertIn(value, body)
+        self.assertNotIn("هوية حالية مختلفة", body)
+        self.assertNotIn("ساعات حالية", body)
+        width, height = print_doc.content_px(shape)
+        _, foot, _ = print_doc._page_documents(current, doc, shape, width, height)
+        self.assertIsNotNone(foot)
+        self.assertIn("ساعات سابقة", foot.toPlainText())
+        self.assertNotIn("ساعات حالية", foot.toPlainText())
+        legacy = printing.installment_contract_document(replace(contract, seller=None))
+        self.assertIn("لم تحفظ هويته", print_doc.render(current, legacy, shape).toPlainText())
 
     def test_contract_clause_size_is_bounded_and_single_page_has_no_number(self):
         from dataclasses import replace

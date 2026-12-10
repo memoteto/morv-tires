@@ -8,6 +8,7 @@ from PySide6.QtGui import QFont, QImage, QPageLayout, QPageSize, QPainter, QText
 from PySide6.QtPrintSupport import QPrinter
 
 from morv.core.money import fmt
+from morv.infra.shop import seller_fields
 from morv.ui import icons, theme
 
 BLUE = "#1F5FD6"
@@ -65,6 +66,8 @@ class Agreement:
     guarantor: tuple[tuple[str, str], ...]
     heading: str
     clauses: tuple[str, ...] | None
+    seller: dict | None = None
+    legacy_seller: bool = False
 
 
 @dataclass
@@ -207,7 +210,7 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
             + (_band(BLUE, 1.4) if not doc.agreement else ""))
 
 
-def _field_widths(entries, shape, *, emphasize_last=False, colon=False):
+def _field_widths(entries, shape, *, emphasize_last=False, colon=False, bold_labels=False):
     measure = QTextDocument()
     measure.setDocumentMargin(0)
     widths = [0, 0]
@@ -215,16 +218,16 @@ def _field_widths(entries, shape, *, emphasize_last=False, colon=False):
         last = emphasize_last and i == len(entries) - 1
         font = print_font(shape)
         font.setPointSizeF((11.5 if last else 9.5) * shape.scale)
-        font.setBold(last)
-        measure.setDefaultFont(font)
         for column, text in enumerate((str(label) + (":" if colon else ""), str(value))):
+            font.setBold(last or (bold_labels and column == 0))
+            measure.setDefaultFont(font)
             measure.setPlainText(text)
             measure.setTextWidth(-1)
             widths[column] = max(widths[column], int(measure.idealWidth()) + 1)
     return tuple(width + 8 for width in widths)
 
 
-def _compact_field_table(entries, shape, widths, *, emphasize_last=False, colon=False):
+def _compact_field_table(entries, shape, widths, *, emphasize_last=False, colon=False, bold_labels=False):
     if not entries:
         return ""
     label_width, value_width = widths
@@ -236,10 +239,11 @@ def _compact_field_table(entries, shape, widths, *, emphasize_last=False, colon=
         style = (f"color:{BLUE};font-weight:bold;font-size:{_pt(shape, 11.5)}" if last
                  else f"color:{INK};font-size:{_pt(shape, 9.5)}")
         suffix = ":&#8207;" if colon else ""
+        label_style = style + (";font-weight:bold" if bold_labels else "")
         rows.append(f"<tr><td width='{100 - label_percent}%' align='right' valign='top' dir='rtl' "
                     f"style='{style}'>{escape(str(value))}</td>"
-                    f"<td width='{label_percent}%' align='left' valign='top' dir='rtl' "
-                    f"style='{style}'>{escape(str(label))}{suffix}</td></tr>")
+                    f"<td width='{label_percent}%' align='right' valign='top' dir='rtl' "
+                    f"style='{label_style}'>{escape(str(label))}{suffix}</td></tr>")
     return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'>"
             f"{''.join(rows)}</table>")
 
@@ -471,10 +475,9 @@ def _agreement_section(title, shape):
             f"font-size:{_pt(shape, 12)}'>{escape(title)}</div>")
 
 
-def _agreement_card(title, entries, shape):
-    lines = "".join(f"<div dir='rtl' align='right' style='font-size:{_pt(shape, 10)}'>"
-                    f"<b>{escape(label)}:</b> {escape(str(value) or '—')}</div>"
-                    for label, value in entries)
+def _agreement_card(title, entries, shape, widths):
+    pairs = [(label, str(value) or "—") for label, value in entries]
+    lines = _compact_field_table(pairs, shape, widths, colon=True, bold_labels=True)
     return (f"<div dir='rtl' align='right' style='font-weight:bold;font-size:{_pt(shape, 11.5)}'>"
             f"{escape(title)}</div>{lines}")
 
@@ -510,19 +513,22 @@ def _side_by_side_details(doc, shape):
 
 def _agreement_body(shop, doc, shape, clause_size):
     agreement = doc.agreement
-    seller = (("الاسم", shop.name), ("العنوان", shop.address), ("الهاتف", shop.phone))
-    if shop.commercial_register:
-        seller += (("السجل التجاري", shop.commercial_register),)
-    if shop.tax_registered and shop.tax_id:
-        seller += (("الرقم الضريبي", shop.tax_id),)
-    left = _agreement_card("الطرف الثاني — المشتري", agreement.buyer, shape)
-    right = _agreement_card("الطرف الأول — البائع", seller, shape)
+    seller = seller_fields(shop)
+    half = int(content_px(shape)[0] * 0.49)
+    label_width = min(half // 2, max(_field_widths(entries, shape, colon=True, bold_labels=True)[0]
+                                    for entries in (agreement.buyer, seller)))
+    party_widths = (label_width, half - label_width)
+    left = _agreement_card("الطرف الثاني — المشتري", agreement.buyer, shape, party_widths)
+    right = _agreement_card("الطرف الأول — البائع", seller, shape, party_widths)
     parties = (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
                f"<td width='49%' valign='top'>{left}</td><td width='2%'></td>"
                f"<td width='49%' valign='top'>{right}</td></tr></table>")
     body = _sheet_head(shop, doc, shape) + _gap(4) + parties
+    if agreement.legacy_seller:
+        body += "<p dir='rtl'>بيانات البائع من الإعدادات الحالية؛ لم تحفظ هويته وقت اعتماد هذا العقد السابق.</p>"
     if agreement.guarantor:
-        body += _gap(6) + _agreement_card("الضامن", agreement.guarantor, shape)
+        body += _gap(6) + _agreement_card("الضامن", agreement.guarantor, shape,
+                                         (label_width, int(content_px(shape)[0]) - label_width))
     body += _agreement_section("الثمن وطريقة السداد", shape)
     body += _side_by_side_details(doc, shape)
     body += _agreement_section(agreement.heading, shape)
@@ -546,7 +552,14 @@ def _agreement_body(shop, doc, shape, clause_size):
     return body
 
 
+def _agreement_identity(shop, doc):
+    if doc.agreement and doc.agreement.seller is not None:
+        return replace(shop, **doc.agreement.seller)
+    return shop
+
+
 def _sheet_body(shop, doc, shape, *, clause_size=10.5):
+    shop = _agreement_identity(shop, doc)
     body = (_agreement_body(shop, doc, shape, clause_size) if doc.agreement else
             _sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
             + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape))
@@ -574,6 +587,7 @@ def footer_html(shop, shape: Shape, *, contact_in_header=False) -> str:
 def document_html(shop, doc: Document, shape: Shape, *, clause_size=10.5) -> str:
     if shape.roll:
         return body_html(shop, doc, shape)
+    shop = _agreement_identity(shop, doc)
     inner = (_sheet_body(shop, doc, shape, clause_size=clause_size)
              + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header))
     return _shell(inner)
@@ -655,6 +669,7 @@ def _fit_clause_size(shop, doc, shape, width_px, body_h):
 
 def _page_documents(shop, doc, shape, width_px, height_px):
     """One pagination path for printer and preview."""
+    shop = _agreement_identity(shop, doc)
     foot_html = footer_html(shop, shape, contact_in_header=doc.contact_in_header)
     foot = _layout(foot_html, shop, shape, width_px) if foot_html else None
     foot_h = (foot.size().height() + 8) if foot else 0
