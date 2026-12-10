@@ -10,7 +10,7 @@ from morv.core.money import MAX_MINOR, fmt
 from morv.infra import cash_closing, ledger, settings
 from morv.infra.db.connection import transaction
 from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
-from morv.infra.users import audit, has_permission
+from morv.infra.users import audit, has_permission, is_active_manager
 
 SUPPLIERS_ACCOUNT = "2110"
 PROTECTED_MONEY_ACCOUNTS = ledger.PROTECTED_MONEY_ACCOUNTS
@@ -717,7 +717,7 @@ def post_vat_movement(con: sqlite3.Connection, by, *, request_key: str, kind: st
 def set_bank_overdraft_allowance(con: sqlite3.Connection, by, account: str, amount: int, reason: str) -> int:
     """Manager-approved overdraft ceiling for a bank account; zero restores the no-overdraft default."""
     with transaction(con):
-        if by is None or not by.is_manager or not has_permission(con, by, "treasury.manage"):
+        if by is None or not is_active_manager(con, by) or not has_permission(con, by, "treasury.manage"):
             raise TreasuryError("تحديد سقف السحب على المكشوف للمدير فقط")
         if account not in ledger.BANK_ACCOUNTS:
             raise TreasuryError("السحب على المكشوف خاص بالحسابات البنكية")

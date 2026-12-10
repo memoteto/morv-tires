@@ -57,6 +57,7 @@ SETTINGS_GROUPS = (
     )),
     ("الإدارة المالية", "treasury", (
         ("partners", "الشركاء", "customers", "treasury.manage"),
+        ("bank_overdraft", "السحب على المكشوف", "treasury", "treasury.manage"),
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
         ("tax", "الضريبة", "reports", "tax.settings"),
         ("sales_options", "طرق الدفع وفئات الأسعار", "cash", "settings.edit"),
@@ -91,7 +92,7 @@ class SettingsPage(PageFrame):
         for title, icon_name, routes in SETTINGS_GROUPS:
             allowed = [r for r in routes if (r[3] is None or
                        (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
-                       and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
+                       and (r[0] not in ("email", "bank_overdraft") or users.is_active_manager(session.con, session.user))]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
@@ -130,6 +131,9 @@ class SettingsPage(PageFrame):
         if key == "sales_options":
             from morv.ui.sales_options_tab import SalesOptionsTab
             return SalesOptionsTab(self.session)
+        if key == "bank_overdraft":
+            from morv.ui.bank_overdraft_tab import BankOverdraftTab
+            return BankOverdraftTab(self.session)
         if key == "partners":
             from morv.ui.partners_tab import PartnersTab
             self.partners_tab = PartnersTab(self.session)
@@ -168,7 +172,7 @@ class SettingsPage(PageFrame):
         allowed = self.session.can_read if key == "audit" else self.session.can
         if permission is not None and not allowed(permission):
             return False
-        if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
+        if key in ("email", "bank_overdraft") and not users.is_active_manager(self.session.con, self.session.user):
             return False
         if self.destinations[key] is None:
             widget = self._build(key)
