@@ -130,7 +130,7 @@ class CreditAgingTest(_Base):
     def test_report_total_equals_customer_balance_on_random_histories(self):
         rnd = random.Random(7)
         customers = []
-        for n in range(8):
+        for _ in range(8):
             self.cust = self.customer(f"010000{rnd.randint(10000, 99999)}", rnd.choice((0, 30)))
             customers.append(self.cust)
             for __ in range(rnd.randint(2, 5)):
