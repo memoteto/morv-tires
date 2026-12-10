@@ -47,20 +47,22 @@ class InstallmentsUiTest(unittest.TestCase):
         self.addCleanup(p.deleteLater)
         return p
 
-    def test_dialog_previews_and_the_button_exists_without_posting(self):
+    def test_dialog_previews_and_empty_interest_actions_are_hidden(self):
         from morv.ui.interest_dialogs import InterestRecognitionDialog
         dlg = InterestRecognitionDialog(self.session, None, through="2026-11-30")
         self.addCleanup(dlg.deleteLater)
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
-        btn = self.page().list_page.interest_btn
-        self.assertTrue(btn.isEnabled() and not btn.isHidden())
+        page = self.page().list_page
+        self.assertTrue(page.interest_btn.isHidden())
+        self.assertTrue(page.reverse_interest_btn.isHidden())
 
-    def test_reverse_dialog_reverses_the_latest_month_and_the_button_is_shown(self):
+    def test_interest_actions_follow_recognition_and_reversal_without_reopening_page(self):
         from morv.core.sales_rules import Payment
-        from morv.infra import installments, interest_recognition, sales
+        from unittest.mock import patch
+        from morv.infra import installments, interest_review, sales
         from morv.infra.sales import SaleLineIn
-        from morv.ui.interest_dialogs import ReverseInterestDialog
+        from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
         empty = ReverseInterestDialog(self.session)
         self.addCleanup(empty.deleteLater)
         self.assertEqual(empty.model.rowCount(), 0)
@@ -71,22 +73,55 @@ class InstallmentsUiTest(unittest.TestCase):
         contract = installments.post_contract(
             self.con, self.admin, request_key="ui-ic-contract-2", sale_id=old.id, down=200000, rate_bp=1500, months=10,
             first_due="2025-08-13", national_id="29001011201234", down_method="cash", contract_date="2025-07-13")
-        interest_recognition.recognise_month(self.con, self.admin, contract_id=contract.id, period="2025-07",
-                                             entry_date="2025-09-15")
-        dlg = ReverseInterestDialog(self.session)
-        self.addCleanup(dlg.deleteLater)
-        self.assertEqual(dlg.model.rowCount(), 1)
-        self.assertFalse(dlg.reverse_btn.isEnabled())
         from PySide6.QtCore import QItemSelectionModel
-        dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
-            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
-        self.assertTrue(dlg.reverse_btn.isEnabled())
-        dlg.reason.setText("تاريخ خاطئ")
-        dlg.save()
-        self.assertIsNotNone(dlg.saved)
-        self.assertEqual(self.con.execute("SELECT count(*) FROM active_interest_recognitions").fetchone()[0], 0)
-        btn = self.page().list_page.reverse_interest_btn
-        self.assertTrue(btn.isEnabled() and not btn.isHidden())
+        from PySide6.QtWidgets import QDialog
+        with patch.object(interest_review, "default_through", return_value="2025-07-31"):
+            page = self.page().list_page
+            self.assertTrue(page.interest_btn.isEnabled())
+            self.assertFalse(page.interest_btn.isHidden())
+            self.assertTrue(page.reverse_interest_btn.isHidden())
+
+            def recognise(dialog):
+                self.assertEqual(len(dialog.items), 1)
+                self.assertEqual(dialog.items[0].contract_id, contract.id)
+                dialog.save()
+                self.assertEqual(dialog.saved.posted, 1)
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(InterestRecognitionDialog, "exec", autospec=True, side_effect=recognise):
+                page.interest_btn.click()
+            self.assertTrue(page.interest_btn.isHidden())
+            self.assertFalse(page.reverse_interest_btn.isHidden())
+            self.assertTrue(page.reverse_interest_btn.isEnabled())
+
+            # A search with no matching records does not hide a globally available action.
+            with patch.object(interest_review, "has_dialog_items",
+                              side_effect=AssertionError("search must not rerun review")):
+                page.search.setText("غير موجود")
+                page.reload()
+                self.assertFalse(page.reverse_interest_btn.isHidden())
+
+            def reverse(dialog):
+                self.assertEqual(dialog.model.rowCount(), 1)
+                self.assertFalse(dialog.reverse_btn.isEnabled())
+                dialog.view.selectionModel().select(dialog.proxy.index(0, 0),
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+                self.assertTrue(dialog.reverse_btn.isEnabled())
+                dialog.reason.setText("تاريخ خاطئ")
+                dialog.save()
+                self.assertIsNotNone(dialog.saved)
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(ReverseInterestDialog, "exec", autospec=True, side_effect=reverse):
+                page.reverse_interest_btn.click()
+            self.assertEqual(self.con.execute("SELECT count(*) FROM active_interest_recognitions").fetchone()[0], 0)
+            self.assertTrue(page.reverse_interest_btn.isHidden())
+            self.assertFalse(page.interest_btn.isHidden())
+
+            with patch.object(page, "can_edit", return_value=False):
+                page.refresh_interest_actions()
+                self.assertTrue(page.interest_btn.isHidden())
+                self.assertTrue(page.reverse_interest_btn.isHidden())
 
     def opened_form(self):
         p = self.page()

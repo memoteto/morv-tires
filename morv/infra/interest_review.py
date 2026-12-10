@@ -64,11 +64,12 @@ def _scheduled(con: sqlite3.Connection, contract_id: int, period: str, schedules
         return None
 
 
-def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> list[Item]:
-    """Interest of months ending on or before `through` that is not yet in the ledger, or sits after it."""
-    items: list[Item] = []
+def _contract_items(con: sqlite3.Connection, through: str, *, schedule_cache=None):
+    """Yield the same READY/BLOCKED items used by the recognition dialog, stopping on demand."""
     schedules = SHARED if schedule_cache is None else schedule_cache
-    contracts = con.execute("SELECT id, number, contract_date FROM installment_contracts ORDER BY id").fetchall()
+    contracts = con.execute(
+        "SELECT id, number, contract_date FROM installment_contracts "
+        "WHERE contract_date <= ? ORDER BY id", (through,))
     for cid, number, start in contracts:
         last_due = con.execute("SELECT max(due_date) FROM installment_rows WHERE contract_id=?",
                                (cid,)).fetchone()[0] or start
@@ -80,11 +81,21 @@ def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> lis
             try:
                 state = engine.evaluate(con, cid, period, end, simulated, _schedule_cache=schedules)
             except engine.RecognitionError as exc:
-                items.append(Item(cid, number, period, _scheduled(con, cid, period, schedules), BLOCKED, str(exc)))
+                yield Item(cid, number, period, _scheduled(con, cid, period, schedules), BLOCKED, str(exc))
                 break
             if state[0] == "ready":
                 simulated[period] = state[1]
-                items.append(Item(cid, number, period, state[1], READY))
+                yield Item(cid, number, period, state[1], READY)
+
+
+def has_dialog_items(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> bool:
+    """Does the recognition dialog have a ready or blocked month? No full review is built."""
+    return next(_contract_items(con, through, schedule_cache=schedule_cache), None) is not None
+
+
+def review(con: sqlite3.Connection, through: str, *, schedule_cache=None) -> list[Item]:
+    """Interest of months ending on or before `through` that is not yet in the ledger, or sits after it."""
+    items = list(_contract_items(con, through, schedule_cache=schedule_cache))
     for rcid, rnumber, period, amount, entry_date in con.execute(
             "SELECT r.contract_id, c.number, r.period, r.amount, r.entry_date FROM active_interest_recognitions r "
             "JOIN installment_contracts c ON c.id = r.contract_id ORDER BY r.contract_id, r.period"):
