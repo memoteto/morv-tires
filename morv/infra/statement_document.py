@@ -1,4 +1,6 @@
 """Build the same external-safe ledger statement for both communication channels."""
+from datetime import date
+
 from morv.infra import customer_statement, ledger, reports, supplier_statement
 
 
@@ -36,3 +38,13 @@ def build(con, kind, party_id, name, date_from, date_to):
                           (reports.DATE, reports.CODE, reports.TEXT, reports.MONEY, reports.MONEY, reports.MONEY),
                           tuple(rows), 2)
     return start, end, data, status, table
+
+
+def resolve_period(con, start, end):
+    """Resolve an open-ended statement period using the existing posted ledger bounds."""
+    today = date.today().isoformat()
+    if not start:
+        start = con.execute(
+            "SELECT min(entry_date) FROM journal_entries WHERE status='posted' AND entry_date<=?", (today,)
+        ).fetchone()[0] or today
+    return start, end or today

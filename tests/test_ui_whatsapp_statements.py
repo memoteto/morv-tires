@@ -243,7 +243,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 self.assertTrue(dlg.download_button.isEnabled())
                 dlg.tabs.setCurrentWidget(dlg.history_panel)
                 history = dlg.history_panel
-                self.assertTrue(wait_until(lambda: not history._loading and history.proxy.rowCount() == 1))
+                self.assertTrue(wait_until(lambda history=history: not history._loading and history.proxy.rowCount() == 1))
                 self.assertFalse(dlg.download_button.isEnabled())
                 history.view.selectionModel().select(history.proxy.index(0, 0),
                     QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)

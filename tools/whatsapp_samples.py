@@ -196,7 +196,7 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 from morv.ui.party_documents import PartyDocumentsDialog
                 inspected = []
 
-                def inspect_account(dialog):
+                def inspect_account(dialog, kind=kind, inspected=inspected):
                     dialog.show()
                     settle(app)
                     if dialog.tabs.currentWidget() is not dialog.statement_panel:

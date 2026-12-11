@@ -1,12 +1,12 @@
 """Select the ledger period once and reuse the safe statement projection for each channel."""
-from datetime import date, datetime
+from datetime import datetime
 
 from PySide6.QtWidgets import QDialog, QTabWidget
 
 from morv.core.email_policy import EmailError
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import (customer_statement, customers, email_documents, shop, statement_document,
-                        supplier_statement, suppliers, whatsapp_receipts)
+                        supplier_statement, suppliers, treasury_view, whatsapp_receipts)
 from morv.infra.reports import Table
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import print_doc, printing, report_export
@@ -82,13 +82,7 @@ class SupplierPaymentHistory(HistoryDialog):
     def _records(self, con):
         if not self.session.can_read("treasury.manage", con):
             return []
-        rows = con.execute(
-            "SELECT m.id,m.number,m.movement_date,m.kind,m.amount,m.memo,"
-            "EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) "
-            "FROM treasury_movements m WHERE m.supplier_id=? AND "
-            "(m.kind='supplier_payment' OR (m.kind='reversal' AND EXISTS("
-            "SELECT 1 FROM treasury_movements o WHERE o.id=m.reverses_id AND o.kind='supplier_payment'))) "
-            "ORDER BY m.movement_date DESC,m.id DESC", (self.identity,))
+        rows = treasury_view.supplier_payment_history(con, self.identity)
         return [HistoryRecord(("supplier_payment", identity),
                               (number, day, "سند سداد" if kind == "supplier_payment" else "عكس سند سداد",
                                amount, "معكوس" if reversed_ else "مرحّل"), False, memo or "")
@@ -155,12 +149,7 @@ class PartyDocumentsDialog(Modal):
         self._sync_actions()
 
     def _period(self, start, end):
-        today = date.today().isoformat()
-        if not start:
-            start = self.session.con.execute(
-                "SELECT min(entry_date) FROM journal_entries WHERE status='posted' AND entry_date<=?", (today,)
-            ).fetchone()[0] or today
-        return start, end or today
+        return statement_document.resolve_period(self.session.con, start, end)
 
     def _load_statement(self, start, end):
         if self.kind == "customer":

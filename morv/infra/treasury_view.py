@@ -78,3 +78,14 @@ def get_entry(con: sqlite3.Connection, line_id: int) -> EntryView:
         "SELECT l.account_code, a.name, l.debit, l.credit FROM journal_lines l "
         "JOIN accounts a ON a.code = l.account_code WHERE l.entry_id = ? ORDER BY l.line_no", (head[0],)).fetchall()
     return EntryView(head[1], head[2], head[3], head[4], head[5], head[6], tuple(lines))
+
+
+def supplier_payment_history(con: sqlite3.Connection, supplier_id: int) -> list[tuple]:
+    """Read one supplier's payment documents and reversals, newest first."""
+    return con.execute(
+        "SELECT m.id,m.number,m.movement_date,m.kind,m.amount,m.memo,"
+        "EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) "
+        "FROM treasury_movements m WHERE m.supplier_id=? AND "
+        "(m.kind='supplier_payment' OR (m.kind='reversal' AND EXISTS("
+        "SELECT 1 FROM treasury_movements o WHERE o.id=m.reverses_id AND o.kind='supplier_payment'))) "
+        "ORDER BY m.movement_date DESC,m.id DESC", (supplier_id,)).fetchall()
