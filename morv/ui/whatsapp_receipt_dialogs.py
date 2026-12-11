@@ -13,7 +13,7 @@ from morv.infra.email_documents import Ref, prepare
 from morv.core.email_policy import EmailError
 from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
-from morv.ui.whatsapp_documents import open_receipt_whatsapp
+from morv.ui.whatsapp_documents import add_installment_whatsapp, open_receipt_whatsapp
 from morv.ui.widgets import icon_button, muted, space_button_icon
 
 
@@ -108,8 +108,19 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
     def print_statement(self):
         view = installment_view.collection_view(self.session.con, self.contract_id)
         identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_statement_document(view),
-                              allow_export=True).exec()
+        def review():
+            if (not self.session.can_read("installments.manage")
+                    or installment_view.collection_view(self.session.con, self.contract_id) != view
+                    or print_doc.a4_identity(shop.load(self.session.con)) != identity):
+                raise printing.PrintError("تغير المستند أو صلاحية عرضه؛ أعد فتحه")
+
+        dialog = printing.PrintPreview(self, identity, printing.installment_statement_document(view),
+                                       allow_export=True, review=review)
+        try:
+            add_installment_whatsapp(dialog, self.session, "installment_schedule", self.contract_id, review)
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def update_selection(self, *_args):
         record = self.selected()

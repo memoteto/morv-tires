@@ -6,7 +6,15 @@ from morv.core.money import to_latin
 
 from morv.core.whatsapp import WhatsAppError, normalize_phone, render_message
 
+INSTALLMENT_DOCUMENT_LABELS = {
+    "installment_contract": "عقد التقسيط الأصلي",
+    "installment_bundle": "العقد مع جدول الأقساط الأصلي",
+    "installment_schedule": "كشف حالة سداد الأقساط",
+}
+
 DEFAULT_TEMPLATES = {
+    **{kind: "مرحبًا {اسم_العميل}،\nنرفق " + label + " للعقد {رقم_العقد}.\n{اسم_المحل}"
+       for kind, label in INSTALLMENT_DOCUMENT_LABELS.items()},
     "purchase_request": ("السادة / {اسم_المورد}،\nنرفق طلب الشراء رقم {رقم_الطلب} بتاريخ {تاريخ_الطلب}.\n"
                          "الأصناف المطلوبة:\n{الأصناف}\n{اسم_المحل}"),
     "sale_quote": ("مرحبًا {اسم_العميل}،\nنرفق عرض السعر رقم {رقم_العرض}، صالح حتى {صالح_حتى}.\n"
@@ -40,6 +48,7 @@ _STATEMENT = {"بداية_الفترة", "نهاية_الفترة", "الرصي�
 _RECEIPT = _COMMON | {"اسم_العميل", "رقم_الإيصال", "التاريخ", "المبلغ_المحصل", "طريقة_الدفع"}
 _RETURN = _COMMON | {"رقم_المرتجع", "التاريخ", "ضريبة_المرتجع"}
 _ALLOWED = {
+    **{kind: _COMMON | {"اسم_العميل", "رقم_العقد"} for kind in INSTALLMENT_DOCUMENT_LABELS},
     "purchase_request": _COMMON | {"اسم_المورد", "رقم_الطلب", "تاريخ_الطلب", "الأصناف"},
     "sale_quote": _COMMON | {"اسم_العميل", "رقم_العرض", "التاريخ", "صالح_حتى", "الإجمالي"},
     "sale_return": _RETURN | {"اسم_العميل", "رقم_الفاتورة", "تفاصيل_التسوية", "إجمالي_المرتجع"},

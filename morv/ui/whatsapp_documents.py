@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
-from morv.infra import whatsapp_receipts, whatsapp_returns
+from morv.infra import whatsapp_installments, whatsapp_receipts, whatsapp_returns
+from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
@@ -188,6 +189,72 @@ class SaleWhatsAppPreview(_AttachmentWhatsAppPreview):
         with sale_attachment(self.session.con, self.session.user, self.sale_id,
                              data.customer_id, data.phone) as (prepared, _doc, path):
             yield prepared, path
+
+
+class InstallmentWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, contract_id, parent=None, *, review=None):
+        self.kind, self.contract_id = kind, contract_id
+        self.review = review or (lambda: None)
+        recipient = whatsapp_installments.recipient(session.con, session.user, kind, contract_id)
+        label = INSTALLMENT_DOCUMENT_LABELS[kind]
+        super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
+        if kind != "installment_schedule":
+            self.body.addWidget(muted("قد يتضمن العقد الرقم القومي وبيانات الضامن؛ تحقق من المستلم قبل الإرفاق."))
+
+    def _prepare(self, selected):
+        if not self.session.can("whatsapp.communicate"):
+            raise WhatsAppError("لا تملك صلاحية التواصل عبر واتساب")
+        try:
+            self.review()
+        except (printing.PrintError, ValueError, LookupError, OSError) as error:
+            raise WhatsAppError(str(error)) from error
+        return whatsapp_installments.prepare(self.session.con, self.session.user, self.kind,
+                                             self.contract_id, self.recipient.customer_id, selected)
+
+    @staticmethod
+    def _document(data):
+        if data.kind == "installment_schedule":
+            return printing.installment_statement_document(data.document)
+        return printing.installment_contract_document(data.document, combined=data.kind == "installment_bundle")
+
+    def _render_preview(self, data):
+        dialog = printing.PrintPreview(self, print_doc.a4_identity(data.shop), self._document(data))
+        dialog.print_btn.hide()
+        return dialog
+
+    def _filename(self, data):
+        return f"{data.document.number}-{data.kind}"
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        doc = self._document(prepared)
+        identity = print_doc.a4_identity(prepared.shop)
+        with temporary_pdf(self._filename(prepared), lambda path: print_doc.write_pdf(
+                identity, doc, path, "a4")) as path:
+            yield prepared, path
+
+
+def add_installment_whatsapp(dialog, session, kind, contract_id, review):
+    """Register just the displayed installment document, through the central Send menu."""
+    if not session.can("whatsapp.communicate") or session.trial_demo:
+        return
+    try:
+        whatsapp_installments.recipient(session.con, session.user, kind, contract_id)
+    except WhatsAppError:
+        return
+
+    def open_preview():
+        review()
+        if not session.can("whatsapp.communicate") or session.trial_demo:
+            raise WhatsAppError("لا تملك صلاحية التواصل عبر واتساب")
+        preview = InstallmentWhatsAppPreview(session, kind, contract_id, dialog, review=review)
+        try:
+            preview.exec()
+        finally:
+            preview.deleteLater()
+
+    return dialog.add_send_action("واتساب", open_preview)
 
 
 class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):

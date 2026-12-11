@@ -3,6 +3,7 @@ import json
 import re
 
 from morv.core.money import fmt
+from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
 from morv.core.profit_rules import fmt_percent
 from morv.core.text import ltr
 from morv.core.security import PERMISSIONS
@@ -28,6 +29,7 @@ ENTITIES = {
     "rfq_award": "اعتماد عرض مورد", "whatsapp.contact": "محاولة تواصل واتساب",
 }
 PURPOSES = {
+    **INSTALLMENT_DOCUMENT_LABELS,
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",

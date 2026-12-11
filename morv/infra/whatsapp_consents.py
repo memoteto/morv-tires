@@ -2,14 +2,14 @@
 from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError, normalize_phone
-from morv.core.whatsapp_policy import confirmed_phone
+from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS, confirmed_phone
 from morv.infra.db.connection import read_snapshot, transaction
 from morv.infra.users import audit, require
 
 _PARTIES = {
     "customer": ("customers", "mobile2", "customers.manage",
                  ("sale", "customer_statement", "installment_reminder", "customer_receipt", "installment_receipt",
-                  "sale_return", "sale_quote")),
+                  "sale_return", "sale_quote", *INSTALLMENT_DOCUMENT_LABELS)),
     "supplier": ("suppliers", "phone2", "suppliers.manage", ("supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
                   "supplier_offer", "supplier_award")),
 }

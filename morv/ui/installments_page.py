@@ -310,11 +310,12 @@ class ContractsPage(ListPage):
              lambda: self.preview_contract(row_id, combined=True), True),
         ]), primary=primary, spaced_icons=True)
 
-    def _open_contract_document(self, contract_id, load, render):
+    def _open_contract_document(self, contract_id, load, render, kind):
         from morv.infra import shop
         from morv.infra.db.connection import DatabaseFailure
         from morv.ui import print_doc, printing
         from morv.ui.email_documents import can_open, open_documents
+        from morv.ui.whatsapp_documents import add_installment_whatsapp
         from morv.ui.widgets import info
         if not self.session.can_read("installments.manage"):
             return
@@ -334,6 +335,7 @@ class ContractsPage(ListPage):
             info(self, "المستند", str(error), error=True)
             return
         try:
+            add_installment_whatsapp(dialog, self.session, kind, contract_id, review)
             if can_open(self.session, "installment_schedule", contract_id):
                 def email():
                     review()
@@ -346,12 +348,13 @@ class ContractsPage(ListPage):
     def preview_statement(self, contract_id):
         from morv.ui import printing
         self._open_contract_document(contract_id, installment_view.collection_view,
-                                     printing.installment_statement_document)
+                                     printing.installment_statement_document, "installment_schedule")
 
     def preview_contract(self, contract_id, *, combined=False):
         from morv.ui import printing
         self._open_contract_document(contract_id, installment_view.get_contract,
-                                     lambda contract: printing.installment_contract_document(contract, combined=combined))
+                                     lambda contract: printing.installment_contract_document(contract, combined=combined),
+                                     "installment_bundle" if combined else "installment_contract")
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog

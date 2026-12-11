@@ -83,7 +83,8 @@ class ConsentTest(unittest.TestCase):
         options = consents.recipient_options(self.con, self.admin, "customer", self.customer)
         self.assertEqual(options.phones, ("+201000000011", "+201100000011"))
         self.assertEqual(options.purposes, ("sale", "customer_statement", "installment_reminder",
-                                            "customer_receipt", "installment_receipt", "sale_return", "sale_quote"))
+                                            "customer_receipt", "installment_receipt", "sale_return", "sale_quote",
+                                            "installment_contract", "installment_bundle", "installment_schedule"))
         supplier = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
         self.assertEqual(supplier.purposes, ("supplier_statement", "supplier_rfq", "purchase_return",
                                              "purchase_request", "supplier_offer", "supplier_award"))
@@ -258,10 +259,11 @@ class ConsentTest(unittest.TestCase):
         saved = customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
         state = consents.card_state(self.con, self.admin, "customer", c.id)
         self.assertTrue(state.checked)
-        self.assertEqual(len(state.grants), 14)
+        self.assertEqual(len(state.grants), 20)
         self.assertEqual({purpose for _, _, purpose in state.grants},
                          {"sale", "customer_statement", "installment_reminder",
-                          "customer_receipt", "installment_receipt", "sale_return", "sale_quote"})
+                          "customer_receipt", "installment_receipt", "sale_return", "sale_quote",
+                          "installment_contract", "installment_bundle", "installment_schedule"})
         self.assertTrue(saved.whatsapp_ok)
         self.assertEqual(self.status(), first)
         with self.assertRaises(WhatsAppError):
