@@ -71,10 +71,12 @@ class SaleReturnUiTest(unittest.TestCase):
             dialog.show()
             self.assertTrue(wait_until(lambda: dialog.footer.isVisible()))
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertIn("واتساب", buttons)
-            self.assertIsNone(buttons["واتساب"].menu())
-            self.assertTrue(buttons["واتساب"].isEnabled())
-            buttons["واتساب"].click()
+            self.assertIn("إرسال", buttons)
+            self.assertNotIn("واتساب", buttons)
+            actions = buttons["إرسال"].menu().actions()
+            self.assertEqual([a.text() for a in actions], ["واتساب"])
+            self.assertTrue(actions[0].isEnabled())
+            actions[0].trigger()
             verified.append(True)
             dialog.hide()
             return QDialog.DialogCode.Rejected

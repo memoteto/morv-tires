@@ -154,7 +154,8 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                     history.click()
                     opened.assert_called_once()
                     self.assertEqual(opened.call_args.args[:4], (page, self.session, kind, identity))
-                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_party_documents") as opened:
+                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_party_documents",
+                           return_value=False) as opened:
                     statement.click()
                     opened.assert_called_once_with(page, self.session, kind, identity)
 
@@ -214,6 +215,50 @@ class StatementWhatsAppUiTest(unittest.TestCase):
             party_documents.show_statement(None, self.session, "customer", f.customer,
                                            "2026-11-01", "2026-11-30")
         self.assertEqual(verified, [True])
+
+    def test_account_history_uses_selected_posted_document_without_consent(self):
+        from PySide6.QtCore import QItemSelectionModel
+        from morv.infra import customer_receipts, treasury
+        from morv.ui.party_documents import PartyDocumentsDialog
+        from morv.ui.session import Session
+        from tests.qt_app import wait_until
+
+        f = self.fixture
+        receipt = customer_receipts.post_receipt(f.con, f.admin, request_key="account-receipt-test",
+            customer_id=f.customer, amount=4000, method="cash", receipt_date="2026-11-04")
+        partner = treasury.add_partner(f.con, f.admin, "Account test funding")
+        treasury.post_movement(f.con, f.admin, request_key="account-capital-test", kind="partner_capital",
+            amount=300000, memo="Funding", partner_id=partner.id, money_account="1110", movement_date="2026-11-01")
+        payment = treasury.post_movement(f.con, f.admin, request_key="account-payment-test", kind="supplier_payment",
+            amount=75000, memo="Payment", money_account="1110", supplier_id=f.supplier, movement_date="2026-11-06")
+        before = tuple(f.con.iterdump())
+        session = Session(f.con, f.admin)
+        for kind, identity, expected, number in (
+                ("customer", f.customer, receipt.id, receipt.number),
+                ("supplier", f.supplier, payment.id, payment.number)):
+            with self.subTest(kind=kind):
+                dlg = own_widget(self, PartyDocumentsDialog(session, kind, identity))
+                dlg.show()
+                self.assertIs(dlg.tabs.currentWidget(), dlg.statement_panel)
+                self.assertTrue(dlg.download_button.isEnabled())
+                dlg.tabs.setCurrentWidget(dlg.history_panel)
+                history = dlg.history_panel
+                self.assertTrue(wait_until(lambda: not history._loading and history.proxy.rowCount() == 1))
+                self.assertFalse(dlg.download_button.isEnabled())
+                history.view.selectionModel().select(history.proxy.index(0, 0),
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+                self.assertEqual(dlg._target().id, expected)
+                self.assertTrue(dlg.download_button.isEnabled())
+                self.assertTrue(dlg.send_button.isHidden(), "no receipt consent or email")
+                self.assertEqual(dlg._context()[3], number)
+                with tempfile.TemporaryDirectory() as folder:
+                    destination = Path(folder) / "receipt.pdf"
+                    with patch("morv.ui.printing.QFileDialog.getSaveFileName",
+                               return_value=(str(destination), "PDF (*.pdf)")):
+                        dlg.download_button.menu().actions()[0].trigger()
+                    self.assertTrue(destination.read_bytes().startswith(b"%PDF-"))
+                dlg.close()
+        self.assertEqual(tuple(f.con.iterdump()), before)
 
     def test_revocation_during_picker_preserves_existing_pdf(self):
         from morv.infra import users

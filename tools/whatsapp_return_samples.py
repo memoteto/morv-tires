@@ -97,9 +97,12 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
             dialog.show()
             settle(app)
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            if "واتساب" not in buttons or not buttons["واتساب"].isEnabled():
+            control = buttons.get("إرسال")
+            if control is None or not control.isEnabled() or control.menu() is None:
                 raise RuntimeError(f"audit: missing return communication inside document at {tag}")
-            control = buttons["واتساب"]
+            channels = [a for a in control.menu().actions() if a.isVisible() and a.isEnabled()]
+            if [a.text() for a in channels] != ["واتساب"]:
+                raise RuntimeError(f"audit: missing authorized WhatsApp return channel at {tag}")
             if not dialog.rect().contains(QRect(control.mapTo(dialog, QPoint()), control.size())):
                 raise RuntimeError(f"audit: clipped return communication inside document at {tag}")
             capture(dialog, app, out, f"dlg_sales_return_document_{tag}", report, dialog=True, screen_h=screen_h)

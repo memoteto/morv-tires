@@ -176,7 +176,7 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 settle(app)
                 listing.show_preview_id(party.id)
                 settle(app)
-                labels = ("سجل التواصل", "عرض المستند")
+                labels = ("سجل التواصل", "الحساب")
                 groups = [buttons for _, buttons in listing._action_groups
                           if any(button.text() in labels for button in buttons)]
                 if len(groups) != 1 or tuple(button.text() for button in groups[0]) != labels:
@@ -192,6 +192,40 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 if needed <= available and (history.y() != statement.y() or history.x() <= statement.x()):
                     raise RuntimeError(f"audit: communication row not RTL {kind} at {tag}")
                 capture(win, app, out, f"page_wa_party_actions_{kind}_{tag}", report)
+                from unittest.mock import patch
+                from morv.ui.party_documents import PartyDocumentsDialog
+                inspected = []
+
+                def inspect_account(dialog):
+                    dialog.show()
+                    settle(app)
+                    if dialog.tabs.currentWidget() is not dialog.statement_panel:
+                        raise RuntimeError(f"audit: account did not open directly on statement at {tag}")
+                    if not dialog.statement_panel.view.isVisible() or not dialog.download_button.isEnabled():
+                        raise RuntimeError(f"audit: account statement missing at {tag}")
+                    for control in (dialog.preview_button, dialog.download_button, dialog.send_button):
+                        if (not control.isVisible() or not control.isEnabled()
+                                or not dialog.footer.rect().contains(
+                                    QRect(control.mapTo(dialog.footer, QPoint()), control.size()))):
+                            raise RuntimeError(f"audit: account action clipped at {tag}")
+                    if dialog.statement_panel.isWindow() or dialog.history_panel.isWindow():
+                        raise RuntimeError(f"audit: account opened another window at {tag}")
+                    capture(dialog, app, out, f"dlg_party_account_{kind}_{tag}", report,
+                            dialog=True, screen_h=screen_h)
+                    dialog.tabs.setCurrentWidget(dialog.history_panel)
+                    settle(app)
+                    if dialog.download_button.isEnabled() or dialog.preview_button.isEnabled():
+                        raise RuntimeError(f"audit: history permits export without selection at {tag}")
+                    capture(dialog, app, out, f"dlg_party_history_{kind}_{tag}", report,
+                            dialog=True, screen_h=screen_h)
+                    dialog.hide()
+                    inspected.append(True)
+                    return 0
+
+                with patch.object(PartyDocumentsDialog, "exec", autospec=True, side_effect=inspect_account):
+                    statement.click()
+                if inspected != [True]:
+                    raise RuntimeError(f"audit: account workspace was not reviewed at {tag}")
             finally:
                 listing.hide_preview()
                 win.nav.setCurrentRow(previous_nav)
