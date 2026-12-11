@@ -181,6 +181,26 @@ def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = 
     return image
 
 
+def to_printer(table, printer, *, shop, printed_at, operator=""):
+    """Use the same paginated report painter at the configured printer resolution."""
+    if not printer.setPageLayout(_page_layout(table)):
+        raise OSError("تعذر ضبط ورق التقرير")
+    reference = _page_layout(table).paintRectPixels(_DPI)
+    rect = printer.pageLayout().paintRectPixels(printer.resolution())
+    if reference.width() <= 0 or rect.width() <= 0 or rect.height() <= 0:
+        raise OSError("مساحة الطباعة غير صالحة")
+    scale = min(rect.width() / reference.width(), rect.height() / reference.height())
+    painter = QPainter(printer)
+    if not painter.isActive():
+        raise OSError("تعذّر فتح الطابعة")
+    try:
+        painter.scale(scale, scale)
+        _paint_pages(table, shop, printed_at, operator, painter,
+                     reference.width(), reference.height(), printer.newPage)
+    finally:
+        painter.end()
+
+
 def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "",
                printed_at: str | None = None) -> None:
     writer = QPdfWriter(path)

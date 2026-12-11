@@ -1,5 +1,6 @@
 """Reports screen: a report picker, period and account controls, and CSV or PDF export."""
 from pathlib import Path
+from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
@@ -11,11 +12,11 @@ from morv.core.text import ltr
 from morv.infra import income_statement, ledger, reports, shop
 from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
-from morv.ui import report_export, tokens
+from morv.ui import printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
 from morv.ui.listpage import ListPage
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, muted
+from morv.ui.widgets import DateEdit, icon_button, muted, space_button_icon
 from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
@@ -103,7 +104,8 @@ class ReportsPage(ListPage):
         self.range_labels = (muted("من"), muted("إلى"))
         self.compare_box = QCheckBox("مقارنة بالفترة السابقة")
         self.export_csv_btn = QPushButton("تصدير Excel")
-        self.export_pdf_btn = QPushButton("طباعة / PDF")
+        self.export_pdf_btn = icon_button("عرض المستند", "fa6-file-pdf")
+        space_button_icon(self.export_pdf_btn)
         row.addWidget(muted("التقرير"))
         row.addWidget(self.report_combo)
         row.addWidget(self.account_combo)
@@ -121,7 +123,7 @@ class ReportsPage(ListPage):
         self.from_edit.editingFinished.connect(self.reload)
         self.to_edit.editingFinished.connect(self.reload)
         self.export_csv_btn.clicked.connect(self.export_csv)
-        self.export_pdf_btn.clicked.connect(self.export_pdf)
+        self.export_pdf_btn.clicked.connect(self.preview_document)
         return host
 
     def _fill_report_combo(self) -> None:
@@ -224,6 +226,7 @@ class ReportsPage(ListPage):
         self.preview_subtitle.hide()
         self.preview_footer.hide()
         self.more_btn.hide()
+        self.export_csv_btn.hide()
         self.export_csv_btn.setEnabled(False)
         self.export_pdf_btn.setEnabled(False)
         self.count_label.setText(message)
@@ -294,6 +297,8 @@ class ReportsPage(ListPage):
             keep_id = None
         self.table = rows.table
         self._loaded_period = rows.period
+        # Keep direct streaming spreadsheet export for the potentially large journal.
+        self.export_csv_btn.setVisible(self.table.key == "journal")
         self._apply_columns(self.table)
         super()._on_fetch_done(rows, err, keep_id, gen)
         self.export_csv_btn.setEnabled(self.table is not None and not self._exporting)
@@ -402,6 +407,54 @@ class ReportsPage(ListPage):
             self.export_csv_to(path)
         else:
             self.export_xlsx_to(path)
+
+    def preview_document(self):
+        if self._exporting or not self._guarded(self.table):
+            return
+        actor = self.session.user
+        selected, period = self.table, self._loaded_period
+        branding = shop.load(self.session.con)
+
+        def show(table):
+            def review():
+                reports.require_table(self.session.con, actor, table)
+                if (self.table is not selected or self._loaded_period != period
+                        or shop.load(self.session.con) != branding):
+                    raise printing.PrintError("تغير التقرير أو بيانات المحل؛ أعد فتح المستند")
+
+            review()
+            operator = actor.display_name
+
+            def spreadsheet(kind):
+                review()
+                path, _ = QFileDialog.getSaveFileName(self, "حفظ التقرير", f"report-{table.key}.{kind}",
+                                                      f"{kind.upper()} (*.{kind})")
+                if not path:
+                    return
+                if Path(path).suffix.lower() != "." + kind:
+                    raise printing.PrintError("اختر امتداد الملف الصحيح")
+                review()
+                writer = reports.to_csv if kind == "csv" else lambda data, target: report_export.export_xlsx(
+                    data, target, shop=branding, operator=operator)
+                reports.export_for(self.session.con, actor, table, path, writer)
+
+            dialog = printing.ReportPreview(self, table, branding, datetime.now().strftime("%Y-%m-%d %H:%M"),
+                operator, allow_export=True, allow_print=True, review=review, filename=f"report-{table.key}",
+                downloads=[("Excel", lambda: spreadsheet("xlsx"), True), ("CSV", lambda: spreadsheet("csv"), True)])
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
+
+        if selected.key == "journal":
+            start, end = period
+            self._run_export(lambda con: reports.build_for(con, actor, "journal", start, end, full=True), show)
+        else:
+            try:
+                show(selected)
+            except (ReportError, printing.PrintError, OSError, ValueError) as error:
+                self._check_access()
+                refuse(self, str(error), "التقارير")
 
     def export_pdf(self) -> None:
         if not self._guarded(self.table):

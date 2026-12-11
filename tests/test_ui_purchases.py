@@ -385,6 +385,7 @@ class PurchasesUiTest(unittest.TestCase):
             self.app.processEvents()
             button = next(b for b in dialog.footer.findChildren(QPushButton) if b.text() == "تحميل")
             self.assertEqual([a.text() for a in button.menu().actions()], ["PDF", "صورة PNG"])
+            self.assertTrue(dialog.print_btn.isVisible())
             verified.append(True)
             dialog.hide()
             return 0

@@ -51,7 +51,7 @@
   ["purchases_page.py","PurchaseForm._add_row","plus_btn = QPushButton(\"+\")",1],
   ["purchases_page.py","PurchaseForm._add_row","del_btn = QPushButton()",1],
   ["reports_page.py","ReportsPage.extra_header","self.export_csv_btn = QPushButton(\"تصدير Excel\")",1],
-  ["reports_page.py","ReportsPage.extra_header","self.export_pdf_btn = QPushButton(\"طباعة / PDF\")",1],
+  ["reports_page.py","ReportsPage.extra_header","self.export_pdf_btn = icon_button(\"عرض المستند\", \"fa6-file-pdf\")",1],
   ["sales_page.py","SalesPage.build_preview","btn = QPushButton(label)",1],
   ["sales_page.py","SalesPage.build_preview","btn = QPushButton(\"مرتجع من الفاتورة\")",1],
   ["settings_page.py","SettingsPage.__init__","button = icon_button(label, icon)",1],

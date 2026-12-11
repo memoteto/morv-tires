@@ -80,10 +80,10 @@ def _one(con, sql, args):
 
 
 def _logo_digest(identity):
-    path = identity.logo_path if identity.show_logo else None
-    if path is None:
-        return ""
     try:
+        path = identity.logo_path if identity.show_logo else None
+        if path is None:
+            return ""
         with Path(path).open("rb") as stream:
             digest = sha256()
             while chunk := stream.read(65536):

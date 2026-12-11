@@ -75,6 +75,33 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertEqual((self.tmp / "a.pdf").read_bytes()[:4], b"%PDF")
         self.assertEqual(self.shown, [])
 
+    def test_document_preview_rechecks_rights_before_every_download(self):
+        from morv.ui import printing
+        from PySide6.QtWidgets import QPushButton
+        page = self.page(self.user_session("document", ["reports.view", "items.cost_view"]), "sales_profit")
+        verified = []
+
+        def inspect(dialog):
+            dialog.show()
+            self.app.processEvents()
+            actions = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+            self.assertEqual(set(actions), {"طباعة", "تحميل"})
+            formats = actions["تحميل"].menu().actions()
+            self.assertEqual([a.text() for a in formats], ["PDF", "صورة PNG", "Excel", "CSV"])
+            self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+            with patch("morv.ui.printing.QFileDialog.getSaveFileName") as picker:
+                for action in formats:
+                    action.trigger()
+                picker.assert_not_called()
+            self.assertTrue(dialog.notice.text())
+            verified.append(True)
+            dialog.hide()
+            return 0
+
+        with patch.object(printing.ReportPreview, "exec", autospec=True, side_effect=inspect):
+            page.preview_document()
+        self.assertEqual(verified, [True])
+
     def test_stock_valuation_is_refused_without_cost_right_and_exports_stay_off(self):
         page = self.page(self.user_session("viewer2", ["reports.view"]), "stock_valuation")
         self.assertIsNone(page.table)

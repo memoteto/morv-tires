@@ -239,7 +239,7 @@ class PurchasesListPage(ListPage):
             review()
             dialog = printing.ReportPreview(self, purchase_view.document_table(inv), identity,
                 datetime.now().strftime("%Y-%m-%d %H:%M"), self.session.user.display_name,
-                allow_export=True, review=review, filename=inv.number)
+                allow_export=True, allow_print=True, review=review, filename=inv.number)
         except (printing.PrintError, ValueError, OSError, LookupError) as error:
             info(self, "المستند", str(error), error=True)
             return

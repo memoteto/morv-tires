@@ -510,8 +510,8 @@ class PrintPreview(_PagedPreview):
         try:
             self._review_document()
             send(self.shop, self.doc)
-        except (PrintError, ValueError, LookupError, DatabaseFailure) as e:
-            self.print_btn.setText(str(e))
+        except (PrintError, ValueError, LookupError, DatabaseFailure, OSError) as e:
+            self.notice.show_message(str(e))
             return
         self.printed = True
         self.accept()
@@ -519,13 +519,15 @@ class PrintPreview(_PagedPreview):
 
 class ReportPreview(_PagedPreview):
     def __init__(self, parent, table, shop, printed_at, operator="", *, allow_export=False,
-                 review=None, filename="document", downloads=(), whatsapp=None, email=None):
+                 review=None, filename="document", downloads=(), whatsapp=None, email=None,
+                 allow_print=False):
         self.table, self.shop = table, shop
         self.printed_at, self.operator = printed_at, operator
         self.filename = filename
         self._review_document = review or (lambda: None)
         pages, render = self._report_spec(table, shop, printed_at, operator)
-        super().__init__(parent, table.title, pages, render)
+        super().__init__(parent, table.title, pages, render,
+                         print_action=self._print if allow_print else None)
         if allow_export:
             self.add_download_actions([
                 ("PDF", self.save_pdf, True),
@@ -552,6 +554,17 @@ class ReportPreview(_PagedPreview):
             self._review_document()
             save_pdf_file(source, path)
         self.notice.show_message("تم حفظ المستند", "success")
+
+    def _print(self):
+        try:
+            self._review_document()
+            printer = printer_for(self.shop)
+            report_export.to_printer(self.table, printer, shop=self.shop,
+                                     printed_at=self.printed_at, operator=self.operator)
+        except (PrintError, ValueError, LookupError, DatabaseFailure, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
 
     @staticmethod
     def _report_spec(table, shop, printed_at, operator):
