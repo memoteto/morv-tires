@@ -13,7 +13,7 @@ from morv.ui import guidance_dialog
 from morv.ui.guidance_dialog import confirm_warnings
 from morv.ui.funding_dialog import post_with_funding
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted
+from morv.ui.widgets import DateEdit, ask, danger_button, form, ltr_edit, muted, set_financial_difference
 
 # kind -> (label of the money account row, label of the counterpart row or None)
 _ROWS = {
@@ -323,15 +323,17 @@ class CloseDialog(Modal):
         self.cancel_btn.clicked.connect(self.cancel_last)
         self.body.addWidget(self.cancel_btn)
         self.add_footer("إقفال الصندوق", self.save)
+        self._diff()
         self.counted.setFocus()
 
     def _diff(self) -> None:
         try:
             diff = parse_money(self.counted.text()) - self._book
         except MoneyError:
-            self.diff_label.setText("—")
+            set_financial_difference(self.diff_label, None, "—")
             return
-        self.diff_label.setText(ltr(fmt(diff)) + (" (عجز)" if diff < 0 else " (زيادة)" if diff > 0 else " (مطابق)"))
+        text = ltr(fmt(diff)) + (" (عجز)" if diff < 0 else " (زيادة)" if diff > 0 else " (مطابق)")
+        set_financial_difference(self.diff_label, diff, text)
 
     def save(self) -> None:
         try:
@@ -443,15 +445,17 @@ class SafeCountDialog(Modal):
         self.cancel_btn.clicked.connect(self.cancel_last)
         self.body.addWidget(self.cancel_btn)
         self.add_footer("حفظ الجرد", self.save)
+        self._diff()
         self.counted.setFocus()
 
     def _diff(self) -> None:
         try:
             diff = parse_money(self.counted.text()) - self._book
         except MoneyError:
-            self.diff_label.setText("—")
+            set_financial_difference(self.diff_label, None, "—")
             return
-        self.diff_label.setText(ltr(fmt(diff)) + (" (عجز)" if diff < 0 else " (زيادة)" if diff > 0 else " (مطابق)"))
+        text = ltr(fmt(diff)) + (" (عجز)" if diff < 0 else " (زيادة)" if diff > 0 else " (مطابق)")
+        set_financial_difference(self.diff_label, diff, text)
 
     def save(self) -> None:
         try:

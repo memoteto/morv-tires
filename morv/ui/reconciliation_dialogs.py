@@ -10,7 +10,7 @@ from morv.infra import bank_reconciliation as br
 from morv.infra import ledger, treasury_view
 from morv.infra.bank_reconciliation import ReconciliationError
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted
+from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted, set_financial_difference
 
 
 class ReconciliationDialog(Modal):
@@ -85,13 +85,13 @@ class ReconciliationDialog(Modal):
         try:
             diff = parse_money(self.statement.text()) - book
         except (MoneyError, TypeError):
-            self.diff_label.setText("—")
+            set_financial_difference(self.diff_label, None, "—")
             return
         side = "الكشف أعلى من البرنامج" if diff > 0 else "الكشف أقل من البرنامج" if diff < 0 else "متطابق"
         self.fee_box.setVisible(diff < 0)
         if diff >= 0:
             self.fee_box.setChecked(False)
-        self.diff_label.setText(f"{ltr(fmt(diff))} ({side})")
+        set_financial_difference(self.diff_label, diff, f"{ltr(fmt(diff))} ({side})")
 
     def save(self) -> None:
         try:

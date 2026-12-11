@@ -2,6 +2,7 @@
 import uuid
 from datetime import date, timedelta
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLineEdit
 
 from morv.core.money import fmt
@@ -9,7 +10,8 @@ from morv.core.text import ltr
 from morv.infra import bank_reconciliation, ledger, period_lock, users
 from morv.infra.period_lock import LockError
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, danger_button, document_detail, form, muted
+from morv.ui import summary_widgets
+from morv.ui.widgets import DateEdit, Notice, danger_button, form, muted
 
 
 class PeriodLockDialog(Modal):
@@ -38,8 +40,15 @@ class PeriodLockDialog(Modal):
             f.setRowVisible(field, False)
             self._approval_fields[account] = field
         self.body.addLayout(f)
-        self.blockers = document_detail()
-        self.body.addWidget(self.blockers)
+        self.blocker_heading = summary_widgets.section("موانع القفل", "fa6-circle-exclamation")
+        self.warning_heading = summary_widgets.section("تنبيهات لا تمنع القفل", "fa6-triangle-exclamation")
+        self.blockers = Notice()
+        self.warnings = Notice()
+        for heading, notice in ((self.blocker_heading, self.blockers), (self.warning_heading, self.warnings)):
+            self.body.addWidget(heading)
+            notice.setTextFormat(Qt.TextFormat.PlainText)
+            notice.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.body.addWidget(notice)
         self.through.editingFinished.connect(self._check)
         self.unlock_btn = danger_button("فتح آخر قفل")
         self.unlock_btn.setVisible(latest is not None)
@@ -69,15 +78,21 @@ class PeriodLockDialog(Modal):
         try:
             day = ledger.valid_date(self.through.text().strip())
         except ledger.LedgerError:
-            self.blockers.setPlainText("")
+            self._show_checks([], [])
             self._refresh_approvals(None)
             return
         self._refresh_approvals(day)
         found = period_lock.blockers(self.session.con, day)
         notes = period_lock.warnings(self.session.con, day)
-        if notes:
-            found += ["تنبيهات لا تمنع القفل:"] + [f"   • {n}" for n in notes]
-        self.blockers.setPlainText("\n".join(found))
+        self._show_checks(found, notes)
+
+    def _show_checks(self, found, notes) -> None:
+        # The central modal scrolls only if the full content cannot fit; no nested text scroller.
+        self.blocker_heading.setVisible(bool(found))
+        self.warning_heading.setVisible(bool(notes))
+        self.blockers.show_message("\n".join(found), "error")
+        self.warnings.show_message("\n".join(notes), "warn")
+        self.request_content_fit()
 
     def save(self) -> None:
         approvals = tuple(

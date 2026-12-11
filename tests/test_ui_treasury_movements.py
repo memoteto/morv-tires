@@ -114,6 +114,40 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(treasury.supplier_owed(self.con, supplier.id), -1000)
         self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 1000)])
 
+    def test_financial_difference_states_use_shared_theme_colours(self):
+        from PySide6.QtGui import QColor, QPalette
+        from morv.core.money import fmt
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui import theme, tokens
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.treasury_dialogs import CloseDialog, SafeCountDialog
+        from morv.ui.widgets import dispose
+
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "treasury_movement", 901, "اختبار",
+                              [("1130", 1000, 0), ("1210", 1000, 0), ("1110", 0, 2000)])
+        self.addCleanup(theme.apply, self.app)
+        for dark, palette in ((False, tokens.LIGHT), (True, tokens.DARK)):
+            theme.apply(self.app, dark)
+            for factory in (CloseDialog, SafeCountDialog, ReconciliationDialog):
+                dlg = factory(self.session)
+                self.addCleanup(dispose, dlg, self.app)
+                dlg.show()
+                book = dlg._shown_book if factory is ReconciliationDialog else dlg._book
+                field = dlg.statement if factory is ReconciliationDialog else dlg.counted
+                for delta, tone, colour in ((0, "success", "success"), (100, "warn", "warn"),
+                                            (-100, "danger", "danger")):
+                    field.setText(fmt(book + delta).replace(",", ""))
+                    self.app.processEvents()
+                    self.assertEqual(dlg.diff_label.property("financialTone"), tone)
+                    self.assertEqual(dlg.diff_label.palette().color(QPalette.ColorRole.WindowText),
+                                     QColor(palette[colour]))
+                field.setText("")
+                self.app.processEvents()
+                self.assertEqual(dlg.diff_label.property("financialTone"), "neutral")
+                dlg.close()
+
     def test_bank_reconciliation_dialog_shows_difference_and_saves(self):
         from morv.infra import bank_reconciliation, ledger
         from morv.infra.db.connection import transaction

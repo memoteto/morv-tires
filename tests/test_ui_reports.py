@@ -688,6 +688,29 @@ class ReportsPageTest(unittest.TestCase):
     def test_cashier_sees_nothing(self):
         self.assertEqual(self.page(self.cashier_session).model.rows, [])
 
+    def test_lock_dialog_separates_blockers_and_nonblocking_warnings(self):
+        from unittest import mock
+        from morv.ui.period_dialogs import PeriodLockDialog
+        from morv.ui.widgets import dispose
+
+        with mock.patch("morv.infra.period_lock.blockers", return_value=["مانع اختبار"]), \
+                mock.patch("morv.infra.period_lock.warnings", return_value=["تنبيه اختبار"]):
+            dlg = PeriodLockDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        self.assertEqual(dlg.blockers.text(), "مانع اختبار")
+        self.assertEqual(dlg.warnings.text(), "تنبيه اختبار")
+        self.assertEqual(dlg.blockers.objectName(), "noticeError")
+        self.assertEqual(dlg.warnings.objectName(), "noticeWarn")
+        self.assertFalse(dlg.blocker_heading.isHidden())
+        self.assertFalse(dlg.warning_heading.isHidden())
+        dlg._show_checks([], ["تنبيه مستقل"])
+        self.assertTrue(dlg.blocker_heading.isHidden())
+        self.assertTrue(dlg.blockers.isHidden())
+        self.assertFalse(dlg.warnings.isHidden())
+        dlg._show_checks([], [])
+        self.assertTrue(dlg.warning_heading.isHidden())
+        self.assertTrue(dlg.warnings.isHidden())
+
     def test_lock_dialog_locks_and_reports_page_shows_it(self):
         from morv.infra import ledger
         from morv.ui.period_dialogs import PeriodLockDialog
@@ -736,7 +759,7 @@ class ProfitUiTest(unittest.TestCase):
         self.old = old
 
     def test_share_dialog_distribution_dialog_and_permissions(self):
-        from morv.infra import profit, treasury
+        from morv.infra import ledger, profit, treasury
         from morv.ui.partners_tab import PartnersTab
         from morv.ui.profit_dialogs import DistributionDialog, ShareSetDialog
         from morv.ui.widgets import dispose
@@ -751,8 +774,23 @@ class ProfitUiTest(unittest.TestCase):
         dd = DistributionDialog(self.session)
         self.addCleanup(dispose, dd, self.app)
         self.assertIsNotNone(dd._preview)
+        self.assertFalse(dd.submit_btn.isEnabled())
         dd.memo.setText("توزيع")
+        self.assertTrue(dd.submit_btn.isEnabled())
+        dd.amount.setText("0")
+        self.assertFalse(dd.submit_btn.isEnabled())
+        dd.amount.setText("1001")
+        self.assertFalse(dd.submit_btn.isEnabled())
+        dd.amount.setText("1000")
+        self.assertTrue(dd.submit_btn.isEnabled())
         from unittest import mock
+        with mock.patch("morv.infra.ledger.locked_through", return_value=None):
+            dd.through.clear()
+            self.assertIsNone(dd._preview)
+            self.assertFalse(dd.submit_btn.isEnabled())
+            self.assertIn("اقفل الفترة أولًا", dd.info.text())
+        dd.through.setText(ledger.locked_through(self.con))
+        self.assertTrue(dd.submit_btn.isEnabled())
         with mock.patch("morv.ui.profit_dialogs.ask", return_value=True):
             dd.save()
         self.assertIsNotNone(dd.saved)

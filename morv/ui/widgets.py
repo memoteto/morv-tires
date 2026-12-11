@@ -532,6 +532,16 @@ class PasswordEdit(QWidget):
         self.edit.clear()
 
 
+def set_financial_difference(label: QLabel, difference: int | None, text: str) -> None:
+    """Shared financial state colours; an invalid value clears any previous state."""
+    tone = ("neutral" if difference is None else "danger" if difference < 0
+            else "warn" if difference > 0 else "success")
+    label.setProperty("financialTone", tone)
+    label.style().unpolish(label)
+    label.style().polish(label)
+    label.setText(text)
+
+
 class Notice(QLabel):
     def __init__(self):
         super().__init__()

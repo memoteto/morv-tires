@@ -108,7 +108,10 @@ class CustomerStatementDialog(Modal):
             col.setContentsMargins(14, 10, 14, 10)
             col.setSpacing(4)
             value.setObjectName("statementKpiValue")
-            col.addWidget(muted(title))
+            caption = muted(title)
+            if value is self.kpi_balance:
+                self.balance_caption = caption
+            col.addWidget(caption)
             col.addWidget(value)
             kpis.addWidget(card, 1)
         self.body.addLayout(kpis)
@@ -117,6 +120,11 @@ class CustomerStatementDialog(Modal):
         self.opening_label = muted("")
         opening_row.addWidget(self.opening_label)
         opening_row.addStretch(1)
+        self.order_filter = QComboBox()
+        self.order_filter.addItem("الأحدث أولًا", "newest")
+        self.order_filter.addItem("الأقدم أولًا", "oldest")
+        self.order_filter.setAccessibleName("ترتيب حركات الحساب")
+        opening_row.addWidget(self.order_filter)
         self.body.addLayout(opening_row)
         section_title = QLabel("حركات الحساب")
         section_title.setObjectName("statementSectionTitle")
@@ -168,6 +176,7 @@ class CustomerStatementDialog(Modal):
 
         self.period_filter.currentIndexChanged.connect(self._period_changed)
         self.movement_filter.currentIndexChanged.connect(self._filter_rows)
+        self.order_filter.currentIndexChanged.connect(self._filter_rows)
         self.date_from.dateChanged.connect(self._custom_date_changed)
         self.date_to.dateChanged.connect(self._custom_date_changed)
         self.reload()
@@ -208,6 +217,8 @@ class CustomerStatementDialog(Modal):
             rows = [r for r in rows if r.debit > 0]
         elif kind == "credit":
             rows = [r for r in rows if r.credit > 0]
+        if self.order_filter.currentData() == "newest":
+            rows = tuple(reversed(rows))  # balances were calculated in ledger order, never recalculate here
         self.model.reset_rows([(r.date, r.doc, r.text, r.debit, r.credit, r.balance) for r in rows])
         self.empty_panel.setVisible(not rows)
 
@@ -229,6 +240,8 @@ class CustomerStatementDialog(Modal):
         self.strip.setText(ltr(statement.mobile) if statement.mobile else "")
         self.kpi_debit.setText(f"{ltr(fmt(statement.debit_total))} جنيه")
         self.kpi_credit.setText(f"{ltr(fmt(statement.credit_total))} جنيه")
+        self.balance_caption.setText("الرصيد غير المسدد" if statement.closing > 0 else
+                                     "رصيد مستحق للعميل" if statement.closing < 0 else "مسدد بالكامل")
         self.kpi_balance.setText(f"{ltr(fmt(statement.closing))} جنيه")
         self.opening_label.setText(f"رصيد أول المدة: {ltr(fmt(statement.opening))} جنيه")
         self._filter_rows()
