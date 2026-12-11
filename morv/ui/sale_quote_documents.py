@@ -96,10 +96,10 @@ class QuoteDocumentPreview(printing._PagedPreview):
             self.save_btn.setToolTip("استعد العرض قبل حفظ نسخة منه")
         if (active and not historical and quote["state"] in ("draft", "sent", "accepted") and not quote["expired"]
                 and quote["customer_id"] is not None and session.can("whatsapp.communicate")):
-            self.add_document_action("واتساب", "fa6-whatsapp", self.share)
+            self.add_send_action("واتساب", self.share)
         from morv.ui.email_documents import can_open
         if active and not historical and can_open(session, "sale_quote", quote["quote_id"]):
-            self.add_document_action("البريد", "fa6-envelope", self.share_email)
+            self.add_send_action("البريد", self.share_email)
         if not active:
             self.notice.show_message("عرض محفوظ للمعاينة فقط؛ استعده قبل التصدير أو المشاركة", "warn")
 

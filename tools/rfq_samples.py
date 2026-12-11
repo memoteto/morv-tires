@@ -493,8 +493,10 @@ def capture(out):
                             if share_sample:
                                 from PySide6.QtWidgets import QPushButton
                                 buttons = {b.text(): b for b in root.footer.findChildren(QPushButton) if b.isVisible()}
-                                if set(buttons) != {'تحميل','واتساب','البريد','نسخة داخلية'}:
+                                if set(buttons) != {'تحميل','إرسال','نسخة داخلية'}:
                                     raise RuntimeError(f'{tag}: sharing footer actions missing: {list(buttons)}')
+                                if [a.text() for a in buttons['إرسال'].menu().actions() if a.isVisible()] != ['واتساب', 'البريد']:
+                                    raise RuntimeError(f'{tag}: sharing channels missing')
                                 menu = buttons['تحميل'].menu()
                                 if menu is None or [a.text() for a in menu.actions()] != ['PDF', 'صورة PNG']:
                                     raise RuntimeError(f'{tag}: download formats missing')

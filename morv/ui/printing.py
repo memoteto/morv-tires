@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QScrollArea
 from pathlib import Path
 
 from morv.core.money import fmt
@@ -216,8 +216,7 @@ class _PagedPreview(Modal):
         self.preview_area.viewport().installEventFilter(self)
         self.body.addWidget(self.preview_area, 1)
         row = QHBoxLayout()
-        close = QPushButton("إغلاق")
-        close.clicked.connect(self.reject)
+        self._send_button = None
         self.print_btn = icon_button("طباعة", "fa6-print")
         # Even a hidden, unsupported action must belong to this dialog.
         self.print_btn.setParent(self)
@@ -226,11 +225,14 @@ class _PagedPreview(Modal):
             self.print_btn.clicked.connect(print_action)
         else:
             self.print_btn.hide()
-        self.zoom_btn = QPushButton("تكبير")
+        self.zoom_btn = icon_button("تكبير", "fa6-magnifying-glass")
+        space_button_icon(self.zoom_btn)
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.toggled.connect(self._fit_page)
-        self.previous_btn = QPushButton("السابقة")
-        self.next_btn = QPushButton("التالية")
+        self.previous_btn = icon_button("السابقة", "fa6-chevron-right")
+        self.next_btn = icon_button("التالية", "fa6-chevron-left")
+        for control in (self.previous_btn, self.next_btn):
+            space_button_icon(control)
         self.page_number = QLabel()
         self.previous_btn.clicked.connect(lambda: self._show_page(self.page_index - 1))
         self.next_btn.clicked.connect(lambda: self._show_page(self.page_index + 1))
@@ -239,13 +241,13 @@ class _PagedPreview(Modal):
         if print_action is not None:
             space_button_icon(self.print_btn)
             self.add_footer_widget(self.print_btn)
-        row.addWidget(close)
         row.addStretch(1)
-        row.addWidget(self.zoom_btn)
         row.addWidget(self.previous_btn)
         row.addWidget(self.page_number)
         row.addWidget(self.next_btn)
-        self.body.addLayout(row)
+        row.addWidget(self.zoom_btn)
+        row.addStretch(1)
+        self.body.insertLayout(0, row)
         self._fit_timer = QTimer(self, singleShot=True, interval=0)
         self._fit_timer.timeout.connect(self._fit_page)
         self._show_page(0)
@@ -270,12 +272,34 @@ class _PagedPreview(Modal):
     def add_download_actions(self, entries, *, enabled=True):
         return self.add_document_menu("تحميل", "fa6-download", entries, enabled=enabled)
 
+    def _send_menu(self):
+        if self._send_button is None:
+            self._send_button = self.add_document_menu("إرسال", "fa6-share-nodes", [])
+        return self._send_button.menu()
+
+    def _sync_send_button(self):
+        self._send_button.setVisible(any(action.isVisible() for action in self._send_button.menu().actions()))
+
+    def add_send_action(self, caption, callback, *, enabled=True):
+        action = self._send_menu().addAction(caption)
+        action.setEnabled(enabled)
+        action.triggered.connect(lambda _checked=False: self._run_document_action(callback))
+        action.changed.connect(self._sync_send_button)
+        self._sync_send_button()
+        return action
+
     def add_whatsapp_actions(self, entries):
         if len(entries) == 1:
             _label, callback, enabled = entries[0]
-            return self.add_document_action("واتساب", "fa6-whatsapp", callback, enabled=enabled)
+            return self.add_send_action("واتساب", callback, enabled=enabled)
         if entries:
-            return self.add_document_menu("واتساب", "fa6-whatsapp", entries)
+            menu = self._send_menu().addMenu("واتساب")
+            for label, callback, enabled in entries:
+                action = menu.addAction(label)
+                action.setEnabled(enabled)
+                action.triggered.connect(lambda _checked=False, fn=callback: self._run_document_action(fn))
+            self._sync_send_button()
+            return menu.menuAction()
         return None
 
     def _run_document_action(self, callback):
@@ -483,9 +507,9 @@ class PrintPreview(_PagedPreview):
                 *downloads,
             ])
         if whatsapp is not None:
-            self.add_document_action("واتساب", "fa6-whatsapp", whatsapp)
+            self.add_send_action("واتساب", whatsapp)
         if email is not None:
-            self.add_document_action("البريد", "fa6-envelope", email)
+            self.add_send_action("البريد", email)
 
     def save_pdf(self):
         self._review_document()
@@ -536,9 +560,9 @@ class ReportPreview(_PagedPreview):
                 *downloads,
             ])
         if whatsapp is not None:
-            self.add_document_action("واتساب", "fa6-whatsapp", whatsapp)
+            self.add_send_action("واتساب", whatsapp)
         if email is not None:
-            self.add_document_action("البريد", "fa6-envelope", email)
+            self.add_send_action("البريد", email)
 
     def save_pdf(self):
         self._review_document()

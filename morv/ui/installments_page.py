@@ -338,7 +338,7 @@ class ContractsPage(ListPage):
                 def email():
                     review()
                     open_documents(dialog, self.session, "installment_schedule", contract_id)
-                dialog.add_document_action("البريد", "fa6-envelope", email)
+                dialog.add_send_action("البريد", email)
             dialog.exec()
         finally:
             dialog.deleteLater()

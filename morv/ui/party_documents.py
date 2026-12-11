@@ -45,7 +45,7 @@ def show_statement(parent, session, kind, identity, start, end):
                 def share():
                     review()
                     open_statement_whatsapp(dialog, session, kind, identity, period=(start, end))
-                dialog.add_document_action("واتساب", "fa6-whatsapp", share)
+                dialog.add_send_action("واتساب", share)
             ref = email_documents.Ref(f"{kind}_statement", identity, start=start, end=end)
             try:
                 email_documents.prepare(session.con, session.user, ref)
@@ -55,7 +55,7 @@ def show_statement(parent, session, kind, identity, start, end):
                 def email():
                     review()
                     open_ref(dialog, session, ref)
-                dialog.add_document_action("البريد", "fa6-envelope", email)
+                dialog.add_send_action("البريد", email)
         dialog.exec()
     finally:
         dialog.deleteLater()

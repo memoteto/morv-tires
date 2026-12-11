@@ -194,11 +194,12 @@ class StatementWhatsAppUiTest(unittest.TestCase):
             dialog.show()
             self.app.processEvents()
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"طباعة", "تحميل", "واتساب"})
+            self.assertEqual(set(buttons), {"طباعة", "تحميل", "إرسال"})
+            self.assertEqual([a.text() for a in buttons["إرسال"].menu().actions()], ["واتساب"])
             self.assertIn("2026-11-01", dialog.table.subtitle)
             self.assertIn("2026-11-30", dialog.table.subtitle)
             with patch("morv.ui.party_documents.open_statement_whatsapp") as opened:
-                buttons["واتساب"].click()
+                buttons["إرسال"].menu().actions()[0].trigger()
                 opened.assert_called_once_with(dialog, self.session, "customer", f.customer,
                                                period=("2026-11-01", "2026-11-30"))
             users.set_permission(f.con, f.admin, f.cashier.id, "reports.view", False)

@@ -27,6 +27,42 @@ class DocumentImagesTest(unittest.TestCase):
         self.assertTrue(preview.isAncestorOf(preview.print_btn))
         self.assertTrue(preview.print_btn.isHidden())
 
+    def test_toolbar_and_send_menu_reuse_preview_geometry(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui import printing
+        from tests.qt_app import wait_until
+
+        assert_no_widget_leaks(self)
+        image = QImage(200, 300, QImage.Format.Format_RGB32)
+        image.fill(0xFFFFFFFF)
+        calls = []
+        preview = own_widget(self, printing._PagedPreview(None, "معاينة", 2, lambda _: image))
+        preview.show()
+        self.assertTrue(wait_until(lambda: preview.zoom_btn.isVisible()))
+        self.assertTrue(preview.close_btn.isVisible())
+        self.assertNotIn("إغلاق", [b.text() for b in preview.findChildren(QPushButton)])
+        self.assertLess(preview.zoom_btn.mapTo(preview, QPoint()).y(),
+                        preview.preview_area.mapTo(preview, QPoint()).y())
+        self.assertFalse(preview.zoom_btn.icon().isNull())
+        preview.next_btn.click()
+        self.assertEqual(preview.page_index, 1)
+        preview.previous_btn.click()
+        self.assertEqual(preview.page_index, 0)
+        preview.zoom_btn.click()
+        self.assertTrue(preview.zoom_btn.isChecked())
+        self.assertEqual(preview.zoom_btn.text(), "ملاءمة الصفحة")
+        wa = preview.add_send_action("واتساب", lambda: calls.append("wa"))
+        email = preview.add_send_action("البريد", lambda: calls.append("email"))
+        self.assertEqual([a.text() for a in preview._send_button.menu().actions()], ["واتساب", "البريد"])
+        wa.trigger()
+        email.trigger()
+        self.assertEqual(calls, ["wa", "email"])
+        email.setVisible(False)
+        wa.setVisible(False)
+        self.assertTrue(preview._send_button.isHidden())
+
     def test_png_and_numbered_archive_preserve_every_page(self):
         from PySide6.QtGui import QImage, QColor
         from morv.ui import printing

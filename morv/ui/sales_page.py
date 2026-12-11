@@ -195,7 +195,7 @@ class SalesPage(ListPage):
                     actions.append(("مرتجعات البيع", guarded(lambda: self.preview_returns(inv.id)), True))
                 dialog.add_whatsapp_actions(actions)
                 if can_open(self.session, "sale", inv.id):
-                    dialog.add_document_action("البريد", "fa6-envelope",
+                    dialog.add_send_action("البريد",
                         guarded(lambda: open_documents(dialog, self.session, "sale", inv.id)))
             dialog.exec()
         finally:

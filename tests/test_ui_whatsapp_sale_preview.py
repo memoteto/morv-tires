@@ -87,7 +87,9 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
                 dialog.show()
                 self.assertTrue(wait_until(lambda: dialog.footer.isVisible()))
                 labels = {b.text() for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-                self.assertEqual(labels, {"طباعة", "تحميل"} | ({"واتساب"} if eligible else set()))
+                self.assertEqual(labels, {"طباعة", "تحميل"} | ({"إرسال"} if eligible else set()))
+                if eligible:
+                    self.assertEqual([a.text() for a in dialog._send_button.menu().actions()], ["واتساب"])
                 verified.append(True)
                 dialog.hide()
                 return 0

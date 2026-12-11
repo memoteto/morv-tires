@@ -291,7 +291,9 @@ class ReceiptUiTest(unittest.TestCase):
             self.assertFalse(dialog.internal)
             self.assertGreater(dialog.preview_area.viewport().height(), 0)
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"تحميل", "واتساب", "البريد", "نسخة داخلية"})
+            self.assertEqual(set(buttons), {"تحميل", "إرسال", "نسخة داخلية"})
+            self.assertEqual([a.text() for a in buttons["إرسال"].menu().actions() if a.isVisible()],
+                             ["واتساب", "البريد"])
             self.assertEqual([a.text() for a in buttons["تحميل"].menu().actions()], ["PDF", "صورة PNG"])
             for control in buttons.values():
                 bounds = QRect(control.mapTo(dialog, QPoint()), control.size())

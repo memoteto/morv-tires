@@ -87,9 +87,9 @@ class SavedDocumentsDialog(printing._PagedPreview):
         self.email_button = None
         if not internal:
             if session.can("whatsapp.communicate"):
-                self.add_document_action("واتساب", "fa6-whatsapp", self.whatsapp)
+                self.add_send_action("واتساب", self.whatsapp)
             if session.can("email.communicate"):
-                self.email_button = self.add_document_action("البريد", "fa6-envelope", self.email)
+                self.email_button = self.add_send_action("البريد", self.email)
             self.add_document_action("نسخة داخلية", "fa6-eye", self.open_internal)
         self._sync_actions()
 
