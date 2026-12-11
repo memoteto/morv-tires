@@ -41,7 +41,7 @@ class InstallmentDocumentUiTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 verified = []
 
-                def absent(dialog):
+                def absent(dialog, verified=verified):
                     self.assertTrue(dialog._send_button is None or not any(
                         action.text() == "واتساب" for action in dialog._send_button.menu().actions()))
                     verified.append(True)
@@ -52,7 +52,7 @@ class InstallmentDocumentUiTest(unittest.TestCase):
                 self.assertEqual(verified, [True])
                 self.f.grant(kind)
 
-                def inspect(dialog, kind=kind):
+                def inspect(dialog, kind=kind, verified=verified):
                     actions = dialog._send_button.menu().actions()
                     action, = (a for a in actions if a.text() == "واتساب")
                     self.assertTrue(action.isEnabled())
