@@ -258,14 +258,25 @@ class _PagedPreview(Modal):
         self.add_footer_widget(button)
         return button
 
-    def add_download_actions(self, entries, *, enabled=True):
+    def add_document_menu(self, caption, icon, entries, *, enabled=True):
         """The caller supplies authorised document operations, never inferred permissions."""
-        button = menu_button("تحميل", [(label, lambda fn=callback: self._run_document_action(fn), allowed)
-                                        for label, callback, allowed in entries], "fa6-download")
+        button = menu_button(caption, [(label, lambda fn=callback: self._run_document_action(fn), allowed)
+                                        for label, callback, allowed in entries], icon)
         space_button_icon(button)
         button.setEnabled(enabled)
         self.add_footer_widget(button)
         return button
+
+    def add_download_actions(self, entries, *, enabled=True):
+        return self.add_document_menu("تحميل", "fa6-download", entries, enabled=enabled)
+
+    def add_whatsapp_actions(self, entries):
+        if len(entries) == 1:
+            _label, callback, enabled = entries[0]
+            return self.add_document_action("واتساب", "fa6-whatsapp", callback, enabled=enabled)
+        if entries:
+            return self.add_document_menu("واتساب", "fa6-whatsapp", entries)
+        return None
 
     def _run_document_action(self, callback):
         try:
@@ -507,9 +518,40 @@ class PrintPreview(_PagedPreview):
 
 
 class ReportPreview(_PagedPreview):
-    def __init__(self, parent, table, shop, printed_at, operator=""):
+    def __init__(self, parent, table, shop, printed_at, operator="", *, allow_export=False,
+                 review=None, filename="document", downloads=(), whatsapp=None, email=None):
+        self.table, self.shop = table, shop
+        self.printed_at, self.operator = printed_at, operator
+        self.filename = filename
+        self._review_document = review or (lambda: None)
         pages, render = self._report_spec(table, shop, printed_at, operator)
         super().__init__(parent, table.title, pages, render)
+        if allow_export:
+            self.add_download_actions([
+                ("PDF", self.save_pdf, True),
+                ("صورة PNG" if pages == 1 else "صور PNG (ZIP)",
+                 lambda: self.save_preview_images(filename, self._review_document), True),
+                *downloads,
+            ])
+        if whatsapp is not None:
+            self.add_document_action("واتساب", "fa6-whatsapp", whatsapp)
+        if email is not None:
+            self.add_document_action("البريد", "fa6-envelope", email)
+
+    def save_pdf(self):
+        self._review_document()
+        path, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.filename + ".pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        if Path(path).suffix.lower() != ".pdf":
+            raise PrintError("اختر اسم ملف ينتهي بـ PDF")
+        self._review_document()
+        with temporary_pdf(self.filename, lambda target: report_export.export_pdf(
+                self.table, target, shop=self.shop, operator=self.operator,
+                printed_at=self.printed_at)) as source:
+            self._review_document()
+            save_pdf_file(source, path)
+        self.notice.show_message("تم حفظ المستند", "success")
 
     @staticmethod
     def _report_spec(table, shop, printed_at, operator):

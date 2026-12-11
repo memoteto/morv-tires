@@ -358,13 +358,13 @@ class RfqPage(ListPage):
         if progress['approved']:
             history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),True))
         self.record_feature_actions([
-            ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
-            ('purchase.offers.documents','نسخة داخلية' if internal else 'مشاركة العرض',
+            ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-pen',editable),
+            ('purchase.offers.documents','عرض المستند',
              lambda:self.offer_documents(offer_id,quote['id'],internal=internal),
-             'fa6-eye' if internal else 'fa6-share-nodes',True),
+             'fa6-file-pdf',True),
             ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
              'fa6-lock',editable and quote['state']=='offered')],
-            more=('المزيد','fa6-chevron-left',history))
+            more=('المزيد',None,history))
 
         for button in self.preview_footer.findChildren(QPushButton):
             space_button_icon(button)

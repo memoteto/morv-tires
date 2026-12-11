@@ -76,7 +76,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         page = self.destroy_on_cleanup(SaleQuotesPage(self.session))
         page.show_preview_id(quote["quote_id"])
         buttons = [button for _, group in page._action_groups for button in group]
-        self.assertEqual([b.text() for b in buttons], ["معاينة العرض", "إجراءات العرض"])
+        self.assertEqual([b.text() for b in buttons], ["عرض المستند", "إجراءات العرض"])
         self.assertEqual([action.text() for action in buttons[1].menu().actions()], [
             "تعديل عرض السعر", "سجل الإصدارات والحالات", "تأكيد إرسال العرض",
             "تسجيل موافقة العميل", "تسجيل رفض العميل", "إلغاء عرض السعر", "حذف المسودة",

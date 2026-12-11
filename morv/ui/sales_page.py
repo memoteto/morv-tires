@@ -1,6 +1,6 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QPushButton, QStackedWidget, QTabWidget
+from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -10,7 +10,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
 from morv.ui.sales_presentation import PAYMENT_LABELS
-from morv.ui.widgets import muted_icon, space_button_icon
+from morv.ui.widgets import muted_icon
 
 class SalesPage(ListPage):
     cache_column_widths = True
@@ -103,37 +103,10 @@ class SalesPage(ListPage):
             reasons = [(ltr(r[0]), r[3]) for r in inv.returns if r[3]]
             if reasons:
                 self.summary_details(reasons)
-        buttons = []
-        for label, handler in (("طباعة", self.print_sale), ("معاينة الطباعة", self.preview_sale)):
-            btn = QPushButton(label)
-            btn.clicked.connect(lambda _=False, h=handler: h(inv))
-            buttons.append(btn)
+        specs = [("sale.document", "عرض المستند", lambda: self.preview_sale(inv), "fa6-file-pdf")]
         if self.can_return():
-            btn = QPushButton("مرتجع من الفاتورة")
-            btn.clicked.connect(lambda: self.open_return(row_id))
-            buttons.append(btn)
-        self.actions(*buttons)
-        if self.session.readonly:
-            return
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "sale", row_id):
-            self.record_feature_action("sale.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope")
-        try:
-            returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
-        except WhatsAppError:
-            returns = ()
-        if returns:
-            action = self.record_feature_action("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
-                                                lambda: self.preview_returns(row_id), "fa6-whatsapp")
-            space_button_icon(action)
-        from morv.infra.whatsapp_documents import sale_recipient
-        try:
-            sale_recipient(self.session.con, self.session.user, row_id)
-        except WhatsAppError:
-            return
-        self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
-                                   lambda: self.preview_whatsapp(row_id), "chat")
+            specs.append(("sale.return.create", "مرتجع من الفاتورة", lambda: self.open_return(row_id), "fa6-rotate-left"))
+        self.record_feature_actions(specs, spaced_icons=True)
 
     def preview_returns(self, sale_id):
         from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
@@ -180,8 +153,53 @@ class SalesPage(ListPage):
 
     def preview_sale(self, inv) -> None:
         from morv.ui import printing
+        from morv.ui.email_documents import can_open, open_documents
+        from morv.ui.widgets import info
+        from morv.infra.whatsapp_documents import sale_recipient
+
         shop_data = self._shop()
-        printing.PrintPreview(self, shop_data, printing.sale_document(inv, shop_data)).exec()
+        current = sale_view.get_sale(self.session.con, inv.id)
+
+        def review():
+            if (not self.can_view() or sale_view.get_sale(self.session.con, inv.id) != current
+                    or self._shop() != shop_data):
+                raise printing.PrintError("تغير المستند أو صلاحية عرضه؛ أعد فتحه")
+
+        def guarded(callback):
+            def run():
+                review()
+                callback()
+            return run
+
+        try:
+            review()
+            dialog = printing.PrintPreview(self, shop_data, printing.sale_document(current, shop_data),
+                                           allow_export=True, review=review)
+        except (printing.PrintError, ValueError, OSError, LookupError) as error:
+            info(self, "المستند", str(error), error=True)
+            return
+        try:
+            if not self.session.readonly and not self.session.trial_demo:
+                actions = []
+                try:
+                    sale_recipient(self.session.con, self.session.user, inv.id)
+                except WhatsAppError:
+                    pass
+                else:
+                    actions.append(("فاتورة البيع", guarded(lambda: self.preview_whatsapp(inv.id)), True))
+                try:
+                    returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, inv.id, limit=1)
+                except WhatsAppError:
+                    returns = ()
+                if returns:
+                    actions.append(("مرتجعات البيع", guarded(lambda: self.preview_returns(inv.id)), True))
+                dialog.add_whatsapp_actions(actions)
+                if can_open(self.session, "sale", inv.id):
+                    dialog.add_document_action("البريد", "fa6-envelope",
+                        guarded(lambda: open_documents(dialog, self.session, "sale", inv.id)))
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def can_return(self) -> bool:
         return self.session.can("sales.return")

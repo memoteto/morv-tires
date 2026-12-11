@@ -51,6 +51,8 @@ FEATURE_SLOT = {
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.document": "record_actions",
+    "purchase.invoice.document": "record_actions",
     "sale.quote.edit": "record_actions",
     **{f"sale.quote.storage.{name}": "record_actions" for name in ("trash", "archive", "active")},
     **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
@@ -116,6 +118,8 @@ FEATURE_HOST = {
     **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
        for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "sale.email.documents": ("sales_page", "SalesPage"),
+    "sale.document": ("sales_page", "SalesPage"),
+    "purchase.invoice.document": ("purchases_page", "PurchasesListPage"),
     "purchase.email.documents": ("purchases_page", "PurchasesListPage"),
     "customer.email.documents": ("customers_page", "CustomersPage"),
     "supplier.email.documents": ("suppliers_page", "SuppliersPage"),

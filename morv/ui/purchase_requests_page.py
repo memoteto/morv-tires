@@ -51,7 +51,7 @@ class PurchaseRequestsPage(ListPage):
             self.summary_details([("ملاحظات", request.notes)])
         self.record_feature_actions([
             ("purchase.request.edit", "تعديل", lambda: self.open_dialog(row_id), "edit", self.can_edit()),
-            ("purchase.request.print", "عرض المستند", lambda: self.perform(documents.open_print, request), "fa6-eye"),
+            ("purchase.request.print", "عرض المستند", lambda: self.perform(documents.open_print, request), "fa6-file-pdf"),
         ])
 
     def perform(self, action, request, *args):

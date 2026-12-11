@@ -241,7 +241,7 @@ class ReceiptUiTest(unittest.TestCase):
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QPushButton
         from morv.core.email_policy import EmailConfig
-        from morv.infra import email_config, email_contacts, rfq_documents
+        from morv.infra import email_config, email_contacts, email_documents, rfq_documents, shop
         from morv.infra.db.connection import transaction
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         from morv.ui.rfq_page import RfqPage
@@ -255,6 +255,9 @@ class ReceiptUiTest(unittest.TestCase):
         email_config.save(con, by, EmailConfig(enabled=True, host="smtp.example.com",
                           username="shop@example.com", sender="shop@example.com"),
                           expected=email_config.load(con))
+        shop.save_identity(con, by, shop.Shop(name="محل تجريبي", phone="01000000099"))
+        prepared = email_documents.prepare(con, by, email_documents.Ref("supplier_offer", offer_id, revision))
+        self.assertEqual(prepared.recipient, "supplier@example.com")
         _, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
         self.assertIn(("البريد الإلكتروني", "supplier@example.com"), table.info)
         before = self.f.snapshot()
@@ -269,10 +272,10 @@ class ReceiptUiTest(unittest.TestCase):
         QTest.mouseClick(page.view.viewport(), Qt.MouseButton.LeftButton,
                          pos=page.view.visualRect(index).center())
         self.assertTrue(wait_until(lambda: page.current_id == offer_id))
-        self.assertTrue(wait_until(lambda: any(b.text() == "مشاركة العرض" and b.isVisible()
+        self.assertTrue(wait_until(lambda: any(b.text() == "عرض المستند" and b.isVisible()
                             for b in page.preview_footer.findChildren(QPushButton))))
         button = next(b for b in page.preview_footer.findChildren(QPushButton)
-                      if b.text() == "مشاركة العرض" and b.isVisible())
+                      if b.text() == "عرض المستند" and b.isVisible())
         self.assertTrue(button.isEnabled())
         self.assertIsNone(button.menu())
         opened = []

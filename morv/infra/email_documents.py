@@ -107,21 +107,7 @@ def _purchase(con, identity):
                     "JOIN journal_lines l ON l.entry_id=e.id AND l.account_code='2110' WHERE p.id=?", (identity,))
     if payable != inv.total or not inv.lines:
         raise EmailError("قيمة الفاتورة لا تطابق القيد المرحّل")
-    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount))
-            for ln in inv.lines]
-    rows += [("total", ("إجمالي الأصناف قبل الخصم", "", "", None, sum(ln.line_total for ln in inv.lines))),
-             ("total", ("خصم الأصناف", "", "", None, sum(ln.line_discount for ln in inv.lines))),
-             ("total", ("خصم الفاتورة", "", "", None, inv.invoice_discount)),
-             ("total", ("الشحن المثبت", "", "", None, inv.freight_amount)),
-             ("total", ("ضريبة الفاتورة", "", "", None, inv.tax_total)),
-             ("grand", ("إجمالي المستند المرحّل", "", "", None, payable))]
-    table = _table("email_purchase", f"بيان فاتورة شراء {inv.number}",
-                   f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"
-                   f" · الاستلام {inv.received_date} · "
-                   + ("الأسعار شاملة الضريبة" if inv.prices_tax_inclusive else "الأسعار غير شاملة الضريبة")
-                   + " · ليس فاتورة ضريبية صادرة من المحل",
-                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "المبلغ / الخصم"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY), rows)
+    table = purchase_view.document_table(inv)
     return inv.supplier_id, inv.number, table
 
 

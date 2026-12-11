@@ -181,7 +181,8 @@ def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = 
     return image
 
 
-def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
+def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "",
+               printed_at: str | None = None) -> None:
     writer = QPdfWriter(path)
     writer.setResolution(_DPI)
     writer.setPageLayout(_page_layout(table))
@@ -190,7 +191,7 @@ def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: s
     if not painter.isActive():
         raise OSError("Could not open PDF output")
     try:
-        _paint_pages(table, shop or Shop(), datetime.now().strftime("%Y-%m-%d %H:%M"), operator,
+        _paint_pages(table, shop or Shop(), printed_at or datetime.now().strftime("%Y-%m-%d %H:%M"), operator,
                      painter, rect.width(), rect.height(), writer.newPage)
     finally:
         painter.end()

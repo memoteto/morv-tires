@@ -214,14 +214,44 @@ class PurchasesListPage(ListPage):
               ltr(fmt(ln.line_total)),
               ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
               ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        specs = [("purchase.invoice.document", "عرض المستند", lambda: self.preview_invoice(row_id), "fa6-file-pdf")]
         if self.session.can("purchases.post"):
-            send_back = QPushButton("مرتجع للمورد")
-            send_back.clicked.connect(lambda: self.open_return(inv))
-            self.actions(send_back)
+            specs.append(("purchase.return.create", "مرتجع للمورد", lambda: self.open_return(inv), "fa6-rotate-left"))
+        self.record_feature_actions(specs, spaced_icons=True)
+
+    def preview_invoice(self, row_id):
+        from datetime import datetime
+        from morv.infra import shop
+        from morv.ui import printing
         from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "purchase_invoice", row_id):
-            self.record_feature_action("purchase.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
+        from morv.ui.modal import info
+        if not self.can_view():
+            return
+        inv = purchase_view.get_invoice(self.session.con, row_id)
+        identity = shop.load(self.session.con)
+
+        def review():
+            if (not self.can_view() or purchase_view.get_invoice(self.session.con, row_id) != inv
+                    or shop.load(self.session.con) != identity):
+                raise printing.PrintError("تغير المستند أو صلاحية عرضه؛ أعد فتحه")
+
+        try:
+            review()
+            dialog = printing.ReportPreview(self, purchase_view.document_table(inv), identity,
+                datetime.now().strftime("%Y-%m-%d %H:%M"), self.session.user.display_name,
+                allow_export=True, review=review, filename=inv.number)
+        except (printing.PrintError, ValueError, OSError, LookupError) as error:
+            info(self, "المستند", str(error), error=True)
+            return
+        try:
+            if can_open(self.session, "purchase_invoice", row_id):
+                def email():
+                    review()
+                    open_documents(dialog, self.session, "purchase_invoice", row_id)
+                dialog.add_document_action("البريد", "fa6-envelope", email)
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def open_return(self, inv) -> None:
         if self.session.readonly:
