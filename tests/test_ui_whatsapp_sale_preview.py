@@ -76,40 +76,35 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
         page.show()
-        print_labels = {"طباعة", "معاينة الطباعة"}
-
-        def visible_labels():
-            return {b.text() for b in page.preview_footer.findChildren(QPushButton)
-                    if b.isVisibleTo(page.preview_footer) and b.isVisible()}
-
-        def assert_actions(expected):
-            # Rebuilding an already visible footer posts Qt show events for the new buttons.
+        def check(sale, eligible):
+            page.show_preview_id(sale.id)
             active = [b for _layout, buttons in page._action_groups for b in buttons]
-            self.assertEqual({b.text() for b in active}, expected)
-            self.assertEqual(len(active), len(expected))
-            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
-                                                  for b in active) and visible_labels() == expected),
-                            f"Expected {expected}; visible {visible_labels()}")
-            self.assertEqual(visible_labels(), expected)
-            self.assertTrue(all(b.isEnabled() for b in active))
+            self.assertEqual([b.text() for b in active], ["عرض المستند"])
+            self.assertTrue(wait_until(lambda: active[0].isVisible() and active[0].isEnabled()))
+            verified = []
+
+            def inspect(dialog):
+                dialog.show()
+                self.assertTrue(wait_until(lambda: dialog.footer.isVisible()))
+                labels = {b.text() for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+                self.assertEqual(labels, {"طباعة", "تحميل"} | ({"واتساب"} if eligible else set()))
+                verified.append(True)
+                dialog.hide()
+                return 0
+
+            with patch("morv.ui.printing.PrintPreview.exec", autospec=True, side_effect=inspect) as opened:
+                active[0].click()
+                opened.assert_called_once()
+            self.assertEqual(verified, [True])
 
         for sale, expected in ((f.sale, True), (f.other_sale, False), (f.anonymous, False)):
-            page.show_preview_id(sale.id)
-            assert_actions(print_labels | ({"معاينة واتساب"} if expected else set()))
-            self.assertEqual("معاينة واتساب" in visible_labels(), expected)
+            check(sale, expected)
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
         self.assertTrue(users.has_permission(f.con, f.cashier, "sales.post"))
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
-        visible = visible_labels()
-        self.assertNotIn("معاينة واتساب", visible)
-        self.assertIn("طباعة", visible)
-        self.assertIn("معاينة الطباعة", visible)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
+        check(f.sale, False)
+        check(f.sale, False)
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels | {"معاينة واتساب"})
+        check(f.sale, True)
 
 
     def test_only_explicit_open_hands_off_the_reviewed_number_and_message(self):

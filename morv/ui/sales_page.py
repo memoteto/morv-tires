@@ -105,7 +105,7 @@ class SalesPage(ListPage):
                 self.summary_details(reasons)
         specs = [("sale.document", "عرض المستند", lambda: self.preview_sale(inv), "fa6-file-pdf")]
         if self.can_return():
-            specs.append(("sale.return.create", "مرتجع من الفاتورة", lambda: self.open_return(row_id), "fa6-rotate-left"))
+            specs.append(("sale.return.create", "مرتجع من الفاتورة", lambda: self.open_return(row_id), "fa6-arrows-rotate"))
         self.record_feature_actions(specs, spaced_icons=True)
 
     def preview_returns(self, sale_id):

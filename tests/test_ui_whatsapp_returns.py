@@ -51,7 +51,7 @@ class SaleReturnUiTest(unittest.TestCase):
         page.show_preview_id(self.sale.id)
         actions = {b.text(): b for _, buttons in page._action_groups for b in buttons}
         self.assertNotIn("معاينة واتساب", actions)
-        button = actions["مرتجعات البيع عبر واتساب"]
+        button = actions["عرض المستند"]
         self.assertTrue(wait_until(lambda: button.isVisible() and button.isEnabled()))
 
         def inspect(dialog):
@@ -62,9 +62,28 @@ class SaleReturnUiTest(unittest.TestCase):
             return QDialog.DialogCode.Rejected
 
         before = tuple(self.f.con.iterdump())
-        with patch.object(SaleReturnsWhatsAppDialog, "exec", autospec=True, side_effect=inspect) as opened:
+        from morv.ui import printing
+        from PySide6.QtWidgets import QPushButton
+
+        verified = []
+
+        def inspect_document(dialog):
+            dialog.show()
+            self.assertTrue(wait_until(lambda: dialog.footer.isVisible()))
+            buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+            self.assertIn("واتساب", buttons)
+            self.assertIsNone(buttons["واتساب"].menu())
+            self.assertTrue(buttons["واتساب"].isEnabled())
+            buttons["واتساب"].click()
+            verified.append(True)
+            dialog.hide()
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(SaleReturnsWhatsAppDialog, "exec", autospec=True, side_effect=inspect) as opened, \
+                patch.object(printing.PrintPreview, "exec", autospec=True, side_effect=inspect_document):
             button.click()
             opened.assert_called_once()
+        self.assertEqual(verified, [True])
         self.assertEqual(tuple(self.f.con.iterdump()), before)
 
     def test_selection_pdf_and_handoff_uses_exact_return(self):

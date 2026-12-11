@@ -370,6 +370,29 @@ class PurchasesUiTest(unittest.TestCase):
         page.open_dialog(page.model.rows[0][0])      # opening an existing row previews it and opens no edit form
         self.assertTrue(page.preview.isVisibleTo(page))
         self.assertIs(stack.currentWidget(), page)   # previewing an existing invoice never leaves the list
+        from unittest.mock import patch
+        from morv.infra import purchase_view
+        from morv.ui import printing
+        from PySide6.QtWidgets import QPushButton
+        actions = {b.text(): b for _, group in page._action_groups for b in group}
+        self.assertEqual(set(actions), {"عرض المستند", "مرتجع للمورد"})
+        verified = []
+
+        def inspect(dialog):
+            self.assertEqual(dialog.table, purchase_view.document_table(
+                purchase_view.get_invoice(self.con, page.current_id)))
+            dialog.show()
+            self.app.processEvents()
+            button = next(b for b in dialog.footer.findChildren(QPushButton) if b.text() == "تحميل")
+            self.assertEqual([a.text() for a in button.menu().actions()], ["PDF", "صورة PNG"])
+            verified.append(True)
+            dialog.hide()
+            return 0
+
+        with patch.object(printing.ReportPreview, "exec", autospec=True, side_effect=inspect) as opened:
+            actions["عرض المستند"].click()
+            opened.assert_called_once()
+        self.assertEqual(verified, [True])
         page.search.setText("S-77")
         page.reload()
         self.assertEqual(page.model.rowCount(), 1)

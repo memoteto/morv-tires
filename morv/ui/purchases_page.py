@@ -216,7 +216,7 @@ class PurchasesListPage(ListPage):
               ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
         specs = [("purchase.invoice.document", "عرض المستند", lambda: self.preview_invoice(row_id), "fa6-file-pdf")]
         if self.session.can("purchases.post"):
-            specs.append(("purchase.return.create", "مرتجع للمورد", lambda: self.open_return(inv), "fa6-rotate-left"))
+            specs.append(("purchase.return.create", "مرتجع للمورد", lambda: self.open_return(inv), "fa6-arrows-rotate"))
         self.record_feature_actions(specs, spaced_icons=True)
 
     def preview_invoice(self, row_id):

@@ -81,12 +81,36 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
         if workspace.tabs.currentWidget() is not listing or listing.current_id != sale_id:
             raise RuntimeError(f"audit: wrong sales record destination at {tag}")
         action = next((button for _, buttons in listing._action_groups for button in buttons
-                       if button.text() == "مرتجعات البيع عبر واتساب"), None)
+                       if button.text() == "عرض المستند"), None)
         if (action is None or not action.isVisible() or not action.isEnabled()
                 or not listing.preview_footer.rect().contains(
                     QRect(action.mapTo(listing.preview_footer, QPoint()), action.size()))):
             raise RuntimeError(f"audit: return entry point missing or clipped at {tag}")
         capture(win, app, out, f"page_sales_return_action_{tag}", report)
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui import printing
+
+        verified = []
+
+        def inspect_document(dialog):
+            dialog.show()
+            settle(app)
+            buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+            if "واتساب" not in buttons or not buttons["واتساب"].isEnabled():
+                raise RuntimeError(f"audit: missing return communication inside document at {tag}")
+            control = buttons["واتساب"]
+            if not dialog.rect().contains(QRect(control.mapTo(dialog, QPoint()), control.size())):
+                raise RuntimeError(f"audit: clipped return communication inside document at {tag}")
+            capture(dialog, app, out, f"dlg_sales_return_document_{tag}", report, dialog=True, screen_h=screen_h)
+            verified.append(True)
+            dialog.hide()
+            return 0
+
+        with patch.object(printing.PrintPreview, "exec", inspect_document):
+            action.click()
+        if verified != [True]:
+            raise RuntimeError(f"audit: sale document not reviewed at {tag}")
         listing.hide_preview()
         win.nav.setCurrentRow(previous_nav)
         settle(app)
