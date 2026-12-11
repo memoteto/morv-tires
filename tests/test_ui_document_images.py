@@ -43,8 +43,9 @@ class DocumentImagesTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: preview.zoom_btn.isVisible()))
         self.assertTrue(preview.close_btn.isVisible())
         self.assertNotIn("إغلاق", [b.text() for b in preview.findChildren(QPushButton)])
-        self.assertLess(preview.zoom_btn.mapTo(preview, QPoint()).y(),
-                        preview.preview_area.mapTo(preview, QPoint()).y())
+        self.assertGreater(preview.zoom_btn.mapTo(preview, QPoint()).y(),
+                           preview.preview_area.mapTo(preview, QPoint()).y())
+        self.assertIs(preview.zoom_btn.parentWidget(), preview.footer)
         self.assertFalse(preview.zoom_btn.icon().isNull())
         preview.next_btn.click()
         self.assertEqual(preview.page_index, 1)
@@ -62,6 +63,42 @@ class DocumentImagesTest(unittest.TestCase):
         email.setVisible(False)
         wa.setVisible(False)
         self.assertTrue(preview._send_button.isHidden())
+
+    def test_compact_width_tracks_page_shape_and_footer(self):
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtGui import QImage
+        from morv.ui import printing
+
+        for width, height, roll in ((420, 594, False), (594, 420, False), (180, 900, True)):
+            with self.subTest(width=width, height=height, roll=roll):
+                image = QImage(width, height, QImage.Format.Format_RGB32)
+                image.fill(0xFFFFFFFF)
+                preview = own_widget(self, printing._PagedPreview(None, "معاينة", 1, lambda _, image=image: image, roll=roll,
+                                                                  print_action=lambda: None))
+                preview.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+                download = preview.add_download_actions([("PDF", lambda: None, True)])
+                preview.add_send_action("واتساب", lambda: None)
+                preview.show()
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertTrue(preview.navigation.isHidden())
+                compact = preview.width()
+                self.assertLessEqual(compact, preview.screen().availableGeometry().width())
+                if width < height:
+                    self.assertLess(compact, 1100)
+                self.assertLess(preview.zoom_btn.x(), preview._send_button.x())
+                for button in (preview.zoom_btn, preview.print_btn, download, preview._send_button):
+                    self.assertTrue(preview.footer.rect().contains(
+                        QRect(button.mapTo(preview.footer, QPoint()), button.size())))
+                preview.zoom_btn.click()
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertGreaterEqual(preview.width(), compact)
+                preview.zoom_btn.click()
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertEqual(preview.width(), compact)
+                preview.close()
 
     def test_png_and_numbered_archive_preserve_every_page(self):
         from PySide6.QtGui import QImage, QColor

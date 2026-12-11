@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QScrollArea
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QScrollArea, QWidget
 from pathlib import Path
 
 from morv.core.money import fmt
@@ -16,7 +16,7 @@ from morv.ui.widgets import icon_button, menu_button, space_button_icon
 from morv.infra.db.connection import DatabaseFailure
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
-from morv.ui import print_doc, report_export
+from morv.ui import print_doc, report_export, tokens
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
@@ -215,7 +215,9 @@ class _PagedPreview(Modal):
         self.preview_area.setWidget(self.page)
         self.preview_area.viewport().installEventFilter(self)
         self.body.addWidget(self.preview_area, 1)
-        row = QHBoxLayout()
+        self.navigation = QWidget()
+        row = QHBoxLayout(self.navigation)
+        row.setContentsMargins(0, 0, 0, 0)
         self._send_button = None
         self.print_btn = icon_button("طباعة", "fa6-print")
         # Even a hidden, unsupported action must belong to this dialog.
@@ -229,6 +231,7 @@ class _PagedPreview(Modal):
         space_button_icon(self.zoom_btn)
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.toggled.connect(self._fit_page)
+        self.add_footer_widget(self.zoom_btn, trailing=True)
         self.previous_btn = icon_button("السابقة", "fa6-chevron-right")
         self.next_btn = icon_button("التالية", "fa6-chevron-left")
         for control in (self.previous_btn, self.next_btn):
@@ -236,7 +239,7 @@ class _PagedPreview(Modal):
         self.page_number = QLabel()
         self.previous_btn.clicked.connect(lambda: self._show_page(self.page_index - 1))
         self.next_btn.clicked.connect(lambda: self._show_page(self.page_index + 1))
-        for control in (self.previous_btn, self.page_number, self.next_btn):
+        for control in (self.previous_btn, self.page_number, self.next_btn, self.navigation):
             control.setVisible(self.page_count > 1)
         if print_action is not None:
             space_button_icon(self.print_btn)
@@ -245,12 +248,45 @@ class _PagedPreview(Modal):
         row.addWidget(self.previous_btn)
         row.addWidget(self.page_number)
         row.addWidget(self.next_btn)
-        row.addWidget(self.zoom_btn)
         row.addStretch(1)
-        self.body.insertLayout(0, row)
+        self.body.insertWidget(0, self.navigation)
         self._fit_timer = QTimer(self, singleShot=True, interval=0)
         self._fit_timer.timeout.connect(self._fit_page)
+        self.footer.installEventFilter(self)
         self._show_page(0)
+
+    def add_footer_widget(self, w, *, trailing=False):
+        # Keep the original Modal action order on the right of its stretch;
+        # zoom belongs to the opposite side, including actions added later.
+        if trailing:
+            super().add_footer_widget(w, trailing=True)
+        else:
+            index = next(i for i in range(self.footer_layout.count())
+                         if self.footer_layout.itemAt(i).spacerItem() is not None)
+            self.footer_layout.insertWidget(index, w)
+            self.footer.show()
+
+    def _size_for_page(self):
+        """Fit the window to the paper and actual action/header minimum widths."""
+        if not self.isVisible():
+            return
+        available = self.screen().availableGeometry()
+        limit = max(1, available.width() - tokens.LAYOUT["modal_screen_margin_x"])
+        margins = self.body.contentsMargins()
+        chrome = margins.left() + margins.right() + 2 * self.preview_area.frameWidth() + 2
+        # The maximum viewport height is independent of scrollbars from the previous zoom.
+        height = max(1, self.preview_area.maximumViewportSize().height() - 2)
+        paper = max(1, height * self._source.width() // self._source.height())
+        if self._roll:
+            paper = max(paper, min(self._source.width(), 320))
+        if self.zoom_btn.isChecked():
+            paper = 560 if self._roll else max(paper, tokens.LAYOUT["print_preview_width"] - chrome)
+        self.footer_layout.activate()
+        minimum = max(self.footer_layout.minimumSize().width(),
+                      self.header.layout().minimumSize().width(),
+                      self.body.minimumSize().width())
+        width = min(limit, max(minimum, paper + chrome))
+        self.set_table_content_size(width, tokens.LAYOUT["print_preview_height"])
 
     def add_document_action(self, caption, icon, callback, *, enabled=True):
         button = icon_button(caption, icon)
@@ -336,17 +372,19 @@ class _PagedPreview(Modal):
         if image.isNull():
             raise PrintError("تعذر تجهيز معاينة المستند")
         self._render_page, self.page_count = render, pages
-        for control in (self.previous_btn, self.page_number, self.next_btn):
+        for control in (self.previous_btn, self.page_number, self.next_btn, self.navigation):
             control.setVisible(pages > 1)
         self._show_page(0, image=image)
 
     def _fit_page(self, *_args):
         if self._source.isNull():
             return
+        zoomed = self.zoom_btn.isChecked()
+        self.zoom_btn.setText("ملاءمة الصفحة" if zoomed else "تكبير")
+        self._size_for_page()
         size = self.preview_area.viewport().size()
         width, height = max(1, size.width() - 2), max(1, size.height() - 2)
         fit_width = min(width, max(1, height * self._source.width() // self._source.height()))
-        zoomed = self.zoom_btn.isChecked()
         if zoomed:
             target = min(width, 560) if self._roll else width
         elif self._roll:
@@ -354,7 +392,6 @@ class _PagedPreview(Modal):
             target = min(width, max(fit_width, min(self._source.width(), 320)))
         else:
             target = fit_width
-        self.zoom_btn.setText("ملاءمة الصفحة" if zoomed else "تكبير")
         key = (self._source.cacheKey(), target)
         if key != self._fit_key:
             pix = self._source.scaledToWidth(target, Qt.TransformationMode.SmoothTransformation)
@@ -363,8 +400,9 @@ class _PagedPreview(Modal):
             self._fit_key = key
 
     def eventFilter(self, watched, event):
-        if (hasattr(self, "_fit_timer") and watched is self.preview_area.viewport()
-                and event.type() == QEvent.Type.Resize):
+        if hasattr(self, "_fit_timer") and (
+                (watched is self.preview_area.viewport() and event.type() == QEvent.Type.Resize)
+                or (watched is self.footer and event.type() == QEvent.Type.LayoutRequest)):
             self._fit_timer.start()
         return super().eventFilter(watched, event)
 

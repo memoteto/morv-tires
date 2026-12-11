@@ -464,7 +464,10 @@ class SaleDocumentTest(unittest.TestCase):
             self.app.processEvents()
         self.assertIsNone(dlg.scroll)
         self.assertTrue(dlg.table_mode)
-        self.assertEqual((dlg._preferred_width, dlg._preferred_height), (1100, 1200))
+        fitted_width = dlg.width()
+        self.assertLess(fitted_width, 1100)
+        self.assertLessEqual(fitted_width - dlg.page.pixmap().width(),
+                             max(80, dlg.footer_layout.minimumSize().width() - dlg.page.pixmap().width() + 4))
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
         self.assertEqual(dlg.preview_area.horizontalScrollBar().maximum(), 0)
         self.assertTrue(dlg.print_btn.isVisible())
@@ -475,10 +478,12 @@ class SaleDocumentTest(unittest.TestCase):
         for _ in range(5):
             self.app.processEvents()
         self.assertTrue(dlg.zoom_btn.isChecked())
+        self.assertGreater(dlg.width(), fitted_width)
         dlg.zoom_btn.click()
         for _ in range(5):
             self.app.processEvents()
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
+        self.assertEqual(dlg.width(), fitted_width)
 
     def test_multi_page_preview_can_reach_last_sheet(self):
         from morv.ui.printing import PrintPreview, sale_document

@@ -195,7 +195,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
             dialog.show()
             self.app.processEvents()
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"طباعة", "تحميل", "إرسال"})
+            self.assertEqual(set(buttons), {"طباعة", "تحميل", "إرسال", "تكبير"})
             self.assertEqual([a.text() for a in buttons["إرسال"].menu().actions()], ["واتساب"])
             self.assertIn("2026-11-01", dialog.table.subtitle)
             self.assertIn("2026-11-30", dialog.table.subtitle)
