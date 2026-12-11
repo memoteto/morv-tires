@@ -219,6 +219,8 @@ class _PagedPreview(Modal):
         close = QPushButton("إغلاق")
         close.clicked.connect(self.reject)
         self.print_btn = icon_button("طباعة", "fa6-print")
+        # Even a hidden, unsupported action must belong to this dialog.
+        self.print_btn.setParent(self)
         self.print_btn.setObjectName("primary")
         if print_action is not None:
             self.print_btn.clicked.connect(print_action)

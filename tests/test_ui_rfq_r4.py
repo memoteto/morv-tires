@@ -248,13 +248,15 @@ class ReceiptUiTest(unittest.TestCase):
 
         con, by = self.f.con, self.f.by
         offer_id, revision = self.f.f.a.offer_id, self.f.quote
-        supplier, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
+        supplier, _, _ = rfq_documents.external_offer(con, by, offer_id, revision)
         with transaction(con):
             email_contacts.apply(con, by, "supplier", supplier, "supplier@example.com", True,
                                  expected=("", False), confirmed=True)
         email_config.save(con, by, EmailConfig(enabled=True, host="smtp.example.com",
                           username="shop@example.com", sender="shop@example.com"),
                           expected=email_config.load(con))
+        _, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
+        self.assertIn(("البريد الإلكتروني", "supplier@example.com"), table.info)
         before = self.f.snapshot()
         page = own_widget(self, RfqPage(self.session))
         available = self.app.primaryScreen().availableGeometry()
@@ -274,6 +276,7 @@ class ReceiptUiTest(unittest.TestCase):
         self.assertTrue(button.isEnabled())
         self.assertIsNone(button.menu())
         opened = []
+        verified = []
 
         def inspect(dialog):
             own_widget(self, dialog)
@@ -292,12 +295,15 @@ class ReceiptUiTest(unittest.TestCase):
                 self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
                 self.assertTrue(control.visibleRegion().contains(control.rect()), control.text())
                 self.assertFalse(control.icon().isNull(), control.text())
+            verified.append(dialog)
             dialog.hide()
             return 0
 
         with patch.object(SavedDocumentsDialog, "exec", inspect):
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         self.assertEqual(len(opened), 1)
+        # Exceptions in Qt slots may not propagate through mouseClick.
+        self.assertEqual(verified, opened)
         self.assertEqual(before, self.f.snapshot())
 
     def test_award_preview_prefers_selected_offer_and_switches_supplier_without_internal_cost(self):

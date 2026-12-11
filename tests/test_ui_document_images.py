@@ -4,13 +4,28 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from tests.qt_app import get_app, require_qt
+from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 
 
 @require_qt()
 class DocumentImagesTest(unittest.TestCase):
     def setUp(self):
         self.app = get_app()
+
+    def test_preview_without_print_action_owns_hidden_button(self):
+        from PySide6.QtGui import QImage
+        from morv.ui import printing
+
+        assert_no_widget_leaks(self)
+
+        def render(_index):
+            image = QImage(48, 32, QImage.Format.Format_RGB32)
+            image.fill(0xFFFFFFFF)
+            return image
+
+        preview = own_widget(self, printing._PagedPreview(None, "معاينة", 1, render))
+        self.assertTrue(preview.isAncestorOf(preview.print_btn))
+        self.assertTrue(preview.print_btn.isHidden())
 
     def test_png_and_numbered_archive_preserve_every_page(self):
         from PySide6.QtGui import QImage, QColor
