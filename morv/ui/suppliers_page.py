@@ -16,7 +16,7 @@ from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturn
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
-from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.party_documents import can_open_party_documents, open_party_documents
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
 
@@ -101,15 +101,11 @@ class SuppliersPage(ListPage):
             communication.append(("supplier.whatsapp.history", "سجل التواصل",
                                   lambda: open_history(self, self.session, "supplier", s.id, s.name),
                                   "fa6-clock-rotate-left"))
-        if can_preview_statement(self.session, "supplier", s.id):
-            communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
-                                  lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
-                                  "fa6-whatsapp"))
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "supplier", s.id):
-            communication.append(("supplier.email.documents", "إرسال بالبريد",
-                                  lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        if can_open_party_documents(self.session, "supplier", s.id):
+            communication.append(("supplier.document", "عرض المستند",
+                                  lambda: open_party_documents(self, self.session, "supplier", s.id),
+                                  "fa6-file-pdf"))
+        self.record_feature_actions(communication, spaced_icons=True)
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)

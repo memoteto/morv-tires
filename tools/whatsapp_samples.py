@@ -176,7 +176,7 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 settle(app)
                 listing.show_preview_id(party.id)
                 settle(app)
-                labels = ("سجل التواصل", "كشف حساب واتساب")
+                labels = ("سجل التواصل", "عرض المستند")
                 groups = [buttons for _, buttons in listing._action_groups
                           if any(button.text() in labels for button in buttons)]
                 if len(groups) != 1 or tuple(button.text() for button in groups[0]) != labels:

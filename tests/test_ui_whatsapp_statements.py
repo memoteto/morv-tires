@@ -121,7 +121,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         f = self.fixture
         self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
         self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        labels = ("سجل التواصل", "كشف حساب واتساب")
+        labels = ("سجل التواصل", "عرض المستند")
         for kind, cls, identity in (("customer", CustomersPage, f.customer),
                                     ("supplier", SuppliersPage, f.supplier)):
             with self.subTest(kind=kind):
@@ -154,7 +154,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                     history.click()
                     opened.assert_called_once()
                     self.assertEqual(opened.call_args.args[:4], (page, self.session, kind, identity))
-                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_statement_whatsapp") as opened:
+                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_party_documents") as opened:
                     statement.click()
                     opened.assert_called_once_with(page, self.session, kind, identity)
 
@@ -170,17 +170,49 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 try:
                     page.show_preview_id(identity)
                     self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()],
-                                     [(labels[0],)])
+                                     [labels])
                 finally:
                     whatsapp.save(f.con, f.admin, base, expected=disabled)
 
                 users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
                 try:
                     page.show_preview_id(identity)
-                    self.assertEqual(groups(), [])
+                    self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()],
+                                     [(labels[1],)])
                 finally:
                     users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
                 page.close()
+
+    def test_unified_statement_retains_period_and_communication_gate(self):
+        from morv.ui import party_documents, printing
+        from morv.infra import users
+        from PySide6.QtWidgets import QPushButton
+        f = self.fixture
+        verified = []
+
+        def inspect(dialog):
+            dialog.show()
+            self.app.processEvents()
+            buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+            self.assertEqual(set(buttons), {"طباعة", "تحميل", "واتساب"})
+            self.assertIn("2026-11-01", dialog.table.subtitle)
+            self.assertIn("2026-11-30", dialog.table.subtitle)
+            with patch("morv.ui.party_documents.open_statement_whatsapp") as opened:
+                buttons["واتساب"].click()
+                opened.assert_called_once_with(dialog, self.session, "customer", f.customer,
+                                               period=("2026-11-01", "2026-11-30"))
+            users.set_permission(f.con, f.admin, f.cashier.id, "reports.view", False)
+            with patch("morv.ui.printing.QFileDialog.getSaveFileName") as picker:
+                buttons["تحميل"].menu().actions()[0].trigger()
+                picker.assert_not_called()
+            verified.append(True)
+            dialog.hide()
+            return 0
+
+        with patch.object(printing.ReportPreview, "exec", autospec=True, side_effect=inspect):
+            party_documents.show_statement(None, self.session, "customer", f.customer,
+                                           "2026-11-01", "2026-11-30")
+        self.assertEqual(verified, [True])
 
     def test_revocation_during_picker_preserves_existing_pdf(self):
         from morv.infra import users

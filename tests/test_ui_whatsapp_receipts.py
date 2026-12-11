@@ -170,9 +170,9 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         def action_for(contract_id):
             listing.show_preview_id(contract_id)
             actions = {b.text(): b for _, buttons in listing._action_groups for b in buttons}
-            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد"})
+            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "عرض المستند"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
-            self.assertEqual({a.text() for a in actions["طباعة العقد"].menu().actions()},
+            self.assertEqual({a.text() for a in actions["عرض المستند"].menu().actions()},
                              {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
             return actions["كشف حساب العقد"]
 

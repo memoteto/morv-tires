@@ -17,7 +17,7 @@ from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
-from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+from morv.ui.party_documents import can_open_party_documents, open_party_documents
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
                              primary_button)
@@ -107,15 +107,11 @@ class CustomersPage(ListPage):
             communication.append(("customer.whatsapp.history", "سجل التواصل",
                                   lambda: open_history(self, self.session, "customer", c.id, c.name),
                                   "fa6-clock-rotate-left"))
-        if can_preview_statement(self.session, "customer", c.id):
-            communication.append(("customer.whatsapp.statement", "كشف حساب واتساب",
-                                  lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
-                                  "fa6-whatsapp"))
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "customer", c.id):
-            communication.append(("customer.email.documents", "إرسال بالبريد",
-                                  lambda: open_documents(self, self.session, "customer", c.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        if can_open_party_documents(self.session, "customer", c.id):
+            communication.append(("customer.document", "عرض المستند",
+                                  lambda: open_party_documents(self, self.session, "customer", c.id),
+                                  "fa6-file-pdf"))
+        self.record_feature_actions(communication, spaced_icons=True)
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con
