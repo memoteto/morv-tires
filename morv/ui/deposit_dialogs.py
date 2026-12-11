@@ -105,9 +105,9 @@ class ReverseDepositDialog(Modal):
 class CustomerDocumentsDialog(HistoryDialog):
     """Receipts and deposit documents of one customer, newest first; the selected one can be reversed."""
 
-    def __init__(self, session, customer_id: int, customer_name: str, parent=None):
+    def __init__(self, session, customer_id: int, customer_name: str, parent=None, *, embedded=False):
         super().__init__(f"مستندات العميل {customer_name}", parent, headings=("الرقم", "التاريخ", "النوع", "المبلغ", "وسيلة الدفع", "الحالة"),
-                         money_columns=(3,), reverse_text="عكس المستند المحدد")
+                         money_columns=(3,), reverse_text="عكس المستند المحدد", embedded=embedded)
         self.session, self.customer_id, self.changed = session, customer_id, False
         self.wa_btn = None
         self._fill()
@@ -132,6 +132,10 @@ class CustomerDocumentsDialog(HistoryDialog):
     def _selected(self):
         super()._selected()
         if not hasattr(self, "wa_btn"):
+            return
+        if self.embedded:
+            if not self.session.can("receipts.post"):
+                self.reverse_btn.setEnabled(False)
             return
         record = self._eligible_receipt()
         if record is not None and self.wa_btn is None:
@@ -174,6 +178,8 @@ class CustomerDocumentsDialog(HistoryDialog):
         return records
 
     def reverse_selected(self) -> None:
+        if self.embedded and not self.session.can("receipts.post"):
+            return
         self.reverse_with(lambda key: (ReverseReceiptDialog(self.session, key[1], self) if key[0] == "receipt"
                                       else ReverseDepositDialog(self.session, key[1], self)),
                           "تم عكس المستند بنجاح")

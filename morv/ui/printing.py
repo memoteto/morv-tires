@@ -312,21 +312,13 @@ class _PagedPreview(Modal):
         """Save the reviewed presentation, not the scaled on-screen pixmap."""
         review()
         pages, render = self.page_count, self._render_page
-        suffix = ".png" if pages == 1 else ".zip"
 
         def reviewed_presentation():
             if self.page_count != pages or self._render_page is not render:
                 raise PrintError("تغير المستند المعروض؛ أعد اختيار التحميل")
             review()
 
-        destination, _ = QFileDialog.getSaveFileName(
-            self, "حفظ صور المستند", filename + suffix,
-            "PNG (*.png)" if suffix == ".png" else "صور PNG مرقمة (*.zip)")
-        if not destination:
-            return
-        reviewed_presentation()
-        write_preview_images(pages, render, destination, review=reviewed_presentation)
-        self.notice.show_message("تم حفظ جميع صفحات المستند", "success")
+        save_rendered_images(self, filename, pages, render, reviewed_presentation)
 
     def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
@@ -379,6 +371,33 @@ class _PagedPreview(Modal):
     def showEvent(self, event):
         super().showEvent(event)
         self._fit_timer.start()
+
+def save_rendered_images(parent, filename, pages, render, review):
+    review()
+    suffix = ".png" if pages == 1 else ".zip"
+    destination, _ = QFileDialog.getSaveFileName(
+        parent, "حفظ صور المستند", filename + suffix,
+        "PNG (*.png)" if suffix == ".png" else "صور PNG مرقمة (*.zip)")
+    if not destination:
+        return
+    review()
+    write_preview_images(pages, render, destination, review=review)
+    parent.notice.show_message("تم حفظ جميع صفحات المستند", "success")
+
+
+def save_rendered_pdf(parent, filename, writer, review):
+    review()
+    path, _ = QFileDialog.getSaveFileName(parent, "حفظ المستند", filename + ".pdf", "PDF (*.pdf)")
+    if not path:
+        return
+    if Path(path).suffix.lower() != ".pdf":
+        raise PrintError("اختر اسم ملف ينتهي بـ PDF")
+    review()
+    with temporary_pdf(filename, writer) as source:
+        review()
+        save_pdf_file(source, path)
+    parent.notice.show_message("تم حفظ المستند", "success")
+
 
 def save_pdf_file(source: Path, destination: str):
     target = QSaveFile(destination)
@@ -512,23 +531,11 @@ class PrintPreview(_PagedPreview):
             self.add_send_action("البريد", email)
 
     def save_pdf(self):
-        self._review_document()
-        destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
-        if not destination:
-            return
-        if Path(destination).suffix.lower() != ".pdf":
-            self.notice.show_message("اختر اسم ملف ينتهي بـ PDF")
-            return
         try:
-            self._review_document()
-            with temporary_pdf(self.doc.number, lambda path: print_doc.write_pdf(
-                    self.shop, self.doc, path, self.shape.key)) as source:
-                self._review_document()
-                save_pdf_file(source, destination)
+            save_rendered_pdf(self, self.doc.number, lambda path: print_doc.write_pdf(
+                self.shop, self.doc, path, self.shape.key), self._review_document)
         except (PrintError, WhatsAppError, ValueError, LookupError, DatabaseFailure, OSError) as error:
             self.notice.show_message(str(error))
-            return
-        self.notice.show_message("تم حفظ المستند", "success")
 
     def _print(self) -> None:
         try:
@@ -565,19 +572,9 @@ class ReportPreview(_PagedPreview):
             self.add_send_action("البريد", email)
 
     def save_pdf(self):
-        self._review_document()
-        path, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.filename + ".pdf", "PDF (*.pdf)")
-        if not path:
-            return
-        if Path(path).suffix.lower() != ".pdf":
-            raise PrintError("اختر اسم ملف ينتهي بـ PDF")
-        self._review_document()
-        with temporary_pdf(self.filename, lambda target: report_export.export_pdf(
-                self.table, target, shop=self.shop, operator=self.operator,
-                printed_at=self.printed_at)) as source:
-            self._review_document()
-            save_pdf_file(source, path)
-        self.notice.show_message("تم حفظ المستند", "success")
+        save_rendered_pdf(self, self.filename, lambda target: report_export.export_pdf(
+            self.table, target, shop=self.shop, operator=self.operator,
+            printed_at=self.printed_at), self._review_document)
 
     def _print(self):
         try:

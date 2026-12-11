@@ -121,7 +121,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         f = self.fixture
         self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
         self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        labels = ("سجل التواصل", "عرض المستند")
+        labels = ("سجل التواصل", "الحساب")
         for kind, cls, identity in (("customer", CustomersPage, f.customer),
                                     ("supplier", SuppliersPage, f.supplier)):
             with self.subTest(kind=kind):

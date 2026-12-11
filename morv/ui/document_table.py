@@ -164,8 +164,8 @@ class DocumentTableView(QTableView):
 class DocumentTableDialog(Modal):
     """Fixed controls, summary and footer; only the document table scrolls."""
 
-    def __init__(self, title, parent=None):
-        super().__init__(title, parent, size="table")
+    def __init__(self, title, parent=None, *, embedded=False):
+        super().__init__(title, parent, size="table", embedded=embedded)
         x, y = LAYOUT["document_margin_x"], LAYOUT["document_margin_y"]
         self.body.setContentsMargins(x, y, x, y)
         self.body.setSpacing(LAYOUT["document_spacing"])
@@ -541,7 +541,7 @@ class HistoryDialog(DocumentTableDialog):
 
     release_on_close = True
 
-    def __init__(self, title, parent=None, *, headings, money_columns=(), reverse_text):
+    def __init__(self, title, parent=None, *, headings, money_columns=(), reverse_text, embedded=False):
         from PySide6.QtCore import QSortFilterProxyModel, QTimer
         from PySide6.QtWidgets import QLineEdit
 
@@ -549,7 +549,7 @@ class HistoryDialog(DocumentTableDialog):
         from morv.ui.widgets import danger_button, document_detail
 
         self._compact = True
-        super().__init__(title, parent)
+        super().__init__(title, parent, embedded=embedded)
         self.search = QLineEdit()
         self.search.setPlaceholderText("بحث برقم المستند أو بياناته")
         self.search.setClearButtonEnabled(True)
@@ -576,6 +576,8 @@ class HistoryDialog(DocumentTableDialog):
         self.reverse_btn.setEnabled(False)
         self.reverse_btn.clicked.connect(self.reverse_selected)
         self.close_button = self.add_close_footer()
+        if embedded:
+            self.close_button.hide()
         self.add_footer_widget(self.reverse_btn)
         self.view.selectionModel().selectionChanged.connect(self._selected)
         self._debounce = QTimer(self, singleShot=True, interval=200)
@@ -590,6 +592,8 @@ class HistoryDialog(DocumentTableDialog):
         self.set_records([])
 
     def _apply_screen_limits(self, screen):
+        if self.embedded:
+            return
         center = self.frameGeometry().center() if self.isVisible() else None
         super()._apply_screen_limits(screen)
         if self._compact and screen is not None:

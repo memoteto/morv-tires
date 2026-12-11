@@ -102,9 +102,9 @@ class SuppliersPage(ListPage):
                                   lambda: open_history(self, self.session, "supplier", s.id, s.name),
                                   "fa6-clock-rotate-left"))
         if can_open_party_documents(self.session, "supplier", s.id):
-            communication.append(("supplier.document", "عرض المستند",
+            communication.append(("supplier.document", "الحساب",
                                   lambda: open_party_documents(self, self.session, "supplier", s.id),
-                                  "fa6-file-pdf"))
+                                  "fa6-eye"))
         self.record_feature_actions(communication, spaced_icons=True)
 
     def open_return(self, s: Supplier) -> None:

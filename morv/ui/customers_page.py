@@ -19,7 +19,7 @@ from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
 from morv.ui.party_documents import can_open_party_documents, open_party_documents
 from morv.ui.whatsapp_history import can_view_history, open_history
-from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
+from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, muted,
                              primary_button)
 
 
@@ -85,22 +85,12 @@ class CustomersPage(ListPage):
         self.summary_section("تذكيرات الأقساط", "phone")
         self.summary_details([("السماح العام بالتذكير", "موافق" if c.whatsapp_ok else "لم يوافق")])
         self.summary_note("آخر زيارة ومواعيد الصيانة تظهر هنا في إصدار لاحق.")
-        # Four account actions behind one button: stacked full-width they took more of the preview
-        # than the customer's own data, and pushed the credit section out of sight
-        posts = self.session.can("receipts.post")
-        self.account_btn = menu_button("الحساب", [
-            ("سند قبض", lambda: self.open_receipt(c), posts),
-            ("عربون", lambda: self.open_deposit(c), posts),
-            ("سجل السندات", lambda: self.open_documents(c), True),
-            ("كشف الحساب", lambda: self.open_statement(c), True)])
         if self.can_edit():
             edit = primary_button("تعديل", "edit")
             edit.clicked.connect(lambda: self.open_dialog(c.id))
             toggle = danger_button("إيقاف" if c.active else "تفعيل", "pause" if c.active else "play")
             toggle.clicked.connect(lambda: self.toggle_active(c))
-            self.actions(edit, toggle, self.account_btn)
-        else:
-            self.actions(self.account_btn)
+            self.actions(edit, toggle)
 
         communication = []
         if can_view_history(self.session, "customer"):
@@ -108,10 +98,13 @@ class CustomersPage(ListPage):
                                   lambda: open_history(self, self.session, "customer", c.id, c.name),
                                   "fa6-clock-rotate-left"))
         if can_open_party_documents(self.session, "customer", c.id):
-            communication.append(("customer.document", "عرض المستند",
-                                  lambda: open_party_documents(self, self.session, "customer", c.id),
-                                  "fa6-file-pdf"))
+            communication.append(("customer.document", "الحساب",
+                                  lambda: self.open_account(c), "fa6-eye"))
         self.record_feature_actions(communication, spaced_icons=True)
+
+    def open_account(self, c: Customer) -> None:
+        if open_party_documents(self, self.session, "customer", c.id):
+            self.reload(keep_id=c.id)
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con

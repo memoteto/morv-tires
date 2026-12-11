@@ -22,34 +22,40 @@ class Modal(QDialog):
 
     def __init__(self, title: str, parent=None, width: int | None = None, *,
                  size: str = "medium", table_mode: bool = False, height: int | None = None,
-                 keep_on_screen: bool = True):
+                 keep_on_screen: bool = True, embedded: bool = False):
         widths = {key: tokens.LAYOUT[f"modal_{key}_width"] for key in ("small", "medium", "large")}
         widths["table"] = tokens.LAYOUT["document_dialog_width"]
         widths["print_preview"] = tokens.LAYOUT["print_preview_width"]
         if size not in widths:
             raise ValueError(f"Unknown modal size: {size}")
         super().__init__(parent)
-        self.table_mode = table_mode = table_mode or size in ("table", "print_preview")
+        self.embedded = embedded
+        self.table_mode = table_mode = embedded or table_mode or size in ("table", "print_preview")
         self._preferred_width = widths[size] if width is None else width
         height_key = "print_preview_height" if size == "print_preview" else "document_dialog_height"
         self._preferred_height = tokens.LAYOUT[height_key] if height is None else height
         self._watched_screen = None
         self._screen_connected = False
         self.keep_on_screen = keep_on_screen
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setModal(True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)   # so the rounded corners show
-        self.setObjectName("modal")
+        if embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
+            self.setModal(False)
+        else:
+            self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+            self.setModal(True)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)   # so the rounded corners show
+            self.setObjectName("modal")
         self._drag: QPoint | None = None
         anchor = self.parentWidget().window() if self.parentWidget() else None
         screen = (anchor.screen() if anchor else self.screen()) or QGuiApplication.primaryScreen()
-        self.setFixedWidth(self._preferred_width)
+        if not embedded:
+            self.setFixedWidth(self._preferred_width)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         frame = QFrame()
-        frame.setObjectName("modalFrame")
+        frame.setObjectName("modalBody" if embedded else "modalFrame")
         outer.addWidget(frame)
         col = QVBoxLayout(frame)
         col.setContentsMargins(0, 0, 0, 0)
@@ -70,6 +76,8 @@ class Modal(QDialog):
         h.addWidget(self.title_label, 1)
         h.addWidget(self.close_btn)
         col.addWidget(self.header)
+        if embedded:
+            self.header.hide()
 
         self.scroll = None
         self._content_fit_timer = QTimer(self, singleShot=True, interval=0)
@@ -115,7 +123,14 @@ class Modal(QDialog):
         col.addWidget(self.footer)
 
         self._apply_screen_limits(screen)
-        QShortcut(QKeySequence("Esc"), self, activated=self.reject)
+        if not embedded:
+            QShortcut(QKeySequence("Esc"), self, activated=self.reject)
+
+    def keyPressEvent(self, event):
+        if self.embedded:
+            QWidget.keyPressEvent(self, event)
+        else:
+            super().keyPressEvent(event)
 
     def exec(self):
         try:
@@ -125,7 +140,7 @@ class Modal(QDialog):
                 self.deleteLater()
 
     def _apply_screen_limits(self, screen) -> None:
-        if screen is None:
+        if self.embedded or screen is None:
             return
         available = screen.availableGeometry()
         self.setFixedWidth(max(1, min(self._preferred_width,
@@ -280,6 +295,8 @@ class Modal(QDialog):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        if self.embedded:
+            return
         self._screen_changed(self.screen())
         if not self._screen_connected and self.windowHandle():
             self.windowHandle().screenChanged.connect(self._screen_changed)
