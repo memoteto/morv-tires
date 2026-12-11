@@ -274,14 +274,21 @@ class _PagedPreview(Modal):
     def save_preview_images(self, filename, review=lambda: None):
         """Save the reviewed presentation, not the scaled on-screen pixmap."""
         review()
-        suffix = ".png" if self.page_count == 1 else ".zip"
+        pages, render = self.page_count, self._render_page
+        suffix = ".png" if pages == 1 else ".zip"
+
+        def reviewed_presentation():
+            if self.page_count != pages or self._render_page is not render:
+                raise PrintError("تغير المستند المعروض؛ أعد اختيار التحميل")
+            review()
+
         destination, _ = QFileDialog.getSaveFileName(
             self, "حفظ صور المستند", filename + suffix,
             "PNG (*.png)" if suffix == ".png" else "صور PNG مرقمة (*.zip)")
         if not destination:
             return
-        review()
-        write_preview_images(self.page_count, self._render_page, destination, review=review)
+        reviewed_presentation()
+        write_preview_images(pages, render, destination, review=reviewed_presentation)
         self.notice.show_message("تم حفظ جميع صفحات المستند", "success")
 
     def _show_page(self, index, *, image=None):
