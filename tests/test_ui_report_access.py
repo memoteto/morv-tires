@@ -85,7 +85,7 @@ class ReportAccessScreenTest(unittest.TestCase):
             dialog.show()
             self.app.processEvents()
             actions = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(actions), {"طباعة", "تحميل"})
+            self.assertEqual(set(actions), {"طباعة", "تحميل", "تكبير"})
             formats = actions["تحميل"].menu().actions()
             self.assertEqual([a.text() for a in formats], ["PDF", "صورة PNG", "Excel", "CSV"])
             self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
