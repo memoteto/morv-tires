@@ -47,8 +47,36 @@ class CustomerAccountMenuTest(unittest.TestCase):
         from PySide6.QtWidgets import QAbstractButton
         page = self._preview()
         shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب", "سجل التواصل"]), f"found {shown}")
+        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب", "سجل التواصل", "عرض المستند"]),
+                         f"found {shown}")
         self.assertEqual([a.text() for a in page.account_btn.menu().actions()], ENTRIES)
+        # The document entry is intentional; it must open this customer's document workspace,
+        # not add a separate communication or consent action to the preview.
+        from unittest.mock import patch
+        documents = [b for b in page.preview_footer.findChildren(QAbstractButton)
+                     if b.text() == "عرض المستند"]
+        self.assertEqual(len(documents), 1)
+        self.assertTrue(documents[0].isEnabled())
+        self.assertFalse(documents[0].icon().isNull())
+        with patch("morv.ui.customers_page.open_party_documents") as opened:
+            documents[0].click()
+            opened.assert_called_once_with(page, self.session, "customer", page.model.rows[0][0])
+
+    def test_document_entry_requires_read_or_eligible_email_access(self):
+        from PySide6.QtWidgets import QAbstractButton
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        clerk = users.create_user(self.con, self.admin, "reader", "موظف", "Reader12345", "cashier")
+        session = Session(self.con, clerk)
+        # The fixture has no email recipient/consent; reading reports alone must suffice.
+        users.set_permission(self.con, self.admin, clerk.id, "reports.view", True)
+        allowed = self._preview(session)
+        self.assertEqual(sum(b.text() == "عرض المستند"
+                             for b in allowed.preview_footer.findChildren(QAbstractButton)), 1)
+        users.set_permission(self.con, self.admin, clerk.id, "reports.view", False)
+        denied = self._preview(session)
+        self.assertNotIn("عرض المستند", [b.text() for b in denied.preview_footer.findChildren(QAbstractButton)])
 
     def test_contact_history_action_requires_current_communication_permission(self):
         from unittest.mock import patch
