@@ -1,0 +1,59 @@
+"""Document image export never silently discards a page or publishes an incomplete file."""
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+from tests.qt_app import get_app, require_qt
+
+
+@require_qt()
+class DocumentImagesTest(unittest.TestCase):
+    def setUp(self):
+        self.app = get_app()
+
+    def test_png_and_numbered_archive_preserve_every_page(self):
+        from PySide6.QtGui import QImage, QColor
+        from morv.ui import printing
+
+        def render(index):
+            image = QImage(48, 32, QImage.Format.Format_RGB32)
+            image.fill(QColor.fromRgb(index + 1, 50, 100))
+            return image
+
+        with tempfile.TemporaryDirectory() as folder:
+            png = Path(folder) / "single.png"
+            printing.write_preview_images(1, render, str(png))
+            self.assertEqual(QImage(str(png)), render(0))
+            archive = Path(folder) / "long.zip"
+            printing.write_preview_images(3, render, str(archive))
+            with ZipFile(archive) as bundle:
+                self.assertEqual(bundle.namelist(), ["page-001.png", "page-002.png", "page-003.png"])
+                for index, name in enumerate(bundle.namelist()):
+                    self.assertEqual(QImage.fromData(bundle.read(name)), render(index))
+
+    def test_failed_render_or_revocation_never_replaces_existing_archive(self):
+        from PySide6.QtGui import QImage
+        from morv.ui import printing
+
+        def render(index):
+            image = QImage(48, 32, QImage.Format.Format_RGB32)
+            image.fill(0xFFFFFFFF)
+            return image if index == 0 else QImage()
+
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "long.zip"
+            archive.write_bytes(b"original")
+            with self.assertRaises(printing.PrintError):
+                printing.write_preview_images(2, render, str(archive))
+            self.assertEqual(archive.read_bytes(), b"original")
+            calls = []
+
+            def review():
+                calls.append(1)
+                if len(calls) == 4:
+                    raise ValueError("permission revoked")
+
+            with self.assertRaisesRegex(ValueError, "permission revoked"):
+                printing.write_preview_images(2, lambda _index: render(0), str(archive), review=review)
+            self.assertEqual(archive.read_bytes(), b"original")

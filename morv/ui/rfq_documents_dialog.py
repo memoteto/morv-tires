@@ -78,29 +78,19 @@ class SavedDocumentsDialog(printing._PagedPreview):
             self.source.currentIndexChanged.connect(self._source_changed)
             self.body.insertWidget(0, self.source)
 
-        self.image_button = icon_button("حفظ صورة", "fa6-image")
-        self.image_button.clicked.connect(lambda: self.export("png"))
-        self.add_footer_widget(self.image_button)
-        pdf = icon_button("PDF", "fa6-file-pdf")
-        pdf.clicked.connect(lambda: self.export("pdf"))
-        self.add_footer_widget(pdf)
-        self.email_button = None
+        downloads = [("PDF", lambda: self.export("pdf"), True),
+                     ("صورة PNG", self.save_images, True)]
         if internal:
-            excel = icon_button("Excel", "fa6-file-excel")
-            excel.clicked.connect(lambda: self.export("xlsx"))
-            self.add_footer_widget(excel)
-        else:
+            downloads.append(("Excel", lambda: self.export("xlsx"), True))
+        self.download_button = self.add_download_actions(downloads)
+        self.image_button = self.download_button.menu().actions()[1]
+        self.email_button = None
+        if not internal:
             if session.can("whatsapp.communicate"):
-                wa = icon_button("واتساب", "fa6-whatsapp")
-                wa.clicked.connect(self.whatsapp)
-                self.add_footer_widget(wa)
+                self.add_document_action("واتساب", "fa6-whatsapp", self.whatsapp)
             if session.can("email.communicate"):
-                self.email_button = icon_button("البريد", "fa6-envelope")
-                self.email_button.clicked.connect(self.email)
-                self.add_footer_widget(self.email_button)
-            local = icon_button("نسخة داخلية", "fa6-eye")
-            local.clicked.connect(self.open_internal)
-            self.add_footer_widget(local)
+                self.email_button = self.add_document_action("البريد", "fa6-envelope", self.email)
+            self.add_document_action("نسخة داخلية", "fa6-eye", self.open_internal)
         self._sync_actions()
 
     def _set_title(self):
@@ -124,9 +114,7 @@ class SavedDocumentsDialog(printing._PagedPreview):
         return pages, render, doc, image
 
     def _sync_actions(self):
-        image_supported = self.page_count == 1 if self.internal else self.image is not None
-        self.image_button.setEnabled(image_supported)
-        self.image_button.setToolTip("" if image_supported else "المستند طويل؛ احفظ PDF")
+        self.image_button.setText("صورة PNG" if self.page_count == 1 else "صور PNG (ZIP)")
         if self.email_button is not None:
             from morv.infra import email_documents
             kind, identity = self._scope()
@@ -205,6 +193,13 @@ class SavedDocumentsDialog(printing._PagedPreview):
             return
         kind, identity = self._scope()
         open_documents(self, self.session, kind, identity, revision=self.revision_id)
+
+    def save_images(self):
+        prefix = "نسخة داخلية" if self.internal else "عرض المورد" if self.award_id is None else "بيان الاعتماد"
+        if self.page_count == 1:
+            self.export("png")
+        else:
+            self.save_preview_images(prefix, self._review)
 
     def export(self, kind):
         if kind == "xlsx" and not self.internal:

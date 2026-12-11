@@ -45,7 +45,18 @@ def _review(session, request, expected_shop):
 class RequestPrintPreview(printing.PrintPreview):
     def __init__(self, session, request, parent=None):
         self.session, self.request = session, request
-        super().__init__(parent, identity(session.con), request_document(request))
+        super().__init__(parent, identity(session.con), request_document(request), allow_export=True,
+                         review=lambda: _review(session, request, self.shop),
+                         downloads=[("Excel", lambda: download(self, session, request, "xlsx"), True)],
+                         whatsapp=(lambda: open_whatsapp(self, session, request))
+                         if session.can("whatsapp.communicate") else None,
+                         email=self.share_email if session.can("email.communicate") else None)
+
+    def share_email(self):
+        from morv.ui.email_documents import open_documents
+        _review(self.session, self.request, self.shop)
+        open_documents(self, self.session, "purchase_request", self.request.id,
+                       revision=self.request.revision_id)
 
     def _print(self):
         try:

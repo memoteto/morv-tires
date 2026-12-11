@@ -65,8 +65,7 @@ class PurchaseRequestUiTest(NrvBase):
         page.requests_page.reload(keep_id=rid)
         page.requests_page.show_preview_id(rid)
         buttons = {button.text() for button in page.requests_page.preview_footer.findChildren(QPushButton)}
-        for caption in ("تعديل", "طباعة", "واتساب", "البريد", "تحميل"):
-            self.assertIn(caption, buttons)
+        self.assertEqual(buttons, {"تعديل", "عرض المستند"})
 
     def test_header_selection_manual_removal_and_folded_notes(self):
         from PySide6.QtCore import Qt

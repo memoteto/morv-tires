@@ -163,7 +163,6 @@ class ReceiptUiTest(unittest.TestCase):
 
     def test_saved_offer_and_award_image_exports_preserve_records(self):
         from PySide6.QtGui import QImage
-        from PySide6.QtWidgets import QPushButton
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         before = self.f.snapshot()
         with tempfile.TemporaryDirectory() as folder:
@@ -177,11 +176,11 @@ class ReceiptUiTest(unittest.TestCase):
                     if 'award' in name:
                         dialog.source.setCurrentIndex(dialog.source.findData(self.f.quote))
                         self.assertEqual(dialog.source.currentData(), self.f.quote)
-                    button = next(b for b in dialog.findChildren(QPushButton) if b.text().strip() == 'حفظ صورة')
+                    button = dialog.image_button
                     path = Path(folder) / f'{name}.png'
                     with patch('morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName',
                                return_value=(str(path), 'PNG (*.png)')):
-                        button.click()
+                        button.trigger()
                     self.assertTrue(path.is_file(), dialog.notice.text())
                     self.assertTrue(path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
                     self.assertFalse(QImage(str(path)).isNull())
@@ -286,7 +285,8 @@ class ReceiptUiTest(unittest.TestCase):
             self.assertFalse(dialog.internal)
             self.assertGreater(dialog.preview_area.viewport().height(), 0)
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية"})
+            self.assertEqual(set(buttons), {"تحميل", "واتساب", "البريد", "نسخة داخلية"})
+            self.assertEqual([a.text() for a in buttons["تحميل"].menu().actions()], ["PDF", "صورة PNG"])
             for control in buttons.values():
                 bounds = QRect(control.mapTo(dialog, QPoint()), control.size())
                 self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))

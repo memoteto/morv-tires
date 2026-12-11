@@ -1,5 +1,7 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
@@ -10,7 +12,8 @@ from pathlib import Path
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
-from morv.ui.widgets import icon_button
+from morv.ui.widgets import icon_button, menu_button, space_button_icon
+from morv.infra.db.connection import DatabaseFailure
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
 from morv.ui import print_doc, report_export
@@ -215,7 +218,7 @@ class _PagedPreview(Modal):
         row = QHBoxLayout()
         close = QPushButton("إغلاق")
         close.clicked.connect(self.reject)
-        self.print_btn = QPushButton("طباعة")
+        self.print_btn = icon_button("طباعة", "fa6-print")
         self.print_btn.setObjectName("primary")
         if print_action is not None:
             self.print_btn.clicked.connect(print_action)
@@ -231,7 +234,9 @@ class _PagedPreview(Modal):
         self.next_btn.clicked.connect(lambda: self._show_page(self.page_index + 1))
         for control in (self.previous_btn, self.page_number, self.next_btn):
             control.setVisible(self.page_count > 1)
-        row.addWidget(self.print_btn)
+        if print_action is not None:
+            space_button_icon(self.print_btn)
+            self.add_footer_widget(self.print_btn)
         row.addWidget(close)
         row.addStretch(1)
         row.addWidget(self.zoom_btn)
@@ -242,6 +247,42 @@ class _PagedPreview(Modal):
         self._fit_timer = QTimer(self, singleShot=True, interval=0)
         self._fit_timer.timeout.connect(self._fit_page)
         self._show_page(0)
+
+    def add_document_action(self, caption, icon, callback, *, enabled=True):
+        button = icon_button(caption, icon)
+        space_button_icon(button)
+        button.setEnabled(enabled)
+        button.clicked.connect(lambda _checked=False: self._run_document_action(callback))
+        self.add_footer_widget(button)
+        return button
+
+    def add_download_actions(self, entries, *, enabled=True):
+        """The caller supplies authorised document operations, never inferred permissions."""
+        button = menu_button("تحميل", [(label, lambda fn=callback: self._run_document_action(fn), allowed)
+                                        for label, callback, allowed in entries], "fa6-download")
+        space_button_icon(button)
+        button.setEnabled(enabled)
+        self.add_footer_widget(button)
+        return button
+
+    def _run_document_action(self, callback):
+        try:
+            callback()
+        except (PrintError, ValueError, LookupError, DatabaseFailure, WhatsAppError, OSError) as error:
+            self.notice.show_message(str(error))
+
+    def save_preview_images(self, filename, review=lambda: None):
+        """Save the reviewed presentation, not the scaled on-screen pixmap."""
+        review()
+        suffix = ".png" if self.page_count == 1 else ".zip"
+        destination, _ = QFileDialog.getSaveFileName(
+            self, "حفظ صور المستند", filename + suffix,
+            "PNG (*.png)" if suffix == ".png" else "صور PNG مرقمة (*.zip)")
+        if not destination:
+            return
+        review()
+        write_preview_images(self.page_count, self._render_page, destination, review=review)
+        self.notice.show_message("تم حفظ جميع صفحات المستند", "success")
 
     def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
@@ -328,6 +369,39 @@ def write_document_image(image, destination):
 
 
 
+def write_preview_images(pages, render, destination, *, review=lambda: None):
+    """Publish one PNG or one ZIP atomically; stage one full page at a time."""
+    if pages < 1:
+        raise PrintError("لا توجد صفحات للتصدير")
+    suffix = ".png" if pages == 1 else ".zip"
+    if Path(destination).suffix.lower() != suffix:
+        raise PrintError("اختر امتداد الملف الصحيح: " + suffix)
+    review()
+    if pages == 1:
+        image = render(0)
+        if image.isNull():
+            raise PrintError("تعذر تجهيز صورة المستند")
+        review()
+        write_document_image(image, destination)
+        return
+    with TemporaryDirectory(prefix="morv-document-images-") as folder:
+        archive = Path(folder) / "pages.zip"
+        page_file = Path(folder) / "page.png"
+        digits = max(3, len(str(pages)))
+        with ZipFile(archive, "w") as bundle:
+            for index in range(pages):
+                review()
+                image = render(index)
+                if image.isNull():
+                    raise PrintError("تعذر تجهيز إحدى صفحات المستند")
+                write_document_image(image, str(page_file))
+                bundle.write(page_file, f"page-{index + 1:0{digits}d}.png")
+                page_file.unlink()
+                del image
+        review()
+        save_pdf_file(archive, destination)
+
+
 def export_report_image(table, destination, *, shop, operator=""):
     printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
     if report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator) != 1:
@@ -371,8 +445,10 @@ def document_preview_spec(shop, doc, image=None):
 
 
 class PrintPreview(_PagedPreview):
-    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False):
+    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False, review=None,
+                 downloads=(), whatsapp=None, email=None):
         self.shop, self.doc = shop, doc
+        self._review_document = review or (lambda: None)
         self.printed = False
         self.shape = shape_for(shop)
         super().__init__(parent, f"معاينة الطباعة · {doc.title} {doc.number}",
@@ -380,11 +456,19 @@ class PrintPreview(_PagedPreview):
                          lambda index: print_doc.preview_image(shop, doc, self.shape, page_index=index),
                          roll=self.shape.roll, print_action=self._print)
         if allow_export:
-            self.save_button = icon_button("حفظ PDF", "fa6-download")
-            self.save_button.clicked.connect(self.save_pdf)
-            self.body.itemAt(self.body.count() - 1).layout().insertWidget(1, self.save_button)
+            self.save_button = self.add_download_actions([
+                ("PDF", self.save_pdf, True),
+                ("صورة PNG" if self.page_count == 1 else "صور PNG (ZIP)",
+                 lambda: self.save_preview_images(self.doc.number, self._review_document), True),
+                *downloads,
+            ])
+        if whatsapp is not None:
+            self.add_document_action("واتساب", "fa6-whatsapp", whatsapp)
+        if email is not None:
+            self.add_document_action("البريد", "fa6-envelope", email)
 
     def save_pdf(self):
+        self._review_document()
         destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
         if not destination:
             return
@@ -392,18 +476,21 @@ class PrintPreview(_PagedPreview):
             self.notice.show_message("اختر اسم ملف ينتهي بـ PDF")
             return
         try:
+            self._review_document()
             with temporary_pdf(self.doc.number, lambda path: print_doc.write_pdf(
                     self.shop, self.doc, path, self.shape.key)) as source:
+                self._review_document()
                 save_pdf_file(source, destination)
-        except (PrintError, WhatsAppError) as error:
+        except (PrintError, WhatsAppError, ValueError, LookupError, DatabaseFailure, OSError) as error:
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ المستند", "success")
 
     def _print(self) -> None:
         try:
+            self._review_document()
             send(self.shop, self.doc)
-        except PrintError as e:
+        except (PrintError, ValueError, LookupError, DatabaseFailure) as e:
             self.print_btn.setText(str(e))
             return
         self.printed = True
