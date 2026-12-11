@@ -2,7 +2,6 @@
 from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
 
 KINDS = {
-    **INSTALLMENT_DOCUMENT_LABELS,
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
     "customer_statement": "كشف حساب عميل",
@@ -16,5 +15,6 @@ KINDS = {
     "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع مشتريات",
     "purchase_request": "طلب شراء",
+    **INSTALLMENT_DOCUMENT_LABELS,
 }
 
