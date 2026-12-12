@@ -6,13 +6,15 @@ from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders, whatsapp_returns
-from morv.infra import whatsapp_installments, whatsapp_quote
+from morv.infra import whatsapp_installments, whatsapp_quote, whatsapp_supplier_documents
 from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
 from morv.infra.db.connection import read_snapshot, transaction
 
 _PREFIX = "whatsapp.contact."
 _KINDS = {
     **{kind: ("customer", "installments.manage") for kind in INSTALLMENT_DOCUMENT_LABELS},
+    "purchase_invoice": ("supplier", "purchases.post"),
+    "supplier_payment": ("supplier", "treasury.manage"),
     "purchase_request": ("supplier", "purchases.requests.view"),
     "supplier_offer": ("supplier", "purchases.rfq.view"),
     "supplier_award": ("supplier", "purchases.rfq.view"),
@@ -65,6 +67,9 @@ def _fresh(con, by, data):
         fresh = whatsapp_documents.prepare_statement_preview(
             con, by, data.kind, data.party_id, data.phone, data.date_from, data.date_to)
         return fresh, f"{data.kind}_statement", data.party_id, data.party_id, f"{data.date_from} / {data.date_to}", None
+    if isinstance(data, whatsapp_supplier_documents.Preview):
+        fresh = whatsapp_supplier_documents.prepare(con, by, data.kind, data.document_id, data.party_id, data.phone)
+        return fresh, data.kind, data.party_id, data.document_id, data.number, None
     if isinstance(data, whatsapp_installments.Preview):
         fresh = whatsapp_installments.prepare(con, by, data.kind, data.contract_id, data.customer_id, data.phone)
         return fresh, data.kind, data.customer_id, data.contract_id, data.document.number, None
