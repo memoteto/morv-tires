@@ -1,7 +1,4 @@
 """Inspect real record buttons and menu actions for UI regression and visual audits."""
-from PySide6.QtCore import QPoint, QRect
-from PySide6.QtGui import QAction
-
 
 def record_buttons(page):
     return [button for _, group in page._action_groups for button in group]
@@ -19,6 +16,8 @@ def record_actions(page):
 
 
 def invoke_record_action(action):
+    from PySide6.QtGui import QAction
+
     if not action.isEnabled():
         raise AssertionError(f"disabled record action: {action.text()}")
     if isinstance(action, QAction):
@@ -35,6 +34,9 @@ def action_host(page, action):
 
 
 def check_compact_footer(page):
+    from PySide6.QtCore import QPoint, QRect
+    from morv.ui.tokens import LAYOUT
+
     buttons = record_buttons(page)
     if not 0 < len(buttons) <= 2:
         raise AssertionError(f"unexpected record action count: {len(buttons)}")
@@ -50,7 +52,7 @@ def check_compact_footer(page):
             raise AssertionError("empty record menu")
     if len(buttons) == 2:
         first, second = buttons
-        available = max(0, page.preview.width() - 2 * page.preview.layout().contentsMargins().left())
+        available = max(0, page.preview.width() - 2 * LAYOUT["preview_padding"])
         needed = first.sizeHint().width() + second.sizeHint().width() + first.parentWidget().layout().spacing()
         if available >= needed and (first.y() != second.y() or first.height() != second.height()
                                     or first.x() <= second.x()):
