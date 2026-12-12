@@ -480,6 +480,94 @@ class SaleDocumentTest(unittest.TestCase):
             self.app.processEvents()
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
 
+    def test_preview_compact_window_and_shared_footer(self):
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui import theme, tokens
+        from morv.ui.printing import _PagedPreview
+
+        self.addCleanup(theme.apply, self.app)
+        image = QImage(1200, 350, QImage.Format.Format_RGB32)
+        image.fill(0xFFFFFFFF)
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            dlg = _PagedPreview(None, "معاينة مستند تجريبي", 1, lambda _index: image)
+            try:
+                dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+                actions = []
+                clicks = []
+                for text in ("حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية"):
+                    action = QPushButton(text)
+                    action.clicked.connect(lambda _checked=False, text=text: clicks.append(text))
+                    dlg.add_footer_widget(action)
+                    actions.append(action)
+                dlg.show()
+                for _ in range(10):
+                    self.app.processEvents()
+                available = dlg.screen().availableGeometry()
+                limit = tokens.LAYOUT
+                max_w = min(limit["print_preview_width"], available.width() - limit["modal_screen_margin_x"])
+                max_h = min(limit["print_preview_height"], available.height() - limit["modal_screen_margin_y"])
+                fit = dlg.size()
+                print("preview compact:", dark, "screen", available.size().toTuple(),
+                      "window", fit.toTuple(), "page", dlg.page.size().toTuple(),
+                      "viewport", dlg.preview_area.viewport().size().toTuple(), flush=True)
+                self.assertLessEqual(fit.width(), max_w)
+                self.assertLess(fit.height(), max_h)
+                self.assertTrue(dlg.close_btn.isVisible())
+                self.assertFalse(any(b.isVisible() and b.text() == "إغلاق"
+                                     for b in dlg.findChildren(QPushButton)))
+                self.assertTrue(dlg.footer.isAncestorOf(dlg.zoom_btn))
+                self.assertTrue(dlg.zoom_btn.isVisible())
+                self.assertFalse(dlg.previous_btn.isVisible())
+                self.assertFalse(dlg.next_btn.isVisible())
+                self.assertFalse(dlg.page_number.isVisible())
+                self.assertEqual(dlg.preview_area.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
+                for action in actions:
+                    self.assertTrue(action.isVisible())
+                    self.assertTrue(dlg.footer.rect().contains(
+                        QRect(action.mapTo(dlg.footer, QPoint()), action.size())))
+                    action.click()
+                self.assertEqual(clicks, [action.text() for action in actions])
+                dlg.zoom_btn.click()
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertTrue(dlg.zoom_btn.isChecked())
+                self.assertGreaterEqual(dlg.width(), fit.width())
+                self.assertGreaterEqual(dlg.height(), fit.height())
+                dlg.zoom_btn.click()
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertEqual(dlg.size(), fit)
+
+                dlg.replace_pages(3, lambda _index: image)
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertTrue(dlg.footer.isAncestorOf(dlg.next_btn))
+                self.assertTrue(dlg.previous_btn.isVisible())
+                self.assertTrue(dlg.next_btn.isVisible())
+                self.assertTrue(dlg.page_number.isVisible())
+                dlg.next_btn.click()
+                dlg.next_btn.click()
+                self.assertEqual(dlg.page_index, 2)
+                self.assertFalse(dlg.next_btn.isEnabled())
+                dlg.previous_btn.click()
+                self.assertEqual(dlg.page_index, 1)
+                dlg.replace_pages(1, lambda _index: image)
+                for _ in range(10):
+                    self.app.processEvents()
+                self.assertEqual(dlg.page_index, 0)
+                self.assertFalse(dlg.next_btn.isVisible())
+                self.assertFalse(dlg.previous_btn.isVisible())
+                self.assertFalse(dlg.page_number.isVisible())
+                dlg.close_btn.click()
+                self.assertFalse(dlg.isVisible())
+            finally:
+                from morv.ui.widgets import dispose
+                dispose(dlg, self.app)
+
     def test_multi_page_preview_can_reach_last_sheet(self):
         from morv.ui.printing import PrintPreview, sale_document
         sale = _sale(lines=_sale().lines * 80)
