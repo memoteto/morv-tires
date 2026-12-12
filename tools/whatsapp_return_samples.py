@@ -16,6 +16,7 @@ from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
 from morv.ui.whatsapp_documents import ReturnWhatsAppPreview
 from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
 from tools.whatsapp_samples import _party
+from tools.record_action_checks import check_compact_footer, record_actions
 
 
 def _fixtures(session):
@@ -80,12 +81,10 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
         settle(app)
         if workspace.tabs.currentWidget() is not listing or listing.current_id != sale_id:
             raise RuntimeError(f"audit: wrong sales record destination at {tag}")
-        action = next((button for _, buttons in listing._action_groups for button in buttons
-                       if button.text() == "مرتجعات البيع عبر واتساب"), None)
-        if (action is None or not action.isVisible() or not action.isEnabled()
-                or not listing.preview_footer.rect().contains(
-                    QRect(action.mapTo(listing.preview_footer, QPoint()), action.size()))):
-            raise RuntimeError(f"audit: return entry point missing or clipped at {tag}")
+        action = record_actions(listing).get("مرتجعات البيع عبر واتساب")
+        if action is None or not action.isEnabled():
+            raise RuntimeError(f"audit: return entry point missing at {tag}")
+        check_compact_footer(listing)
         capture(win, app, out, f"page_sales_return_action_{tag}", report)
         listing.hide_preview()
         win.nav.setCurrentRow(previous_nav)
