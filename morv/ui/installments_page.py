@@ -795,7 +795,7 @@ class CollectPage(QWidget):
     def _right(self) -> QVBoxLayout:
         col = QVBoxLayout()
         col.setSpacing(12)
-        box, inner = card("التحصيل")
+        box, inner = card()
 
         self.amount = ltr_edit("0.00")
         self.amount.textChanged.connect(self._recompute)
@@ -807,15 +807,8 @@ class CollectPage(QWidget):
             self.method.addItem(METHOD_LABELS[key], key)
         inner.addWidget(field("طريقة الدفع *", self.method))
 
-        inner.addWidget(muted("التوزيع على الأقساط"))
         self.alloc_box = QVBoxLayout()
         inner.addLayout(self.alloc_box)
-
-        self.after_label = QLabel()
-        self.after_label.setObjectName("cardTitle")
-        inner.addWidget(self.after_label)
-        self.next_due_label = muted("")
-        inner.addWidget(self.next_due_label)
 
         self.collect_btn = primary_button("تحصيل")
         self.collect_btn.clicked.connect(self.collect)
@@ -866,6 +859,8 @@ class CollectPage(QWidget):
             self.notice.show_message("")
         left = amount if valid else 0
         next_due = None
+        entries = []
+        values = []
         for r in self.view_data.rows:
             if r.remaining <= 0:
                 continue
@@ -875,17 +870,30 @@ class CollectPage(QWidget):
             if remaining > 0 and next_due is None:
                 next_due = (r.due_date, remaining)
             if take:
-                tail = " — كامل" if not remaining else f" — جزئي، يتبقى {ltr(fmt(remaining))}"
-                # Each central amount row owns both labels; removing the row removes its children.
-                value = summary_widgets.amount_row(self.alloc_box, f"القسط {r.no} ({ltr(r.due_date)}){tail}")
-                value.setText(ltr(fmt(take)))
+                status = "كامل" if not remaining else "جزئي"
+                caption = f"القسط {r.no} — {status}\n({ltr(r.due_date)})"
+                if remaining:
+                    caption += f"\nيتبقى {ltr(fmt(remaining))}"
+                entries.append((caption, False))
+                values.append(ltr(fmt(take)))
         after = self.view_data.remaining_total - (amount if valid else 0)
-        self.after_label.setText(f"بعد التحصيل يتبقى: {ltr(fmt(after))}")
+        entries.append(("المتبقي بعد التحصيل", True))
+        values.append(ltr(fmt(after)))
         prefix = "القسط القادم بعد التحصيل" if valid else "القسط القادم"
-        self.next_due_label.setText(
-            f"{prefix}: {ltr(next_due[0])} · {ltr(fmt(next_due[1]))}"
-            if next_due else ("بعد التحصيل: لا توجد أقساط متبقية" if valid
-                              else "القسط القادم: لا يوجد — العقد مسدَّد بالكامل"))
+        if next_due:
+            entries.append((f"{prefix}\n{ltr(next_due[0])}", False))
+            values.append(ltr(fmt(next_due[1])))
+        else:
+            entries.append(("بعد التحصيل: لا توجد أقساط متبقية" if valid
+                            else "القسط القادم: لا يوجد — العقد مسدَّد بالكامل", False))
+            values.append("—")
+        # One shared grid aligns allocation, remaining and next-due amounts.
+        group, rows, _ = summary_widgets.aligned_amount_rows(entries, wrap_captions=True)
+        for (_, value), text in zip(rows, values, strict=True):
+            value.setText(text)
+        self.after_label, self.after_value = rows[-2]
+        self.next_due_label, self.next_due_value = rows[-1]
+        self.alloc_box.addWidget(group)
 
     def collect(self, _checked=False, *, print_after=False) -> None:
         if self._busy or self.view_data is None:
