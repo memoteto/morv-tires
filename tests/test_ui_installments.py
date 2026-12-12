@@ -406,11 +406,13 @@ class InstallmentsUiTest(unittest.TestCase):
         from morv.infra import installment_view
         view = installment_view.get_contract(self.con, row_id)
         before = tuple(self.con.iterdump())
-        actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
-        self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["طباعة العقد"].parentWidget())
-        menu = {a.text(): a for a in actions["طباعة العقد"].menu().actions()}
-        self.assertEqual(set(menu), {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
-        self.assertIn("كشف حساب العقد", actions)
+        from tools.record_action_checks import record_actions, record_buttons
+        buttons = record_buttons(p.list_page)
+        self.assertEqual([button.text() for button in buttons], ["تحصيل قسط", "المزيد"])
+        self.assertIs(buttons[0].parentWidget(), buttons[1].parentWidget())
+        menu = {a.text(): a for a in buttons[1].menu().actions()}
+        self.assertEqual(set(menu), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertIn("كشف حساب العقد", record_actions(p.list_page))
         for label, title in (("العقد فقط", "عقد بيع بالتقسيط"),
                              ("العقد مع جدول الأقساط الأصلي", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
