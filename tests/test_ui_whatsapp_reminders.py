@@ -202,6 +202,7 @@ class ReminderWhatsAppTest(unittest.TestCase):
         self.assertEqual(listing._reminder_count, 1)
         listing.show_preview_id(self.contract)
         from tools.record_action_checks import check_compact_footer, invoke_record_action, record_actions, record_buttons
+        from tools.ui_audit import _settle
 
         collect, more = record_buttons(listing)
         self.assertEqual([collect.text(), more.text()], ["تحصيل قسط", "المزيد"])
@@ -212,6 +213,13 @@ class ReminderWhatsAppTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: collect.isVisible() and more.isVisible()
                                    and collect.geometry().top() == more.geometry().top()
                                    and collect.geometry().left() > more.geometry().right()))
+        from PySide6.QtCore import QPoint, QRect
+        def geometry():
+            return listing.preview_footer.rect().getRect(), [
+                QRect(b.mapTo(listing.preview_footer, QPoint()), b.size()).getRect() for b in (collect, more)]
+        before = geometry()
+        _settle(self.app)
+        print(f"reminder footer before={before}, settled={geometry()}", flush=True)
         check_compact_footer(listing)
         self.assertEqual(collect.height(), more.height())
         self.assertEqual(collect.objectName(), "primary")
