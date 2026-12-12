@@ -296,6 +296,22 @@ def can_open(session, scope, identity, *, exclude_kinds=()):
         return False
 
 
+def add_email_ref(dialog, session, ref, review):
+    """Expose the exact displayed document using the existing email authorization."""
+    if session.readonly or session.trial_demo:
+        return
+    try:
+        email_documents.prepare(session.con, session.user, ref)
+    except (EmailError, ValueError, LookupError, DatabaseFailure):
+        return
+
+    def send():
+        review()
+        open_ref(dialog, session, ref)
+
+    return dialog.add_send_action("البريد", send)
+
+
 def open_ref(parent, session, ref):
     if session.readonly or session.trial_demo:
         return
