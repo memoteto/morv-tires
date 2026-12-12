@@ -4,7 +4,7 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea
+from PySide6.QtWidgets import QBoxLayout, QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget
 from pathlib import Path
 
 from morv.core.money import fmt
@@ -13,7 +13,7 @@ from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.ui.widgets import icon_button
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
-from morv.ui import print_doc, report_export
+from morv.ui import print_doc, report_export, tokens
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
@@ -212,9 +212,19 @@ class _PagedPreview(Modal):
         self.preview_area.setWidget(self.page)
         self.preview_area.viewport().installEventFilter(self)
         self.body.addWidget(self.preview_area, 1)
-        row = QHBoxLayout()
-        close = QPushButton("إغلاق")
-        close.clicked.connect(self.reject)
+        # One central footer, with document actions and page controls kept separate.
+        self._actions = QWidget()
+        self._action_layout = QHBoxLayout(self._actions)
+        self._action_layout.setContentsMargins(0, 0, 0, 0)
+        self._action_layout.addStretch(1)
+        self._navigation = QWidget()
+        self._navigation_layout = QHBoxLayout(self._navigation)
+        self._navigation_layout.setContentsMargins(0, 0, 0, 0)
+        self._navigation_layout.addStretch(1)
+        self.footer_layout.takeAt(0)
+        self.footer_layout.addWidget(self._actions, 1)
+        self.footer_layout.addWidget(self._navigation)
+        self.footer.show()
         self.print_btn = QPushButton("طباعة")
         self.print_btn.setObjectName("primary")
         if print_action is not None:
@@ -223,7 +233,7 @@ class _PagedPreview(Modal):
             self.print_btn.hide()
         self.zoom_btn = QPushButton("تكبير")
         self.zoom_btn.setCheckable(True)
-        self.zoom_btn.toggled.connect(self._fit_page)
+        self.zoom_btn.toggled.connect(self._zoom_changed)
         self.previous_btn = QPushButton("السابقة")
         self.next_btn = QPushButton("التالية")
         self.page_number = QLabel()
@@ -231,17 +241,73 @@ class _PagedPreview(Modal):
         self.next_btn.clicked.connect(lambda: self._show_page(self.page_index + 1))
         for control in (self.previous_btn, self.page_number, self.next_btn):
             control.setVisible(self.page_count > 1)
-        row.addWidget(self.print_btn)
-        row.addWidget(close)
-        row.addStretch(1)
-        row.addWidget(self.zoom_btn)
-        row.addWidget(self.previous_btn)
-        row.addWidget(self.page_number)
-        row.addWidget(self.next_btn)
-        self.body.addLayout(row)
+        self.add_footer_widget(self.print_btn)
+        for control in (self.zoom_btn, self.previous_btn, self.page_number, self.next_btn):
+            self._navigation_layout.addWidget(control)
         self._fit_timer = QTimer(self, singleShot=True, interval=0)
         self._fit_timer.timeout.connect(self._fit_page)
+        self._window_timer = QTimer(self, singleShot=True, interval=0)
+        self._window_timer.timeout.connect(self._fit_window)
         self._show_page(0)
+
+    def add_footer_widget(self, w, *, trailing=False):
+        # Preserve the existing subclass API and action order.
+        if trailing:
+            self._action_layout.addWidget(w)
+        else:
+            self._action_layout.insertWidget(self._action_layout.count() - 1, w)
+        if self.isVisible() and hasattr(self, "_window_timer"):
+            self._window_timer.start()
+
+    def _zoom_changed(self, *_args):
+        self._fit_window()
+        self._fit_page()
+
+    def _fit_window(self):
+        if not self.isVisible() or self._source.isNull():
+            return
+        available = self.screen().availableGeometry()
+        limits = tokens.LAYOUT
+        max_w = max(1, min(limits["print_preview_width"], available.width() - limits["modal_screen_margin_x"]))
+        max_h = max(1, min(limits["print_preview_height"], available.height() - limits["modal_screen_margin_y"]))
+        zoomed = self.zoom_btn.isChecked()
+        self.zoom_btn.setText("ملاءمة الصفحة" if zoomed else "تكبير")
+        self._action_layout.invalidate()
+        self._navigation_layout.invalidate()
+        actions_w = self._action_layout.sizeHint().width()
+        navigation_w = self._navigation_layout.sizeHint().width()
+        margins = self.footer_layout.contentsMargins()
+        footer_w = actions_w + navigation_w + self.footer_layout.spacing() + margins.left() + margins.right()
+        stacked = footer_w > max_w
+        self.footer_layout.setDirection(QBoxLayout.Direction.TopToBottom if stacked
+                                        else QBoxLayout.Direction.LeftToRight)
+        self.footer_layout.invalidate()
+        self.layout().activate()
+        self.body.activate()
+        # Compute from the actual window chrome, including subclass controls and the footer.
+        chrome_w = self.body.contentsMargins().left() + self.body.contentsMargins().right()
+        chrome_w += 2 * self.preview_area.frameWidth() + 2
+        chrome_h = max(0, self.height() - self.preview_area.height()) + 2 * self.preview_area.frameWidth() + 2
+        source_w, source_h = self._source.width(), self._source.height()
+        if zoomed:
+            wanted_w, wanted_h = max_w, max_h
+        else:
+            fit_w = min(max(1, max_w - chrome_w),
+                        max(1, max(1, max_h - chrome_h) * source_w // source_h))
+            if self._roll:
+                fit_w = min(max(1, max_w - chrome_w), max(fit_w, min(source_w, 320)))
+            minimum_w = max(self.header.minimumSizeHint().width(), self.body.minimumSize().width(),
+                            self.footer_layout.minimumSize().width())
+            wanted_w = min(max_w, max(minimum_w, fit_w + chrome_w))
+            wanted_h = min(max_h, max(self.minimumSizeHint().height(),
+                                      chrome_h + (fit_w * source_h + source_w - 1) // source_w))
+        self.set_table_content_size(wanted_w, wanted_h)
+        self._fit_timer.start()
+
+    def _screen_changed(self, screen):
+        super()._screen_changed(screen)
+        if hasattr(self, "_window_timer") and self.isVisible():
+            self._window_timer.start()
 
     def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
@@ -253,6 +319,8 @@ class _PagedPreview(Modal):
         self.next_btn.setEnabled(index + 1 < self.page_count)
         self._fit_page()
         self.preview_area.verticalScrollBar().setValue(0)
+        if self.isVisible():
+            self._window_timer.start()
 
     def replace_pages(self, pages, render):
         image = render(0)
@@ -293,6 +361,7 @@ class _PagedPreview(Modal):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._window_timer.start()
         self._fit_timer.start()
 
 def save_pdf_file(source: Path, destination: str):
@@ -382,7 +451,7 @@ class PrintPreview(_PagedPreview):
         if allow_export:
             self.save_button = icon_button("حفظ PDF", "fa6-download")
             self.save_button.clicked.connect(self.save_pdf)
-            self.body.itemAt(self.body.count() - 1).layout().insertWidget(1, self.save_button)
+            self.add_footer_widget(self.save_button)
 
     def save_pdf(self):
         destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
