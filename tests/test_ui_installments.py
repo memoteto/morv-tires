@@ -564,7 +564,7 @@ class InstallmentsUiTest(unittest.TestCase):
 
         page.amount.setText(fmt(rows[0].remaining))
         self.assertIn(ltr(rows[1].due_date), page.next_due_label.text())
-        self.assertIn(ltr(fmt(rows[1].remaining)), page.next_due_label.text())
+        self.assertEqual(page.next_due_value.text(), ltr(fmt(rows[1].remaining)))
         page.amount.setText(fmt(page.view_data.remaining_total))
         self.assertEqual(page.next_due_label.text(), "بعد التحصيل: لا توجد أقساط متبقية")
         page.amount.setText(fmt(page.view_data.remaining_total + 1))
@@ -598,6 +598,75 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(installment_view.collection_view(self.con, cid).paid_total, 400)
         self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
                                           (cid,)).fetchone()[0], 4)
+
+    def test_collection_financial_rows_share_aligned_columns(self):
+        from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.core.text import ltr
+        from morv.ui import theme
+
+        self.addCleanup(theme.apply, self.app)
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        p.open_collect(form.posted.id)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        rows = [row for row in page.view_data.rows if row.remaining > 0]
+        self.assertGreaterEqual(len(rows), 2)
+        first, second = rows[:2]
+        partial = first.remaining // 2
+        before = tuple(self.con.iterdump())
+
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width in (1100, 1366):
+                p.resize(width, 700)
+                for amount, count in ((partial, 1), (first.remaining + second.remaining, 2)):
+                    page.amount.setText(fmt(amount))
+                    self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                    self.app.processEvents()
+                    self.assertEqual(page.alloc_box.count(), 1)
+                    group = page.alloc_box.itemAt(0).widget()
+                    grid = group.layout()
+                    self.assertEqual(grid.rowCount(), count + 2)
+                    labels = [label.text() for label in page.findChildren(QLabel)
+                              if label.isVisibleTo(page)]
+                    self.assertNotIn("التحصيل", labels)
+                    self.assertNotIn("التوزيع على الأقساط", labels)
+                    self.assertEqual(page.after_label.text(), "المتبقي بعد التحصيل")
+                    self.assertEqual(page.after_value.text(),
+                                     ltr(fmt(page.view_data.remaining_total - amount)))
+                    if count == 1:
+                        self.assertIn("جزئي", grid.itemAtPosition(0, 0).widget().text())
+                        self.assertEqual(page.next_due_value.text(), ltr(fmt(first.remaining - partial)))
+                    else:
+                        self.assertEqual(grid.itemAtPosition(1, 1).widget().text(), ltr(fmt(second.remaining)))
+                    amounts_x = []
+                    captions_x = []
+                    for i in range(grid.rowCount()):
+                        caption = grid.itemAtPosition(i, 0).widget()
+                        value = grid.itemAtPosition(i, 1).widget()
+                        cr = QRect(caption.mapTo(page, QPoint()), caption.size())
+                        vr = QRect(value.mapTo(page, QPoint()), value.size())
+                        self.assertTrue(caption.wordWrap())
+                        self.assertTrue(caption.alignment() & Qt.AlignmentFlag.AlignRight)
+                        self.assertTrue(value.alignment() & Qt.AlignmentFlag.AlignRight)
+                        self.assertGreater(cr.left(), vr.right())
+                        self.assertGreaterEqual(vr.width(), value.fontMetrics().horizontalAdvance(value.text()))
+                        self.assertGreaterEqual(cr.height(), caption.heightForWidth(cr.width()))
+                        self.assertFalse(cr.intersects(vr))
+                        captions_x.append(cr.right())
+                        amounts_x.append(vr.right())
+                    self.assertEqual(len(set(captions_x)), 1)
+                    self.assertEqual(len(set(amounts_x)), 1)
+                    print("collection financial columns:", dark, width, amount, captions_x, amounts_x,
+                          flush=True)
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_collect_and_print_uses_the_posted_receipt_without_reposting(self):
         from unittest.mock import patch
