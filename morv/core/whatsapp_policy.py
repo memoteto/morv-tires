@@ -10,9 +10,17 @@ INSTALLMENT_DOCUMENT_LABELS = {
     "installment_contract": "عقد التقسيط الأصلي",
     "installment_bundle": "العقد مع جدول الأقساط الأصلي",
     "installment_schedule": "كشف حالة سداد الأقساط",
+    "installment_original_schedule": "جدول الأقساط الأصلي",
+}
+
+SUPPLIER_DOCUMENT_LABELS = {
+    "purchase_invoice": "بيان فاتورة شراء",
+    "supplier_payment": "سند سداد مورد",
 }
 
 DEFAULT_TEMPLATES = {
+    **{kind: "السادة / {اسم_المورد}،\nنرفق " + label + " رقم {رقم_المستند}.\n{اسم_المحل}"
+       for kind, label in SUPPLIER_DOCUMENT_LABELS.items()},
     **{kind: "مرحبًا {اسم_العميل}،\nنرفق " + label + " للعقد {رقم_العقد}.\n{اسم_المحل}"
        for kind, label in INSTALLMENT_DOCUMENT_LABELS.items()},
     "purchase_request": ("السادة / {اسم_المورد}،\nنرفق طلب الشراء رقم {رقم_الطلب} بتاريخ {تاريخ_الطلب}.\n"
@@ -48,6 +56,7 @@ _STATEMENT = {"بداية_الفترة", "نهاية_الفترة", "الرصي�
 _RECEIPT = _COMMON | {"اسم_العميل", "رقم_الإيصال", "التاريخ", "المبلغ_المحصل", "طريقة_الدفع"}
 _RETURN = _COMMON | {"رقم_المرتجع", "التاريخ", "ضريبة_المرتجع"}
 _ALLOWED = {
+    **{kind: _COMMON | {"اسم_المورد", "رقم_المستند"} for kind in SUPPLIER_DOCUMENT_LABELS},
     **{kind: _COMMON | {"اسم_العميل", "رقم_العقد"} for kind in INSTALLMENT_DOCUMENT_LABELS},
     "purchase_request": _COMMON | {"اسم_المورد", "رقم_الطلب", "تاريخ_الطلب", "الأصناف"},
     "sale_quote": _COMMON | {"اسم_العميل", "رقم_العرض", "التاريخ", "صالح_حتى", "الإجمالي"},
