@@ -286,7 +286,7 @@ class ReceiptUiTest(unittest.TestCase):
             self.assertFalse(dialog.internal)
             self.assertGreater(dialog.preview_area.viewport().height(), 0)
             buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية"})
+            self.assertEqual(set(buttons), {"حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية", "تكبير"})
             for control in buttons.values():
                 bounds = QRect(control.mapTo(dialog, QPoint()), control.size())
                 self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
