@@ -224,6 +224,7 @@ class PurchasesListPage(ListPage):
         from morv.infra import shop
         from morv.ui import printing
         from morv.ui.email_documents import can_open, open_documents
+        from morv.ui.whatsapp_documents import add_supplier_document_whatsapp
         from morv.ui.modal import info
         if not self.can_view():
             return
@@ -244,6 +245,7 @@ class PurchasesListPage(ListPage):
             info(self, "المستند", str(error), error=True)
             return
         try:
+            add_supplier_document_whatsapp(dialog, self.session, "purchase_invoice", row_id, review)
             if can_open(self.session, "purchase_invoice", row_id):
                 def email():
                     review()
