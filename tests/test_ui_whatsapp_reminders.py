@@ -232,4 +232,4 @@ class ReminderWhatsAppTest(unittest.TestCase):
                          {"تحصيل قسط", "كشف حساب العقد", "عرض المستند"})
         print_button = next(b for b in actions if b.text() == "عرض المستند")
         self.assertEqual({a.text() for a in print_button.menu().actions()},
-                         {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+                         {"العقد فقط", "جدول الأقساط الأصلي", "العقد مع جدول الأقساط الأصلي"})
