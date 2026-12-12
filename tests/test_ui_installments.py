@@ -511,7 +511,7 @@ class InstallmentsUiTest(unittest.TestCase):
                     self.app.processEvents()
                     activated.clear()
                     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
-                    selected = wait_until(lambda method=method: page.method.currentData() == method
+                    selected = wait_until(lambda method=method, view=view: page.method.currentData() == method
                                           and bool(activated) and not view.isVisible(), timeout_ms=1000)
                     print("payment selected:", width, method, page.method.currentData(),
                           "activated", activated, flush=True)
