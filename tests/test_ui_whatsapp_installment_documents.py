@@ -22,6 +22,51 @@ class InstallmentDocumentUiTest(unittest.TestCase):
         self.f.setUp()
         self.session = Session(self.f.con, self.f.admin)
 
+    def test_email_targets_displayed_contract_and_history_statement(self):
+        from morv.core.email_policy import EmailConfig
+        from morv.infra import email_config, email_contacts
+        from morv.infra.db.connection import transaction
+        from morv.infra.email_documents import Ref
+        from morv.ui import printing
+        from morv.ui.installments_page import InstallmentsPage
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+
+        con, admin = self.f.con, self.f.admin
+        with transaction(con):
+            email_contacts.apply(con, admin, "customer", self.f.cid, "customer@example.com",
+                                 True, expected=("", False), confirmed=True)
+        email_config.save(con, admin, EmailConfig(enabled=True, host="smtp.example.com",
+                          username="shop@example.com", sender="shop@example.com"),
+                          expected=email_config.load(con))
+        page = own_widget(self, InstallmentsPage(self.session)).list_page
+        history = own_widget(self, InstallmentReceiptsDialog(self.session, self.f.contract))
+        self.f.grant("installment_schedule")
+
+        def check(kind, callback, whatsapp):
+            verified = []
+
+            def inspect(dialog):
+                dialog.show()
+                self.app.processEvents()
+                actions = {a.text(): a for a in dialog._send_button.menu().actions()}
+                self.assertEqual("واتساب" in actions, whatsapp)
+                self.assertIn("البريد", actions)
+                with patch("morv.ui.email_documents.open_ref") as opened:
+                    actions["البريد"].trigger()
+                    opened.assert_called_once_with(dialog, self.session, Ref(kind, self.f.contract))
+                verified.append(True)
+                dialog.hide()
+                return 0
+
+            with patch.object(printing.PrintPreview, "exec", autospec=True, side_effect=inspect):
+                callback()
+            self.assertEqual(verified, [True])
+
+        check("installment_contract", lambda: page.preview_contract(self.f.contract), False)
+        self.f.grant("installment_contract")
+        check("installment_contract", lambda: page.preview_contract(self.f.contract), True)
+        check("installment_schedule", history.print_statement, True)
+
     def test_real_document_menu_and_each_pdf(self):
         from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
         from morv.ui import printing
