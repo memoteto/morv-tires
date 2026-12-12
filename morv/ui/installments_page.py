@@ -283,34 +283,35 @@ class ContractsPage(ListPage):
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
         self.summary_details(details)
-        primary = None
-        if self.can_edit() and self.stack is not None:
-            btn = primary_button("تحصيل قسط")
-            btn.clicked.connect(lambda: self.stack.open_collect(row_id))
+        specs = []
+        reminder = None
+        if self.can_edit() and self.stack is not None and paid.remaining_total > 0:
+            specs.append(("installment.collect", "تحصيل قسط",
+                          lambda: self.stack.open_collect(row_id), "fa6-file-pdf"))
             try:
                 whatsapp_reminders.reminder_recipient(self.session.con, self.session.user, row_id)
             except WhatsAppError:
-                primary = btn
+                pass
             else:
-                self.record_feature_action("installment.whatsapp.reminder", "تذكير عبر واتساب",
-                                           lambda: self.preview_whatsapp(row_id),
-                                           "fa6-whatsapp", beside=btn, spaced_icon=True)
+                reminder = ("installment.whatsapp.reminder", "تذكير عبر واتساب",
+                            lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
         from morv.ui.email_documents import can_open, open_documents
-        specs = []
         if self.can_edit():
             specs.append(("installment.receipts.history", "كشف حساب العقد",
                           lambda: self.preview_receipts(row_id), "fa6-clock"))
         else:
             specs.append(("installment.statement.print", "كشف حساب العقد",
                           lambda: self.preview_statement(row_id), "fa6-file-pdf"))
+        if reminder is not None:
+            specs.append(reminder)
         if can_open(self.session, "installment_schedule", row_id):
             specs.append(("installment.email.documents", "إرسال بالبريد",
                           lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))
-        self.record_feature_actions(specs, more=("طباعة العقد", "fa6-print", [
+        self.record_feature_actions(specs, more=("المزيد", "fa6-chevron-left", [
             ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True),
             ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
              lambda: self.preview_contract(row_id, combined=True), True),
-        ]), primary=primary, spaced_icons=True)
+        ]), compact=True, spaced_icons=True)
 
     def preview_statement(self, contract_id):
         from morv.infra import shop
