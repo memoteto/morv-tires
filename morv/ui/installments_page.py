@@ -306,6 +306,8 @@ class ContractsPage(ListPage):
                           lambda: self.preview_statement(row_id), "fa6-file-pdf"))
         self.record_feature_actions(specs, more=("عرض المستند", "fa6-file-pdf", [
             ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True),
+            ("installment.original_schedule.print", "جدول الأقساط الأصلي",
+             lambda: self.preview_original_schedule(row_id), True),
             ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
              lambda: self.preview_contract(row_id, combined=True), True),
         ]), primary=primary, spaced_icons=True)
@@ -359,6 +361,11 @@ class ContractsPage(ListPage):
         self._open_contract_document(contract_id, installment_view.get_contract,
                                      lambda contract: printing.installment_contract_document(contract, combined=combined),
                                      "installment_bundle" if combined else "installment_contract")
+
+    def preview_original_schedule(self, contract_id):
+        from morv.ui import printing
+        self._open_contract_document(contract_id, installment_view.get_contract,
+                                      printing.installment_schedule_document, "installment_original_schedule")
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
