@@ -456,6 +456,8 @@ class InstallmentsUiTest(unittest.TestCase):
                    max(1, rows[0].remaining // 2))
         before = tuple(self.con.iterdump())
         failures = []
+        activated = []
+        page.method.activated.connect(activated.append)
 
         for width in (1100, 1366):
             p.resize(width, 700)
@@ -500,13 +502,21 @@ class InstallmentsUiTest(unittest.TestCase):
                         continue
                     index = page.method.model().index(page.method.findData(method), 0)
                     view.scrollTo(index)
+                    # Qt blocks popup mouse releases during its double-click interval
+                    # after opening. Allow that guard to expire before choosing a row.
+                    QTest.qWait(self.app.doubleClickInterval() + 100)
+                    target = view.visualRect(index).center()
+                    self.assertEqual(view.indexAt(target), index)
+                    QTest.mouseMove(view.viewport(), target)
                     self.app.processEvents()
-                    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
-                                     pos=view.visualRect(index).center())
-                    selected = wait_until(lambda: page.method.currentData() == method, timeout_ms=1000)
-                    print("payment selected:", width, method, page.method.currentData(), flush=True)
-                    if not selected:
-                        failures.append(("selection", width, method, page.method.currentData()))
+                    activated.clear()
+                    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+                    selected = wait_until(lambda method=method: page.method.currentData() == method
+                                          and bool(activated) and not view.isVisible(), timeout_ms=1000)
+                    print("payment selected:", width, method, page.method.currentData(),
+                          "activated", activated, flush=True)
+                    if not selected or activated != [index.row()]:
+                        failures.append(("selection", width, method, page.method.currentData(), activated[:]))
                 finally:
                     page.method.hidePopup()
         self.assertEqual(tuple(self.con.iterdump()), before, "Preview changed stored data")
