@@ -72,6 +72,7 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         from morv.ui.sales_page import SalesPage
         from tests.qt_app import wait_until
         from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
+        from tools.ui_audit import _settle
 
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
@@ -83,10 +84,19 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
 
         def assert_actions(expected):
             active = record_buttons(page)
-            self.assertEqual([b.text() for b in active], ["معاينة الطباعة", "المزيد"])
+            secondary = "المزيد" if len(expected) > 2 else "طباعة"
+            self.assertEqual([b.text() for b in active], ["معاينة الطباعة", secondary])
+            self.assertEqual(active[1].menu() is not None, len(expected) > 2)
             self.assertEqual(visible_labels(), expected)
             self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
                                                   for b in active)))
+            from PySide6.QtCore import QPoint, QRect
+            def geometry():
+                return page.preview_footer.rect().getRect(), [
+                    QRect(b.mapTo(page.preview_footer, QPoint()), b.size()).getRect() for b in active]
+            before = geometry()
+            _settle(self.app)
+            print(f"sale footer before={before}, settled={geometry()}", flush=True)
             check_compact_footer(page)
             self.assertTrue(all(action.isEnabled() for action in record_actions(page).values()))
 
