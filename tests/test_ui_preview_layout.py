@@ -178,6 +178,104 @@ class PreviewLayoutTest(unittest.TestCase):
             self.assertEqual(key.maximumWidth(), LAYOUT["field_label_max"])
             self.assertLessEqual(key.fontMetrics().horizontalAdvance(title), key.width())
 
+    def test_compact_record_actions_preserve_callbacks_and_fit_both_themes(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from tests.qt_app import wait_until
+        from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
+
+        self.addCleanup(theme.apply, self.app)
+        hits = []
+        disabled = ("sale.print", "غير متاح", lambda: hits.append("denied"), "fa6-print", False)
+        primary = ("sale.preview", "معاينة", lambda: hits.append("primary"), "fa6-eye")
+        secondary = ("sale.return.create", "إجراء إضافي", lambda: hits.append("secondary"), "fa6-pen")
+        with patch("morv.ui.listpage.placement.validate_list_action"):
+            for dark in (False, True):
+                theme.apply(self.app, dark=dark)
+                for width in (1100, 1366):
+                    self.page.resize(width, 650)
+                    self.page.show_preview_id(3)
+                    self.page.record_feature_actions([disabled, primary, secondary], compact=True, spaced_icons=True)
+                    self.assertTrue(wait_until(lambda: all(b.isVisible() for b in record_buttons(self.page))))
+                    for _ in range(5):
+                        self.app.processEvents()
+                    first, more = check_compact_footer(self.page)
+                    self.assertEqual([first.text(), more.text()], ["معاينة", "المزيد"])
+                    actions = record_actions(self.page)
+                    self.assertEqual(set(actions), {"معاينة", "غير متاح", "إجراء إضافي"})
+                    self.assertFalse(actions["غير متاح"].isEnabled())
+                    self.assertTrue(actions["إجراء إضافي"].isEnabled())
+                    print("compact footer:", dark, width, first.geometry().getRect(), more.geometry().getRect(),
+                          flush=True)
+                    QTest.mouseClick(first, Qt.MouseButton.LeftButton)
+                    menu = more.menu()
+                    menu.popup(more.mapToGlobal(more.rect().bottomLeft()))
+                    self.assertTrue(wait_until(menu.isVisible))
+                    try:
+                        target = menu.actionGeometry(actions["إجراء إضافي"]).center()
+                        self.assertIs(menu.actionAt(target), actions["إجراء إضافي"])
+                        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=target)
+                    finally:
+                        menu.hide()
+                    self.assertEqual(hits[-2:], ["primary", "secondary"])
+                    self.page.hide_preview()
+                self.page.show_preview_id(3)
+                self.page.record_feature_actions([primary], compact=True)
+                self.assertEqual([b.text() for b in record_buttons(self.page)], ["معاينة"])
+                self.page.hide_preview()
+                self.page.show_preview_id(3)
+                self.page.record_feature_actions([disabled], compact=True)
+                self.assertEqual(record_buttons(self.page), [])
+                self.assertTrue(self.page.preview_footer.isHidden())
+                self.page.hide_preview()
+        self.assertEqual(hits, ["primary", "secondary"] * 4)
+
+    def test_two_record_actions_remain_direct_and_keep_semantic_style(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+        from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
+        from tools.ui_audit import _settle
+
+        self.addCleanup(theme.apply, self.app)
+        hits = []
+        primary = ("inventory.item.edit", "تعديل", lambda: hits.append("edit"), "edit")
+        toggle = ("inventory.item.toggle", "إيقاف", lambda: hits.append("toggle"), "fa6-lock")
+        with patch("morv.ui.listpage.placement.validate_list_action"):
+            for dark in (False, True):
+                theme.apply(self.app, dark=dark)
+                for width in (1100, 1366):
+                    self.page.resize(width, 650)
+                    self.page.show_preview_id(3)
+                    self.page.record_feature_actions([primary, toggle], compact=True, spaced_icons=True)
+                    _settle(self.app)
+                    edit, stop = check_compact_footer(self.page)
+                    self.assertEqual([edit.text(), stop.text()], ["تعديل", "إيقاف"])
+                    self.assertEqual([edit.objectName(), stop.objectName()], ["primary", "danger"])
+                    self.assertIsNone(edit.menu())
+                    self.assertIsNone(stop.menu())
+                    self.assertEqual(set(record_actions(self.page)), {"تعديل", "إيقاف"})
+                    QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+                    QTest.mouseClick(stop, Qt.MouseButton.LeftButton)
+                    self.assertEqual(hits[-2:], ["edit", "toggle"])
+                    print("direct record actions:", dark, width, edit.geometry().getRect(),
+                          stop.geometry().getRect(), flush=True)
+                    self.page.hide_preview()
+                self.page.show_preview_id(3)
+                self.page.record_feature_actions([primary, (*toggle, False)], compact=True)
+                _settle(self.app)
+                edit, stop = record_buttons(self.page)
+                self.assertIsNone(stop.menu())
+                self.assertFalse(stop.isEnabled())
+                QTest.mouseClick(stop, Qt.MouseButton.LeftButton)
+                self.page.hide_preview()
+        self.assertEqual(hits, ["edit", "toggle"] * 4)
+
     def test_filters_reflow_without_losing_buttons(self):
         from PySide6.QtWidgets import QPushButton
         for i in range(5):

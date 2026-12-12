@@ -2,7 +2,7 @@
 import uuid
 from datetime import date
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton, QStackedWidget, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QStackedWidget, QWidget
 
 from morv.core.money import fmt
 from morv.core.rfq import RfqError
@@ -321,9 +321,8 @@ class RfqPage(ListPage):
              lambda: self.change_state(row_id, request, self.quote_choice.currentData()), 'fa6-lock',
              self.session.can('purchases.rfq.quotes') and bool(quotes)),
             ('purchase.rfq.cancel', 'إلغاء الطلب', lambda: self.change_state(row_id, request), 'fa6-lock',
-             self.session.can('purchases.rfq.cancel') and request['state']=='open')])
-        for button in self.preview_footer.findChildren(QPushButton):
-            space_button_icon(button)
+             self.session.can('purchases.rfq.cancel') and request['state']=='open')],
+            compact=True, spaced_icons=True)
         for revision in rfq.request_history(self.session.con, self.session.user, row_id):
             self.preview_layout.addWidget(muted(f"إصدار {revision[1]} · {revision[4]} · {revision[5]}"))
 
@@ -358,16 +357,13 @@ class RfqPage(ListPage):
         if progress['approved']:
             history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),True))
         self.record_feature_actions([
-            ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.documents','نسخة داخلية' if internal else 'مشاركة العرض',
              lambda:self.offer_documents(offer_id,quote['id'],internal=internal),
              'fa6-eye' if internal else 'fa6-share-nodes',True),
+            ('purchase.offers.edit','تعديل العرض',lambda:self.open_dialog(offer_id),'fa6-eye',editable),
             ('purchase.offers.withdraw','إلغاء العرض',lambda:self.withdraw_offer(offer_id,quote['id']),
              'fa6-lock',editable and quote['state']=='offered')],
-            more=('المزيد','fa6-chevron-left',history))
-
-        for button in self.preview_footer.findChildren(QPushButton):
-            space_button_icon(button)
+            more=('المزيد','fa6-chevron-left',history), compact=True, spaced_icons=True)
 
     def offer_history(self, offer_id):
         from morv.ui.document_table import HistoryDialog,HistoryRecord

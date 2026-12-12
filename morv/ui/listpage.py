@@ -15,7 +15,8 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button, space_button_icon
+from morv.ui.widgets import (activate_button, danger_button, icon_button, menu_button, muted,
+                             primary_button, space_button_icon)
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -615,8 +616,14 @@ class ListPage(QWidget):
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False) -> None:
-        """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
+    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False,
+                               compact=False) -> None:
+        """Place registered actions, optionally selecting one primary and a shared secondary menu."""
+        if compact:
+            if primary is not None:
+                raise ValueError("Compact record actions require registered primary candidates")
+            self._compact_record_actions(specs, more=more, spaced_icons=spaced_icons)
+            return
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
         if more is not None:
@@ -637,6 +644,56 @@ class ListPage(QWidget):
                 space_button_icon(button)
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
+
+    def _compact_record_actions(self, specs, *, more, spaced_icons):
+        cls = type(self)
+        host = (cls.__module__.rsplit(".", 1)[-1], cls.__name__)
+        icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
+        candidates = [(f, t, c, icon_aliases.get(i, i), rest[0] if rest else True)
+                      for f, t, c, i, *rest in specs]
+        for feature, *_ in candidates:
+            placement.validate_list_action(feature, *host, "record_actions")
+        primary = next((i for i, spec in enumerate(candidates) if spec[-1]), None)
+        buttons = []
+        if primary is not None:
+            _, title, callback, icon, _ = candidates.pop(primary)
+            button = primary_button(title, icon)
+            button.clicked.connect(lambda _checked=False, fn=callback: fn())
+            buttons.append(button)
+        entries = [(f, t, c, enabled, icon) for f, t, c, icon, enabled in candidates]
+        if more is not None:
+            _, _, secondary = more
+            for feature, *_ in secondary:
+                placement.validate_list_action(feature, *host, "record_actions")
+            entries.extend((*entry, None) for entry in secondary)
+        if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
+            if len(entries) == 1:
+                feature, title, callback, enabled, icon = entries[0]
+                if feature in {"customer.toggle", "supplier.toggle", "inventory.item.toggle"}:
+                    button = danger_button(title, icon)
+                else:
+                    button = icon_button(title, icon) if icon else QPushButton(title)
+                button.setEnabled(enabled)
+                button.clicked.connect(lambda _checked=False, fn=callback: fn())
+                buttons.append(button)
+            else:
+                menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
+                                   "fa6-chevron-left")
+                for action, entry in zip(menu.menu().actions(), entries, strict=True):
+                    if entry[-1]:
+                        action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
+                buttons.append(menu)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button)
+        if buttons:
+            height = max(max(button.sizeHint().height(), button.minimumHeight()) for button in buttons)
+            for button in buttons:
+                button.setMinimumHeight(height)
+                policy = button.sizePolicy()
+                policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+                button.setSizePolicy(policy)
+            self.actions(*buttons)
 
     def actions(self, *buttons) -> None:
         if not buttons:

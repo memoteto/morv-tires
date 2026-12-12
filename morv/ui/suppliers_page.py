@@ -1,6 +1,6 @@
 """Suppliers screen: list, preview and add or edit dialog."""
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
+    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QSpinBox,
 )
 
 from morv.core.money import MoneyError, fmt, parse_money
@@ -18,7 +18,7 @@ from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
-from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
+from morv.ui.widgets import ask, field, ltr_edit, muted
 
 
 class SuppliersPage(ListPage):
@@ -83,18 +83,17 @@ class SuppliersPage(ListPage):
             count, total = purchase_view.supplier_totals(self.session.con, s.id)
             self.summary_metrics([("فواتير الشراء", ltr(str(count))),
                                   ("إجمالي الفواتير", f"{ltr(fmt(total))} جنيه")])
+        specs = []
         if self.can_edit():
-            edit = primary_button("تعديل", "edit")
-            edit.clicked.connect(lambda: self.open_dialog(s.id))
-            toggle = danger_button("إيقاف" if s.active else "تفعيل", "pause" if s.active else "play")
-            toggle.clicked.connect(lambda: self.toggle_active(s))
-            self.actions(edit, toggle)
+            specs.extend([
+                ("supplier.edit", "تعديل", lambda: self.open_dialog(s.id), "edit"),
+                ("supplier.toggle", "إيقاف" if s.active else "تفعيل", lambda: self.toggle_active(s), "fa6-lock"),
+            ])
         if self.session.can("purchases.post"):
-            send_back = QPushButton("مرتجع للمورد")
-            send_back.clicked.connect(lambda: self.open_return(s))
-            returns = QPushButton("مرتجعات المورد")
-            returns.clicked.connect(lambda: self.open_returns(s))
-            self.actions(send_back, returns)
+            specs.extend([
+                ("supplier.return.create", "إنشاء مرتجع شراء", lambda: self.open_return(s), "fa6-boxes-stacked"),
+                ("supplier.return.history", "سجل مرتجعات الشراء", lambda: self.open_returns(s), "fa6-clock"),
+            ])
 
         communication = []
         if can_view_history(self.session, "supplier"):
@@ -109,7 +108,7 @@ class SuppliersPage(ListPage):
         if can_open(self.session, "supplier", s.id):
             communication.append(("supplier.email.documents", "إرسال بالبريد",
                                   lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)

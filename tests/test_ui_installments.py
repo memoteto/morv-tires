@@ -406,11 +406,13 @@ class InstallmentsUiTest(unittest.TestCase):
         from morv.infra import installment_view
         view = installment_view.get_contract(self.con, row_id)
         before = tuple(self.con.iterdump())
-        actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
-        self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["طباعة العقد"].parentWidget())
-        menu = {a.text(): a for a in actions["طباعة العقد"].menu().actions()}
-        self.assertEqual(set(menu), {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
-        self.assertIn("كشف حساب العقد", actions)
+        from tools.record_action_checks import record_actions, record_buttons
+        buttons = record_buttons(p.list_page)
+        self.assertEqual([button.text() for button in buttons], ["تحصيل قسط", "المزيد"])
+        self.assertIs(buttons[0].parentWidget(), buttons[1].parentWidget())
+        menu = {a.text(): a for a in buttons[1].menu().actions()}
+        self.assertEqual(set(menu), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertIn("كشف حساب العقد", record_actions(p.list_page))
         for label, title in (("العقد فقط", "عقد بيع بالتقسيط"),
                              ("العقد مع جدول الأقساط الأصلي", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
@@ -431,6 +433,32 @@ class InstallmentsUiTest(unittest.TestCase):
                     self.assertEqual(tuple(r[2] for r in schedule.grid.rows),
                                      tuple(fmt(r[2] + r[6]) for r in view.rows))
                 preview.return_value.exec.assert_called_once()
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_settled_contract_keeps_documents_but_not_collection_action(self):
+        from morv.infra import installment_view, installments
+        from tools.record_action_checks import record_actions, record_buttons
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        cid = form.posted.id
+        listing = p.list_page
+        listing.show_preview_id(cid)
+        self.assertIn("تحصيل قسط", record_actions(listing))
+        remaining = installment_view.collection_view(self.con, cid).remaining_total
+        installments.collect_payment(self.con, self.admin, request_key="settle-summary-action",
+                                     contract_id=cid, amount=remaining, method="cash")
+        self.assertEqual(installment_view.collection_view(self.con, cid).remaining_total, 0)
+        before = tuple(self.con.iterdump())
+        listing.reload(keep_id=cid)
+        listing.show_preview_id(cid)
+        actions = record_actions(listing)
+        self.assertNotIn("تحصيل قسط", actions)
+        self.assertEqual([b.text() for b in record_buttons(listing)], ["كشف حساب العقد", "المزيد"])
+        self.assertEqual(set(actions), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
         self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_collection_rebuild_and_payment_mouse_access(self):

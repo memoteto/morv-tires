@@ -55,7 +55,7 @@ class PurchaseRequestUiTest(NrvBase):
 
     def test_saved_request_preview_uses_registered_actions(self):
         from morv.ui.purchases_page import PurchasesPage
-        from PySide6.QtWidgets import QPushButton
+        from tools.record_action_checks import record_actions, record_buttons
 
         rid = requests.save(self.con, self.admin, request_key="preview-request", day=date.today().isoformat(),
                             lines=((self.tire, 4),))
@@ -64,9 +64,11 @@ class PurchaseRequestUiTest(NrvBase):
         self.assertEqual(page.tabs.tabText(1), "طلبات الشراء")
         page.requests_page.reload(keep_id=rid)
         page.requests_page.show_preview_id(rid)
-        buttons = {button.text() for button in page.requests_page.preview_footer.findChildren(QPushButton)}
-        for caption in ("تعديل", "طباعة", "واتساب", "البريد", "تحميل"):
-            self.assertIn(caption, buttons)
+        buttons = record_buttons(page.requests_page)
+        self.assertEqual([b.text() for b in buttons], ["تعديل", "المزيد"])
+        self.assertEqual(buttons[0].objectName(), "primary")
+        self.assertEqual(set(record_actions(page.requests_page)),
+                         {"تعديل", "طباعة", "واتساب", "البريد", "PDF", "Excel", "صورة PNG"})
 
     def test_header_selection_manual_removal_and_folded_notes(self):
         from PySide6.QtCore import Qt
