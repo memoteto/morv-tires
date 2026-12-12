@@ -24,7 +24,8 @@ class InstallmentDocumentUiTest(unittest.TestCase):
 
     def test_email_targets_displayed_contract_and_history_statement(self):
         from morv.core.email_policy import EmailConfig
-        from morv.infra import email_config, email_contacts
+        from dataclasses import replace
+        from morv.infra import email_config, email_contacts, installments, whatsapp, whatsapp_consents
         from morv.infra.db.connection import transaction
         from morv.infra.email_documents import Ref
         from morv.ui import printing
@@ -42,18 +43,18 @@ class InstallmentDocumentUiTest(unittest.TestCase):
         history = own_widget(self, InstallmentReceiptsDialog(self.session, self.f.contract))
         self.f.grant("installment_schedule")
 
-        def check(kind, callback, whatsapp):
+        def check(kind, callback, has_whatsapp, identity=None):
             verified = []
 
             def inspect(dialog):
                 dialog.show()
                 self.app.processEvents()
                 actions = {a.text(): a for a in dialog._send_button.menu().actions()}
-                self.assertEqual("واتساب" in actions, whatsapp)
+                self.assertEqual("واتساب" in actions, has_whatsapp)
                 self.assertIn("البريد", actions)
                 with patch("morv.ui.email_documents.open_ref") as opened:
                     actions["البريد"].trigger()
-                    opened.assert_called_once_with(dialog, self.session, Ref(kind, self.f.contract))
+                    opened.assert_called_once_with(dialog, self.session, Ref(kind, self.f.contract if identity is None else identity))
                 verified.append(True)
                 dialog.hide()
                 return 0
@@ -66,6 +67,20 @@ class InstallmentDocumentUiTest(unittest.TestCase):
         self.f.grant("installment_contract")
         check("installment_contract", lambda: page.preview_contract(self.f.contract), True)
         check("installment_schedule", history.print_statement, True)
+
+        payment = installments.collect_payment(con, admin, request_key="ui-send-receipt",
+            contract_id=self.f.contract, amount=50000, method="cash")
+        history.reload()
+        receipt = history.model.rows[0]
+        self.assertEqual(receipt.id, payment.id)
+        with patch.object(history, "selected", return_value=receipt):
+            check("installment_receipt", history.print_selected, False, payment.id)
+            config = whatsapp.load(con)
+            whatsapp.save(con, admin, replace(config, enabled_types=(*config.enabled_types, "installment_receipt")),
+                          expected=config)
+            whatsapp_consents.grant(con, admin, "customer", self.f.cid, "installment_receipt",
+                                    "01100000011", confirmed=True, expected=None)
+            check("installment_receipt", history.print_selected, True, payment.id)
 
     def test_real_document_menu_and_each_pdf(self):
         from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
