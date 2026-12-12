@@ -23,12 +23,10 @@ from morv.ui.listpage import PAGE, ListPage
 from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
 from morv.ui.workers import run_async
-from morv.ui.widgets import (DateEdit, Notice, card, deferred_button, field, kpi_tile, ltr_edit, muted,
+from morv.ui.widgets import (DateEdit, Notice, action_row, card, deferred_button, field, kpi_tile, ltr_edit, muted,
                               primary_button, ro_field)
 
 DOWN_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"))
-COLLECT_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"),
-                   ("wallet", "محفظة"))
 RELATIONS = ("قريب", "زميل عمل", "صديق", "أخرى")
 
 
@@ -797,40 +795,26 @@ class CollectPage(QWidget):
     def _right(self) -> QVBoxLayout:
         col = QVBoxLayout()
         col.setSpacing(12)
-        box, inner = card("التحصيل")
-
-        presets = QHBoxLayout()
-        for label, pick in (("قسط واحد", self._preset_one), ("كل المتأخر", self._preset_overdue),
-                            ("كل المتبقي", self._preset_full)):
-            b = QPushButton(label)
-            b.clicked.connect(pick)
-            presets.addWidget(b)
-        inner.addLayout(presets)
+        box, inner = card()
 
         self.amount = ltr_edit("0.00")
         self.amount.textChanged.connect(self._recompute)
         inner.addWidget(field("المبلغ المستلم *", self.amount))
         self.method = QComboBox()
-        for key, label in COLLECT_METHODS:
-            self.method.addItem(label, key)
-        inner.addWidget(field("طريقة الدفع", self.method))
+        from morv.ui.receipt_dialogs import METHOD_LABELS
 
-        inner.addWidget(muted("التوزيع على الأقساط"))
+        for key in installments.COLLECT_METHODS:
+            self.method.addItem(METHOD_LABELS[key], key)
+        inner.addWidget(field("طريقة الدفع *", self.method))
+
         self.alloc_box = QVBoxLayout()
         inner.addLayout(self.alloc_box)
 
-        self.after_label = QLabel()
-        self.after_label.setObjectName("cardTitle")
-        inner.addWidget(self.after_label)
-        self.next_due_label = muted("")
-        inner.addWidget(self.next_due_label)
-
         self.collect_btn = primary_button("تحصيل")
         self.collect_btn.clicked.connect(self.collect)
-        inner.addWidget(self.collect_btn)
         self.print_btn = QPushButton("تحصيل وطباعة الإيصال")
         self.print_btn.clicked.connect(lambda: self.collect(print_after=True))
-        inner.addWidget(self.print_btn)
+        inner.addLayout(action_row(self.collect_btn, self.print_btn))
         col.addWidget(box)
         col.addStretch(1)
         return col
@@ -847,27 +831,17 @@ class CollectPage(QWidget):
         self.stat_labels["متأخر"].setText(
             f"{ltr(fmt(v.overdue_amount))} ({v.overdue_count})" if v.overdue_count else "—")
         self.model.reset_rows([(r.no, r.due_date, r.amount, r.paid, r.remaining, r.status) for r in v.rows])
-        default = v.overdue_amount if v.overdue_count else (v.next_due[1] if v.next_due else 0)
+        default = v.next_due[1] if v.next_due else 0
         self.amount.setText(fmt(default) if default else "")
         self._recompute()
-
-    def _preset_one(self) -> None:
-        if self.view_data and self.view_data.next_due:
-            self.amount.setText(fmt(self.view_data.next_due[1]))
-
-    def _preset_overdue(self) -> None:
-        if self.view_data and self.view_data.overdue_count:
-            self.amount.setText(fmt(self.view_data.overdue_amount))
-
-    def _preset_full(self) -> None:
-        if self.view_data:
-            self.amount.setText(fmt(self.view_data.remaining_total))
 
     def _recompute(self, *_args) -> None:
         while self.alloc_box.count():
             item = self.alloc_box.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
         if self.view_data is None:
             return
         try:
@@ -884,22 +858,42 @@ class CollectPage(QWidget):
         else:
             self.notice.show_message("")
         left = amount if valid else 0
+        next_due = None
+        entries = []
+        values = []
         for r in self.view_data.rows:
-            if left <= 0 or r.remaining <= 0:
+            if r.remaining <= 0:
                 continue
             take = min(left, r.remaining)
             left -= take
-            tail = " — كامل" if take == r.remaining else f" — جزئي، يتبقى {ltr(fmt(r.remaining - take))}"
-            row = QHBoxLayout()
-            row.addWidget(muted(f"القسط {r.no} ({ltr(r.due_date)}){tail}"))
-            row.addStretch(1)
-            row.addWidget(QLabel(ltr(fmt(take))))
-            self.alloc_box.addLayout(row)
+            remaining = r.remaining - take
+            if remaining > 0 and next_due is None:
+                next_due = (r.due_date, remaining)
+            if take:
+                status = "كامل" if not remaining else "جزئي"
+                caption = f"القسط {r.no} — {status}\n({ltr(r.due_date)})"
+                if remaining:
+                    caption += f"\nيتبقى {ltr(fmt(remaining))}"
+                entries.append((caption, False))
+                values.append(ltr(fmt(take)))
         after = self.view_data.remaining_total - (amount if valid else 0)
-        self.after_label.setText(f"بعد التحصيل يتبقى: {ltr(fmt(after))}")
-        self.next_due_label.setText(
-            f"القسط القادم: {ltr(self.view_data.next_due[0])} · {ltr(fmt(self.view_data.next_due[1]))}"
-            if self.view_data.next_due else "القسط القادم: لا يوجد — العقد مسدَّد بالكامل")
+        entries.append(("المتبقي بعد التحصيل", True))
+        values.append(ltr(fmt(after)))
+        prefix = "القسط القادم بعد التحصيل" if valid else "القسط القادم"
+        if next_due:
+            entries.append((f"{prefix}\n{ltr(next_due[0])}", False))
+            values.append(ltr(fmt(next_due[1])))
+        else:
+            entries.append(("بعد التحصيل: لا توجد أقساط متبقية" if valid
+                            else "القسط القادم: لا يوجد — العقد مسدَّد بالكامل", False))
+            values.append("—")
+        # One shared grid aligns allocation, remaining and next-due amounts.
+        group, rows, _ = summary_widgets.aligned_amount_rows(entries, wrap_captions=True)
+        for (_, value), text in zip(rows, values, strict=True):
+            value.setText(text)
+        self.after_label, self.after_value = rows[-2]
+        self.next_due_label, self.next_due_value = rows[-1]
+        self.alloc_box.addWidget(group)
 
     def collect(self, _checked=False, *, print_after=False) -> None:
         if self._busy or self.view_data is None:

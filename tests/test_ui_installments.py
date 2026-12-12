@@ -433,6 +433,241 @@ class InstallmentsUiTest(unittest.TestCase):
                 preview.return_value.exec.assert_called_once()
         self.assertEqual(tuple(self.con.iterdump()), before)
 
+    def test_collection_rebuild_and_payment_mouse_access(self):
+        """Exercise repeated amount edits and actual payment hit targets without posting."""
+        from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLabel
+        from tests.qt_app import wait_until
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        p.open_collect(form.posted.id)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        rows = [r for r in page.view_data.rows if r.remaining > 0]
+        self.assertGreaterEqual(len(rows), 2)
+        amounts = (rows[0].remaining, rows[0].remaining + rows[1].remaining,
+                   max(1, rows[0].remaining // 2))
+        before = tuple(self.con.iterdump())
+        failures = []
+        activated = []
+        page.method.activated.connect(activated.append)
+
+        for width in (1100, 1366):
+            p.resize(width, 700)
+            self.app.processEvents()
+            for amount in amounts * 2:
+                page.amount.setText(fmt(amount))
+                self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
+                left, expected = amount, 0
+                for row in rows:
+                    if left <= 0:
+                        break
+                    expected += 1
+                    left -= min(left, row.remaining)
+                captions = [label for label in page.findChildren(QLabel)
+                            if label.isVisibleTo(page) and label.text().startswith("القسط ")
+                            and " — " in label.text() and "(" in label.text()]
+                method_rect = QRect(page.method.mapTo(page, QPoint()), page.method.size())
+                overlaps = [label.text() for label in captions
+                            if QRect(label.mapTo(page, QPoint()), label.size()).intersects(method_rect)]
+                print("collection geometry:", p.size().toTuple(), amount,
+                      "expected rows", expected, "visible captions", len(captions),
+                      "payment rect", method_rect.getRect(), "overlaps", overlaps, flush=True)
+                if len(captions) != expected or overlaps:
+                    failures.append(("allocation", width, amount, expected, len(captions), overlaps))
+
+            for method in ("cash", "card", "transfer", "wallet"):
+                centre = page.method.mapTo(page, page.method.rect().center())
+                hit = page.childAt(centre)
+                reachable = hit is page.method or (hit is not None and page.method.isAncestorOf(hit))
+                print("payment hit:", width, method,
+                      type(hit).__name__ if hit else None, reachable, flush=True)
+                if not reachable:
+                    failures.append(("hit", width, method, type(hit).__name__ if hit else None))
+                    continue
+                QTest.mouseClick(hit, Qt.MouseButton.LeftButton,
+                                 pos=hit.mapFrom(page, centre))
+                view = page.method.view()
+                try:
+                    if not wait_until(view.isVisible, timeout_ms=1000):
+                        failures.append(("popup", width, method))
+                        continue
+                    index = page.method.model().index(page.method.findData(method), 0)
+                    view.scrollTo(index)
+                    # Qt blocks popup mouse releases during its double-click interval
+                    # after opening. Allow that guard to expire before choosing a row.
+                    QTest.qWait(self.app.doubleClickInterval() + 100)
+                    target = view.visualRect(index).center()
+                    self.assertEqual(view.indexAt(target), index)
+                    QTest.mouseMove(view.viewport(), target)
+                    self.app.processEvents()
+                    activated.clear()
+                    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+                    selected = wait_until(lambda method=method, view=view: page.method.currentData() == method
+                                          and bool(activated) and not view.isVisible(), timeout_ms=1000)
+                    print("payment selected:", width, method, page.method.currentData(),
+                          "activated", activated, flush=True)
+                    if not selected or activated != [index.row()]:
+                        failures.append(("selection", width, method, page.method.currentData(), activated[:]))
+                finally:
+                    page.method.hidePopup()
+        self.assertEqual(tuple(self.con.iterdump()), before, "Preview changed stored data")
+        self.assertEqual(failures, [], str(failures))
+
+    def test_collection_compact_controls_and_payment_accounts(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtWidgets import QPushButton
+        from morv.core.text import ltr
+        from morv.infra import installment_view
+        from morv.ui.receipt_dialogs import METHOD_LABELS
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        cid = form.posted.id
+        p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        p.open_collect(cid)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        rows = [row for row in page.view_data.rows if row.remaining > 0]
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertEqual(page.amount.text(), fmt(rows[0].remaining))
+        self.assertNotIn("قسط واحد", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertNotIn("كل المتأخر", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertNotIn("كل المتبقي", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertEqual({page.method.itemData(i): page.method.itemText(i)
+                          for i in range(page.method.count())}, METHOD_LABELS)
+
+        for width in (1100, 1366):
+            p.resize(width, 700)
+            self.app.processEvents()
+            collect = QRect(page.collect_btn.mapTo(page, QPoint()), page.collect_btn.size())
+            printed = QRect(page.print_btn.mapTo(page, QPoint()), page.print_btn.size())
+            self.assertTrue(page.collect_btn.isVisibleTo(page))
+            self.assertTrue(page.print_btn.isVisibleTo(page))
+            self.assertGreater(collect.left(), printed.right())
+            self.assertLessEqual(max(collect.top(), printed.top()), min(collect.bottom(), printed.bottom()))
+            print("collection actions:", width, collect.getRect(), printed.getRect(), flush=True)
+
+        page.amount.setText(fmt(rows[0].remaining))
+        self.assertIn(ltr(rows[1].due_date), page.next_due_label.text())
+        self.assertEqual(page.next_due_value.text(), ltr(fmt(rows[1].remaining)))
+        page.amount.setText(fmt(page.view_data.remaining_total))
+        self.assertEqual(page.next_due_label.text(), "بعد التحصيل: لا توجد أقساط متبقية")
+        page.amount.setText(fmt(page.view_data.remaining_total + 1))
+        self.assertFalse(page.collect_btn.isEnabled())
+        self.assertFalse(page.print_btn.isEnabled())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
+                                          (cid,)).fetchone()[0], 0)
+
+        # The mouse-access regression separately exercises real popup clicks.
+        # Here verify that the selected method is persisted and books the existing account.
+        with patch("morv.ui.installments_page.notify"):
+            for method, account in (("cash", "1110"), ("card", "1220"),
+                                    ("transfer", "1210"), ("wallet", "1230")):
+                page.amount.setText("1.00")
+                page.method.setCurrentIndex(page.method.findData(method))
+                self.assertTrue(page.collect_btn.isEnabled())
+                page.collect_btn.click()
+                payment = self.con.execute(
+                    "SELECT id,method,amount,journal_entry_id FROM installment_payments "
+                    "WHERE contract_id=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+                self.assertIsNotNone(payment)
+                self.assertEqual(tuple(payment[1:3]), (method, 100))
+                lines = self.con.execute(
+                    "SELECT account_code,debit,credit FROM journal_lines WHERE entry_id=?",
+                    (payment[3],)).fetchall()
+                self.assertEqual({tuple(line) for line in lines},
+                                 {(account, 100, 0), ("1320", 0, 100)})
+                self.assertEqual(self.con.execute(
+                    "SELECT sum(amount) FROM installment_payment_lines WHERE payment_id=?",
+                    (payment[0],)).fetchone()[0], 100)
+        self.assertEqual(installment_view.collection_view(self.con, cid).paid_total, 400)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
+                                          (cid,)).fetchone()[0], 4)
+
+    def test_collection_financial_rows_share_aligned_columns(self):
+        from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.core.text import ltr
+        from morv.ui import theme
+
+        self.addCleanup(theme.apply, self.app)
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        p.open_collect(form.posted.id)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        rows = [row for row in page.view_data.rows if row.remaining > 0]
+        self.assertGreaterEqual(len(rows), 2)
+        first, second = rows[:2]
+        partial = first.remaining // 2
+        before = tuple(self.con.iterdump())
+
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for width in (1100, 1366):
+                p.resize(width, 700)
+                for amount, count in ((partial, 1), (first.remaining + second.remaining, 2)):
+                    page.amount.setText(fmt(amount))
+                    self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                    self.app.processEvents()
+                    self.assertEqual(page.alloc_box.count(), 1)
+                    group = page.alloc_box.itemAt(0).widget()
+                    grid = group.layout()
+                    self.assertEqual(grid.rowCount(), count + 2)
+                    labels = [label.text() for label in page.findChildren(QLabel)
+                              if label.isVisibleTo(page)]
+                    self.assertNotIn("التحصيل", labels)
+                    self.assertNotIn("التوزيع على الأقساط", labels)
+                    self.assertEqual(page.after_label.text(), "المتبقي بعد التحصيل")
+                    self.assertEqual(page.after_value.text(),
+                                     ltr(fmt(page.view_data.remaining_total - amount)))
+                    if count == 1:
+                        self.assertIn("جزئي", grid.itemAtPosition(0, 0).widget().text())
+                        self.assertEqual(page.next_due_value.text(), ltr(fmt(first.remaining - partial)))
+                    else:
+                        self.assertEqual(grid.itemAtPosition(1, 1).widget().text(), ltr(fmt(second.remaining)))
+                    amounts_x = []
+                    captions_x = []
+                    for i in range(grid.rowCount()):
+                        caption = grid.itemAtPosition(i, 0).widget()
+                        value = grid.itemAtPosition(i, 1).widget()
+                        cr = QRect(caption.mapTo(page, QPoint()), caption.size())
+                        vr = QRect(value.mapTo(page, QPoint()), value.size())
+                        self.assertTrue(caption.wordWrap())
+                        self.assertTrue(caption.alignment() & Qt.AlignmentFlag.AlignRight)
+                        self.assertTrue(value.alignment() & Qt.AlignmentFlag.AlignRight)
+                        self.assertGreater(cr.left(), vr.right())
+                        self.assertGreaterEqual(vr.width(), value.fontMetrics().horizontalAdvance(value.text()))
+                        self.assertGreaterEqual(cr.height(), caption.heightForWidth(cr.width()))
+                        self.assertFalse(cr.intersects(vr))
+                        captions_x.append(cr.right())
+                        amounts_x.append(vr.right())
+                    self.assertEqual(len(set(captions_x)), 1)
+                    self.assertEqual(len(set(amounts_x)), 1)
+                    print("collection financial columns:", dark, width, amount, captions_x, amounts_x,
+                          flush=True)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_collect_and_print_uses_the_posted_receipt_without_reposting(self):
         from unittest.mock import patch
         from morv.infra import installment_view
