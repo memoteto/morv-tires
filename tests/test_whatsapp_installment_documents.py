@@ -134,7 +134,7 @@ class InstallmentDocumentUpgradeTest(unittest.TestCase):
             self.assertEqual(con.execute("SELECT * FROM whatsapp_consents ORDER BY id").fetchall(), grants)
             self.assertEqual(business(), before)
             self.assertEqual(consents.status(con, admin, *key), active)
-            for kind in INSTALLMENT_DOCUMENT_LABELS:
+            for kind in ("installment_contract", "installment_bundle", "installment_schedule"):
                 with read_snapshot(con):
                     self.assertEqual(consents.consented_phones(con, "customer", cid, kind), ())
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -144,7 +144,7 @@ class InstallmentDocumentUpgradeTest(unittest.TestCase):
                                      confirmed=True, expected=None)
                 self.assertGreater(new.id, removed.id)
             con.execute("UPDATE customers SET mobile2='01100000033' WHERE id=?", (cid,))
-            for kind in INSTALLMENT_DOCUMENT_LABELS:
+            for kind in ("installment_contract", "installment_bundle", "installment_schedule"):
                 with read_snapshot(con):
                     self.assertEqual(consents.consented_phones(con, "customer", cid, kind), ())
             self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
