@@ -1,6 +1,6 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QPushButton, QStackedWidget, QTabWidget
+from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -10,7 +10,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
 from morv.ui.sales_presentation import PAYMENT_LABELS
-from morv.ui.widgets import muted_icon, space_button_icon
+from morv.ui.widgets import muted_icon
 
 class SalesPage(ListPage):
     cache_column_widths = True
@@ -103,37 +103,34 @@ class SalesPage(ListPage):
             reasons = [(ltr(r[0]), r[3]) for r in inv.returns if r[3]]
             if reasons:
                 self.summary_details(reasons)
-        buttons = []
-        for label, handler in (("طباعة", self.print_sale), ("معاينة الطباعة", self.preview_sale)):
-            btn = QPushButton(label)
-            btn.clicked.connect(lambda _=False, h=handler: h(inv))
-            buttons.append(btn)
+        specs = [
+            ("sale.preview", "معاينة الطباعة", lambda: self.preview_sale(inv), "fa6-eye"),
+            ("sale.print", "طباعة", lambda: self.print_sale(inv), "fa6-print"),
+        ]
         if self.can_return():
-            btn = QPushButton("مرتجع من الفاتورة")
-            btn.clicked.connect(lambda: self.open_return(row_id))
-            buttons.append(btn)
-        self.actions(*buttons)
-        if self.session.readonly:
-            return
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "sale", row_id):
-            self.record_feature_action("sale.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope")
-        try:
-            returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
-        except WhatsAppError:
-            returns = ()
-        if returns:
-            action = self.record_feature_action("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
-                                                lambda: self.preview_returns(row_id), "fa6-whatsapp")
-            space_button_icon(action)
-        from morv.infra.whatsapp_documents import sale_recipient
-        try:
-            sale_recipient(self.session.con, self.session.user, row_id)
-        except WhatsAppError:
-            return
-        self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
-                                   lambda: self.preview_whatsapp(row_id), "chat")
+            specs.append(("sale.return.create", "مرتجع من الفاتورة",
+                          lambda: self.open_return(row_id), "fa6-boxes-stacked"))
+        if not self.session.readonly:
+            from morv.ui.email_documents import can_open, open_documents
+            if can_open(self.session, "sale", row_id):
+                specs.append(("sale.email.documents", "إرسال بالبريد",
+                              lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope"))
+            try:
+                returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
+            except WhatsAppError:
+                returns = ()
+            if returns:
+                specs.append(("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
+                              lambda: self.preview_returns(row_id), "fa6-whatsapp"))
+            from morv.infra.whatsapp_documents import sale_recipient
+            try:
+                sale_recipient(self.session.con, self.session.user, row_id)
+            except WhatsAppError:
+                pass
+            else:
+                specs.append(("sale.whatsapp.preview", "معاينة واتساب",
+                              lambda: self.preview_whatsapp(row_id), "fa6-whatsapp"))
+        self.record_feature_actions(specs, compact=True, spaced_icons=True)
 
     def preview_returns(self, sale_id):
         from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
