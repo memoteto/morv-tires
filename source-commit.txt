@@ -1,0 +1,5 @@
+source_ref=fix/collection-ui-isolated
+source_sha=612dc1a21f9d43e45bd79693c69277102ad9c27c
+checkout_sha=0b2bdee55b85ad781aa733d1bb78961e35da74df
+run_id=48963000158
+run_attempt=1
