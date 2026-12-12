@@ -647,7 +647,9 @@ class ListPage(QWidget):
     def _compact_record_actions(self, specs, *, more, spaced_icons):
         cls = type(self)
         host = (cls.__module__.rsplit(".", 1)[-1], cls.__name__)
-        candidates = [(f, t, c, i, rest[0] if rest else True) for f, t, c, i, *rest in specs]
+        icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
+        candidates = [(f, t, c, icon_aliases.get(i, i), rest[0] if rest else True)
+                      for f, t, c, i, *rest in specs]
         for feature, *_ in candidates:
             placement.validate_list_action(feature, *host, "record_actions")
         primary = next((i for i, spec in enumerate(candidates) if spec[-1]), None)
@@ -657,15 +659,18 @@ class ListPage(QWidget):
             button = primary_button(title, icon)
             button.clicked.connect(lambda _checked=False, fn=callback: fn())
             buttons.append(button)
-        entries = [(f, t, c, enabled) for f, t, c, _, enabled in candidates]
+        entries = [(f, t, c, enabled, icon) for f, t, c, icon, enabled in candidates]
         if more is not None:
             _, _, secondary = more
             for feature, *_ in secondary:
                 placement.validate_list_action(feature, *host, "record_actions")
-            entries.extend(secondary)
-        if entries and (buttons or any(enabled for _, _, _, enabled in entries)):
-            menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled in entries],
+            entries.extend((*entry, None) for entry in secondary)
+        if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
+            menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
                                "fa6-chevron-left")
+            for action, entry in zip(menu.menu().actions(), entries, strict=True):
+                if entry[-1]:
+                    action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
             buttons.append(menu)
         if spaced_icons:
             for button in buttons:
