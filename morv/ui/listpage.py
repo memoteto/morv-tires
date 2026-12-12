@@ -15,7 +15,8 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button, space_button_icon
+from morv.ui.widgets import (activate_button, danger_button, icon_button, menu_button, muted,
+                             primary_button, space_button_icon)
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -666,12 +667,22 @@ class ListPage(QWidget):
                 placement.validate_list_action(feature, *host, "record_actions")
             entries.extend((*entry, None) for entry in secondary)
         if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
-            menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
-                               "fa6-chevron-left")
-            for action, entry in zip(menu.menu().actions(), entries, strict=True):
-                if entry[-1]:
-                    action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
-            buttons.append(menu)
+            if len(entries) == 1:
+                feature, title, callback, enabled, icon = entries[0]
+                if feature in {"customer.toggle", "supplier.toggle", "inventory.item.toggle"}:
+                    button = danger_button(title, icon)
+                else:
+                    button = icon_button(title, icon) if icon else QPushButton(title)
+                button.setEnabled(enabled)
+                button.clicked.connect(lambda _checked=False, fn=callback: fn())
+                buttons.append(button)
+            else:
+                menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
+                                   "fa6-chevron-left")
+                for action, entry in zip(menu.menu().actions(), entries, strict=True):
+                    if entry[-1]:
+                        action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
+                buttons.append(menu)
         if spaced_icons:
             for button in buttons:
                 space_button_icon(button)
