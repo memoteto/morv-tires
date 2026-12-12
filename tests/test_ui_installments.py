@@ -512,6 +512,83 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(tuple(self.con.iterdump()), before, "Preview changed stored data")
         self.assertEqual(failures, [], str(failures))
 
+    def test_collection_compact_controls_and_payment_accounts(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtWidgets import QPushButton
+        from morv.core.text import ltr
+        from morv.infra import installment_view
+        from morv.ui.receipt_dialogs import METHOD_LABELS
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        cid = form.posted.id
+        p.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        p.open_collect(cid)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        rows = [row for row in page.view_data.rows if row.remaining > 0]
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertEqual(page.amount.text(), fmt(rows[0].remaining))
+        self.assertNotIn("قسط واحد", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertNotIn("كل المتأخر", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertNotIn("كل المتبقي", [b.text() for b in page.findChildren(QPushButton)])
+        self.assertEqual({page.method.itemData(i): page.method.itemText(i)
+                          for i in range(page.method.count())}, METHOD_LABELS)
+
+        for width in (1100, 1366):
+            p.resize(width, 700)
+            self.app.processEvents()
+            collect = QRect(page.collect_btn.mapTo(page, QPoint()), page.collect_btn.size())
+            printed = QRect(page.print_btn.mapTo(page, QPoint()), page.print_btn.size())
+            self.assertTrue(page.collect_btn.isVisibleTo(page))
+            self.assertTrue(page.print_btn.isVisibleTo(page))
+            self.assertGreater(collect.left(), printed.right())
+            self.assertLessEqual(max(collect.top(), printed.top()), min(collect.bottom(), printed.bottom()))
+            print("collection actions:", width, collect.getRect(), printed.getRect(), flush=True)
+
+        page.amount.setText(fmt(rows[0].remaining))
+        self.assertIn(ltr(rows[1].due_date), page.next_due_label.text())
+        self.assertIn(ltr(fmt(rows[1].remaining)), page.next_due_label.text())
+        page.amount.setText(fmt(page.view_data.remaining_total))
+        self.assertEqual(page.next_due_label.text(), "بعد التحصيل: لا توجد أقساط متبقية")
+        page.amount.setText(fmt(page.view_data.remaining_total + 1))
+        self.assertFalse(page.collect_btn.isEnabled())
+        self.assertFalse(page.print_btn.isEnabled())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
+                                          (cid,)).fetchone()[0], 0)
+
+        # The mouse-access regression separately exercises real popup clicks.
+        # Here verify that the selected method is persisted and books the existing account.
+        with patch("morv.ui.installments_page.notify"):
+            for method, account in (("cash", "1110"), ("card", "1220"),
+                                    ("transfer", "1210"), ("wallet", "1230")):
+                page.amount.setText("1.00")
+                page.method.setCurrentIndex(page.method.findData(method))
+                self.assertTrue(page.collect_btn.isEnabled())
+                page.collect_btn.click()
+                payment = self.con.execute(
+                    "SELECT id,method,amount,journal_entry_id FROM installment_payments "
+                    "WHERE contract_id=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+                self.assertIsNotNone(payment)
+                self.assertEqual(tuple(payment[1:3]), (method, 100))
+                lines = self.con.execute(
+                    "SELECT account_code,debit,credit FROM journal_lines WHERE entry_id=?",
+                    (payment[3],)).fetchall()
+                self.assertEqual({tuple(line) for line in lines},
+                                 {(account, 100, 0), ("1320", 0, 100)})
+                self.assertEqual(self.con.execute(
+                    "SELECT sum(amount) FROM installment_payment_lines WHERE payment_id=?",
+                    (payment[0],)).fetchone()[0], 100)
+        self.assertEqual(installment_view.collection_view(self.con, cid).paid_total, 400)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
+                                          (cid,)).fetchone()[0], 4)
+
     def test_collect_and_print_uses_the_posted_receipt_without_reposting(self):
         from unittest.mock import patch
         from morv.infra import installment_view
