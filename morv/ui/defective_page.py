@@ -90,7 +90,7 @@ class DefectivePage(ListPage):
             ("التكلفة التاريخية للكمية الداخلة", ltr(fmt(info["hist_in"]))),
             ("الكمية الداخلة", ltr(str(info["qty_in"]))), ("تاريخ الدخول", ltr(info["received"])),
             ("المستند الأصلي", ltr(info["reference"])), ("المورد", info["supplier"] or "—")])
-        self.record_feature_actions(self.allowed_actions(row_id, info))
+        self.record_feature_actions(self.allowed_actions(row_id, info), compact=True, spaced_icons=True)
 
     def allowed_actions(self, row_id: int, info: dict) -> list:
         """Actions the status, remaining limits and permissions allow for this segment."""
