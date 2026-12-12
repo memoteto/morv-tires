@@ -141,7 +141,7 @@ class SaleQuotesPage(ListPage):
         self.record_feature_actions(
             [("sale.quote.document", "معاينة العرض",
               lambda: open_document(self, self.session, row_id, revision), "fa6-eye")],
-            more=("إجراءات العرض", "fa6-chevron-left", menu))
+            more=("المزيد", "fa6-chevron-left", menu), compact=True, spaced_icons=True)
 
     def _show_history(self, dialog_class, row_id):
         from morv.ui.modal import info
