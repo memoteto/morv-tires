@@ -880,9 +880,10 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda:page.model.rowCount()==1))
         page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         page.show_preview_id(saved.offer_id)
-        button=next(b for b in page.preview_footer.findChildren(QPushButton) if b.text()=='إلغاء العرض')
-        self.assertTrue(button.isVisibleTo(page))
-        self.assertTrue(button.isEnabled())
+        from tools.record_action_checks import action_host, invoke_record_action, record_actions
+        action = record_actions(page)['إلغاء العرض']
+        self.assertTrue(action_host(page, action).isVisibleTo(page))
+        self.assertTrue(action.isEnabled())
         errors=[]
         def accept():
             dlg=self.app.activeModalWidget()
@@ -895,7 +896,7 @@ class IncomingUiTest(unittest.TestCase):
                 if dlg is not None and dlg.isVisible():
                     dlg.reject()
         QTimer.singleShot(0,accept)
-        button.click()
+        invoke_record_action(action)
         if errors:
             raise errors[0]
         self.assertTrue(wait_until(lambda:page.model.rowCount()==0))
