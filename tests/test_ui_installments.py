@@ -435,6 +435,32 @@ class InstallmentsUiTest(unittest.TestCase):
                 preview.return_value.exec.assert_called_once()
         self.assertEqual(tuple(self.con.iterdump()), before)
 
+    def test_settled_contract_keeps_documents_but_not_collection_action(self):
+        from morv.infra import installment_view, installments
+        from tools.record_action_checks import record_actions, record_buttons
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        cid = form.posted.id
+        listing = p.list_page
+        listing.show_preview_id(cid)
+        self.assertIn("تحصيل قسط", record_actions(listing))
+        remaining = installment_view.collection_view(self.con, cid).remaining_total
+        installments.collect_payment(self.con, self.admin, request_key="settle-summary-action",
+                                     contract_id=cid, amount=remaining, method="cash")
+        self.assertEqual(installment_view.collection_view(self.con, cid).remaining_total, 0)
+        before = tuple(self.con.iterdump())
+        listing.reload(keep_id=cid)
+        listing.show_preview_id(cid)
+        actions = record_actions(listing)
+        self.assertNotIn("تحصيل قسط", actions)
+        self.assertEqual([b.text() for b in record_buttons(listing)], ["كشف حساب العقد", "المزيد"])
+        self.assertEqual(set(actions), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_collection_rebuild_and_payment_mouse_access(self):
         """Exercise repeated amount edits and actual payment hit targets without posting."""
         from PySide6.QtCore import QEvent, QPoint, QRect, Qt
