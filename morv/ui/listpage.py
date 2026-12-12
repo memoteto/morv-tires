@@ -615,8 +615,14 @@ class ListPage(QWidget):
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False) -> None:
-        """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
+    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False,
+                               compact=False) -> None:
+        """Place registered actions, optionally selecting one primary and a shared secondary menu."""
+        if compact:
+            if primary is not None:
+                raise ValueError("Compact record actions require registered primary candidates")
+            self._compact_record_actions(specs, more=more, spaced_icons=spaced_icons)
+            return
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
         if more is not None:
@@ -637,6 +643,41 @@ class ListPage(QWidget):
                 space_button_icon(button)
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
+
+    def _compact_record_actions(self, specs, *, more, spaced_icons):
+        cls = type(self)
+        host = (cls.__module__.rsplit(".", 1)[-1], cls.__name__)
+        candidates = [(f, t, c, i, rest[0] if rest else True) for f, t, c, i, *rest in specs]
+        for feature, *_ in candidates:
+            placement.validate_list_action(feature, *host, "record_actions")
+        primary = next((i for i, spec in enumerate(candidates) if spec[-1]), None)
+        buttons = []
+        if primary is not None:
+            _, title, callback, icon, _ = candidates.pop(primary)
+            button = primary_button(title, icon)
+            button.clicked.connect(lambda _checked=False, fn=callback: fn())
+            buttons.append(button)
+        entries = [(f, t, c, enabled) for f, t, c, _, enabled in candidates]
+        if more is not None:
+            _, _, secondary = more
+            for feature, *_ in secondary:
+                placement.validate_list_action(feature, *host, "record_actions")
+            entries.extend(secondary)
+        if entries and (buttons or any(enabled for _, _, _, enabled in entries)):
+            menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled in entries],
+                               "fa6-chevron-left")
+            buttons.append(menu)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button)
+        if buttons:
+            height = max(max(button.sizeHint().height(), button.minimumHeight()) for button in buttons)
+            for button in buttons:
+                button.setMinimumHeight(height)
+                policy = button.sizePolicy()
+                policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+                button.setSizePolicy(policy)
+            self.actions(*buttons)
 
     def actions(self, *buttons) -> None:
         if not buttons:
