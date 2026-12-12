@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from tests.qt_app import get_app, require_qt
+from tools.record_action_checks import invoke_record_action, record_actions, record_buttons
 
 ENTRIES = ["سند قبض", "عربون", "سجل السندات", "كشف الحساب"]
 
@@ -39,21 +40,19 @@ class CustomerAccountMenuTest(unittest.TestCase):
 
     def test_the_four_account_actions_sit_in_one_menu(self):
         page = self._preview()
-        menu = page.account_btn.menu()
-        self.assertIsNotNone(menu, "the account button opens no menu")
-        self.assertEqual([a.text() for a in menu.actions()], ENTRIES)
+        menu = record_buttons(page)[1].menu()
+        self.assertIsNotNone(menu, "the secondary button opens no menu")
+        self.assertEqual([a.text() for a in menu.actions() if a.text() in ENTRIES], ENTRIES)
 
     def test_preview_keeps_account_actions_grouped_without_separate_consent_action(self):
-        from PySide6.QtWidgets import QAbstractButton
         page = self._preview()
-        shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertEqual(sorted(shown), sorted(["تعديل", "إيقاف", "الحساب", "سجل التواصل"]), f"found {shown}")
-        self.assertEqual([a.text() for a in page.account_btn.menu().actions()], ENTRIES)
+        shown = record_buttons(page)
+        self.assertEqual([b.text() for b in shown], ["تعديل", "المزيد"])
+        self.assertEqual(shown[0].objectName(), "primary")
+        self.assertEqual(set(record_actions(page)), {"تعديل", "إيقاف", "سجل التواصل", *ENTRIES})
 
     def test_contact_history_action_requires_current_communication_permission(self):
         from unittest.mock import patch
-
-        from PySide6.QtWidgets import QAbstractButton
 
         from morv.infra import users
         from morv.ui.session import Session
@@ -61,25 +60,24 @@ class CustomerAccountMenuTest(unittest.TestCase):
         clerk = users.create_user(self.con, self.admin, "clerk", "موظف", "Clerk12345", "cashier")
         session = Session(self.con, clerk)
         page = self._preview(session)
-        self.assertNotIn("سجل التواصل", [b.text() for b in page.preview_footer.findChildren(QAbstractButton)])
+        self.assertNotIn("سجل التواصل", record_actions(page))
         users.set_permission(self.con, self.admin, clerk.id, "whatsapp.communicate", True)
         allowed = self._preview(session)
-        actions = [b for b in allowed.preview_footer.findChildren(QAbstractButton) if b.text() == "سجل التواصل"]
-        self.assertEqual(len(actions), 1)
-        self.assertTrue(actions[0].isEnabled())
+        action = record_actions(allowed)["سجل التواصل"]
+        self.assertTrue(action.isEnabled())
         with patch("morv.ui.customers_page.open_history") as opened:
-            actions[0].click()
+            invoke_record_action(action)
             opened.assert_called_once_with(allowed, session, "customer", allowed.model.rows[0][0], "أمين محمد")
         users.set_permission(self.con, self.admin, clerk.id, "whatsapp.communicate", False)
         denied = self._preview(session)
-        self.assertNotIn("سجل التواصل", [b.text() for b in denied.preview_footer.findChildren(QAbstractButton)])
+        self.assertNotIn("سجل التواصل", record_actions(denied))
 
     def test_the_two_posting_entries_follow_the_receipts_permission(self):
         from morv.infra import users
         from morv.ui.session import Session
         clerk = users.create_user(self.con, self.admin, "clerk", "موظف", "Clerk12345", "cashier")
         page = self._preview(Session(self.con, clerk))
-        by_text = {a.text(): a for a in page.account_btn.menu().actions()}
+        by_text = record_actions(page)
         self.assertFalse(by_text["سند قبض"].isEnabled())
         self.assertFalse(by_text["عربون"].isEnabled())
         self.assertTrue(by_text["كشف الحساب"].isEnabled(), "reading the statement needs no posting permission")
