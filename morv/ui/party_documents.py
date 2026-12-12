@@ -16,7 +16,8 @@ from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.email_documents import can_open, open_documents, open_ref
 from morv.ui.modal import Modal, info
 from morv.ui.receipt_dialogs import ReceiptDialog
-from morv.ui.whatsapp_documents import can_preview_statement, open_receipt_whatsapp, open_statement_whatsapp
+from morv.ui.whatsapp_documents import (can_preview_statement, open_receipt_whatsapp, open_statement_whatsapp,
+                                        open_supplier_document_whatsapp)
 from morv.ui.widgets import icon_button, menu_button, space_button_icon
 
 
@@ -230,6 +231,13 @@ class PartyDocumentsDialog(Modal):
                 whatsapp = recipient.customer_id == self.identity
             except WhatsAppError:
                 pass
+        elif ref.kind == "supplier_payment":
+            from morv.infra import whatsapp_supplier_documents
+            try:
+                recipient = whatsapp_supplier_documents.recipient(self.session.con, self.session.user, ref.kind, ref.id)
+                whatsapp = recipient.party_id == self.identity
+            except WhatsAppError:
+                pass
         try:
             email_documents.prepare(self.session.con, self.session.user, ref)
         except (EmailError, DatabaseFailure, ValueError, LookupError):
@@ -270,6 +278,8 @@ class PartyDocumentsDialog(Modal):
         elif channel == "whatsapp" and wa:
             if ref.kind.endswith("_statement"):
                 open_statement_whatsapp(parent, self.session, self.kind, self.identity, period=(ref.start, ref.end))
+            elif ref.kind == "supplier_payment":
+                open_supplier_document_whatsapp(parent, self.session, ref.kind, ref.id, review)
             else:
                 open_receipt_whatsapp(parent, self.session, ref.kind, ref.id, self.identity)
         else:
