@@ -167,13 +167,17 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         page.show()
         listing = page.list_page
 
+        from tools.record_action_checks import invoke_record_action, record_actions, record_buttons
+
         def action_for(contract_id):
             listing.show_preview_id(contract_id)
-            actions = {b.text(): b for _, buttons in listing._action_groups for b in buttons}
-            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد"})
+            actions = record_actions(listing)
+            self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
+            self.assertEqual(set(actions),
+                             {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
-            self.assertEqual({a.text() for a in actions["طباعة العقد"].menu().actions()},
-                             {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+            self.assertTrue(actions["العقد فقط"].isEnabled())
+            self.assertTrue(actions["العقد مع جدول الأقساط الأصلي"].isEnabled())
             return actions["كشف حساب العقد"]
 
         def inspect(expected_ids, whatsapp_allowed):
@@ -229,7 +233,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         before = tuple(con.iterdump())
         with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
                           side_effect=inspect([f.payment.id], True)) as opened:
-            button.click()
+            invoke_record_action(button)
             opened.assert_called_once()
         self.assertEqual(tuple(con.iterdump()), before)
 
@@ -238,14 +242,14 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         other = action_for(other_contract)
         with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
                           side_effect=inspect([], False)) as opened:
-            other.click()
+            invoke_record_action(other)
             opened.assert_called_once()
 
         button = action_for(f.contract)
         users.set_permission(con, by, cashier.id, "whatsapp.communicate", False)
         with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
                           side_effect=inspect([f.payment.id], False)) as opened:
-            button.click()
+            invoke_record_action(button)
             opened.assert_called_once()
         users.set_permission(con, by, cashier.id, "whatsapp.communicate", True)
         config = whatsapp.load(con)
@@ -253,7 +257,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         whatsapp.save(con, by, disabled, expected=config)
         with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
                           side_effect=inspect([f.payment.id], False)) as opened:
-            button.click()
+            invoke_record_action(button)
             opened.assert_called_once()
         whatsapp.save(con, by, config, expected=disabled)
         grant = whatsapp_consents.status(con, by, "customer", f.cid, "installment_receipt", "01100000011")
@@ -261,12 +265,12 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                                  "01100000011", expected=grant)
         with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
                           side_effect=inspect([f.payment.id], False)) as opened:
-            button.click()
+            invoke_record_action(button)
             opened.assert_called_once()
         users.set_permission(con, by, cashier.id, "installments.manage", False)
         with patch("morv.ui.whatsapp_receipt_dialogs.InstallmentReceiptsDialog") as opened, \
                 patch("morv.ui.widgets.info") as notice:
-            button.click()
+            invoke_record_action(button)
             opened.assert_not_called()
             notice.assert_called_once()
 
