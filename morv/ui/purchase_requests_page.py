@@ -60,7 +60,7 @@ class PurchaseRequestsPage(ListPage):
             ("purchase.request.pdf", "PDF", lambda: self.perform(documents.download, request, "pdf"), True),
             ("purchase.request.xlsx", "Excel", lambda: self.perform(documents.download, request, "xlsx"), True),
             ("purchase.request.png", "صورة PNG", lambda: self.perform(documents.download, request, "png"), True),
-        ]))
+        ]), compact=True, spaced_icons=True)
 
     def perform(self, action, request, *args):
         try:
