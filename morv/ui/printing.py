@@ -4,7 +4,8 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import QBoxLayout, QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QSizePolicy, QWidget)
 from pathlib import Path
 
 from morv.core.money import fmt
@@ -208,6 +209,8 @@ class _PagedPreview(Modal):
         self.page.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_area = QScrollArea()
         self.preview_area.setWidgetResizable(False)
+        # The rendered pixmap must not feed its size back into the dialog's chrome hint.
+        self.preview_area.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.preview_area.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_area.setWidget(self.page)
         self.preview_area.viewport().installEventFilter(self)
@@ -222,8 +225,14 @@ class _PagedPreview(Modal):
         self._navigation_layout.setContentsMargins(0, 0, 0, 0)
         self._navigation_layout.addStretch(1)
         self.footer_layout.takeAt(0)
-        self.footer_layout.addWidget(self._actions, 1)
-        self.footer_layout.addWidget(self._navigation)
+        self._footer_grid = QGridLayout()
+        self._footer_grid.setContentsMargins(0, 0, 0, 0)
+        self._footer_grid.setSpacing(tokens.LAYOUT["summary_gap"])
+        self._footer_grid.setColumnStretch(0, 1)
+        self._footer_grid.addWidget(self._actions, 0, 0)
+        self._footer_grid.addWidget(self._navigation, 0, 1)
+        self.footer_layout.addLayout(self._footer_grid)
+        self._footer_stacked = False
         self.footer.show()
         self.print_btn = QPushButton("طباعة")
         self.print_btn.setObjectName("primary")
@@ -277,17 +286,34 @@ class _PagedPreview(Modal):
         actions_w = self._action_layout.sizeHint().width()
         navigation_w = self._navigation_layout.sizeHint().width()
         margins = self.footer_layout.contentsMargins()
-        footer_w = actions_w + navigation_w + self.footer_layout.spacing() + margins.left() + margins.right()
+        footer_w = actions_w + navigation_w + self._footer_grid.spacing() + margins.left() + margins.right()
         stacked = footer_w > max_w
-        self.footer_layout.setDirection(QBoxLayout.Direction.TopToBottom if stacked
-                                        else QBoxLayout.Direction.LeftToRight)
+        if stacked != self._footer_stacked:
+            self._footer_grid.removeWidget(self._actions)
+            self._footer_grid.removeWidget(self._navigation)
+            self._footer_grid.addWidget(self._actions, 0, 0, 1, 2 if stacked else 1)
+            if stacked:
+                self._footer_grid.addWidget(self._navigation, 1, 0, 1, 2)
+            else:
+                self._footer_grid.addWidget(self._navigation, 0, 1)
+            self._footer_stacked = stacked
+        self._actions.updateGeometry()
+        self._navigation.updateGeometry()
+        self._footer_grid.invalidate()
         self.footer_layout.invalidate()
-        self.layout().activate()
-        self.body.activate()
-        # Compute from the actual window chrome, including subclass controls and the footer.
+        self.footer.updateGeometry()
+        self.body.invalidate()
+        self.body.parentWidget().updateGeometry()
+        frame = self.header.parentWidget()
+        frame.layout().invalidate()
+        frame.updateGeometry()
+        self.layout().invalidate()
+        # Measure layout hints excluding the ignored preview, never the previous
+        # window/viewport geometry (which may still reflect the old footer or zoom).
         chrome_w = self.body.contentsMargins().left() + self.body.contentsMargins().right()
+        chrome_w += frame.contentsMargins().left() + frame.contentsMargins().right()
         chrome_w += 2 * self.preview_area.frameWidth() + 2
-        chrome_h = max(0, self.height() - self.preview_area.height()) + 2 * self.preview_area.frameWidth() + 2
+        chrome_h = self.layout().sizeHint().height() + 2 * self.preview_area.frameWidth() + 2
         source_w, source_h = self._source.width(), self._source.height()
         if zoomed:
             wanted_w, wanted_h = max_w, max_h
@@ -296,11 +322,9 @@ class _PagedPreview(Modal):
                         max(1, max(1, max_h - chrome_h) * source_w // source_h))
             if self._roll:
                 fit_w = min(max(1, max_w - chrome_w), max(fit_w, min(source_w, 320)))
-            minimum_w = max(self.header.minimumSizeHint().width(), self.body.minimumSize().width(),
-                            self.footer_layout.minimumSize().width())
+            minimum_w = self.layout().minimumSize().width()
             wanted_w = min(max_w, max(minimum_w, fit_w + chrome_w))
-            wanted_h = min(max_h, max(self.minimumSizeHint().height(),
-                                      chrome_h + (fit_w * source_h + source_w - 1) // source_w))
+            wanted_h = min(max_h, chrome_h + (fit_w * source_h + source_w - 1) // source_w)
         self.set_table_content_size(wanted_w, wanted_h)
         self._fit_timer.start()
 
