@@ -173,7 +173,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "عرض المستند"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
             self.assertEqual({a.text() for a in actions["عرض المستند"].menu().actions()},
-                             {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+                             {"العقد فقط", "جدول الأقساط الأصلي", "العقد مع جدول الأقساط الأصلي"})
             return actions["كشف حساب العقد"]
 
         def inspect(expected_ids, whatsapp_allowed):
