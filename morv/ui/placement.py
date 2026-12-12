@@ -40,6 +40,23 @@ SLOTS = (
 
 # Placement decisions for the current costing phases; no feature is implemented by this data.
 FEATURE_SLOT = {
+    "sale.print": "record_actions",
+    "sale.preview": "record_actions",
+    "customer.edit": "record_actions",
+    "customer.toggle": "record_actions",
+    "customer.receipt.create": "record_actions",
+    "customer.deposit.create": "record_actions",
+    "customer.documents.history": "record_actions",
+    "customer.statement.view": "record_actions",
+    "supplier.edit": "record_actions",
+    "supplier.toggle": "record_actions",
+    "supplier.return.create": "record_actions",
+    "supplier.return.history": "record_actions",
+    "inventory.item.edit": "record_actions",
+    "inventory.item.toggle": "record_actions",
+    "inventory.adjust.create": "record_actions",
+    "inventory.adjust.history": "record_actions",
+    "installment.collect": "record_actions",
     **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
@@ -113,6 +130,23 @@ LIST_HOSTS = {
 }
 
 FEATURE_HOST = {
+    "sale.print": ("sales_page", "SalesPage"),
+    "sale.preview": ("sales_page", "SalesPage"),
+    "customer.edit": ("customers_page", "CustomersPage"),
+    "customer.toggle": ("customers_page", "CustomersPage"),
+    "customer.receipt.create": ("customers_page", "CustomersPage"),
+    "customer.deposit.create": ("customers_page", "CustomersPage"),
+    "customer.documents.history": ("customers_page", "CustomersPage"),
+    "customer.statement.view": ("customers_page", "CustomersPage"),
+    "supplier.edit": ("suppliers_page", "SuppliersPage"),
+    "supplier.toggle": ("suppliers_page", "SuppliersPage"),
+    "supplier.return.create": ("suppliers_page", "SuppliersPage"),
+    "supplier.return.history": ("suppliers_page", "SuppliersPage"),
+    "inventory.item.edit": ("inventory_page", "ItemsPage"),
+    "inventory.item.toggle": ("inventory_page", "ItemsPage"),
+    "inventory.adjust.create": ("stock_pages", "StockPage"),
+    "inventory.adjust.history": ("stock_pages", "StockPage"),
+    "installment.collect": ("installments_page", "ContractsPage"),
     **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
        for name in ("edit", "print", "whatsapp", "email", "pdf", "xlsx", "png")},
     "sale.email.documents": ("sales_page", "SalesPage"),
