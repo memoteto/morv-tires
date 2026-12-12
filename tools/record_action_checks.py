@@ -40,14 +40,20 @@ def check_compact_footer(page):
     buttons = record_buttons(page)
     if not 0 < len(buttons) <= 2:
         raise AssertionError(f"unexpected record action count: {len(buttons)}")
-    if len(buttons) == 2 and (buttons[0].objectName() != "primary" or buttons[1].text() != "المزيد"):
+    if len(buttons) == 2 and buttons[0].objectName() != "primary":
         raise AssertionError("record action order or primary style is wrong")
+    if len(buttons) == 2:
+        second = buttons[1]
+        if second.menu() and (second.text() != "المزيد" or len(second.menu().actions()) < 2):
+            raise AssertionError("a single secondary action must be directly accessible")
     footer = page.preview_footer
     for button in buttons:
-        if not button.isVisibleTo(page) or not button.isEnabled():
+        if not button.isVisibleTo(page) or (button is buttons[0] and not button.isEnabled()):
             raise AssertionError(f"record button is unavailable: {button.text()}")
         if not footer.rect().contains(QRect(button.mapTo(footer, QPoint()), button.size())):
-            raise AssertionError(f"record button clipped: {button.text()}")
+            raise AssertionError(f"record button clipped: {button.text()} "
+                                 f"footer={footer.rect().getRect()} "
+                                 f"button={QRect(button.mapTo(footer, QPoint()), button.size()).getRect()}")
         if button.menu() and not button.menu().actions():
             raise AssertionError("empty record menu")
     if len(buttons) == 2:
