@@ -1,5 +1,5 @@
 """Shared Arabic labels for the supported WhatsApp message purposes."""
-from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
+from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS, SUPPLIER_DOCUMENT_LABELS
 
 KINDS = {
     "sale": "فاتورة بيع",
@@ -16,5 +16,6 @@ KINDS = {
     "purchase_return": "مرتجع مشتريات",
     "purchase_request": "طلب شراء",
     **INSTALLMENT_DOCUMENT_LABELS,
+    **SUPPLIER_DOCUMENT_LABELS,
 }
 
