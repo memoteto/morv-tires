@@ -8,7 +8,7 @@ from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import installment_view, shop, whatsapp_receipts
 from morv.ui import print_doc, printing, theme
-from morv.ui.email_documents import open_ref
+from morv.ui.email_documents import add_email_ref, open_ref
 from morv.infra.email_documents import Ref, prepare
 from morv.core.email_policy import EmailError
 from morv.ui.document_table import PagedDocumentTableDialog
@@ -118,6 +118,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
                                        allow_export=True, review=review)
         try:
             add_installment_whatsapp(dialog, self.session, "installment_schedule", self.contract_id, review)
+            add_email_ref(dialog, self.session, Ref("installment_schedule", self.contract_id), review)
             dialog.exec()
         finally:
             dialog.deleteLater()
@@ -153,8 +154,33 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         except installment_view.ReceiptError as error:
             self.notice.show_message(str(error))
             return
-        printing.PrintPreview(self, print_doc.receipt_identity(shop.load(self.session.con)),
-                              printing.receipt_document(fresh), allow_export=True).exec()
+        identity = print_doc.receipt_identity(shop.load(self.session.con))
+
+        def review():
+            if (not self.session.can_read("installments.manage")
+                    or installment_view.payment_receipt(self.session.con, self.session.user, record.id) != fresh
+                    or print_doc.receipt_identity(shop.load(self.session.con)) != identity):
+                raise printing.PrintError("تغير المستند أو صلاحية عرضه؛ أعد فتحه")
+
+        dialog = printing.PrintPreview(self, identity, printing.receipt_document(fresh),
+                                       allow_export=True, review=review)
+        try:
+            if not self.session.readonly and not self.session.trial_demo:
+                try:
+                    recipient = whatsapp_receipts.receipt_recipient(
+                        self.session.con, self.session.user, fresh.kind, fresh.id)
+                except WhatsAppError:
+                    pass
+                else:
+                    if recipient.customer_id == fresh.customer_id:
+                        def share():
+                            review()
+                            open_receipt_whatsapp(dialog, self.session, fresh.kind, fresh.id, fresh.customer_id)
+                        dialog.add_send_action("واتساب", share)
+            add_email_ref(dialog, self.session, Ref(fresh.kind, fresh.id), review)
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def email_selected(self):
         record = self.selected()
