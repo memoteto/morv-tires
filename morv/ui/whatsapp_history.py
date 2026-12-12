@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QComboBox
 from morv.core.email_policy import EmailError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS
+from morv.core.whatsapp_policy import INSTALLMENT_DOCUMENT_LABELS, SUPPLIER_DOCUMENT_LABELS
 from morv.infra import communication_history, email_documents, whatsapp_history
 from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
@@ -12,7 +12,7 @@ from morv.ui.widgets import ask, field, icon_button, info, muted
 
 _STATUS = {"opened": "تم طلب فتح المحادثة", "failed": "تعذر الفتح",
            "confirmed": "أُرسل بتأكيد الموظف", "unknown": "نتيجة الفتح غير معروفة"}
-_KINDS = {**INSTALLMENT_DOCUMENT_LABELS, "purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
+_KINDS = {**INSTALLMENT_DOCUMENT_LABELS, **SUPPLIER_DOCUMENT_LABELS, "purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
           "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات",
