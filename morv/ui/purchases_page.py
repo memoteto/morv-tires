@@ -214,14 +214,15 @@ class PurchasesListPage(ListPage):
               ltr(fmt(ln.line_total)),
               ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
               ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        specs = []
         if self.session.can("purchases.post"):
-            send_back = QPushButton("مرتجع للمورد")
-            send_back.clicked.connect(lambda: self.open_return(inv))
-            self.actions(send_back)
+            specs.append(("purchase.return.create", "إنشاء مرتجع شراء",
+                          lambda: self.open_return(inv), "fa6-boxes-stacked"))
         from morv.ui.email_documents import can_open, open_documents
         if can_open(self.session, "purchase_invoice", row_id):
-            self.record_feature_action("purchase.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope")
+            specs.append(("purchase.email.documents", "إرسال بالبريد",
+                          lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope"))
+        self.record_feature_actions(specs, compact=True, spaced_icons=True)
 
     def open_return(self, inv) -> None:
         if self.session.readonly:
