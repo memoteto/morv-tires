@@ -30,9 +30,14 @@ class WhatsAppSettings(FormBody):
         inner.addWidget(self.type_fields)
         self.offsets = ltr_edit("-7, -3, 0, 3, 7")
         self.offsets.setMaxLength(256)
-        inner.addWidget(field("أيام التذكير بالنسبة للاستحقاق", self.offsets))
-        inner.addWidget(muted("السالب قبل الاستحقاق، والصفر في يومه، والموجب بعده. "
-                              "رتّب الأيام من الأصغر إلى الأكبر دون تكرار."))
+        # Keep the guidance without consuming another layout row as purposes grow.
+        reminder_help = ("السالب قبل الاستحقاق، والصفر في يومه، والموجب بعده. "
+                         "رتّب الأيام من الأصغر إلى الأكبر دون تكرار.")
+        reminder_field = field("أيام التذكير (− قبل، 0 يومه، + بعد)", self.offsets)
+        reminder_field.setToolTip(reminder_help)
+        self.offsets.setToolTip(reminder_help)
+        self.offsets.setAccessibleDescription(reminder_help)
+        inner.addWidget(reminder_field)
         self.reload_btn = icon_button("إعادة تحميل المحفوظ", "settings")
         self.reload_btn.clicked.connect(self.reload_saved)
         inner.addLayout(action_row(self.reload_btn))
