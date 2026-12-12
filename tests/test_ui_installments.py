@@ -409,7 +409,7 @@ class InstallmentsUiTest(unittest.TestCase):
         actions = {b.text(): b for _, buttons in p.list_page._action_groups for b in buttons}
         self.assertIs(actions["تحصيل قسط"].parentWidget(), actions["عرض المستند"].parentWidget())
         menu = {a.text(): a for a in actions["عرض المستند"].menu().actions()}
-        self.assertEqual(set(menu), {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertEqual(set(menu), {"العقد فقط", "جدول الأقساط الأصلي", "العقد مع جدول الأقساط الأصلي"})
         self.assertIn("كشف حساب العقد", actions)
         for label, title in (("العقد فقط", "عقد بيع بالتقسيط"),
                              ("العقد مع جدول الأقساط الأصلي", "عقد بيع بالتقسيط")):
