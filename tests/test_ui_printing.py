@@ -502,7 +502,7 @@ class SaleDocumentTest(unittest.TestCase):
                 clicks = []
                 for text in ("حفظ صورة", "PDF", "واتساب", "البريد", "نسخة داخلية"):
                     action = QPushButton(text)
-                    action.clicked.connect(lambda _checked=False, text=text: clicks.append(text))
+                    action.clicked.connect(lambda _checked=False, text=text, clicks=clicks: clicks.append(text))
                     dlg.add_footer_widget(action)
                     actions.append(action)
                 dlg.show()
@@ -543,6 +543,9 @@ class SaleDocumentTest(unittest.TestCase):
                 dlg.zoom_btn.click()
                 for _ in range(10):
                     self.app.processEvents()
+                print("preview restored:", dark, "expected", fit.toTuple(),
+                      "actual", dlg.size().toTuple(), "viewport",
+                      dlg.preview_area.viewport().size().toTuple(), flush=True)
                 self.assertEqual(dlg.size(), fit)
 
                 dlg.replace_pages(3, lambda _index: image)
