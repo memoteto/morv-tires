@@ -314,7 +314,8 @@ class ContractsPage(ListPage):
         from morv.infra import shop
         from morv.infra.db.connection import DatabaseFailure
         from morv.ui import print_doc, printing
-        from morv.ui.email_documents import can_open, open_documents
+        from morv.infra.email_documents import Ref
+        from morv.ui.email_documents import add_email_ref, can_open, open_documents
         from morv.ui.whatsapp_documents import add_installment_whatsapp
         from morv.ui.widgets import info
         if not self.session.can_read("installments.manage"):
@@ -336,11 +337,14 @@ class ContractsPage(ListPage):
             return
         try:
             add_installment_whatsapp(dialog, self.session, kind, contract_id, review)
-            if can_open(self.session, "installment_schedule", contract_id):
-                def email():
+            add_email_ref(dialog, self.session, Ref(kind, contract_id), review)
+            # Preserve access to the original schedule, reminders and other posted documents.
+            if can_open(self.session, "installment_schedule", contract_id, exclude_kinds=(kind,)):
+                def email_other():
                     review()
-                    open_documents(dialog, self.session, "installment_schedule", contract_id)
-                dialog.add_send_action("البريد", email)
+                    open_documents(dialog, self.session, "installment_schedule", contract_id,
+                                   exclude_kinds=(kind,))
+                dialog.add_send_action("مستندات أخرى بالبريد", email_other)
             dialog.exec()
         finally:
             dialog.deleteLater()
