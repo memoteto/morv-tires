@@ -222,12 +222,16 @@ def amount_row(layout, caption, *, strong=False):
     return value
 
 
-def aligned_amount_rows(entries: list[tuple[str, bool]], *, headings=()):
+def aligned_amount_rows(entries: list[tuple[str, bool]], *, headings=(), wrap_captions=False):
     group = QWidget()
     grid = QGridLayout(group)
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setHorizontalSpacing(LAYOUT["document_metric_gap"])
     grid.setVerticalSpacing(LAYOUT["document_summary_spacing"])
+    if wrap_captions:
+        # Reserve the natural amount-column width and give captions the remaining space.
+        grid.setColumnStretch(0, 1)
+        grid.setVerticalSpacing(LAYOUT["summary_metric_gap"])
     rows = []
     header_labels = [muted(text) for text in headings]
     for col, header in enumerate(header_labels):
@@ -235,7 +239,11 @@ def aligned_amount_rows(entries: list[tuple[str, bool]], *, headings=()):
         grid.addWidget(header, 0, col)
     for i, (caption, strong) in enumerate(entries, start=bool(headings)):
         label = QLabel(caption) if strong else muted(caption)
-        label.setWordWrap(False)
+        label.setWordWrap(wrap_captions)
+        if wrap_captions:
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute |
+                               Qt.AlignmentFlag.AlignVCenter)
+            label.setMinimumWidth(0)
         value = QLabel()
         if strong:
             label.setObjectName("cardTitle")
