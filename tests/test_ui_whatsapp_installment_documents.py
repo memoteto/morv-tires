@@ -67,6 +67,8 @@ class InstallmentDocumentUiTest(unittest.TestCase):
         self.f.grant("installment_contract")
         check("installment_contract", lambda: page.preview_contract(self.f.contract), True)
         check("installment_schedule", history.print_statement, True)
+        self.f.grant("installment_original_schedule")
+        check("installment_original_schedule", lambda: page.preview_original_schedule(self.f.contract), True)
 
         payment = installments.collect_payment(con, admin, request_key="ui-send-receipt",
             contract_id=self.f.contract, amount=50000, method="cash")
@@ -94,6 +96,8 @@ class InstallmentDocumentUiTest(unittest.TestCase):
         def open_document(kind):
             if kind == "installment_schedule":
                 page.preview_statement(self.f.contract)
+            elif kind == "installment_original_schedule":
+                page.preview_original_schedule(self.f.contract)
             else:
                 page.preview_contract(self.f.contract, combined=kind == "installment_bundle")
 
