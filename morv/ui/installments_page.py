@@ -332,8 +332,7 @@ class ContractsPage(ListPage):
                 if not self.session.can_read("installments.manage"):
                     raise ValueError("لا تملك صلاحية الاطلاع على العقد")
                 contract = installment_view.get_contract(self.session.con, contract_id)
-                doc = (printing.installment_schedule_document(contract) if original_schedule else
-                       printing.installment_contract_document(contract, combined=combined))
+                doc = printing.shared_document(kind, contract)
                 return doc, print_doc.a4_identity(shop.load(self.session.con))
 
         kind = ("installment_original_schedule" if original_schedule else

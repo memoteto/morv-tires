@@ -15,7 +15,14 @@ _KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", 
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
           "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات",
-          "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد"}
+          "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
+    "installment_contract": "عقد بيع بالتقسيط",
+    "installment_original_schedule": "جدول الأقساط الأصلي",
+    "installment_bundle": "العقد مع جدول الأقساط",
+    "installment_schedule": "كشف حالة سداد الأقساط",
+    "customer_deposit": "مستند عربون",
+    "supplier_payment": "سند سداد مورد",
+}
 
 _EMAIL_STATUS = {"accepted": "قبله خادم البريد", "rejected": "رفضه خادم البريد",
                  "not_sent": "لم يُرسل", "unknown": "نتيجة الإرسال غير مؤكدة", "pending": "محاولة قائمة"}

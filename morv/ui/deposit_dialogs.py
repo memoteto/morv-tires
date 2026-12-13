@@ -171,8 +171,12 @@ class CustomerDocumentsDialog(HistoryDialog):
                 if source == "receipt" and kind == "receipt":
                     doc = printing.receipt_document(ReceiptDocument(
                         "customer_receipt", rid, number, self.customer_id, name, day, method, amount))
+                elif source == "deposit":
+                    from morv.infra.shared_documents import DepositDocument
+                    doc = printing.shared_document("customer_deposit",
+                        DepositDocument(number, name, kind, day, method, amount, notes))
                 else:
-                    title = "عكس سند قبض" if source == "receipt" else customer_deposits.LABELS[kind]
+                    title = "عكس سند قبض"
                     doc = print_doc.Document(title, number, day,
                         info=[("العميل", name), ("طريقة الدفع", METHOD_LABELS[method] if method else "—")],
                         totals=[("المبلغ", f"{fmt(amount)} ج.م")],
@@ -184,10 +188,10 @@ class CustomerDocumentsDialog(HistoryDialog):
                 doc.remarks = notes or ""
                 return doc, print_doc.receipt_identity(shop.load(self.session.con))
 
-        share = source == "receipt"
+        share_kind = "customer_receipt" if source == "receipt" else "customer_deposit"
         printing.open_reviewed_document(self, self.session, load,
-            email_ref=Ref("customer_receipt", document_id) if share else None,
-            whatsapp_ref=("customer_receipt", document_id, self.customer_id) if share else None)
+            email_ref=Ref(share_kind, document_id),
+            whatsapp_ref=(share_kind, document_id, self.customer_id))
 
     def _records(self, con):
         records = []

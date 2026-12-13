@@ -473,7 +473,8 @@ class SupplierReturnsDialog(HistoryDialog):
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
         printing.open_reviewed_document(self, self.session, load_payment,
-            email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None)
+            email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None,
+            whatsapp_ref=("supplier_payment", document_id, self.supplier_id) if kind == "supplier_payment" else None)
 
     def _records(self, con):
         allowed = users.has_permission(con, self.session.user, "purchases.post")
