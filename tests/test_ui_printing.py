@@ -483,6 +483,42 @@ class SaleDocumentTest(unittest.TestCase):
             self.app.processEvents()
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
 
+    def test_document_menu_keeps_native_actions_and_denied_callbacks(self):
+        from PySide6.QtGui import QImage
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui import theme
+        from morv.ui.printing import _PagedPreview
+        from tests.qt_app import own_widget
+
+        self.addCleanup(theme.apply, self.app)
+        image = QImage(600, 350, QImage.Format.Format_RGB32)
+        image.fill(0xFFFFFFFF)
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            dlg = own_widget(self, _PagedPreview(None, "معاينة مستند", 1, lambda _index: image))
+            dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            hits = []
+            button, actions = dlg.add_document_menu("تحميل", "fa6-download", [
+                ("PDF", lambda hits=hits: hits.append("pdf"), True, "fa6-file-pdf"),
+                ("PNG", lambda hits=hits: hits.append("png"), False, "fa6-image"),
+            ])
+            dlg.show()
+            self.app.processEvents()
+            self.assertTrue(button.isVisible())
+            self.assertTrue(dlg.footer.isAncestorOf(button))
+            self.assertEqual([a.text() for a in button.menu().actions()], ["PDF", "PNG"])
+            self.assertTrue(all(not a.icon().isNull() for a in actions.values()))
+            self.assertFalse(actions["PNG"].isEnabled())
+            self.assertFalse(any(b.text() in ("PDF", "PNG") for b in dlg.findChildren(QPushButton)))
+            actions["PDF"].trigger()
+            self.assertEqual(hits, ["pdf"])
+            actions["PDF"].setVisible(False)
+            self.assertFalse(button.isEnabled())
+            actions["PNG"].setVisible(False)
+            self.assertTrue(button.isHidden())
+            dlg.close()
+
     def test_preview_compact_window_and_shared_footer(self):
         from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtGui import QImage

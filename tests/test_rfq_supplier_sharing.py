@@ -279,7 +279,7 @@ class SupplierShareUiTest(unittest.TestCase):
                     direct_pdf = Path(folder) / "direct.pdf"
                     with patch("morv.ui.rfq_documents_dialog.QFileDialog.getSaveFileName",
                                return_value=(str(direct_png), "")):
-                        dialog.image_button.click()
+                        dialog.image_button.trigger()
                     self.assertTrue(direct_png.is_file(), dialog.notice.text())
                     with patch("morv.ui.whatsapp_documents.QFileDialog.getSaveFileName",
                                return_value=(str(wa_png), "")):

@@ -142,8 +142,36 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         except installment_view.ReceiptError as error:
             self.notice.show_message(str(error))
             return
-        printing.PrintPreview(self, print_doc.receipt_identity(shop.load(self.session.con)),
-                              printing.receipt_document(fresh), allow_export=True).exec()
+        identity = print_doc.receipt_identity(shop.load(self.session.con))
+
+        def review():
+            current = installment_view.payment_receipt(self.session.con, self.session.user, record.id)
+            if current != fresh or print_doc.receipt_identity(shop.load(self.session.con)) != identity:
+                raise ValueError("تغير الإيصال أو بيانات المحل؛ أعد فتح المعاينة")
+
+        dialog = printing.PrintPreview(self, identity, printing.receipt_document(fresh),
+                                       allow_export=True, review=review)
+
+        def share(action):
+            try:
+                review()
+            except (installment_view.ReceiptError, ValueError) as error:
+                dialog.notice.show_message(str(error))
+                return
+            action()
+
+        sharing = []
+        if self.preview_button.isEnabled():
+            sharing.append(("واتساب", lambda: share(lambda: open_receipt_whatsapp(
+                dialog, self.session, record.kind, record.id, record.customer_id)), True, "fa6-whatsapp"))
+        if self.email_button.isEnabled():
+            sharing.append(("البريد الإلكتروني", lambda: share(lambda: open_ref(
+                dialog, self.session, Ref(record.kind, record.id))), True, "fa6-envelope"))
+        dialog.add_document_menu("إرسال", "fa6-share-nodes", sharing)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def email_selected(self):
         record = self.selected()

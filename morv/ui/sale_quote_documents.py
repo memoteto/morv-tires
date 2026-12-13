@@ -86,30 +86,25 @@ class QuoteDocumentPreview(printing._PagedPreview):
         self.image = printing.compact_document_image(self.identity, self.doc)
         count, render = printing.document_preview_spec(self.identity, self.doc, self.image)
         super().__init__(parent, f"معاينة عرض السعر · {quote['number']}", count, render)
-        self.save_btn = icon_button("حفظ صورة" if self.image is not None else "حفظ PDF", "fa6-download")
-        self.save_btn.clicked.connect(self.save_document)
-        self.add_footer_widget(self.save_btn)
         active = quote["location"] == "active"
-        self.save_btn.setEnabled(active)
+        self.download_button, actions = self.add_document_menu("تحميل", "fa6-download", [
+            ("حفظ PDF", lambda: self.save_document(pdf=True), active, "fa6-file-pdf"),
+            ("حفظ صورة", self.save_document, active and self.image is not None, "fa6-image"),
+        ])
+        self.save_btn = actions["حفظ صورة" if self.image is not None else "حفظ PDF"]
         if not active:
-            self.save_btn.setToolTip("استعد العرض قبل حفظ نسخة منه")
-        if self.image is not None:
-            pdf = icon_button("حفظ PDF", "fa6-download")
-            pdf.clicked.connect(lambda: self.save_document(pdf=True))
-            pdf.setEnabled(active)
-            if not active:
-                pdf.setToolTip("استعد العرض قبل حفظ نسخة منه")
-            self.add_footer_widget(pdf)
+            for action in actions.values():
+                action.setToolTip("استعد العرض قبل حفظ نسخة منه")
+        elif self.image is None:
+            actions["حفظ صورة"].setToolTip("العرض طويل؛ احفظ PDF")
+        sharing = []
         if (active and not historical and quote["state"] in ("draft", "sent", "accepted") and not quote["expired"]
                 and quote["customer_id"] is not None and session.can("whatsapp.communicate")):
-            button = icon_button("واتساب", "fa6-whatsapp")
-            button.clicked.connect(self.share)
-            self.add_footer_widget(button)
+            sharing.append(("واتساب", self.share, True, "fa6-whatsapp"))
         from morv.ui.email_documents import can_open
         if active and not historical and can_open(session, "sale_quote", quote["quote_id"]):
-            email = icon_button("البريد الإلكتروني", "fa6-envelope")
-            email.clicked.connect(self.share_email)
-            self.add_footer_widget(email)
+            sharing.append(("البريد الإلكتروني", self.share_email, True, "fa6-envelope"))
+        self.add_document_menu("إرسال", "fa6-share-nodes", sharing)
         if not active:
             self.notice.show_message("عرض محفوظ للمعاينة فقط؛ استعده قبل التصدير أو المشاركة", "warn")
 

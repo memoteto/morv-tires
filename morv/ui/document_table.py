@@ -592,7 +592,7 @@ class HistoryDialog(DocumentTableDialog):
     def _apply_screen_limits(self, screen):
         center = self.frameGeometry().center() if self.isVisible() else None
         super()._apply_screen_limits(screen)
-        if self._compact and screen is not None:
+        if self._compact and screen is not None and not hasattr(self, "_statement_tabs"):
             self.setFixedWidth(min(LAYOUT["modal_medium_width"], screen.availableGeometry().width() -
                                    LAYOUT["modal_screen_margin_x"]))
             self.setMinimumHeight(0)
@@ -601,6 +601,47 @@ class HistoryDialog(DocumentTableDialog):
         if center is not None:
             self.move(center - self.rect().center())
             self._clamp_position()
+
+    def attach_statement(self, panel, *, history_title="سجل السندات"):
+        from PySide6.QtWidgets import QTabBar
+
+        history = QWidget()
+        layout = QVBoxLayout(history)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(self.body.spacing())
+        while self.body.count():
+            stretch = self.body.stretch(0)
+            item = self.body.takeAt(0)
+            layout.addWidget(item.widget(), stretch)
+        self._statement_tabs = QTabBar()
+        self._statement_tabs.setExpanding(False)
+        self._statement_tabs.addTab("كشف الحساب")
+        self._statement_tabs.addTab(history_title)
+        self.body.addWidget(self._statement_tabs)
+        self.body.addWidget(panel, 1)
+        self.body.addWidget(history, 1)
+        self.statement_panel, self.history_panel = panel, history
+        self.statement_button = icon_button("معاينة كشف الحساب", "fa6-eye")
+        self.statement_button.setToolTip("معاينة الكشف الكامل للفترة المحددة")
+        self.statement_button.clicked.connect(panel.open_document)
+        self.add_footer_widget(self.statement_button)
+
+        def changed(_index):
+            active = self.history_visible()
+            history.setVisible(active)
+            panel.setVisible(not active)
+            self.statement_button.setVisible(not active)
+            self.reverse_btn.setVisible(active and not self._compact)
+            self._selected()
+            if not active:
+                panel.reload()
+
+        self._statement_tabs.currentChanged.connect(changed)
+        changed(0)
+        self._apply_screen_limits(self.screen())
+
+    def history_visible(self):
+        return not hasattr(self, "_statement_tabs") or self._statement_tabs.currentIndex() == 1
 
     def reload_records(self, fetch, con, *, empty_text="لا توجد مستندات."):
         if self._loading:
@@ -630,8 +671,9 @@ class HistoryDialog(DocumentTableDialog):
         self._empty_text = empty_text
         self.model.reset_rows(records)
         self._compact = not self.model.rowCount()
-        for widget in (self.search_field, self.view, self.detail, self.reverse_btn):
+        for widget in (self.search_field, self.view, self.detail):
             widget.setVisible(not self._compact)
+        self.reverse_btn.setVisible(not self._compact and self.history_visible())
         self.view.clearSelection()
         # Restoring a user's existing selection is safe; choosing a first row is not.
         if key is not None:
@@ -657,7 +699,7 @@ class HistoryDialog(DocumentTableDialog):
 
     def _selected(self):
         record = self.selected_record()
-        self.reverse_btn.setEnabled(bool(record and record.reversible and not self._loading))
+        self.reverse_btn.setEnabled(bool(record and record.reversible and not self._loading and self.history_visible()))
         detail = record.details if record else "حدّد مستندًا لاستعراض تفاصيله."
         self.detail.setPlainText(detail)
         self.detail.setToolTip(detail)
@@ -670,7 +712,7 @@ class HistoryDialog(DocumentTableDialog):
 
     def reverse_with(self, factory, success_message):
         record = self.selected_record()
-        if not record or not record.reversible or self._loading:
+        if not record or not record.reversible or self._loading or not self.history_visible():
             return
         dialog = factory(record.key)
         try:

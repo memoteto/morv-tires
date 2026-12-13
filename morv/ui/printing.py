@@ -1,5 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
@@ -11,10 +12,11 @@ from pathlib import Path
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
-from morv.ui.widgets import icon_button
+from morv.infra.db.connection import DatabaseFailure
+from morv.ui.widgets import menu_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
-from morv.ui import print_doc, report_export, tokens
+from morv.ui import icons, print_doc, report_export, tokens
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
@@ -268,6 +270,32 @@ class _PagedPreview(Modal):
         if self.isVisible() and hasattr(self, "_window_timer"):
             self._window_timer.start()
 
+    def add_document_menu(self, title, icon, entries):
+        """Keep native actions and their existing callbacks under one document footer button."""
+        if not entries:
+            return None, {}
+        button = menu_button(title, [(label, callback, enabled)
+                                    for label, callback, enabled, _icon in entries],
+                             icon, compact_record=True)
+        space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
+        actions = {}
+        for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
+            action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
+            action.setIconVisibleInMenu(True)
+            actions[label] = action
+
+        def sync():
+            button.setVisible(any(action.isVisible() for action in actions.values()))
+            button.setEnabled(any(action.isVisible() and action.isEnabled() for action in actions.values()))
+            if self.isVisible():
+                self._window_timer.start()
+
+        for action in actions.values():
+            action.changed.connect(sync)
+        self.add_footer_widget(button)
+        sync()
+        return button, actions
+
     def _zoom_changed(self, *_args):
         self._fit_window()
         self._fit_page()
@@ -464,8 +492,9 @@ def document_preview_spec(shop, doc, image=None):
 
 
 class PrintPreview(_PagedPreview):
-    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False):
+    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False, review=None):
         self.shop, self.doc = shop, doc
+        self._review_document = review
         self.printed = False
         self.shape = shape_for(shop)
         super().__init__(parent, f"معاينة الطباعة · {doc.title} {doc.number}",
@@ -473,11 +502,49 @@ class PrintPreview(_PagedPreview):
                          lambda index: print_doc.preview_image(shop, doc, self.shape, page_index=index),
                          roll=self.shape.roll, print_action=self._print)
         if allow_export:
-            self.save_button = icon_button("حفظ PDF", "fa6-download")
-            self.save_button.clicked.connect(self.save_pdf)
-            self.add_footer_widget(self.save_button)
+            self.download_button, actions = self.add_document_menu("تحميل", "fa6-download", [
+                ("حفظ PDF", self.save_pdf, True, "fa6-file-pdf"),
+                ("حفظ صورة", self.save_image, self.page_count == 1, "fa6-image"),
+            ])
+            self.save_button = actions["حفظ PDF"]
+            if self.page_count != 1:
+                actions["حفظ صورة"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+
+    def _review_current(self):
+        if self._review_document is not None:
+            self._review_document()
+
+    def save_image(self):
+        try:
+            self._review_current()
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        if self.page_count != 1:
+            self.notice.show_message("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+            return
+        destination, _ = QFileDialog.getSaveFileName(self, "حفظ صورة المستند", self.doc.number + ".png", "PNG (*.png)")
+        if not destination:
+            return
+        if Path(destination).suffix.lower() != ".png":
+            self.notice.show_message("اختر اسم ملف ينتهي بـ PNG")
+            return
+        try:
+            self._review_current()
+            image = self._render_page(0)
+            self._review_current()
+            write_document_image(image, destination)
+        except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ المستند", "success")
 
     def save_pdf(self):
+        try:
+            self._review_current()
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
         destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
         if not destination:
             return
@@ -485,18 +552,21 @@ class PrintPreview(_PagedPreview):
             self.notice.show_message("اختر اسم ملف ينتهي بـ PDF")
             return
         try:
+            self._review_current()
             with temporary_pdf(self.doc.number, lambda path: print_doc.write_pdf(
                     self.shop, self.doc, path, self.shape.key)) as source:
+                self._review_current()
                 save_pdf_file(source, destination)
-        except (PrintError, WhatsAppError) as error:
+        except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ المستند", "success")
 
     def _print(self) -> None:
         try:
+            self._review_current()
             send(self.shop, self.doc)
-        except PrintError as e:
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as e:
             self.print_btn.setText(str(e))
             return
         self.printed = True
@@ -504,9 +574,53 @@ class PrintPreview(_PagedPreview):
 
 
 class ReportPreview(_PagedPreview):
-    def __init__(self, parent, table, shop, printed_at, operator=""):
+    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
         pages, render = self._report_spec(table, shop, printed_at, operator)
         super().__init__(parent, table.title, pages, render)
+        self.table, self.shop, self.operator = table, shop, operator
+        self._review_document = review
+        if review is not None:
+            _, actions = self.add_document_menu("تحميل", "fa6-download", [
+                ("PDF", lambda: self.save_document("pdf"), True, "fa6-file-pdf"),
+                ("Excel", lambda: self.save_document("xlsx"), True, "fa6-file-excel"),
+                ("صورة PNG", lambda: self.save_document("png"), pages == 1, "fa6-image"),
+            ])
+            if pages != 1:
+                actions["صورة PNG"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_document(self, kind):
+        if self._review_document is None or kind not in ("pdf", "xlsx", "png"):
+            return
+        try:
+            self._review_document()
+            if kind == "png" and self.page_count != 1:
+                raise PrintError("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+            destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", f"{self.table.key}.{kind}",
+                {"pdf": "PDF (*.pdf)", "xlsx": "Excel (*.xlsx)", "png": "PNG (*.png)"}[kind])
+            if not destination:
+                return
+            if Path(destination).suffix.lower() != "." + kind:
+                raise PrintError("اختر امتداد الملف الصحيح")
+            self._review_document()
+            if kind == "png":
+                image = self._render_page(0)
+                self._review_document()
+                write_document_image(image, destination)
+            elif kind == "xlsx":
+                with TemporaryDirectory(prefix="morv-report-") as folder:
+                    source = Path(folder) / "document.xlsx"
+                    report_export.export_xlsx(self.table, str(source), shop=self.shop, operator=self.operator)
+                    self._review_document()
+                    save_pdf_file(source, destination)
+            else:
+                with temporary_pdf(self.table.key, lambda path: report_export.export_pdf(
+                        self.table, path, shop=self.shop, operator=self.operator)) as source:
+                    self._review_document()
+                    save_pdf_file(source, destination)
+        except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ المستند", "success")
 
     @staticmethod
     def _report_spec(table, shop, printed_at, operator):

@@ -119,6 +119,31 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         assert_actions(print_labels | {"معاينة واتساب"})
 
 
+    def test_local_sale_preview_exports_without_communication_and_keeps_current_recipient_gate(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        from morv.infra import sale_view, users
+        from morv.ui.sales_page import SalesPage
+
+        f = self.fixture
+        page = own_widget(self, SalesPage(self.session))
+        inv = sale_view.get_sale(f.con, f.sale.id)
+
+        def inspect(dialog):
+            menus = {b.text(): b.menu() for b in dialog.footer.findChildren(QPushButton) if b.menu()}
+            self.assertIn("تحميل", menus)
+            self.assertEqual({a.text() for a in menus["تحميل"].actions()}, {"حفظ PDF", "حفظ صورة"})
+            self.assertTrue(dialog.print_btn.isEnabled())
+            self.assertEqual("إرسال" in menus, allowed)
+            if allowed:
+                self.assertIn("واتساب", {a.text() for a in menus["إرسال"].actions()})
+            return 0
+
+        for allowed in (True, False):
+            users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", allowed)
+            with patch("morv.ui.printing.PrintPreview.exec", inspect):
+                page.preview_sale(inv)
+
     def test_only_explicit_open_hands_off_the_reviewed_number_and_message(self):
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview
 

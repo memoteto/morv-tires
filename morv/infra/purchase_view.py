@@ -82,3 +82,36 @@ def get_invoice(con, invoice_id: int) -> InvoiceView:
 def supplier_totals(con, supplier_id: int) -> tuple[int, int]:
     return tuple(con.execute("SELECT count(*), coalesce(sum(total), 0) FROM purchase_invoices WHERE supplier_id = ?",
                              (supplier_id,)).fetchone())
+
+
+def invoice_document(con, identity, *, include_returns=False):
+    from morv.infra import reports
+
+    inv = get_invoice(con, identity)
+    if inv.returned and not include_returns:
+        raise ValueError("للفاتورة مرتجعات؛ اختر بيان المرتجع أو كشف حساب المورد")
+    # No FIFO, allocated economic cost, deductible VAT or internal notes.
+    payable, = con.execute("SELECT coalesce(sum(l.credit-l.debit),0) FROM purchase_invoices p "
+                    "JOIN journal_entries e ON e.id=p.journal_entry_id AND e.status='posted' "
+                    "JOIN journal_lines l ON l.entry_id=e.id AND l.account_code='2110' WHERE p.id=?", (identity,)).fetchone()
+    if payable != inv.total or not inv.lines:
+        raise ValueError("قيمة الفاتورة لا تطابق القيد المرحّل")
+    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount))
+            for ln in inv.lines]
+    rows += [("total", ("إجمالي الأصناف قبل الخصم", "", "", None, sum(ln.line_total for ln in inv.lines))),
+             ("total", ("خصم الأصناف", "", "", None, sum(ln.line_discount for ln in inv.lines))),
+             ("total", ("خصم الفاتورة", "", "", None, inv.invoice_discount)),
+             ("total", ("الشحن المثبت", "", "", None, inv.freight_amount)),
+             ("total", ("ضريبة الفاتورة", "", "", None, inv.tax_total)),
+             ("grand", ("إجمالي المستند المرحّل", "", "", None, payable))]
+    if inv.returned:
+        rows += [("total", ("إجمالي المرتجعات المثبتة", "", "", None, inv.returned)),
+                 ("grand", ("الصافي بعد المرتجعات", "", "", None, inv.total - inv.returned))]
+    table = reports.Table("email_purchase", f"بيان فاتورة شراء {inv.number}",
+                   f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"
+                   f" · الاستلام {inv.received_date} · "
+                   + ("الأسعار شاملة الضريبة" if inv.prices_tax_inclusive else "الأسعار غير شاملة الضريبة")
+                   + " · ليس فاتورة ضريبية صادرة من المحل",
+                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "المبلغ / الخصم"),
+                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY), tuple(rows))
+    return inv.supplier_id, inv.number, table

@@ -78,26 +78,23 @@ class SavedDocumentsDialog(printing._PagedPreview):
             self.source.currentIndexChanged.connect(self._source_changed)
             self.body.insertWidget(0, self.source)
 
-        self.image_button = icon_button("حفظ صورة", "fa6-image")
-        self.image_button.clicked.connect(lambda: self.export("png"))
-        self.add_footer_widget(self.image_button)
-        pdf = icon_button("PDF", "fa6-file-pdf")
-        pdf.clicked.connect(lambda: self.export("pdf"))
-        self.add_footer_widget(pdf)
-        self.email_button = None
+        downloads = [
+            ("PDF", lambda: self.export("pdf"), True, "fa6-file-pdf"),
+            ("حفظ صورة", lambda: self.export("png"), True, "fa6-image"),
+        ]
         if internal:
-            excel = icon_button("Excel", "fa6-file-excel")
-            excel.clicked.connect(lambda: self.export("xlsx"))
-            self.add_footer_widget(excel)
-        else:
+            downloads.append(("Excel", lambda: self.export("xlsx"), True, "fa6-file-excel"))
+        self.download_button, actions = self.add_document_menu("تحميل", "fa6-download", downloads)
+        self.image_button = actions["حفظ صورة"]
+        self.email_button = None
+        if not internal:
+            sharing = []
             if session.can("whatsapp.communicate"):
-                wa = icon_button("واتساب", "fa6-whatsapp")
-                wa.clicked.connect(self.whatsapp)
-                self.add_footer_widget(wa)
+                sharing.append(("واتساب", self.whatsapp, True, "fa6-whatsapp"))
             if session.can("email.communicate"):
-                self.email_button = icon_button("البريد", "fa6-envelope")
-                self.email_button.clicked.connect(self.email)
-                self.add_footer_widget(self.email_button)
+                sharing.append(("البريد", self.email, True, "fa6-envelope"))
+            _, actions = self.add_document_menu("إرسال", "fa6-share-nodes", sharing)
+            self.email_button = actions.get("البريد")
             local = icon_button("نسخة داخلية", "fa6-eye")
             local.clicked.connect(self.open_internal)
             self.add_footer_widget(local)

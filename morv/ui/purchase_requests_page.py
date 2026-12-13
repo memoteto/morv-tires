@@ -51,26 +51,14 @@ class PurchaseRequestsPage(ListPage):
             self.summary_details([("ملاحظات", request.notes)])
         self.record_feature_actions([
             ("purchase.request.edit", "تعديل", lambda: self.open_dialog(row_id), "edit", self.can_edit()),
-            ("purchase.request.print", "طباعة", lambda: self.perform(documents.open_print, request), "printer"),
-            ("purchase.request.whatsapp", "واتساب", lambda: self.perform(documents.open_whatsapp, request),
-             "fa6-whatsapp", self.session.can("whatsapp.communicate")),
-            ("purchase.request.email", "البريد", lambda: self.email(request), "fa6-envelope",
-             self.session.can("email.communicate")),
-        ], more=("تحميل", "fa6-download", [
-            ("purchase.request.pdf", "PDF", lambda: self.perform(documents.download, request, "pdf"), True, "fa6-file-pdf"),
-            ("purchase.request.xlsx", "Excel", lambda: self.perform(documents.download, request, "xlsx"), True, "fa6-file-excel"),
-            ("purchase.request.png", "صورة PNG", lambda: self.perform(documents.download, request, "png"), True, "fa6-image"),
-        ]), compact=True, spaced_icons=True)
+            ("purchase.request.print", "معاينة الطلب", lambda: self.perform(documents.open_print, request), "fa6-eye"),
+        ], compact=True, spaced_icons=True)
 
     def perform(self, action, request, *args):
         try:
             action(self, self.session, request, *args)
         except (requests.RequestError, DatabaseFailure, printing.PrintError, WhatsAppError, OSError) as error:
             info(self, "طلب الشراء", str(error), error=True)
-
-    def email(self, request):
-        from morv.ui.email_documents import open_documents
-        open_documents(self, self.session, "purchase_request", request.id, revision=request.revision_id)
 
     def open_dialog(self, row_id):
         if not self.can_edit():

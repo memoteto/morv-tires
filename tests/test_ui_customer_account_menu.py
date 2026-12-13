@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.qt_app import get_app, require_qt
 from tools.record_action_checks import invoke_record_action, record_actions, record_buttons
 
-ENTRIES = ["سند قبض", "عربون", "سجل السندات", "كشف الحساب"]
+ENTRIES = ["سند قبض", "عربون", "كشف الحساب"]
 
 
 @require_qt()
@@ -38,7 +38,7 @@ class CustomerAccountMenuTest(unittest.TestCase):
         self.app.processEvents()
         return page
 
-    def test_the_four_account_actions_sit_in_one_menu(self):
+    def test_account_actions_sit_in_one_menu(self):
         page = self._preview()
         menu = record_buttons(page)[1].menu()
         self.assertIsNotNone(menu, "the secondary button opens no menu")
@@ -50,6 +50,25 @@ class CustomerAccountMenuTest(unittest.TestCase):
         self.assertEqual([b.text() for b in shown], ["تعديل", "المزيد"])
         self.assertEqual(shown[0].objectName(), "primary")
         self.assertEqual(set(record_actions(page)), {"تعديل", "إيقاف", "سجل التواصل", *ENTRIES})
+
+    def test_statement_opens_existing_history_in_same_window(self):
+        from unittest.mock import patch
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+
+        page = self._preview()
+        def inspect(dialog):
+            self.assertEqual(dialog._statement_tabs.count(), 2)
+            self.assertEqual(dialog._statement_tabs.tabText(1), "سجل السندات")
+            self.assertFalse(dialog.statement_panel.isHidden())
+            self.assertTrue(dialog.history_panel.isHidden())
+            self.assertFalse(dialog.reverse_btn.isEnabled())
+            dialog._statement_tabs.setCurrentIndex(1)
+            self.assertFalse(dialog.history_panel.isHidden())
+            self.assertTrue(dialog.statement_panel.isHidden())
+            return 0
+
+        with patch.object(CustomerDocumentsDialog, "exec", inspect):
+            invoke_record_action(record_actions(page)["كشف الحساب"])
 
     def test_contact_history_action_requires_current_communication_permission(self):
         from unittest.mock import patch

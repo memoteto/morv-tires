@@ -98,31 +98,7 @@ def _table(key, title, subtitle, headers, kinds, rows):
 
 
 def _purchase(con, identity):
-    inv = purchase_view.get_invoice(con, identity)
-    if inv.returned:
-        raise EmailError("للفاتورة مرتجعات؛ اختر بيان المرتجع أو كشف حساب المورد")
-    # No FIFO, allocated economic cost, deductible VAT or internal notes.
-    payable, = _one(con, "SELECT coalesce(sum(l.credit-l.debit),0) FROM purchase_invoices p "
-                    "JOIN journal_entries e ON e.id=p.journal_entry_id AND e.status='posted' "
-                    "JOIN journal_lines l ON l.entry_id=e.id AND l.account_code='2110' WHERE p.id=?", (identity,))
-    if payable != inv.total or not inv.lines:
-        raise EmailError("قيمة الفاتورة لا تطابق القيد المرحّل")
-    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount))
-            for ln in inv.lines]
-    rows += [("total", ("إجمالي الأصناف قبل الخصم", "", "", None, sum(ln.line_total for ln in inv.lines))),
-             ("total", ("خصم الأصناف", "", "", None, sum(ln.line_discount for ln in inv.lines))),
-             ("total", ("خصم الفاتورة", "", "", None, inv.invoice_discount)),
-             ("total", ("الشحن المثبت", "", "", None, inv.freight_amount)),
-             ("total", ("ضريبة الفاتورة", "", "", None, inv.tax_total)),
-             ("grand", ("إجمالي المستند المرحّل", "", "", None, payable))]
-    table = _table("email_purchase", f"بيان فاتورة شراء {inv.number}",
-                   f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"
-                   f" · الاستلام {inv.received_date} · "
-                   + ("الأسعار شاملة الضريبة" if inv.prices_tax_inclusive else "الأسعار غير شاملة الضريبة")
-                   + " · ليس فاتورة ضريبية صادرة من المحل",
-                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "المبلغ / الخصم"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY), rows)
-    return inv.supplier_id, inv.number, table
+    return purchase_view.invoice_document(con, identity)
 
 
 def _offer(con, by, ref):

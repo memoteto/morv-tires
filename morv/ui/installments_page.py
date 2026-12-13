@@ -323,10 +323,51 @@ class ContractsPage(ListPage):
     def preview_contract(self, contract_id, *, combined=False):
         from morv.infra import shop
         from morv.ui import print_doc, printing
+        from morv.core.email_policy import EmailError
+        from morv.infra.db.connection import DatabaseFailure
+        from morv.infra.email_documents import Ref, prepare
+        from morv.ui.email_documents import open_ref
+        from morv.ui.widgets import info
+
         contract = installment_view.get_contract(self.session.con, contract_id)
         identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined),
-                              allow_export=True).exec()
+
+        def review():
+            if not self.session.can_read("installments.manage"):
+                raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+            if (installment_view.get_contract(self.session.con, contract_id) != contract
+                    or print_doc.a4_identity(shop.load(self.session.con)) != identity):
+                raise ValueError("تغير العقد أو بيانات المحل؛ أعد فتح المعاينة")
+
+        try:
+            review()
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            info(self, "معاينة العقد", str(error), error=True)
+            return
+        dialog = printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined),
+                                       allow_export=True, review=review)
+        ref = Ref("installment_bundle" if combined else "installment_contract", contract_id)
+        if self.session.can("email.communicate"):
+            try:
+                prepare(self.session.con, self.session.user, ref)
+            except (EmailError, DatabaseFailure):
+                pass
+            else:
+                def share():
+                    try:
+                        review()
+                    except (ValueError, LookupError, DatabaseFailure) as error:
+                        dialog.notice.show_message(str(error))
+                        return
+                    open_ref(dialog, self.session, ref)
+
+                dialog.add_document_menu("إرسال", "fa6-share-nodes", [
+                    ("البريد الإلكتروني", share, True, "fa6-envelope"),
+                ])
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
