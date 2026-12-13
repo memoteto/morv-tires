@@ -16,7 +16,7 @@ from morv.ui.modal import Modal
 from morv.ui.party_account_documents import open_record
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, danger_button, field, icon_button, menu_button, muted
+from morv.ui.widgets import DateEdit, danger_button, document_detail, field, icon_button, menu_button, muted
 from morv.ui.workers import run_async
 
 
@@ -32,8 +32,8 @@ def _amount(value, *, supplier=False):
         return "غير متاح"
     if value < 0:
         return ltr(fmt(-value)) + (" للمحل" if supplier else " للعميل")
-    if supplier and value:
-        return ltr(fmt(value)) + " للمورد"
+    if value:
+        return ltr(fmt(value)) + (" للمورد" if supplier else " للمحل")
     return ltr(fmt(value))
 
 
@@ -62,11 +62,11 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.identity = muted(name)
         self.body.addWidget(self.identity)
         self.body.addWidget(muted("الأرصدة الحالية (ج.م) · لا تتغير بتصفية المستندات"))
-        captions = (("مديونية الآجل", "مديونية التقسيط", "العربون المحتفظ به", "إجمالي المستحق للمحل")
+        captions = (("مديونية الآجل", "مديونية التقسيط", "العربون المحتفظ به", "إجمالي المستحق")
                     if party == "customer" else ("رصيد المورد",))
         self.metrics = self.add_document_metrics([(caption, "—") for caption in captions], columns=2)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("رقم المستند أو مرجعه")
+        self.search.setPlaceholderText("رقم المستند أو مرجعه أو ملاحظاته")
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
                               QLineEdit.ActionPosition.LeadingPosition)
@@ -93,8 +93,9 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         ])
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 4, 3: 2, 4: 2},
                                          multiline_rows=True)
-        self.reference = muted("")
+        self.reference = document_detail()
         self.body.addWidget(self.reference)
+        self.reference.hide()
         self.preview_button = icon_button("معاينة المستند", "fa6-eye")
         self.preview_button.clicked.connect(self.preview_selected)
         self.contract_button = menu_button("مستندات العقد", [
@@ -213,7 +214,10 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.reverse_btn.setVisible(reversible)
         permission = "purchases.post" if row and row.kind == "purchase_return" else "receipts.post"
         self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(permission)))
-        self.reference.setText("المرجع: " + ltr(row.reference) if row and row.reference else "")
+        details = (("\n".join(part for part in (
+            "المرجع: " + ltr(row.reference) if row.reference else "", row.details) if part)) if row else "")
+        self.reference.setPlainText(details)
+        self.reference.setVisible(bool(details))
 
     def preview_selected(self, _checked=False, *, contract_kind="installment_bundle"):
         row = self.selected()
@@ -236,7 +240,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
 
     def reverse_selected(self):
         row = self.selected()
-        if row is None or self._loading or not self.reverse_btn.isEnabled():
+        if row is None or self._loading or self.search_timer.isActive() or not self.reverse_btn.isEnabled():
             return
         try:
             fresh = party_account.record(self.session.con, self.session.user, self.party, self.party_id, row.key)

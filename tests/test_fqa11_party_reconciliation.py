@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from morv.core.sales_rules import Payment
 from morv.infra import (balance_sheet, customer_deposits, customer_receipts, customer_statement,
-                        inventory, ledger, opening_balances, purchasing, reports, sales,
+                        inventory, ledger, opening_balances, party_account, purchasing, reports, sales,
                         settings, supplier_statement, treasury)
 from tests import test_opening_balances as opening
 
@@ -18,6 +18,16 @@ class PartyReconciliationTest(opening.OpeningBase):
         self.assertEqual(tuple(customer_receipts.customer_balance(con, i) for i in self.customers), ar)
         self.assertEqual(tuple(treasury.supplier_owed(con, i) for i in self.suppliers), ap)
         self.assertEqual(tuple(customer_receipts.deposit_balance(con, i) for i in self.customers), held)
+        for identity, debt, deposit in zip(self.customers, ar, held, strict=True):
+            page = party_account.page(con, self.admin, "customer", identity)
+            self.assertEqual(page.metrics, (debt, 0, deposit, debt))
+            self.assertEqual(len({r.key for r in page.records}), len(page.records))
+            self.assertTrue(any(r.kind == "opening_balance" for r in page.records))
+        for identity, owed in zip(self.suppliers, ap, strict=True):
+            page = party_account.page(con, self.admin, "supplier", identity)
+            self.assertEqual(page.metrics, (owed,))
+            self.assertEqual(len({r.key for r in page.records}), len(page.records))
+            self.assertTrue(any(r.kind == "opening_balance" for r in page.records))
         expected = {"1110": cash, "1310": sum(ar), "2110": -sum(ap), "2340": -sum(held),
                     "1410": stock, "4130": -revenue, self.p1.capital_account: -950_000}
         actual = dict(con.execute("SELECT account_code,sum(debit-credit) FROM journal_lines "

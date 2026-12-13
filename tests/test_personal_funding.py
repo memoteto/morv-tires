@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from morv.infra import balance_sheet, cash_flow, ledger, reports, supplier_statement, suppliers, treasury, users
+from morv.infra import balance_sheet, cash_flow, ledger, party_account, reports, supplier_statement, suppliers, treasury, users
 from morv.infra.db.connection import open_db, transaction
 from morv.infra.db.migrator import load_migrations, migrate, pending
 from tests.test_purchasing import Base
@@ -70,6 +70,10 @@ class PersonalFundingTest(Base):
         self.assertEqual(ledger.account_balance(self.con, "2360"), -4000)
         self.assertEqual(ledger.account_balance(self.con, "2110"), -(initial - 4000))
         self.assertEqual(treasury.supplier_owed(self.con, self.sup), initial - 4000)
+        account = party_account.page(self.con, self.admin, "supplier", self.sup)
+        self.assertEqual(account.metrics, (initial - 4000,))
+        record = party_account.record(self.con, self.admin, "supplier", self.sup, ("supplier_direct", direct.id))
+        self.assertEqual((record.amount, record.variant), (4000, "supplier_direct"))
         self.assertEqual(supplier_statement.statement(self.con, self.sup, "2026-11-01", DAY).closing,
                          initial - 4000)
         self.assertEqual(reports.supplier_balances(self.con, DAY).rows[-1][1][1:],
@@ -85,6 +89,11 @@ class PersonalFundingTest(Base):
         rev_args = dict(request_key="direct-reversal-001", document_id=direct.id, memo="تصحيح")
         rev = treasury.reverse_personal(self.con, self.admin, **rev_args)
         self.assertEqual(treasury.reverse_personal(self.con, self.admin, **rev_args).id, rev.id)
+        account = party_account.page(self.con, self.admin, "supplier", self.sup)
+        self.assertEqual(account.metrics, (initial,))
+        records = {row.key: row for row in account.records}
+        self.assertTrue(records[("supplier_direct", direct.id)].reversed)
+        self.assertEqual(records[("supplier_direct", rev.id)].variant, "reversal")
         self.assertEqual(self.claims()[self.person], 0)
         self.assertEqual(treasury.supplier_owed(self.con, self.sup), initial)
         self.assertEqual(supplier_statement.statement(self.con, self.sup, "2026-11-01", DAY).closing, initial)
