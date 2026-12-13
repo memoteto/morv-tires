@@ -54,7 +54,7 @@ class PartyAccountUiTest(unittest.TestCase):
                     dlg.reset_filter()
                     checked = []
 
-                    def inspect(preview):
+                    def inspect(preview, checked=checked):
                         preview._review_current() if isinstance(preview, printing.PrintPreview) else preview._review_document()
                         self.assertGreater(preview.page_count, 0)
                         self.assertFalse(preview._render_page(0).isNull())

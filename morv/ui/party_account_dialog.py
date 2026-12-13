@@ -105,7 +105,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
         self.statement_button = icon_button("كشف حساب الآجل" if party == "customer" else "كشف الحساب المحاسبي",
-                                           "fa6-file-lines")
+                                           "fa6-eye")
         self.statement_button.clicked.connect(self.open_statement)
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
