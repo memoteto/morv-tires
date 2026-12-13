@@ -493,9 +493,21 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
     return PostedReturn(new_id, number, src[2], False)
 
 
-def history(con: sqlite3.Connection, supplier_id: int | None = None) -> list[tuple]:
-    """Returns and reversals, newest first: (id, number, kind, date, supplier, total, reason, reversed)."""
-    where, args = ("WHERE r.supplier_id = ?", (supplier_id,)) if supplier_id else ("", ())
+def history(con: sqlite3.Connection, supplier_id: int | None = None, *,
+            invoice_id: int | None = None, return_id: int | None = None) -> list[tuple]:
+    """Returns and reversals, newest first; invoice filtering retains the full document."""
+    filters, args = [], []
+    if supplier_id:
+        filters.append("r.supplier_id=?")
+        args.append(supplier_id)
+    if invoice_id is not None:
+        filters.append("EXISTS(SELECT 1 FROM purchase_return_lines rl JOIN purchase_lines pl "
+                       "ON pl.id=rl.purchase_line_id WHERE rl.return_id=r.id AND pl.invoice_id=?)")
+        args.append(invoice_id)
+    if return_id is not None:
+        filters.append("r.id=?")
+        args.append(return_id)
+    where = "WHERE " + " AND ".join(filters) if filters else ""
     return con.execute(
         "SELECT r.id, r.number, r.kind, r.return_date, s.name, r.total, r.reason, "
         "EXISTS (SELECT 1 FROM purchase_returns x WHERE x.reverses_id = r.id) FROM purchase_returns r "
