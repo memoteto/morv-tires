@@ -1418,16 +1418,41 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                     visible = [b for b in dlg.footer.findChildren(QPushButton) if b.isVisible()]
                     expected = [dlg.close_button] if state == "empty" else [
                         dlg.close_button, dlg.reverse_btn]
+                    # Party histories support local review even for reversed documents.
+                    # Stock history still has only its original close/reverse actions.
+                    if slug in ("supplier", "customer") and state != "empty":
+                        preview = dlg.document_button
+                        if preview is None or not preview.isEnabled() or preview.text() != "معاينة المستند":
+                            raise RuntimeError(f"audit: local document preview unavailable: {shot}")
+                        if preview.icon().isNull():
+                            raise RuntimeError(f"audit: missing document preview icon: {shot}")
+                        expected.append(preview)
                     if (visible != expected
                             or dlg.search_field.isVisible() != bool(rows)
                             or dlg.reverse_btn.isEnabled() != (state == "populated")):
-                        raise RuntimeError(f"audit: incorrect history controls: {shot}")
+                        raise RuntimeError(f"audit: incorrect history controls: {shot}; "
+                                           f"visible={[b.text() for b in visible]}; "
+                                           f"expected={[b.text() for b in expected]}; "
+                                           f"reverse_enabled={dlg.reverse_btn.isEnabled()}")
+                    from PySide6.QtCore import QPoint, QRect
+                    rects = [QRect(b.mapTo(dlg.footer, QPoint()), b.size()) for b in visible]
+                    for index, rect in enumerate(rects):
+                        if (not dlg.footer.rect().contains(rect)
+                                or any(rect.intersects(other) for other in rects[:index])):
+                            raise RuntimeError(f"audit: clipped or overlapping history action: {shot}; "
+                                               f"{visible[index].text()}: {rect.getRect()}")
                     if not dlg.screen().availableGeometry().contains(dlg.frameGeometry()):
                         raise RuntimeError(f"audit: history expanded outside its screen: {shot}")
                     measured = (dlg.width(), dlg.height(), dlg.footer.height(), dlg.close_button.geometry())
                     if state in geometry and measured != geometry[state]:
                         raise RuntimeError(f"audit: inconsistent shared history geometry: {shot}")
                     geometry[state] = measured
+                    if slug in ("supplier", "customer") and state != "empty":
+                        preview_key = (state, "preview")
+                        preview_geometry = rects[-1].getRect()
+                        if preview_key in geometry and preview_geometry != geometry[preview_key]:
+                            raise RuntimeError(f"audit: inconsistent party preview geometry: {shot}")
+                        geometry[preview_key] = preview_geometry
                 finally:
                     dispose(dlg, app)
 
