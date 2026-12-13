@@ -248,13 +248,15 @@ class ReceiptUiTest(unittest.TestCase):
 
         con, by = self.f.con, self.f.by
         offer_id, revision = self.f.f.a.offer_id, self.f.quote
-        supplier, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
+        supplier, _, _ = rfq_documents.external_offer(con, by, offer_id, revision)
         with transaction(con):
             email_contacts.apply(con, by, "supplier", supplier, "supplier@example.com", True,
                                  expected=("", False), confirmed=True)
         email_config.save(con, by, EmailConfig(enabled=True, host="smtp.example.com",
                           username="shop@example.com", sender="shop@example.com"),
                           expected=email_config.load(con))
+        _, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
+        self.assertIn(("البريد الإلكتروني", "supplier@example.com"), table.info)
         before = self.f.snapshot()
         page = own_widget(self, RfqPage(self.session))
         available = self.app.primaryScreen().availableGeometry()
@@ -275,30 +277,31 @@ class ReceiptUiTest(unittest.TestCase):
         self.assertIsNone(button.menu())
         opened = []
 
-        def inspect(dialog):
-            own_widget(self, dialog)
-            opened.append(dialog)
-            dialog.show()
-            self.assertTrue(wait_until(lambda: not dialog._source.isNull()
-                                      and dialog.preview_area.isVisible()))
-            self.assertEqual(dialog.preview_table, table)
-            self.assertFalse(dialog.internal)
-            self.assertGreater(dialog.preview_area.viewport().height(), 0)
-            buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
-            self.assertEqual(set(buttons), {"تحميل", "إرسال", "نسخة داخلية", "تكبير"})
-            self.assertEqual({a.text() for a in buttons["تحميل"].menu().actions()}, {"حفظ صورة", "PDF"})
-            self.assertEqual({a.text() for a in buttons["إرسال"].menu().actions() if a.isVisible()}, {"واتساب", "البريد"})
-            for control in buttons.values():
-                bounds = QRect(control.mapTo(dialog, QPoint()), control.size())
-                self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
-                self.assertTrue(control.visibleRegion().contains(control.rect()), control.text())
-                self.assertFalse(control.icon().isNull(), control.text())
-            dialog.hide()
+        def remember(dialog):
+            opened.append(own_widget(self, dialog))
             return 0
 
-        with patch.object(SavedDocumentsDialog, "exec", inspect):
+        with patch.object(SavedDocumentsDialog, "exec", remember):
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         self.assertEqual(len(opened), 1)
+        # Assertions outside the Qt slot must fail unittest, not only print a traceback.
+        dialog = opened[0]
+        dialog.show()
+        self.assertTrue(wait_until(lambda: not dialog._source.isNull()
+                                  and dialog.preview_area.isVisible()))
+        self.assertEqual(dialog.preview_table, table)
+        self.assertFalse(dialog.internal)
+        self.assertGreater(dialog.preview_area.viewport().height(), 0)
+        buttons = {b.text(): b for b in dialog.footer.findChildren(QPushButton) if b.isVisible()}
+        self.assertEqual(set(buttons), {"تحميل", "إرسال", "نسخة داخلية", "تكبير"})
+        self.assertEqual({a.text() for a in buttons["تحميل"].menu().actions()}, {"حفظ صورة", "PDF"})
+        self.assertEqual({a.text() for a in buttons["إرسال"].menu().actions() if a.isVisible()}, {"واتساب", "البريد"})
+        for control in buttons.values():
+            bounds = QRect(control.mapTo(dialog, QPoint()), control.size())
+            self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
+            self.assertTrue(control.visibleRegion().contains(control.rect()), control.text())
+            self.assertFalse(control.icon().isNull(), control.text())
+        dialog.hide()
         self.assertEqual(before, self.f.snapshot())
 
     def test_award_preview_prefers_selected_offer_and_switches_supplier_without_internal_cost(self):

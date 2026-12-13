@@ -125,6 +125,8 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
         self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         def check_statement(page, dialog_type, kind, identity, available):
+            completed = []
+
             def inspect_account(dialog):
                 panel = dialog.statement_panel
                 panel.period_filter.setCurrentIndex(panel.period_filter.findData("custom"))
@@ -143,11 +145,13 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                                                        period=("2026-11-01", "2026-11-30"))
                     else:
                         opened.assert_not_called()
+                completed.append(True)
                 return 0
 
             with patch.object(dialog_type, "exec", autospec=True, side_effect=inspect_account) as opened:
                 invoke_record_action(record_actions(page)["كشف الحساب"])
                 opened.assert_called_once()
+            self.assertEqual(completed, [True], "Qt callback did not complete all statement assertions")
 
         labels = ("سجل التواصل", "كشف الحساب")
         for kind, cls, identity, dialog_type in (
