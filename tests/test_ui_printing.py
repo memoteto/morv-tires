@@ -500,8 +500,8 @@ class SaleDocumentTest(unittest.TestCase):
             dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             hits = []
             button, actions = dlg.add_document_menu("تحميل", "fa6-download", [
-                ("PDF", lambda: hits.append("pdf"), True, "fa6-file-pdf"),
-                ("PNG", lambda: hits.append("png"), False, "fa6-image"),
+                ("PDF", lambda hits=hits: hits.append("pdf"), True, "fa6-file-pdf"),
+                ("PNG", lambda hits=hits: hits.append("png"), False, "fa6-image"),
             ])
             dlg.show()
             self.app.processEvents()
