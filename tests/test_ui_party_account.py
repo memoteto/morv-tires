@@ -157,6 +157,18 @@ class PartyAccountUiTest(unittest.TestCase):
                                 if (item := dialog.body.itemAt(i).widget()) is not None]
 
                     baseline_layout = layout_state()
+                    from morv.ui.adaptive_layout import AdaptiveFields
+
+                    filters = next(group for group in dlg.findChildren(AdaptiveFields)
+                                   if any(getattr(field, "control", None) is dlg.search
+                                          for field in group.fields))
+                    self.assertTrue(filters.fit_individual_columns)
+                    margins = filters.grid.contentsMargins()
+                    required = sum(filters._minimum_for_field(field) for field in filters.fields)
+                    required += filters.grid.horizontalSpacing() * (len(filters.fields) - 1)
+                    if required <= filters.width() - margins.left() - margins.right():
+                        self.assertEqual(filters.columns, len(filters.fields))
+                    filter_columns = filters.columns
                     for index, row in enumerate(rows):
                         dlg.view.columns.reflow()
                         cell = dlg.model.index(index, 0)
@@ -178,6 +190,7 @@ class PartyAccountUiTest(unittest.TestCase):
                         self.assertEqual(dlg.print_button.geometry(), preview_geometry)
                         self.assertEqual(dlg.view.geometry(), table_geometry,
                                          ("after selection", baseline_layout, layout_state()))
+                        self.assertEqual(filters.columns, filter_columns)
                         self.assertFalse(dlg.findChildren(QPlainTextEdit))
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):

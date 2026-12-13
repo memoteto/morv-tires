@@ -101,7 +101,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             field("نوع الحساب", self.mode_filter), field("نوع العملية", self.kind_filter),
             field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
         ], max_columns=4, column_weights=(2, 2, 4, 2),
-            minimum_width=tokens.LAYOUT["filter_min"]))
+            minimum_width=tokens.LAYOUT["filter_min"], fit_individual_columns=True))
         self.date_from, self.date_to = DateEdit(), DateEdit()
         self.date_from.setText(date.today().replace(day=1).isoformat())
         self.date_to.setText(date.today().isoformat())
