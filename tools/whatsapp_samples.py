@@ -152,11 +152,8 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
     from dataclasses import replace
     from unittest.mock import patch
 
-    from PySide6.QtWidgets import QPushButton
-
     from morv.infra import whatsapp
     from morv.ui.party_account_dialog import PartyAccountDialog, PartyStatementDialog
-    from morv.ui.printing import ReportPreview
     from morv.ui.whatsapp_documents import StatementWhatsAppPreview
     from tools.record_action_checks import invoke_record_action
 
@@ -203,69 +200,52 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
             if account.view is not table or account._data is None or account._data.period is None:
                 raise RuntimeError(f"audit: missing inline statement {kind} at {tag}")
             period = account._period()
-            button = account.statement_button
-            if not contained(account, button) or button.icon().isNull():
-                raise RuntimeError(f"audit: statement entry clipped or unavailable {kind} at {tag}")
+            for button in (account.print_button, account.download_button, account.send_button):
+                if button is None or not contained(account, button) or button.icon().isNull():
+                    raise RuntimeError(f"audit: statement action clipped or unavailable {kind} at {tag}")
             capture(account, app, out, f"dlg_wa_party_statement_{kind}_{tag}", report,
                     dialog=True, screen_h=screen_h)
+            expected = account.statement_report_actions().table
+            action = account.send_actions.get("واتساب")
+            if action is None or not action.isEnabled() or not action.isVisible() or action.icon().isNull():
+                raise RuntimeError(f"audit: missing authorized WhatsApp action {kind} at {tag}")
 
-            def inspect_preview(preview):
+            def inspect_whatsapp(dlg):
                 try:
-                    preview.show()
+                    dlg.show()
+                    dlg.phone.setCurrentIndex(1)
                     settle(app)
-                    send = [b for b in preview.footer.findChildren(QPushButton)
-                            if b.text() == "إرسال" and b.isVisibleTo(preview)]
-                    if (len(send) != 1 or not contained(preview, send[0])
-                            or send[0].menu() is None or send[0].icon().isNull()):
-                        raise RuntimeError(f"audit: central sharing unavailable or clipped {kind} at {tag}")
-                    matches = [a for a in send[0].menu().actions() if a.text() == "واتساب"]
-                    if (len(matches) != 1 or not matches[0].isEnabled()
-                            or not matches[0].isVisible() or matches[0].icon().isNull()):
-                        raise RuntimeError(f"audit: missing authorized WhatsApp action {kind} at {tag}")
-                    capture(preview, app, out, f"dlg_wa_party_local_preview_{kind}_{tag}", report,
+                    data = dlg.prepared
+                    if (data is None or not dlg.message.toPlainText()
+                            or (data.kind, data.party_id) != (kind, party.id)
+                            or (data.date_from, data.date_to) != period or data.table != expected):
+                        raise RuntimeError(f"audit: incorrect statement handoff {kind} at {tag}")
+                    for control in (dlg.save_button, dlg.open_button):
+                        if not contained(dlg, control):
+                            raise RuntimeError(f"audit: statement action clipped at {tag}")
+                    capture(dlg, app, out, f"dlg_whatsapp_statement_{kind}_{tag}", report,
                             dialog=True, screen_h=screen_h)
-
-                    def inspect_whatsapp(dlg):
-                        try:
-                            dlg.show()
-                            dlg.phone.setCurrentIndex(1)
-                            settle(app)
-                            data = dlg.prepared
-                            if (data is None or not dlg.message.toPlainText()
-                                    or (data.kind, data.party_id) != (kind, party.id)
-                                    or (data.date_from, data.date_to) != period
-                                    or data.table != preview.table):
-                                raise RuntimeError(f"audit: incorrect statement handoff {kind} at {tag}")
-                            for action in (dlg.save_button, dlg.open_button):
-                                if not contained(dlg, action):
-                                    raise RuntimeError(f"audit: statement action clipped at {tag}")
-                            capture(dlg, app, out, f"dlg_whatsapp_statement_{kind}_{tag}", report,
-                                    dialog=True, screen_h=screen_h)
-                            if (dlg.scroll.horizontalScrollBar().maximum()
-                                    or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
-                                raise RuntimeError(f"audit: statement preview clipped at {tag}")
-                            page = dlg._render_preview(data)
-                            try:
-                                page.show()
-                                settle(app)
-                                capture(page, app, out, f"dlg_whatsapp_statement_pdf_{kind}_{tag}", report,
-                                        dialog=True, screen_h=screen_h)
-                            finally:
-                                page.close()
-                                page.deleteLater()
-                        finally:
-                            dlg.close()
-                            dlg.deleteLater()
-
-                    with patch.object(StatementWhatsAppPreview, "exec", observe(inspect_whatsapp)):
-                        invoke_record_action(matches[0])
-                    checked(["inspect_whatsapp"])
+                    if (dlg.scroll.horizontalScrollBar().maximum()
+                            or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
+                        raise RuntimeError(f"audit: statement preview clipped at {tag}")
+                    page = dlg._render_preview(data)
+                    try:
+                        page.show()
+                        settle(app)
+                        capture(page, app, out, f"dlg_whatsapp_statement_pdf_{kind}_{tag}", report,
+                                dialog=True, screen_h=screen_h)
+                    finally:
+                        page.close()
+                        page.deleteLater()
                 finally:
-                    preview.close()
+                    dlg.close()
+                    dlg.deleteLater()
 
-            with patch.object(ReportPreview, "exec", observe(inspect_preview)):
-                button.click()
-            checked(["inspect_whatsapp", "inspect_preview"])
+            with patch.object(StatementWhatsAppPreview, "exec", observe(inspect_whatsapp)):
+                invoke_record_action(action)
+            checked(["inspect_whatsapp"])
+            if not account.isVisible():
+                raise RuntimeError(f"audit: sending closed account {kind} at {tag}")
 
         def inspect_account(account):
             try:
@@ -273,24 +253,24 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 settle(app)
                 if (account.party, account.party_id) != (kind, party.id):
                     raise RuntimeError(f"audit: incorrect account identity {kind} at {tag}")
-                if account.selected() is not None or account.preview_button.isEnabled():
+                if account.selected() is not None or hasattr(account, "preview_button"):
                     raise RuntimeError(f"audit: unexpected document selection {kind} at {tag}")
-                button = account.statement_button
-                if not contained(account, button) or button.icon().isNull():
-                    raise RuntimeError(f"audit: account statement action clipped or unavailable {kind} at {tag}")
+                for button in (account.print_button, account.download_button):
+                    if not contained(account, button) or button.icon().isNull():
+                        raise RuntimeError(f"audit: account statement action clipped or unavailable {kind} at {tag}")
                 capture(account, app, out, f"dlg_wa_party_account_{kind}_{tag}", report,
                         dialog=True, screen_h=screen_h)
                 with patch.object(PartyStatementDialog, "exec") as obsolete:
                     observe(inspect_statement)(account)
                     if obsolete.called:
                         raise RuntimeError(f"audit: obsolete statement dialog opened {kind} at {tag}")
-                checked(["inspect_whatsapp", "inspect_preview", "inspect_statement"])
+                checked(["inspect_whatsapp", "inspect_statement"])
             finally:
                 account.close()
 
         with patch.object(PartyAccountDialog, "exec", observe(inspect_account)):
             invoke_record_action(actions[account_label])
-        checked(["inspect_whatsapp", "inspect_preview", "inspect_statement", "inspect_account"])
+        checked(["inspect_whatsapp", "inspect_statement", "inspect_account"])
         print(f"audit: verified central statement path {kind} at {tag}", flush=True)
 
     con, by = session.con, session.user

@@ -2,7 +2,7 @@
 from datetime import date
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QSizePolicy, QStackedWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QSizePolicy
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -119,27 +119,27 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 4, 3: 2, 4: 2, 5: 2},
                                          multiline_rows=True)
         self.date_order = DateHeaderOrder(self.view, (0,), self.reset_filter)
-        self.preview_button = icon_button("معاينة المستند", "fa6-eye")
-        self.preview_button.clicked.connect(self.preview_selected)
         self.contract_button = menu_button("مستندات العقد", [
             ("العقد", lambda: self.preview_selected(contract_kind="installment_contract"), True),
             ("جدول الأقساط الأصلي", lambda: self.preview_selected(contract_kind="installment_original_schedule"), True),
             ("العقد والجدول", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
             ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
-        self.statement_button = primary_button("معاينة الكشف", "fa6-eye", readable_disabled_icon=True)
-        self.statement_button.clicked.connect(self.open_statement)
+        self.print_button = primary_button("طباعة", "fa6-print", readable_disabled_icon=True)
+        self.print_button.clicked.connect(self.print_statement)
+        self.download_button, self.download_actions = printing.document_menu(
+            self, "تحميل", "fa6-download", printing.report_download_entries(self.save_statement, single_page=False))
+        self.download_button.menu().aboutToShow.connect(self._refresh_download_options)
+        self.send_button, self.send_actions = None, {}
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
-        self.document_actions = QStackedWidget()
-        self.document_actions.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.document_actions.addWidget(self.preview_button)
-        self.document_actions.addWidget(self.contract_button)
-        close = self.add_page_footer(self.statement_button, extra_actions=(self.document_actions,),
+        close = self.add_page_footer(self.print_button, extra_actions=(self.download_button,),
                                      compact=True, close_primary=False, grow_only=True)
         self.footer_layout.removeWidget(close)
+        self.add_footer_widget(self.contract_button, trailing=True)
         self.add_footer_widget(self.reverse_btn, trailing=True)
         self.add_footer_widget(close, trailing=True)
+        self.contract_button.hide()
         self.search_timer = QTimer(self, singleShot=True, interval=200)
         self.search_timer.timeout.connect(self.reset_filter)
         self.search.textChanged.connect(self._search_changed)
@@ -193,9 +193,9 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         return row.document if isinstance(row, party_ledger.Movement) else row
 
     def _search_changed(self, *_args):
-        self.view.clearSelection()
-        self.statement_button.setEnabled(False)
         self.search_timer.start()
+        self.view.clearSelection()
+        self._enable_statement_actions(False)
 
     def reset_filter(self, *_args):
         self.search_timer.stop()
@@ -289,7 +289,14 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             self._show_period(data.period)
             self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته" if mode == "all"
                                    else "رقم المستند أو العملية")
-            self.statement_button.setText("معاينة كشف العمليات" if mode == "all" else "معاينة الكشف")
+            scope = ("كشف الحساب الكامل للفترة المحددة" if data.period is not None
+                     else "كشف العمليات المطابقة للفلاتر عبر جميع الصفحات")
+            self.print_button.setToolTip(scope)
+            self.download_button.setToolTip(scope)
+            if not self.search_timer.isActive():
+                self._refresh_sharing()
+                if self.send_button is not None:
+                    self.send_button.setToolTip(scope)
             self.set_page_records(data.rows, "لا توجد عمليات مطابقة")
             if not self.offset and not data.has_more and data.rows:
                 self.count.setText(f"{len(data.rows)} عملية")
@@ -302,7 +309,8 @@ class PartyAccountDialog(PagedDocumentTableDialog):
 
     def update_selection(self, *_args):
         row = self._selected_document()
-        self.statement_button.setEnabled(self._data is not None and not self._loading)
+        self._enable_statement_actions(self._data is not None and not self._loading
+                                       and not self.search_timer.isActive())
         enabled = False
         if row is not None and not self._loading:
             try:
@@ -310,9 +318,8 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             except (ValueError, DatabaseFailure):
                 pass
         contract = bool(enabled and row.kind == "installment_contract")
-        self.document_actions.setCurrentWidget(self.contract_button if contract else self.preview_button)
+        self.contract_button.setVisible(contract)
         self.contract_button.setEnabled(contract)
-        self.preview_button.setEnabled(enabled)
         reversible = bool(row and row.kind in ("customer_receipt", "customer_deposit", "purchase_return"))
         self.reverse_btn.setVisible(reversible)
         permission = "purchases.post" if row and row.kind == "purchase_return" else "receipts.post"
@@ -327,10 +334,10 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         except (ValueError, LookupError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
 
-    def open_statement(self):
+    def _statement_context(self):
         data = self._data
         if data is None or self._loading or self.search_timer.isActive():
-            return
+            raise ValueError("حدّث الحساب أولًا")
         params = dict(self._params)
         mode = params["mode"]
         report_params = {k: v for k, v in params.items() if k not in ("limit", "offset")}
@@ -338,6 +345,8 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                if mode in ("1310", "2110") else None)
 
         def load():
+            if self._data is not data or self._params != params or self._loading or self.search_timer.isActive():
+                raise ValueError("تغير اختيار الكشف؛ أعد تنفيذ الإجراء")
             with read_snapshot(self.session.con):
                 current = party_ledger.page(self.session.con, self.session.user, self.party, self.party_id, **params)
                 if current != data:
@@ -346,7 +355,51 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                                             **report_params)
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
-        printing.open_reviewed_document(self, self.session, load, email_ref=ref)
+        return load, ref
+
+    def statement_report_actions(self):
+        load, _ref = self._statement_context()
+        return printing.reviewed_report_actions(self, load, self.session.user.display_name)
+
+    def _enable_statement_actions(self, enabled):
+        self.print_button.setEnabled(enabled)
+        self.download_button.setEnabled(enabled)
+        if self.send_button is not None:
+            self.send_button.setEnabled(enabled)
+
+    def _refresh_download_options(self):
+        image = self.download_actions["صورة PNG"]
+        try:
+            single_page = self.statement_report_actions().page_count == 1
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+            single_page = False
+        image.setEnabled(single_page)
+        image.setToolTip("" if single_page else "المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_statement(self, kind):
+        try:
+            self.statement_report_actions().save_document(kind)
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+
+    def print_statement(self):
+        try:
+            if self.statement_report_actions().print_document():
+                self.notify("تمت طباعة المستند")
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+
+    def _refresh_sharing(self):
+        if self.send_button is not None:
+            self.footer_layout.removeWidget(self.send_button)
+            self.send_button.hide()
+            self.send_button.deleteLater()
+        load, ref = self._statement_context()
+        entries = printing.reviewed_sharing_entries(self, self.session, load, email_ref=ref)
+        self.send_button, self.send_actions = printing.document_menu(self, "إرسال", "fa6-share-nodes", entries)
+        if self.send_button is not None:
+            self.footer_layout.insertWidget(self.footer_layout.indexOf(self.download_button) + 1, self.send_button)
 
     def reverse_selected(self):
         row = self._selected_document()

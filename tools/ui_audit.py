@@ -1669,7 +1669,7 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
                 _settle(app)
                 if (not dlg.date_order.oldest or header.sortIndicatorSection() != 0
                         or header.sortIndicatorOrder() != Qt.SortOrder.AscendingOrder
-                        or any(left.day > right.day for left, right in zip(dlg.model.rows, dlg.model.rows[1:]))):
+                        or any(left.day > right.day for left, right in zip(dlg.model.rows, dlg.model.rows[1:], strict=False))):
                     raise RuntimeError(f"audit: date header ordering failed {slug} at {tag}")
                 _capture_checked(dlg, app, out, f"dlg_w66_{slug}_oldest_{tag}", report,
                                  dialog=True, screen_h=screen_h)

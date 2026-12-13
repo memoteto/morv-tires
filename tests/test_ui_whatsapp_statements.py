@@ -138,18 +138,15 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 with patch.object(PartyStatementDialog, "exec") as obsolete, patch(
                         "morv.ui.printing.ReportPreview") as preview, patch(
                         "morv.ui.whatsapp_documents.open_statement_whatsapp") as opened:
-                    dialog.statement_button.click()
-                    obsolete.assert_not_called()
-                    preview.assert_called_once()
-                    entries = preview.return_value.add_document_menu.call_args.args[2]
-                    actions = {label: callback for label, callback, _enabled, _icon in entries}
-                    self.assertEqual("واتساب" in actions, available)
+                    self.assertEqual("واتساب" in dialog.send_actions, available)
                     if available:
-                        actions["واتساب"]()
-                        opened.assert_called_once_with(preview.return_value, self.session, kind, identity,
+                        dialog.send_actions["واتساب"].trigger()
+                        opened.assert_called_once_with(dialog, self.session, kind, identity,
                                                        period=("2026-11-01", "2026-11-30"))
                     else:
                         opened.assert_not_called()
+                    obsolete.assert_not_called()
+                    preview.assert_not_called()
                 completed.append(True)
                 return 0
 

@@ -24,7 +24,7 @@ class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
 
 
-def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
+def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
     from morv.infra import email_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
     from morv.ui.email_documents import open_ref
@@ -122,19 +122,30 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
                 dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
         entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
 
+    return entries
+
+
+def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
+    entries = reviewed_sharing_entries(dialog, session, review, email_ref=email_ref,
+                                       whatsapp_ref=whatsapp_ref, whatsapp_action=whatsapp_action)
     return dialog.add_document_menu("إرسال", "fa6-share-nodes", entries)
+
+
+def reviewed_snapshot(load):
+    doc, identity = load()
+
+    def review():
+        if load() != (doc, identity):
+            raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المستند")
+
+    return doc, identity, review
 
 
 def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None):
     from morv.infra.reports import Table
 
     try:
-        doc, identity = load()
-
-        def review():
-            if load() != (doc, identity):
-                raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
-
+        doc, identity, review = reviewed_snapshot(load)
         if isinstance(doc, Table):
             dialog = ReportPreview(parent, doc, identity, datetime.now().strftime("%Y-%m-%d %H:%M"),
                                    session.user.display_name, review=review)
@@ -366,6 +377,33 @@ def send(shop, doc: print_doc.Document) -> str:
     return printer.printerName()
 
 
+def document_menu(owner, title, icon, entries, *, on_change=None):
+    """Build the same native document action menu for previews and account windows."""
+    if not entries:
+        return None, {}
+    button = menu_button(title, [(label, callback, enabled)
+                                for label, callback, enabled, _icon in entries],
+                         icon, compact_record=True)
+    button.setParent(owner.footer)
+    space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
+    actions = {}
+    for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
+        action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
+        action.setIconVisibleInMenu(True)
+        actions[label] = action
+
+    def sync():
+        button.setVisible(any(action.isVisible() for action in actions.values()))
+        button.setEnabled(any(action.isVisible() and action.isEnabled() for action in actions.values()))
+        if on_change is not None:
+            on_change()
+
+    for action in actions.values():
+        action.changed.connect(sync)
+    sync()
+    return button, actions
+
+
 class _PagedPreview(Modal):
     def __init__(self, parent, title, pages, render_page, *, roll=False, print_action=None):
         super().__init__(title, parent, size="print_preview")
@@ -439,29 +477,13 @@ class _PagedPreview(Modal):
             self._window_timer.start()
 
     def add_document_menu(self, title, icon, entries):
-        """Keep native actions and their existing callbacks under one document footer button."""
-        if not entries:
-            return None, {}
-        button = menu_button(title, [(label, callback, enabled)
-                                    for label, callback, enabled, _icon in entries],
-                             icon, compact_record=True)
-        space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
-        actions = {}
-        for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
-            action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
-            action.setIconVisibleInMenu(True)
-            actions[label] = action
-
-        def sync():
-            button.setVisible(any(action.isVisible() for action in actions.values()))
-            button.setEnabled(any(action.isVisible() and action.isEnabled() for action in actions.values()))
+        def refit():
             if self.isVisible():
                 self._window_timer.start()
 
-        for action in actions.values():
-            action.changed.connect(sync)
-        self.add_footer_widget(button)
-        sync()
+        button, actions = document_menu(self, title, icon, entries, on_change=refit)
+        if button is not None:
+            self.add_footer_widget(button)
         return button, actions
 
     def _zoom_changed(self, checked):
@@ -742,22 +764,28 @@ class PrintPreview(_PagedPreview):
         self.accept()
 
 
-class ReportPreview(_PagedPreview):
-    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
-        pages, render = self._report_spec(table, shop, printed_at, operator)
-        super().__init__(parent, table.title, pages, render,
-                         print_action=self._print if review is not None else None)
-        self.table, self.shop, self.operator = table, shop, operator
-        self.printed_at = printed_at
-        self._review_document = review
-        if review is not None:
-            _, actions = self.add_document_menu("تحميل", "fa6-download", [
-                ("PDF", lambda: self.save_document("pdf"), True, "fa6-file-pdf"),
-                ("Excel", lambda: self.save_document("xlsx"), True, "fa6-file-excel"),
-                ("صورة PNG", lambda: self.save_document("png"), pages == 1, "fa6-image"),
-            ])
-            if pages != 1:
-                actions["صورة PNG"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+def report_spec(table, shop, printed_at, operator):
+    pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
+    return pages, lambda index: report_export.preview_image(
+        table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+
+
+def report_download_entries(save, *, single_page):
+    return [
+        ("PDF", lambda: save("pdf"), True, "fa6-file-pdf"),
+        ("Excel", lambda: save("xlsx"), True, "fa6-file-excel"),
+        ("صورة PNG", lambda: save("png"), single_page, "fa6-image"),
+    ]
+
+
+class ReviewedReportActions:
+    """Execute reviewed report actions without requiring or closing a preview window."""
+
+    def __init__(self, owner, table, shop, printed_at, operator, review, *, presentation=None):
+        self.owner, self.table, self.shop = owner, table, shop
+        self.printed_at, self.operator, self._review_document = printed_at, operator, review
+        self.page_count, self._render_page = (presentation if presentation is not None
+                                              else report_spec(table, shop, printed_at, operator))
 
     def save_document(self, kind):
         if self._review_document is None or kind not in ("pdf", "xlsx", "png"):
@@ -766,7 +794,7 @@ class ReportPreview(_PagedPreview):
             self._review_document()
             if kind == "png" and self.page_count != 1:
                 raise PrintError("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
-            destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", f"{self.table.key}.{kind}",
+            destination, _ = QFileDialog.getSaveFileName(self.owner, "حفظ المستند", f"{self.table.key}.{kind}",
                 {"pdf": "PDF (*.pdf)", "xlsx": "Excel (*.xlsx)", "png": "PNG (*.png)"}[kind])
             if not destination:
                 return
@@ -790,11 +818,11 @@ class ReportPreview(_PagedPreview):
                     self._review_document()
                     save_pdf_file(source, destination)
         except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
-            self.notice.show_message(str(error))
+            self.owner.notice.show_message(str(error))
             return
-        self.notice.show_message("تم حفظ المستند", "success")
+        self.owner.notice.show_message("تم حفظ المستند", "success")
 
-    def _print(self):
+    def print_document(self):
         if self._review_document is None:
             return
         try:
@@ -806,12 +834,38 @@ class ReportPreview(_PagedPreview):
             if printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
                 raise PrintError("تعذر إكمال الطباعة")
         except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
-            self.notice.show_message(str(error))
+            self.owner.notice.show_message(str(error))
             return
-        self.accept()
+        return True
 
-    @staticmethod
-    def _report_spec(table, shop, printed_at, operator):
-        pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
-        return pages, lambda index: report_export.preview_image(
-            table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+
+def reviewed_report_actions(owner, load, operator=""):
+    table, identity, review = reviewed_snapshot(load)
+    return ReviewedReportActions(owner, table, identity, datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                 operator, review)
+
+
+class ReportPreview(_PagedPreview):
+    _report_spec = staticmethod(report_spec)
+
+    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
+        pages, render = self._report_spec(table, shop, printed_at, operator)
+        super().__init__(parent, table.title, pages, render,
+                         print_action=self._print if review is not None else None)
+        self.table, self.shop, self.operator = table, shop, operator
+        self.printed_at = printed_at
+        self._review_document = review
+        self._report_actions = ReviewedReportActions(self, table, shop, printed_at, operator, review,
+                                                     presentation=(pages, render))
+        if review is not None:
+            _, actions = self.add_document_menu("تحميل", "fa6-download",
+                                                report_download_entries(self.save_document, single_page=pages == 1))
+            if pages != 1:
+                actions["صورة PNG"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_document(self, kind):
+        self._report_actions.save_document(kind)
+
+    def _print(self):
+        if self._report_actions.print_document():
+            self.accept()

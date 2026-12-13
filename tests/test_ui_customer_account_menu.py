@@ -60,18 +60,19 @@ class CustomerAccountMenuTest(unittest.TestCase):
         def inspect(dialog):
             self.assertEqual(dialog.party, "customer")
             self.assertIsNone(dialog.selected())
-            self.assertFalse(dialog.preview_button.isEnabled())
+            self.assertFalse(hasattr(dialog, "preview_button"))
             self.assertFalse(dialog.reverse_btn.isEnabled())
             original_table = dialog.view
             dialog.mode_filter.setCurrentIndex(dialog.mode_filter.findData("1310"))
             self.assertIs(dialog.view, original_table)
             self.assertEqual(dialog._data.period.closing, 0)
-            self.assertTrue(dialog.statement_button.isEnabled())
+            self.assertTrue(dialog.print_button.isEnabled())
             with patch.object(PartyStatementDialog, "exec") as obsolete, patch("morv.ui.printing.ReportPreview") as preview:
-                dialog.statement_button.click()
+                report = dialog.statement_report_actions()
+                report._review_document()
+                self.assertEqual(report.table.rows[-1][1][-1], 0)
                 obsolete.assert_not_called()
-                preview.assert_called_once()
-                self.assertEqual(preview.call_args.args[1].rows[-1][1][-1], 0)
+                preview.assert_not_called()
             checked.append(True)
             return 0
 

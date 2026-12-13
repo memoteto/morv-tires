@@ -59,7 +59,7 @@ class PartyAccountUiTest(unittest.TestCase):
                     dlg.show()
                     _settle(self.app)
                     self.assertIsNone(dlg.selected())
-                    self.assertFalse(dlg.preview_button.isEnabled())
+                    self.assertFalse(hasattr(dlg, "preview_button"))
                     self.assertFalse(dlg.reverse_btn.isEnabled())
                     self.assertTrue(dlg.model.rows)
                     self.assertEqual(dlg.mode_filter.currentData(), "all" if party == "customer" else "2110")
@@ -76,16 +76,19 @@ class PartyAccountUiTest(unittest.TestCase):
                         expected = dlg._data.period.closing
                         opened = []
 
-                        def inspect_statement(preview, expected=expected, opened=opened):
-                            preview._review_document()
-                            self.assertFalse(preview._render_page(0).isNull())
-                            self.assertEqual(preview.table.rows[-1][1][-1], expected)
+                        def inspect_statement(actions, expected=expected, opened=opened):
+                            actions._review_document()
+                            self.assertFalse(actions._render_page(0).isNull())
+                            self.assertEqual(actions.table.rows[-1][1][-1], expected)
                             opened.append(True)
-                            return 0
+                            return True
 
-                        with patch.object(printing.ReportPreview, "exec", inspect_statement):
-                            dlg.statement_button.click()
+                        with patch.object(printing.ReviewedReportActions, "print_document", inspect_statement), \
+                                patch.object(printing.ReportPreview, "exec") as obsolete:
+                            dlg.print_button.click()
+                            obsolete.assert_not_called()
                         self.assertEqual(opened, [True])
+                        self.assertTrue(dlg.isVisible())
                         prior = tuple(dlg.model.rows)
                         self.click_header(dlg)
                         self.assertTrue(dlg.date_order.oldest)
@@ -115,7 +118,10 @@ class PartyAccountUiTest(unittest.TestCase):
                     self.assertIn(dlg.mobile, dlg.phone_label.text())
                     self.assertEqual(dlg.phone_label.parentWidget(), dlg.title_label.parentWidget())
                     self.assertTrue(all("للمحل" not in v.text() for v in dlg.metrics.values()))
-                    self.assertEqual(dlg.statement_button.objectName(), "primary")
+                    self.assertEqual(dlg.print_button.objectName(), "primary")
+                    self.assertFalse(hasattr(dlg, "statement_button"))
+                    self.assertTrue(dlg.download_button.isEnabled())
+                    self.assertIsNone(dlg.send_button)
                     self.assertFalse(dlg.findChildren(QPlainTextEdit))
                     self.assertFalse(hasattr(dlg, "order_filter"))
                     self.assertEqual(dlg.count.text(), f"{len(dlg.model.rows)} عملية")
@@ -140,9 +146,17 @@ class PartyAccountUiTest(unittest.TestCase):
 
                     rows = list(dlg.model.rows)
                     frame = dlg.geometry()
-                    preview_geometry = dlg.statement_button.geometry()
+                    preview_geometry = dlg.print_button.geometry()
                     footer_geometry = dlg.footer.geometry()
                     table_geometry = dlg.view.geometry()
+
+                    def layout_state(dialog=dlg):
+                        return [(type(item).__name__, item.isVisible(), item.geometry().getRect(),
+                                 item.sizeHint().height(), getattr(item, "columns", None))
+                                for i in range(dialog.body.count())
+                                if (item := dialog.body.itemAt(i).widget()) is not None]
+
+                    baseline_layout = layout_state()
                     for index, row in enumerate(rows):
                         dlg.view.columns.reflow()
                         cell = dlg.model.index(index, 0)
@@ -151,6 +165,8 @@ class PartyAccountUiTest(unittest.TestCase):
                         point = dlg.view.visualRect(cell).center()
                         self.assertTrue(dlg.view.viewport().rect().contains(point), row.key)
                         self.assertEqual(dlg.view.indexAt(point), cell)
+                        self.assertEqual(dlg.view.geometry(), table_geometry,
+                                         ("before click", baseline_layout, layout_state()))
                         QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
                         selected = dlg.selected()
                         self.assertIsNotNone(selected, row.key)
@@ -159,12 +175,13 @@ class PartyAccountUiTest(unittest.TestCase):
                         _settle(self.app)
                         self.assertEqual(dlg.geometry(), frame)
                         self.assertEqual(dlg.footer.geometry(), footer_geometry)
-                        self.assertEqual(dlg.statement_button.geometry(), preview_geometry)
-                        self.assertEqual(dlg.view.geometry(), table_geometry)
+                        self.assertEqual(dlg.print_button.geometry(), preview_geometry)
+                        self.assertEqual(dlg.view.geometry(), table_geometry,
+                                         ("after selection", baseline_layout, layout_state()))
                         self.assertFalse(dlg.findChildren(QPlainTextEdit))
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):
-                            dlg.preview_selected()
+                            QTest.mouseDClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
                         self.assertEqual(len(checked), index + 1, row.key)
                     dlg.close()
         self.assertEqual(tuple(f.con.iterdump()), before)
@@ -299,3 +316,50 @@ class PartyAccountUiTest(unittest.TestCase):
         self.assertEqual(dlg.height(), limit)
         self.assertEqual(dlg.view.verticalScrollBar().maximum(), 0)
         self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_direct_statement_download_and_print_use_same_reviewed_report(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from PySide6.QtPrintSupport import QPrinter
+
+        from morv.ui import printing, report_export
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        f = self.fixture
+        for party, identity in (("customer", f.customer), ("supplier", f.supplier)):
+            with self.subTest(party=party), TemporaryDirectory() as folder:
+                dlg = own_widget(self, PartyAccountDialog(self.session, party, identity, "Test"))
+                dlg.show()
+                dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("1310" if party == "customer" else "2110"))
+                _settle(self.app)
+                expected = dlg.statement_report_actions().table
+                self.assertEqual(expected.rows[-1][1][-1], dlg._data.period.closing)
+                saved = Path(folder) / "statement.pdf"
+                printed = Path(folder) / "printed.pdf"
+                printer = QPrinter()
+                printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+                printer.setOutputFileName(str(printed))
+                with patch.object(printing.ReportPreview, "exec") as obsolete, patch(
+                        "morv.ui.printing.QFileDialog.getSaveFileName", return_value=(str(saved), "PDF")), patch(
+                        "morv.ui.report_export.export_pdf", wraps=report_export.export_pdf) as export, patch(
+                        "morv.ui.printing.printer_for", return_value=printer), patch(
+                        "morv.ui.report_export.paint_device", wraps=report_export.paint_device) as paint:
+                    dlg.download_actions["PDF"].trigger()
+                    export.assert_called_once()
+                    self.assertEqual(export.call_args.args[0], expected)
+                    self.assertTrue(saved.read_bytes().startswith(b"%PDF"))
+                    paint.reset_mock()
+                    dlg.print_button.click()
+                    paint.assert_called_once()
+                    self.assertEqual(paint.call_args.args[0], expected)
+                    self.assertTrue(printed.read_bytes().startswith(b"%PDF"))
+                    obsolete.assert_not_called()
+                    self.assertTrue(dlg.isVisible())
+                stale = dlg.statement_report_actions()
+                dlg.search.setText("changed selection")
+                dlg.reset_filter()
+                with patch("morv.ui.printing.printer_for") as printer_for:
+                    self.assertFalse(stale.print_document())
+                    printer_for.assert_not_called()
+                dlg.close()
