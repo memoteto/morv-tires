@@ -11,6 +11,7 @@ from pathlib import Path
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
+from morv.infra.db.connection import DatabaseFailure
 from morv.ui.widgets import menu_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
@@ -551,9 +552,46 @@ class PrintPreview(_PagedPreview):
 
 
 class ReportPreview(_PagedPreview):
-    def __init__(self, parent, table, shop, printed_at, operator=""):
+    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
         pages, render = self._report_spec(table, shop, printed_at, operator)
         super().__init__(parent, table.title, pages, render)
+        self.table, self.shop, self.operator = table, shop, operator
+        self._review_document = review
+        if review is not None:
+            _, actions = self.add_document_menu("تحميل", "fa6-download", [
+                ("PDF", lambda: self.save_document("pdf"), True, "fa6-file-pdf"),
+                ("Excel", lambda: self.save_document("xlsx"), True, "fa6-file-excel"),
+                ("صورة PNG", lambda: self.save_document("png"), pages == 1, "fa6-image"),
+            ])
+            if pages != 1:
+                actions["صورة PNG"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_document(self, kind):
+        if self._review_document is None or kind not in ("pdf", "xlsx", "png"):
+            return
+        try:
+            self._review_document()
+            if kind == "png" and self.page_count != 1:
+                raise PrintError("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+            destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", f"{self.table.key}.{kind}",
+                {"pdf": "PDF (*.pdf)", "xlsx": "Excel (*.xlsx)", "png": "PNG (*.png)"}[kind])
+            if not destination:
+                return
+            if Path(destination).suffix.lower() != "." + kind:
+                raise PrintError("اختر امتداد الملف الصحيح")
+            self._review_document()
+            if kind == "png":
+                write_document_image(self._render_page(0), destination)
+            elif kind == "xlsx":
+                report_export.export_xlsx(self.table, destination, shop=self.shop, operator=self.operator)
+            else:
+                with temporary_pdf(self.table.key, lambda path: report_export.export_pdf(
+                        self.table, path, shop=self.shop, operator=self.operator)) as source:
+                    save_pdf_file(source, destination)
+        except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ المستند", "success")
 
     @staticmethod
     def _report_spec(table, shop, printed_at, operator):

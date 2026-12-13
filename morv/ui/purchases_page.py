@@ -215,6 +215,9 @@ class PurchasesListPage(ListPage):
               ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
               ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
         specs = []
+        if self.can_view():
+            specs.append(("purchase.preview", "معاينة الفاتورة",
+                          lambda: self.preview_invoice(row_id), "fa6-eye"))
         if self.session.can("purchases.post"):
             specs.append(("purchase.return.create", "إنشاء مرتجع شراء",
                           lambda: self.open_return(inv), "fa6-boxes-stacked"))
@@ -223,6 +226,37 @@ class PurchasesListPage(ListPage):
             specs.append(("purchase.email.documents", "إرسال بالبريد",
                           lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope"))
         self.record_feature_actions(specs, compact=True, spaced_icons=True)
+
+    def preview_invoice(self, invoice_id):
+        from datetime import datetime
+        from morv.infra import shop
+        from morv.infra.db.connection import DatabaseFailure, read_snapshot
+        from morv.ui import print_doc, printing
+        from morv.ui.widgets import info
+
+        def load():
+            with read_snapshot(self.session.con):
+                if not self.can_view():
+                    raise ValueError("لا تملك صلاحية الاطلاع على فواتير الشراء")
+                _, _, table = purchase_view.invoice_document(self.session.con, invoice_id, include_returns=True)
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        try:
+            table, identity = load()
+
+            def review():
+                if load() != (table, identity):
+                    raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
+
+            dialog = printing.ReportPreview(self, table, identity,
+                datetime.now().strftime("%Y-%m-%d %H:%M"), self.session.user.display_name, review=review)
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            info(self, "معاينة الفاتورة", str(error), error=True)
+            return
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def open_return(self, inv) -> None:
         if self.session.readonly:

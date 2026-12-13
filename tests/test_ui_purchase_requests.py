@@ -65,13 +65,30 @@ class PurchaseRequestUiTest(NrvBase):
         page.requests_page.reload(keep_id=rid)
         page.requests_page.show_preview_id(rid)
         buttons = record_buttons(page.requests_page)
-        self.assertEqual([b.text() for b in buttons], ["تعديل", "المزيد"])
+        self.assertEqual([b.text() for b in buttons], ["تعديل", "معاينة الطلب"])
         self.assertEqual(buttons[0].objectName(), "primary")
         actions = record_actions(page.requests_page)
-        self.assertEqual(set(actions),
-                         {"تعديل", "طباعة", "واتساب", "البريد", "PDF", "Excel", "صورة PNG"})
+        self.assertEqual(set(actions), {"تعديل", "معاينة الطلب"})
         for action in actions.values():
             self.assertFalse(action.icon().isNull(), action.text())
+
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.purchase_request_documents import RequestPrintPreview
+        saved = requests.get(self.con, self.admin, rid)
+        with patch("morv.ui.purchase_request_documents.RequestPrintPreview.exec") as execute:
+            actions["معاينة الطلب"].click()
+            execute.assert_called_once()
+        preview = own_widget(self, RequestPrintPreview(self.session, saved))
+        groups = {b.text(): b.menu() for b in preview.footer.findChildren(QPushButton) if b.menu()}
+        self.assertEqual(set(groups), {"تحميل", "إرسال"})
+        self.assertEqual([a.text() for a in groups["تحميل"].actions()], ["PDF", "Excel", "صورة PNG"])
+        self.assertEqual([a.text() for a in groups["إرسال"].actions()], ["واتساب", "البريد"])
+        self.assertTrue(all(not a.icon().isNull() for menu in groups.values() for a in menu.actions()))
+        with patch("morv.ui.purchase_request_documents.download") as download:
+            groups["تحميل"].actions()[1].trigger()
+            download.assert_called_once_with(preview, self.session, saved, "xlsx")
+        self.assertTrue(preview.print_btn.isEnabled())
 
     def test_header_selection_manual_removal_and_folded_notes(self):
         from PySide6.QtCore import Qt

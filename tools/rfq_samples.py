@@ -493,8 +493,12 @@ def capture(out):
                             if share_sample:
                                 from PySide6.QtWidgets import QPushButton
                                 buttons = {b.text(): b for b in root.footer.findChildren(QPushButton) if b.isVisible()}
-                                if set(buttons) != {'حفظ صورة','PDF','واتساب','البريد','نسخة داخلية','تكبير'}:
+                                if set(buttons) != {'تحميل','إرسال','نسخة داخلية','تكبير'}:
                                     raise RuntimeError(f'{tag}: sharing footer actions missing: {list(buttons)}')
+                                for label, expected in (('تحميل', {'حفظ صورة', 'PDF'}), ('إرسال', {'واتساب', 'البريد'})):
+                                    actual = {a.text() for a in buttons[label].menu().actions() if a.isVisible()}
+                                    if actual != expected:
+                                        raise RuntimeError(f'{tag}: {label} missing actions: {actual}')
                                 if root._source.isNull() or root.preview_area.viewport().height() <= 0:
                                     raise RuntimeError(f'{tag}: document preview is missing')
                                 if root.image is None or root.image.width() != 1440:

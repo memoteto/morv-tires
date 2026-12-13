@@ -97,6 +97,17 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
         self.app.processEvents()
         shown = record_actions(page)
         self.assertNotIn("إنشاء مرتجع شراء", shown)
+        self.assertIn("معاينة الفاتورة", shown)
+        self.assertNotIn("إرسال بالبريد", shown)
+
+        from unittest.mock import patch
+        with patch("morv.ui.printing.ReportPreview") as preview:
+            page.preview_invoice(posted.id)
+            preview.assert_called_once()
+            table = preview.call_args.args[1]
+            self.assertEqual(table.rows[-1][1][-1], 600000)
+            self.assertIn("ليس فاتورة ضريبية صادرة من المحل", table.subtitle)
+            preview.return_value.exec.assert_called_once()
 
     def _an_invoice(self):
         import uuid
