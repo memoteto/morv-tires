@@ -303,7 +303,8 @@ def open_return_whatsapp(parent, session, kind, document_id, party_id):
 
 
 class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
-    def __init__(self, session, kind, party_id, parent=None):
+    def __init__(self, session, kind, party_id, parent=None, *, period=None):
+        self._period = period
         recipient = statement_recipient(session.con, session.user, kind, party_id)
         label = "العميل" if kind == "customer" else "المورد"
         super().__init__(session, recipient, f"معاينة واتساب — كشف حساب {label}", "كشف الحساب", parent)
@@ -314,9 +315,11 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
         today = QDate.currentDate()
         self.date_from, self.date_to = DateEdit(), DateEdit()
         dates = QHBoxLayout()
+        start, end = (QDate(today.year(), today.month(), 1), today) if self._period is None else (
+            QDate.fromString(self._period[0], "yyyy-MM-dd"), QDate.fromString(self._period[1], "yyyy-MM-dd"))
         for title, control, value in (
-                ("من تاريخ", self.date_from, QDate(today.year(), today.month(), 1)),
-                ("إلى تاريخ", self.date_to, today)):
+                ("من تاريخ", self.date_from, start),
+                ("إلى تاريخ", self.date_to, end)):
             control.setKeyboardTracking(False)
             control.setDate(value)
             dates.addWidget(field(title, control))
@@ -353,11 +356,11 @@ def can_preview_statement(session, kind, party_id):
     return True
 
 
-def open_statement_whatsapp(parent, session, kind, party_id):
+def open_statement_whatsapp(parent, session, kind, party_id, *, period=None):
     if session.readonly:
         return
     try:
-        dlg = StatementWhatsAppPreview(session, kind, party_id, parent)
+        dlg = StatementWhatsAppPreview(session, kind, party_id, parent, period=period)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

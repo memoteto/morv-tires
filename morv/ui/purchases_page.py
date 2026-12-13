@@ -253,6 +253,28 @@ class PurchasesListPage(ListPage):
         except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
             info(self, "معاينة الفاتورة", str(error), error=True)
             return
+        from morv.core.email_policy import EmailError
+        from morv.infra.email_documents import Ref, prepare
+        from morv.ui.email_documents import open_ref
+
+        ref = Ref("purchase_invoice", invoice_id)
+        if self.session.can("email.communicate"):
+            try:
+                prepare(self.session.con, self.session.user, ref)
+            except (EmailError, DatabaseFailure):
+                pass
+            else:
+                def share():
+                    try:
+                        review()
+                    except (ValueError, LookupError, DatabaseFailure) as error:
+                        dialog.notice.show_message(str(error))
+                        return
+                    open_ref(dialog, self.session, ref)
+
+                dialog.add_document_menu("إرسال", "fa6-share-nodes", [
+                    ("البريد الإلكتروني", share, True, "fa6-envelope"),
+                ])
         try:
             dialog.exec()
         finally:

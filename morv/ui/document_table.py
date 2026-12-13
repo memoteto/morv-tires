@@ -622,6 +622,7 @@ class HistoryDialog(DocumentTableDialog):
         self.body.addWidget(history, 1)
         self.statement_panel, self.history_panel = panel, history
         self.statement_button = icon_button("معاينة كشف الحساب", "fa6-eye")
+        self.statement_button.setToolTip("معاينة الكشف الكامل للفترة المحددة")
         self.statement_button.clicked.connect(panel.open_document)
         self.add_footer_widget(self.statement_button)
 

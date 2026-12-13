@@ -1,5 +1,6 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
@@ -602,12 +603,19 @@ class ReportPreview(_PagedPreview):
                 raise PrintError("اختر امتداد الملف الصحيح")
             self._review_document()
             if kind == "png":
-                write_document_image(self._render_page(0), destination)
+                image = self._render_page(0)
+                self._review_document()
+                write_document_image(image, destination)
             elif kind == "xlsx":
-                report_export.export_xlsx(self.table, destination, shop=self.shop, operator=self.operator)
+                with TemporaryDirectory(prefix="morv-report-") as folder:
+                    source = Path(folder) / "document.xlsx"
+                    report_export.export_xlsx(self.table, str(source), shop=self.shop, operator=self.operator)
+                    self._review_document()
+                    save_pdf_file(source, destination)
             else:
                 with temporary_pdf(self.table.key, lambda path: report_export.export_pdf(
                         self.table, path, shop=self.shop, operator=self.operator)) as source:
+                    self._review_document()
                     save_pdf_file(source, destination)
         except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
             self.notice.show_message(str(error))

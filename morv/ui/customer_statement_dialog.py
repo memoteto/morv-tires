@@ -275,9 +275,16 @@ class PartyStatementPanel(QWidget, _StatementContent):
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
         loader = customer_statement.statement if kind == "customer" else supplier_statement.statement
-        self._init_statement(name, lambda start, end: loader(session.con, party_id, start, end),
-                             kind=kind, mobile=mobile)
         self.session, self.party_id = session, party_id
+
+        def load(start, end):
+            if kind == "supplier" and not session.can("reports.view"):
+                self.statement = None
+                self.model.reset_rows([])
+                raise ValueError("لا تملك صلاحية عرض كشف الحساب")
+            return loader(session.con, party_id, start, end)
+
+        self._init_statement(name, load, kind=kind, mobile=mobile)
 
     def eventFilter(self, watched, event):
         self._statement_event(watched, event)
@@ -324,6 +331,34 @@ class PartyStatementPanel(QWidget, _StatementContent):
         except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
             self.notice.show_message(str(error))
             return
+        from morv.core.email_policy import EmailError
+        from morv.infra.email_documents import Ref, prepare
+        from morv.ui.email_documents import open_ref
+        from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+
+        def share(action):
+            try:
+                review()
+            except (ValueError, LookupError, DatabaseFailure) as error:
+                dialog.notice.show_message(str(error))
+                return
+            action()
+
+        sharing = []
+        if self.session.can("whatsapp.communicate") and can_preview_statement(
+                self.session, self._kind, self.party_id):
+            sharing.append(("واتساب", lambda: share(lambda: open_statement_whatsapp(
+                dialog, self.session, self._kind, self.party_id, period=(start, end))), True, "fa6-whatsapp"))
+        ref = Ref(f"{self._kind}_statement", self.party_id, start=start, end=end)
+        if self.session.can("email.communicate"):
+            try:
+                prepare(self.session.con, self.session.user, ref)
+            except (EmailError, DatabaseFailure):
+                pass
+            else:
+                sharing.append(("البريد الإلكتروني", lambda: share(lambda: open_ref(
+                    dialog, self.session, ref)), True, "fa6-envelope"))
+        dialog.add_document_menu("إرسال", "fa6-share-nodes", sharing)
         try:
             dialog.exec()
         finally:
