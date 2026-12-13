@@ -881,7 +881,11 @@ class IncomingUiTest(unittest.TestCase):
         page.model.setData(page.model.index(0,0),Qt.CheckState.Checked,Qt.ItemDataRole.CheckStateRole)
         page.show_preview_id(saved.offer_id)
         from tools.record_action_checks import action_host, invoke_record_action, record_actions
-        action = record_actions(page)['إلغاء العرض']
+        actions = record_actions(page)
+        self.assertIn("الإصدارات السابقة", actions)
+        for entry in actions.values():
+            self.assertFalse(entry.icon().isNull(), entry.text())
+        action = actions['إلغاء العرض']
         self.assertTrue(action_host(page, action).isVisibleTo(page))
         self.assertTrue(action.isEnabled())
         errors=[]

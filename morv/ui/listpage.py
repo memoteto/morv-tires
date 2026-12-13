@@ -652,7 +652,11 @@ class ListPage(QWidget):
         cls = type(self)
         host = (cls.__module__.rsplit(".", 1)[-1], cls.__name__)
         icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
-        candidates = [(f, t, c, icon_aliases.get(i, i), rest[0] if rest else True)
+        def compact_icon(name):
+            # Keep a visible fallback for older four-field secondary registrations.
+            return icon_aliases.get(name, name) or "fa6-circle-info"
+
+        candidates = [(f, t, c, compact_icon(i), rest[0] if rest else True)
                       for f, t, c, i, *rest in specs]
         for feature, *_ in candidates:
             placement.validate_list_action(feature, *host, "record_actions")
@@ -668,7 +672,7 @@ class ListPage(QWidget):
             _, _, secondary = more
             for feature, *_ in secondary:
                 placement.validate_list_action(feature, *host, "record_actions")
-            entries.extend((f, t, c, enabled, icon_aliases.get(rest[0], rest[0]) if rest else None)
+            entries.extend((f, t, c, enabled, compact_icon(rest[0] if rest else None))
                            for f, t, c, enabled, *rest in secondary)
         if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
             if len(entries) == 1:
@@ -682,10 +686,10 @@ class ListPage(QWidget):
                 buttons.append(button)
             else:
                 menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
-                                   "fa6-chevron-left")
+                                   "fa6-chevron-left", compact_record=True)
                 for action, entry in zip(menu.menu().actions(), entries, strict=True):
-                    if entry[-1]:
-                        action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
+                    action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
+                    action.setIconVisibleInMenu(True)
                 buttons.append(menu)
         if spaced_icons:
             for button in buttons:

@@ -123,21 +123,26 @@ class SaleQuotesPage(ListPage):
 
         revision = quote["revision_id"]
         menu = [("sale.quote.history", "سجل الإصدارات والحالات",
-                 lambda: self._show_history(QuoteHistoryDialog, row_id), True)]
+                 lambda: self._show_history(QuoteHistoryDialog, row_id), True, "fa6-clock-rotate-left")]
+        state_icons = {"sent": "fa6-envelope", "accepted": "fa6-check",
+                       "rejected": "fa6-circle-exclamation", "cancelled": "fa6-lock"}
+        storage_icons = {"trash": "fa6-trash-can", "archive": "fa6-boxes-stacked",
+                         "active": "fa6-arrows-rotate"}
         if self.can_edit() and quote["location"] == "active" and quote["state"] != "cancelled":
             label = "تجديد عرض منتهي" if quote["expired"] else "تعديل عرض السعر"
-            menu.insert(0, ("sale.quote.edit", label, lambda: self.open_dialog(row_id), True))
+            menu.insert(0, ("sale.quote.edit", label, lambda: self.open_dialog(row_id), True, "fa6-pen"))
             for target in sale_quotes.allowed_states(quote["state"]):
                 if target == "cancelled" and not self.session.can("sales.quote.cancel"):
                     continue
                 menu.append(("sale.quote." + target, STATE_ACTIONS[target],
-                             lambda state=target: self._change_state(QuoteStateDialog, quote, state), True))
+                             lambda state=target: self._change_state(QuoteStateDialog, quote, state),
+                             True, state_icons[target]))
         if self.can_edit():
             for target in sale_quotes.storage_actions(self.session.con, self.session.user, row_id):
                 if self.session.can(STORAGE_PERMISSIONS[target]):
                     menu.append(("sale.quote.storage." + target, STORAGE_ACTIONS[target],
                                  lambda location=target: self._move_storage(QuoteStorageDialog, quote, location),
-                                 True))
+                                 True, storage_icons[target]))
         self.record_feature_actions(
             [("sale.quote.document", "معاينة العرض",
               lambda: open_document(self, self.session, row_id, revision), "fa6-eye")],

@@ -312,8 +312,95 @@ class PreviewLayoutTest(unittest.TestCase):
             self.assertEqual(more.iconSize().height(), more_size.height())
             actions = {action.text(): action for action in more.menu().actions()}
             self.assertFalse(actions["طباعة"].icon().isNull())
-            self.assertTrue(actions["مرتجع"].icon().isNull())
+            self.assertFalse(actions["مرتجع"].icon().isNull())
+            self.assertTrue(all(a.isIconVisibleInMenu() for a in actions.values()))
             self.page.hide_preview()
+
+    def test_compact_menu_and_direct_button_rendered_icon_gap_rtl(self):
+        """Measure ink-to-ink distances from actual Qt rendering, not iconSize()."""
+        from unittest.mock import patch
+
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QColor
+        from morv.ui import icons, theme, tokens
+        from morv.ui.widgets import menu_button
+        from tests.qt_app import wait_until
+        from tools.record_action_checks import record_buttons
+
+        # A diagnostic tint isolates icon ink from the real theme's text,
+        # using the same SVG and sizing path as the production icon.
+        original_icon = icons.icon
+
+        def diagnostic_icon(name, color, size=20):
+            return original_icon(name, "#E000B0" if name == "fa6-print" else color, size)
+
+        def ink_gap(widget, rect, color):
+            pixmap = widget.grab()
+            image, dpr = pixmap.toImage(), pixmap.devicePixelRatio()
+            ink_icon, ink_text = [], []
+            text_color = QColor(color)
+            for x in range(round(rect.left() * dpr), round((rect.right() + 1) * dpr)):
+                for y in range(round((rect.top() + 3) * dpr), round((rect.bottom() - 2) * dpr)):
+                    p = image.pixelColor(x, y)
+                    r, g, b = p.red(), p.green(), p.blue()
+                    if r - g > 80 and b - g > 60:
+                        ink_icon.append(x)
+                    elif max(abs(r - text_color.red()), abs(g - text_color.green()),
+                             abs(b - text_color.blue())) <= 25:
+                        ink_text.append(x)
+            self.assertTrue(ink_icon and ink_text, "both icon and text must be visibly rendered")
+            self.assertGreater(min(ink_icon), max(ink_text), "RTL icon must be right of the text")
+            return (min(ink_icon) - max(ink_text) - 1) / dpr
+
+        def menu_gap(menu, color):
+            menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            menu.popup(QPoint(100, 100))
+            self.assertTrue(wait_until(menu.isVisible))
+            try:
+                menu.setActiveAction(None)
+                self.app.processEvents()
+                menu.setActiveAction(None)
+                return ink_gap(menu, menu.actionGeometry(menu.actions()[0]), color)
+            finally:
+                menu.hide()
+
+        self.addCleanup(theme.apply, self.app)
+        self.page.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        primary = ("sale.preview", "معاينة", lambda: None, "fa6-eye")
+        secondary = ("sale.print", "طباعة المستند", lambda: None, "fa6-print")
+        third = ("sale.return.create", "مرتجع", lambda: None, "fa6-boxes-stacked")
+        with patch("morv.ui.listpage.placement.validate_list_action"), patch.object(
+                icons, "icon", side_effect=diagnostic_icon):
+            for dark in (False, True):
+                theme.apply(self.app, dark=dark)
+                color = (tokens.DARK if dark else tokens.LIGHT)["text"]
+                self.page.show_preview_id(3)
+                self.page.record_feature_actions([primary, secondary], compact=True, spaced_icons=True)
+                self.app.processEvents()
+                direct = record_buttons(self.page)[1]
+                direct_gap = ink_gap(direct, direct.rect(), color)
+                self.assertGreaterEqual(direct_gap, 2)
+                self.assertLessEqual(direct_gap, 16)
+                self.page.hide_preview()
+
+                self.page.show_preview_id(3)
+                self.page.record_feature_actions([primary, secondary, third], compact=True, spaced_icons=True)
+                menu = record_buttons(self.page)[1].menu()
+                gap = menu_gap(menu, color)
+                old = menu_button("قديم", [("طباعة المستند", lambda: None, True),
+                                            ("مرتجع", lambda: None, True)])
+                try:
+                    old.menu().actions()[0].setIcon(original_icon("fa6-print", "#E000B0", 18))
+                    old.menu().actions()[1].setIcon(original_icon("fa6-boxes-stacked", tokens.ICON_MUTED, 18))
+                    old_gap = menu_gap(old.menu(), color)
+                finally:
+                    old.deleteLater()
+                print("MORV compact icon ink gaps:", "dark" if dark else "light",
+                      "direct", direct_gap, "menu", gap, "legacy menu", old_gap, flush=True)
+                self.assertGreaterEqual(gap, 2)
+                self.assertLessEqual(gap, 14)
+                self.assertGreaterEqual(old_gap - gap, 10)
+                self.page.hide_preview()
 
     def test_filters_reflow_without_losing_buttons(self):
         from PySide6.QtWidgets import QPushButton

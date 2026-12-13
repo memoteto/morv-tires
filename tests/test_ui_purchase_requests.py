@@ -67,8 +67,11 @@ class PurchaseRequestUiTest(NrvBase):
         buttons = record_buttons(page.requests_page)
         self.assertEqual([b.text() for b in buttons], ["تعديل", "المزيد"])
         self.assertEqual(buttons[0].objectName(), "primary")
-        self.assertEqual(set(record_actions(page.requests_page)),
+        actions = record_actions(page.requests_page)
+        self.assertEqual(set(actions),
                          {"تعديل", "طباعة", "واتساب", "البريد", "PDF", "Excel", "صورة PNG"})
+        for action in actions.values():
+            self.assertFalse(action.icon().isNull(), action.text())
 
     def test_header_selection_manual_removal_and_folded_notes(self):
         from PySide6.QtCore import Qt

@@ -300,6 +300,9 @@ QMenu {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['bord
 QMenu::item {{ padding:7px 18px; border-radius:6px; }}
 QMenu::item:selected {{ background:{t['primary']}; color:{t['on_primary']}; }}
 QMenu::item:disabled {{ color:{t['muted']}; }}
+/* Qt starts menu text at the item content edge plus its icon column.
+   Align the compact record icon to that same content edge, not the padding edge. */
+QMenu#compactRecordMenu::icon {{ subcontrol-origin:content; }}
 QPushButton::menu-indicator {{ subcontrol-position:left center; subcontrol-origin:padding; left:10px; }}
 QCalendarWidget QSpinBox#qt_calendar_yearedit {{ background:{t['surface']}; color:{t['text']}; min-width:64px;
                                               border:1px solid {t['border_strong']}; border-radius:6px;

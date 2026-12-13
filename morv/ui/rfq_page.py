@@ -352,10 +352,12 @@ class RfqPage(ListPage):
         from morv.ui.rfq_decision_options import commercial_term_details
         self.summary_details(commercial_term_details(quote['terms']))
         editable=self.session.can('purchases.rfq.quotes') and quote['request_id'] is None
-        history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),True)]
+        history = [('purchase.offers.history','الإصدارات السابقة',lambda:self.offer_history(offer_id),
+                    True,'fa6-clock-rotate-left')]
         internal = state != 'ساري'
         if progress['approved']:
-            history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),True))
+            history.append(('purchase.offers.awards','الاعتمادات السابقة',lambda:self.offer_awards(offer_id),
+                            True,'fa6-check'))
         self.record_feature_actions([
             ('purchase.offers.documents','نسخة داخلية' if internal else 'مشاركة العرض',
              lambda:self.offer_documents(offer_id,quote['id'],internal=internal),
