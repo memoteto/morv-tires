@@ -240,8 +240,8 @@ class ReceiptUiTest(unittest.TestCase):
         from PySide6.QtCore import QPoint, QRect, Qt
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QPushButton
-        from morv.core.email_policy import EmailConfig
-        from morv.infra import email_config, email_contacts, rfq_documents
+        from morv.core.email_policy import EmailConfig, EmailError
+        from morv.infra import email_config, email_contacts, email_documents, rfq_documents, shop
         from morv.infra.db.connection import transaction
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         from morv.ui.rfq_page import RfqPage
@@ -255,8 +255,19 @@ class ReceiptUiTest(unittest.TestCase):
         email_config.save(con, by, EmailConfig(enabled=True, host="smtp.example.com",
                           username="shop@example.com", sender="shop@example.com"),
                           expected=email_config.load(con))
+        ref = email_documents.Ref("supplier_offer", offer_id, revision=revision)
+        self.assertFalse(shop.load(con).name.strip())
+        with self.assertRaisesRegex(EmailError, "أكمل اسم المحل قبل إرسال المستند"):
+            email_documents.prepare(con, by, ref)
+        self.assertEqual(email_documents.choices(con, by, "supplier_offer", offer_id), ())
+        shop.save_identity(con, by, shop.Shop(name="Test Shop", phone="01000000099"))
         _, _, table = rfq_documents.external_offer(con, by, offer_id, revision)
         self.assertIn(("البريد الإلكتروني", "supplier@example.com"), table.info)
+        prepared = email_documents.prepare(con, by, ref)
+        self.assertEqual((prepared.ref, prepared.party_id, prepared.recipient, prepared.document),
+                         (ref, supplier, "supplier@example.com", table))
+        self.assertEqual(tuple(candidate for candidate, _ in
+                               email_documents.choices(con, by, "supplier_offer", offer_id)), (ref,))
         before = self.f.snapshot()
         page = own_widget(self, RfqPage(self.session))
         available = self.app.primaryScreen().availableGeometry()
