@@ -74,7 +74,16 @@ class DepositDialogsUiTest(unittest.TestCase):
             self.assertTrue(preview.call_args.kwargs["allow_export"])
             preview.return_value.exec.assert_called_once()
             preview.return_value.add_document_menu.assert_called_once_with("إرسال", "fa6-share-nodes", [])
+            review = preview.call_args.kwargs["review"]
         self.assertEqual(tuple(self.con.iterdump()), before)
+        customer_deposits.reverse_document(self.con, self.session.user, request_key="local-deposit-reverse",
+                                           document_id=posted.id, reason="اختبار العكس")
+        with self.assertRaisesRegex(ValueError, "تغير المستند"):
+            review()
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            dialog.document_button.click()
+            self.assertIn(("الحالة", "معكوس"), preview.call_args.args[2].info)
+            preview.return_value.add_document_menu.assert_called_once_with("إرسال", "fa6-share-nodes", [])
 
     def test_financial_dialogs_use_central_fields_and_empty_footer(self):
         from PySide6.QtWidgets import QPushButton

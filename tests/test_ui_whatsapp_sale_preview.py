@@ -82,7 +82,7 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
             self.assertEqual(set(record_actions(page)), {"معاينة الطباعة"})
             active = record_buttons(page)
             self.assertEqual([button.text() for button in active], ["معاينة الطباعة"])
-            self.assertTrue(wait_until(lambda: active[0].isVisibleTo(page.preview_footer)))
+            self.assertTrue(wait_until(lambda active=active: active[0].isVisibleTo(page.preview_footer)))
             _settle(self.app)
             check_compact_footer(page)
             self.assertTrue(active[0].isEnabled())
