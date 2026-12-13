@@ -383,7 +383,7 @@ class ConsentMigrationTest(unittest.TestCase):
                                 sale_date=date.today().isoformat())
 
                 def snapshot(db):
-                    return {table: db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                    return {table: sorted(db.execute(f"SELECT * FROM {table}").fetchall(), key=repr)
                             for table in ("whatsapp_consents", "journal_entries", "journal_lines",
                                           "sales", "sale_lines", "customers", "suppliers", "audit_log")}
 

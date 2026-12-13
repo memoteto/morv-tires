@@ -7,6 +7,7 @@ from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import customer_deposits, customers, email_documents, installments, purchasing, sales, treasury
 from morv.infra import shared_documents, users, whatsapp, whatsapp_consents, whatsapp_history, whatsapp_shared_documents
+from tests.qt_app import require_qt
 from tests.test_email_delivery import DeliveryFixture
 
 
@@ -106,3 +107,54 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
         users.set_permission(self.con, self.admin, self.cashier.id, "treasury.manage", False)
         with self.assertRaises(WhatsAppError):
             self.prepare("supplier_payment", self.payment.id, supplier, self.cashier)
+
+    @require_qt()
+    def test_real_preview_and_pdf_in_both_themes_without_external_delivery(self):
+        from morv.ui import theme
+        from morv.ui.email_documents import _render
+        from morv.ui.printing import shared_document
+        from morv.ui.session import Session
+        from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
+        from morv.ui.widgets import dispose
+        from tests.qt_app import get_app
+        from tools.ui_audit import _settle
+
+        app = get_app()
+        self.addCleanup(theme.apply, app)
+        session = Session(self.con, self.admin)
+        cases = [(kind, self.contract.id, self.c) for kind in (
+            "installment_contract", "installment_original_schedule", "installment_bundle", "installment_schedule")]
+        cases.extend((("customer_deposit", self.deposits[0].id, self.c),
+                      ("supplier_payment", self.payment.id, self.suppliers[0])))
+        for kind, _, party in cases:
+            self.grant(kind, party)
+        for dark in (False, True):
+            theme.apply(app, dark=dark)
+            for kind, identity, party in cases:
+                with self.subTest(dark=dark, kind=kind):
+                    dlg = SharedDocumentWhatsAppPreview(session, kind, identity, party.id)
+                    try:
+                        dlg.show()
+                        dlg.phone.setCurrentIndex(1)
+                        _settle(app)
+                        self.assertTrue(dlg.invoice_button.isEnabled())
+                        self.assertTrue(dlg.save_button.isEnabled())
+                        self.assertTrue(dlg.open_button.isEnabled())
+                        data = dlg.prepared
+                        self.assertIsNotNone(data)
+                        email = email_documents.prepare(self.con, self.admin, email_documents.Ref(kind, identity))
+                        self.assertEqual(shared_document(kind, data.document), _render(email))
+                        preview = dlg._render_preview(data)
+                        try:
+                            preview.show()
+                            _settle(app)
+                            self.assertFalse(preview.page.pixmap().isNull())
+                            self.assertTrue(preview.screen().availableGeometry().contains(preview.frameGeometry()))
+                        finally:
+                            dispose(preview, app)
+                        with dlg._attachment(data) as (prepared, path):
+                            self.assertEqual(prepared, data)
+                            self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+                        self.assertFalse(path.exists())
+                    finally:
+                        dispose(dlg, app)
