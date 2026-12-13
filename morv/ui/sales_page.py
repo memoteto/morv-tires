@@ -149,12 +149,12 @@ class SalesPage(ListPage):
         finally:
             dlg.deleteLater()
 
-    def preview_whatsapp(self, sale_id):
+    def preview_whatsapp(self, sale_id, *, parent=None):
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview
         from morv.ui.widgets import info
 
         try:
-            dialog = SaleWhatsAppPreview(self.session, sale_id, self)
+            dialog = SaleWhatsAppPreview(self.session, sale_id, parent or self)
         except WhatsAppError as error:
             info(self, "واتساب", str(error), error=True)
             return
@@ -216,7 +216,7 @@ class SalesPage(ListPage):
             except WhatsAppError:
                 pass
             else:
-                sharing.append(("واتساب", lambda: share(lambda: self.preview_whatsapp(inv.id)),
+                sharing.append(("واتساب", lambda: share(lambda: self.preview_whatsapp(inv.id, parent=dialog)),
                                 True, "fa6-whatsapp"))
         dialog.add_document_menu("إرسال", "fa6-share-nodes", sharing)
         try:

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import purchase_request_communication as communication, purchase_requests as requests, shop
+from morv.infra.db.connection import DatabaseFailure
 from morv.infra.reports import CODE, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.ui import print_doc, printing, report_export
@@ -62,13 +63,13 @@ class RequestPrintPreview(printing.PrintPreview):
         try:
             _review(self.session, self.request, self.shop)
             download(self, self.session, self.request, kind)
-        except (requests.RequestError, printing.PrintError, WhatsAppError, OSError) as error:
+        except (requests.RequestError, DatabaseFailure, printing.PrintError, WhatsAppError, OSError) as error:
             self.notice.show_message(str(error))
 
     def _whatsapp(self):
         try:
             _review(self.session, self.request, self.shop)
-        except requests.RequestError as error:
+        except (requests.RequestError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         if self.session.can("whatsapp.communicate"):
@@ -79,7 +80,7 @@ class RequestPrintPreview(printing.PrintPreview):
 
         try:
             _review(self.session, self.request, self.shop)
-        except requests.RequestError as error:
+        except (requests.RequestError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         if self.session.can("email.communicate"):
@@ -89,7 +90,7 @@ class RequestPrintPreview(printing.PrintPreview):
     def _print(self):
         try:
             _review(self.session, self.request, self.shop)
-        except requests.RequestError as error:
+        except (requests.RequestError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         super()._print()

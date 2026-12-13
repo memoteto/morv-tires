@@ -281,6 +281,8 @@ class PartyStatementPanel(QWidget, _StatementContent):
             if kind == "supplier" and not session.can("reports.view"):
                 self.statement = None
                 self.model.reset_rows([])
+                for label in (self.kpi_debit, self.kpi_credit, self.kpi_balance, self.opening_label, self.strip):
+                    label.clear()
                 raise ValueError("لا تملك صلاحية عرض كشف الحساب")
             return loader(session.con, party_id, start, end)
 
