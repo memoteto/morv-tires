@@ -166,9 +166,10 @@ def reverse_document(con: sqlite3.Connection, by, *, request_key: str, document_
                      memo=f" عكس {src[0]}: {reason}")
 
 
-def history(con: sqlite3.Connection, customer_id: int) -> list[tuple]:
+def history(con: sqlite3.Connection, customer_id: int, *, document_id=None) -> list[tuple]:
     """Documents of one customer, newest first: (id, number, kind, date, method, amount, notes, reversed)."""
     return con.execute(
         "SELECT d.id, d.number, d.kind, d.doc_date, d.method, d.amount, d.notes, "
         "EXISTS (SELECT 1 FROM customer_deposits x WHERE x.reverses_id = d.id) FROM customer_deposits d "
-        "WHERE d.customer_id=? ORDER BY d.id DESC", (customer_id,)).fetchall()
+        "WHERE d.customer_id=? AND (? IS NULL OR d.id=?) ORDER BY d.id DESC",
+                       (customer_id, document_id, document_id)).fetchall()

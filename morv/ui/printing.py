@@ -24,6 +24,81 @@ class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
 
 
+def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None):
+    from morv.core.email_policy import EmailError
+    from morv.infra import email_documents, whatsapp_receipts, whatsapp_returns
+    from morv.ui.email_documents import open_ref
+    from morv.ui.whatsapp_documents import open_receipt_whatsapp, open_return_whatsapp
+
+    def checked(action):
+        try:
+            review()
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
+            dialog.notice.show_message(str(error))
+            return
+        action()
+
+    entries = []
+    if email_ref is not None and session.can("email.communicate"):
+        try:
+            email_documents.prepare(session.con, session.user, email_ref)
+        except (EmailError, DatabaseFailure):
+            pass
+        else:
+            def email():
+                if session.can("email.communicate"):
+                    checked(lambda: open_ref(dialog, session, email_ref))
+                else:
+                    dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
+            entries.append(("البريد الإلكتروني", email, True, "fa6-envelope"))
+
+    if whatsapp_ref is not None and session.can("whatsapp.communicate"):
+        kind, identity, party_id = whatsapp_ref
+        receipt = kind in ("customer_receipt", "installment_receipt")
+        recipient = whatsapp_receipts.receipt_recipient if receipt else whatsapp_returns.return_recipient
+        opener = open_receipt_whatsapp if receipt else open_return_whatsapp
+        try:
+            target = recipient(session.con, session.user, kind, identity)
+        except (WhatsAppError, DatabaseFailure):
+            pass
+        else:
+            owner = target.customer_id if receipt else target.party_id
+            if owner == party_id:
+                def whatsapp():
+                    if session.can("whatsapp.communicate"):
+                        checked(lambda: opener(dialog, session, kind, identity, party_id))
+                    else:
+                        dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
+                entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
+
+    return dialog.add_document_menu("إرسال", "fa6-share-nodes", entries)
+
+
+def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None):
+    from morv.infra.reports import Table
+
+    try:
+        doc, identity = load()
+
+        def review():
+            if load() != (doc, identity):
+                raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
+
+        if isinstance(doc, Table):
+            dialog = ReportPreview(parent, doc, identity, datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                   session.user.display_name, review=review)
+        else:
+            dialog = PrintPreview(parent, identity, doc, allow_export=True, review=review)
+    except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
+        parent.notice.show_message(str(error))
+        return
+    try:
+        add_reviewed_sharing(dialog, session, review, email_ref=email_ref, whatsapp_ref=whatsapp_ref)
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
 def shape_for(shop) -> print_doc.Shape:
     return print_doc.SHAPES.get(shop.paper, print_doc.SHAPES["a4"])
 
