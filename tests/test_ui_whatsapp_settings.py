@@ -45,6 +45,7 @@ class WhatsAppSettingsTest(unittest.TestCase):
         page, tab = self.page()
         self.assertFalse(tab.enabled.isChecked())
         self.assertTrue(tab.preview.isReadOnly())
+        self.assertEqual(tab.kind.currentData(), "sale")
         self.assertIn("S-2026-000001", tab.preview.toPlainText())
         tab.enabled.setChecked(True)
         tab.types["sale"].setChecked(True)
@@ -178,6 +179,13 @@ class WhatsAppSettingsTest(unittest.TestCase):
                                  for control in (tab.template, tab.preview)],
                 "scroll_max": area.verticalScrollBar().maximum(),
                 "card_columns": area.columns,
+                "card_minima": [card.minimumSizeHint().toTuple() for card in area.cards],
+                "card_sizes": [card.size().toTuple() for card in area.cards],
+                "type_grid_minimum": tab.type_fields.grid.minimumSize().toTuple(),
+                "type_grid_columns": tab.type_fields.columns,
+                "type_grid_size": tab.type_fields.size().toTuple(),
+                "type_checkbox_minima": {key: control.minimumSizeHint().toTuple()
+                                          for key, control in tab.types.items()},
                 "selector_columns": selectors.columns,
                 "header_hosted": win._detail_host.isAncestorOf(page.header),
                 "pending_layout_timers": pending,

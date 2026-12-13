@@ -1,11 +1,5 @@
 """Shared Arabic labels for the supported WhatsApp message purposes."""
 KINDS = {
-    "installment_contract": "عقد بيع بالتقسيط",
-    "installment_original_schedule": "جدول الأقساط الأصلي",
-    "installment_bundle": "العقد مع جدول الأقساط",
-    "installment_schedule": "كشف حالة سداد الأقساط",
-    "customer_deposit": "مستند عربون",
-    "supplier_payment": "سند سداد مورد",
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
     "customer_statement": "كشف حساب عميل",
@@ -19,4 +13,10 @@ KINDS = {
     "sale_return": "مرتجع بيع",
     "purchase_return": "مرتجع مشتريات",
     "purchase_request": "طلب شراء",
+    "installment_contract": "عقد بيع بالتقسيط",
+    "installment_original_schedule": "جدول الأقساط الأصلي",
+    "installment_bundle": "العقد مع جدول الأقساط",
+    "installment_schedule": "كشف حالة سداد الأقساط",
+    "customer_deposit": "مستند عربون",
+    "supplier_payment": "سند سداد مورد",
 }

@@ -42,6 +42,7 @@ class WhatsAppSettings(FormBody):
         self.kind = QComboBox()
         for kind, label in KINDS.items():
             self.kind.addItem(label, kind)
+        self.kind.setCurrentIndex(self.kind.findData(self._kind))
         self.variables = QComboBox()
         self.variables.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.variables.setMinimumContentsLength(14)
