@@ -136,15 +136,19 @@ class PurchaseReturnUiTest(unittest.TestCase):
         dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         dlg.show()
         self.assertTrue(wait_until(lambda: dlg.proxy.rowCount() == 1 and dlg.view.isVisible()))
-        self.assertIsNone(dlg.wa_btn)
+        self.assertIsNone(dlg.document_button)
         dlg.view.columns.reflow()
         click_row(self, dlg, dlg.proxy.index(0, 0))
         self.assertEqual(dlg.selected_record().key, self.posted.id)
-        self.assertTrue(wait_until(lambda: dlg.wa_btn is not None and dlg.wa_btn.isVisible()))
-        self.assertTrue(dlg.wa_btn.isEnabled())
-        with patch("morv.ui.whatsapp_documents.open_return_whatsapp") as opened:
-            dlg.wa_btn.click()
-            opened.assert_called_once_with(dlg, self.session, "purchase_return", self.posted.id, self.f.f.sup)
+        self.assertTrue(wait_until(lambda: dlg.document_button is not None and dlg.document_button.isVisible()))
+        self.assertTrue(dlg.document_button.isEnabled())
+        with patch("morv.ui.printing.ReportPreview") as local, patch(
+                "morv.ui.whatsapp_documents.open_return_whatsapp") as opened:
+            dlg.document_button.click()
+            entries = local.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(local.return_value, self.session, "purchase_return",
+                                           self.posted.id, self.f.f.sup)
         preview = own_widget(self, ReturnWhatsAppPreview(
             self.session, "purchase_return", self.posted.id, self.f.f.sup))
         preview.phone.setCurrentIndex(1)
@@ -162,8 +166,10 @@ class PurchaseReturnUiTest(unittest.TestCase):
             picker.getSaveFileName.assert_not_called()
             desktop.openUrl.assert_not_called()
         self.assertEqual(tuple(self.f.con.iterdump()), before)
-        with patch("morv.ui.whatsapp_documents.open_return_whatsapp") as opened:
-            dlg.preview_return_whatsapp()
+        with patch("morv.ui.printing.ReportPreview") as local, patch(
+                "morv.ui.whatsapp_documents.open_return_whatsapp") as opened:
+            dlg.preview_document()
+            self.assertIn("معكوس", local.call_args.args[1].subtitle)
+            self.assertEqual(local.return_value.add_document_menu.call_args.args[2], [])
             opened.assert_not_called()
-        self.assertTrue(dlg.wa_btn.isHidden())
-        self.assertFalse(dlg.wa_btn.isEnabled())
+        self.assertTrue(dlg.document_button.isEnabled())

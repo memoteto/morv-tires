@@ -238,6 +238,8 @@ def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
 def return_table(doc):
     purchase = doc.kind == "purchase_return"
     title = "مرتجع مشتريات" if purchase else "مرتجع بيع"
+    if doc.state == "مستند عكس":
+        title = "عكس " + title
     party_label = "المورد" if purchase else "العميل"
     details = [f"{party_label}: {doc.party_name}", f"التاريخ: {doc.day}"]
     if doc.invoice:
@@ -246,6 +248,8 @@ def return_table(doc):
         details.append(f"العقد: {doc.contract}")
     if doc.credit_note:
         details.append(f"مرجع إشعار المورد: {doc.credit_note}")
+    if doc.state:
+        details.append("الحالة: " + doc.state)
     details.append("بيان مستند مرحّل، وليس إشعارًا ضريبيًا مستقلًا")
     rows = [("line", (item.name, " / ".join(part for part in (item.invoice, item.dot) if part),
                       str(item.quantity), item.value)) for item in doc.items]
@@ -254,7 +258,7 @@ def return_table(doc):
     rows.append(("total", ("ضريبة المرتجع", "", "", doc.tax)))
     for label, amount in whatsapp_returns.settlement_details(doc):
         rows.append(("grand" if label in ("إجمالي مرتجع البيع", "مبلغ تسوية المورد") else "total",
-                     (label, "", "", amount)))
+                     (label + (" المعكوس" if doc.state == "مستند عكس" else ""), "", "", amount)))
     return Table(doc.kind, f"{title} — {doc.number}", " · ".join(details),
                  ("الصنف / البيان", "الفاتورة / DOT", "الكمية", "المبلغ (ج.م)"),
                  (TEXT, CODE, TEXT, MONEY), tuple(rows))

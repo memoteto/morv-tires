@@ -110,7 +110,7 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
                 else:
                     selected = history.selected_record()
                     actual = selected.key if selected else None
-                    button = history.wa_btn
+                    button = history.document_button
                 if actual != identity_id or button is None or not button.isVisible() or not button.isEnabled():
                     raise RuntimeError(f"audit: return selection failed {kind} at {tag}")
                 capture(history, app, out, f"dlg_wa_{kind}_history_{tag}", report, dialog=True, screen_h=screen_h)
