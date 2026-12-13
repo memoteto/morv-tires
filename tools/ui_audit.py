@@ -1434,7 +1434,7 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                                            f"visible={[b.text() for b in visible]}; "
                                            f"expected={[b.text() for b in expected]}; "
                                            f"reverse_enabled={dlg.reverse_btn.isEnabled()}")
-                    from PySide6.QtCore import QPoint, QRect
+                    from PySide6.QtCore import QPoint, QRect, Qt
                     rects = [QRect(b.mapTo(dlg.footer, QPoint()), b.size()) for b in visible]
                     for index, rect in enumerate(rects):
                         if (not dlg.footer.rect().contains(rect)
@@ -1448,10 +1448,30 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                         raise RuntimeError(f"audit: inconsistent shared history geometry: {shot}")
                     geometry[state] = measured
                     if slug in ("supplier", "customer") and state != "empty":
+                        close_rect, reverse_rect, preview_rect = rects
+                        gaps = (close_rect.left() - reverse_rect.right() - 1,
+                                reverse_rect.left() - preview_rect.right() - 1)
+                        spacing = dlg.footer_layout.spacing()
+                        hints = [b.sizeHint().width() for b in visible]
+                        actual = [rect.getRect() for rect in rects]
+                        print(f"audit: party footer {shot}; rects={actual}; "
+                              f"size_hint_widths={hints}; gaps={gaps}; spacing={spacing}", flush=True)
+                        if (dlg.footer.layoutDirection() != Qt.LayoutDirection.RightToLeft
+                                or min(gaps) < 0 or gaps[0] != gaps[1]
+                                or (spacing >= 0 and gaps != (spacing, spacing))
+                                or any(abs(rect.center().y() - close_rect.center().y()) > 1 for rect in rects)):
+                            raise RuntimeError(f"audit: misaligned party footer: {shot}; "
+                                               f"rects={actual}; gaps={gaps}; spacing={spacing}")
+                        # The reverse label has a natural width; its growth shifts the adjacent
+                        # preview left by the same amount. Compare the invariant layout instead.
                         preview_key = (state, "preview")
-                        preview_geometry = rects[-1].getRect()
+                        preview_geometry = (preview_rect.width(), preview_rect.height(), preview_rect.y(),
+                                            reverse_rect.height(), reverse_rect.y(), reverse_rect.right(),
+                                            gaps, reverse_rect.width() - hints[1],
+                                            preview_rect.x() + reverse_rect.width())
                         if preview_key in geometry and preview_geometry != geometry[preview_key]:
-                            raise RuntimeError(f"audit: inconsistent party preview geometry: {shot}")
+                            raise RuntimeError(f"audit: inconsistent party preview geometry: {shot}; "
+                                               f"expected={geometry[preview_key]}; actual={preview_geometry}")
                         geometry[preview_key] = preview_geometry
                 finally:
                     dispose(dlg, app)
