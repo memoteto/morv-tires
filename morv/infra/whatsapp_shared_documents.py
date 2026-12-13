@@ -1,0 +1,70 @@
+"""Authorize and refresh shared financial documents for manual WhatsApp handoff."""
+from contextlib import nullcontext
+from dataclasses import dataclass
+
+from morv.core.whatsapp import WhatsAppError
+from morv.core.whatsapp_policy import configured_message, require_enabled
+from morv.infra import shared_documents, shop, whatsapp, whatsapp_consents
+from morv.infra.db.connection import read_snapshot
+
+
+@dataclass(frozen=True)
+class Recipient:
+    party_id: int
+    name: str
+    phones: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Preview:
+    kind: str
+    identity: int
+    party_id: int
+    number: str
+    document: object
+    phone: str
+    shop: shop.Shop
+    message: str
+
+
+def _authorized(con, by, kind, identity):
+    if kind not in shared_documents.KINDS:
+        raise WhatsAppError("نوع المستند غير مدعوم")
+    party_kind, permission, _ = shared_documents.KINDS[kind]
+    whatsapp.require_communication(con, by, permission)
+    config = whatsapp.load(con)
+    require_enabled(config, kind)
+    try:
+        party_id, number, document = shared_documents.resolve(con, kind, identity)
+    except (ValueError, LookupError) as error:
+        raise WhatsAppError(str(error)) from error
+    table = "customers" if party_kind == "customer" else "suppliers"
+    row = con.execute(f"SELECT name FROM {table} WHERE id=? AND active=1", (party_id,)).fetchone()
+    if row is None:
+        raise WhatsAppError("المستلم غير موجود أو موقوف")
+    return config, party_kind, party_id, row[0], number, document
+
+
+def recipient(con, by, kind, identity):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        _, party_kind, party_id, name, _, _ = _authorized(con, by, kind, identity)
+        phones = whatsapp_consents.consented_phones(con, party_kind, party_id, kind)
+        if not phones:
+            raise WhatsAppError("لا توجد موافقة واتساب سارية لهذا المستند")
+        return Recipient(party_id, name, phones)
+
+
+def prepare(con, by, kind, identity, party_id, selected):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        config, party_kind, owner, name, number, document = _authorized(con, by, kind, identity)
+        if type(party_id) is not int or party_id != owner:
+            raise WhatsAppError("المستند لا يخص المستلم المحدد")
+        phone = whatsapp_consents.require_current(con, party_kind, owner, kind, selected)
+        branding = shop.load(con)
+        if not branding.name.strip():
+            raise WhatsAppError("أكمل اسم المحل قبل إرسال المستند")
+        values = {"اسم_العميل" if party_kind == "customer" else "اسم_المورد": name,
+                  "رقم_المستند": number, "اسم_المحل": branding.name,
+                  "رقم_التواصل": branding.whatsapp or branding.phone}
+        return Preview(kind, identity, owner, number, document, phone, branding,
+                       configured_message(config, kind, values))

@@ -9,9 +9,10 @@ from morv.infra.users import audit, require
 _PARTIES = {
     "customer": ("customers", "mobile2", "customers.manage",
                  ("sale", "customer_statement", "installment_reminder", "customer_receipt", "installment_receipt",
-                  "sale_return", "sale_quote")),
+                  "sale_return", "sale_quote", "installment_contract", "installment_original_schedule",
+                  "installment_bundle", "installment_schedule", "customer_deposit")),
     "supplier": ("suppliers", "phone2", "suppliers.manage", ("supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
-                  "supplier_offer", "supplier_award")),
+                  "supplier_offer", "supplier_award", "supplier_payment")),
 }
 
 
