@@ -11,10 +11,10 @@ from pathlib import Path
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
-from morv.ui.widgets import icon_button
+from morv.ui.widgets import menu_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
-from morv.ui import print_doc, report_export, tokens
+from morv.ui import icons, print_doc, report_export, tokens
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
@@ -268,6 +268,32 @@ class _PagedPreview(Modal):
         if self.isVisible() and hasattr(self, "_window_timer"):
             self._window_timer.start()
 
+    def add_document_menu(self, title, icon, entries):
+        """Keep native actions and their existing callbacks under one document footer button."""
+        if not entries:
+            return None, {}
+        button = menu_button(title, [(label, callback, enabled)
+                                    for label, callback, enabled, _icon in entries],
+                             icon, compact_record=True)
+        space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
+        actions = {}
+        for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
+            action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
+            action.setIconVisibleInMenu(True)
+            actions[label] = action
+
+        def sync():
+            button.setVisible(any(action.isVisible() for action in actions.values()))
+            button.setEnabled(any(action.isVisible() and action.isEnabled() for action in actions.values()))
+            if self.isVisible():
+                self._window_timer.start()
+
+        for action in actions.values():
+            action.changed.connect(sync)
+        self.add_footer_widget(button)
+        sync()
+        return button, actions
+
     def _zoom_changed(self, *_args):
         self._fit_window()
         self._fit_page()
@@ -473,9 +499,30 @@ class PrintPreview(_PagedPreview):
                          lambda index: print_doc.preview_image(shop, doc, self.shape, page_index=index),
                          roll=self.shape.roll, print_action=self._print)
         if allow_export:
-            self.save_button = icon_button("حفظ PDF", "fa6-download")
-            self.save_button.clicked.connect(self.save_pdf)
-            self.add_footer_widget(self.save_button)
+            self.download_button, actions = self.add_document_menu("تحميل", "fa6-download", [
+                ("حفظ PDF", self.save_pdf, True, "fa6-file-pdf"),
+                ("حفظ صورة", self.save_image, self.page_count == 1, "fa6-image"),
+            ])
+            self.save_button = actions["حفظ PDF"]
+            if self.page_count != 1:
+                actions["حفظ صورة"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_image(self):
+        if self.page_count != 1:
+            self.notice.show_message("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
+            return
+        destination, _ = QFileDialog.getSaveFileName(self, "حفظ صورة المستند", self.doc.number + ".png", "PNG (*.png)")
+        if not destination:
+            return
+        if Path(destination).suffix.lower() != ".png":
+            self.notice.show_message("اختر اسم ملف ينتهي بـ PNG")
+            return
+        try:
+            write_document_image(self._render_page(0), destination)
+        except (PrintError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.notice.show_message("تم حفظ المستند", "success")
 
     def save_pdf(self):
         destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
