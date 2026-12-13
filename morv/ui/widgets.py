@@ -679,9 +679,36 @@ def info(parent, title: str, text: str, error: bool = False) -> None:
     _info(parent, title, text, error)
 
 
-def document_detail() -> QPlainTextEdit:
+class CompactDocumentDetail(QPlainTextEdit):
+    """Fit short notes to their measured height; keep long notes scrollable."""
+
+    def __init__(self):
+        super().__init__()
+        option = self.document().defaultTextOption()
+        option.setTextDirection(Qt.LayoutDirection.RightToLeft)
+        option.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
+        self.document().setDefaultTextOption(option)
+        self.textChanged.connect(self._fit_note)
+
+    def _fit_note(self):
+        metrics = self.fontMetrics()
+        padding = tokens.LAYOUT["document_detail_padding"]
+        width = max(1, self.viewport().width() - int(2 * self.document().documentMargin()))
+        flags = int(Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextExpandTabs)
+        measured = metrics.boundingRect(QRect(0, 0, width, 0), flags, self.toPlainText()).height()
+        height = min(max(metrics.lineSpacing(), measured),
+                     tokens.LAYOUT["document_detail_rows"] * metrics.lineSpacing()) + padding
+        if self.minimumHeight() != height or self.maximumHeight() != height:
+            self.setFixedHeight(height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_note()
+
+
+def document_detail(*, compact=False) -> QPlainTextEdit:
     """Keep long read-only explanations accessible without growing the document window."""
-    edit = QPlainTextEdit()
+    edit = CompactDocumentDetail() if compact else QPlainTextEdit()
     edit.setReadOnly(True)
     edit.setMaximumHeight(tokens.LAYOUT["document_detail_rows"] * edit.fontMetrics().lineSpacing() +
                           tokens.LAYOUT["document_detail_padding"])

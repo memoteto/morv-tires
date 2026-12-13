@@ -182,10 +182,11 @@ class DocumentTableDialog(Modal):
         layout.setSpacing(LAYOUT["document_summary_spacing"])
         return box, layout
 
-    def add_document_metrics(self, entries, *, columns=3):
+    def add_document_metrics(self, entries, *, columns=3, adaptive=False):
         grid = QGridLayout()
         grid.setSpacing(LAYOUT["document_spacing"])
         labels = {}
+        cards = []
         # Prefer one line; wrap captions rather than clipping financial values.
         alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
         for i, (caption, value) in enumerate(entries):
@@ -202,10 +203,16 @@ class DocumentTableDialog(Modal):
             row.addWidget(title)
             row.addWidget(label, 1)
             layout.addLayout(row)
-            grid.addWidget(box, i // columns, i % columns)
-            grid.setColumnStretch(i % columns, 1)
+            cards.append(box)
+            if not adaptive:
+                grid.addWidget(box, i // columns, i % columns)
+                grid.setColumnStretch(i % columns, 1)
             labels[caption] = label
-        self.body.addLayout(grid)
+        if adaptive:
+            self.body.addWidget(AdaptiveFields(cards, minimum_width=0, max_columns=columns,
+                                               vertical_spacing=LAYOUT["document_spacing"]))
+        else:
+            self.body.addLayout(grid)
         return labels
 
     def add_quantity_toolbar(self, title, hint):
@@ -286,7 +293,7 @@ class PagedDocumentTableDialog(DocumentTableDialog):
 
     PAGE_SIZE = 100
 
-    def add_page_footer(self, action, *, extra_actions=(), compact=False):
+    def add_page_footer(self, action, *, extra_actions=(), compact=False, close_primary=True):
         self._compact_history = compact
         if compact:
             self._history_fit_timer = QTimer(self)
@@ -298,8 +305,9 @@ class PagedDocumentTableDialog(DocumentTableDialog):
         self.next.clicked.connect(lambda: self.move_page(self.PAGE_SIZE))
         for button in (action, *extra_actions, self.previous, self.next):
             self.add_footer_widget(button)
-        self.add_close_footer()
+        close = self.add_close_footer(primary=close_primary)
         self.view.selectionModel().selectionChanged.connect(self.update_selection)
+        return close
 
     def selected(self):
         rows = self.view.selectionModel().selectedRows()

@@ -1651,6 +1651,29 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
                         raise RuntimeError(f"audit: account mode not rendered {mode} at {tag}")
                     _capture_checked(dlg, app, out, f"dlg_w66_{slug}_{mode}_{tag}", report,
                                      dialog=True, screen_h=screen_h)
+                dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("all"))
+                _settle(app)
+                for index, record in enumerate(dlg.model.rows):
+                    if not record.details and record.kind != "installment_contract":
+                        continue
+                    from PySide6.QtTest import QTest
+                    from PySide6.QtCore import Qt
+                    cell = dlg.model.index(index, 0)
+                    dlg.view.scrollTo(cell)
+                    _settle(app)
+                    point = dlg.view.visualRect(cell).center()
+                    if not dlg.view.viewport().rect().contains(point) or dlg.view.indexAt(point) != cell:
+                        raise RuntimeError(f"audit: account selection clipped {slug} at {tag}")
+                    frame, footer = dlg.geometry(), dlg.footer.geometry()
+                    QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                    _settle(app)
+                    if dlg.selected() != record or dlg.notes.toPlainText() != (record.details or "").strip():
+                        raise RuntimeError(f"audit: account selection details mismatch {slug} at {tag}")
+                    if dlg.geometry() != frame or dlg.footer.geometry() != footer:
+                        raise RuntimeError(f"audit: account selection changed dialog geometry {slug} at {tag}")
+                    _capture_checked(dlg, app, out, f"dlg_w66_{slug}_selected_{tag}", report,
+                                     dialog=True, screen_h=screen_h)
+                    break
         finally:
             dlg.close()
             dlg.deleteLater()

@@ -90,8 +90,16 @@ class PartyAccountUiTest(unittest.TestCase):
                     dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("all"))
                     _settle(self.app)
                     self.assertIs(dlg.view, same_table)
-                    self.assertEqual(dlg.model.columns[4][0], "نوع الحساب")
+                    self.assertEqual([c[0] for c in dlg.model.columns],
+                                     ["التاريخ", "رقم المستند", "العملية", "قيمة المستند", "نوع الحساب", "الحالة"])
                     self.assertFalse(dlg.period_summary.isVisible())
+                    self.assertIn(dlg.name, dlg.title_label.text())
+                    self.assertIn(dlg.mobile, dlg.phone_label.text())
+                    self.assertEqual(dlg.phone_label.parentWidget(), dlg.title_label.parentWidget())
+                    self.assertTrue(all("للمحل" not in v.text() for v in dlg.metrics.values()))
+                    self.assertEqual(dlg.statement_button.objectName(), "primary")
+                    self.assertFalse(dlg.notes.isVisible())
+                    self.assertEqual(dlg.count.text(), f"{len(dlg.model.rows)} عملية")
                     metrics = tuple(label.text() for label in dlg.metrics.values())
                     first = dlg.model.rows[0]
                     dlg.search.setText(first.number)
@@ -112,6 +120,9 @@ class PartyAccountUiTest(unittest.TestCase):
                         return 0
 
                     rows = list(dlg.model.rows)
+                    frame = dlg.geometry()
+                    preview_geometry = dlg.statement_button.geometry()
+                    footer_geometry = dlg.footer.geometry()
                     for index, row in enumerate(rows):
                         dlg.view.columns.reflow()
                         cell = dlg.model.index(index, 0)
@@ -125,6 +136,20 @@ class PartyAccountUiTest(unittest.TestCase):
                         self.assertIsNotNone(selected, row.key)
                         self.assertEqual(selected.key, row.key)
                         self.assertEqual([i.row() for i in dlg.view.selectionModel().selectedRows()], [index])
+                        _settle(self.app)
+                        self.assertEqual(dlg.geometry(), frame)
+                        self.assertEqual(dlg.footer.geometry(), footer_geometry)
+                        self.assertEqual(dlg.statement_button.geometry(), preview_geometry)
+                        details = row.details.strip() if row.details else ""
+                        self.assertEqual(dlg.notes.toPlainText(), details)
+                        self.assertEqual(dlg.notes.isVisible(), bool(details))
+                        if details:
+                            from morv.ui import tokens
+                            line = dlg.notes.fontMetrics().lineSpacing()
+                            padding = tokens.LAYOUT["document_detail_padding"]
+                            self.assertLessEqual(dlg.notes.height(), 3 * line + padding)
+                            if details == "مرتجع تجريبي":
+                                self.assertLessEqual(dlg.notes.height(), line + padding + 2)
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):
                             dlg.preview_selected()
@@ -166,3 +191,28 @@ class PartyAccountUiTest(unittest.TestCase):
                 _settle(self.app)
                 self.assertEqual(len(calls), before, "a fit callback outlived its closed dialog")
         self.assertTrue(all(calls))
+
+    def test_compact_notes_preserve_long_text_and_do_not_change_other_detail_widgets(self):
+        from PySide6.QtCore import Qt
+        from morv.ui import tokens
+        from morv.ui.widgets import document_detail
+
+        note = own_widget(self, document_detail(compact=True))
+        regular = own_widget(self, document_detail())
+        note.resize(380, 100)
+        note.show()
+        note.setPlainText("مرتجع تجريبي")
+        _settle(self.app)
+        line = note.fontMetrics().lineSpacing()
+        padding = tokens.LAYOUT["document_detail_padding"]
+        self.assertLessEqual(note.height(), line + padding + 2)
+        self.assertEqual(note.document().defaultTextOption().textDirection(), Qt.LayoutDirection.RightToLeft)
+        self.assertTrue(note.document().defaultTextOption().alignment() & Qt.AlignmentFlag.AlignRight)
+        long_text = "ملاحظة طويلة للاختبار " * 80
+        note.setPlainText(long_text)
+        _settle(self.app)
+        self.assertEqual(note.toPlainText(), long_text)
+        self.assertGreaterEqual(note.height(), 2 * line + padding)
+        self.assertLessEqual(note.height(), 3 * line + padding)
+        self.assertGreater(note.verticalScrollBar().maximum(), 0)
+        self.assertEqual(regular.minimumHeight(), 0)
