@@ -358,16 +358,21 @@ class SupplierReturnsDialog(HistoryDialog):
     """Purchase returns newest first, of one supplier or of all of them; the selected one can be reversed."""
 
     def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None,
-                 *, with_statement=False, supplier_mobile=""):
+                 *, with_statement=False, supplier_mobile="", invoice_id=None):
+        if invoice_id is not None and (with_statement or not session.can_read("purchases.post")):
+            raise ValueError("لا تملك صلاحية عرض مرتجعات الفاتورة")
         if with_statement and (supplier_id is None or not session.can("reports.view")):
             raise ValueError("لا تملك صلاحية عرض كشف حساب المورد")
         title = f"مرتجعات المورد {supplier_name}" if supplier_id else "مرتجعات الشراء"
+        if invoice_id is not None:
+            title = "مرتجعات الفاتورة"
         if with_statement:
             title = f"مستندات المورد {supplier_name}"
         super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
                          money_columns=(4,), reverse_text="عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
         self._with_statement = with_statement
+        self.invoice_id = invoice_id
         self.document_button = None
         self.view.setColumnHidden(3, supplier_id is not None)
         if with_statement:
@@ -381,6 +386,7 @@ class SupplierReturnsDialog(HistoryDialog):
             self.document_button.setEnabled(False)
             self.document_button.hide()
         empty = ("لا توجد سندات لهذا المورد." if self._with_statement else
+                 "لا توجد مرتجعات لهذه الفاتورة." if self.invoice_id is not None else
                  "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد.")
         self.reload_records(self._records, self.session.con, empty_text=empty)
 
@@ -428,6 +434,9 @@ class SupplierReturnsDialog(HistoryDialog):
                         self.session.con, self.session.user, "purchase_return", document_id)
                     if self.supplier_id is not None and doc.party_id != self.supplier_id:
                         raise ValueError("المرتجع لا يخص المورد المحدد")
+                    if self.invoice_id is not None and not purchase_returns.history(
+                            self.session.con, self.supplier_id, invoice_id=self.invoice_id, return_id=document_id):
+                        raise ValueError("المرتجع لا يخص الفاتورة المحددة")
                     return return_table(doc), print_doc.a4_identity(shop.load(self.session.con))
 
             # The selected return may come from the all-suppliers history.
@@ -468,11 +477,14 @@ class SupplierReturnsDialog(HistoryDialog):
 
     def _records(self, con):
         allowed = users.has_permission(con, self.session.user, "purchases.post")
-        rows = purchase_returns.history(con, self.supplier_id) if allowed or not self._with_statement else ()
+        rows = ()
+        if allowed or (not self._with_statement and self.invoice_id is None):
+            rows = (purchase_returns.history(con, self.supplier_id) if self.invoice_id is None else
+                    purchase_returns.history(con, self.supplier_id, invoice_id=self.invoice_id))
         records = []
         for rid, number, kind, day, name, total, reason, reversed_ in rows:
             label = "مرتجع" if kind == "return" else "عكس مرتجع"
-            reversible = kind == "return" and not reversed_ and allowed
+            reversible = kind == "return" and not reversed_ and self.session.can("purchases.post", con)
             state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
             records.append(HistoryRecord(rid, (number, day, label, name, total, state), reversible, reason))
         if self._with_statement and self.session.can("reports.view", con):

@@ -99,6 +99,42 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
         shown = record_actions(page)
         self.assertIn("إنشاء مرتجع شراء", shown)
 
+    def test_invoice_scoped_history_opens_only_related_whole_documents(self):
+        from unittest.mock import patch
+        from morv.infra import purchase_returns
+        from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+        from tools.record_action_checks import invoke_record_action, record_actions
+        from tests.qt_app import own_widget
+
+        invoice = self._an_invoice()
+        other = self._an_invoice()
+        line = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (invoice.id,)).fetchone()[0]
+        second = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (other.id,)).fetchone()[0]
+        returned = purchase_returns.post_return(
+            self.con, self.admin, request_key="ui-return-scope", supplier_id=self.supplier.id,
+            lines=[purchase_returns.ReturnLine(line, 1), purchase_returns.ReturnLine(second, 1)],
+            reason="مرتجع تجريبي")
+        unrelated = self._an_invoice()
+        before = tuple(self.con.iterdump())
+        page = self._page()
+        page.show_preview_id(invoice.id)
+        actions = record_actions(page)
+        self.assertIn("مرتجعات الفاتورة", actions)
+        self.assertNotIn("إرسال بالبريد", actions)
+
+        def inspect(dialog):
+            self.assertEqual(dialog.invoice_id, invoice.id)
+            self.assertEqual([(r.key, r.cells[4]) for r in dialog.model.rows],
+                             [(returned.id, returned.total)])
+            return 0
+
+        with patch.object(SupplierReturnsDialog, "exec", autospec=True, side_effect=inspect) as opened:
+            invoke_record_action(actions["مرتجعات الفاتورة"])
+            opened.assert_called_once()
+        dlg = own_widget(self, SupplierReturnsDialog(self.session, invoice_id=unrelated.id))
+        self.assertEqual(dlg.model.rows, [])
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_a_cashier_gets_no_return_action_on_an_invoice(self):
         from tools.record_action_checks import record_actions
         from morv.infra import users
@@ -135,5 +171,5 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
             attrs={"size": "205/55r16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial"}))
         return purchasing.post_invoice(
             self.con, self.admin, request_key=uuid.uuid4().hex, supplier_id=self.supplier.id,
-            supplier_invoice_no="SUP-9", invoice_date="2026-01-05",
+            supplier_invoice_no=f"SUP-{uuid.uuid4().hex[:8]}", invoice_date="2026-01-05",
             lines=[PurchaseLine(tire.id, 2, 300000, dot="0124")])

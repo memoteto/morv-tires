@@ -17,7 +17,7 @@ from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
-from morv.infra import purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra import purchase_returns, purchase_view, purchasing, settings, suppliers, treasury_view
 from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.ui import guidance_dialog, icons
@@ -221,11 +221,21 @@ class PurchasesListPage(ListPage):
         if self.session.can("purchases.post"):
             specs.append(("purchase.return.create", "إنشاء مرتجع شراء",
                           lambda: self.open_return(inv), "fa6-boxes-stacked"))
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "purchase_invoice", row_id):
-            specs.append(("purchase.email.documents", "إرسال بالبريد",
-                          lambda: open_documents(self, self.session, "purchase_invoice", row_id), "fa6-envelope"))
+        if self.session.can_read("purchases.post") and purchase_returns.history(
+                self.session.con, invoice_id=row_id):
+            specs.append(("purchase.return.history", "مرتجعات الفاتورة",
+                          lambda: self.preview_returns(row_id), "fa6-clock"))
         self.record_feature_actions(specs, compact=True, spaced_icons=True)
+
+    def preview_returns(self, invoice_id):
+        if not self.session.can_read("purchases.post"):
+            return
+        dialog = SupplierReturnsDialog(self.session, parent=self, invoice_id=invoice_id)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+        self.reload(keep_id=invoice_id)
 
     def preview_invoice(self, invoice_id):
         from datetime import datetime

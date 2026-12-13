@@ -286,11 +286,11 @@ class EmailDocumentPicker(Modal):
         self.accept()
 
 
-def can_open(session, scope, identity):
+def can_open(session, scope, identity, *, kinds=None):
     if session.readonly or session.trial_demo:
         return False
     try:
-        return bool(email_documents.choices(session.con, session.user, scope, identity))
+        return bool(email_documents.choices(session.con, session.user, scope, identity, kinds=kinds))
     except (EmailError, ValueError, LookupError, DatabaseFailure):
         return False
 
@@ -309,11 +309,11 @@ def open_ref(parent, session, ref):
         dlg.deleteLater()
 
 
-def open_documents(parent, session, scope, identity, *, revision=None):
+def open_documents(parent, session, scope, identity, *, revision=None, kinds=None):
     if session.readonly or session.trial_demo:
         return
     try:
-        choices = email_documents.choices(session.con, session.user, scope, identity)
+        choices = email_documents.choices(session.con, session.user, scope, identity, kinds=kinds)
         if revision is not None:
             choices = tuple((ref, label) for ref, label in choices if ref.revision == revision)
         if not choices:

@@ -95,14 +95,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
             self._fit_history_content()
 
     def print_statement(self):
-        def load():
-            with read_snapshot(self.session.con):
-                if not self.session.can_read("installments.manage"):
-                    raise ValueError("لا تملك صلاحية الاطلاع على العقد")
-                view = installment_view.collection_view(self.session.con, self.contract_id)
-                return printing.installment_statement_document(view), print_doc.a4_identity(shop.load(self.session.con))
-
-        printing.open_reviewed_document(self, self.session, load)
+        printing.open_installment_statement(self, self.session, self.contract_id)
 
     def update_selection(self, *_args):
         self.print_button.setEnabled(self.selected() is not None and self.session.can_read("installments.manage"))

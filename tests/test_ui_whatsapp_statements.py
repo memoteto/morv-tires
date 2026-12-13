@@ -104,9 +104,11 @@ class StatementWhatsAppUiTest(unittest.TestCase):
     def test_party_actions_share_a_row_and_keep_independent_access(self):
         from dataclasses import replace
 
-        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtCore import QDate, QPoint, QRect, Qt
         from morv.infra import users, whatsapp
         from morv.ui.customers_page import CustomersPage
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+        from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
         from morv.ui.suppliers_page import SuppliersPage
         from tests.qt_app import wait_until
         from tools.ui_audit import _settle
@@ -122,9 +124,39 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         f = self.fixture
         self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
         self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        labels = ("سجل التواصل", "كشف حساب واتساب")
-        for kind, cls, identity in (("customer", CustomersPage, f.customer),
-                                    ("supplier", SuppliersPage, f.supplier)):
+        def check_statement(page, dialog_type, kind, identity, available):
+            completed = []
+
+            def inspect_account(dialog):
+                panel = dialog.statement_panel
+                panel.period_filter.setCurrentIndex(panel.period_filter.findData("custom"))
+                panel.date_from.setDate(QDate(2026, 11, 1))
+                panel.date_to.setDate(QDate(2026, 11, 30))
+                with patch("morv.ui.printing.ReportPreview") as preview, patch(
+                        "morv.ui.whatsapp_documents.open_statement_whatsapp") as opened:
+                    dialog.statement_button.click()
+                    preview.assert_called_once()
+                    entries = preview.return_value.add_document_menu.call_args.args[2]
+                    actions = {label: callback for label, callback, _enabled, _icon in entries}
+                    self.assertEqual("واتساب" in actions, available)
+                    if available:
+                        actions["واتساب"]()
+                        opened.assert_called_once_with(preview.return_value, self.session, kind, identity,
+                                                       period=("2026-11-01", "2026-11-30"))
+                    else:
+                        opened.assert_not_called()
+                completed.append(True)
+                return 0
+
+            with patch.object(dialog_type, "exec", autospec=True, side_effect=inspect_account) as opened:
+                invoke_record_action(record_actions(page)["كشف الحساب"])
+                opened.assert_called_once()
+            self.assertEqual(completed, [True], "Qt callback did not complete all statement assertions")
+
+        labels = ("سجل التواصل", "كشف الحساب")
+        for kind, cls, identity, dialog_type in (
+                ("customer", CustomersPage, f.customer, CustomerDocumentsDialog),
+                ("supplier", SuppliersPage, f.supplier, SupplierReturnsDialog)):
             with self.subTest(kind=kind):
                 page = own_widget(self, cls(self.session))
                 page.resize(1366, 728)
@@ -147,9 +179,8 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                     invoke_record_action(history)
                     opened.assert_called_once()
                     self.assertEqual(opened.call_args.args[:4], (page, self.session, kind, identity))
-                with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_statement_whatsapp") as opened:
-                    invoke_record_action(statement)
-                    opened.assert_called_once_with(page, self.session, kind, identity)
+                self.assertNotIn("كشف حساب واتساب", actions)
+                check_statement(page, dialog_type, kind, identity, True)
 
                 grid = first.parentWidget().layout()
                 page._arrange_actions(max(first.sizeHint().width(), more.sizeHint().width()))
@@ -163,14 +194,17 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 try:
                     page.show_preview_id(identity)
                     self.assertIn(labels[0], record_actions(page))
-                    self.assertNotIn(labels[1], record_actions(page))
+                    self.assertIn(labels[1], record_actions(page))
+                    check_statement(page, dialog_type, kind, identity, False)
                 finally:
                     whatsapp.save(f.con, f.admin, base, expected=disabled)
 
                 users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
                 try:
                     page.show_preview_id(identity)
-                    self.assertTrue(set(labels).isdisjoint(record_actions(page)))
+                    self.assertNotIn(labels[0], record_actions(page))
+                    self.assertIn(labels[1], record_actions(page))
+                    check_statement(page, dialog_type, kind, identity, False)
                 finally:
                     users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
                 page.close()

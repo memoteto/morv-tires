@@ -13,7 +13,7 @@ from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.db.connection import DatabaseFailure
-from morv.ui.widgets import menu_button, space_button_icon
+from morv.ui.widgets import icon_button, menu_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
 from morv.ui import icons, print_doc, report_export, tokens
@@ -24,7 +24,7 @@ class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
 
 
-def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None):
+def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
     from morv.infra import email_documents, whatsapp_receipts, whatsapp_returns
     from morv.ui.email_documents import open_ref
@@ -64,12 +64,15 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
         else:
             owner = target.customer_id if receipt else target.party_id
             if owner == party_id:
-                def whatsapp():
-                    if session.can("whatsapp.communicate"):
-                        checked(lambda: opener(dialog, session, kind, identity, party_id))
-                    else:
-                        dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
-                entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
+                whatsapp_action = lambda: opener(dialog, session, kind, identity, party_id)
+
+    if whatsapp_action is not None and session.can("whatsapp.communicate"):
+        def whatsapp():
+            if session.can("whatsapp.communicate"):
+                checked(whatsapp_action)
+            else:
+                dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
+        entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
 
     return dialog.add_document_menu("إرسال", "fa6-share-nodes", entries)
 
@@ -90,7 +93,12 @@ def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_re
         else:
             dialog = PrintPreview(parent, identity, doc, allow_export=True, review=review)
     except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
-        parent.notice.show_message(str(error))
+        notice = getattr(parent, "notice", None)
+        if notice is not None:
+            notice.show_message(str(error))
+        else:
+            from morv.ui.widgets import info
+            info(parent, "معاينة المستند", str(error), error=True)
         return
     try:
         add_reviewed_sharing(dialog, session, review, email_ref=email_ref, whatsapp_ref=whatsapp_ref)
@@ -208,6 +216,21 @@ def installment_statement_document(view):
         contact_in_header=True)
 
 
+def open_installment_statement(parent, session, contract_id):
+    from morv.infra import installment_view, shop
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+
+    def load():
+        with read_snapshot(session.con):
+            if not session.can_read("installments.manage"):
+                raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+            view = installment_view.collection_view(session.con, contract_id)
+            return installment_statement_document(view), print_doc.a4_identity(shop.load(session.con))
+
+    open_reviewed_document(parent, session, load, email_ref=Ref("installment_schedule", contract_id))
+
+
 def installment_contract_document(contract, *, combined=False) -> print_doc.Document:
     buyer = (("الاسم", contract.customer_name), ("الرقم القومي", contract.national_id),
              ("الموبايل", contract.customer_mobile), ("العنوان", contract.address),
@@ -317,7 +340,7 @@ class _PagedPreview(Modal):
             self.print_btn.clicked.connect(print_action)
         else:
             self.print_btn.hide()
-        self.zoom_btn = QPushButton("تكبير")
+        self.zoom_btn = icon_button("تكبير", "fa6-expand")
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.toggled.connect(self._zoom_changed)
         self.previous_btn = QPushButton("السابقة")
@@ -371,7 +394,8 @@ class _PagedPreview(Modal):
         sync()
         return button, actions
 
-    def _zoom_changed(self, *_args):
+    def _zoom_changed(self, checked):
+        self.zoom_btn.setIcon(icons.icon("fa6-compress" if checked else "fa6-expand", tokens.ICON_MUTED, 18))
         self._fit_window()
         self._fit_page()
 

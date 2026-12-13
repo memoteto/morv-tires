@@ -304,52 +304,41 @@ class ContractsPage(ListPage):
                           lambda: self.preview_statement(row_id), "fa6-file-pdf"))
         if reminder is not None:
             specs.append(reminder)
-        if can_open(self.session, "installment_schedule", row_id):
-            specs.append(("installment.email.documents", "إرسال بالبريد",
-                          lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))
+        reminder_kinds = ("installment_reminder",)
+        if can_open(self.session, "installment_schedule", row_id, kinds=reminder_kinds):
+            specs.append(("installment.email.documents", "تذكير بالبريد",
+                          lambda: open_documents(self, self.session, "installment_schedule", row_id,
+                                                 kinds=reminder_kinds), "fa6-envelope"))
         self.record_feature_actions(specs, more=("المزيد", "fa6-chevron-left", [
             ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True, "fa6-file-pdf"),
             ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
              lambda: self.preview_contract(row_id, combined=True), True, "fa6-calendar"),
+            ("installment.original_schedule.print", "جدول الأقساط الأصلي",
+             lambda: self.preview_contract(row_id, original_schedule=True), True, "fa6-calendar"),
         ]), compact=True, spaced_icons=True)
 
     def preview_statement(self, contract_id):
-        from morv.infra import shop
-        from morv.ui import print_doc, printing
-        view = installment_view.collection_view(self.session.con, contract_id)
-        identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_statement_document(view), allow_export=True).exec()
+        from morv.ui import printing
+        printing.open_installment_statement(self, self.session, contract_id)
 
-    def preview_contract(self, contract_id, *, combined=False):
+    def preview_contract(self, contract_id, *, combined=False, original_schedule=False):
         from morv.infra import shop
         from morv.ui import print_doc, printing
-        from morv.infra.db.connection import DatabaseFailure
+        from morv.infra.db.connection import read_snapshot
         from morv.infra.email_documents import Ref
-        from morv.ui.widgets import info
 
-        contract = installment_view.get_contract(self.session.con, contract_id)
-        identity = print_doc.a4_identity(shop.load(self.session.con))
+        def load():
+            with read_snapshot(self.session.con):
+                if not self.session.can_read("installments.manage"):
+                    raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+                contract = installment_view.get_contract(self.session.con, contract_id)
+                doc = (printing.installment_schedule_document(contract) if original_schedule else
+                       printing.installment_contract_document(contract, combined=combined))
+                return doc, print_doc.a4_identity(shop.load(self.session.con))
 
-        def review():
-            if not self.session.can_read("installments.manage"):
-                raise ValueError("لا تملك صلاحية الاطلاع على العقد")
-            if (installment_view.get_contract(self.session.con, contract_id) != contract
-                    or print_doc.a4_identity(shop.load(self.session.con)) != identity):
-                raise ValueError("تغير العقد أو بيانات المحل؛ أعد فتح المعاينة")
-
-        try:
-            review()
-        except (ValueError, LookupError, DatabaseFailure) as error:
-            info(self, "معاينة العقد", str(error), error=True)
-            return
-        dialog = printing.PrintPreview(self, identity, printing.installment_contract_document(contract, combined=combined),
-                                       allow_export=True, review=review)
-        ref = Ref("installment_bundle" if combined else "installment_contract", contract_id)
-        printing.add_reviewed_sharing(dialog, self.session, review, email_ref=ref)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
+        kind = ("installment_original_schedule" if original_schedule else
+                "installment_bundle" if combined else "installment_contract")
+        printing.open_reviewed_document(self, self.session, load, email_ref=Ref(kind, contract_id))
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
