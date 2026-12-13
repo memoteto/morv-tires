@@ -1,0 +1,5 @@
+source_ref=ui/compact-record-actions
+source_sha=f604a46f869cbe264f454c8fe4c89860bb5809b5
+checkout_sha=1bb39681ef8e01f6f869b470c735332a709a8d7b
+run_id=49065722814
+run_attempt=1
