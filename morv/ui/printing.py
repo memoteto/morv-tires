@@ -83,6 +83,16 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
             if owner == party_id:
                 whatsapp_action = lambda: opener(dialog, session, kind, identity, party_id)
 
+    if (whatsapp_action is None and email_ref is not None
+            and email_ref.kind in ("customer_statement", "supplier_statement")
+            and session.can("whatsapp.communicate")):
+        from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
+
+        party = email_ref.kind.removesuffix("_statement")
+        if can_preview_statement(session, party, email_ref.id):
+            whatsapp_action = lambda: open_statement_whatsapp(
+                dialog, session, party, email_ref.id, period=(email_ref.start, email_ref.end))
+
     if (whatsapp_action is None and email_ref is not None and email_ref.kind == "sale"
             and session.can("whatsapp.communicate")):
         from morv.infra.whatsapp_documents import sale_recipient

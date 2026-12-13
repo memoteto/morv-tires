@@ -1,14 +1,15 @@
 """One permission-scoped account register for customers and suppliers."""
 from datetime import date
 
-from PySide6.QtCore import QSignalBlocker, QTimer
+from PySide6.QtCore import QSignalBlocker, QTimer, Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import party_account
-from morv.infra.db.connection import DatabaseFailure
-from morv.ui import icons, tokens
+from morv.infra import party_account, party_ledger, shop
+from morv.infra.db.connection import DatabaseFailure, read_snapshot
+from morv.infra.email_documents import Ref
+from morv.ui import icons, print_doc, printing, tokens
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import PartyStatementPanel
 from morv.ui.document_table import PagedDocumentTableDialog
@@ -59,6 +60,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.name, self.mobile = name, ""
         self.offset, self.changed = 0, False
         self._loading, self._pending = False, False
+        self._data, self._params, self._types = None, None, {}
         self.identity = muted(name)
         self.body.addWidget(self.identity)
         self.body.addWidget(muted("الأرصدة الحالية (ج.م) · لا تتغير بتصفية المستندات"))
@@ -70,28 +72,36 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
                               QLineEdit.ActionPosition.LeadingPosition)
+        self.mode_filter = QComboBox()
+        default_mode = "all" if party == "customer" else "2110"
+        self.mode_filter.addItem(party_ledger.MODES[default_mode], default_mode)
         self.kind_filter = QComboBox()
         self.kind_filter.addItem("جميع العمليات", "")
         self.period_filter = QComboBox()
         for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
-                           ("custom", "فترة مخصصة")):
+                           ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
             self.period_filter.addItem(label, key)
-        self.body.addWidget(AdaptiveFields([field("البحث", self.search), field("نوع العملية", self.kind_filter),
-                                           field("الفترة الزمنية", self.period_filter)], max_columns=3))
+        self.order_filter = QComboBox()
+        self.order_filter.addItem("الأحدث أولًا", "newest")
+        self.order_filter.addItem("الأقدم أولًا", "oldest")
+        self.body.addWidget(AdaptiveFields([
+            field("نوع الحساب", self.mode_filter), field("نوع العملية", self.kind_filter),
+            field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
+            field("الترتيب", self.order_filter),
+        ], max_columns=5))
         self.date_from, self.date_to = DateEdit(), DateEdit()
         self.date_from.setText(date.today().replace(day=1).isoformat())
         self.date_to.setText(date.today().isoformat())
         self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
         self.body.addWidget(self.dates)
         self.dates.hide()
+        self.period_summary = muted("")
+        self.body.addWidget(self.period_summary)
+        self.period_summary.hide()
         self.count = muted("")
         self.body.addWidget(self.count)
-        self.model = TupleModel([
-            ("التاريخ", lambda row: ltr(row.day)), ("رقم المستند", lambda row: ltr(row.number)),
-            ("العملية", _operation), ("قيمة المستند", lambda row: ltr(fmt(row.amount))),
-            ("الحالة", lambda row: row.state),
-        ])
-        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 4, 3: 2, 4: 2},
+        self.model = TupleModel(self._columns(default_mode))
+        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 4, 3: 2, 4: 2, 5: 2},
                                          multiline_rows=True)
         self.reference = document_detail()
         self.body.addWidget(self.reference)
@@ -104,8 +114,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             ("العقد والجدول", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
             ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
-        self.statement_button = icon_button("كشف حساب الآجل" if party == "customer" else "كشف الحساب المحاسبي",
-                                           "fa6-eye")
+        self.statement_button = icon_button("معاينة الكشف", "fa6-eye")
         self.statement_button.clicked.connect(self.open_statement)
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
@@ -115,15 +124,39 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.search_timer = QTimer(self, singleShot=True, interval=200)
         self.search_timer.timeout.connect(self.reset_filter)
         self.search.textChanged.connect(self._search_changed)
+        self.mode_filter.currentIndexChanged.connect(self.change_mode)
         self.kind_filter.currentIndexChanged.connect(self.reset_filter)
         self.period_filter.currentIndexChanged.connect(self.reset_filter)
+        self.order_filter.currentIndexChanged.connect(self.reset_filter)
         self.date_from.textChanged.connect(self.reset_filter)
         self.date_to.textChanged.connect(self.reset_filter)
         self.view.doubleClicked.connect(lambda _index: self.preview_selected())
         self.reload()
 
+    def _columns(self, mode):
+        common = [("التاريخ", lambda row: ltr(row.day)),
+                  ("رقم المستند", lambda row: ltr(row.number))]
+        if mode == "all":
+            return common + [("العملية", _operation), ("قيمة المستند", lambda row: ltr(fmt(row.amount))),
+                             ("نوع الحساب", lambda row: self._types.get(row.key, "—")),
+                             ("الحالة", lambda row: row.state)]
+        return common + [("العملية", lambda row: row.label),
+                         ("مدين", lambda row: ltr(fmt(row.debit)) if row.debit else "—"),
+                         ("دائن", lambda row: ltr(fmt(row.credit)) if row.credit else "—"),
+                         ("الرصيد", lambda row: ltr(fmt(row.balance)))]
+
+    def change_mode(self, *_args):
+        with QSignalBlocker(self.kind_filter):
+            self.kind_filter.setCurrentIndex(0)
+        self.reset_filter()
+
+    def _selected_document(self):
+        row = self.selected()
+        return row.document if isinstance(row, party_ledger.Movement) else row
+
     def _search_changed(self, *_args):
         self.view.clearSelection()
+        self.statement_button.setEnabled(False)
         self.search_timer.start()
 
     def reset_filter(self, *_args):
@@ -139,11 +172,18 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             return today.isoformat(), today.isoformat()
         if period == "month":
             return today.replace(day=1).isoformat(), today.isoformat()
+        if period == "previous":
+            from datetime import timedelta
+
+            last = today.replace(day=1) - timedelta(days=1)
+            return last.replace(day=1).isoformat(), last.isoformat()
         if period == "custom":
             return self.date_from.text(), self.date_to.text()
         return "", ""
 
     def reload(self):
+        self._data = None
+        self.period_summary.hide()
         self.view.clearSelection()
         self.model.reset_rows([])
         self.update_selection()
@@ -157,12 +197,14 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.notice.show_message("")
         self.count.setText("جارٍ تحميل العمليات…")
         start, end = self._period()
-        kind, query, offset = self.kind_filter.currentData(), self.search.text(), self.offset
+        mode = self.mode_filter.currentData()
+        kind, query, offset = self.kind_filter.currentData() or "", self.search.text(), self.offset
+        params = dict(mode=mode, kind=kind, query=query, start=start, end=end, offset=offset,
+                      limit=self.PAGE_SIZE, oldest=self.order_filter.currentData() == "oldest")
         by = self.session.user
 
         def fetch(con):
-            return party_account.page(con, by, self.party, self.party_id, kind=kind or "",
-                                      query=query, start=start, end=end, offset=offset, limit=self.PAGE_SIZE)
+            return party_ledger.page(con, by, self.party, self.party_id, **params)
 
         def loaded(data, error):
             self._loading = False
@@ -176,20 +218,41 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                 self.notice.show_message("تعذّر تحميل الحساب: " + error)
                 self.set_page_records([], "تعذّر تحميل العمليات")
                 return
-            self.name, self.mobile = data.name, data.mobile
-            self.identity.setText(data.name + (" · " + ltr(data.mobile) if data.mobile else ""))
+            self.name, self.mobile = data.account.name, data.account.mobile
+            self.identity.setText(self.name + (" · " + ltr(self.mobile) if self.mobile else ""))
+            with QSignalBlocker(self.mode_filter):
+                self.mode_filter.clear()
+                for key in data.modes:
+                    self.mode_filter.addItem(party_ledger.MODES[key], key)
+                self.mode_filter.setCurrentIndex(self.mode_filter.findData(mode))
             with QSignalBlocker(self.kind_filter):
                 self.kind_filter.clear()
                 self.kind_filter.addItem("جميع العمليات", "")
                 for key in data.kinds:
                     self.kind_filter.addItem(party_account.LABELS[key], key)
+                if mode != "all":
+                    self.kind_filter.addItem("الحركات المدينة", "debit")
+                    self.kind_filter.addItem("الحركات الدائنة", "credit")
                 self.kind_filter.setCurrentIndex(max(0, self.kind_filter.findData(kind)))
-            for i, (label, value) in enumerate(zip(self.metrics.values(), data.metrics, strict=True)):
+            for i, (label, value) in enumerate(zip(self.metrics.values(), data.account.metrics, strict=True)):
                 text = (ltr(fmt(value)) if self.party == "customer" and i == 2 and value is not None
                         else _amount(value, supplier=self.party == "supplier"))
                 label.setText(text)
                 label.setToolTip(text)
-            self.set_page_records(data.records, "لا توجد عمليات مطابقة")
+            self._data, self._params, self._types = data, params, data.types
+            self.model.columns = self._columns(mode)
+            self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(self.model.columns) - 1)
+            if data.period is not None:
+                period = data.period
+                self.period_summary.setText(
+                    f"رصيد أول المدة: {ltr(fmt(period.opening))} · مدين: {ltr(fmt(period.debit_total))}"
+                    f" · دائن: {ltr(fmt(period.credit_total))} · الرصيد الختامي: {ltr(fmt(period.closing))}"
+                    " · الكشف يشمل كامل الفترة")
+                self.period_summary.show()
+            self.search.setPlaceholderText("رقم المستند أو مرجعه أو ملاحظاته" if mode == "all"
+                                           else "رقم المستند أو العملية")
+            self.statement_button.setText("معاينة كشف العمليات" if mode == "all" else "معاينة الكشف")
+            self.set_page_records(data.rows, "لا توجد عمليات مطابقة")
             self.next.setEnabled(data.has_more)
             multiple = self.offset > 0 or data.has_more
             self.next.setVisible(multiple)
@@ -198,7 +261,8 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         run_async(fetch, loaded, self, self.session.con)
 
     def update_selection(self, *_args):
-        row = self.selected()
+        row = self._selected_document()
+        self.statement_button.setEnabled(self._data is not None and not self._loading)
         enabled = False
         if row is not None and not self._loading:
             try:
@@ -220,7 +284,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.reference.setVisible(bool(details))
 
     def preview_selected(self, _checked=False, *, contract_kind="installment_bundle"):
-        row = self.selected()
+        row = self._selected_document()
         if row is None or self._loading or self.search_timer.isActive():
             return
         try:
@@ -229,17 +293,28 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             self.notice.show_message(str(error))
 
     def open_statement(self):
-        if self.party == "supplier" and not self.session.can("reports.view"):
-            self.notice.show_message("لا تملك صلاحية عرض كشف الحساب")
+        data = self._data
+        if data is None or self._loading or self.search_timer.isActive():
             return
-        dialog = PartyStatementDialog(self.session, self.party, self.party_id, self.name, self, mobile=self.mobile)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
+        params = dict(self._params)
+        mode = params["mode"]
+        report_params = {k: v for k, v in params.items() if k not in ("limit", "offset")}
+        ref = (Ref(f"{self.party}_statement", self.party_id, start=data.period.start, end=data.period.end)
+               if mode in ("1310", "2110") else None)
+
+        def load():
+            with read_snapshot(self.session.con):
+                current = party_ledger.page(self.session.con, self.session.user, self.party, self.party_id, **params)
+                if current != data:
+                    raise ValueError("تغير الحساب؛ حدّث البيانات ثم أعد المعاينة")
+                table = party_ledger.report(self.session.con, self.session.user, self.party, self.party_id,
+                                            **report_params)
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        printing.open_reviewed_document(self, self.session, load, email_ref=ref)
 
     def reverse_selected(self):
-        row = self.selected()
+        row = self._selected_document()
         if row is None or self._loading or self.search_timer.isActive() or not self.reverse_btn.isEnabled():
             return
         try:

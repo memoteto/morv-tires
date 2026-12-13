@@ -104,7 +104,7 @@ _SQL = {
     ),
     "opening_balance": (
         "SELECT 'opening_balance',o.id,o.number,o.opening_date,sum(l.amount),o.kind,'',"
-        "coalesce(original.number,''),EXISTS(SELECT 1 FROM opening_balances x WHERE x.reverses_id=o.id),0,'',min(l.journal_entry_id) "
+        "coalesce(original.number,''),EXISTS(SELECT 1 FROM opening_balances x WHERE x.reverses_id=o.id),0,'',NULL "
         "FROM opening_balance_lines l JOIN opening_balances o ON o.id=l.opening_id "
         "LEFT JOIN opening_balances original ON original.id=o.reverses_id "
         "WHERE l.{party}_id=:party GROUP BY o.id"

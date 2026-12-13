@@ -3,7 +3,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date
 
-from morv.infra import customer_deposits, ledger, party_account, reports, statement_document
+from morv.infra import customer_deposits, ledger, party_account, reports, statement_document, supplier_statement
 from morv.infra.db.connection import read_snapshot
 
 MODES = {"all": "جميع العمليات", "1310": "الآجل", "1320": "التقسيط",
@@ -53,6 +53,8 @@ class Period:
     debit_total: int
     credit_total: int
     closing: int
+    start: str
+    end: str
 
 
 @dataclass(frozen=True)
@@ -90,8 +92,13 @@ def _effects(con, party, identity, kinds, accounts, keys=()):
     params = {"party": identity, **{f"account{i}": account for i, account in enumerate(accounts)}}
     placeholders = ",".join(f":account{i}" for i in range(len(accounts)))
     sql = ("WITH " + party_account.document_sources(party, kinds)
-           + " SELECT d.kind,d.id,d.number,e.entry_date,d.variant,l.account_code,"
-           "sum(l.debit),sum(l.credit),e.id FROM docs d "
+           + ", owned(kind,id,number,variant,entry_id) AS ("
+           "SELECT kind,id,number,variant,entry_id FROM docs WHERE kind<>'opening_balance' "
+           "UNION ALL SELECT d.kind,d.id,d.number,d.variant,o.journal_entry_id "
+           "FROM docs d JOIN opening_balance_lines o ON o.opening_id=d.id "
+           f"AND o.{party}_id=:party WHERE d.kind='opening_balance') "
+           "SELECT d.kind,d.id,d.number,e.entry_date,d.variant,l.account_code,"
+           "sum(l.debit),sum(l.credit),e.id FROM owned d "
            "JOIN journal_entries e ON e.id=d.entry_id AND e.status='posted' "
            "JOIN journal_lines l ON l.entry_id=e.id "
            "WHERE l.account_code IN (" + placeholders + ") ")
@@ -132,7 +139,9 @@ def _period_rows(con, party, identity, mode, start, end):
         debit += dr
         credit += cr
         rows.append(Movement(kind, key, number, day, variant, dr, cr, balance))
-    return Period(opening, debit, credit, balance), tuple(rows)
+    first = start or (rows[0].day if rows else end or date.today().isoformat())
+    last = end or max(date.today().isoformat(), first, rows[-1].day if rows else "")
+    return Period(opening, debit, credit, balance, first, last), tuple(rows)
 
 
 def _filtered(rows, kind, query, oldest):
@@ -160,6 +169,14 @@ def page(con, by, party, identity, *, mode="all", kind="", query="", start="", e
             return ViewPage(account, ("all", *modes), allowed, rows,
                             _types(con, party, identity, allowed, modes, rows), None, len(records) > limit)
         period, movements = _period_rows(con, party, identity, mode, start, end)
+        if mode == "2110":
+            balances = supplier_statement.balances_as_of(con, period.end)
+            if None in balances or balances.get(identity, 0) != period.closing:
+                raise ValueError("كشف حساب المورد لا يطابق الدفتر؛ راجع الحركات")
+        if not end:
+            index = {"1310": 0, "1320": 1, "2340": 2, "2110": 0}[mode]
+            if period.closing != account.metrics[index]:
+                raise ValueError("كشف الحساب لا يطابق الرصيد الحالي؛ راجع الحركات")
         matches = _filtered(movements, kind, query, oldest)
         rows = matches[offset:offset+limit]
         keys = tuple(row.key for row in rows)
@@ -200,10 +217,8 @@ def report(con, by, party, identity, *, mode, start="", end="", kind="", query="
         summary, movements = _period_rows(con, party, identity, mode, start, end)
         if mode in ("1310", "2110"):
             # Preserve the original external document and its consent scope.
-            first = start or (movements[0].day if movements else date.today().isoformat())
-            last = end or max(date.today().isoformat(), movements[-1].day if movements else "")
             _, _, original, _, table = statement_document.build(
-                con, party, identity, account.name, first, last)
+                con, party, identity, account.name, summary.start, summary.end)
             if (original.opening, original.debit_total, original.credit_total, original.closing) != (
                     summary.opening, summary.debit_total, summary.credit_total, summary.closing):
                 raise ValueError("كشف الحساب لا يطابق الدفتر؛ راجع الحركات")
