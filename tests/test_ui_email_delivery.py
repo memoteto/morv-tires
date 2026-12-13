@@ -50,9 +50,11 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
         from morv.ui.customers_page import CustomersPage
         from morv.ui.deposit_dialogs import CustomerDocumentsDialog
         from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+        from morv.ui.party_account_dialog import PartyAccountDialog
         from morv.ui.session import Session
         from morv.ui.suppliers_page import SuppliersPage
         from tests.qt_app import wait_until
+        from tools.ui_audit import _settle
         from tools.record_action_checks import invoke_record_action, record_actions
 
         self.app = get_app()
@@ -108,6 +110,28 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
             statement_ref = email_documents.Ref(f"{kind}_statement", party.id,
                 start=date.today().replace(day=1).isoformat(), end=self.today)
             verify(dialog.statement_button.click, "ReportPreview", statement_ref)
+            account = own_widget(self, PartyAccountDialog(session, kind, party.id, party.name))
+            account.show()
+            account.mode_filter.setCurrentIndex(account.mode_filter.findData("1310" if kind == "customer" else "2110"))
+            account.period_filter.setCurrentIndex(account.period_filter.findData("month"))
+            _settle(self.app)
+            prepared = email_documents.prepare(self.con, self.admin, statement_ref)
+            self.assertEqual(account.statement_report_actions().table, prepared.document)
+            self.assertIn("البريد الإلكتروني", account.send_actions)
+            with patch("morv.ui.printing.ReportPreview") as preview, patch(
+                    "morv.ui.email_documents.open_ref") as opened:
+                account.send_actions["البريد الإلكتروني"].trigger()
+                opened.assert_called_once_with(account, session, statement_ref)
+                preview.assert_not_called()
+                opened.reset_mock()
+                session.trial_demo = True
+                try:
+                    account.send_actions["البريد الإلكتروني"].trigger()
+                    opened.assert_not_called()
+                finally:
+                    session.trial_demo = False
+            self.assertTrue(account.isVisible())
+            account.close()
             dialog._statement_tabs.setCurrentIndex(1)
             self.assertTrue(wait_until(lambda dialog=dialog: not dialog._loading))
             row = next(i for i, record in enumerate(dialog.model.rows) if record.key == key)
