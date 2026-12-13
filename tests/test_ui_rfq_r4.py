@@ -245,6 +245,7 @@ class ReceiptUiTest(unittest.TestCase):
         from morv.infra.db.connection import transaction
         from morv.ui.rfq_documents_dialog import SavedDocumentsDialog
         from morv.ui.rfq_page import RfqPage
+        from tools.ui_audit import _settle
 
         con, by = self.f.con, self.f.by
         offer_id, revision = self.f.f.a.offer_id, self.f.quote
@@ -300,6 +301,21 @@ class ReceiptUiTest(unittest.TestCase):
         dialog.show()
         self.assertTrue(wait_until(lambda: not dialog._source.isNull()
                                   and dialog.preview_area.isVisible()))
+
+        def geometry():
+            return dict(window=dialog.rect().getRect(),
+                        screen=dialog.screen().availableGeometry().getRect(),
+                        footer=QRect(dialog.footer.mapTo(dialog, QPoint()), dialog.footer.size()).getRect(),
+                        window_pending=dialog._window_timer.isActive(), fit_pending=dialog._fit_timer.isActive(),
+                        buttons={b.text(): QRect(b.mapTo(dialog, QPoint()), b.size()).getRect()
+                                 for b in dialog.footer.findChildren(QPushButton) if b.isVisible()})
+
+        print(f"RFQ preview before layout barrier: {geometry()}", flush=True)
+        # The image is ready before showEvent's deferred fit and layout have completed.
+        _settle(self.app)
+        print(f"RFQ preview after layout barrier: {geometry()}", flush=True)
+        self.assertFalse(dialog._window_timer.isActive())
+        self.assertFalse(dialog._fit_timer.isActive())
         self.assertEqual(dialog.preview_table, table)
         self.assertFalse(dialog.internal)
         self.assertGreater(dialog.preview_area.viewport().height(), 0)
@@ -312,6 +328,7 @@ class ReceiptUiTest(unittest.TestCase):
             self.assertTrue(dialog.rect().contains(bounds), (control.text(), bounds, dialog.size()))
             self.assertTrue(control.visibleRegion().contains(control.rect()), control.text())
             self.assertFalse(control.icon().isNull(), control.text())
+        self.assertTrue(dialog.screen().availableGeometry().contains(dialog.frameGeometry()))
         dialog.hide()
         self.assertEqual(before, self.f.snapshot())
 
