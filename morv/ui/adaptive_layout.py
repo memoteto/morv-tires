@@ -407,7 +407,8 @@ class AdaptiveTableColumns(QObject):
 
 
 class AdaptiveFields(QWidget):
-    def __init__(self, fields, *, minimum_width=None, max_columns=2, column_weights=()):
+    def __init__(self, fields, *, minimum_width=None, max_columns=2, column_weights=(),
+                 vertical_spacing=None):
         super().__init__()
         self.fields = tuple(fields)
         self.max_columns = max(1, max_columns)
@@ -418,6 +419,8 @@ class AdaptiveFields(QWidget):
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(LAYOUT["pane_gap"])
+        if vertical_spacing is not None:
+            self.grid.setVerticalSpacing(vertical_spacing)
         self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         for i, widget in enumerate(self.fields):

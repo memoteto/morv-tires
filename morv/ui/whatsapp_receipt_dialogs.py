@@ -61,9 +61,9 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.statement_model.reset_rows(view.rows)
         self.statement_view = self.read_only_table(self.statement_model, self.body,
                                                    {0: 1, 1: 2, 2: 2, 3: 2, 4: 2, 5: 2})
-        self.statement_button = icon_button("طباعة كشف الحساب", "fa6-print")
+        self.statement_button = icon_button("معاينة كشف الحساب", "fa6-eye")
         self.statement_button.clicked.connect(self.print_statement)
-        self.print_button = icon_button("معاينة الإيصال", "fa6-print")
+        self.print_button = icon_button("معاينة الإيصال", "fa6-eye")
         self.print_button.clicked.connect(self.print_selected)
         self.add_page_footer(self.print_button, extra_actions=(self.statement_button,), compact=True)
         self.tabs.currentChanged.connect(self.change_tab)

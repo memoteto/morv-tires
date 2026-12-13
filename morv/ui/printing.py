@@ -26,9 +26,9 @@ class PrintError(RuntimeError):
 
 def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
-    from morv.infra import email_documents, whatsapp_receipts, whatsapp_returns
+    from morv.infra import email_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
     from morv.ui.email_documents import open_ref
-    from morv.ui.whatsapp_documents import open_receipt_whatsapp, open_return_whatsapp
+    from morv.ui.whatsapp_documents import open_receipt_whatsapp, open_return_whatsapp, open_shared_whatsapp
 
     def checked(action):
         try:
@@ -52,11 +52,28 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
                     dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
             entries.append(("البريد الإلكتروني", email, True, "fa6-envelope"))
 
+    if (whatsapp_ref is None and email_ref is not None and email_ref.kind in shared_documents.KINDS
+            and session.can("whatsapp.communicate")):
+        try:
+            target = whatsapp_shared_documents.recipient(session.con, session.user, email_ref.kind, email_ref.id)
+        except (WhatsAppError, DatabaseFailure):
+            pass
+        else:
+            whatsapp_action = lambda: open_shared_whatsapp(
+                dialog, session, email_ref.kind, email_ref.id, target.party_id)
+
     if whatsapp_ref is not None and session.can("whatsapp.communicate"):
         kind, identity, party_id = whatsapp_ref
         receipt = kind in ("customer_receipt", "installment_receipt")
-        recipient = whatsapp_receipts.receipt_recipient if receipt else whatsapp_returns.return_recipient
-        opener = open_receipt_whatsapp if receipt else open_return_whatsapp
+        if kind in shared_documents.KINDS:
+            recipient = whatsapp_shared_documents.recipient
+            opener = open_shared_whatsapp
+        elif receipt:
+            recipient = whatsapp_receipts.receipt_recipient
+            opener = open_receipt_whatsapp
+        else:
+            recipient = whatsapp_returns.return_recipient
+            opener = open_return_whatsapp
         try:
             target = recipient(session.con, session.user, kind, identity)
         except (WhatsAppError, DatabaseFailure):
@@ -214,6 +231,28 @@ def installment_statement_document(view):
                 ("المتبقي", f"{fmt(view.remaining_total)} ج.م")],
         note="كشف بحالة السداد الفعلية بعد التسويات، وليس جدول الاستحقاقات الأصلي.",
         contact_in_header=True)
+
+
+def shared_document(kind, data):
+    from morv.infra import customer_deposits
+    from morv.infra.reports import Table
+
+    if isinstance(data, Table):
+        return data
+    if kind == "installment_schedule":
+        return installment_statement_document(data)
+    if kind == "installment_original_schedule":
+        return installment_schedule_document(data)
+    if kind in ("installment_contract", "installment_bundle"):
+        return installment_contract_document(data, combined=kind == "installment_bundle")
+    if kind == "customer_deposit":
+        doc = print_doc.Document(customer_deposits.LABELS[data.kind], data.number, data.day,
+            info=[("العميل", data.name), ("طريقة الدفع", METHOD_LABELS[data.method] if data.method else "—")],
+            totals=[("المبلغ", f"{fmt(data.amount)} ج.م")],
+            note="بيان مستند مرحّل، وليس فاتورة ضريبية.", contact_in_header=True)
+        doc.remarks = data.notes or ""
+        return doc
+    raise ValueError("نوع المستند غير مدعوم")
 
 
 def open_installment_statement(parent, session, contract_id):
@@ -745,4 +784,3 @@ class ReportPreview(_PagedPreview):
         pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
         return pages, lambda index: report_export.preview_image(
             table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
-

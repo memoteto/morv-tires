@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
-from morv.infra import whatsapp_receipts, whatsapp_returns
+from morv.infra import shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
@@ -297,6 +297,62 @@ def open_return_whatsapp(parent, session, kind, document_id, party_id):
         return
     try:
         dlg = ReturnWhatsAppPreview(session, kind, document_id, party_id, parent)
+    except WhatsAppError as error:
+        info(parent, "واتساب", str(error), error=True)
+        return
+    try:
+        dlg.exec()
+    finally:
+        dlg.deleteLater()
+
+
+class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, document_id, party_id, parent=None):
+        self.kind, self.document_id = kind, document_id
+        recipient = whatsapp_shared_documents.recipient(session.con, session.user, kind, document_id)
+        if recipient.party_id != party_id:
+            raise WhatsAppError("المستند لا يخص المستلم المحدد")
+        label = shared_documents.KINDS[kind][2]
+        super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
+
+    def _prepare(self, selected):
+        return whatsapp_shared_documents.prepare(self.session.con, self.session.user, self.kind,
+                                                self.document_id, self.recipient.party_id, selected)
+
+    def _render_preview(self, data):
+        doc = printing.shared_document(data.kind, data.document)
+        identity = print_doc.a4_identity(data.shop)
+        if isinstance(doc, Table):
+            dlg = printing.ReportPreview(self, doc, identity, datetime.now().strftime("%Y-%m-%d %H:%M"))
+        else:
+            dlg = printing.PrintPreview(self, identity, doc)
+        dlg.print_btn.hide()
+        return dlg
+
+    def _filename(self, data):
+        return f"{data.kind}-{data.number}"
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        doc = printing.shared_document(prepared.kind, prepared.document)
+        identity = print_doc.a4_identity(prepared.shop)
+
+        def writer(path):
+            if isinstance(doc, Table):
+                report_export.export_pdf(doc, path, shop=identity)
+            else:
+                print_doc.write_pdf(identity, doc, path, "a4")
+
+        with temporary_pdf(self._filename(prepared), writer) as path:
+            yield prepared, path
+
+
+def open_shared_whatsapp(parent, session, kind, document_id, party_id):
+    if session.readonly:
+        return
+    try:
+        dlg = SharedDocumentWhatsAppPreview(session, kind, document_id, party_id, parent)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

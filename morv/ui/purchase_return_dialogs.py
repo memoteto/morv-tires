@@ -358,7 +358,10 @@ class SupplierReturnsDialog(HistoryDialog):
     """Purchase returns newest first, of one supplier or of all of them; the selected one can be reversed."""
 
     def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None,
-                 *, with_statement=False, supplier_mobile="", invoice_id=None):
+                 *, with_statement=False, supplier_mobile="", invoice_id=None, payments_only=False):
+        if payments_only and (supplier_id is None or with_statement or invoice_id is not None
+                              or not session.can("treasury.manage")):
+            raise ValueError("لا تملك صلاحية عرض سندات السداد")
         if invoice_id is not None and (with_statement or not session.can_read("purchases.post")):
             raise ValueError("لا تملك صلاحية عرض مرتجعات الفاتورة")
         if with_statement and (supplier_id is None or not session.can("reports.view")):
@@ -368,10 +371,14 @@ class SupplierReturnsDialog(HistoryDialog):
             title = "مرتجعات الفاتورة"
         if with_statement:
             title = f"مستندات المورد {supplier_name}"
+        elif payments_only:
+            title = f"سندات سداد المورد {supplier_name}"
         super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
-                         money_columns=(4,), reverse_text="عكس المرتجع المحدد")
+                         money_columns=(4,), reverse_text="عكس المستند المحدد" if with_statement
+                         else "عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
         self._with_statement = with_statement
+        self._payments_only = payments_only
         self.invoice_id = invoice_id
         self.document_button = None
         self.view.setColumnHidden(3, supplier_id is not None)
@@ -385,7 +392,7 @@ class SupplierReturnsDialog(HistoryDialog):
         if self.document_button is not None:
             self.document_button.setEnabled(False)
             self.document_button.hide()
-        empty = ("لا توجد سندات لهذا المورد." if self._with_statement else
+        empty = ("لا توجد سندات لهذا المورد." if self._with_statement or self._payments_only else
                  "لا توجد مرتجعات لهذه الفاتورة." if self.invoice_id is not None else
                  "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد.")
         self.reload_records(self._records, self.session.con, empty_text=empty)
@@ -394,7 +401,8 @@ class SupplierReturnsDialog(HistoryDialog):
         record = self.selected_record()
         if self._loading or not self.history_visible() or record is None:
             return None
-        permission = "purchases.post" if type(record.key) is int else "reports.view"
+        permission = ("treasury.manage" if self._payments_only else
+                      "purchases.post" if type(record.key) is int else "reports.view")
         return record if self.session.can_read(permission) else None
 
     def _selected(self):
@@ -402,7 +410,12 @@ class SupplierReturnsDialog(HistoryDialog):
         if not hasattr(self, "document_button"):
             return
         record = self._local_selection()
-        if record is not None and self.document_button is None:
+        visible = record is not None or ((self._with_statement or self._payments_only)
+            and self.history_visible() and self.session.can_read(
+                "treasury.manage" if self._payments_only else "reports.view"))
+        if self._payments_only:
+            self.reverse_btn.hide()
+        if visible and self.document_button is None:
             self.document_button = icon_button("معاينة المستند", "fa6-eye")
             self.document_button.setAutoDefault(False)
             space_button_icon(self.document_button)
@@ -410,7 +423,7 @@ class SupplierReturnsDialog(HistoryDialog):
             self.add_footer_widget(self.document_button)
         if self.document_button is not None:
             self.document_button.setEnabled(record is not None)
-            self.document_button.setVisible(record is not None)
+            self.document_button.setVisible(visible)
 
     def preview_document(self):
         from morv.infra import shop, supplier_statement
@@ -455,8 +468,11 @@ class SupplierReturnsDialog(HistoryDialog):
 
         def load_payment():
             with read_snapshot(self.session.con):
-                if not self.session.can_read("reports.view"):
+                permission = "treasury.manage" if self._payments_only else "reports.view"
+                if not self.session.can_read(permission):
                     raise ValueError("لا تملك صلاحية عرض سندات المورد")
+                if self._payments_only and kind != "supplier_payment":
+                    raise ValueError("نوع السند غير متاح")
                 rows = supplier_statement.payment_documents(self.session.con, self.supplier_id,
                     date.today().isoformat(), document_key=(kind, document_id))
                 if len(rows) != 1:
@@ -473,9 +489,19 @@ class SupplierReturnsDialog(HistoryDialog):
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
         printing.open_reviewed_document(self, self.session, load_payment,
-            email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None)
+            email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None,
+            whatsapp_ref=("supplier_payment", document_id, self.supplier_id) if kind == "supplier_payment" else None)
 
     def _records(self, con):
+        if self._payments_only:
+            if not self.session.can("treasury.manage", con):
+                raise ValueError("لا تملك صلاحية عرض سندات السداد")
+            from morv.infra import supplier_statement
+            return [HistoryRecord(("payment", kind, identity),
+                       (number, day, supplier_statement.TEXTS[kind], name, amount, state), False,
+                       supplier_statement.TEXTS[kind])
+                    for kind, identity, number, day, name, amount, state in supplier_statement.payment_documents(
+                        con, self.supplier_id, date.today().isoformat()) if kind == "supplier_payment"]
         allowed = users.has_permission(con, self.session.user, "purchases.post")
         rows = ()
         if allowed or (not self._with_statement and self.invoice_id is None):

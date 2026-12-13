@@ -28,6 +28,12 @@ ENTITIES = {
     "rfq_award": "اعتماد عرض مورد", "whatsapp.contact": "محاولة تواصل واتساب",
 }
 PURPOSES = {
+    "installment_contract": "عقد بيع بالتقسيط",
+    "installment_original_schedule": "جدول الأقساط الأصلي",
+    "installment_bundle": "العقد مع جدول الأقساط",
+    "installment_schedule": "كشف حالة سداد الأقساط",
+    "customer_deposit": "مستند عربون",
+    "supplier_payment": "سند سداد مورد",
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",

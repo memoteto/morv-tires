@@ -26,7 +26,8 @@ class WhatsAppSettings(FormBody):
         inner.addWidget(self.enabled)
         inner.addWidget(muted("فتح واتساب يدوي فقط؛ لا يوجد إرسال تلقائي. طلب عرض السعر للنسخ فقط."))
         self.types = {kind: QCheckBox(label) for kind, label in KINDS.items()}
-        self.type_fields = AdaptiveFields(list(self.types.values()))
+        self.type_fields = AdaptiveFields(list(self.types.values()),
+                                          vertical_spacing=tokens.LAYOUT["compact_card_spacing"])
         inner.addWidget(self.type_fields)
         self.offsets = ltr_edit("-7, -3, 0, 3, 7")
         self.offsets.setMaxLength(256)
@@ -42,6 +43,7 @@ class WhatsAppSettings(FormBody):
         self.kind = QComboBox()
         for kind, label in KINDS.items():
             self.kind.addItem(label, kind)
+        self.kind.setCurrentIndex(self.kind.findData(self._kind))
         self.variables = QComboBox()
         self.variables.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.variables.setMinimumContentsLength(14)

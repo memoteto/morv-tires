@@ -9,7 +9,7 @@ from morv.core.email_policy import EmailError, render_template
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import (email_config, email_contacts, installment_view, purchase_view, reports,
                         rfq, rfq_documents, sale_quotes, sale_view, shop, statement_document,
-                        supplier_offers, users, whatsapp_receipts, whatsapp_returns)
+                        shared_documents, supplier_offers, users, whatsapp_receipts, whatsapp_returns)
 from morv.infra.db.connection import read_snapshot
 
 
@@ -33,6 +33,7 @@ KINDS = {
     "installment_bundle": ("customer", "installments.manage", "العقد وجدول السداد"),
     "installment_reminder": ("customer", "installments.manage", "تذكير بقسط"),
     "supplier_payment": ("supplier", "treasury.manage", "سند سداد مورد"),
+    "customer_deposit": shared_documents.KINDS["customer_deposit"],
 }
 
 
@@ -126,16 +127,6 @@ def _schedule(con, identity, row_no=None):
     return cid, view.number if row_no is None else f"{view.number}-{row_no}", table
 
 
-def _payment(con, identity):
-    supplier, name, number, day, amount = _one(con, "SELECT m.supplier_id,s.name,m.number,m.movement_date,m.amount "
-        "FROM treasury_movements m JOIN suppliers s ON s.id=m.supplier_id WHERE m.id=? AND m.kind='supplier_payment' "
-        "AND NOT EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id)", (identity,))
-    table = _table("email_supplier_payment", f"سند سداد مورد {number}", f"{name} · التاريخ {day}",
-                   ("البيان", "المبلغ (ج.م)"), (reports.TEXT, reports.MONEY),
-                   (("grand", ("المبلغ المسدد", amount)),))
-    return supplier, number, table
-
-
 def _document(con, by, ref, party_kind):
     kind, identity = ref.kind, ref.id
     if kind == "sale":
@@ -170,14 +161,10 @@ def _document(con, by, ref, party_kind):
         return _award(con, by, ref)
     if kind == "purchase_invoice":
         return _purchase(con, identity)
-    if kind in ("installment_schedule", "installment_reminder"):
+    if kind == "installment_reminder":
         return _schedule(con, identity, ref.row_no)
-    if kind in ("installment_contract", "installment_original_schedule", "installment_bundle"):
-        cid, = _one(con, "SELECT customer_id FROM installment_contracts WHERE id=?", (identity,))
-        contract = installment_view.get_contract(con, identity)
-        return cid, contract.number, contract
-    if kind == "supplier_payment":
-        return _payment(con, identity)
+    if kind in shared_documents.KINDS:
+        return shared_documents.resolve(con, kind, identity)
     if kind in ("customer_receipt", "installment_receipt"):
         doc = whatsapp_receipts._document(con, kind, identity, by=by)
         return doc.customer_id, doc.number, doc
@@ -294,6 +281,9 @@ def choices(con, by, scope, identity, *, kinds=None):
             if scope == "customer" and users.has_permission(con, by, "receipts.post"):
                 candidates += _recent(con, "SELECT id,number FROM customer_receipts WHERE customer_id=? AND kind='receipt' "
                                       "ORDER BY id DESC LIMIT 100", (identity,), "customer_receipt")
+                candidates += _recent(con, "SELECT id,number FROM customer_deposits WHERE customer_id=? "
+                                      "AND kind IN ('deposit','refund','apply') ORDER BY id DESC LIMIT 100",
+                                      (identity,), "customer_deposit")
             if scope == "supplier" and users.has_permission(con, by, "treasury.manage"):
                 candidates += _recent(con, "SELECT id,number FROM treasury_movements WHERE supplier_id=? "
                                       "AND kind='supplier_payment' ORDER BY id DESC LIMIT 100",
