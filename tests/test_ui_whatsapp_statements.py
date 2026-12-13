@@ -104,7 +104,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
     def test_party_actions_share_a_row_and_keep_independent_access(self):
         from dataclasses import replace
 
-        from PySide6.QtCore import QDate, QPoint, QRect, Qt
+        from PySide6.QtCore import QPoint, QRect, Qt
         from morv.infra import users, whatsapp
         from morv.ui.customers_page import CustomersPage
         from morv.ui.party_account_dialog import PartyAccountDialog, PartyStatementDialog
@@ -126,14 +126,20 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         def check_statement(page, kind, identity, available):
             completed = []
 
-            def inspect_statement(dialog):
-                panel = dialog.statement_panel
-                panel.period_filter.setCurrentIndex(panel.period_filter.findData("custom"))
-                panel.date_from.setDate(QDate(2026, 11, 1))
-                panel.date_to.setDate(QDate(2026, 11, 30))
-                with patch("morv.ui.printing.ReportPreview") as preview, patch(
+            def inspect_account(dialog):
+                table = dialog.view
+                mode = "1310" if kind == "customer" else "2110"
+                dialog.mode_filter.setCurrentIndex(dialog.mode_filter.findData(mode))
+                dialog.period_filter.setCurrentIndex(dialog.period_filter.findData("custom"))
+                dialog.date_from.setText("2026-11-01")
+                dialog.date_to.setText("2026-11-30")
+                _settle(self.app)
+                self.assertIs(dialog.view, table)
+                with patch.object(PartyStatementDialog, "exec") as obsolete, patch(
+                        "morv.ui.printing.ReportPreview") as preview, patch(
                         "morv.ui.whatsapp_documents.open_statement_whatsapp") as opened:
                     dialog.statement_button.click()
+                    obsolete.assert_not_called()
                     preview.assert_called_once()
                     entries = preview.return_value.add_document_menu.call_args.args[2]
                     actions = {label: callback for label, callback, _enabled, _icon in entries}
@@ -145,12 +151,6 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                     else:
                         opened.assert_not_called()
                 completed.append(True)
-                return 0
-
-            def inspect_account(dialog):
-                with patch.object(PartyStatementDialog, "exec", autospec=True, side_effect=inspect_statement) as statement:
-                    dialog.statement_button.click()
-                    statement.assert_called_once()
                 return 0
 
             label = "حساب العميل" if kind == "customer" else "حساب المورد"

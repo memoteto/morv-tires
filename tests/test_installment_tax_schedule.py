@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 
 from morv.core import installment_tax as calc
-from morv.infra import installment_view, installments, interest_recognition, ledger, reports, sale_returns
+from morv.infra import installment_view, installments, interest_recognition, ledger, party_ledger, reports, sale_returns
 from morv.infra.installments import ContractError
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
 from tests.test_installment_interest_tax import NID, TaxHelpers
@@ -111,7 +111,18 @@ class MonthlyTaxTest(TaxHelpers, unittest.TestCase):
         self.assertEqual(len(self.tax_lines()), 2)                           # the sale and the contract only
 
     def test_down_payment_cases_leave_no_tax_cash_at_signing(self):
-        self.monthly(down=14000)
+        contract = self.monthly(down=14000)
+        view = party_ledger.page(self.con, self.admin, "customer", self.customer, mode="1320", oldest=True)
+        movement = next(r for r in view.rows if r.key == ("installment_contract", contract.id))
+        actual = self.con.execute(
+            "SELECT sum(l.debit),sum(l.credit) FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id "
+            "WHERE e.source_type='installment_contract' AND e.source_id=? AND l.account_code='1320'",
+            (contract.id,)).fetchone()
+        self.assertEqual((movement.debit, movement.credit), actual)
+        self.assertGreater(movement.debit, 0)
+        self.assertEqual(movement.credit, 14000)
+        self.assertEqual(view.period.closing, self.balance("1320"))
+        self.assertEqual(sum(r.kind == "installment_contract" for r in view.rows), 1)
         self.assertEqual(self.balance("1110"), 14000)
         zero = self.monthly()
         self.assertEqual(self.balance("1110"), 14000)

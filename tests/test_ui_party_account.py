@@ -49,6 +49,49 @@ class PartyAccountUiTest(unittest.TestCase):
                     self.assertFalse(dlg.preview_button.isEnabled())
                     self.assertFalse(dlg.reverse_btn.isEnabled())
                     self.assertTrue(dlg.model.rows)
+                    self.assertEqual(dlg.mode_filter.currentData(), "all" if party == "customer" else "2110")
+                    same_table = dlg.view
+                    for mode in (("1310", "1320", "2340") if party == "customer" else ("2110",)):
+                        dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData(mode))
+                        _settle(self.app)
+                        self.assertIs(dlg.view, same_table)
+                        self.assertEqual([c[0] for c in dlg.model.columns][-3:], ["مدين", "دائن", "الرصيد"])
+                        self.assertIsNotNone(dlg._data.period)
+                        self.assertTrue(dlg.period_summary.isVisible())
+                        self.assertIsNone(dlg.selected())
+                        self.assertTrue(dlg.model.rows)
+                        expected = dlg._data.period.closing
+                        opened = []
+
+                        def inspect_statement(preview, expected=expected, opened=opened):
+                            preview._review_document()
+                            self.assertFalse(preview._render_page(0).isNull())
+                            self.assertEqual(preview.table.rows[-1][1][-1], expected)
+                            opened.append(True)
+                            return 0
+
+                        with patch.object(printing.ReportPreview, "exec", inspect_statement):
+                            dlg.statement_button.click()
+                        self.assertEqual(opened, [True])
+                        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("oldest"))
+                        _settle(self.app)
+                        self.assertEqual(dlg.model.rows[-1].balance, expected)
+                        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("newest"))
+                        _settle(self.app)
+                        row = dlg.model.rows[0]
+                        dlg.search.setText(row.number)
+                        dlg.reset_filter()
+                        _settle(self.app)
+                        self.assertIn(row, dlg.model.rows)
+                        self.assertEqual(dlg._data.period.closing, expected)
+                        dlg.search.clear()
+                        dlg.reset_filter()
+                        _settle(self.app)
+                    dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("all"))
+                    _settle(self.app)
+                    self.assertIs(dlg.view, same_table)
+                    self.assertEqual(dlg.model.columns[4][0], "نوع الحساب")
+                    self.assertFalse(dlg.period_summary.isVisible())
                     metrics = tuple(label.text() for label in dlg.metrics.values())
                     first = dlg.model.rows[0]
                     dlg.search.setText(first.number)

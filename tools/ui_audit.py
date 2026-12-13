@@ -1641,6 +1641,16 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
             dlg.show()
             _capture_checked(dlg, app, out, f"dlg_w66_{slug}_{tag}", report,
                              dialog=True, screen_h=screen_h)
+            if slug in ("customer_account", "supplier_account"):
+                modes = ("1310", "1320", "2340") if slug == "customer_account" else ("all",)
+                view = dlg.view
+                for mode in modes:
+                    dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData(mode))
+                    _settle(app)
+                    if dlg.view is not view or dlg._data is None:
+                        raise RuntimeError(f"audit: account mode not rendered {mode} at {tag}")
+                    _capture_checked(dlg, app, out, f"dlg_w66_{slug}_{mode}_{tag}", report,
+                                     dialog=True, screen_h=screen_h)
         finally:
             dlg.close()
             dlg.deleteLater()
