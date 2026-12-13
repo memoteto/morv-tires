@@ -181,19 +181,32 @@ def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = 
     return image
 
 
-def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
-    writer = QPdfWriter(path)
-    writer.setResolution(_DPI)
-    writer.setPageLayout(_page_layout(table))
-    rect = writer.pageLayout().paintRectPixels(writer.resolution())
-    painter = QPainter(writer)
+def paint_device(table, device, *, shop, printed_at, operator=""):
+    layout = _page_layout(table)
+    device.setResolution(_DPI)
+    if not device.setPageLayout(layout):
+        raise OSError("الطابعة لا تدعم تخطيط صفحات المستند")
+    rect = device.pageLayout().paintRectPixels(device.resolution())
+    if rect.size() != layout.paintRectPixels(_DPI).size():
+        raise OSError("تغير حجم الصفحة؛ اختر طابعة تدعم تخطيط المستند")
+    painter = QPainter(device)
     if not painter.isActive():
-        raise OSError("Could not open PDF output")
+        raise OSError("تعذر فتح جهاز الطباعة")
     try:
-        _paint_pages(table, shop or Shop(), datetime.now().strftime("%Y-%m-%d %H:%M"), operator,
-                     painter, rect.width(), rect.height(), writer.newPage)
+        pages = _paint_pages(table, shop, printed_at, operator, painter,
+                             rect.width(), rect.height(), device.newPage)
     finally:
-        painter.end()
+        ended = painter.end()
+    if not ended:
+        raise OSError("تعذر إكمال الطباعة")
+    return pages
+
+
+def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "",
+               printed_at=None) -> None:
+    writer = QPdfWriter(path)
+    paint_device(table, writer, shop=shop or Shop(), operator=operator,
+                 printed_at=printed_at or datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:

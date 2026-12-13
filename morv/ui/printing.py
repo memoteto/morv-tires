@@ -576,8 +576,10 @@ class PrintPreview(_PagedPreview):
 class ReportPreview(_PagedPreview):
     def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
         pages, render = self._report_spec(table, shop, printed_at, operator)
-        super().__init__(parent, table.title, pages, render)
+        super().__init__(parent, table.title, pages, render,
+                         print_action=self._print if review is not None else None)
         self.table, self.shop, self.operator = table, shop, operator
+        self.printed_at = printed_at
         self._review_document = review
         if review is not None:
             _, actions = self.add_document_menu("تحميل", "fa6-download", [
@@ -614,13 +616,30 @@ class ReportPreview(_PagedPreview):
                     save_pdf_file(source, destination)
             else:
                 with temporary_pdf(self.table.key, lambda path: report_export.export_pdf(
-                        self.table, path, shop=self.shop, operator=self.operator)) as source:
+                        self.table, path, shop=self.shop, operator=self.operator,
+                        printed_at=self.printed_at)) as source:
                     self._review_document()
                     save_pdf_file(source, destination)
         except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ المستند", "success")
+
+    def _print(self):
+        if self._review_document is None:
+            return
+        try:
+            self._review_document()
+            printer = printer_for(self.shop)
+            self._review_document()
+            report_export.paint_device(self.table, printer, shop=self.shop,
+                                       printed_at=self.printed_at, operator=self.operator)
+            if printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
+                raise PrintError("تعذر إكمال الطباعة")
+        except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
+            self.notice.show_message(str(error))
+            return
+        self.accept()
 
     @staticmethod
     def _report_spec(table, shop, printed_at, operator):

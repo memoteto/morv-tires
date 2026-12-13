@@ -632,6 +632,44 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual("r80", shape_for(_shop_with("r80")).key)
         self.assertEqual("a4", shape_for(_shop_with("nonsense")).key, "an unknown paper falls back")
 
+    def test_reviewed_report_prints_every_page_and_refuses_stale_data(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.infra.reports import Table, TEXT, MONEY
+        from morv.ui import printing, report_export
+        from tests.qt_app import own_widget
+
+        table = Table("test", "كشف حساب", "", ("البيان", "المبلغ"), (TEXT, MONEY),
+                      tuple(("line", (f"بند {n}", n * 100)) for n in range(180)))
+        stamp = "2026-12-01 10:00"
+        review = Mock()
+        dialog = own_widget(self, printing.ReportPreview(
+            None, table, _shop(), stamp, "مدير", review=review))
+        self.assertGreater(dialog.page_count, 1)
+        self.assertFalse(dialog.print_btn.isHidden())
+        with TemporaryDirectory() as folder:
+            destination = Path(folder) / "report.pdf"
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(destination))
+            with patch("morv.ui.printing.printer_for", return_value=printer), patch(
+                    "morv.ui.report_export._paint_pages", wraps=report_export._paint_pages) as paint:
+                review.side_effect = ValueError("تغير المستند")
+                dialog.print_btn.click()
+                paint.assert_not_called()
+                self.assertFalse(destination.exists())
+                review.side_effect = None
+                dialog.print_btn.click()
+                paint.assert_called_once()
+                self.assertIsNone(paint.call_args.kwargs.get("page_index"))
+                self.assertEqual(paint.call_args.args[2], stamp)
+                self.assertTrue(destination.stat().st_size > 0)
+
+        attachment = own_widget(self, printing.ReportPreview(None, table, _shop(), stamp))
+        self.assertTrue(attachment.print_btn.isHidden())
+
     def test_a_device_with_no_printer_says_so_instead_of_failing_quietly(self):
         from unittest import mock
         from PySide6.QtPrintSupport import QPrinterInfo
