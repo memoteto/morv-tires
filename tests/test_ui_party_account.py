@@ -32,6 +32,73 @@ class PartyAccountUiTest(unittest.TestCase):
         QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
         _settle(self.app)
 
+    def _field_geometry(self, dlg, stage):
+        from PySide6.QtWidgets import QStyle, QStyleOption
+
+        from morv.ui.adaptive_layout import AdaptiveFields
+
+        def focused(widget):
+            if widget is None:
+                return None
+            return (type(widget).__name__, widget.objectName())
+
+        def metrics(widget):
+            option = QStyleOption()
+            option.initFrom(widget)
+            return dict(
+                kind=type(widget).__name__, focus=widget.hasFocus(),
+                minimum_width=widget.minimumWidth(), minimum_hint=widget.minimumSizeHint().toTuple(),
+                hint=widget.sizeHint().toTuple(), rect=widget.geometry().getRect(),
+                frame=widget.style().pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth, option, widget),
+                margins=widget.contentsMargins().left() + widget.contentsMargins().right(),
+            )
+
+        group = next(g for g in dlg.findChildren(AdaptiveFields)
+                     if any(getattr(w, "control", None) is dlg.search for w in g.fields))
+        labels = {id(dlg.mode_filter): "mode", id(dlg.kind_filter): "kind",
+                  id(dlg.search): "search", id(dlg.period_filter): "period"}
+        data = dict(
+            stage=stage, party=dlg.party, mode=dlg.mode_filter.currentData(),
+            active=dlg.isActiveWindow(), dialog_focus=focused(dlg.focusWidget()),
+            app_focus=focused(self.app.focusWidget()),
+            selection=[i.row() for i in dlg.view.selectionModel().selectedRows()],
+            grid_width=group.width(), columns=group.columns, field_minimum=group._field_minimum(),
+            table=dlg.view.geometry().getRect(),
+            fields=[dict(name=labels.get(id(w.control), "unknown"), wrapper=metrics(w),
+                         control=metrics(w.control), layout_min=w.layout().minimumSize().toTuple())
+                    for w in group.fields],
+        )
+        print("MORV_FIELD_GEOMETRY", repr(data), flush=True)
+        return data
+
+    def _isolate_field_geometry(self, dlg, cell):
+        from PySide6.QtCore import QItemSelectionModel, Qt
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.setActiveWindow(dlg)
+        dlg.view.clearSelection()
+        _settle(self.app)
+        self._field_geometry(dlg, "clear selection only")
+        dlg.search.setFocus(Qt.FocusReason.OtherFocusReason)
+        _settle(self.app)
+        self._field_geometry(dlg, "search focus, no selection")
+        dlg.view.setFocus(Qt.FocusReason.OtherFocusReason)
+        _settle(self.app)
+        self._field_geometry(dlg, "table focus, no selection")
+        dlg.search.setFocus(Qt.FocusReason.OtherFocusReason)
+        _settle(self.app)
+        self._field_geometry(dlg, "search refocus, no selection")
+        dlg.view.selectionModel().select(
+            cell, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        _settle(self.app)
+        self._field_geometry(dlg, "selection via model, no mouse focus transfer")
+        dlg.view.clearSelection()
+        _settle(self.app)
+        self._field_geometry(dlg, "clear selection with search focus")
+        dlg.mode_filter.setFocus(Qt.FocusReason.OtherFocusReason)
+        _settle(self.app)
+        self._field_geometry(dlg, "mode focus, no selection")
+
     def test_actual_register_and_reviewed_previews_in_both_themes(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
@@ -157,6 +224,7 @@ class PartyAccountUiTest(unittest.TestCase):
                                 if (item := dialog.body.itemAt(i).widget()) is not None]
 
                     baseline_layout = layout_state()
+                    self._field_geometry(dlg, "settled baseline")
                     for index, row in enumerate(rows):
                         dlg.view.columns.reflow()
                         cell = dlg.model.index(index, 0)
@@ -167,7 +235,9 @@ class PartyAccountUiTest(unittest.TestCase):
                         self.assertEqual(dlg.view.indexAt(point), cell)
                         self.assertEqual(dlg.view.geometry(), table_geometry,
                                          ("before click", baseline_layout, layout_state()))
+                        self._field_geometry(dlg, "immediately before original mouse click")
                         QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                        self._field_geometry(dlg, "immediately after original mouse click")
                         selected = dlg.selected()
                         self.assertIsNotNone(selected, row.key)
                         self.assertEqual(selected.key, row.key)
@@ -176,8 +246,17 @@ class PartyAccountUiTest(unittest.TestCase):
                         self.assertEqual(dlg.geometry(), frame)
                         self.assertEqual(dlg.footer.geometry(), footer_geometry)
                         self.assertEqual(dlg.print_button.geometry(), preview_geometry)
-                        self.assertEqual(dlg.view.geometry(), table_geometry,
-                                         ("after selection", baseline_layout, layout_state()))
+                        actual_table = dlg.view.geometry()
+                        actual_layout = layout_state()
+                        self._field_geometry(dlg, "settled after original mouse click")
+                        if actual_table != table_geometry:
+                            try:
+                                self._isolate_field_geometry(dlg, cell)
+                            finally:
+                                self.assertEqual(actual_table, table_geometry,
+                                                 ("after selection", baseline_layout, actual_layout))
+                        self.assertEqual(actual_table, table_geometry,
+                                         ("after selection", baseline_layout, actual_layout))
                         self.assertFalse(dlg.findChildren(QPlainTextEdit))
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):
