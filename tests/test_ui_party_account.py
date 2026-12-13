@@ -21,6 +21,9 @@ class PartyAccountUiTest(unittest.TestCase):
         self.session = Session(self.fixture.con, self.fixture.admin)
 
     def test_actual_register_and_reviewed_previews_in_both_themes(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
         from morv.infra import installments, treasury
         from morv.ui import printing, theme
         from morv.ui.party_account_dialog import PartyAccountDialog
@@ -33,6 +36,8 @@ class PartyAccountUiTest(unittest.TestCase):
                                amount=50000, memo="Test", money_account="1110", supplier_id=f.supplier,
                                movement_date=f.day)
         before = tuple(f.con.iterdump())
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         for dark in (False, True):
             theme.apply(self.app, dark=dark)
             for party, identity in (("customer", f.customer), ("supplier", f.supplier)):
@@ -52,6 +57,8 @@ class PartyAccountUiTest(unittest.TestCase):
                     self.assertEqual(tuple(label.text() for label in dlg.metrics.values()), metrics)
                     dlg.search.clear()
                     dlg.reset_filter()
+                    _settle(self.app)
+                    self.assertIsNone(dlg.selected())
                     checked = []
 
                     def inspect(preview, checked=checked):
@@ -63,11 +70,56 @@ class PartyAccountUiTest(unittest.TestCase):
 
                     rows = list(dlg.model.rows)
                     for index, row in enumerate(rows):
-                        dlg.view.selectRow(index)
-                        self.assertEqual(dlg.selected().key, row.key)
+                        dlg.view.columns.reflow()
+                        cell = dlg.model.index(index, 0)
+                        dlg.view.scrollTo(cell)
+                        _settle(self.app)
+                        point = dlg.view.visualRect(cell).center()
+                        self.assertTrue(dlg.view.viewport().rect().contains(point), row.key)
+                        self.assertEqual(dlg.view.indexAt(point), cell)
+                        QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                        selected = dlg.selected()
+                        self.assertIsNotNone(selected, row.key)
+                        self.assertEqual(selected.key, row.key)
+                        self.assertEqual([i.row() for i in dlg.view.selectionModel().selectedRows()], [index])
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):
                             dlg.preview_selected()
                         self.assertEqual(len(checked), index + 1, row.key)
                     dlg.close()
         self.assertEqual(tuple(f.con.iterdump()), before)
+
+    def test_pending_history_fit_is_destroyed_with_each_closed_account(self):
+        from shiboken6 import isValid
+
+        from morv.ui.party_account_dialog import PartyAccountDialog
+        from morv.ui.widgets import dispose
+        from tests.qt_app import assert_no_widget_leaks
+
+        assert_no_widget_leaks(self)
+        calls = []
+
+        class ObservedAccount(PartyAccountDialog):
+            def _fit_history_content(self):
+                calls.append(isValid(self))
+                super()._fit_history_content()
+
+        f = self.fixture
+        for _ in range(3):
+            for party, identity in (("customer", f.customer), ("supplier", f.supplier)):
+                dlg = own_widget(self, ObservedAccount(self.session, party, identity, "Test"))
+                dlg.show()
+                _settle(self.app)
+                self.assertTrue(calls and all(calls))
+                timer = dlg._history_fit_timer
+                self.assertIs(timer.parent(), dlg)
+                dlg.set_page_records(dlg.model.rows, "لا توجد عمليات")
+                self.assertTrue(timer.isActive())
+                dlg.close()
+                before = len(calls)
+                dispose(dlg, self.app)
+                self.assertFalse(isValid(dlg))
+                self.assertFalse(isValid(timer))
+                _settle(self.app)
+                self.assertEqual(len(calls), before, "a fit callback outlived its closed dialog")
+        self.assertTrue(all(calls))

@@ -288,6 +288,10 @@ class PagedDocumentTableDialog(DocumentTableDialog):
 
     def add_page_footer(self, action, *, extra_actions=(), compact=False):
         self._compact_history = compact
+        if compact:
+            self._history_fit_timer = QTimer(self)
+            self._history_fit_timer.setSingleShot(True)
+            self._history_fit_timer.timeout.connect(self._fit_history_content)
         self.previous = icon_button("السابق", "fa6-chevron-right")
         self.next = icon_button("التالي", "fa6-chevron-left")
         self.previous.clicked.connect(lambda: self.move_page(-self.PAGE_SIZE))
@@ -313,12 +317,12 @@ class PagedDocumentTableDialog(DocumentTableDialog):
             self.previous.setVisible(multiple)
             self.next.setVisible(multiple)
             if self.isVisible():
-                QTimer.singleShot(0, self._fit_history_content)
+                self._history_fit_timer.start(0)
 
     def showEvent(self, event):
         super().showEvent(event)
         if getattr(self, "_compact_history", False):
-            QTimer.singleShot(0, self._fit_history_content)
+            self._history_fit_timer.start(0)
 
     def _fit_history_content(self):
         if not self.isVisible():

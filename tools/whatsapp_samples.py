@@ -155,15 +155,15 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
     from PySide6.QtWidgets import QPushButton
 
     from morv.infra import whatsapp
-    from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+    from morv.ui.party_account_dialog import PartyAccountDialog, PartyStatementDialog
     from morv.ui.printing import ReportPreview
-    from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
     from morv.ui.whatsapp_documents import StatementWhatsAppPreview
     from tools.record_action_checks import invoke_record_action
 
     def capture_party(kind, party, listing):
         actions = record_actions(listing)
-        labels = ("سجل التواصل", "كشف الحساب")
+        account_label = "حساب العميل" if kind == "customer" else "حساب المورد"
+        labels = ("سجل التواصل", account_label)
         if (any(label not in actions or not actions[label].isEnabled() for label in labels)
                 or "كشف حساب واتساب" in actions):
             raise RuntimeError(f"audit: incorrect party actions {kind} at {tag}")
@@ -193,7 +193,7 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                     and dialog.footer.rect().contains(QRect(
                         button.mapTo(dialog.footer, QPoint()), button.size())))
 
-        def inspect_account(account):
+        def inspect_statement(account):
             try:
                 account.show()
                 panel = account.statement_panel
@@ -267,10 +267,28 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 account.close()
                 account.deleteLater()
 
-        dialog_type = CustomerDocumentsDialog if kind == "customer" else SupplierReturnsDialog
-        with patch.object(dialog_type, "exec", observe(inspect_account)):
-            invoke_record_action(actions["كشف الحساب"])
-        checked(["inspect_whatsapp", "inspect_preview", "inspect_account"])
+        def inspect_account(account):
+            try:
+                account.show()
+                settle(app)
+                if (account.party, account.party_id) != (kind, party.id):
+                    raise RuntimeError(f"audit: incorrect account identity {kind} at {tag}")
+                if account.selected() is not None or account.preview_button.isEnabled():
+                    raise RuntimeError(f"audit: unexpected document selection {kind} at {tag}")
+                button = account.statement_button
+                if not contained(account, button) or button.icon().isNull():
+                    raise RuntimeError(f"audit: account statement action clipped or unavailable {kind} at {tag}")
+                capture(account, app, out, f"dlg_wa_party_account_{kind}_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+                with patch.object(PartyStatementDialog, "exec", observe(inspect_statement)):
+                    button.click()
+                checked(["inspect_whatsapp", "inspect_preview", "inspect_statement"])
+            finally:
+                account.close()
+
+        with patch.object(PartyAccountDialog, "exec", observe(inspect_account)):
+            invoke_record_action(actions[account_label])
+        checked(["inspect_whatsapp", "inspect_preview", "inspect_statement", "inspect_account"])
         print(f"audit: verified central statement path {kind} at {tag}", flush=True)
 
     con, by = session.con, session.user
