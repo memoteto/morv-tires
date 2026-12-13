@@ -16,7 +16,6 @@ from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturn
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
-from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
 from morv.ui.widgets import ask, field, ltr_edit, muted
 
@@ -104,14 +103,13 @@ class SuppliersPage(ListPage):
             communication.append(("supplier.whatsapp.history", "سجل التواصل",
                                   lambda: open_history(self, self.session, "supplier", s.id, s.name),
                                   "fa6-clock-rotate-left"))
-        if can_preview_statement(self.session, "supplier", s.id):
-            communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
-                                  lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
-                                  "fa6-whatsapp"))
         from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "supplier", s.id):
-            communication.append(("supplier.email.documents", "إرسال بالبريد",
-                                  lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
+        # Treasury permission does not grant access to the full supplier statement.
+        if not self.session.can("reports.view") and can_open(
+                self.session, "supplier", s.id, kinds=("supplier_payment",)):
+            communication.append(("supplier.email.documents", "إرسال سند سداد",
+                                  lambda: open_documents(self, self.session, "supplier", s.id,
+                                                         kinds=("supplier_payment",)), "fa6-envelope"))
         self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
 
     def open_return(self, s: Supplier) -> None:
