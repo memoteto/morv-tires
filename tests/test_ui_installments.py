@@ -411,7 +411,8 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual([button.text() for button in buttons], ["تحصيل قسط", "المزيد"])
         self.assertIs(buttons[0].parentWidget(), buttons[1].parentWidget())
         menu = {a.text(): a for a in buttons[1].menu().actions()}
-        self.assertEqual(set(menu), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertEqual(set(menu), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي",
+                                     "جدول الأقساط الأصلي"})
         self.assertIn("كشف حساب العقد", record_actions(p.list_page))
         from morv.ui import icons, tokens
         for label, name in (("العقد فقط", "fa6-file-pdf"),
@@ -440,6 +441,20 @@ class InstallmentsUiTest(unittest.TestCase):
                     self.assertEqual(tuple(r[2] for r in schedule.grid.rows),
                                      tuple(fmt(r[2] + r[6]) for r in view.rows))
                 preview.return_value.exec.assert_called_once()
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            menu["جدول الأقساط الأصلي"].trigger()
+            preview.assert_called_once()
+            _parent, identity, doc = preview.call_args.args
+            self.assertEqual((identity.paper, doc.title, doc.number),
+                             ("a4", "جدول سداد الأقساط الشهرية", view.number))
+            self.assertEqual(tuple(r[1] for r in doc.grid.rows), tuple(r[1] for r in view.rows))
+            self.assertEqual(tuple(r[2] for r in doc.grid.rows), tuple(fmt(r[2] + r[6]) for r in view.rows))
+            self.assertTrue(preview.call_args.kwargs["allow_export"])
+            self.assertIsNotNone(preview.call_args.kwargs["review"])
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            listing.preview_statement(row_id)
+            self.assertEqual(preview.call_args.args[2].title, "كشف حساب عقد التقسيط")
+            self.assertIsNotNone(preview.call_args.kwargs["review"])
         self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_settled_contract_keeps_documents_but_not_collection_action(self):
@@ -465,8 +480,9 @@ class InstallmentsUiTest(unittest.TestCase):
         actions = record_actions(listing)
         self.assertNotIn("تحصيل قسط", actions)
         self.assertEqual([b.text() for b in record_buttons(listing)], ["كشف حساب العقد", "المزيد"])
-        self.assertEqual(set(actions), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
-        for label in ("العقد فقط", "العقد مع جدول الأقساط الأصلي"):
+        self.assertEqual(set(actions), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي",
+                                        "جدول الأقساط الأصلي"})
+        for label in ("العقد فقط", "العقد مع جدول الأقساط الأصلي", "جدول الأقساط الأصلي"):
             self.assertFalse(actions[label].icon().isNull())
         self.assertEqual(tuple(self.con.iterdump()), before)
 

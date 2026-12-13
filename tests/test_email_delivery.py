@@ -123,6 +123,11 @@ class EmailDeliveryTest(DeliveryFixture, unittest.TestCase):
         kinds = ("installment_contract", "installment_original_schedule", "installment_bundle")
         choices = email_documents.choices(self.con, self.admin, "installment_schedule", contract.id)
         self.assertTrue(set(kinds).issubset({ref.kind for ref, _ in choices}))
+        reminders = email_documents.choices(self.con, self.admin, "installment_schedule", contract.id,
+                                           kinds=("installment_reminder",))
+        self.assertEqual(reminders, tuple((ref, label) for ref, label in choices
+                                          if ref.kind == "installment_reminder"))
+        self.assertEqual({ref.row_no for ref, _ in reminders}, {1, 2, 3, 4})
         for kind in kinds:
             ref = email_documents.Ref(kind, contract.id)
             data = email_documents.prepare(self.con, self.admin, ref)

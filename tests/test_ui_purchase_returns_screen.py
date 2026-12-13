@@ -171,5 +171,5 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
             attrs={"size": "205/55r16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial"}))
         return purchasing.post_invoice(
             self.con, self.admin, request_key=uuid.uuid4().hex, supplier_id=self.supplier.id,
-            supplier_invoice_no="SUP-9", invoice_date="2026-01-05",
+            supplier_invoice_no=f"SUP-{uuid.uuid4().hex[:8]}", invoice_date="2026-01-05",
             lines=[PurchaseLine(tire.id, 2, 300000, dot="0124")])

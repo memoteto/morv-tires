@@ -179,7 +179,8 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             actions = record_actions(listing)
             self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
             self.assertEqual(set(actions),
-                             {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+                             {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي",
+                              "جدول الأقساط الأصلي"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
             self.assertTrue(actions["العقد فقط"].isEnabled())
             self.assertTrue(actions["العقد مع جدول الأقساط الأصلي"].isEnabled())

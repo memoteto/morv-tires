@@ -24,19 +24,19 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
         def inspect(dialog):
             menu = next(b.menu() for b in dialog.footer.findChildren(QPushButton) if b.text() == "إرسال")
             action = next(a for a in menu.actions() if a.text() == "البريد الإلكتروني")
-            with patch("morv.ui.email_documents.open_ref") as opened:
+            action.trigger()
+            opened.assert_called_once_with(dialog, session, self.ref)
+            opened.reset_mock()
+            session.trial_demo = True
+            try:
                 action.trigger()
-                opened.assert_called_once_with(dialog, session, self.ref)
-                opened.reset_mock()
-                session.trial_demo = True
-                try:
-                    action.trigger()
-                    opened.assert_not_called()
-                finally:
-                    session.trial_demo = False
+                opened.assert_not_called()
+            finally:
+                session.trial_demo = False
             return 0
 
-        with patch.object(printing.PrintPreview, "exec", inspect):
+        with patch.object(printing.PrintPreview, "exec", inspect), \
+                patch("morv.ui.email_documents.open_ref") as opened:
             page.preview_sale(invoice)
         self.assertEqual(self.snapshot(), before)
 
