@@ -150,7 +150,7 @@ class SalesPage(ListPage):
         from morv.infra.db.connection import DatabaseFailure
         from morv.infra.whatsapp_documents import sale_recipient
         from morv.ui import printing
-        from morv.ui.email_documents import can_open, open_documents
+        from morv.infra.email_documents import Ref
         from morv.ui.widgets import info
 
         shop_data = self._shop()
@@ -168,28 +168,16 @@ class SalesPage(ListPage):
             info(self, "معاينة الفاتورة", str(error), error=True)
             return
 
-        def share(action):
-            try:
-                review()
-            except (ValueError, LookupError, DatabaseFailure) as error:
-                dialog.notice.show_message(str(error))
-                return
-            action()
-
-        sharing = []
-        if can_open(self.session, "sale", inv.id):
-            sharing.append(("البريد الإلكتروني",
-                            lambda: share(lambda: open_documents(dialog, self.session, "sale", inv.id)),
-                            True, "fa6-envelope"))
+        whatsapp_action = None
         if self.session.can("whatsapp.communicate"):
             try:
                 sale_recipient(self.session.con, self.session.user, inv.id)
-            except WhatsAppError:
+            except (WhatsAppError, DatabaseFailure):
                 pass
             else:
-                sharing.append(("واتساب", lambda: share(lambda: self.preview_whatsapp(inv.id, parent=dialog)),
-                                True, "fa6-whatsapp"))
-        dialog.add_document_menu("إرسال", "fa6-share-nodes", sharing)
+                whatsapp_action = lambda: self.preview_whatsapp(inv.id, parent=dialog)
+        printing.add_reviewed_sharing(dialog, self.session, review, email_ref=Ref("sale", inv.id),
+                                     whatsapp_action=whatsapp_action)
         try:
             dialog.exec()
         finally:

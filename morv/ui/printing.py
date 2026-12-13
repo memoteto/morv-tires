@@ -24,7 +24,7 @@ class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
 
 
-def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None):
+def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
     from morv.infra import email_documents, whatsapp_receipts, whatsapp_returns
     from morv.ui.email_documents import open_ref
@@ -64,12 +64,15 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
         else:
             owner = target.customer_id if receipt else target.party_id
             if owner == party_id:
-                def whatsapp():
-                    if session.can("whatsapp.communicate"):
-                        checked(lambda: opener(dialog, session, kind, identity, party_id))
-                    else:
-                        dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
-                entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
+                whatsapp_action = lambda: opener(dialog, session, kind, identity, party_id)
+
+    if whatsapp_action is not None and session.can("whatsapp.communicate"):
+        def whatsapp():
+            if session.can("whatsapp.communicate"):
+                checked(whatsapp_action)
+            else:
+                dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
+        entries.append(("واتساب", whatsapp, True, "fa6-whatsapp"))
 
     return dialog.add_document_menu("إرسال", "fa6-share-nodes", entries)
 
@@ -90,7 +93,12 @@ def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_re
         else:
             dialog = PrintPreview(parent, identity, doc, allow_export=True, review=review)
     except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
-        parent.notice.show_message(str(error))
+        notice = getattr(parent, "notice", None)
+        if notice is not None:
+            notice.show_message(str(error))
+        else:
+            from morv.ui.widgets import info
+            info(parent, "معاينة المستند", str(error), error=True)
         return
     try:
         add_reviewed_sharing(dialog, session, review, email_ref=email_ref, whatsapp_ref=whatsapp_ref)

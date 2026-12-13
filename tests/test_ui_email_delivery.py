@@ -8,6 +8,38 @@ import unittest
 
 @require_qt()
 class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
+    def test_invoice_email_is_bound_to_the_reviewed_sale(self):
+        from PySide6.QtWidgets import QPushButton
+        from morv.infra import sale_view
+        from morv.ui import printing
+        from morv.ui.sales_page import SalesPage
+        from morv.ui.session import Session
+
+        self.app = get_app()
+        session = Session(self.con, self.admin)
+        page = own_widget(self, SalesPage(session))
+        invoice = sale_view.get_sale(self.con, self.sale.id)
+        before = self.snapshot()
+
+        def inspect(dialog):
+            menu = next(b.menu() for b in dialog.footer.findChildren(QPushButton) if b.text() == "إرسال")
+            action = next(a for a in menu.actions() if a.text() == "البريد الإلكتروني")
+            with patch("morv.ui.email_documents.open_ref") as opened:
+                action.trigger()
+                opened.assert_called_once_with(dialog, session, self.ref)
+                opened.reset_mock()
+                session.trial_demo = True
+                try:
+                    action.trigger()
+                    opened.assert_not_called()
+                finally:
+                    session.trial_demo = False
+            return 0
+
+        with patch.object(printing.PrintPreview, "exec", inspect):
+            page.preview_sale(invoice)
+        self.assertEqual(self.snapshot(), before)
+
     def test_preview_before_send_and_no_duplicate_click(self):
         from morv.infra import email_delivery
         from morv.ui import printing, workers
