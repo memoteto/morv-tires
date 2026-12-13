@@ -32,7 +32,7 @@ def _one(con, sql, args):
 
 
 def resolve(con, kind, identity):
-    if kind not in KINDS or type(identity) is not int or identity <= 0:
+    if type(kind) is not str or kind not in KINDS or type(identity) is not int or identity <= 0:
         raise ValueError("هوية المستند غير صالحة")
     if kind == "supplier_payment":
         party, name, number, day, amount = _one(con,

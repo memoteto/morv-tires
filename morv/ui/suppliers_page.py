@@ -105,12 +105,35 @@ class SuppliersPage(ListPage):
                                   "fa6-clock-rotate-left"))
         from morv.ui.email_documents import can_open, open_documents
         # Treasury permission does not grant access to the full supplier statement.
-        if not self.session.can("reports.view") and can_open(
-                self.session, "supplier", s.id, kinds=("supplier_payment",)):
-            communication.append(("supplier.email.documents", "إرسال سند سداد",
-                                  lambda: open_documents(self, self.session, "supplier", s.id,
-                                                         kinds=("supplier_payment",)), "fa6-envelope"))
+        if not self.session.can("reports.view"):
+            if self.can_share_payments(s):
+                communication.append(("supplier.payment.documents", "إرسال سند سداد",
+                                      lambda: self.open_payment_documents(s), "fa6-share-nodes"))
+            elif can_open(self.session, "supplier", s.id, kinds=("supplier_payment",)):
+                communication.append(("supplier.email.documents", "إرسال سند سداد",
+                                      lambda: open_documents(self, self.session, "supplier", s.id,
+                                                             kinds=("supplier_payment",)), "fa6-envelope"))
         self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
+
+    def can_share_payments(self, s: Supplier):
+        from morv.infra import whatsapp_shared_documents
+        from morv.infra.db.connection import DatabaseFailure
+
+        if not self.session.can("whatsapp.communicate") or not self.session.can("treasury.manage"):
+            return False
+        try:
+            return whatsapp_shared_documents.supplier_payments_available(self.session.con, self.session.user, s.id)
+        except (WhatsAppError, DatabaseFailure):
+            return False
+
+    def open_payment_documents(self, s: Supplier):
+        if not self.can_share_payments(s):
+            return
+        dialog = SupplierReturnsDialog(self.session, s.id, s.name, self, payments_only=True)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)

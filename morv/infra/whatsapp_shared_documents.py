@@ -28,7 +28,7 @@ class Preview:
 
 
 def _authorized(con, by, kind, identity):
-    if kind not in shared_documents.KINDS:
+    if type(kind) is not str or kind not in shared_documents.KINDS:
         raise WhatsAppError("نوع المستند غير مدعوم")
     party_kind, permission, _ = shared_documents.KINDS[kind]
     whatsapp.require_communication(con, by, permission)
@@ -68,3 +68,14 @@ def prepare(con, by, kind, identity, party_id, selected):
                   "رقم_التواصل": branding.whatsapp or branding.phone}
         return Preview(kind, identity, owner, number, document, phone, branding,
                        configured_message(config, kind, values))
+
+def supplier_payments_available(con, by, supplier_id):
+    with read_snapshot(con):
+        whatsapp.require_communication(con, by, "treasury.manage")
+        require_enabled(whatsapp.load(con), "supplier_payment")
+        if not whatsapp_consents.consented_phones(con, "supplier", supplier_id, "supplier_payment"):
+            return False
+        return bool(con.execute(
+            "SELECT 1 FROM treasury_movements m WHERE m.supplier_id=? AND m.kind='supplier_payment' "
+            "AND NOT EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id) LIMIT 1",
+            (supplier_id,)).fetchone())

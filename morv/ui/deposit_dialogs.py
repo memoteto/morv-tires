@@ -132,7 +132,9 @@ class CustomerDocumentsDialog(HistoryDialog):
         if not hasattr(self, "document_button"):
             return
         record = self._local_selection()
-        if record is not None and self.document_button is None:
+        visible = record is not None or (hasattr(self, "_statement_tabs") and self.history_visible()
+                                        and self.session.can_read(customer_receipts.PERMISSION))
+        if visible and self.document_button is None:
             self.document_button = icon_button("معاينة المستند", "fa6-eye")
             self.document_button.setAutoDefault(False)
             space_button_icon(self.document_button)
@@ -140,7 +142,7 @@ class CustomerDocumentsDialog(HistoryDialog):
             self.add_footer_widget(self.document_button)
         if self.document_button is not None:
             self.document_button.setEnabled(record is not None)
-            self.document_button.setVisible(record is not None)
+            self.document_button.setVisible(visible)
 
     def preview_receipt(self):
         from morv.infra import customers, shop

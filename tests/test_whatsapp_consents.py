@@ -355,3 +355,59 @@ class ConsentMigrationTest(unittest.TestCase):
                 self.assertEqual(applied(con), {m.version: m.checksum for m in migrations})
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(migrate(con), [])
+
+    def test_upgrade_from_72_keeps_all_consent_rows_and_high_water_mark(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"MORV_DATA_DIR": folder}):
+            root = Path(folder)
+            with closing(open_db(root / "old.db", create=True)) as con:
+                migrations = load_migrations()
+                migrate(con, migrations[:72])
+                self.assertEqual(current_version(con), 72)
+                admin = users.create_user(con, None, "admin", "Admin", "Admin12345", "manager")
+                cid = seed_party(con, "customer", "11")
+                sid = seed_party(con, "supplier", "22")
+                active = consents.grant(con, admin, "customer", cid, "sale", "01100000011",
+                                        confirmed=True, expected=None)
+                previous = consents.grant(con, admin, "supplier", sid, "supplier_statement", "01100000011",
+                                          confirmed=True, expected=None)
+                consents.revoke(con, admin, "supplier", sid, "supplier_statement", "01100000011",
+                                expected=previous)
+                deleted = consents.grant(con, admin, "customer", cid, "sale_quote", "01100000011",
+                                         confirmed=True, expected=None)
+                con.execute("DELETE FROM whatsapp_consents WHERE id=?", (deleted.id,))
+                item = con.execute(
+                    "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                    "VALUES('service','SV','service','service',10000,10000,10000) RETURNING id").fetchone()[0]
+                sales.post_sale(con, admin, request_key="consent-73-sale", customer_id=cid,
+                                lines=[SaleLineIn(item, 1, 10000)], payments=[Payment("cash", 10000, received=10000)],
+                                sale_date=date.today().isoformat())
+
+                def snapshot(db):
+                    return {table: db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                            for table in ("whatsapp_consents", "journal_entries", "journal_lines",
+                                          "sales", "sale_lines", "customers", "suppliers", "audit_log")}
+
+                before = snapshot(con)
+                backups = []
+                self.assertEqual(migrate(con, before_apply=lambda: backups.append(
+                    backup.create_backup(con, "pre_migration", root / "backups", plain=True))), [73])
+                self.assertTrue(backups[0].ok)
+                with closing(sqlite3.connect(backups[0].path)) as old:
+                    self.assertEqual(current_version(old), 72)
+                    self.assertEqual(snapshot(old), before)
+                self.assertEqual(snapshot(con), before)
+                self.assertEqual(consents.status(con, admin, "customer", cid, "sale", "01100000011"), active)
+                for purpose in ("installment_contract", "installment_original_schedule",
+                                "installment_bundle", "installment_schedule", "customer_deposit"):
+                    self.assertIsNone(consents.status(con, admin, "customer", cid, purpose, "01100000011"))
+                    grant = consents.grant(con, admin, "customer", cid, purpose, "01100000011",
+                                           confirmed=True, expected=None)
+                    self.assertGreater(grant.id, deleted.id)
+                self.assertIsNone(consents.status(con, admin, "supplier", sid, "supplier_payment", "01100000011"))
+                consents.grant(con, admin, "supplier", sid, "supplier_payment", "01100000011",
+                               confirmed=True, expected=None)
+                con.execute("UPDATE customers SET mobile2='01100000099' WHERE id=?", (cid,))
+                self.assertFalse(con.execute("SELECT 1 FROM whatsapp_consents WHERE customer_id=? "
+                                             "AND revoked_at IS NULL", (cid,)).fetchone())
+                self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
