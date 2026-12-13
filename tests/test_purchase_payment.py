@@ -41,6 +41,25 @@ class PurchasePaymentTest(Base):
             users.set_permission(self.con, self.admin, user.id, permission, True)
         return user
 
+    def test_supplier_payment_documents_keep_posted_identity_and_reversal(self):
+        self.fund()
+        req = self.request()
+        done = post_invoice_with_payment(self.con, self.admin, req, paid=TOTAL, money_account="1130")
+        rows = supplier_statement.payment_documents(self.con, self.sup, date.today().isoformat())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0][0], rows[0][1], rows[0][5]), ("supplier_payment", done.payment.id, TOTAL))
+        reversed_ = treasury.reverse_movement(self.con, self.admin, request_key="reverse-payment-doc",
+                                             movement_id=done.payment.id, memo="اختبار العكس")
+        rows = supplier_statement.payment_documents(self.con, self.sup, date.today().isoformat())
+        states = {(row[0], row[1]): row[6] for row in rows}
+        self.assertEqual(states, {("supplier_payment", done.payment.id): "معكوس",
+                                  ("payment_reversal", reversed_.id): "مستند عكس"})
+        selected = supplier_statement.payment_documents(self.con, self.sup, date.today().isoformat(),
+            document_key=("supplier_payment", done.payment.id))
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0][5], TOTAL)
+        self.assertReconciled()
+
     def test_personal_funding_purchase_posts_claim_and_stock_atomically(self):
         person = treasury.add_personal_creditor(self.con, self.admin, "مسؤول")
         req = self.request()

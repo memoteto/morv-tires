@@ -52,7 +52,7 @@ class SaleReturnUiTest(unittest.TestCase):
         from tools.record_action_checks import action_host, invoke_record_action, record_actions
         actions = record_actions(page)
         self.assertNotIn("معاينة واتساب", actions)
-        action = actions["مرتجعات البيع عبر واتساب"]
+        action = actions["مرتجعات الفاتورة"]
         self.assertTrue(wait_until(lambda: action_host(page, action).isVisible() and action.isEnabled()))
 
         def inspect(dialog):
@@ -81,9 +81,13 @@ class SaleReturnUiTest(unittest.TestCase):
         self.assertFalse(dlg.preview_button.isEnabled())
         click_row(self, dlg, dlg.model.index(0, 0))
         self.assertEqual(dlg.selected().id, self.posted.id)
-        with patch("morv.ui.whatsapp_return_dialogs.open_return_whatsapp") as opened:
+        with patch("morv.ui.printing.ReportPreview") as local, patch(
+                "morv.ui.whatsapp_documents.open_return_whatsapp") as opened:
             dlg.preview_button.click()
-            opened.assert_called_once_with(dlg, self.session, "sale_return", self.posted.id, self.f.customer)
+            entries = local.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(local.return_value, self.session, "sale_return",
+                                           self.posted.id, self.f.customer)
         preview = own_widget(self, ReturnWhatsAppPreview(
             self.session, "sale_return", self.posted.id, self.f.customer))
         self.assertFalse(preview.open_button.isEnabled())

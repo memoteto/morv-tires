@@ -147,17 +147,42 @@ def _document(con, kind, document_id):
     return _purchase_document(con, document_id)
 
 
-def local_document(con, by, kind, document_id):
+def local_document(con, by, kind, document_id, *, sale_id=None):
     if kind not in KINDS:
         raise ValueError("نوع المرتجع غير صالح")
     with nullcontext() if con.in_transaction else read_snapshot(con):
         users.require(con, by, KINDS[kind][1], ValueError)
         try:
             _identity(document_id)
+            if sale_id is not None and (kind != "sale_return" or not con.execute(
+                    "SELECT 1 FROM sale_returns WHERE id=? AND sale_id=?", (document_id, sale_id)).fetchone()):
+                raise ValueError("المرتجع لا يخص الفاتورة المحددة")
             reader = _sale_document if kind == "sale_return" else _purchase_document
             return reader(con, document_id, historical=True)
         except WhatsAppError as error:
             raise ValueError(str(error)) from error
+
+
+@dataclass(frozen=True)
+class SaleReturnRow:
+    id: int
+    number: str
+    day: str
+    amount: int
+    party_id: int
+    kind: str = "sale_return"
+
+
+def local_sale_returns(con, by, sale_id, *, offset=0, limit=100):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "sales.return", ValueError)
+        if (type(sale_id) is not int or sale_id <= 0 or type(offset) is not int
+                or offset < 0 or type(limit) is not int or not 1 <= limit <= 100):
+            raise ValueError("مرجع سجل المرتجعات غير صالح")
+        return tuple(SaleReturnRow(*row) for row in con.execute(
+            "SELECT r.id,r.number,r.return_date,r.total,coalesce(s.customer_id,0) "
+            "FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE r.sale_id=? "
+            "ORDER BY r.id DESC LIMIT ? OFFSET ?", (sale_id, limit, offset)))
 
 
 def settlement_details(doc):
