@@ -499,7 +499,7 @@ class SaleDocumentTest(unittest.TestCase):
                 with self.subTest(dark=dark, pages=pages, roll=roll):
                     image = QImage(320 if roll else 600, 900, QImage.Format.Format_RGB32)
                     image.fill(0xFFFFFFFF)
-                    dlg = _PagedPreview(None, "معاينة مستند", pages, lambda _index: image, roll=roll)
+                    dlg = _PagedPreview(None, "معاينة مستند", pages, lambda _index, image=image: image, roll=roll)
                     try:
                         dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
                         dlg.add_document_menu("تحميل", "fa6-download", [
