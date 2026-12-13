@@ -15,7 +15,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
-from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, muted, muted_icon, primary_button,
+from morv.ui.widgets import (Notice, ask, field, ltr_edit, muted, muted_icon, primary_button,
                              search_completer, searchable_edit)
 
 
@@ -147,11 +147,11 @@ class ItemsPage(ListPage):
         if it.kind != "service":
             self.summary_note("تفاصيل الدفعات وDOT في تبويب «الدفعات (DOT)».")
         if self.can_edit():
-            edit = primary_button("تعديل", "edit")
-            edit.clicked.connect(lambda: self.open_dialog(it.id))
-            toggle = danger_button("إيقاف" if it.active else "تفعيل", "pause" if it.active else "play")
-            toggle.clicked.connect(lambda: self.toggle_active(it))
-            self.actions(edit, toggle)
+            self.record_feature_actions([
+                ("inventory.item.edit", "تعديل", lambda: self.open_dialog(it.id), "edit"),
+                ("inventory.item.toggle", "إيقاف" if it.active else "تفعيل",
+                 lambda: self.toggle_active(it), "fa6-lock"),
+            ], compact=True, spaced_icons=True)
 
     def toggle_active(self, it: Item) -> None:
         verb = "إيقاف" if it.active else "تفعيل"

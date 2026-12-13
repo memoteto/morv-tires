@@ -49,10 +49,11 @@ class SaleReturnUiTest(unittest.TestCase):
         page.resize(1366, 700)
         page.show()
         page.show_preview_id(self.sale.id)
-        actions = {b.text(): b for _, buttons in page._action_groups for b in buttons}
+        from tools.record_action_checks import action_host, invoke_record_action, record_actions
+        actions = record_actions(page)
         self.assertNotIn("معاينة واتساب", actions)
-        button = actions["مرتجعات البيع عبر واتساب"]
-        self.assertTrue(wait_until(lambda: button.isVisible() and button.isEnabled()))
+        action = actions["مرتجعات البيع عبر واتساب"]
+        self.assertTrue(wait_until(lambda: action_host(page, action).isVisible() and action.isEnabled()))
 
         def inspect(dialog):
             self.assertEqual(dialog.sale_id, self.sale.id)
@@ -63,7 +64,7 @@ class SaleReturnUiTest(unittest.TestCase):
 
         before = tuple(self.f.con.iterdump())
         with patch.object(SaleReturnsWhatsAppDialog, "exec", autospec=True, side_effect=inspect) as opened:
-            button.click()
+            invoke_record_action(action)
             opened.assert_called_once()
         self.assertEqual(tuple(self.f.con.iterdump()), before)
 

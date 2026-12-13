@@ -19,8 +19,7 @@ from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
 from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
-from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
-                             primary_button)
+from morv.ui.widgets import Notice, ask, field, ltr_edit, muted
 
 
 class CustomersPage(ListPage):
@@ -85,22 +84,23 @@ class CustomersPage(ListPage):
         self.summary_section("تذكيرات الأقساط", "phone")
         self.summary_details([("السماح العام بالتذكير", "موافق" if c.whatsapp_ok else "لم يوافق")])
         self.summary_note("آخر زيارة ومواعيد الصيانة تظهر هنا في إصدار لاحق.")
-        # Four account actions behind one button: stacked full-width they took more of the preview
-        # than the customer's own data, and pushed the credit section out of sight
         posts = self.session.can("receipts.post")
-        self.account_btn = menu_button("الحساب", [
-            ("سند قبض", lambda: self.open_receipt(c), posts),
-            ("عربون", lambda: self.open_deposit(c), posts),
-            ("سجل السندات", lambda: self.open_documents(c), True),
-            ("كشف الحساب", lambda: self.open_statement(c), True)])
+        specs = []
         if self.can_edit():
-            edit = primary_button("تعديل", "edit")
-            edit.clicked.connect(lambda: self.open_dialog(c.id))
-            toggle = danger_button("إيقاف" if c.active else "تفعيل", "pause" if c.active else "play")
-            toggle.clicked.connect(lambda: self.toggle_active(c))
-            self.actions(edit, toggle, self.account_btn)
-        else:
-            self.actions(self.account_btn)
+            specs.extend([
+                ("customer.edit", "تعديل", lambda: self.open_dialog(c.id), "edit"),
+                ("customer.toggle", "إيقاف" if c.active else "تفعيل", lambda: self.toggle_active(c), "fa6-lock"),
+            ])
+        statement = ("customer.statement.view", "كشف الحساب", lambda: self.open_statement(c), "fa6-eye")
+        if not specs:
+            specs.append(statement)
+        specs.extend([
+            ("customer.receipt.create", "سند قبض", lambda: self.open_receipt(c), "fa6-file-pdf", posts),
+            ("customer.deposit.create", "عربون", lambda: self.open_deposit(c), "fa6-file-pdf", posts),
+            ("customer.documents.history", "سجل السندات", lambda: self.open_documents(c), "fa6-clock"),
+        ])
+        if self.can_edit():
+            specs.append(statement)
 
         communication = []
         if can_view_history(self.session, "customer"):
@@ -115,7 +115,7 @@ class CustomersPage(ListPage):
         if can_open(self.session, "customer", c.id):
             communication.append(("customer.email.documents", "إرسال بالبريد",
                                   lambda: open_documents(self, self.session, "customer", c.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
 
     def open_statement(self, c: Customer) -> None:
         con = self.session.con

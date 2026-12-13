@@ -606,12 +606,14 @@ def danger_button(text: str, icon_name: str | None = None) -> QPushButton:
     return b
 
 
-def menu_button(text: str, entries: list, icon_name: str | None = None) -> QPushButton:
+def menu_button(text: str, entries: list, icon_name: str | None = None, *, compact_record=False) -> QPushButton:
     """One button for a group of actions; each entry is (label, callback, enabled) and opens as a menu."""
     b = QPushButton(text)
     if icon_name:
         b.setIcon(icons.icon(icon_name, ICON_MUTED, 18))
     menu = QMenu(b)
+    if compact_record:
+        menu.setObjectName("compactRecordMenu")
     for label, on_click, enabled in entries:
         action = menu.addAction(label)
         action.setEnabled(enabled)

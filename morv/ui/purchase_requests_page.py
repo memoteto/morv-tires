@@ -57,10 +57,10 @@ class PurchaseRequestsPage(ListPage):
             ("purchase.request.email", "البريد", lambda: self.email(request), "fa6-envelope",
              self.session.can("email.communicate")),
         ], more=("تحميل", "fa6-download", [
-            ("purchase.request.pdf", "PDF", lambda: self.perform(documents.download, request, "pdf"), True),
-            ("purchase.request.xlsx", "Excel", lambda: self.perform(documents.download, request, "xlsx"), True),
-            ("purchase.request.png", "صورة PNG", lambda: self.perform(documents.download, request, "png"), True),
-        ]))
+            ("purchase.request.pdf", "PDF", lambda: self.perform(documents.download, request, "pdf"), True, "fa6-file-pdf"),
+            ("purchase.request.xlsx", "Excel", lambda: self.perform(documents.download, request, "xlsx"), True, "fa6-file-excel"),
+            ("purchase.request.png", "صورة PNG", lambda: self.perform(documents.download, request, "png"), True, "fa6-image"),
+        ]), compact=True, spaced_icons=True)
 
     def perform(self, action, request, *args):
         try:

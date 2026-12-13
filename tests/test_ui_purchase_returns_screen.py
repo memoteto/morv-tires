@@ -77,16 +77,16 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
         self.assertEqual(self.supplier.id, view.supplier_id)
 
     def test_an_invoice_preview_offers_a_return_to_its_own_supplier(self):
-        from PySide6.QtWidgets import QAbstractButton
+        from tools.record_action_checks import record_actions
         posted = self._an_invoice()
         page = self._page()
         page.show_preview((posted.id,))
         self.app.processEvents()
-        shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertIn("مرتجع للمورد", shown)
+        shown = record_actions(page)
+        self.assertIn("إنشاء مرتجع شراء", shown)
 
     def test_a_cashier_gets_no_return_action_on_an_invoice(self):
-        from PySide6.QtWidgets import QAbstractButton
+        from tools.record_action_checks import record_actions
         from morv.infra import users
         from morv.ui.session import Session
         posted = self._an_invoice()
@@ -95,8 +95,8 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
         page = self._page(Session(self.con, clerk))
         page.show_preview((posted.id,))
         self.app.processEvents()
-        shown = [b.text() for b in page.preview_footer.findChildren(QAbstractButton) if b.text().strip()]
-        self.assertNotIn("مرتجع للمورد", shown)
+        shown = record_actions(page)
+        self.assertNotIn("إنشاء مرتجع شراء", shown)
 
     def _an_invoice(self):
         import uuid

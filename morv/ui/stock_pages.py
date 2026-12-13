@@ -72,8 +72,9 @@ class LotsPage(ListPage):
             details.append(("سعر البيع", "يتبع سعر الصنف"))
         self.summary_details(details)
         if self.session.can("items.prices"):
-            self.record_feature_action("inventory.lot_price.set", "أسعار بيع الدفعة",
-                                       lambda: self.open_prices(row_id), "edit")
+            self.record_feature_actions([
+                ("inventory.lot_price.set", "أسعار بيع الدفعة", lambda: self.open_prices(row_id), "edit"),
+            ], compact=True, spaced_icons=True)
         self.summary_section("حركة الدفعة", "truck")
         moves = stock_view.lot_movements(self.session.con, row_id)
         if moves:
@@ -173,11 +174,10 @@ class StockPage(ListPage):
         else:
             self.summary_note("لا رصيد لهذا الصنف.")
         if self.session.can("stock.adjust"):
-            adjust = QPushButton("تسوية جرد")
-            adjust.clicked.connect(lambda: self.open_adjustment(row_id))
-            history = QPushButton("سجل التسويات")
-            history.clicked.connect(self.open_history)
-            self.actions(adjust, history)
+            self.record_feature_actions([
+                ("inventory.adjust.create", "تسوية جرد", lambda: self.open_adjustment(row_id), "edit"),
+                ("inventory.adjust.history", "سجل التسويات", self.open_history, "fa6-clock"),
+            ], compact=True, spaced_icons=True)
 
     def open_adjustment(self, item_id: int) -> None:
         if self.session.readonly:

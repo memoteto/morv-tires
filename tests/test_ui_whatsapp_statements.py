@@ -110,6 +110,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
         from morv.ui.suppliers_page import SuppliersPage
         from tests.qt_app import wait_until
         from tools.ui_audit import _settle
+        from tools.record_action_checks import check_compact_footer, invoke_record_action, record_actions, record_buttons
 
         def geometry(page, buttons):
             footer = page.preview_footer
@@ -130,38 +131,30 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 page.show()
                 page.show_preview_id(identity)
 
-                def groups(page=page):
-                    return [(grid, buttons) for grid, buttons in page._action_groups
-                            if any(b.text() in labels for b in buttons)]
-
-                self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()], [labels])
-                grid, (history, statement) = groups()[0]
-                self.assertTrue(wait_until(
-                    lambda history=history, statement=statement: history.isVisible() and statement.isVisible()))
-                before = geometry(page, (history, statement))
+                first, more = record_buttons(page)
+                self.assertTrue(wait_until(lambda first=first, more=more: first.isVisible() and more.isVisible()))
+                before = geometry(page, (first, more))
                 _settle(self.app)
-                after = geometry(page, (history, statement))
+                after = geometry(page, (first, more))
                 print(f"WA14 {kind} geometry: before={before}; settled={after}", flush=True)
-                self.assertEqual(history.geometry().top(), statement.geometry().top())
-                self.assertEqual(history.height(), statement.height())
-                self.assertGreater(history.geometry().left(), statement.geometry().left())
-                for button in (history, statement):
-                    self.assertTrue(button.isEnabled())
-                    self.assertFalse(button.icon().isNull())
-                    self.assertTrue(page.preview_footer.rect().contains(
-                        QRect(button.mapTo(page.preview_footer, QPoint()), button.size())))
+                check_compact_footer(page)
+                actions = record_actions(page)
+                history, statement = (actions[label] for label in labels)
+                for action in (history, statement):
+                    self.assertTrue(action.isEnabled())
+                    self.assertFalse(action.icon().isNull())
                 with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_history") as opened:
-                    history.click()
+                    invoke_record_action(history)
                     opened.assert_called_once()
                     self.assertEqual(opened.call_args.args[:4], (page, self.session, kind, identity))
                 with patch(f"morv.ui.{cls.__module__.rsplit('.', 1)[-1]}.open_statement_whatsapp") as opened:
-                    statement.click()
+                    invoke_record_action(statement)
                     opened.assert_called_once_with(page, self.session, kind, identity)
 
-                # Exercise the existing narrow-width fallback without changing its contract.
-                page._arrange_actions(max(history.sizeHint().width(), statement.sizeHint().width()))
-                self.assertEqual(grid.getItemPosition(grid.indexOf(history))[0], 0)
-                self.assertEqual(grid.getItemPosition(grid.indexOf(statement))[0], 1)
+                grid = first.parentWidget().layout()
+                page._arrange_actions(max(first.sizeHint().width(), more.sizeHint().width()))
+                self.assertEqual(grid.getItemPosition(grid.indexOf(first))[0], 0)
+                self.assertEqual(grid.getItemPosition(grid.indexOf(more))[0], 1)
                 page._update_responsive_layout()
 
                 base = whatsapp.load(f.con)
@@ -169,15 +162,15 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 whatsapp.save(f.con, f.admin, disabled, expected=base)
                 try:
                     page.show_preview_id(identity)
-                    self.assertEqual([tuple(b.text() for b in buttons) for _, buttons in groups()],
-                                     [(labels[0],)])
+                    self.assertIn(labels[0], record_actions(page))
+                    self.assertNotIn(labels[1], record_actions(page))
                 finally:
                     whatsapp.save(f.con, f.admin, base, expected=disabled)
 
                 users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
                 try:
                     page.show_preview_id(identity)
-                    self.assertEqual(groups(), [])
+                    self.assertTrue(set(labels).isdisjoint(record_actions(page)))
                 finally:
                     users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
                 page.close()

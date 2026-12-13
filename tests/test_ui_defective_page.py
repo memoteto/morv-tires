@@ -100,17 +100,17 @@ class DefectivePageTest(Stage1Base):
         self.assertEqual(self.con.execute("SELECT carried_remaining FROM defective_stock").fetchone()[0], 375000)
 
     def test_actions_hidden_by_status_and_permission(self):
-        from PySide6.QtWidgets import QPushButton
+        from tools.record_action_checks import record_actions
         page = self.page()
         page.show_preview(page.model.rows[0])
-        texts = {b.text() for b in page.findChildren(QPushButton)}
+        texts = set(record_actions(page))
         self.assertTrue(page._cards_box.isHidden())
         self.assertNotIn("بيع", texts)
         self.assertNotIn("إصلاح وإعادة للسليم", texts)
         self.classify()
         page.reload()
         page.show_preview(page.model.rows[0])
-        texts = {b.text() for b in page.findChildren(QPushButton)}
+        texts = set(record_actions(page))
         self.assertIn("بيع", texts)
         self.assertIn("إصلاح وإعادة للسليم", texts)
 

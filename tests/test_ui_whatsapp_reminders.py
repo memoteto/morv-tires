@@ -201,24 +201,30 @@ class ReminderWhatsAppTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: [r[0] for r in listing.model.rows] == [self.contract]))
         self.assertEqual(listing._reminder_count, 1)
         listing.show_preview_id(self.contract)
-        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
-        reminder = next(b for b in actions if b.text() == "تذكير عبر واتساب")
-        self.assertTrue(wait_until(lambda: reminder.isVisible() and reminder.isEnabled()))
-        self.assertTrue(reminder.property("spacedIcon"))
-        collect = next(b for b in actions if b.text() == "تحصيل قسط")
-        self.assertTrue(wait_until(lambda: collect.isVisible() and collect.isEnabled()))
-        self.assertIs(collect.parentWidget(), reminder.parentWidget())
-        grid = collect.parentWidget().layout()
-        # Visible widgets can still have provisional geometry before their grid is laid out.
-        self.assertTrue(wait_until(lambda: grid.geometry().width() > 0
-                                  and grid.geometry().height() > 0))
-        self.assertTrue(wait_until(lambda: collect.geometry().top() == reminder.geometry().top()
-                                  and collect.geometry().right() != reminder.geometry().right()))
-        self.assertGreater(collect.geometry().left(), reminder.geometry().right())
-        self.assertEqual(collect.geometry().height(), reminder.geometry().height())
+        from tools.record_action_checks import check_compact_footer, invoke_record_action, record_actions, record_buttons
+        from tools.ui_audit import _settle
+
+        collect, more = record_buttons(listing)
+        self.assertEqual([collect.text(), more.text()], ["تحصيل قسط", "المزيد"])
+        reminder = record_actions(listing)["تذكير عبر واتساب"]
+        self.assertTrue(reminder.isEnabled())
+        self.assertFalse(reminder.icon().isNull())
+        self.assertTrue(more.property("spacedIcon"))
+        self.assertTrue(wait_until(lambda: collect.isVisible() and more.isVisible()
+                                   and collect.geometry().top() == more.geometry().top()
+                                   and collect.geometry().left() > more.geometry().right()))
+        from PySide6.QtCore import QPoint, QRect
+        def geometry():
+            return listing.preview_footer.rect().getRect(), [
+                QRect(b.mapTo(listing.preview_footer, QPoint()), b.size()).getRect() for b in (collect, more)]
+        before = geometry()
+        _settle(self.app)
+        print(f"reminder footer before={before}, settled={geometry()}", flush=True)
+        check_compact_footer(listing)
+        self.assertEqual(collect.height(), more.height())
         self.assertEqual(collect.objectName(), "primary")
         with patch("morv.ui.installments_page.ContractsPage.preview_whatsapp") as preview:
-            reminder.click()
+            invoke_record_action(reminder)
             preview.assert_called_once_with(self.contract)
         whatsapp_consents.revoke(f.con, f.admin, "customer", self.cid, "installment_reminder",
                                  "01100000011", expected=self.grant)
@@ -227,9 +233,6 @@ class ReminderWhatsAppTest(unittest.TestCase):
         self.assertEqual(listing._reminder_count, 0)
         listing.filter_buttons["all"].click()
         listing.show_preview_id(self.contract)
-        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
-        self.assertEqual({b.text() for b in actions},
-                         {"تحصيل قسط", "كشف حساب العقد", "طباعة العقد"})
-        print_button = next(b for b in actions if b.text() == "طباعة العقد")
-        self.assertEqual({a.text() for a in print_button.menu().actions()},
-                         {"العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
+        self.assertEqual(set(record_actions(listing)),
+                         {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})

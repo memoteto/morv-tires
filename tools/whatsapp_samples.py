@@ -6,6 +6,7 @@ from morv.ui.customers_page import CustomerDialog
 from morv.ui.party_search import QuickCustomerDialog
 from morv.ui.party_search import _NewSupplierDialog
 from morv.ui.suppliers_page import SupplierDialog
+from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
 
 
 def _party(session, kind, name, phone, alternate):
@@ -177,20 +178,10 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 listing.show_preview_id(party.id)
                 settle(app)
                 labels = ("سجل التواصل", "كشف حساب واتساب")
-                groups = [buttons for _, buttons in listing._action_groups
-                          if any(button.text() in labels for button in buttons)]
-                if len(groups) != 1 or tuple(button.text() for button in groups[0]) != labels:
-                    raise RuntimeError(f"audit: ungrouped communication actions {kind} at {tag}")
-                history, statement = groups[0]
-                for button in groups[0]:
-                    if (not button.isVisible() or not button.isEnabled()
-                            or not listing.preview_footer.rect().contains(
-                                QRect(button.mapTo(listing.preview_footer, QPoint()), button.size()))):
-                        raise RuntimeError(f"audit: communication action clipped {kind} at {tag}")
-                available = listing.preview_footer.width()
-                needed = history.sizeHint().width() + statement.sizeHint().width() + 8
-                if needed <= available and (history.y() != statement.y() or history.x() <= statement.x()):
-                    raise RuntimeError(f"audit: communication row not RTL {kind} at {tag}")
+                actions = record_actions(listing)
+                if any(label not in actions or not actions[label].isEnabled() for label in labels):
+                    raise RuntimeError(f"audit: missing communication actions {kind} at {tag}")
+                check_compact_footer(listing)
                 capture(win, app, out, f"page_wa_party_actions_{kind}_{tag}", report)
             finally:
                 listing.hide_preview()
@@ -385,31 +376,28 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         capture(win, app, out, f"page_installments_reminders_{tag}", report)
         listing.show_preview_id(contract_id)
         settle(app)
-        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
-        reminder = next((b for b in actions if b.text() == "تذكير عبر واتساب"), None)
-        if reminder is None or not reminder.isVisible() or not reminder.isEnabled():
+        actions = record_actions(listing)
+        reminder = actions.get("تذكير عبر واتساب")
+        if reminder is None or not reminder.isEnabled():
             raise RuntimeError(f"audit: reminder action missing at {tag}")
-        collect = next(b for b in actions if b.text() == "تحصيل قسط")
+        collect, more = record_buttons(listing)
+        if [collect.text(), more.text()] != ["تحصيل قسط", "المزيد"]:
+            raise RuntimeError(f"audit: collect and more are not grouped at {tag}")
+        check_compact_footer(listing)
         available = max(0, listing.preview.width() - 2 * tokens.LAYOUT["preview_padding"])
-        needed = collect.sizeHint().width() + reminder.sizeHint().width() + 8
+        needed = collect.sizeHint().width() + more.sizeHint().width() + 8
         grid = next(grid for grid, buttons in listing._action_groups if collect in buttons)
         print(f"audit: reminder row {tag}: available={available} needed={needed} "
               f"preview={listing.preview.geometry().getRect()} footer={listing.preview_footer.geometry().getRect()} "
               f"group={collect.parentWidget().geometry().getRect()} "
               f"grid={grid.geometry().getRect()} direction={collect.parentWidget().layoutDirection()} "
               f"origin={grid.originCorner()} spacing={grid.spacing()}", flush=True)
-        for action in (collect, reminder):
+        for action in (collect, more):
             print(f"audit: action {action.text()}: rect={action.geometry().getRect()} "
                   f"hint={action.sizeHint().toTuple()} min_hint={action.minimumSizeHint().toTuple()} "
                   f"min={action.minimumSize().toTuple()} max={action.maximumSize().toTuple()} "
                   f"visible={action.isVisible()} slot={grid.getItemPosition(grid.indexOf(action))}", flush=True)
         capture(win, app, out, f"page_installments_reminder_action_diagnostic_{tag}", report)
-        if collect.parentWidget() is not reminder.parentWidget():
-            raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
-        if available >= needed and (collect.geometry().top() != reminder.geometry().top()
-                                    or collect.height() != reminder.height()
-                                    or collect.geometry().left() <= reminder.geometry().right()):
-            raise RuntimeError(f"audit: reminder and collect actions are not side by side in RTL at {tag}")
         header = listing.view.horizontalHeader()
         print(f"audit: reminder table {tag}: viewport={listing.view.viewport().width()} "
               f"header={header.length()} horizontal_max={listing.view.horizontalScrollBar().maximum()}", flush=True)
@@ -498,13 +486,10 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
         listing = win.pages["installments"].list_page
         listing.show_preview_id(contract_id)
         settle(app)
-        actions = [b for _, buttons in listing._action_groups for b in buttons]
-        action = next((b for b in actions if b.text() == "كشف حساب العقد"), None)
-        if action is None or not action.isEnabled() or not action.isVisible():
+        action = record_actions(listing).get("كشف حساب العقد")
+        if action is None or not action.isEnabled():
             raise RuntimeError(f"audit: receipt contract entry point missing at {tag}")
-        if not listing.preview_footer.rect().contains(
-                QRect(action.mapTo(listing.preview_footer, QPoint()), action.size())):
-            raise RuntimeError(f"audit: receipt contract entry point clipped at {tag}")
+        check_compact_footer(listing)
         capture(win, app, out, f"page_installments_receipt_action_{tag}", report)
         listing.hide_preview()
         win.nav.setCurrentRow(previous_nav)

@@ -68,10 +68,11 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.assertEqual(tuple(f.con.iterdump()), before)
 
     def test_record_action_only_appears_for_eligible_sale(self):
-        from PySide6.QtWidgets import QPushButton
         from morv.infra import users
         from morv.ui.sales_page import SalesPage
         from tests.qt_app import wait_until
+        from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
+        from tools.ui_audit import _settle
 
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
@@ -79,19 +80,25 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         print_labels = {"طباعة", "معاينة الطباعة"}
 
         def visible_labels():
-            return {b.text() for b in page.preview_footer.findChildren(QPushButton)
-                    if b.isVisibleTo(page.preview_footer) and b.isVisible()}
+            return set(record_actions(page))
 
         def assert_actions(expected):
-            # Rebuilding an already visible footer posts Qt show events for the new buttons.
-            active = [b for _layout, buttons in page._action_groups for b in buttons]
-            self.assertEqual({b.text() for b in active}, expected)
-            self.assertEqual(len(active), len(expected))
-            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
-                                                  for b in active) and visible_labels() == expected),
-                            f"Expected {expected}; visible {visible_labels()}")
+            active = record_buttons(page)
+            secondary = "المزيد" if len(expected) > 2 else "طباعة"
+            self.assertEqual([b.text() for b in active], ["معاينة الطباعة", secondary])
+            self.assertEqual(active[1].menu() is not None, len(expected) > 2)
             self.assertEqual(visible_labels(), expected)
-            self.assertTrue(all(b.isEnabled() for b in active))
+            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
+                                                  for b in active)))
+            from PySide6.QtCore import QPoint, QRect
+            def geometry():
+                return page.preview_footer.rect().getRect(), [
+                    QRect(b.mapTo(page.preview_footer, QPoint()), b.size()).getRect() for b in active]
+            before = geometry()
+            _settle(self.app)
+            print(f"sale footer before={before}, settled={geometry()}", flush=True)
+            check_compact_footer(page)
+            self.assertTrue(all(action.isEnabled() for action in record_actions(page).values()))
 
         for sale, expected in ((f.sale, True), (f.other_sale, False), (f.anonymous, False)):
             page.show_preview_id(sale.id)

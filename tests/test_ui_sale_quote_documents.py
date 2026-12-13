@@ -76,11 +76,16 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         page = self.destroy_on_cleanup(SaleQuotesPage(self.session))
         page.show_preview_id(quote["quote_id"])
         buttons = [button for _, group in page._action_groups for button in group]
-        self.assertEqual([b.text() for b in buttons], ["معاينة العرض", "إجراءات العرض"])
+        self.assertEqual([b.text() for b in buttons], ["معاينة العرض", "المزيد"])
+        self.assertEqual(buttons[0].objectName(), "primary")
+        self.assertFalse(buttons[0].icon().isNull())
+        self.assertFalse(buttons[1].icon().isNull())
         self.assertEqual([action.text() for action in buttons[1].menu().actions()], [
             "تعديل عرض السعر", "سجل الإصدارات والحالات", "تأكيد إرسال العرض",
             "تسجيل موافقة العميل", "تسجيل رفض العميل", "إلغاء عرض السعر", "حذف المسودة",
         ])
+        for action in buttons[1].menu().actions():
+            self.assertFalse(action.icon().isNull(), action.text())
         dlg = self.destroy_on_cleanup(QuoteStateDialog(self.session, quote, "sent"))
         dlg.save()
         self.assertEqual(sale_quotes.get_quote(self.con, self.admin, quote["quote_id"])["state"], "sent")
@@ -121,8 +126,11 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
 
         def menu(widget):
             widget.show_preview_id(qid)
-            return {a.text(): a for _, group in widget._action_groups
-                    for button in group if button.menu() for a in button.menu().actions()}
+            actions = {a.text(): a for _, group in widget._action_groups
+                       for button in group if button.menu() for a in button.menu().actions()}
+            for action in actions.values():
+                self.assertFalse(action.icon().isNull(), action.text())
+            return actions
 
         self.assertIn("حذف المسودة", menu(page))
         self.assertNotIn("نقل إلى الأرشيف", menu(page))

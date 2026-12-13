@@ -417,14 +417,15 @@ class RfqCompareUiTest(unittest.TestCase):
         self.assertIsNone(again.preview)
 
     def test_receive_action_needs_an_effective_award_and_purchase_permission(self):
-        from PySide6.QtWidgets import QPushButton
+        from tools.record_action_checks import action_host, record_actions
         from morv.ui.rfq_page import RfqPage
         page = own_widget(self, RfqPage(self.session,requests=True))
 
         def receive_button():
             page.show_preview_id(self.saved.request_id)
-            return next(b for b in page.preview_footer.findChildren(QPushButton)
-                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'استلام وتحويل لفاتورة')   # superseded rows await deleteLater
+            action = record_actions(page)['استلام وتحويل لفاتورة']
+            self.assertTrue(action_host(page, action).isVisibleTo(page.preview_footer))
+            return action
         self.assertFalse(receive_button().isEnabled())
         self._approved()
         self.assertTrue(receive_button().isEnabled())
@@ -475,8 +476,10 @@ class RfqCompareUiTest(unittest.TestCase):
 
         def button():
             page.show_preview_id(self.saved.request_id)
-            return next(b for b in page.preview_footer.findChildren(QPushButton)
-                        if b.isVisibleTo(page.preview_footer) and b.text().strip() == 'مستندات المورد')
+            from tools.record_action_checks import action_host, record_actions
+            action = record_actions(page)['مستندات المورد']
+            self.assertTrue(action_host(page, action).isVisibleTo(page.preview_footer))
+            return action
         self.assertTrue(button().isEnabled())    # PDF is always available with the view permission
 
         def text_button(chooser):
