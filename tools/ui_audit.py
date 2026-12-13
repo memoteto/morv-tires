@@ -1620,6 +1620,10 @@ def _capture_defective(win, session, app, out, tag, report, screen_h):
 
 def _capture_w66(win, session, app, out, tag, report, screen_h):
     """Capture the actual financial dialogs and a real successful sale in the synthetic audit DB."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPlainTextEdit
+
     from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
     from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
     from morv.ui.notifications import Toast
@@ -1644,6 +1648,10 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
             if slug in ("customer_account", "supplier_account"):
                 modes = ("1310", "1320", "2340") if slug == "customer_account" else ("all",)
                 view = dlg.view
+                from morv.ui import tokens
+                limit = max(1, dlg.screen().availableGeometry().height() - tokens.LAYOUT["modal_screen_margin_y"])
+                if not min(tokens.LAYOUT["document_dialog_height"], limit) <= dlg.height() <= limit:
+                    raise RuntimeError(f"audit: account height outside approved limits {slug} at {tag}")
                 for mode in modes:
                     dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData(mode))
                     _settle(app)
@@ -1653,23 +1661,37 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
                                      dialog=True, screen_h=screen_h)
                 dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("all"))
                 _settle(app)
+                header = dlg.view.horizontalHeader()
+                point = QPoint(header.sectionViewportPosition(0) + header.sectionSize(0) // 2,
+                               header.viewport().height() // 2)
+                prior = tuple(dlg.model.rows)
+                QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                _settle(app)
+                if (not dlg.date_order.oldest or header.sortIndicatorSection() != 0
+                        or header.sortIndicatorOrder() != Qt.SortOrder.AscendingOrder
+                        or any(left.day > right.day for left, right in zip(dlg.model.rows, dlg.model.rows[1:]))):
+                    raise RuntimeError(f"audit: date header ordering failed {slug} at {tag}")
+                _capture_checked(dlg, app, out, f"dlg_w66_{slug}_oldest_{tag}", report,
+                                 dialog=True, screen_h=screen_h)
+                QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
+                _settle(app)
+                if tuple(dlg.model.rows) != prior or dlg.date_order.oldest:
+                    raise RuntimeError(f"audit: date header order not restored {slug} at {tag}")
                 for index, record in enumerate(dlg.model.rows):
                     if not record.details and record.kind != "installment_contract":
                         continue
-                    from PySide6.QtTest import QTest
-                    from PySide6.QtCore import Qt
                     cell = dlg.model.index(index, 0)
                     dlg.view.scrollTo(cell)
                     _settle(app)
                     point = dlg.view.visualRect(cell).center()
                     if not dlg.view.viewport().rect().contains(point) or dlg.view.indexAt(point) != cell:
                         raise RuntimeError(f"audit: account selection clipped {slug} at {tag}")
-                    frame, footer = dlg.geometry(), dlg.footer.geometry()
+                    frame, footer, table = dlg.geometry(), dlg.footer.geometry(), dlg.view.geometry()
                     QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
                     _settle(app)
-                    if dlg.selected() != record or dlg.notes.toPlainText() != (record.details or "").strip():
-                        raise RuntimeError(f"audit: account selection details mismatch {slug} at {tag}")
-                    if dlg.geometry() != frame or dlg.footer.geometry() != footer:
+                    if dlg.selected() != record or dlg.findChildren(QPlainTextEdit):
+                        raise RuntimeError(f"audit: unexpected account detail box {slug} at {tag}")
+                    if dlg.geometry() != frame or dlg.footer.geometry() != footer or dlg.view.geometry() != table:
                         raise RuntimeError(f"audit: account selection changed dialog geometry {slug} at {tag}")
                     _capture_checked(dlg, app, out, f"dlg_w66_{slug}_selected_{tag}", report,
                                      dialog=True, screen_h=screen_h)

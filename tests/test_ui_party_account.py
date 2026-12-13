@@ -20,9 +20,22 @@ class PartyAccountUiTest(unittest.TestCase):
         self.addCleanup(theme.apply, self.app)
         self.session = Session(self.fixture.con, self.fixture.admin)
 
+    def click_header(self, dlg, column=0):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+
+        header = dlg.view.horizontalHeader()
+        point = QPoint(header.sectionViewportPosition(column) + header.sectionSize(column) // 2,
+                       header.viewport().height() // 2)
+        self.assertTrue(header.viewport().rect().contains(point))
+        self.assertEqual(header.logicalIndexAt(point), column)
+        QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        _settle(self.app)
+
     def test_actual_register_and_reviewed_previews_in_both_themes(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPlainTextEdit
 
         from morv.infra import installments, treasury
         from morv.ui import printing, theme
@@ -73,11 +86,16 @@ class PartyAccountUiTest(unittest.TestCase):
                         with patch.object(printing.ReportPreview, "exec", inspect_statement):
                             dlg.statement_button.click()
                         self.assertEqual(opened, [True])
-                        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("oldest"))
-                        _settle(self.app)
+                        prior = tuple(dlg.model.rows)
+                        self.click_header(dlg)
+                        self.assertTrue(dlg.date_order.oldest)
+                        self.assertEqual(dlg.view.horizontalHeader().sortIndicatorOrder(),
+                                         Qt.SortOrder.AscendingOrder)
+                        self.assertEqual(tuple(dlg.model.rows), tuple(reversed(prior)))
                         self.assertEqual(dlg.model.rows[-1].balance, expected)
-                        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("newest"))
-                        _settle(self.app)
+                        self.click_header(dlg)
+                        self.assertFalse(dlg.date_order.oldest)
+                        self.assertEqual(tuple(dlg.model.rows), prior)
                         row = dlg.model.rows[0]
                         dlg.search.setText(row.number)
                         dlg.reset_filter()
@@ -98,7 +116,8 @@ class PartyAccountUiTest(unittest.TestCase):
                     self.assertEqual(dlg.phone_label.parentWidget(), dlg.title_label.parentWidget())
                     self.assertTrue(all("للمحل" not in v.text() for v in dlg.metrics.values()))
                     self.assertEqual(dlg.statement_button.objectName(), "primary")
-                    self.assertFalse(dlg.notes.isVisible())
+                    self.assertFalse(dlg.findChildren(QPlainTextEdit))
+                    self.assertFalse(hasattr(dlg, "order_filter"))
                     self.assertEqual(dlg.count.text(), f"{len(dlg.model.rows)} عملية")
                     metrics = tuple(label.text() for label in dlg.metrics.values())
                     first = dlg.model.rows[0]
@@ -123,6 +142,7 @@ class PartyAccountUiTest(unittest.TestCase):
                     frame = dlg.geometry()
                     preview_geometry = dlg.statement_button.geometry()
                     footer_geometry = dlg.footer.geometry()
+                    table_geometry = dlg.view.geometry()
                     for index, row in enumerate(rows):
                         dlg.view.columns.reflow()
                         cell = dlg.model.index(index, 0)
@@ -140,16 +160,8 @@ class PartyAccountUiTest(unittest.TestCase):
                         self.assertEqual(dlg.geometry(), frame)
                         self.assertEqual(dlg.footer.geometry(), footer_geometry)
                         self.assertEqual(dlg.statement_button.geometry(), preview_geometry)
-                        details = row.details.strip() if row.details else ""
-                        self.assertEqual(dlg.notes.toPlainText(), details)
-                        self.assertEqual(dlg.notes.isVisible(), bool(details))
-                        if details:
-                            from morv.ui import tokens
-                            line = dlg.notes.fontMetrics().lineSpacing()
-                            padding = tokens.LAYOUT["document_detail_padding"]
-                            self.assertLessEqual(dlg.notes.height(), 3 * line + padding)
-                            if details == "مرتجع تجريبي":
-                                self.assertLessEqual(dlg.notes.height(), line + padding + 2)
+                        self.assertEqual(dlg.view.geometry(), table_geometry)
+                        self.assertFalse(dlg.findChildren(QPlainTextEdit))
                         with patch.object(printing.PrintPreview, "exec", inspect), \
                                 patch.object(printing.ReportPreview, "exec", inspect):
                             dlg.preview_selected()
@@ -192,27 +204,98 @@ class PartyAccountUiTest(unittest.TestCase):
                 self.assertEqual(len(calls), before, "a fit callback outlived its closed dialog")
         self.assertTrue(all(calls))
 
-    def test_compact_notes_preserve_long_text_and_do_not_change_other_detail_widgets(self):
-        from PySide6.QtCore import Qt
-        from morv.ui import tokens
-        from morv.ui.widgets import document_detail
+    def test_date_header_orders_all_pages_and_height_only_grows(self):
+        from datetime import date, timedelta
 
-        note = own_widget(self, document_detail(compact=True))
-        regular = own_widget(self, document_detail())
-        note.resize(380, 100)
-        note.show()
-        note.setPlainText("مرتجع تجريبي")
+        from PySide6.QtCore import Qt
+
+        from morv.core.sales_rules import Payment
+        from morv.infra import sales
+        from morv.ui import tokens
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        f = self.fixture
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        self.app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        customer = f.con.execute(
+            "INSERT INTO customers(name,name_norm,mobile,credit_limit) VALUES(?,?,?,?) RETURNING id",
+            ("عميل اختبار الترتيب", "عميل اختبار الترتيب", "01000000019", 1000000)).fetchone()[0]
+        service = f.con.execute("SELECT id FROM items WHERE kind='service'").fetchone()[0]
+        older = (date.today() - timedelta(days=1)).isoformat()
+        posted = []
+
+        def post(index):
+            day = f.day if index % 2 == 0 else older
+            sale = sales.post_sale(f.con, f.admin, request_key=f"ui-date-order-{index:04d}",
+                                   customer_id=customer, sale_date=day,
+                                   lines=[sales.SaleLineIn(service, 1, 50000)],
+                                   payments=[Payment("cash", 49999, 49999), Payment("credit", 1)])
+            posted.append((day, sale.id))
+
+        dlg = own_widget(self, PartyAccountDialog(self.session, "customer", customer, "Test"))
+        dlg.show()
         _settle(self.app)
-        line = note.fontMetrics().lineSpacing()
-        padding = tokens.LAYOUT["document_detail_padding"]
-        self.assertLessEqual(note.height(), line + padding + 2)
-        self.assertEqual(note.document().defaultTextOption().textDirection(), Qt.LayoutDirection.RightToLeft)
-        self.assertTrue(note.document().defaultTextOption().alignment() & Qt.AlignmentFlag.AlignRight)
-        long_text = "ملاحظة طويلة للاختبار " * 80
-        note.setPlainText(long_text)
+        limit = max(1, dlg.screen().availableGeometry().height() - tokens.LAYOUT["modal_screen_margin_y"])
+        initial = min(tokens.LAYOUT["document_dialog_height"], limit)
+        self.assertEqual(dlg.height(), initial)
+        self.assertFalse(dlg.model.rows)
+        width = dlg.width()
+        post(0)
+        dlg.reload()
         _settle(self.app)
-        self.assertEqual(note.toPlainText(), long_text)
-        self.assertGreaterEqual(note.height(), 2 * line + padding)
-        self.assertLessEqual(note.height(), 3 * line + padding)
-        self.assertGreater(note.verticalScrollBar().maximum(), 0)
-        self.assertEqual(regular.minimumHeight(), 0)
+        self.assertEqual(len(dlg.model.rows), 1)
+        self.assertEqual(dlg.height(), initial)
+        self.assertEqual(dlg.view.verticalScrollBar().maximum(), 0)
+        for index in range(1, 105):
+            post(index)
+        dlg.reload()
+        _settle(self.app)
+        self.assertEqual(dlg.height(), limit)
+        self.assertEqual(dlg.width(), width)
+        self.assertGreater(dlg.view.verticalScrollBar().maximum(), 0)
+        self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+        before = tuple(f.con.iterdump())
+        ordered = sorted(posted)
+        for mode in ("all", "1310"):
+            dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData(mode))
+            _settle(self.app)
+            for oldest in (False, True):
+                if dlg.date_order.oldest != oldest:
+                    self.click_header(dlg)
+                self.assertEqual(dlg.offset, 0)
+                header = dlg.view.horizontalHeader()
+                self.assertTrue(header.isSortIndicatorShown())
+                self.assertEqual(header.sortIndicatorSection(), 0)
+                self.assertEqual(header.sortIndicatorOrder(), Qt.SortOrder.AscendingOrder if oldest
+                                 else Qt.SortOrder.DescendingOrder)
+                self.assertFalse(dlg.view.isSortingEnabled())
+                rows = list(dlg.model.rows)
+                self.assertEqual(len(rows), 100)
+                self.assertTrue(dlg.next.isEnabled())
+                dlg.next.click()
+                _settle(self.app)
+                self.assertEqual(dlg.offset, 100)
+                self.assertFalse(dlg.next.isEnabled())
+                rows.extend(dlg.model.rows)
+                self.assertEqual([(r.day, r.id) for r in rows], ordered if oldest else ordered[::-1])
+                self.assertEqual(len({r.key for r in rows}), 105)
+                self.click_header(dlg, 1)
+                self.assertEqual(dlg.offset, 100)
+                self.assertEqual(dlg.date_order.oldest, oldest)
+                self.assertEqual(header.sortIndicatorSection(), 0)
+                if mode == "1310":
+                    balances = {row.key: row.balance for row in rows}
+                    self.assertEqual(balances, {("sale", identity): i+1 for i, (_, identity) in enumerate(ordered)})
+                    self.assertEqual(dlg._data.period.closing, 105)
+                self.assertEqual(dlg.height(), limit)
+                # The next direction is chosen at page two; changing it must reset pagination.
+                self.click_header(dlg)
+                self.assertEqual(dlg.offset, 0)
+            self.assertEqual(dlg.width(), width)
+        dlg.search.setText("no-document-matches-123")
+        dlg.reset_filter()
+        _settle(self.app)
+        self.assertFalse(dlg.model.rows)
+        self.assertEqual(dlg.height(), limit)
+        self.assertEqual(dlg.view.verticalScrollBar().maximum(), 0)
+        self.assertEqual(tuple(f.con.iterdump()), before)

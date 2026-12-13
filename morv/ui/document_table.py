@@ -293,8 +293,10 @@ class PagedDocumentTableDialog(DocumentTableDialog):
 
     PAGE_SIZE = 100
 
-    def add_page_footer(self, action, *, extra_actions=(), compact=False, close_primary=True):
+    def add_page_footer(self, action, *, extra_actions=(), compact=False, close_primary=True,
+                        grow_only=False):
         self._compact_history = compact
+        self._grow_history = grow_only
         if compact:
             self._history_fit_timer = QTimer(self)
             self._history_fit_timer.setSingleShot(True)
@@ -336,6 +338,16 @@ class PagedDocumentTableDialog(DocumentTableDialog):
         if not self.isVisible():
             return
         self.body.activate()
+        if self._grow_history:
+            # Measure after column reflow; keep the initial or previously reached height.
+            self.view.columns.reflow()
+            self.body.activate()
+            missing = max(0, self.view.verticalHeader().length() - self.view.viewport().height())
+            screen = self.screen()
+            limit = max(1, screen.availableGeometry().height() - LAYOUT["modal_screen_margin_y"])
+            wanted = max(self._preferred_height, min(self.height() + missing, limit))
+            self.set_table_content_size(self._preferred_width, wanted)
+            return
         margins = self.body.contentsMargins()
         heights = []
         for i in range(self.body.count()):

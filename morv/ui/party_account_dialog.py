@@ -17,7 +17,8 @@ from morv.ui.modal import Modal
 from morv.ui.party_account_documents import open_record
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import (DateEdit, danger_button, document_detail, field, icon_button, menu_button, muted,
+from morv.ui.table_sort import DateHeaderOrder
+from morv.ui.widgets import (DateEdit, danger_button, field, icon_button, menu_button, muted,
                              primary_button)
 from morv.ui.workers import run_async
 
@@ -96,14 +97,10 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
                            ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
             self.period_filter.addItem(label, key)
-        self.order_filter = QComboBox()
-        self.order_filter.addItem("الأحدث أولًا", "newest")
-        self.order_filter.addItem("الأقدم أولًا", "oldest")
         self.body.addWidget(AdaptiveFields([
             field("نوع الحساب", self.mode_filter), field("نوع العملية", self.kind_filter),
             field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
-            field("الترتيب", self.order_filter),
-        ], max_columns=5, column_weights=(2, 2, 4, 2, 1),
+        ], max_columns=4, column_weights=(2, 2, 4, 2),
             minimum_width=tokens.LAYOUT["filter_min"]))
         self.date_from, self.date_to = DateEdit(), DateEdit()
         self.date_from.setText(date.today().replace(day=1).isoformat())
@@ -121,9 +118,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.model = TupleModel(self._columns(default_mode), column_alignments=self._alignments(default_mode))
         self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 4, 3: 2, 4: 2, 5: 2},
                                          multiline_rows=True)
-        self.notes = document_detail(compact=True)
-        self.body.addWidget(self.notes)
-        self.notes.hide()
+        self.date_order = DateHeaderOrder(self.view, (0,), self.reset_filter)
         self.preview_button = icon_button("معاينة المستند", "fa6-eye")
         self.preview_button.clicked.connect(self.preview_selected)
         self.contract_button = menu_button("مستندات العقد", [
@@ -137,10 +132,11 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
         self.document_actions = QStackedWidget()
+        self.document_actions.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.document_actions.addWidget(self.preview_button)
         self.document_actions.addWidget(self.contract_button)
         close = self.add_page_footer(self.statement_button, extra_actions=(self.document_actions,),
-                                     compact=True, close_primary=False)
+                                     compact=True, close_primary=False, grow_only=True)
         self.footer_layout.removeWidget(close)
         self.add_footer_widget(self.reverse_btn, trailing=True)
         self.add_footer_widget(close, trailing=True)
@@ -150,7 +146,6 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.mode_filter.currentIndexChanged.connect(self.change_mode)
         self.kind_filter.currentIndexChanged.connect(self.reset_filter)
         self.period_filter.currentIndexChanged.connect(self.reset_filter)
-        self.order_filter.currentIndexChanged.connect(self.reset_filter)
         self.date_from.textChanged.connect(self.reset_filter)
         self.date_to.textChanged.connect(self.reset_filter)
         self.view.doubleClicked.connect(lambda _index: self.preview_selected())
@@ -243,7 +238,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         mode = self.mode_filter.currentData()
         kind, query, offset = self.kind_filter.currentData() or "", self.search.text(), self.offset
         params = dict(mode=mode, kind=kind, query=query, start=start, end=end, offset=offset,
-                      limit=self.PAGE_SIZE, oldest=self.order_filter.currentData() == "oldest")
+                      limit=self.PAGE_SIZE, oldest=self.date_order.oldest)
         by = self.session.user
 
         def fetch(con):
@@ -322,9 +317,6 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.reverse_btn.setVisible(reversible)
         permission = "purchases.post" if row and row.kind == "purchase_return" else "receipts.post"
         self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(permission)))
-        details = row.details.strip() if row and row.details else ""
-        self.notes.setPlainText(details)
-        self.notes.setVisible(bool(details))
 
     def preview_selected(self, _checked=False, *, contract_kind="installment_bundle"):
         row = self._selected_document()
