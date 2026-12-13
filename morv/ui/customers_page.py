@@ -6,10 +6,9 @@ from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import customer_statement, customers
+from morv.infra import customers
 from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
@@ -97,7 +96,6 @@ class CustomersPage(ListPage):
         specs.extend([
             ("customer.receipt.create", "سند قبض", lambda: self.open_receipt(c), "fa6-file-pdf", posts),
             ("customer.deposit.create", "عربون", lambda: self.open_deposit(c), "fa6-file-pdf", posts),
-            ("customer.documents.history", "سجل السندات", lambda: self.open_documents(c), "fa6-clock"),
         ])
         if self.can_edit():
             specs.append(statement)
@@ -118,10 +116,7 @@ class CustomersPage(ListPage):
         self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
 
     def open_statement(self, c: Customer) -> None:
-        con = self.session.con
-        dlg = CustomerStatementDialog(
-            c.name, lambda date_from, date_to: customer_statement.statement(con, c.id, date_from, date_to), self)
-        dlg.exec()
+        self.open_documents(c)
 
     def open_receipt(self, c: Customer) -> None:
         dlg = ReceiptDialog(self.session, c.id, c.name, self)
@@ -135,7 +130,7 @@ class CustomersPage(ListPage):
             notify(self, "تم تسجيل عملية العربون بنجاح", c.name)
 
     def open_documents(self, c: Customer) -> None:
-        dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self)
+        dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self, with_statement=True)
         dlg.exec()
         if dlg.changed:
             self.reload(keep_id=c.id)

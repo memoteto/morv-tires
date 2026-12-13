@@ -358,25 +358,36 @@ class ReversePurchaseReturnDialog(Modal):
 class SupplierReturnsDialog(HistoryDialog):
     """Purchase returns newest first, of one supplier or of all of them; the selected one can be reversed."""
 
-    def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None):
+    def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None,
+                 *, with_statement=False, supplier_mobile=""):
+        if with_statement and (supplier_id is None or not session.can("reports.view")):
+            raise ValueError("لا تملك صلاحية عرض كشف حساب المورد")
         title = f"مرتجعات المورد {supplier_name}" if supplier_id else "مرتجعات الشراء"
+        if with_statement:
+            title = f"مستندات المورد {supplier_name}"
         super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
                          money_columns=(4,), reverse_text="عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
+        self._with_statement = with_statement
         self.wa_btn = None
         self.view.setColumnHidden(3, supplier_id is not None)
+        if with_statement:
+            from morv.ui.customer_statement_dialog import PartyStatementPanel
+            self.attach_statement(PartyStatementPanel(session, "supplier", supplier_id, supplier_name,
+                                                      self.notice, mobile=supplier_mobile))
         self._fill()
 
     def _fill(self) -> None:
         if self.wa_btn is not None:
             self.wa_btn.setEnabled(False)
             self.wa_btn.hide()
-        empty = "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد."
+        empty = ("لا توجد سندات لهذا المورد." if self._with_statement else
+                 "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد.")
         self.reload_records(self._records, self.session.con, empty_text=empty)
 
     def _eligible_return(self):
         record = self.selected_record()
-        if self._loading or record is None or not record.reversible:
+        if self._loading or not self.history_visible() or record is None or not record.reversible:
             return None
         try:
             recipient = whatsapp_returns.return_recipient(
@@ -414,14 +425,25 @@ class SupplierReturnsDialog(HistoryDialog):
         open_return_whatsapp(self, self.session, "purchase_return", record.key, recipient.party_id)
 
     def _records(self, con):
-        rows = purchase_returns.history(con, self.supplier_id)
         allowed = users.has_permission(con, self.session.user, "purchases.post")
+        rows = purchase_returns.history(con, self.supplier_id) if allowed or not self._with_statement else ()
         records = []
         for rid, number, kind, day, name, total, reason, reversed_ in rows:
             label = "مرتجع" if kind == "return" else "عكس مرتجع"
             reversible = kind == "return" and not reversed_ and allowed
             state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
             records.append(HistoryRecord(rid, (number, day, label, name, total, state), reversible, reason))
+        if self._with_statement and self.session.can("reports.view", con):
+            from morv.infra import supplier_statement
+            account = supplier_statement.statement(con, self.supplier_id, "0001-01-01", date.today().isoformat())
+            kinds = {supplier_statement.TEXTS[k] for k in ("supplier_payment", "payment_reversal",
+                                                            "supplier_direct", "supplier_direct_reversal")}
+            for index, row in enumerate(account.rows):
+                if row.text in kinds:
+                    records.append(HistoryRecord(("payment", row.doc, index),
+                        (row.doc, row.date, row.text, account.supplier_name, row.debit + row.credit, "مثبت بالدفتر"),
+                        False, row.text))
+            records.sort(key=lambda r: (r.cells[1], r.cells[0]), reverse=True)
         return records
 
     def reverse_selected(self) -> None:

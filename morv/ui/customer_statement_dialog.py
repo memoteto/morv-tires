@@ -32,10 +32,9 @@ class _InputIndicator(QObject):
         return False
 
 
-class CustomerStatementDialog(Modal):
-    def __init__(self, customer_name, load, parent=None):
-        super().__init__("كشف حساب العميل", parent, size="table")
-        self.title_label.setContentsMargins(0, 0, 18, 0)
+class _StatementContent:
+    def _init_statement(self, customer_name, load, *, kind="customer", mobile=""):
+        self._kind, self._mobile = kind, mobile
         self._load = load
         self.statement = None
         self.body.setSpacing(10)
@@ -58,9 +57,10 @@ class CustomerStatementDialog(Modal):
         self.period_filter.setMinimumWidth(185)
         self.period_filter.setObjectName("statementFilter")
         self.movement_filter = QComboBox()
-        for key, title in (("all", "جميع الحركات"), ("sale", "فواتير البيع الآجل"),
-                           ("return", "مرتجعات البيع"), ("debit", "الحركات المدينة"),
-                           ("credit", "الحركات الدائنة")):
+        for key, title in (("all", "جميع الحركات"),
+                           ("sale", "فواتير البيع الآجل" if kind == "customer" else "فواتير الشراء"),
+                           ("return", "مرتجعات البيع" if kind == "customer" else "مرتجعات المورد"),
+                           ("debit", "الحركات المدينة"), ("credit", "الحركات الدائنة")):
             self.movement_filter.addItem(title, key)
         self.movement_filter.setMinimumWidth(200)
         self.movement_filter.setObjectName("statementFilter")
@@ -100,7 +100,9 @@ class CustomerStatementDialog(Modal):
         kpis = QHBoxLayout()
         kpis.setSpacing(10)
         self.kpi_debit, self.kpi_credit, self.kpi_balance = QLabel(), QLabel(), QLabel()
-        for title, value in (("إجمالي المستحق عليه", self.kpi_debit), ("إجمالي المسدد", self.kpi_credit),
+        debit_title, credit_title = (("إجمالي المستحق عليه", "إجمالي المسدد") if kind == "customer"
+                                      else ("إجمالي الحركات المدينة", "إجمالي الحركات الدائنة"))
+        for title, value in ((debit_title, self.kpi_debit), (credit_title, self.kpi_credit),
                              ("الرصيد المستحق", self.kpi_balance)):
             card = QFrame()
             card.setObjectName("statementKpiCard")
@@ -134,8 +136,8 @@ class CustomerStatementDialog(Modal):
             ("التاريخ", lambda r: ltr(r[0])),
             ("المستند", lambda r: ltr(r[1])),
             ("البيان", lambda r: r[2]),
-            ("مدين (عليه)", lambda r: ltr(fmt(r[3])) if r[3] else "—"),
-            ("دائن (سدّد)", lambda r: ltr(fmt(r[4])) if r[4] else "—"),
+            ("مدين (عليه)" if kind == "customer" else "مدين", lambda r: ltr(fmt(r[3])) if r[3] else "—"),
+            ("دائن (سدّد)" if kind == "customer" else "دائن", lambda r: ltr(fmt(r[4])) if r[4] else "—"),
             ("الرصيد", lambda r: ltr(fmt(r[5]))),
         ])
         self.view = QTableView()
@@ -172,8 +174,6 @@ class CustomerStatementDialog(Modal):
         self.empty_panel.setGeometry(self.view.viewport().rect())
         self.body.addWidget(self.view, 1)
 
-        self.add_close_footer()
-
         self.period_filter.currentIndexChanged.connect(self._period_changed)
         self.movement_filter.currentIndexChanged.connect(self._filter_rows)
         self.order_filter.currentIndexChanged.connect(self._filter_rows)
@@ -185,7 +185,7 @@ class CustomerStatementDialog(Modal):
         period = self.period_filter.currentData()
         today = QDate.currentDate()
         if period == "all":
-            return "", ""
+            return ("", "") if self._kind == "customer" else ("0001-01-01", today.toString("yyyy-MM-dd"))
         if period == "today":
             day = today.toString("yyyy-MM-dd")
             return day, day
@@ -210,9 +210,11 @@ class CustomerStatementDialog(Modal):
         kind = self.movement_filter.currentData()
         rows = self.statement.rows
         if kind == "sale":
-            rows = [r for r in rows if r.text == "فاتورة بيع آجلة"]
+            label = "فاتورة بيع آجلة" if self._kind == "customer" else "فاتورة شراء"
+            rows = [r for r in rows if r.text == label]
         elif kind == "return":
-            rows = [r for r in rows if r.text == "مرتجع بيع"]
+            label = "مرتجع بيع" if self._kind == "customer" else "مرتجع مورد"
+            rows = [r for r in rows if r.text == label]
         elif kind == "debit":
             rows = [r for r in rows if r.debit > 0]
         elif kind == "credit":
@@ -222,10 +224,9 @@ class CustomerStatementDialog(Modal):
         self.model.reset_rows([(r.date, r.doc, r.text, r.debit, r.credit, r.balance) for r in rows])
         self.empty_panel.setVisible(not rows)
 
-    def eventFilter(self, watched, event):
-        if watched is self.view.viewport() and event.type() == QEvent.Type.Resize:
+    def _statement_event(self, watched, event):
+        if hasattr(self, "view") and watched is self.view.viewport() and event.type() == QEvent.Type.Resize:
             self.empty_panel.setGeometry(watched.rect())
-        return super().eventFilter(watched, event)
 
     def reload(self) -> None:
         try:
@@ -236,12 +237,94 @@ class CustomerStatementDialog(Modal):
             return
         self.statement = statement
         self.notice.show_message("")
-        self.customer_name_label.setText(statement.customer_name)
-        self.strip.setText(ltr(statement.mobile) if statement.mobile else "")
+        name = statement.customer_name if self._kind == "customer" else statement.supplier_name
+        mobile = statement.mobile if self._kind == "customer" else self._mobile
+        self.customer_name_label.setText(name)
+        self.strip.setText(ltr(mobile) if mobile else "")
         self.kpi_debit.setText(f"{ltr(fmt(statement.debit_total))} جنيه")
         self.kpi_credit.setText(f"{ltr(fmt(statement.credit_total))} جنيه")
-        self.balance_caption.setText("الرصيد غير المسدد" if statement.closing > 0 else
-                                     "رصيد مستحق للعميل" if statement.closing < 0 else "مسدد بالكامل")
+        if self._kind == "customer":
+            caption = ("الرصيد غير المسدد" if statement.closing > 0 else
+                       "رصيد مستحق للعميل" if statement.closing < 0 else "مسدد بالكامل")
+        else:
+            caption = ("مستحق للمورد" if statement.closing > 0 else
+                       "مستحق للمحل" if statement.closing < 0 else "مسدد بالكامل")
+        self.balance_caption.setText(caption)
         self.kpi_balance.setText(f"{ltr(fmt(statement.closing))} جنيه")
         self.opening_label.setText(f"رصيد أول المدة: {ltr(fmt(statement.opening))} جنيه")
         self._filter_rows()
+
+class CustomerStatementDialog(Modal, _StatementContent):
+    def __init__(self, customer_name, load, parent=None):
+        super().__init__("كشف حساب العميل", parent, size="table")
+        self.title_label.setContentsMargins(0, 0, 18, 0)
+        self._init_statement(customer_name, load)
+        self.add_close_footer()
+
+    def eventFilter(self, watched, event):
+        self._statement_event(watched, event)
+        return super().eventFilter(watched, event)
+
+
+class PartyStatementPanel(QWidget, _StatementContent):
+    def __init__(self, session, kind, party_id, name, notice, *, mobile=""):
+        from morv.infra import customer_statement, supplier_statement
+
+        super().__init__()
+        self.notice = notice
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        loader = customer_statement.statement if kind == "customer" else supplier_statement.statement
+        self._init_statement(name, lambda start, end: loader(session.con, party_id, start, end),
+                             kind=kind, mobile=mobile)
+        self.session, self.party_id = session, party_id
+
+    def eventFilter(self, watched, event):
+        self._statement_event(watched, event)
+        return super().eventFilter(watched, event)
+
+    def open_document(self):
+        from datetime import date, datetime
+        from morv.infra import shop, statement_document
+        from morv.infra.db.connection import DatabaseFailure, read_snapshot
+        from morv.ui import print_doc, printing
+
+        data = self.statement
+        if data is None or self._dates() != (data.date_from, data.date_to):
+            self.notice.show_message("حدّد فترة صحيحة أولًا")
+            return
+        start = data.date_from
+        if not start or start == "0001-01-01":
+            start = min((row.date for row in data.rows), default=date.today().isoformat())
+        end = data.date_to or date.today().isoformat()
+
+        def load():
+            with read_snapshot(self.session.con):
+                if self._kind == "supplier" and not self.session.can("reports.view"):
+                    raise ValueError("لا تملك صلاحية عرض كشف الحساب")
+                name = data.customer_name if self._kind == "customer" else data.supplier_name
+                _, _, current, _, table = statement_document.build(
+                    self.session.con, self._kind, self.party_id, name, start, end)
+                for attr in ("opening", "debit_total", "credit_total", "closing", "rows"):
+                    if getattr(data, attr) != getattr(current, attr):
+                        raise ValueError("تغير كشف الحساب؛ حدّث البيانات ثم أعد المعاينة")
+                if name != (current.customer_name if self._kind == "customer" else current.supplier_name):
+                    raise ValueError("تغير اسم صاحب الحساب؛ حدّث البيانات")
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        try:
+            table, identity = load()
+
+            def review():
+                if load() != (table, identity):
+                    raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
+
+            dialog = printing.ReportPreview(self, table, identity, datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                            self.session.user.display_name, review=review)
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            self.notice.show_message(str(error))
+            return
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()

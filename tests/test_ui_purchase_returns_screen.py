@@ -54,6 +54,20 @@ class PurchaseReturnsOnPurchasesScreenTest(unittest.TestCase):
         self.assertIn(self.supplier.name, dlg.title_label.text())
         self.assertIn("لهذا المورد", dlg.note.text())
 
+    def test_supplier_account_is_local_and_combines_history_without_communication(self):
+        from morv.ui.purchase_return_dialogs import SupplierReturnsDialog
+        from tests.qt_app import own_widget
+
+        dialog = own_widget(self, SupplierReturnsDialog(self.session, self.supplier.id, self.supplier.name,
+                                                        with_statement=True))
+        self.assertEqual(dialog.statement_panel.statement.closing, 0)
+        self.assertEqual(dialog._statement_tabs.tabText(1), "سجل السندات")
+        self.assertFalse(dialog.statement_panel.isHidden())
+        self.assertTrue(dialog.history_panel.isHidden())
+        dialog._statement_tabs.setCurrentIndex(1)
+        self.assertFalse(dialog.history_panel.isHidden())
+        self.assertTrue(dialog.statement_panel.isHidden())
+
     def test_a_cashier_is_offered_neither(self):
         from morv.infra import users
         from morv.ui.session import Session

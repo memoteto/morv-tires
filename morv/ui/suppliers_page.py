@@ -92,8 +92,12 @@ class SuppliersPage(ListPage):
         if self.session.can("purchases.post"):
             specs.extend([
                 ("supplier.return.create", "إنشاء مرتجع شراء", lambda: self.open_return(s), "fa6-boxes-stacked"),
-                ("supplier.return.history", "سجل مرتجعات الشراء", lambda: self.open_returns(s), "fa6-clock"),
             ])
+            if not self.session.can("reports.view"):
+                specs.append(("supplier.return.history", "سجل مرتجعات الشراء",
+                              lambda: self.open_returns(s), "fa6-clock"))
+        if self.session.can("reports.view"):
+            specs.append(("supplier.statement.view", "كشف الحساب", lambda: self.open_account(s), "fa6-eye"))
 
         communication = []
         if can_view_history(self.session, "supplier"):
@@ -115,6 +119,15 @@ class SuppliersPage(ListPage):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=s.id)
             notify(self, "تم تسجيل مرتجع المشتريات بنجاح", s.name)
+
+    def open_account(self, s: Supplier) -> None:
+        if not self.session.can("reports.view"):
+            return
+        dialog = SupplierReturnsDialog(self.session, s.id, s.name, self,
+                                       with_statement=True, supplier_mobile=s.mobile)
+        dialog.exec()
+        if dialog.changed:
+            self.reload(keep_id=s.id)
 
     def open_returns(self, s: Supplier) -> None:
         SupplierReturnsDialog(self.session, s.id, s.name, self).exec()

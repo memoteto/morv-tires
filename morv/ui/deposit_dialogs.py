@@ -105,11 +105,14 @@ class ReverseDepositDialog(Modal):
 class CustomerDocumentsDialog(HistoryDialog):
     """Receipts and deposit documents of one customer, newest first; the selected one can be reversed."""
 
-    def __init__(self, session, customer_id: int, customer_name: str, parent=None):
+    def __init__(self, session, customer_id: int, customer_name: str, parent=None, *, with_statement=False):
         super().__init__(f"مستندات العميل {customer_name}", parent, headings=("الرقم", "التاريخ", "النوع", "المبلغ", "وسيلة الدفع", "الحالة"),
                          money_columns=(3,), reverse_text="عكس المستند المحدد")
         self.session, self.customer_id, self.changed = session, customer_id, False
         self.wa_btn = None
+        if with_statement:
+            from morv.ui.customer_statement_dialog import PartyStatementPanel
+            self.attach_statement(PartyStatementPanel(session, "customer", customer_id, customer_name, self.notice))
         self._fill()
 
     def _fill(self) -> None:
@@ -120,7 +123,7 @@ class CustomerDocumentsDialog(HistoryDialog):
 
     def _eligible_receipt(self):
         record = self.selected_record()
-        if self._loading or record is None or record.key[0] != "receipt":
+        if self._loading or not self.history_visible() or record is None or record.key[0] != "receipt":
             return None
         try:
             recipient = whatsapp_receipts.receipt_recipient(

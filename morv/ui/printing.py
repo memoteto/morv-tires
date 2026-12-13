@@ -491,8 +491,9 @@ def document_preview_spec(shop, doc, image=None):
 
 
 class PrintPreview(_PagedPreview):
-    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False):
+    def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False, review=None):
         self.shop, self.doc = shop, doc
+        self._review_document = review
         self.printed = False
         self.shape = shape_for(shop)
         super().__init__(parent, f"معاينة الطباعة · {doc.title} {doc.number}",
@@ -508,7 +509,16 @@ class PrintPreview(_PagedPreview):
             if self.page_count != 1:
                 actions["حفظ صورة"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
 
+    def _review_current(self):
+        if self._review_document is not None:
+            self._review_document()
+
     def save_image(self):
+        try:
+            self._review_current()
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
         if self.page_count != 1:
             self.notice.show_message("المستند متعدد الصفحات؛ احفظ PDF حتى لا تفقد أي صفحة")
             return
@@ -519,13 +529,21 @@ class PrintPreview(_PagedPreview):
             self.notice.show_message("اختر اسم ملف ينتهي بـ PNG")
             return
         try:
-            write_document_image(self._render_page(0), destination)
-        except (PrintError, OSError) as error:
+            self._review_current()
+            image = self._render_page(0)
+            self._review_current()
+            write_document_image(image, destination)
+        except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ المستند", "success")
 
     def save_pdf(self):
+        try:
+            self._review_current()
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
         destination, _ = QFileDialog.getSaveFileName(self, "حفظ المستند", self.doc.number + ".pdf", "PDF (*.pdf)")
         if not destination:
             return
@@ -533,18 +551,21 @@ class PrintPreview(_PagedPreview):
             self.notice.show_message("اختر اسم ملف ينتهي بـ PDF")
             return
         try:
+            self._review_current()
             with temporary_pdf(self.doc.number, lambda path: print_doc.write_pdf(
                     self.shop, self.doc, path, self.shape.key)) as source:
+                self._review_current()
                 save_pdf_file(source, destination)
-        except (PrintError, WhatsAppError) as error:
+        except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
             self.notice.show_message(str(error))
             return
         self.notice.show_message("تم حفظ المستند", "success")
 
     def _print(self) -> None:
         try:
+            self._review_current()
             send(self.shop, self.doc)
-        except PrintError as e:
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as e:
             self.print_btn.setText(str(e))
             return
         self.printed = True
