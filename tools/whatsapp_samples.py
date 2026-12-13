@@ -525,7 +525,7 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                 QTest.mouseClick(history.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
                 settle(app)
                 selected = history.selected_record() if kind == "customer_receipt" else history.selected()
-                button = history.wa_btn if kind == "customer_receipt" else history.preview_button
+                button = history.document_button if kind == "customer_receipt" else history.print_button
                 actual = selected.key[1] if kind == "customer_receipt" and selected else (
                     selected.id if selected else None)
                 if actual != identity or button is None or not button.isEnabled() or not button.isVisible():

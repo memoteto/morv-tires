@@ -50,6 +50,41 @@ class DepositDialogsUiTest(unittest.TestCase):
         self.assertFalse(docs.reverse_btn.isHidden())
         self.assertIs(docs.reverse_btn.parentWidget(), docs.footer)
 
+    def test_deposit_preview_is_local_and_rechecks_historical_state(self):
+        from unittest.mock import patch
+        from morv.infra import customer_deposits
+        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+        from morv.ui.session import Session
+        from tests.qt_app import own_widget
+
+        session = Session(self.con, self.session.user, trial_demo=True)
+        posted = customer_deposits.post_document(
+            self.con, self.session.user, request_key="local-deposit", customer_id=self.cust,
+            kind="deposit", amount=12345, method="cash")
+        dialog = own_widget(self, CustomerDocumentsDialog(session, self.cust, "عميل وهمي"))
+        dialog.view.selectionModel().select(dialog.proxy.index(0, 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        self.assertTrue(dialog.document_button.isEnabled())
+        before = tuple(self.con.iterdump())
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            dialog.document_button.click()
+            preview.assert_called_once()
+            self.assertEqual(preview.call_args.args[2].number, posted.number)
+            self.assertEqual(preview.call_args.args[2].title, "إيداع عربون")
+            self.assertTrue(preview.call_args.kwargs["allow_export"])
+            preview.return_value.exec.assert_called_once()
+            preview.return_value.add_document_menu.assert_called_once_with("إرسال", "fa6-share-nodes", [])
+            review = preview.call_args.kwargs["review"]
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        customer_deposits.reverse_document(self.con, self.session.user, request_key="local-deposit-reverse",
+                                           document_id=posted.id, reason="اختبار العكس")
+        with self.assertRaisesRegex(ValueError, "تغير المستند"):
+            review()
+        with patch("morv.ui.printing.PrintPreview") as preview:
+            dialog.document_button.click()
+            self.assertIn(("الحالة", "معكوس"), preview.call_args.args[2].info)
+            preview.return_value.add_document_menu.assert_called_once_with("إرسال", "fa6-share-nodes", [])
+
     def test_financial_dialogs_use_central_fields_and_empty_footer(self):
         from PySide6.QtWidgets import QPushButton
 

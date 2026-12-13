@@ -81,7 +81,7 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
         settle(app)
         if workspace.tabs.currentWidget() is not listing or listing.current_id != sale_id:
             raise RuntimeError(f"audit: wrong sales record destination at {tag}")
-        action = record_actions(listing).get("مرتجعات البيع عبر واتساب")
+        action = record_actions(listing).get("مرتجعات الفاتورة")
         if action is None or not action.isEnabled():
             raise RuntimeError(f"audit: return entry point missing at {tag}")
         check_compact_footer(listing)
@@ -110,7 +110,7 @@ def capture_returns(win, session, app, out, tag, report, screen_h, capture, sett
                 else:
                     selected = history.selected_record()
                     actual = selected.key if selected else None
-                    button = history.wa_btn
+                    button = history.document_button
                 if actual != identity_id or button is None or not button.isVisible() or not button.isEnabled():
                     raise RuntimeError(f"audit: return selection failed {kind} at {tag}")
                 capture(history, app, out, f"dlg_wa_{kind}_history_{tag}", report, dialog=True, screen_h=screen_h)

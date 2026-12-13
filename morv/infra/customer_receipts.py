@@ -272,8 +272,9 @@ def reverse_receipt(con: sqlite3.Connection, by, *, request_key: str, receipt_id
     return PostedReceipt(new_id, number, src[3], False)
 
 
-def history(con: sqlite3.Connection, customer_id: int) -> list[tuple]:
+def history(con: sqlite3.Connection, customer_id: int, *, document_id=None) -> list[tuple]:
     """Receipts and reversals of one customer, newest first, with a flag for receipts already reversed."""
     return con.execute("SELECT r.id, r.number, r.kind, r.receipt_date, r.method, r.amount, r.notes, "
                        "EXISTS (SELECT 1 FROM customer_receipts x WHERE x.reverses_id = r.id) "
-                       "FROM customer_receipts r WHERE r.customer_id=? ORDER BY r.id DESC", (customer_id,)).fetchall()
+                       "FROM customer_receipts r WHERE r.customer_id=? AND (? IS NULL OR r.id=?) ORDER BY r.id DESC",
+                       (customer_id, document_id, document_id)).fetchall()

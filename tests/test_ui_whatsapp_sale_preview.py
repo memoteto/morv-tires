@@ -77,46 +77,19 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
         page.show()
-        print_labels = {"طباعة", "معاينة الطباعة"}
-
-        def visible_labels():
-            return set(record_actions(page))
-
-        def assert_actions(expected):
-            active = record_buttons(page)
-            secondary = "المزيد" if len(expected) > 2 else "طباعة"
-            self.assertEqual([b.text() for b in active], ["معاينة الطباعة", secondary])
-            self.assertEqual(active[1].menu() is not None, len(expected) > 2)
-            self.assertEqual(visible_labels(), expected)
-            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
-                                                  for b in active)))
-            from PySide6.QtCore import QPoint, QRect
-            def geometry():
-                return page.preview_footer.rect().getRect(), [
-                    QRect(b.mapTo(page.preview_footer, QPoint()), b.size()).getRect() for b in active]
-            before = geometry()
-            _settle(self.app)
-            print(f"sale footer before={before}, settled={geometry()}", flush=True)
-            check_compact_footer(page)
-            self.assertTrue(all(action.isEnabled() for action in record_actions(page).values()))
-
-        for sale, expected in ((f.sale, True), (f.other_sale, False), (f.anonymous, False)):
+        for sale in (f.sale, f.other_sale, f.anonymous):
             page.show_preview_id(sale.id)
-            assert_actions(print_labels | ({"معاينة واتساب"} if expected else set()))
-            self.assertEqual("معاينة واتساب" in visible_labels(), expected)
+            self.assertEqual(set(record_actions(page)), {"معاينة الطباعة"})
+            active = record_buttons(page)
+            self.assertEqual([button.text() for button in active], ["معاينة الطباعة"])
+            self.assertTrue(wait_until(lambda active=active: active[0].isVisibleTo(page.preview_footer)))
+            _settle(self.app)
+            check_compact_footer(page)
+            self.assertTrue(active[0].isEnabled())
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
         self.assertTrue(users.has_permission(f.con, f.cashier, "sales.post"))
         page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
-        visible = visible_labels()
-        self.assertNotIn("معاينة واتساب", visible)
-        self.assertIn("طباعة", visible)
-        self.assertIn("معاينة الطباعة", visible)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
-        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels | {"معاينة واتساب"})
+        self.assertEqual(set(record_actions(page)), {"معاينة الطباعة"})
 
 
     def test_local_sale_preview_exports_without_communication_and_keeps_current_recipient_gate(self):

@@ -1418,16 +1418,61 @@ def _capture_history_states(win, session, app, out, tag, report, screen_h):
                     visible = [b for b in dlg.footer.findChildren(QPushButton) if b.isVisible()]
                     expected = [dlg.close_button] if state == "empty" else [
                         dlg.close_button, dlg.reverse_btn]
+                    # Party histories support local review even for reversed documents.
+                    # Stock history still has only its original close/reverse actions.
+                    if slug in ("supplier", "customer") and state != "empty":
+                        preview = dlg.document_button
+                        if preview is None or not preview.isEnabled() or preview.text() != "معاينة المستند":
+                            raise RuntimeError(f"audit: local document preview unavailable: {shot}")
+                        if preview.icon().isNull():
+                            raise RuntimeError(f"audit: missing document preview icon: {shot}")
+                        expected.append(preview)
                     if (visible != expected
                             or dlg.search_field.isVisible() != bool(rows)
                             or dlg.reverse_btn.isEnabled() != (state == "populated")):
-                        raise RuntimeError(f"audit: incorrect history controls: {shot}")
+                        raise RuntimeError(f"audit: incorrect history controls: {shot}; "
+                                           f"visible={[b.text() for b in visible]}; "
+                                           f"expected={[b.text() for b in expected]}; "
+                                           f"reverse_enabled={dlg.reverse_btn.isEnabled()}")
+                    from PySide6.QtCore import QPoint, QRect, Qt
+                    rects = [QRect(b.mapTo(dlg.footer, QPoint()), b.size()) for b in visible]
+                    for index, rect in enumerate(rects):
+                        if (not dlg.footer.rect().contains(rect)
+                                or any(rect.intersects(other) for other in rects[:index])):
+                            raise RuntimeError(f"audit: clipped or overlapping history action: {shot}; "
+                                               f"{visible[index].text()}: {rect.getRect()}")
                     if not dlg.screen().availableGeometry().contains(dlg.frameGeometry()):
                         raise RuntimeError(f"audit: history expanded outside its screen: {shot}")
                     measured = (dlg.width(), dlg.height(), dlg.footer.height(), dlg.close_button.geometry())
                     if state in geometry and measured != geometry[state]:
                         raise RuntimeError(f"audit: inconsistent shared history geometry: {shot}")
                     geometry[state] = measured
+                    if slug in ("supplier", "customer") and state != "empty":
+                        close_rect, reverse_rect, preview_rect = rects
+                        gaps = (close_rect.left() - reverse_rect.right() - 1,
+                                reverse_rect.left() - preview_rect.right() - 1)
+                        spacing = dlg.footer_layout.spacing()
+                        hints = [b.sizeHint().width() for b in visible]
+                        actual = [rect.getRect() for rect in rects]
+                        print(f"audit: party footer {shot}; rects={actual}; "
+                              f"size_hint_widths={hints}; gaps={gaps}; spacing={spacing}", flush=True)
+                        if (dlg.footer.layoutDirection() != Qt.LayoutDirection.RightToLeft
+                                or min(gaps) < 0 or gaps[0] != gaps[1]
+                                or (spacing >= 0 and gaps != (spacing, spacing))
+                                or any(abs(rect.center().y() - close_rect.center().y()) > 1 for rect in rects)):
+                            raise RuntimeError(f"audit: misaligned party footer: {shot}; "
+                                               f"rects={actual}; gaps={gaps}; spacing={spacing}")
+                        # The reverse label has a natural width; its growth shifts the adjacent
+                        # preview left by the same amount. Compare the invariant layout instead.
+                        preview_key = (state, "preview")
+                        preview_geometry = (preview_rect.width(), preview_rect.height(), preview_rect.y(),
+                                            reverse_rect.height(), reverse_rect.y(), reverse_rect.right(),
+                                            gaps, reverse_rect.width() - hints[1],
+                                            preview_rect.x() + reverse_rect.width())
+                        if preview_key in geometry and preview_geometry != geometry[preview_key]:
+                            raise RuntimeError(f"audit: inconsistent party preview geometry: {shot}; "
+                                               f"expected={geometry[preview_key]}; actual={preview_geometry}")
+                        geometry[preview_key] = preview_geometry
                 finally:
                     dispose(dlg, app)
 

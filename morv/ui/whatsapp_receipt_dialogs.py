@@ -5,16 +5,13 @@ from PySide6.QtWidgets import QTabBar
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.core.whatsapp import WhatsAppError
-from morv.infra import installment_view, shop, whatsapp_receipts
+from morv.infra import installment_view, shop
+from morv.infra.db.connection import read_snapshot
 from morv.ui import print_doc, printing, theme
-from morv.ui.email_documents import open_ref
-from morv.infra.email_documents import Ref, prepare
-from morv.core.email_policy import EmailError
+from morv.infra.email_documents import Ref
 from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
-from morv.ui.whatsapp_documents import open_receipt_whatsapp
-from morv.ui.widgets import icon_button, muted, space_button_icon
+from morv.ui.widgets import icon_button, muted
 
 
 class _StatementModel(TupleModel):
@@ -68,15 +65,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.statement_button.clicked.connect(self.print_statement)
         self.print_button = icon_button("معاينة الإيصال", "fa6-print")
         self.print_button.clicked.connect(self.print_selected)
-        self.email_button = icon_button("البريد الإلكتروني", "fa6-envelope")
-        self.email_button.clicked.connect(self.email_selected)
-        self.preview_button = icon_button("معاينة واتساب", "fa6-whatsapp")
-        self.preview_button.setAutoDefault(False)
-        space_button_icon(self.preview_button)
-        self.preview_button.clicked.connect(self.preview_selected)
-        self.add_page_footer(self.print_button,
-                             extra_actions=(self.preview_button, self.email_button, self.statement_button),
-                             compact=True)
+        self.add_page_footer(self.print_button, extra_actions=(self.statement_button,), compact=True)
         self.tabs.currentChanged.connect(self.change_tab)
         self.reload()
         self.change_tab(self.tabs.currentIndex())
@@ -92,7 +81,7 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
 
     def change_tab(self, index):
         receipts = index == 1
-        for widget in (self.view, self.print_button, self.preview_button, self.email_button):
+        for widget in (self.view, self.print_button):
             widget.setVisible(receipts)
         self.statement_view.setVisible(not receipts)
         self.statement_button.setVisible(not receipts)
@@ -106,77 +95,33 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
             self._fit_history_content()
 
     def print_statement(self):
-        view = installment_view.collection_view(self.session.con, self.contract_id)
-        identity = print_doc.a4_identity(shop.load(self.session.con))
-        printing.PrintPreview(self, identity, printing.installment_statement_document(view),
-                              allow_export=True).exec()
+        def load():
+            with read_snapshot(self.session.con):
+                if not self.session.can_read("installments.manage"):
+                    raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+                view = installment_view.collection_view(self.session.con, self.contract_id)
+                return printing.installment_statement_document(view), print_doc.a4_identity(shop.load(self.session.con))
+
+        printing.open_reviewed_document(self, self.session, load)
 
     def update_selection(self, *_args):
-        record = self.selected()
-        self.print_button.setEnabled(record is not None)
-        self.preview_button.setEnabled(False)
-        self.email_button.setEnabled(False)
-        self.preview_button.setToolTip("اختر إيصالًا وتحقق من إعدادات وموافقة واتساب")
-        self.email_button.setToolTip("اختر إيصالًا وتحقق من إعدادات وموافقة البريد")
-        if record is None or self.session.readonly or self.session.trial_demo:
-            return
-        try:
-            whatsapp_receipts.receipt_recipient(self.session.con, self.session.user, record.kind, record.id)
-        except WhatsAppError as error:
-            self.preview_button.setToolTip(str(error))
-        else:
-            self.preview_button.setEnabled(True)
-        try:
-            prepare(self.session.con, self.session.user, Ref(record.kind, record.id))
-        except EmailError as error:
-            self.email_button.setToolTip(str(error))
-        else:
-            self.email_button.setEnabled(True)
+        self.print_button.setEnabled(self.selected() is not None and self.session.can_read("installments.manage"))
 
     def print_selected(self):
         record = self.selected()
-        if record is None:
+        if record is None or self.tabs.currentIndex() != 1:
             return
-        try:
-            fresh = installment_view.payment_receipt(self.session.con, self.session.user, record.id)
-        except installment_view.ReceiptError as error:
-            self.notice.show_message(str(error))
-            return
-        identity = print_doc.receipt_identity(shop.load(self.session.con))
 
-        def review():
-            current = installment_view.payment_receipt(self.session.con, self.session.user, record.id)
-            if current != fresh or print_doc.receipt_identity(shop.load(self.session.con)) != identity:
-                raise ValueError("تغير الإيصال أو بيانات المحل؛ أعد فتح المعاينة")
+        def load():
+            with read_snapshot(self.session.con):
+                try:
+                    fresh = installment_view.payment_receipt(self.session.con, self.session.user, record.id)
+                except installment_view.ReceiptError as error:
+                    raise ValueError(str(error)) from error
+                return printing.receipt_document(fresh), print_doc.receipt_identity(shop.load(self.session.con))
 
-        dialog = printing.PrintPreview(self, identity, printing.receipt_document(fresh),
-                                       allow_export=True, review=review)
-
-        def share(action):
-            try:
-                review()
-            except (installment_view.ReceiptError, ValueError) as error:
-                dialog.notice.show_message(str(error))
-                return
-            action()
-
-        sharing = []
-        if self.preview_button.isEnabled():
-            sharing.append(("واتساب", lambda: share(lambda: open_receipt_whatsapp(
-                dialog, self.session, record.kind, record.id, record.customer_id)), True, "fa6-whatsapp"))
-        if self.email_button.isEnabled():
-            sharing.append(("البريد الإلكتروني", lambda: share(lambda: open_ref(
-                dialog, self.session, Ref(record.kind, record.id))), True, "fa6-envelope"))
-        dialog.add_document_menu("إرسال", "fa6-share-nodes", sharing)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
-
-    def email_selected(self):
-        record = self.selected()
-        if record is not None and self.email_button.isEnabled():
-            open_ref(self, self.session, Ref(record.kind, record.id))
+        printing.open_reviewed_document(self, self.session, load,
+            email_ref=Ref(record.kind, record.id), whatsapp_ref=(record.kind, record.id, record.customer_id))
 
     def reload(self):
         self.view.clearSelection()
@@ -191,9 +136,3 @@ class InstallmentReceiptsDialog(PagedDocumentTableDialog):
         self.set_page_records(records, "لا توجد إيصالات متاحة")
         self.count.setVisible(self.tabs.currentIndex() == 1 and
                               (self.offset > 0 or self.next.isEnabled() or not records))
-
-    def preview_selected(self):
-        record = self.selected()
-        if record is None or not self.preview_button.isEnabled():
-            return
-        open_receipt_whatsapp(self, self.session, record.kind, record.id, record.customer_id)

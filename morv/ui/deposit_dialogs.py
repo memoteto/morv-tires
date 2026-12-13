@@ -5,8 +5,7 @@ from datetime import date
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
-from morv.core.whatsapp import WhatsAppError
-from morv.infra import customer_deposits, customer_receipts, ledger, users, whatsapp_receipts
+from morv.infra import customer_deposits, customer_receipts, ledger, users
 from morv.infra.customer_deposits import DepositError
 from morv.ui.modal import Modal
 from morv.ui.document_table import HistoryDialog, HistoryRecord
@@ -109,53 +108,86 @@ class CustomerDocumentsDialog(HistoryDialog):
         super().__init__(f"مستندات العميل {customer_name}", parent, headings=("الرقم", "التاريخ", "النوع", "المبلغ", "وسيلة الدفع", "الحالة"),
                          money_columns=(3,), reverse_text="عكس المستند المحدد")
         self.session, self.customer_id, self.changed = session, customer_id, False
-        self.wa_btn = None
+        self.document_button = None
         if with_statement:
             from morv.ui.customer_statement_dialog import PartyStatementPanel
             self.attach_statement(PartyStatementPanel(session, "customer", customer_id, customer_name, self.notice))
         self._fill()
 
     def _fill(self) -> None:
-        if self.wa_btn is not None:
-            self.wa_btn.setEnabled(False)
-            self.wa_btn.hide()
+        if self.document_button is not None:
+            self.document_button.setEnabled(False)
+            self.document_button.hide()
         self.reload_records(self._records, self.session.con, empty_text="لا توجد مستندات لهذا العميل.")
 
-    def _eligible_receipt(self):
+    def _local_selection(self):
         record = self.selected_record()
-        if self._loading or not self.history_visible() or record is None or record.key[0] != "receipt":
+        if (self._loading or not self.history_visible() or record is None
+                or not self.session.can_read(customer_receipts.PERMISSION)):
             return None
-        try:
-            recipient = whatsapp_receipts.receipt_recipient(
-                self.session.con, self.session.user, "customer_receipt", record.key[1])
-        except WhatsAppError:
-            return None
-        return record if recipient.customer_id == self.customer_id else None
+        return record
 
     def _selected(self):
         super()._selected()
-        if not hasattr(self, "wa_btn"):
+        if not hasattr(self, "document_button"):
             return
-        record = self._eligible_receipt()
-        if record is not None and self.wa_btn is None:
-            self.wa_btn = icon_button("معاينة واتساب", "fa6-whatsapp")
-            self.wa_btn.setAutoDefault(False)
-            space_button_icon(self.wa_btn)
-            self.wa_btn.clicked.connect(self.preview_receipt)
-            self.add_footer_widget(self.wa_btn)
-        if self.wa_btn is not None:
-            self.wa_btn.setEnabled(record is not None)
-            self.wa_btn.setVisible(record is not None)
+        record = self._local_selection()
+        if record is not None and self.document_button is None:
+            self.document_button = icon_button("معاينة المستند", "fa6-eye")
+            self.document_button.setAutoDefault(False)
+            space_button_icon(self.document_button)
+            self.document_button.clicked.connect(self.preview_receipt)
+            self.add_footer_widget(self.document_button)
+        if self.document_button is not None:
+            self.document_button.setEnabled(record is not None)
+            self.document_button.setVisible(record is not None)
 
     def preview_receipt(self):
-        from morv.ui.whatsapp_documents import open_receipt_whatsapp
+        from morv.infra import customers, shop
+        from morv.infra.db.connection import read_snapshot
+        from morv.infra.email_documents import Ref
+        from morv.infra.installment_view import ReceiptDocument
+        from morv.ui import print_doc, printing
 
-        record = self._eligible_receipt()
+        record = self._local_selection()
         if record is None:
             self._selected()
-            self.notice.show_message("تغيرت حالة السند أو صلاحيات التواصل؛ أعد اختيار السند.")
             return
-        open_receipt_whatsapp(self, self.session, "customer_receipt", record.key[1], self.customer_id)
+        source, document_id = record.key
+
+        def load():
+            with read_snapshot(self.session.con):
+                if not self.session.can_read(customer_receipts.PERMISSION):
+                    raise ValueError("لا تملك صلاحية معاينة سندات العملاء")
+                history = customer_receipts.history if source == "receipt" else customer_deposits.history
+                rows = history(self.session.con, self.customer_id, document_id=document_id)
+                if len(rows) != 1:
+                    raise ValueError("المستند غير موجود لهذا العميل")
+                rid, number, kind, day, method, amount, notes, reversed_ = rows[0]
+                try:
+                    name = customers.get(self.session.con, self.customer_id).name
+                except customers.CustomerError as error:
+                    raise ValueError(str(error)) from error
+                if source == "receipt" and kind == "receipt":
+                    doc = printing.receipt_document(ReceiptDocument(
+                        "customer_receipt", rid, number, self.customer_id, name, day, method, amount))
+                else:
+                    title = "عكس سند قبض" if source == "receipt" else customer_deposits.LABELS[kind]
+                    doc = print_doc.Document(title, number, day,
+                        info=[("العميل", name), ("طريقة الدفع", METHOD_LABELS[method] if method else "—")],
+                        totals=[("المبلغ", f"{fmt(amount)} ج.م")],
+                        note="بيان مستند مرحّل، وليس فاتورة ضريبية.", contact_in_header=True)
+                if reversed_:
+                    doc.info.append(("الحالة", "معكوس"))
+                elif kind == "reversal":
+                    doc.info.append(("الحالة", "مستند عكس"))
+                doc.remarks = notes or ""
+                return doc, print_doc.receipt_identity(shop.load(self.session.con))
+
+        share = source == "receipt"
+        printing.open_reviewed_document(self, self.session, load,
+            email_ref=Ref("customer_receipt", document_id) if share else None,
+            whatsapp_ref=("customer_receipt", document_id, self.customer_id) if share else None)
 
     def _records(self, con):
         records = []

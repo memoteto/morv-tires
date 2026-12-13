@@ -105,31 +105,13 @@ class SalesPage(ListPage):
                 self.summary_details(reasons)
         specs = [
             ("sale.preview", "معاينة الطباعة", lambda: self.preview_sale(inv), "fa6-eye"),
-            ("sale.print", "طباعة", lambda: self.print_sale(inv), "fa6-print"),
         ]
         if self.can_return():
             specs.append(("sale.return.create", "مرتجع من الفاتورة",
                           lambda: self.open_return(row_id), "fa6-boxes-stacked"))
-        if not self.session.readonly:
-            from morv.ui.email_documents import can_open, open_documents
-            if can_open(self.session, "sale", row_id):
-                specs.append(("sale.email.documents", "إرسال بالبريد",
-                              lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope"))
-            try:
-                returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
-            except WhatsAppError:
-                returns = ()
-            if returns:
-                specs.append(("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
-                              lambda: self.preview_returns(row_id), "fa6-whatsapp"))
-            from morv.infra.whatsapp_documents import sale_recipient
-            try:
-                sale_recipient(self.session.con, self.session.user, row_id)
-            except WhatsAppError:
-                pass
-            else:
-                specs.append(("sale.whatsapp.preview", "معاينة واتساب",
-                              lambda: self.preview_whatsapp(row_id), "fa6-whatsapp"))
+        if inv.returns and self.session.can_read("sales.return"):
+            specs.append(("sale.whatsapp.returns", "مرتجعات الفاتورة",
+                          lambda: self.preview_returns(row_id), "fa6-clock"))
         self.record_feature_actions(specs, compact=True, spaced_icons=True)
 
     def preview_returns(self, sale_id):
@@ -137,11 +119,11 @@ class SalesPage(ListPage):
         from morv.ui.widgets import info
 
         try:
-            if not whatsapp_returns.sale_return_documents(
+            if not whatsapp_returns.local_sale_returns(
                     self.session.con, self.session.user, sale_id, limit=1):
-                raise WhatsAppError("لا توجد مرتجعات متاحة لهذه الفاتورة")
-        except WhatsAppError as error:
-            info(self, "واتساب", str(error), error=True)
+                raise ValueError("لا توجد مرتجعات متاحة لهذه الفاتورة")
+        except ValueError as error:
+            info(self, "مرتجعات الفاتورة", str(error), error=True)
             return
         dlg = SaleReturnsWhatsAppDialog(self.session, sale_id, self)
         try:
@@ -163,17 +145,6 @@ class SalesPage(ListPage):
     def _shop(self):
         from morv.infra import shop
         return shop.load(self.session.con)
-
-    def print_sale(self, inv) -> None:
-        from morv.ui import printing
-        from morv.ui.widgets import info
-        shop_data = self._shop()
-        try:
-            where = printing.send(shop_data, printing.sale_document(inv, shop_data))
-        except printing.PrintError as e:
-            info(self, "الطباعة", str(e), error=True)
-            return
-        notify(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
 
     def preview_sale(self, inv) -> None:
         from morv.infra.db.connection import DatabaseFailure

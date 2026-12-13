@@ -34,18 +34,23 @@ class ReceiptUiTest(unittest.TestCase):
         dlg.show()
         self.assertTrue(wait_until(lambda: dlg.model.rowCount() == 1))
         self.assertIsNone(dlg.selected_record())
-        self.assertIsNone(dlg.wa_btn)
+        self.assertIsNone(dlg.document_button)
         dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
             QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
-        self.assertIsNotNone(dlg.wa_btn)
-        self.assertTrue(dlg.wa_btn.isEnabled())
-        with patch("morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
-            dlg.wa_btn.click()
-            opened.assert_called_once_with(dlg, self.session, "customer_receipt", f.doc.id, f.f.cust)
+        self.assertIsNotNone(dlg.document_button)
+        self.assertTrue(dlg.document_button.isEnabled())
+        with patch("morv.ui.printing.PrintPreview") as preview, patch(
+                "morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
+            dlg.document_button.click()
+            self.assertEqual(preview.call_args.args[2].number, f.doc.number)
+            entries = preview.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(preview.return_value, self.session, "customer_receipt",
+                                           f.doc.id, f.f.cust)
         dlg.search.setText("no-match")
         dlg.apply_search()
-        self.assertTrue(dlg.wa_btn.isHidden())
-        self.assertFalse(dlg.wa_btn.isEnabled())
+        self.assertTrue(dlg.document_button.isHidden())
+        self.assertFalse(dlg.document_button.isEnabled())
 
     def test_preview_and_pdf_read_only_then_explicit_audit_only_handoff(self):
         from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
@@ -185,7 +190,6 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                 self.assertIs(dialog.session, session)
                 self.assertEqual([doc.id for doc in dialog.model.rows], expected_ids)
                 self.assertIsNone(dialog.selected())
-                self.assertFalse(dialog.preview_button.isEnabled())
                 self.assertFalse(dialog.print_button.isEnabled())
                 if expected_ids:
                     from tests.whatsapp_history_checks import click_history_row
@@ -197,7 +201,6 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                     self.assertFalse(dialog.count.isVisible())
                     click_history_row(dialog, 0)
                     self.assertTrue(dialog.print_button.isEnabled())
-                    self.assertEqual(dialog.preview_button.isEnabled(), whatsapp_allowed)
                     self.assertEqual(dialog.model.columnCount(), 4)
                     self.assertIn(dialog.selected().at[11:], dialog.receipt_date(dialog.selected()))
                     if dialog.selected().at[:10] == dialog.selected().day:
@@ -226,6 +229,8 @@ class InstallmentReceiptUiTest(unittest.TestCase):
                     with patch("morv.ui.printing.PrintPreview") as preview:
                         dialog.print_button.click()
                         self.assertEqual(preview.call_args.args[2].number, f.payment.number)
+                        entries = preview.return_value.add_document_menu.call_args.args[2]
+                        self.assertEqual(any(label == "واتساب" for label, *_rest in entries), whatsapp_allowed)
                 return QDialog.DialogCode.Rejected
             return run
 
@@ -289,16 +294,19 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         self.assertTrue(wait_until(dlg.view.isVisible))
         dlg.view.columns.reflow()
         self.assertIsNone(dlg.selected())
-        self.assertFalse(dlg.preview_button.isEnabled())
+        self.assertFalse(dlg.print_button.isEnabled())
         index = dlg.model.index(0, 0)
         point = dlg.view.visualRect(index).center()
         self.assertEqual(dlg.view.indexAt(point), index)
         QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
-        self.assertTrue(dlg.preview_button.isEnabled())
+        self.assertTrue(dlg.print_button.isEnabled())
         self.assertEqual(dlg.selected().id, f.payment.id)
-        with patch("morv.ui.whatsapp_receipt_dialogs.open_receipt_whatsapp") as opened:
-            dlg.preview_button.click()
-            opened.assert_called_once_with(dlg, self.session, "installment_receipt", f.payment.id, f.cid)
+        with patch("morv.ui.printing.PrintPreview") as local, patch(
+                "morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
+            dlg.print_button.click()
+            entries = local.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(local.return_value, self.session, "installment_receipt", f.payment.id, f.cid)
         preview = own_widget(self, ReceiptWhatsAppPreview(
             self.session, "installment_receipt", f.payment.id, f.cid))
         preview.phone.setCurrentIndex(1)
