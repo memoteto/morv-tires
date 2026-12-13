@@ -216,6 +216,21 @@ def installment_statement_document(view):
         contact_in_header=True)
 
 
+def open_installment_statement(parent, session, contract_id):
+    from morv.infra import installment_view, shop
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+
+    def load():
+        with read_snapshot(session.con):
+            if not session.can_read("installments.manage"):
+                raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+            view = installment_view.collection_view(session.con, contract_id)
+            return installment_statement_document(view), print_doc.a4_identity(shop.load(session.con))
+
+    open_reviewed_document(parent, session, load, email_ref=Ref("installment_schedule", contract_id))
+
+
 def installment_contract_document(contract, *, combined=False) -> print_doc.Document:
     buyer = (("الاسم", contract.customer_name), ("الرقم القومي", contract.national_id),
              ("الموبايل", contract.customer_mobile), ("العنوان", contract.address),

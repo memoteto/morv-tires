@@ -234,7 +234,7 @@ def _recent(con, sql, args, kind):
     return [(Ref(kind, rid), f"{KINDS[kind][2]} · {number}") for rid, number in con.execute(sql, args)]
 
 
-def choices(con, by, scope, identity):
+def choices(con, by, scope, identity, *, kinds=None):
     """List one selected record's eligible document identities; no cross-party search."""
     _id(identity)
     today = date.today()
@@ -311,6 +311,8 @@ def choices(con, by, scope, identity):
             raise EmailError("نوع المستند غير مدعوم")
         eligible = []
         for ref, title in candidates:
+            if kinds is not None and ref.kind not in kinds:
+                continue
             try:
                 prepare(con, by, ref)
             except EmailError:
