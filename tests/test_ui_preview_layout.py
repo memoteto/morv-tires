@@ -276,6 +276,45 @@ class PreviewLayoutTest(unittest.TestCase):
                 self.page.hide_preview()
         self.assertEqual(hits, ["edit", "toggle"] * 4)
 
+    def test_compact_record_icon_padding_is_scoped_and_secondary_icons_survive(self):
+        from unittest.mock import patch
+
+        from morv.ui.widgets import icon_button, menu_button, primary_button, space_button_icon
+        from tools.record_action_checks import record_buttons
+
+        primary = ("sale.preview", "معاينة", lambda: None, "fa6-eye")
+        secondary = ("sale.print", "طباعة", lambda: None, True, "fa6-print")
+        legacy = ("sale.return.create", "مرتجع", lambda: None, True)
+        baseline = primary_button("معاينة", "fa6-eye").iconSize()
+        secondary_size = icon_button("طباعة", "fa6-print").iconSize()
+        more_size = menu_button("المزيد", [], "fa6-chevron-left").iconSize()
+        old = icon_button("طباعة", "fa6-print")
+        space_button_icon(old)
+        self.assertEqual(old.iconSize().width(), secondary_size.width() + 8)
+
+        with patch("morv.ui.listpage.placement.validate_list_action"):
+            self.page.show_preview_id(3)
+            self.page.record_feature_actions([primary], more=("المزيد", "fa6-chevron-left", [secondary]),
+                                             compact=True, spaced_icons=True)
+            first, direct = record_buttons(self.page)
+            self.assertIsNone(direct.menu())
+            self.assertFalse(direct.icon().isNull())
+            for button, size in ((first, baseline), (direct, secondary_size)):
+                self.assertEqual(button.iconSize().width(), size.width() + 4)
+                self.assertEqual(button.iconSize().height(), size.height())
+            self.page.hide_preview()
+
+            self.page.show_preview_id(3)
+            self.page.record_feature_actions([primary], more=("المزيد", "fa6-chevron-left", [secondary, legacy]),
+                                             compact=True, spaced_icons=True)
+            first, more = record_buttons(self.page)
+            self.assertEqual(more.iconSize().width(), more_size.width() + 4)
+            self.assertEqual(more.iconSize().height(), more_size.height())
+            actions = {action.text(): action for action in more.menu().actions()}
+            self.assertFalse(actions["طباعة"].icon().isNull())
+            self.assertTrue(actions["مرتجع"].icon().isNull())
+            self.page.hide_preview()
+
     def test_filters_reflow_without_losing_buttons(self):
         from PySide6.QtWidgets import QPushButton
         for i in range(5):

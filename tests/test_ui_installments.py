@@ -413,6 +413,13 @@ class InstallmentsUiTest(unittest.TestCase):
         menu = {a.text(): a for a in buttons[1].menu().actions()}
         self.assertEqual(set(menu), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
         self.assertIn("كشف حساب العقد", record_actions(p.list_page))
+        from morv.ui import icons, tokens
+        for label, name in (("العقد فقط", "fa6-file-pdf"),
+                            ("العقد مع جدول الأقساط الأصلي", "fa6-calendar")):
+            self.assertFalse(menu[label].icon().isNull())
+            expected = icons.icon(name, tokens.ICON_MUTED, 18)
+            self.assertEqual(menu[label].icon().pixmap(18, 18).toImage(),
+                             expected.pixmap(18, 18).toImage())
         for label, title in (("العقد فقط", "عقد بيع بالتقسيط"),
                              ("العقد مع جدول الأقساط الأصلي", "عقد بيع بالتقسيط")):
             with self.subTest(label=label), patch("morv.ui.printing.PrintPreview") as preview:
@@ -459,6 +466,8 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertNotIn("تحصيل قسط", actions)
         self.assertEqual([b.text() for b in record_buttons(listing)], ["كشف حساب العقد", "المزيد"])
         self.assertEqual(set(actions), {"كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي"})
+        for label in ("العقد فقط", "العقد مع جدول الأقساط الأصلي"):
+            self.assertFalse(actions[label].icon().isNull())
         self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_collection_rebuild_and_payment_mouse_access(self):

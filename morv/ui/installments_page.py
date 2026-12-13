@@ -308,9 +308,9 @@ class ContractsPage(ListPage):
             specs.append(("installment.email.documents", "إرسال بالبريد",
                           lambda: open_documents(self, self.session, "installment_schedule", row_id), "fa6-envelope"))
         self.record_feature_actions(specs, more=("المزيد", "fa6-chevron-left", [
-            ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True),
+            ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True, "fa6-file-pdf"),
             ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
-             lambda: self.preview_contract(row_id, combined=True), True),
+             lambda: self.preview_contract(row_id, combined=True), True, "fa6-calendar"),
         ]), compact=True, spaced_icons=True)
 
     def preview_statement(self, contract_id):

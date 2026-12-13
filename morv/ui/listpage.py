@@ -618,7 +618,10 @@ class ListPage(QWidget):
 
     def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False,
                                compact=False) -> None:
-        """Place registered actions, optionally selecting one primary and a shared secondary menu."""
+        """Place registered actions, optionally selecting one primary and a shared secondary menu.
+
+        Compact secondary entries accept an optional fifth field for the icon name.
+        """
         if compact:
             if primary is not None:
                 raise ValueError("Compact record actions require registered primary candidates")
@@ -665,7 +668,8 @@ class ListPage(QWidget):
             _, _, secondary = more
             for feature, *_ in secondary:
                 placement.validate_list_action(feature, *host, "record_actions")
-            entries.extend((*entry, None) for entry in secondary)
+            entries.extend((f, t, c, enabled, icon_aliases.get(rest[0], rest[0]) if rest else None)
+                           for f, t, c, enabled, *rest in secondary)
         if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
             if len(entries) == 1:
                 feature, title, callback, enabled, icon = entries[0]
@@ -685,7 +689,7 @@ class ListPage(QWidget):
                 buttons.append(menu)
         if spaced_icons:
             for button in buttons:
-                space_button_icon(button)
+                space_button_icon(button, padding=LAYOUT["compact_record_icon_padding"])
         if buttons:
             height = max(max(button.sizeHint().height(), button.minimumHeight()) for button in buttons)
             for button in buttons:
