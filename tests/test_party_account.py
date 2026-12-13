@@ -81,7 +81,7 @@ class PartyAccountTest(unittest.TestCase):
 
     def test_no_new_document_permissions(self):
         con = self.con
-        cashier = users.create_user(con, self.admin, "test-cashier", "Cashier", "Cashier12345", "cashier")
+        cashier = users.create_user(con, self.admin, "test_cashier", "Cashier", "Cashier12345", "cashier")
         for perm in ("sales.post", "sales.return", "installments.manage", "receipts.post", "reports.view"):
             users.set_permission(con, self.admin, cashier.id, perm, False)
         account = party_account.page(con, cashier, "customer", self.customer)

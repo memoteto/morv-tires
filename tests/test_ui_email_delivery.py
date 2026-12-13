@@ -93,7 +93,7 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
             page = own_widget(self, page_type(session))
             page.show_preview_id(party.id)
             actions = record_actions(page)
-            self.assertIn("كشف الحساب", actions)
+            self.assertIn("حساب العميل" if kind == "customer" else "حساب المورد", actions)
             self.assertNotIn("إرسال بالبريد", actions)
             self.assertNotIn("إرسال سند سداد", actions)
             if kind == "customer":
@@ -125,7 +125,7 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
         page = own_widget(self, SuppliersPage(restricted))
         page.show_preview_id(supplier.id)
         actions = record_actions(page)
-        self.assertNotIn("كشف الحساب", actions)
+        self.assertNotIn("حساب المورد", actions)
         self.assertIn("إرسال سند سداد", actions)
         with patch("morv.ui.email_documents.open_ref") as opened:
             invoke_record_action(actions["إرسال سند سداد"])

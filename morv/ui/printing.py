@@ -83,6 +83,27 @@ def add_reviewed_sharing(dialog, session, review, *, email_ref=None, whatsapp_re
             if owner == party_id:
                 whatsapp_action = lambda: opener(dialog, session, kind, identity, party_id)
 
+    if (whatsapp_action is None and email_ref is not None and email_ref.kind == "sale"
+            and session.can("whatsapp.communicate")):
+        from morv.infra.whatsapp_documents import sale_recipient
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        try:
+            sale_recipient(session.con, session.user, email_ref.id)
+        except (WhatsAppError, DatabaseFailure):
+            pass
+        else:
+            def whatsapp_action():
+                try:
+                    preview = SaleWhatsAppPreview(session, email_ref.id, dialog)
+                except WhatsAppError as error:
+                    dialog.notice.show_message(str(error))
+                    return
+                try:
+                    preview.exec()
+                finally:
+                    preview.deleteLater()
+
     if whatsapp_action is not None and session.can("whatsapp.communicate"):
         def whatsapp():
             if session.can("whatsapp.communicate"):

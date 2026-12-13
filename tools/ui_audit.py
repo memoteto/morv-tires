@@ -1623,10 +1623,14 @@ def _capture_w66(win, session, app, out, tag, report, screen_h):
     from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
     from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
     from morv.ui.notifications import Toast
+    from morv.ui.party_account_dialog import PartyAccountDialog
     from morv.ui.receipt_dialogs import ReceiptDialog
 
     cid, name = session.con.execute("SELECT id, name FROM customers ORDER BY id LIMIT 1").fetchone()
+    sid, supplier = session.con.execute("SELECT id, name FROM suppliers ORDER BY id LIMIT 1").fetchone()
     for slug, make in (
+            ("customer_account", lambda: PartyAccountDialog(session, "customer", cid, name, win)),
+            ("supplier_account", lambda: PartyAccountDialog(session, "supplier", sid, supplier, win)),
             ("receipt", lambda: ReceiptDialog(session, cid, name, win)),
             ("deposit", lambda: DepositDialog(session, cid, name, win)),
             ("customer_documents", lambda: CustomerDocumentsDialog(session, cid, name, win)),

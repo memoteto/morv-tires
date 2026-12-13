@@ -145,55 +145,12 @@ class CustomerDocumentsDialog(HistoryDialog):
             self.document_button.setVisible(visible)
 
     def preview_receipt(self):
-        from morv.infra import customers, shop
-        from morv.infra.db.connection import read_snapshot
-        from morv.infra.email_documents import Ref
-        from morv.infra.installment_view import ReceiptDocument
-        from morv.ui import print_doc, printing
-
         record = self._local_selection()
         if record is None:
             self._selected()
             return
         source, document_id = record.key
-
-        def load():
-            with read_snapshot(self.session.con):
-                if not self.session.can_read(customer_receipts.PERMISSION):
-                    raise ValueError("لا تملك صلاحية معاينة سندات العملاء")
-                history = customer_receipts.history if source == "receipt" else customer_deposits.history
-                rows = history(self.session.con, self.customer_id, document_id=document_id)
-                if len(rows) != 1:
-                    raise ValueError("المستند غير موجود لهذا العميل")
-                rid, number, kind, day, method, amount, notes, reversed_ = rows[0]
-                try:
-                    name = customers.get(self.session.con, self.customer_id).name
-                except customers.CustomerError as error:
-                    raise ValueError(str(error)) from error
-                if source == "receipt" and kind == "receipt":
-                    doc = printing.receipt_document(ReceiptDocument(
-                        "customer_receipt", rid, number, self.customer_id, name, day, method, amount))
-                elif source == "deposit":
-                    from morv.infra.shared_documents import DepositDocument
-                    doc = printing.shared_document("customer_deposit",
-                        DepositDocument(number, name, kind, day, method, amount, notes))
-                else:
-                    title = "عكس سند قبض"
-                    doc = print_doc.Document(title, number, day,
-                        info=[("العميل", name), ("طريقة الدفع", METHOD_LABELS[method] if method else "—")],
-                        totals=[("المبلغ", f"{fmt(amount)} ج.م")],
-                        note="بيان مستند مرحّل، وليس فاتورة ضريبية.", contact_in_header=True)
-                if reversed_:
-                    doc.info.append(("الحالة", "معكوس"))
-                elif kind == "reversal":
-                    doc.info.append(("الحالة", "مستند عكس"))
-                doc.remarks = notes or ""
-                return doc, print_doc.receipt_identity(shop.load(self.session.con))
-
-        share_kind = "customer_receipt" if source == "receipt" else "customer_deposit"
-        printing.open_reviewed_document(self, self.session, load,
-            email_ref=Ref(share_kind, document_id),
-            whatsapp_ref=(share_kind, document_id, self.customer_id))
+        open_customer_document(self, self.session, self.customer_id, source, document_id)
 
     def _records(self, con):
         records = []
@@ -218,3 +175,49 @@ class CustomerDocumentsDialog(HistoryDialog):
         self.reverse_with(lambda key: (ReverseReceiptDialog(self.session, key[1], self) if key[0] == "receipt"
                                       else ReverseDepositDialog(self.session, key[1], self)),
                           "تم عكس المستند بنجاح")
+
+
+def open_customer_document(parent, session, customer_id, source, document_id):
+    from morv.infra import customers, shop
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+    from morv.infra.installment_view import ReceiptDocument
+    from morv.ui import print_doc, printing
+
+    def load():
+        with read_snapshot(session.con):
+            if not session.can_read(customer_receipts.PERMISSION):
+                raise ValueError("لا تملك صلاحية معاينة سندات العملاء")
+            history = customer_receipts.history if source == "receipt" else customer_deposits.history
+            rows = history(session.con, customer_id, document_id=document_id)
+            if len(rows) != 1:
+                raise ValueError("المستند غير موجود لهذا العميل")
+            rid, number, kind, day, method, amount, notes, reversed_ = rows[0]
+            try:
+                name = customers.get(session.con, customer_id).name
+            except customers.CustomerError as error:
+                raise ValueError(str(error)) from error
+            if source == "receipt" and kind == "receipt":
+                doc = printing.receipt_document(ReceiptDocument(
+                    "customer_receipt", rid, number, customer_id, name, day, method, amount))
+            elif source == "deposit":
+                from morv.infra.shared_documents import DepositDocument
+                doc = printing.shared_document("customer_deposit",
+                    DepositDocument(number, name, kind, day, method, amount, notes))
+            else:
+                title = "عكس سند قبض"
+                doc = print_doc.Document(title, number, day,
+                    info=[("العميل", name), ("طريقة الدفع", METHOD_LABELS[method] if method else "—")],
+                    totals=[("المبلغ", f"{fmt(amount)} ج.م")],
+                    note="بيان مستند مرحّل، وليس فاتورة ضريبية.", contact_in_header=True)
+            if reversed_:
+                doc.info.append(("الحالة", "معكوس"))
+            elif kind == "reversal":
+                doc.info.append(("الحالة", "مستند عكس"))
+            doc.remarks = notes or ""
+            return doc, print_doc.receipt_identity(shop.load(session.con))
+
+    share_kind = "customer_receipt" if source == "receipt" else "customer_deposit"
+    printing.open_reviewed_document(parent, session, load,
+        email_ref=Ref(share_kind, document_id),
+        whatsapp_ref=(share_kind, document_id, customer_id))

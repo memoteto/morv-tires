@@ -1,0 +1,70 @@
+"""Open selected party records through the existing document rendering and authorization paths."""
+from morv.infra import installment_view, party_account, purchase_view, sale_view, shop, whatsapp_returns
+from morv.infra.db.connection import read_snapshot
+from morv.infra.email_documents import Ref
+from morv.infra.reports import Table, TEXT, MONEY
+from morv.ui import print_doc, printing
+from morv.ui.whatsapp_documents import return_table
+
+_CONTRACT_KINDS = ("installment_contract", "installment_original_schedule", "installment_bundle",
+                   "installment_schedule")
+
+
+def open_record(parent, session, party, party_id, record, *, contract_kind="installment_bundle"):
+    current = party_account.record(session.con, session.user, party, party_id, record.key)
+    if current != record or not party_account.can_preview(session.con, session.user, party, current):
+        raise ValueError("تغير المستند أو صلاحية عرضه؛ حدّث الحساب")
+    kind, identity = record.key
+    if kind in ("customer_receipt", "customer_deposit"):
+        from morv.ui.deposit_dialogs import open_customer_document
+        source = "receipt" if kind == "customer_receipt" else "deposit"
+        open_customer_document(parent, session, party_id, source, identity)
+        return
+    if kind in ("supplier_payment", "supplier_direct"):
+        from morv.ui.purchase_return_dialogs import open_supplier_payment_document
+        code = ("payment_reversal" if kind == "supplier_payment" else "supplier_direct_reversal"
+                ) if record.variant == "reversal" else kind
+        open_supplier_payment_document(parent, session, party_id, code, identity)
+        return
+    if kind == "installment_contract" and contract_kind not in _CONTRACT_KINDS:
+        raise ValueError("نوع مستند التقسيط غير صالح")
+
+    def load():
+        with read_snapshot(session.con):
+            fresh = party_account.record(session.con, session.user, party, party_id, record.key)
+            if fresh != record or not party_account.can_preview(session.con, session.user, party, fresh):
+                raise ValueError("تغير المستند أو صلاحية عرضه؛ حدّث الحساب")
+            shop_data = shop.load(session.con)
+            if kind == "sale":
+                return printing.sale_document(sale_view.get_sale(session.con, identity), shop_data), shop_data
+            if kind == "purchase_invoice":
+                _, _, table = purchase_view.invoice_document(session.con, identity, include_returns=True)
+                return table, print_doc.a4_identity(shop_data)
+            if kind in ("sale_return", "purchase_return"):
+                doc = whatsapp_returns.local_document(session.con, session.user, kind, identity)
+                if doc.party_id != party_id:
+                    raise ValueError("المستند لا يخص هذا الحساب")
+                return return_table(doc), print_doc.a4_identity(shop_data)
+            if kind == "installment_contract":
+                doc = (installment_view.collection_view(session.con, identity)
+                       if contract_kind == "installment_schedule"
+                       else installment_view.get_contract(session.con, identity))
+                return printing.shared_document(contract_kind, doc), print_doc.a4_identity(shop_data)
+            if kind == "installment_receipt":
+                doc = installment_view.payment_receipt(session.con, session.user, identity)
+                if doc.customer_id != party_id:
+                    raise ValueError("المستند لا يخص هذا الحساب")
+                return printing.receipt_document(doc), print_doc.receipt_identity(shop_data)
+            if kind == "opening_balance":
+                data = party_account.page(session.con, session.user, party, party_id, limit=1)
+                table = Table("party_opening", f"{fresh.label} {fresh.number}",
+                              f"{data.name} · {fresh.day} · {fresh.state}", ("البيان", "المبلغ (ج.م)"),
+                              (TEXT, MONEY), (("grand", (fresh.label, fresh.amount)),))
+                return table, print_doc.a4_identity(shop_data)
+            raise ValueError("نوع المستند غير مدعوم")
+
+    ref = None if kind == "opening_balance" else Ref(
+        contract_kind if kind == "installment_contract" else kind, identity)
+    wa_ref = ((kind, identity, party_id)
+              if kind in ("sale_return", "purchase_return", "installment_receipt") else None)
+    printing.open_reviewed_document(parent, session, load, email_ref=ref, whatsapp_ref=wa_ref)

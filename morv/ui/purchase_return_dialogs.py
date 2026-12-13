@@ -426,10 +426,9 @@ class SupplierReturnsDialog(HistoryDialog):
             self.document_button.setVisible(visible)
 
     def preview_document(self):
-        from morv.infra import shop, supplier_statement
+        from morv.infra import shop
         from morv.infra.db.connection import read_snapshot
         from morv.infra.email_documents import Ref
-        from morv.infra.reports import Table, TEXT, MONEY
         from morv.ui import print_doc, printing
         from morv.ui.whatsapp_documents import return_table
 
@@ -466,31 +465,8 @@ class SupplierReturnsDialog(HistoryDialog):
 
         _, kind, document_id = record.key
 
-        def load_payment():
-            with read_snapshot(self.session.con):
-                permission = "treasury.manage" if self._payments_only else "reports.view"
-                if not self.session.can_read(permission):
-                    raise ValueError("لا تملك صلاحية عرض سندات المورد")
-                if self._payments_only and kind != "supplier_payment":
-                    raise ValueError("نوع السند غير متاح")
-                rows = supplier_statement.payment_documents(self.session.con, self.supplier_id,
-                    date.today().isoformat(), document_key=(kind, document_id))
-                if len(rows) != 1:
-                    raise ValueError("السند غير موجود لهذا المورد")
-                code, _identity, number, day, name, amount, state = rows[0]
-                label = "سند " + supplier_statement.TEXTS[code]
-                title = f"{label} {number}"
-                subtitle = f"{name} · التاريخ {day}"
-                if state != "مثبت بالدفتر":
-                    subtitle += " · الحالة: " + state
-                table = Table("supplier_payment", title, subtitle, ("البيان", "المبلغ (ج.م)"),
-                              (TEXT, MONEY), (("grand", ("المبلغ المسدد" if state != "مستند عكس"
-                                                       else "المبلغ المعكوس", amount)),))
-                return table, print_doc.a4_identity(shop.load(self.session.con))
-
-        printing.open_reviewed_document(self, self.session, load_payment,
-            email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None,
-            whatsapp_ref=("supplier_payment", document_id, self.supplier_id) if kind == "supplier_payment" else None)
+        open_supplier_payment_document(self, self.session, self.supplier_id, kind, document_id,
+                                       payments_only=self._payments_only)
 
     def _records(self, con):
         if self._payments_only:
@@ -526,3 +502,37 @@ class SupplierReturnsDialog(HistoryDialog):
     def reverse_selected(self) -> None:
         self.reverse_with(lambda key: ReversePurchaseReturnDialog(self.session, key, self),
                           "تم عكس مرتجع المورد بنجاح")
+
+
+def open_supplier_payment_document(parent, session, supplier_id, kind, document_id, *, payments_only=False):
+    from morv.infra import shop, supplier_statement
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+    from morv.infra.reports import Table, TEXT, MONEY
+    from morv.ui import print_doc, printing
+
+    def load_payment():
+        with read_snapshot(session.con):
+            permission = "treasury.manage" if payments_only else "reports.view"
+            if not session.can_read(permission):
+                raise ValueError("لا تملك صلاحية عرض سندات المورد")
+            if payments_only and kind != "supplier_payment":
+                raise ValueError("نوع السند غير متاح")
+            rows = supplier_statement.payment_documents(session.con, supplier_id,
+                date.today().isoformat(), document_key=(kind, document_id))
+            if len(rows) != 1:
+                raise ValueError("السند غير موجود لهذا المورد")
+            code, _identity, number, day, name, amount, state = rows[0]
+            label = "سند " + supplier_statement.TEXTS[code]
+            title = f"{label} {number}"
+            subtitle = f"{name} · التاريخ {day}"
+            if state != "مثبت بالدفتر":
+                subtitle += " · الحالة: " + state
+            table = Table("supplier_payment", title, subtitle, ("البيان", "المبلغ (ج.م)"),
+                          (TEXT, MONEY), (("grand", ("المبلغ المسدد" if state != "مستند عكس"
+                                                   else "المبلغ المعكوس", amount)),))
+            return table, print_doc.a4_identity(shop.load(session.con))
+
+    printing.open_reviewed_document(parent, session, load_payment,
+        email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None,
+        whatsapp_ref=("supplier_payment", document_id, supplier_id) if kind == "supplier_payment" else None)
