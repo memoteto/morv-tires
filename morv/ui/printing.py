@@ -13,7 +13,7 @@ from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.db.connection import DatabaseFailure
-from morv.ui.widgets import menu_button, space_button_icon
+from morv.ui.widgets import icon_button, menu_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
 from morv.ui import icons, print_doc, report_export, tokens
@@ -340,7 +340,7 @@ class _PagedPreview(Modal):
             self.print_btn.clicked.connect(print_action)
         else:
             self.print_btn.hide()
-        self.zoom_btn = QPushButton("تكبير")
+        self.zoom_btn = icon_button("تكبير", "fa6-expand")
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.toggled.connect(self._zoom_changed)
         self.previous_btn = QPushButton("السابقة")
@@ -394,7 +394,8 @@ class _PagedPreview(Modal):
         sync()
         return button, actions
 
-    def _zoom_changed(self, *_args):
+    def _zoom_changed(self, checked):
+        self.zoom_btn.setIcon(icons.icon("fa6-compress" if checked else "fa6-expand", tokens.ICON_MUTED, 18))
         self._fit_window()
         self._fit_page()
 

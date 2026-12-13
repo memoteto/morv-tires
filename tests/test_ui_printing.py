@@ -483,6 +483,62 @@ class SaleDocumentTest(unittest.TestCase):
             self.app.processEvents()
         self.assertEqual(dlg.preview_area.verticalScrollBar().maximum(), 0)
 
+    def test_shared_preview_zoom_icons_and_layout_in_both_themes(self):
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtGui import QIcon, QImage
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui import icons, theme, tokens
+        from morv.ui.printing import _PagedPreview
+        from morv.ui.widgets import dispose
+        from tools.ui_audit import _settle
+
+        self.addCleanup(theme.apply, self.app)
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for pages, roll in ((1, False), (3, False), (1, True)):
+                with self.subTest(dark=dark, pages=pages, roll=roll):
+                    image = QImage(320 if roll else 600, 900, QImage.Format.Format_RGB32)
+                    image.fill(0xFFFFFFFF)
+                    dlg = _PagedPreview(None, "معاينة مستند", pages, lambda _index: image, roll=roll)
+                    try:
+                        dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+                        dlg.add_document_menu("تحميل", "fa6-download", [
+                            ("PDF", lambda: None, True, "fa6-file-pdf"),
+                        ])
+                        dlg.show()
+                        _settle(self.app)
+                        fit = dlg.size()
+                        rendered = []
+                        for checked, label, name in ((False, "تكبير", "fa6-expand"),
+                                                     (True, "ملاءمة الصفحة", "fa6-compress"),
+                                                     (False, "تكبير", "fa6-expand")):
+                            if dlg.zoom_btn.isChecked() != checked:
+                                dlg.zoom_btn.click()
+                            _settle(self.app)
+                            self.assertEqual(dlg.zoom_btn.isChecked(), checked)
+                            self.assertEqual(dlg.zoom_btn.text(), label)
+                            state = QIcon.State.On if checked else QIcon.State.Off
+                            size = dlg.zoom_btn.iconSize()
+                            glyph = dlg.zoom_btn.icon().pixmap(size, QIcon.Mode.Normal, state).toImage()
+                            expected = icons.icon(name, tokens.ICON_MUTED, 18)
+                            self.assertEqual(glyph, expected.pixmap(size, QIcon.Mode.Normal, state).toImage())
+                            self.assertTrue(any(glyph.pixelColor(x, y).alpha()
+                                                for x in range(glyph.width()) for y in range(glyph.height())))
+                            rendered.append(glyph)
+                            self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+                            for button in dlg.footer.findChildren(QPushButton):
+                                if button.isVisible():
+                                    bounds = QRect(button.mapTo(dlg.footer, QPoint()), button.size())
+                                    self.assertTrue(dlg.footer.rect().contains(bounds), button.text())
+                                    self.assertTrue(button.visibleRegion().contains(button.rect()), button.text())
+                            print("preview zoom:", dark, pages, roll, checked, dlg.size().toTuple(),
+                                  dlg.zoom_btn.size().toTuple(), flush=True)
+                        self.assertNotEqual(rendered[0], rendered[1])
+                        self.assertEqual(rendered[0], rendered[2])
+                        self.assertEqual(dlg.size(), fit)
+                    finally:
+                        dispose(dlg, self.app)
+
     def test_document_menu_keeps_native_actions_and_denied_callbacks(self):
         from PySide6.QtGui import QImage
         from PySide6.QtCore import Qt
