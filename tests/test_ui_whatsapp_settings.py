@@ -146,9 +146,10 @@ class WhatsAppSettingsTest(unittest.TestCase):
 
     def test_reference_screen_keeps_both_editors_and_save_visible(self):
         from PySide6.QtCore import QPoint, QRect, Qt, QTimer
-        from morv.ui import theme
+        from morv.ui import theme, tokens
         from morv.ui.adaptive_layout import AdaptiveFields
         from morv.ui.shell import MainWindow
+        from morv.ui.whatsapp_labels import KINDS
         from tests.qt_app import wait_until
         from tools.ui_audit import _settle
 
@@ -207,6 +208,22 @@ class WhatsAppSettingsTest(unittest.TestCase):
                 self.assertEqual(after["pending_layout_timers"], [])
                 self.assertEqual(area.verticalScrollBar().maximum(), 0)
                 self.assertFalse(area.horizontalScrollBar().isVisible())
+                self.assertEqual(tuple(tab.types), tuple(KINDS))
+                self.assertEqual(tab.type_fields.columns, 2)
+                self.assertEqual(tab.type_fields.grid.horizontalSpacing(), tokens.LAYOUT["pane_gap"])
+                self.assertEqual(tab.type_fields.grid.verticalSpacing(), tokens.LAYOUT["compact_card_spacing"])
+                self.assertEqual(tab.type_fields.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+                rectangles = []
+                for kind, control in tab.types.items():
+                    self.assertEqual(control.text(), KINDS[kind])
+                    self.assertTrue(control.isVisibleTo(tab))
+                    self.assertTrue(control.isEnabled())
+                    rect = QRect(control.mapTo(area.viewport(), QPoint()), control.size())
+                    self.assertTrue(area.viewport().rect().contains(rect), (kind, rect))
+                    self.assertGreaterEqual(control.width(), control.minimumSizeHint().width())
+                    self.assertGreaterEqual(control.height(), control.minimumSizeHint().height())
+                    self.assertFalse(any(rect.intersects(previous) for previous in rectangles), kind)
+                    rectangles.append(rect)
                 for control in (tab.template, tab.preview):
                     rect = QRect(control.mapTo(area.viewport(), QPoint()), control.size())
                     self.assertTrue(area.viewport().rect().contains(rect), str(rect))
@@ -218,3 +235,39 @@ class WhatsAppSettingsTest(unittest.TestCase):
                 save = QRect(tab.save_btn.mapTo(tab, QPoint()), tab.save_btn.size())
                 self.assertTrue(tab.rect().contains(save))
                 self.assertGreater(save.top(), area.geometry().bottom())
+
+    def test_adaptive_checkbox_spacing_preserves_defaults_and_reflow(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QCheckBox
+        from morv.ui import tokens
+        from morv.ui.adaptive_layout import AdaptiveFields
+        from morv.ui.whatsapp_labels import KINDS
+        from tools.ui_audit import _settle
+
+        gap = tokens.LAYOUT["pane_gap"]
+        compact = tokens.LAYOUT["compact_card_spacing"]
+        for spacing in (None, compact):
+            grid = own_widget(self, AdaptiveFields(
+                [QCheckBox(label) for label in KINDS.values()], vertical_spacing=spacing))
+            grid.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            grid.show()
+            minimum = grid._field_minimum()
+            for columns, width in ((2, 2 * minimum + gap + 20), (1, minimum + 20),
+                                   (2, 2 * minimum + gap + 20)):
+                with self.subTest(spacing=spacing, columns=columns):
+                    grid.resize(width, grid.height())
+                    _settle(self.app)
+                    grid.resize(width, grid.minimumSizeHint().height())
+                    _settle(self.app)
+                    self.assertEqual(grid.columns, columns)
+                    self.assertEqual(grid.grid.horizontalSpacing(), gap)
+                    self.assertEqual(grid.grid.verticalSpacing(), gap if spacing is None else spacing)
+                    self.assertEqual(grid.grid.count(), len(KINDS))
+                    for i, control in enumerate(grid.fields):
+                        index = grid.grid.indexOf(control)
+                        self.assertEqual(grid.grid.getItemPosition(index)[:2], (i // columns, i % columns))
+                        self.assertTrue(control.isVisibleTo(grid))
+                        self.assertTrue(grid.rect().contains(control.geometry()))
+                        self.assertGreaterEqual(control.width(), control.minimumSizeHint().width())
+                        self.assertGreaterEqual(control.height(), control.minimumSizeHint().height())
+            grid.hide()
