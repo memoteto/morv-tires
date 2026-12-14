@@ -96,7 +96,7 @@ class SuppliersPage(ListPage):
                 specs.append(("supplier.return.history", "سجل مرتجعات الشراء",
                               lambda: self.open_returns(s), "fa6-clock"))
         if self.session.can("reports.view"):
-            specs.append(("supplier.statement.view", "كشف الحساب", lambda: self.open_account(s), "fa6-eye"))
+            specs.append(("supplier.statement.view", "حساب المورد", lambda: self.open_account(s), "fa6-eye"))
 
         communication = []
         if can_view_history(self.session, "supplier"):
@@ -144,11 +144,15 @@ class SuppliersPage(ListPage):
     def open_account(self, s: Supplier) -> None:
         if not self.session.can("reports.view"):
             return
-        dialog = SupplierReturnsDialog(self.session, s.id, s.name, self,
-                                       with_statement=True, supplier_mobile=s.mobile)
-        dialog.exec()
-        if dialog.changed:
-            self.reload(keep_id=s.id)
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        dialog = PartyAccountDialog(self.session, "supplier", s.id, s.name, self)
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.reload(keep_id=s.id)
+        finally:
+            dialog.deleteLater()
 
     def open_returns(self, s: Supplier) -> None:
         SupplierReturnsDialog(self.session, s.id, s.name, self).exec()

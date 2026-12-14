@@ -194,8 +194,8 @@ class Modal(QDialog):
         self.footer.show()
         return btn
 
-    def add_close_footer(self, on_close=None, *, text: str = "إغلاق") -> QPushButton:
-        btn = primary_button(text)
+    def add_close_footer(self, on_close=None, *, text: str = "إغلاق", primary=True) -> QPushButton:
+        btn = primary_button(text) if primary else QPushButton(text)
         btn.clicked.connect(self.accept if on_close is None else on_close)
         self.add_footer_widget(btn)
         return btn

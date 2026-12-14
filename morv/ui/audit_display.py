@@ -8,6 +8,8 @@ from morv.core.text import ltr
 from morv.core.security import PERMISSIONS
 from morv.infra.defective_view import STATUS_TEXT
 from morv.infra.treasury import LABELS as MOVEMENT_LABELS
+from morv.infra import shared_documents
+from morv.ui.whatsapp_labels import KINDS as WHATSAPP_LABELS
 
 
 ENTITIES = {
@@ -34,6 +36,7 @@ PURPOSES = {
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
+    **{kind: WHATSAPP_LABELS[kind] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",

@@ -31,7 +31,11 @@ class Result:
 
 def _key(preview):
     # A new message body, PDF timestamp or template must not silently bypass duplicate protection.
-    body = json.dumps([asdict(preview.ref), preview.party_kind, preview.party_id, preview.recipient],
+    reference = asdict(preview.ref)
+    # Preserve the existing audit/deduplication key for previously supported references.
+    if reference.get("account_scope") is None:
+        reference.pop("account_scope", None)
+    body = json.dumps([reference, preview.party_kind, preview.party_id, preview.recipient],
                       ensure_ascii=False, sort_keys=True)
     return sha256(body.encode("utf-8")).hexdigest()
 

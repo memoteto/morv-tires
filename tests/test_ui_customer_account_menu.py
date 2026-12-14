@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.qt_app import get_app, require_qt
 from tools.record_action_checks import invoke_record_action, record_actions, record_buttons
 
-ENTRIES = ["سند قبض", "عربون", "كشف الحساب"]
+ENTRIES = ["سند قبض", "عربون", "حساب العميل"]
 
 
 @require_qt()
@@ -51,24 +51,34 @@ class CustomerAccountMenuTest(unittest.TestCase):
         self.assertEqual(shown[0].objectName(), "primary")
         self.assertEqual(set(record_actions(page)), {"تعديل", "إيقاف", "سجل التواصل", *ENTRIES})
 
-    def test_statement_opens_existing_history_in_same_window(self):
+    def test_account_opens_register_and_preserves_ledger_statement(self):
         from unittest.mock import patch
-        from morv.ui.deposit_dialogs import CustomerDocumentsDialog
+        from morv.ui.party_account_dialog import PartyAccountDialog, PartyStatementDialog
 
         page = self._preview()
+        checked = []
         def inspect(dialog):
-            self.assertEqual(dialog._statement_tabs.count(), 2)
-            self.assertEqual(dialog._statement_tabs.tabText(1), "سجل السندات")
-            self.assertFalse(dialog.statement_panel.isHidden())
-            self.assertTrue(dialog.history_panel.isHidden())
+            self.assertEqual(dialog.party, "customer")
+            self.assertIsNone(dialog.selected())
+            self.assertFalse(hasattr(dialog, "preview_button"))
             self.assertFalse(dialog.reverse_btn.isEnabled())
-            dialog._statement_tabs.setCurrentIndex(1)
-            self.assertFalse(dialog.history_panel.isHidden())
-            self.assertTrue(dialog.statement_panel.isHidden())
+            original_table = dialog.view
+            dialog.mode_filter.setCurrentIndex(dialog.mode_filter.findData("1310"))
+            self.assertIs(dialog.view, original_table)
+            self.assertEqual(dialog._data.period.closing, 0)
+            self.assertTrue(dialog.print_button.isEnabled())
+            with patch.object(PartyStatementDialog, "exec") as obsolete, patch("morv.ui.printing.ReportPreview") as preview:
+                report = dialog.statement_report_actions()
+                report._review_document()
+                self.assertEqual(report.table.rows[-1][1][-1], 0)
+                obsolete.assert_not_called()
+                preview.assert_not_called()
+            checked.append(True)
             return 0
 
-        with patch.object(CustomerDocumentsDialog, "exec", inspect):
-            invoke_record_action(record_actions(page)["كشف الحساب"])
+        with patch.object(PartyAccountDialog, "exec", inspect):
+            invoke_record_action(record_actions(page)["حساب العميل"])
+        self.assertEqual(checked, [True])
 
     def test_contact_history_action_requires_current_communication_permission(self):
         from unittest.mock import patch
@@ -99,4 +109,4 @@ class CustomerAccountMenuTest(unittest.TestCase):
         by_text = record_actions(page)
         self.assertFalse(by_text["سند قبض"].isEnabled())
         self.assertFalse(by_text["عربون"].isEnabled())
-        self.assertTrue(by_text["كشف الحساب"].isEnabled(), "reading the statement needs no posting permission")
+        self.assertTrue(by_text["حساب العميل"].isEnabled(), "reading the statement needs no posting permission")

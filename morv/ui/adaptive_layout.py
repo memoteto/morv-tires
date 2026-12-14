@@ -408,11 +408,12 @@ class AdaptiveTableColumns(QObject):
 
 class AdaptiveFields(QWidget):
     def __init__(self, fields, *, minimum_width=None, max_columns=2, column_weights=(),
-                 vertical_spacing=None):
+                 vertical_spacing=None, fit_individual_columns=False):
         super().__init__()
         self.fields = tuple(fields)
         self.max_columns = max(1, max_columns)
         self.column_weights = tuple(column_weights)
+        self.fit_individual_columns = fit_individual_columns
         self.minimum_width = LAYOUT["form_field_min"] if minimum_width is None else minimum_width
         self.columns = 0
         self._placed_fields = None
@@ -435,9 +436,26 @@ class AdaptiveFields(QWidget):
         return tuple(w for w in self.fields if not (
             w.isHidden() and w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)))
 
+    def _minimum_for_field(self, widget):
+        return max(self.minimum_width, widget.minimumWidth(), widget.minimumSizeHint().width())
+
     def _field_minimum(self):
-        return max((max(self.minimum_width, w.minimumWidth(), w.minimumSizeHint().width())
-                    for w in self._visible_fields()), default=0)
+        return max((self._minimum_for_field(w) for w in self._visible_fields()), default=0)
+
+    def _columns_that_fit(self, visible):
+        gap = self.grid.horizontalSpacing()
+        maximum = min(len(visible), self.max_columns)
+        if self.fit_individual_columns:
+            # A wide search field must not reserve its minimum in every narrower column.
+            widths = [self._minimum_for_field(widget) for widget in visible]
+            margins = self.grid.contentsMargins()
+            available = self.width() - margins.left() - margins.right()
+            for columns in range(maximum, 1, -1):
+                required = sum(max(widths[col::columns]) for col in range(columns))
+                if required + gap * (columns - 1) <= available:
+                    return columns
+            return 1
+        return max(1, min(maximum, (self.width() + gap) // max(1, self._field_minimum() + gap)))
 
     def minimumSizeHint(self):
         # Permit the parent card to shrink before rearranging the same inputs.
@@ -451,9 +469,7 @@ class AdaptiveFields(QWidget):
 
     def _reflow(self):
         visible = self._visible_fields()
-        gap = LAYOUT["pane_gap"]
-        columns = max(1, min(len(visible), self.max_columns,
-                             (self.width() + gap) // max(1, self._field_minimum() + gap)))
+        columns = self._columns_that_fit(visible)
         if columns == self.columns and visible == self._placed_fields:
             return
         for widget in self.fields:

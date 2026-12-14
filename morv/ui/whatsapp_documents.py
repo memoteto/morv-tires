@@ -307,9 +307,11 @@ def open_return_whatsapp(parent, session, kind, document_id, party_id):
 
 
 class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
-    def __init__(self, session, kind, document_id, party_id, parent=None):
+    def __init__(self, session, kind, document_id, party_id, parent=None, *, account_scope=None):
         self.kind, self.document_id = kind, document_id
-        recipient = whatsapp_shared_documents.recipient(session.con, session.user, kind, document_id)
+        self.account_scope = account_scope
+        recipient = whatsapp_shared_documents.recipient(session.con, session.user, kind, document_id,
+                                                         account_scope=account_scope)
         if recipient.party_id != party_id:
             raise WhatsAppError("المستند لا يخص المستلم المحدد")
         label = shared_documents.KINDS[kind][2]
@@ -317,7 +319,8 @@ class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
 
     def _prepare(self, selected):
         return whatsapp_shared_documents.prepare(self.session.con, self.session.user, self.kind,
-                                                self.document_id, self.recipient.party_id, selected)
+                                                self.document_id, self.recipient.party_id, selected,
+                                                account_scope=self.account_scope)
 
     def _render_preview(self, data):
         doc = printing.shared_document(data.kind, data.document)
@@ -348,11 +351,12 @@ class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
             yield prepared, path
 
 
-def open_shared_whatsapp(parent, session, kind, document_id, party_id):
+def open_shared_whatsapp(parent, session, kind, document_id, party_id, *, account_scope=None):
     if session.readonly:
         return
     try:
-        dlg = SharedDocumentWhatsAppPreview(session, kind, document_id, party_id, parent)
+        dlg = SharedDocumentWhatsAppPreview(session, kind, document_id, party_id, parent,
+                                            account_scope=account_scope)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

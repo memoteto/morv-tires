@@ -12,7 +12,7 @@ from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
-from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
+from morv.ui.deposit_dialogs import DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
@@ -89,7 +89,7 @@ class CustomersPage(ListPage):
                 ("customer.edit", "تعديل", lambda: self.open_dialog(c.id), "edit"),
                 ("customer.toggle", "إيقاف" if c.active else "تفعيل", lambda: self.toggle_active(c), "fa6-lock"),
             ])
-        statement = ("customer.statement.view", "كشف الحساب", lambda: self.open_statement(c), "fa6-eye")
+        statement = ("customer.statement.view", "حساب العميل", lambda: self.open_statement(c), "fa6-eye")
         if not specs:
             specs.append(statement)
         specs.extend([
@@ -121,10 +121,15 @@ class CustomersPage(ListPage):
             notify(self, "تم تسجيل عملية العربون بنجاح", c.name)
 
     def open_documents(self, c: Customer) -> None:
-        dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self, with_statement=True)
-        dlg.exec()
-        if dlg.changed:
-            self.reload(keep_id=c.id)
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        dlg = PartyAccountDialog(self.session, "customer", c.id, c.name, self)
+        try:
+            dlg.exec()
+            if dlg.changed:
+                self.reload(keep_id=c.id)
+        finally:
+            dlg.deleteLater()
 
     def toggle_active(self, c: Customer) -> None:
         verb = "إيقاف" if c.active else "تفعيل"

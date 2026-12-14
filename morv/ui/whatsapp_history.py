@@ -4,7 +4,8 @@ from PySide6.QtWidgets import QComboBox
 from morv.core.email_policy import EmailError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import communication_history, email_documents, whatsapp_history
+from morv.infra import communication_history, email_documents, shared_documents, whatsapp_history
+from morv.ui.whatsapp_labels import KINDS as WHATSAPP_LABELS
 from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import ask, field, icon_button, info, muted
@@ -22,6 +23,7 @@ _KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", 
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
+    **{kind: WHATSAPP_LABELS[kind] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
 }
 
 _EMAIL_STATUS = {"accepted": "قبله خادم البريد", "rejected": "رفضه خادم البريد",

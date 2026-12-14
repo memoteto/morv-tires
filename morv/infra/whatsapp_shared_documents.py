@@ -25,9 +25,10 @@ class Preview:
     phone: str
     shop: shop.Shop
     message: str
+    account_scope: shared_documents.AccountScope | None = None
 
 
-def _authorized(con, by, kind, identity):
+def _authorized(con, by, kind, identity, *, account_scope=None, check_only=False):
     if type(kind) is not str or kind not in shared_documents.KINDS:
         raise WhatsAppError("نوع المستند غير مدعوم")
     party_kind, permission, _ = shared_documents.KINDS[kind]
@@ -35,7 +36,12 @@ def _authorized(con, by, kind, identity):
     config = whatsapp.load(con)
     require_enabled(config, kind)
     try:
-        party_id, number, document = shared_documents.resolve(con, kind, identity)
+        if check_only and kind in shared_documents.ACCOUNT_MODES:
+            party_id, number = shared_documents.account_context(con, by, kind, identity, account_scope)
+            document = None
+        else:
+            party_id, number, document = shared_documents.resolve(con, kind, identity, by=by,
+                                                                  account_scope=account_scope)
     except (ValueError, LookupError) as error:
         raise WhatsAppError(str(error)) from error
     table = "customers" if party_kind == "customer" else "suppliers"
@@ -45,18 +51,20 @@ def _authorized(con, by, kind, identity):
     return config, party_kind, party_id, row[0], number, document
 
 
-def recipient(con, by, kind, identity):
+def recipient(con, by, kind, identity, *, account_scope=None):
     with nullcontext() if con.in_transaction else read_snapshot(con):
-        _, party_kind, party_id, name, _, _ = _authorized(con, by, kind, identity)
+        _, party_kind, party_id, name, _, _ = _authorized(con, by, kind, identity,
+                                                          account_scope=account_scope, check_only=True)
         phones = whatsapp_consents.consented_phones(con, party_kind, party_id, kind)
         if not phones:
             raise WhatsAppError("لا توجد موافقة واتساب سارية لهذا المستند")
         return Recipient(party_id, name, phones)
 
 
-def prepare(con, by, kind, identity, party_id, selected):
+def prepare(con, by, kind, identity, party_id, selected, *, account_scope=None):
     with nullcontext() if con.in_transaction else read_snapshot(con):
-        config, party_kind, owner, name, number, document = _authorized(con, by, kind, identity)
+        config, party_kind, owner, name, number, document = _authorized(
+            con, by, kind, identity, account_scope=account_scope)
         if type(party_id) is not int or party_id != owner:
             raise WhatsAppError("المستند لا يخص المستلم المحدد")
         phone = whatsapp_consents.require_current(con, party_kind, owner, kind, selected)
@@ -67,7 +75,7 @@ def prepare(con, by, kind, identity, party_id, selected):
                   "رقم_المستند": number, "اسم_المحل": branding.name,
                   "رقم_التواصل": branding.whatsapp or branding.phone}
         return Preview(kind, identity, owner, number, document, phone, branding,
-                       configured_message(config, kind, values))
+                       configured_message(config, kind, values), account_scope)
 
 def supplier_payments_available(con, by, supplier_id):
     with read_snapshot(con):
