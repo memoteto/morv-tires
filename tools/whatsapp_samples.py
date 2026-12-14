@@ -464,7 +464,10 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         listing.show_preview_id(contract_id)
         settle(app)
         actions = record_actions(listing)
-        reminder = actions.get("تذكير عبر واتساب")
+        reminder = actions.get("تذكير بالسداد — واتساب")
+        group = actions.get("تذكير بالسداد")
+        if reminder is None and group is not None and group.menu() is not None:
+            reminder = next((entry for entry in group.menu().actions() if entry.text() == "واتساب"), None)
         if reminder is None or not reminder.isEnabled():
             raise RuntimeError(f"audit: reminder action missing at {tag}")
         collect, more = record_buttons(listing)
@@ -604,6 +607,8 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                  InstallmentReceiptsDialog(session, contract_id, win))):
             try:
                 history.show()
+                if kind == "installment_receipt":
+                    history.tabs.setCurrentIndex(1)
                 settle(app)
                 index = history.view.model().index(0, 0)
                 point = history.view.visualRect(index).center()
