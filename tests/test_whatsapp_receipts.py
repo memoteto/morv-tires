@@ -221,6 +221,69 @@ class InstallmentReceiptTest(unittest.TestCase):
                                      by=self.admin, account_scope=shared_documents.AccountScope(kind="invalid"))
         self.assertEqual(tuple(self.con.iterdump()), before)
 
+    def test_future_due_range_does_not_relax_posted_payment_dates(self):
+        from datetime import date, timedelta
+        from morv.infra import installment_view, party_ledger, shared_documents
+
+        view = installment_view.collection_view(self.con, self.contract)
+        future = view.rows[-1].due_date
+        self.assertGreater(future, date.today().isoformat())
+        before = tuple(self.con.iterdump())
+        scope = shared_documents.AccountScope(start=future, end=future, oldest=True)
+        self.assertEqual(shared_documents.installment_statement_rows(view, scope), (view.rows[-1],))
+        for start, end in (("invalid", future), (future, "2020-01-01")):
+            with self.subTest(start=start, end=end), self.assertRaises(ValueError):
+                shared_documents.installment_statement_rows(
+                    view, shared_documents.AccountScope(start=start, end=end))
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        with self.assertRaises(ledger.LedgerError):
+            ledger.valid_date(tomorrow)
+        with self.assertRaises(ledger.LedgerError):
+            party_ledger._dates("", tomorrow)
+        with self.assertRaises(ValueError):
+            installment_view.payment_receipts(self.con, self.admin, self.contract, end=tomorrow)
+        with self.assertRaises(installments.ContractError):
+            installments.collect_payment(self.con, self.admin, request_key="future-pay-refused",
+                contract_id=self.contract, amount=1, method="cash", payment_date=tomorrow)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_real_receipt_page_and_full_read_measurements(self):
+        from time import perf_counter
+        from morv.infra import installment_view
+
+        # Use posted, allocated payments rather than mocked receipt rows.
+        for i in range(104):
+            installments.collect_payment(self.con, self.admin, request_key=f"measure-receipt-{i}",
+                contract_id=self.contract, amount=100, method="cash")
+        expected = tuple(row[0] for row in self.con.execute(
+            "SELECT id FROM installment_payments WHERE contract_id=? ORDER BY payment_date,id",
+            (self.contract,)))
+        self.assertEqual(len(expected), 105)
+        before = tuple(self.con.iterdump())
+        for oldest in (True, False):
+            statements = []
+            self.con.set_trace_callback(statements.append)
+            start = perf_counter()
+            try:
+                first = installment_view.payment_receipts(self.con, self.admin, self.contract,
+                    oldest=oldest, limit=100)
+                first_ms = (perf_counter() - start) * 1000
+                first_queries = len(statements)
+                last = installment_view.payment_receipts(self.con, self.admin, self.contract,
+                    oldest=oldest, offset=100, limit=100)
+                full_ms = (perf_counter() - start) * 1000
+            finally:
+                self.con.set_trace_callback(None)
+            actual = first + last
+            self.assertEqual(len(first), 100)
+            self.assertEqual(len(last), 5)
+            self.assertEqual(tuple(r.id for r in actual), expected if oldest else expected[::-1])
+            self.assertTrue(all(sum(a[2] for a in r.allocations) == r.amount for r in actual))
+            print(f"MORV-455-RECEIPTS oldest={oldest} first_ms={first_ms:.2f} "
+                  f"full_ms={full_ms:.2f} first_sql={first_queries} full_sql={len(statements)}", flush=True)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_reminder_flags_do_not_substitute_for_receipt_consent(self):
         grant = consents.status(self.con, self.admin, "customer", self.cid, "installment_receipt", "01100000011")
         consents.revoke(self.con, self.admin, "customer", self.cid, "installment_receipt",
