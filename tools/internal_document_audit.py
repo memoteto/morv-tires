@@ -186,6 +186,7 @@ def capture_routes(win, app, out, tag, h, fixtures):
 
 def benchmark(win, app, out):
     from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QTextDocument
     from PySide6.QtPrintSupport import QPrinter
     from morv.infra import email_documents, ledger, reports
     from morv.infra.db.connection import transaction
@@ -198,7 +199,7 @@ def benchmark(win, app, out):
     con, actor = win.session.con, win.session.user
     ui_thread = get_ident()
     original = reports.build_for
-    results = []
+    results, violations = [], []
     day = date.today().isoformat()
     win.go_key("reports")
     page = win.pages["reports"]
@@ -206,8 +207,43 @@ def benchmark(win, app, out):
     _settle(app)
 
     def measure(name, line_count, callback):
-        calls = []
+        calls, native = [], []
         ticks = [perf_counter()]
+
+        def timed(label, fn, *args, **kwargs):
+            start = perf_counter()
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                end = perf_counter()
+                if end - start >= 0.05:
+                    native.append((label, get_ident() == ui_thread, start, end))
+
+        class MeasuredDocument(QTextDocument):
+            # Delegate to exactly the same Qt renderer; distinguish the long
+            # native operations from Python/SQL time and from event-loop gaps.
+            def setHtml(self, *args):
+                return timed("setHtml", super().setHtml, *args)
+
+            def setTextWidth(self, *args):
+                return timed("setTextWidth", super().setTextWidth, *args)
+
+            def setPageSize(self, *args):
+                return timed("setPageSize", super().setPageSize, *args)
+
+            def pageCount(self):
+                return timed("pageCount", super().pageCount)
+
+            def size(self):
+                return timed("size", super().size)
+
+            def drawContents(self, *args):
+                return timed("drawContents", super().drawContents, *args)
+
+        original_paint = report_export.paint_device
+
+        def paint(*args, **kwargs):
+            return timed("paint_device", original_paint, *args, **kwargs)
         pulse = QTimer(interval=10)
         pulse.timeout.connect(lambda: ticks.append(perf_counter()))
 
@@ -221,7 +257,9 @@ def benchmark(win, app, out):
         start = perf_counter()
         pulse.start()
         try:
-            with patch.object(reports, "build_for", build):
+            with patch.object(reports, "build_for", build), \
+                    patch.object(report_export, "QTextDocument", MeasuredDocument), \
+                    patch.object(report_export, "paint_device", paint):
                 callback()
                 assert wait_until(lambda: not page._exporting, timeout_ms=120000), name
                 app.processEvents()
@@ -229,17 +267,24 @@ def benchmark(win, app, out):
             pulse.stop()
         end = perf_counter()
         ticks.append(end)
+        gap_start, gap_end = max(zip(ticks[:-1], ticks[1:], strict=True), key=lambda pair: pair[1] - pair[0])
+        spans = [{"stage": label, "ui_thread": ui, "start_ms": round((a-start)*1000, 1),
+                  "duration_ms": round((b-a)*1000, 1),
+                  "longest_gap_overlap_ms": round(max(0, min(b, gap_end)-max(a, gap_start))*1000, 1)}
+                 for label, ui, a, b in sorted(native, key=lambda item: item[2])]
         row = {"operation": name, "lines": line_count, "elapsed_ms": round((end-start)*1000, 1),
-               "max_event_gap_ms": round(max(b-a for a, b in zip(ticks[:-1], ticks[1:], strict=True))*1000, 1),
+               "max_event_gap_ms": round((gap_end-gap_start)*1000, 1),
+               "longest_gap_start_ms": round((gap_start-start)*1000, 1),
                "report_builds": len(calls), "ui_builds": sum(ui for ui, _ in calls),
                "ui_build_ms": round(sum(ms for ui, ms in calls if ui), 1)}
+        row["native_stages"] = spans
         results.append(row)
         print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
         (out / "report_action_benchmark.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         # The previous 3214-line run blocked the GUI for 3.5–8.2 seconds.
         # Allow CI scheduling variance, but reject a recurrence of the measured multi-second freeze.
         if line_count > reports.JOURNAL_LIMIT and name != "share_menu" and row["max_event_gap_ms"] > 1500:
-            raise RuntimeError(f"report rendering blocked GUI: {row}")
+            violations.append(row)
 
     def scenario(amount):
         if amount:
@@ -308,6 +353,8 @@ def benchmark(win, app, out):
         measure("whatsapp_attachment", line_count, wa)
     for amount in (0, 1600):
         scenario(amount)
+    if violations:
+        raise RuntimeError(f"report rendering blocked GUI: {violations}")
 
 
 def run(out, size):

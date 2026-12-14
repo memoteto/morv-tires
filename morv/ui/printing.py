@@ -894,6 +894,10 @@ class ReviewedReportActions:
     def page_count(self):
         return self._spec()[0]
 
+    def _render_page(self, index):
+        render = self._spec()[1]
+        return render_report(self.owner, self.table, lambda: render(index))
+
     def save_document(self, kind):
         if self._review_document is None or kind not in ("pdf", "xlsx", "png"):
             return
@@ -909,8 +913,7 @@ class ReviewedReportActions:
                 raise PrintError("اختر امتداد الملف الصحيح")
             self._review_document()
             if kind == "png":
-                render = self._spec()[1]
-                image = render_report(self.owner, self.table, lambda: render(0))
+                image = self._render_page(0)
                 self._review_document()
                 write_document_image(image, destination)
             elif kind == "xlsx":
