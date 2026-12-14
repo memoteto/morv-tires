@@ -16,7 +16,7 @@ from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.db.connection import DatabaseFailure
-from morv.ui.widgets import icon_button, menu_button, muted, space_button_icon
+from morv.ui.widgets import icon_button, menu_button, muted, primary_button, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
 from morv.ui import icons, print_doc, report_export, theme, tokens, workers
@@ -1007,6 +1007,65 @@ def reviewed_report_actions(owner, load, operator=""):
     table, identity, review = reviewed_snapshot(load)
     return ReviewedReportActions(owner, table, identity, datetime.now().strftime("%Y-%m-%d %H:%M"),
                                  operator, review)
+
+
+class AccountReportActionsMixin:
+    """Shared account footer and reviewed output; each register supplies its own data context."""
+
+    def init_account_actions(self):
+        self.print_button = primary_button("طباعة", "fa6-print", readable_disabled_icon=True)
+        self.print_button.clicked.connect(self.print_statement)
+        self.download_button, self.download_actions = document_menu(
+            self, "تحميل", "fa6-download", report_download_entries(self.save_statement, single_page=False))
+        self.download_button.menu().aboutToShow.connect(self._refresh_download_options)
+        self.send_button, self.send_actions = None, {}
+
+    def statement_report_actions(self):
+        load, _ref = self._statement_context()
+        return reviewed_report_actions(self, load, self.session.user.display_name)
+
+    def _enable_statement_actions(self, enabled):
+        self.print_button.setEnabled(enabled)
+        self.download_button.setEnabled(enabled)
+        if self.send_button is not None:
+            self.send_button.setEnabled(enabled)
+
+    def _refresh_download_options(self):
+        image = self.download_actions["صورة PNG"]
+        try:
+            single_page = self.statement_report_actions().page_count == 1
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
+            self.notice.show_message(str(error))
+            single_page = False
+        image.setEnabled(single_page)
+        image.setToolTip("" if single_page else "المستند متعدد الصفحات؛ احفظ PDF")
+
+    def save_statement(self, kind):
+        try:
+            self.statement_report_actions().save_document(kind)
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
+            self.notice.show_message(str(error))
+
+    def print_statement(self):
+        try:
+            if self.statement_report_actions().print_document():
+                self.notify("تمت طباعة المستند")
+        except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
+            self.notice.show_message(str(error))
+
+    def _refresh_sharing(self):
+        if self.send_button is not None:
+            self.footer_layout.removeWidget(self.send_button)
+            self.send_button.hide()
+            self.send_button.deleteLater()
+        self.send_button, self.send_actions = None, {}
+        load, ref = self._statement_context()
+        if ref is None:
+            return
+        entries = reviewed_sharing_entries(self, self.session, load, email_ref=ref)
+        self.send_button, self.send_actions = document_menu(self, "إرسال", "fa6-share-nodes", entries)
+        if self.send_button is not None:
+            self.footer_layout.insertWidget(self.footer_layout.indexOf(self.download_button) + 1, self.send_button)
 
 
 class ReportPreview(_PagedPreview):
