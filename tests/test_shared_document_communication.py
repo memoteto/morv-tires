@@ -168,6 +168,82 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                     finally:
                         dispose(dlg, app)
 
+    def test_contract_statement_scope_matches_both_channels_and_stale_scope_is_refused(self):
+        from morv.infra import installment_view
+
+        identity = self.contract.id
+        kind = "installment_schedule"
+        view = installment_view.collection_view(self.con, identity)
+        self.grant(kind, self.c)
+        for scope in (shared_documents.AccountScope(oldest=True),
+                      shared_documents.AccountScope(oldest=False),
+                      shared_documents.AccountScope(start=view.rows[0].due_date,
+                                                    end=view.rows[0].due_date, oldest=True)):
+            ref = email_documents.Ref(kind, identity, account_scope=scope)
+            before = self.snapshot()
+            local = shared_documents.installment_statement_table(view, scope)
+            email = email_documents.prepare(self.con, self.admin, ref)
+            wa = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+                self.c.id, self.c.mobile, account_scope=scope)
+            self.assertEqual(local, email.document)
+            self.assertEqual(local, wa.document)
+            self.assertEqual(email.party_id, self.c.id)
+            self.assertEqual(self.snapshot(), before)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+                    self.c.id + 1, self.c.mobile, account_scope=scope)
+        scope = shared_documents.AccountScope(oldest=False)
+        old = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+            self.c.id, self.c.mobile, account_scope=scope)
+        installments.collect_payment(self.con, self.admin, request_key="scoped-contract-collection",
+                                     contract_id=identity, amount=1000, method="cash")
+        before = self.snapshot()
+        with self.assertRaises(WhatsAppError):
+            whatsapp_history.begin(self.con, self.admin, old)
+        self.assertEqual(self.snapshot(), before)
+
+    @require_qt()
+    def test_contract_selector_rebinds_both_communication_channels(self):
+        from unittest.mock import patch
+        from morv.ui import printing
+        from morv.ui.email_documents import _render
+        from morv.ui.session import Session
+        from tests.qt_app import get_app
+
+        get_app()
+        session = Session(self.con, self.admin)
+        kinds = ("installment_contract", "installment_original_schedule", "installment_bundle")
+        for kind in kinds:
+            self.grant(kind, self.c)
+        before = self.snapshot()
+
+        def inspect(dialog):
+            stale = dialog._review_document
+            for kind in kinds:
+                dialog.source.setCurrentIndex(dialog.source.findData(kind))
+                self.assertEqual(dialog.kind, kind)
+                self.assertEqual(set(dialog.share_actions), {"البريد الإلكتروني", "واتساب"})
+                expected = email_documents.prepare(self.con, self.admin,
+                    email_documents.Ref(kind, self.contract.id))
+                self.assertEqual(dialog.doc, _render(expected))
+                with patch("morv.ui.email_documents.open_ref") as mail, patch(
+                        "morv.ui.whatsapp_documents.open_shared_whatsapp") as wa:
+                    # Refresh the menu while patched so its captured callbacks use the spies.
+                    dialog._refresh_variant_sharing()
+                    dialog.share_actions["البريد الإلكتروني"].trigger()
+                    dialog.share_actions["واتساب"].trigger()
+                    mail.assert_called_once_with(dialog, session, expected.ref)
+                    wa.assert_called_once_with(dialog, session, kind, self.contract.id, self.c.id)
+            with self.assertRaises(ValueError):
+                stale()
+            return 0
+
+        with patch.object(printing.ReviewedDocumentVariants, "exec", autospec=True,
+                          side_effect=inspect) as opened:
+            printing.open_installment_documents(None, session, self.contract.id)
+            opened.assert_called_once()
+        self.assertEqual(self.snapshot(), before)
+
     def test_scoped_account_documents_share_exact_reports_and_revalidate(self):
         from morv.core.email_policy import EmailError
 
