@@ -18,8 +18,7 @@ from morv.ui.party_account_documents import open_record
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.table_model import TupleModel
 from morv.ui.table_sort import DateHeaderOrder
-from morv.ui.widgets import (DateEdit, danger_button, field, icon_button, menu_button, muted,
-                             primary_button)
+from morv.ui.widgets import DateEdit, danger_button, field, icon_button, menu_button, muted
 from morv.ui.workers import run_async
 
 
@@ -53,7 +52,7 @@ class PartyStatementDialog(Modal):
         self.add_close_footer()
 
 
-class PartyAccountDialog(PagedDocumentTableDialog):
+class PartyAccountDialog(printing.AccountReportActionsMixin, PagedDocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, party, party_id, name, parent=None):
@@ -125,12 +124,7 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             ("العقد والجدول", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
             ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
-        self.print_button = primary_button("طباعة", "fa6-print", readable_disabled_icon=True)
-        self.print_button.clicked.connect(self.print_statement)
-        self.download_button, self.download_actions = printing.document_menu(
-            self, "تحميل", "fa6-download", printing.report_download_entries(self.save_statement, single_page=False))
-        self.download_button.menu().aboutToShow.connect(self._refresh_download_options)
-        self.send_button, self.send_actions = None, {}
+        self.init_account_actions()
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
         close = self.add_page_footer(self.print_button, extra_actions=(self.download_button,),
@@ -364,50 +358,6 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
         return load, ref
-
-    def statement_report_actions(self):
-        load, _ref = self._statement_context()
-        return printing.reviewed_report_actions(self, load, self.session.user.display_name)
-
-    def _enable_statement_actions(self, enabled):
-        self.print_button.setEnabled(enabled)
-        self.download_button.setEnabled(enabled)
-        if self.send_button is not None:
-            self.send_button.setEnabled(enabled)
-
-    def _refresh_download_options(self):
-        image = self.download_actions["صورة PNG"]
-        try:
-            single_page = self.statement_report_actions().page_count == 1
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-            single_page = False
-        image.setEnabled(single_page)
-        image.setToolTip("" if single_page else "المستند متعدد الصفحات؛ احفظ PDF")
-
-    def save_statement(self, kind):
-        try:
-            self.statement_report_actions().save_document(kind)
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-
-    def print_statement(self):
-        try:
-            if self.statement_report_actions().print_document():
-                self.notify("تمت طباعة المستند")
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-
-    def _refresh_sharing(self):
-        if self.send_button is not None:
-            self.footer_layout.removeWidget(self.send_button)
-            self.send_button.hide()
-            self.send_button.deleteLater()
-        load, ref = self._statement_context()
-        entries = printing.reviewed_sharing_entries(self, self.session, load, email_ref=ref)
-        self.send_button, self.send_actions = printing.document_menu(self, "إرسال", "fa6-share-nodes", entries)
-        if self.send_button is not None:
-            self.footer_layout.insertWidget(self.footer_layout.indexOf(self.download_button) + 1, self.send_button)
 
     def reverse_selected(self):
         row = self._selected_document()
