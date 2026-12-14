@@ -120,7 +120,14 @@ def installment_statement_rows(view, scope):
             or any(type(value) is not str for value in (scope.start, scope.end, scope.kind, scope.query))
             or scope.kind):
         raise ValueError("نطاق كشف العقد غير صالح")
-    start, end = party_ledger._dates(scope.start, scope.end)
+    # A due date is a scheduled obligation, not the posting date of a journal entry.
+    try:
+        start, end = (date.fromisoformat(value).isoformat() if value else ""
+                      for value in (scope.start, scope.end))
+    except ValueError as error:
+        raise ValueError("تاريخ استحقاق غير صالح") from error
+    if start and end and start > end:
+        raise ValueError("تاريخ البداية بعد تاريخ النهاية")
     query = scope.query.strip().casefold()
     rows = (row for row in view.rows
             if (not start or row.due_date >= start) and (not end or row.due_date <= end)
