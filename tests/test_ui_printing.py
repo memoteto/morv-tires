@@ -688,6 +688,50 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual("r80", shape_for(_shop_with("r80")).key)
         self.assertEqual("a4", shape_for(_shop_with("nonsense")).key, "an unknown paper falls back")
 
+    def test_large_report_render_keeps_gui_events_and_authorization_on_gui_thread(self):
+        from threading import Event, get_ident
+        from unittest.mock import Mock, patch
+
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.show()
+        table = Table("test", "تقرير كبير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        released = Event()
+        called = []
+
+        def authorize():
+            called.append(get_ident())
+
+        def work():
+            if not released.wait(3):
+                raise AssertionError("GUI event loop did not advance during render")
+            return get_ident()
+
+        with patch.object(workers, "SYNC", False):
+            QTimer.singleShot(40, released.set)
+            worker = printing.render_report(owner, table, work, authorize=authorize)
+            self.assertNotEqual(worker, gui)
+            self.assertEqual(called, [gui])
+            stale = Mock(side_effect=ValueError("تغير التقرير"))
+            never = Mock()
+            with self.assertRaisesRegex(ValueError, "تغير التقرير"):
+                printing.render_report(owner, table, never, authorize=stale)
+            never.assert_not_called()
+
+            def fail():
+                raise OSError("render failed")
+
+            with self.assertRaisesRegex(printing.PrintError, "render failed"):
+                printing.render_report(owner, table, fail)
+            self.assertEqual(printing.render_report(owner, table, lambda: 42), 42)
+
     def test_reviewed_report_prints_every_page_and_refuses_stale_data(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

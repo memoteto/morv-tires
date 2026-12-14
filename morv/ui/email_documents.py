@@ -137,15 +137,19 @@ class EmailComposeDialog(Modal):
         self.send_btn.setEnabled(False)
         try:
             self._fresh()
-            document = _render(self.data)
-            pdf = _make_pdf(self.data, document)
-            identity = _identity(self.data)
+            data = self.data
+            document = _render(data)
+            pdf = (printing.render_report(self, document, lambda: _make_pdf(data, document))
+                   if isinstance(document, Table) else _make_pdf(data, document))
+            self._fresh()
+            identity = _identity(data)
             if isinstance(document, Table):
                 dlg = printing.ReportPreview(self, document, identity, datetime.now().strftime("%Y-%m-%d %H:%M"))
             else:
                 dlg = printing.PrintPreview(self, identity, document)
                 dlg.print_btn.hide()
             try:
+                self._fresh()
                 dlg.exec()
             finally:
                 dlg.deleteLater()

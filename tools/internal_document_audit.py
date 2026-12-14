@@ -236,6 +236,10 @@ def benchmark(win, app, out):
         results.append(row)
         print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
         (out / "report_action_benchmark.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+        # The previous 3214-line run blocked the GUI for 3.5–8.2 seconds.
+        # Allow CI scheduling variance, but reject a recurrence of the measured multi-second freeze.
+        if line_count > reports.JOURNAL_LIMIT and name != "share_menu" and row["max_event_gap_ms"] > 1500:
+            raise RuntimeError(f"report rendering blocked GUI: {row}")
 
     def scenario(amount):
         if amount:

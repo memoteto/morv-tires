@@ -436,6 +436,8 @@ class ReportsPage(ListPage):
             except ReportError as exc:
                 self._check_access()
                 refuse(self, str(exc), "التقارير")
+            except printing.PrintError as exc:
+                self.notice.show_message(str(exc))
 
         if self.table.key != "journal":
             publish(self.table)
@@ -454,8 +456,13 @@ class ReportsPage(ListPage):
         self._run_export(lambda con: reports.journal_csv_for(con, actor, start, end, path))
 
     def export_pdf_to(self, path: str) -> None:
-        self._export_with(path, lambda table, target: report_export.export_pdf(
-            table, target, shop=shop.load(self.session.con), operator=self.session.user.display_name))
+        def render(table, target):
+            identity = shop.load(self.session.con)
+            operator = self.session.user.display_name
+            printing.render_report(self, table, lambda: report_export.export_pdf(
+                table, target, shop=identity, operator=operator))
+
+        self._export_with(path, render)
 
     def export_xlsx_to(self, path: str) -> None:
         self._export_with(path, lambda table, target: report_export.export_xlsx(

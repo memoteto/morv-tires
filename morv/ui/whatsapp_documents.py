@@ -115,7 +115,15 @@ class _AttachmentWhatsAppPreview(Modal):
         data = self._reviewed_preview(self.prepared)
         if data is None:
             return
-        self._render_preview(data).exec()
+        try:
+            dialog = self._render_preview(data)
+            try:
+                if self._reviewed_preview(data) is not None:
+                    dialog.exec()
+            finally:
+                dialog.deleteLater()
+        except (WhatsAppError, printing.PrintError) as error:
+            self.notice.show_message(str(error))
 
     def open_whatsapp(self):
         data = self._reviewed_preview(self.prepared)
@@ -343,7 +351,7 @@ class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
 
         def writer(path):
             if isinstance(doc, Table):
-                report_export.export_pdf(doc, path, shop=identity)
+                printing.render_report(self, doc, lambda: report_export.export_pdf(doc, path, shop=identity))
             else:
                 print_doc.write_pdf(identity, doc, path, "a4")
 
@@ -405,8 +413,10 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
     @contextmanager
     def _attachment(self, data):
         prepared = self._prepare(data.phone)
-        with temporary_pdf(self._filename(prepared), lambda path: report_export.export_pdf(
-                prepared.table, path, shop=prepared.shop, operator=self.session.user.display_name)) as path:
+        operator = self.session.user.display_name
+        with temporary_pdf(self._filename(prepared), lambda path: printing.render_report(
+                self, prepared.table, lambda: report_export.export_pdf(
+                    prepared.table, path, shop=prepared.shop, operator=operator))) as path:
             yield prepared, path
 
 
