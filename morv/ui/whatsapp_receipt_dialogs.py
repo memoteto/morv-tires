@@ -1,7 +1,7 @@
 """Review the contract account and posted receipts with the shared account controls."""
 from contextlib import nullcontext
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QDate, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QTabBar, QSizePolicy
 
@@ -52,7 +52,8 @@ class InstallmentReceiptsDialog(AccountFiltersMixin, printing.AccountReportActio
         self.tabs.addTab("التحصيلات")
         self.tabs.setExpanding(False)
         self.body.addWidget(self.tabs)
-        self.init_account_filters()
+        self.init_account_filters(allow_future=True)
+        self._due_date_maximum = self.date_from.maximumDate()
         self.body.addWidget(AdaptiveFields([
             field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
         ], max_columns=2, column_weights=(4, 2),
@@ -107,6 +108,17 @@ class InstallmentReceiptsDialog(AccountFiltersMixin, printing.AccountReportActio
 
     def change_tab(self, index):
         receipts = index == 1
+        today = QDate.currentDate()
+        # Never silently apply a future due-date range to posted receipts.
+        with QSignalBlocker(self.period_filter), QSignalBlocker(self.date_from), QSignalBlocker(self.date_to):
+            if receipts and any(edit.date() > today for edit in (self.date_from, self.date_to)):
+                self.period_filter.setCurrentIndex(self.period_filter.findData("all"))
+                for edit in (self.date_from, self.date_to):
+                    if edit.date() > today:
+                        edit.setText(today.toString(Qt.DateFormat.ISODate))
+            maximum = today if receipts else self._due_date_maximum
+            for edit in (self.date_from, self.date_to):
+                edit.setMaximumDate(maximum)
         self.view.setVisible(receipts)
         self.statement_view.setVisible(not receipts)
         self.search.setToolTip("رقم الإيصال أو تاريخه أو طريقة الدفع" if receipts else
