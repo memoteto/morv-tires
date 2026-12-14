@@ -662,6 +662,61 @@ class ReportsPageTest(unittest.TestCase):
                                                     operator="المدير", page_index=index)
                 self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
 
+    def test_large_report_layout_parts_keep_every_row_and_global_page_numbering(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from PySide6.QtGui import QColor
+        from morv.infra.reports import CODE, MONEY, TEXT, Table
+        from morv.infra.shop import Shop
+        from morv.ui import report_export, tokens
+
+        table = Table("journal", "دفتر اليومية", "من 2026-11-01 إلى 2026-11-28",
+                      ("البيان", "المرجع", "المبلغ"), (TEXT, CODE, MONEY),
+                      tuple(("head" if i % 3 == 0 else "line", (f"بند {i}", f"R-{i:05}", i))
+                            for i in range(2 * report_export._LAYOUT_ROWS + 17))
+                      + (("grand", ("الإجمالي", "TOTAL", 123456)),), 0)
+        parts = tuple(report_export._report_parts(table))
+        self.assertGreater(len(parts), 2)
+        self.assertTrue(all(0 < len(part.rows) <= report_export._LAYOUT_ROWS for part in parts))
+        self.assertEqual(tuple(row for part in parts for row in part.rows), table.rows)
+        self.assertTrue(all(part.headers == table.headers and part.kinds == table.kinds for part in parts))
+        self.assertTrue(all(part.rows[0][0] == "head" for part in parts))
+        self.assertEqual(parts[-1].rows[-1], table.rows[-1])
+        branding = Shop(name="محل اختبار")
+        stamp = "2026-11-28 19:45"
+        rect = report_export._page_layout(table).paintRectPixels(report_export._DPI)
+        layouts = list(report_export._layout_parts(table, branding, stamp, "مدير", rect.width(), rect.height()))
+        widths = [tuple(c.rawValue() for c in body.rootFrame().childFrames()[-1].format().columnWidthConstraints())
+                  for body, _, _, _ in layouts]
+        self.assertTrue(widths[0])
+        self.assertTrue(all(w == widths[0] for w in widths))
+        for part, (body, _, _, _) in zip(parts, layouts, strict=True):
+            grid = body.rootFrame().childFrames()[-1]
+            self.assertEqual(grid.rows(), len(part.rows) + 1)
+            self.assertEqual(grid.format().headerRowCount(), 1)
+            self.assertIn(part.rows[0][1][1], body.toPlainText())
+            self.assertIn(part.rows[-1][1][1], body.toPlainText())
+        pages = sum(count for _, _, _, count in layouts)
+        self.assertEqual(report_export.preview_page_count(table, shop=branding, printed_at=stamp,
+                                                         operator="مدير"), pages)
+        with TemporaryDirectory() as folder, patch.object(
+                report_export, "_footer_html", wraps=report_export._footer_html) as footer:
+            path = Path(folder) / "complete.pdf"
+            report_export.export_pdf(table, str(path), shop=branding, printed_at=stamp, operator="مدير")
+            numbered = [(call.args[2], call.args[3]) for call in footer.call_args_list
+                        if call.args[2] != 999999]
+            self.assertEqual(numbered, [(i, pages) for i in range(1, pages + 1)])
+            self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+        with patch.object(report_export, "_footer_html", wraps=report_export._footer_html) as footer:
+            image = report_export.preview_image(table, shop=branding, printed_at=stamp,
+                                                operator="مدير", page_index=pages - 1)
+            self.assertFalse(image.isNull())
+            self.assertEqual([(call.args[2], call.args[3]) for call in footer.call_args_list
+                              if call.args[2] != 999999], [(pages, pages)])
+            y = round(rect.height() - layouts[-1][2] - 5)
+            self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
+
     def test_slow_moving_offers_day_thresholds_and_journal_exports_everything(self):
         import os
         page = self.page()

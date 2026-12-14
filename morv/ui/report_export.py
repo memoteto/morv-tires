@@ -1,11 +1,13 @@
 """Compact Arabic report pages with fixed print metadata, shared by PDF and preview."""
 import re
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from html import escape
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
-from PySide6.QtGui import QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QTextDocument
+from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter,
+                           QTextDocument, QTextLength, QTextTable)
 
 from morv.core.money import fmt
 from morv.infra.reports import CODE, DATE, MONEY, Table
@@ -14,6 +16,9 @@ from morv.ui import theme
 from morv.ui.tokens import LIGHT, REPORT_ROW_BACKGROUND
 
 _DPI = 96
+# Native Qt HTML parsing and pagination on a multi-thousand-row table held
+# up GUI timers even in a QThread. Bound each document, not the report.
+_LAYOUT_ROWS = 300
 _LOGO = "morv:report-logo"
 _NUMBER = re.compile(r"([+-]?\d[\d,.\-:/]*)")
 _CELL = f"padding: 2px 5px; border: 1px solid {LIGHT['border']};"
@@ -124,7 +129,40 @@ def _page_layout(table: Table) -> QPageLayout:
                        QMarginsF(12, 12, 12, 12), QPageLayout.Unit.Millimeter)
 
 
-def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, width: float, height: float):
+def _report_parts(table):
+    """Partition only the presentation; retain the complete ordered rows and totals.
+
+    Prefer an existing group boundary (e.g. the next journal entry) near the
+    limit, but never permit a single oversized group to defeat the bound.
+    """
+    if len(table.rows) <= _LAYOUT_ROWS:
+        yield table
+        return
+    start = 0
+    while start < len(table.rows):
+        end = min(start + _LAYOUT_ROWS, len(table.rows))
+        if end < len(table.rows):
+            # A short tail search avoids splitting a normal journal entry.
+            boundary = next((i for i in range(end, max(start, end - 24), -1)
+                             if table.rows[i][0] == "head"), None)
+            if boundary is not None:
+                end = boundary
+        yield replace(table, rows=table.rows[start:end])
+        start = end
+
+
+def _column_constraints(table):
+    """All parts use the same physical column widths and RTL reading order."""
+    weights = [1.35 if kind == TEXT else 1.0 for kind in table.kinds]
+    if 0 <= table.stretch < len(weights) and table.kinds[table.stretch] == TEXT:
+        weights[table.stretch] *= 1.25
+    total = sum(weights)
+    return [QTextLength(QTextLength.Type.PercentageLength, 100 * w / total)
+            for w in reversed(weights)]
+
+
+def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, width: float, height: float,
+                    *, columns=None):
     logo = None
     if shop.show_logo and shop.logo_path:
         image = QImage(str(shop.logo_path))
@@ -132,6 +170,13 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
             logo = image.scaled(36, 36, Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
     body = _document(table_html(table, shop=shop, logo=logo is not None), width, logo)
+    if columns is not None:
+        grid = body.rootFrame().childFrames()[-1]
+        if not isinstance(grid, QTextTable):
+            raise OSError("تعذر تخطيط جدول التقرير")
+        fmt = grid.format()
+        fmt.setColumnWidthConstraints(columns)
+        grid.setFormat(fmt)
     # Reserve the footer before paginating. Long user names may wrap rather than overlap the data.
     footer = _document(_footer_html(printed_at, operator, 999999, 999999), width)
     footer_height = footer.size().height()
@@ -140,33 +185,50 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
     return body, body_height, footer_height
 
 
+def _layout_parts(table, shop, printed_at, operator, width, height):
+    columns = _column_constraints(table) if len(table.rows) > _LAYOUT_ROWS else None
+    for part in _report_parts(table):
+        body, body_height, footer_height = _page_documents(
+            part, shop, printed_at, operator, width, height, columns=columns)
+        yield body, body_height, footer_height, max(1, body.pageCount())
+
+
 def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, painter: QPainter,
                  width: float, height: float, new_page=None, *, page_index=None) -> int:
-    body, body_height, footer_height = _page_documents(table, shop, printed_at, operator, width, height)
-    pages = max(1, body.pageCount())
-    indices = range(pages) if page_index is None else range(page_index, min(page_index + 1, pages))
-    for index in indices:
-        if index and page_index is None and new_page is not None and not new_page():
-            raise OSError("Could not create the next PDF page")
-        painter.save()
-        painter.setClipRect(QRectF(0, 0, width, body_height))
-        painter.translate(0, -index * body_height)
-        body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
-        painter.restore()
-        foot = _document(_footer_html(printed_at, operator, index + 1, pages), width)
-        painter.save()
-        painter.setPen(QColor(LIGHT["border_strong"]))
-        painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
-        painter.translate(0, height - footer_height)
-        foot.drawContents(painter)
-        painter.restore()
+    parts = list(_layout_parts(table, shop, printed_at, operator, width, height))
+    pages = sum(count for _, _, _, count in parts)
+    offset = 0
+    for body, body_height, footer_height, count in parts:
+        if page_index is None:
+            indices = range(count)
+        elif offset <= page_index < offset + count:
+            indices = (page_index - offset,)
+        else:
+            indices = ()
+        for index in indices:
+            absolute = offset + index
+            if absolute and page_index is None and new_page is not None and not new_page():
+                raise OSError("Could not create the next PDF page")
+            painter.save()
+            painter.setClipRect(QRectF(0, 0, width, body_height))
+            painter.translate(0, -index * body_height)
+            body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
+            painter.restore()
+            foot = _document(_footer_html(printed_at, operator, absolute + 1, pages), width)
+            painter.save()
+            painter.setPen(QColor(LIGHT["border_strong"]))
+            painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
+            painter.translate(0, height - footer_height)
+            foot.drawContents(painter)
+            painter.restore()
+        offset += count
     return pages
 
 
 def preview_page_count(table: Table, *, shop: Shop, printed_at: str, operator: str = "") -> int:
     rect = _page_layout(table).paintRectPixels(_DPI)
-    body, _height, _footer = _page_documents(table, shop, printed_at, operator, rect.width(), rect.height())
-    return max(1, body.pageCount())
+    return sum(count for _, _, _, count in _layout_parts(
+        table, shop, printed_at, operator, rect.width(), rect.height()))
 
 
 def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = "", page_index=0) -> QImage:
