@@ -38,6 +38,10 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
         self.payment = treasury.post_movement(self.con, self.admin, request_key="shared-doc-payment",
             kind="supplier_payment", amount=5000, memo="Test payment",
             money_account="1110", supplier_id=supplier.id, movement_date=self.today)
+        creditor = treasury.add_personal_creditor(self.con, self.admin, "Test creditor")
+        self.direct = treasury.pay_supplier_personal(
+            self.con, self.admin, request_key="shared-doc-direct", creditor_id=creditor,
+            supplier_id=supplier.id, amount=1000, memo="Test direct payment", confirmed=True)
         old = whatsapp.load(self.con)
         whatsapp.save(self.con, self.admin, replace(old, enabled=True, enabled_types=tuple(shared_documents.KINDS)),
                       expected=old)
@@ -54,6 +58,7 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
             "installment_contract", "installment_original_schedule", "installment_bundle", "installment_schedule")]
         cases.extend(("customer_deposit", doc.id, self.c) for doc in self.deposits)
         cases.append(("supplier_payment", self.payment.id, self.suppliers[0]))
+        cases.append(("supplier_direct", self.direct.id, self.suppliers[0]))
         cases.append(("purchase_invoice", self.purchase.id, self.suppliers[0]))
         granted = set()
         for kind, identity, party in cases:
@@ -128,6 +133,7 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
             "installment_contract", "installment_original_schedule", "installment_bundle", "installment_schedule")]
         cases.extend((("customer_deposit", self.deposits[0].id, self.c),
                       ("supplier_payment", self.payment.id, self.suppliers[0]),
+                      ("supplier_direct", self.direct.id, self.suppliers[0]),
                       ("purchase_invoice", self.purchase.id, self.suppliers[0])))
         for kind, _, party in cases:
             self.grant(kind, party)
@@ -265,3 +271,28 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
             with self.assertRaises(ValueError):
                 opened.call_args.args[2]()
         self.assertEqual(self.snapshot(), before)
+
+    def test_direct_payment_refuses_reversal_and_live_permission_loss(self):
+        from morv.core.email_policy import EmailError
+
+        supplier = self.suppliers[0]
+        self.grant("supplier_direct", supplier)
+        data = self.prepare("supplier_direct", self.direct.id, supplier)
+        ref = email_documents.Ref("supplier_direct", self.direct.id)
+        self.assertEqual(data.document, email_documents.prepare(self.con, self.admin, ref).document)
+        for permission in ("treasury.manage", "email.communicate", "whatsapp.communicate"):
+            users.set_permission(self.con, self.admin, self.cashier.id, permission, True)
+        users.set_permission(self.con, self.admin, self.cashier.id, "treasury.view", False)
+        with self.assertRaises(WhatsAppError):
+            self.prepare("supplier_direct", self.direct.id, supplier, self.cashier)
+        with self.assertRaises(EmailError):
+            email_documents.prepare(self.con, self.cashier, ref)
+        reversed_doc = treasury.reverse_personal(self.con, self.admin, request_key="reverse-direct-voucher",
+                                                  document_id=self.direct.id, memo="Correction")
+        for identity in (self.direct.id, reversed_doc.id):
+            with self.assertRaises(WhatsAppError):
+                self.prepare("supplier_direct", identity, supplier)
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, email_documents.Ref("supplier_direct", identity))
+        with self.assertRaises(WhatsAppError):
+            whatsapp_history.begin(self.con, self.admin, data)

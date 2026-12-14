@@ -21,5 +21,5 @@ KINDS = {
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
-    **{kind: shared_documents.KINDS[kind][2] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
+    **{kind: shared_documents.KINDS[kind][2] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice", *shared_documents.VOUCHER_KINDS)},
 }

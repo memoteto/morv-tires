@@ -7,6 +7,12 @@ from morv.core.money import to_latin
 from morv.core.whatsapp import WhatsAppError, normalize_phone, render_message
 
 DEFAULT_TEMPLATES = {
+    "supplier_direct": ("السادة / {اسم_المورد}،\n"
+        "نرفق سند السداد المباشر رقم {رقم_المستند}.\n{اسم_المحل}"),
+    "customer_opening_balance": ("مرحبًا {اسم_العميل}،\n"
+        "نرفق بيان الرصيد الافتتاحي رقم {رقم_المستند}.\n{اسم_المحل}"),
+    "supplier_opening_balance": ("السادة / {اسم_المورد}،\n"
+        "نرفق بيان الرصيد الافتتاحي رقم {رقم_المستند}.\n{اسم_المحل}"),
     "customer_operations": ("مرحبًا {اسم_العميل}،\n"
         "نرفق كشف عمليات العميل.\n{اسم_المحل}"),
     "supplier_operations": ("السادة / {اسم_المورد}،\n"
@@ -73,6 +79,9 @@ _ALLOWED = {
     "installment_schedule": _COMMON | {"اسم_العميل", "رقم_المستند"},
     "customer_deposit": _COMMON | {"اسم_العميل", "رقم_المستند"},
     "supplier_payment": _COMMON | {"اسم_المورد", "رقم_المستند"},
+    "supplier_direct": _COMMON | {"اسم_المورد", "رقم_المستند"},
+    "customer_opening_balance": _COMMON | {"اسم_العميل", "رقم_المستند"},
+    "supplier_opening_balance": _COMMON | {"اسم_المورد", "رقم_المستند"},
     "purchase_request": _COMMON | {"اسم_المورد", "رقم_الطلب", "تاريخ_الطلب", "الأصناف"},
     "sale_quote": _COMMON | {"اسم_العميل", "رقم_العرض", "التاريخ", "صالح_حتى", "الإجمالي"},
     "sale_return": _RETURN | {"اسم_العميل", "رقم_الفاتورة", "تفاصيل_التسوية", "إجمالي_المرتجع"},

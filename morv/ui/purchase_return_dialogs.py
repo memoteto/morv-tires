@@ -526,5 +526,5 @@ def open_supplier_payment_document(parent, session, supplier_id, kind, document_
             return table, print_doc.a4_identity(shop.load(session.con))
 
     printing.open_reviewed_document(parent, session, load_payment,
-        email_ref=Ref("supplier_payment", document_id) if kind == "supplier_payment" else None,
-        whatsapp_ref=("supplier_payment", document_id, supplier_id) if kind == "supplier_payment" else None)
+        email_ref=Ref(kind, document_id) if kind in ("supplier_payment", "supplier_direct") else None,
+        whatsapp_ref=(kind, document_id, supplier_id) if kind in ("supplier_payment", "supplier_direct") else None)

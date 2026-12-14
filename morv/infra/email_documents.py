@@ -34,7 +34,7 @@ KINDS = {
     "installment_reminder": ("customer", "installments.manage", "تذكير بقسط"),
     "supplier_payment": ("supplier", "treasury.manage", "سند سداد مورد"),
     "customer_deposit": shared_documents.KINDS["customer_deposit"],
-    **{kind: shared_documents.KINDS[kind] for kind in shared_documents.ACCOUNT_MODES},
+    **{kind: shared_documents.KINDS[kind] for kind in (*shared_documents.ACCOUNT_MODES, *shared_documents.VOUCHER_KINDS)},
 }
 
 

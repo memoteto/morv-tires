@@ -87,11 +87,12 @@ class ConsentTest(unittest.TestCase):
                                             "installment_contract", "installment_original_schedule",
                                             "installment_bundle", "installment_schedule", "customer_deposit",
                                             "customer_operations", "customer_installment_statement",
-                                            "customer_deposit_statement"))
+                                            "customer_deposit_statement", "customer_opening_balance"))
         supplier = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
         self.assertEqual(supplier.purposes, ("supplier_statement", "supplier_rfq", "purchase_return",
                                              "purchase_request", "supplier_offer", "supplier_award", "supplier_payment",
-                                             "supplier_operations", "purchase_invoice"))
+                                             "supplier_operations", "purchase_invoice",
+                                              "supplier_direct", "supplier_opening_balance"))
         with self.assertRaises(WhatsAppError):
             consents.recipient_options(self.con, self.cashier, "supplier", self.supplier)
         self.con.execute("UPDATE customers SET mobile2='00201000000011' WHERE id=?", (self.customer,))
@@ -263,13 +264,13 @@ class ConsentTest(unittest.TestCase):
         saved = customers.update(self.con, self.admin, c, whatsapp_consent=True, expected_consent=snap)
         state = consents.card_state(self.con, self.admin, "customer", c.id)
         self.assertTrue(state.checked)
-        self.assertEqual(len(state.grants), 30)
+        self.assertEqual(len(state.grants), 32)
         self.assertEqual({purpose for _, _, purpose in state.grants},
                          {"sale", "customer_statement", "installment_reminder",
                           "customer_receipt", "installment_receipt", "sale_return", "sale_quote",
                           "installment_contract", "installment_original_schedule", "installment_bundle",
                           "installment_schedule", "customer_deposit", "customer_operations",
-                          "customer_installment_statement", "customer_deposit_statement"})
+                          "customer_installment_statement", "customer_deposit_statement", "customer_opening_balance"})
         self.assertTrue(saved.whatsapp_ok)
         self.assertEqual(self.status(), first)
         with self.assertRaises(WhatsAppError):
@@ -299,11 +300,11 @@ class ConsentTest(unittest.TestCase):
             None, "Test supplier", "01000000044", "01100000044"), whatsapp_consent=True)
         state = consents.card_state(self.con, self.admin, "supplier", created.id)
         self.assertTrue(state.checked)
-        self.assertEqual(len(state.grants), 18)
+        self.assertEqual(len(state.grants), 22)
         self.assertEqual({purpose for _, _, purpose in state.grants},
                          {"supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
                                       "supplier_offer", "supplier_award", "supplier_payment", "supplier_operations",
-                                      "purchase_invoice"})
+                                      "purchase_invoice", "supplier_direct", "supplier_opening_balance"})
         self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_card_snapshot_rejects_stale_even_after_grant_and_withdraw(self):

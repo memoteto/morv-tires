@@ -1,7 +1,9 @@
 """Resolve shared financial document snapshots without choosing a communication channel."""
 from dataclasses import dataclass
+from datetime import date
 
-from morv.infra import customer_deposits, installment_view, party_ledger, purchase_view, reports, supplier_statement, users
+from morv.infra import (customer_deposits, installment_view, party_account, party_ledger, purchase_view,
+                        reports, supplier_statement, users)
 
 KINDS = {
     "installment_contract": ("customer", "installments.manage", "عقد بيع بالتقسيط"),
@@ -10,12 +12,17 @@ KINDS = {
     "installment_schedule": ("customer", "installments.manage", "كشف حالة سداد الأقساط"),
     "customer_deposit": ("customer", "receipts.post", "مستند عربون"),
     "supplier_payment": ("supplier", "treasury.manage", "سند سداد مورد"),
+    "supplier_direct": ("supplier", "treasury.manage", "سداد مورد مباشر"),
+    "customer_opening_balance": ("customer", "reports.view", "رصيد افتتاحي عميل"),
+    "supplier_opening_balance": ("supplier", "reports.view", "رصيد افتتاحي مورد"),
     "purchase_invoice": ("supplier", "purchases.post", "بيان فاتورة شراء"),
     "customer_operations": ("customer", "reports.view", "كشف عمليات العميل"),
     "supplier_operations": ("supplier", "reports.view", "كشف عمليات المورد"),
     "customer_installment_statement": ("customer", "reports.view", "كشف حساب التقسيط"),
     "customer_deposit_statement": ("customer", "reports.view", "كشف حساب العربون"),
 }
+
+VOUCHER_KINDS = ("supplier_direct", "customer_opening_balance", "supplier_opening_balance")
 
 ACCOUNT_MODES = {
     "customer_operations": "all",
@@ -90,6 +97,23 @@ def supplier_payment_table(kind, number, day, name, amount, state):
                          (("grand", ("المبلغ المعكوس" if state == "مستند عكس" else "المبلغ المسدد", amount)),))
 
 
+def party_opening_table(record, name):
+    return reports.Table("party_opening", f"{record.label} {record.number}",
+                         f"{name} · {record.day} · {record.state}", ("البيان", "المبلغ (ج.م)"),
+                         (reports.TEXT, reports.MONEY), (("grand", (record.label, record.amount)),))
+
+
+def opening_identity(con, party, party_id, opening_id):
+    """One stable reference per party within a multi-party opening document."""
+    if party not in ("customer", "supplier"):
+        raise ValueError("نوع الطرف غير صالح")
+    row = con.execute(f"SELECT min(id) FROM opening_balance_lines WHERE opening_id=? AND {party}_id=?",
+                      (opening_id, party_id)).fetchone()
+    if row[0] is None:
+        raise ValueError("الرصيد الافتتاحي لا يخص هذا الطرف")
+    return row[0]
+
+
 def resolve(con, kind, identity, *, by=None, account_scope=None):
     if type(kind) is not str or kind not in KINDS or type(identity) is not int or identity <= 0:
         raise ValueError("هوية المستند غير صالحة")
@@ -103,6 +127,30 @@ def resolve(con, kind, identity, *, by=None, account_scope=None):
         raise ValueError("نطاق كشف الحساب لا يخص هذا المستند")
     if kind == "purchase_invoice":
         return purchase_view.invoice_document(con, identity)
+    if kind in ("customer_opening_balance", "supplier_opening_balance"):
+        party_kind, permission, _ = KINDS[kind]
+        users.require(con, by, permission, ValueError)
+        party, opening_id = _one(con,
+            f"SELECT {party_kind}_id,opening_id FROM opening_balance_lines "
+            f"WHERE id=? AND {party_kind}_id IS NOT NULL", (identity,))
+        if opening_identity(con, party_kind, party, opening_id) != identity:
+            raise ValueError("مرجع الرصيد الافتتاحي غير صالح")
+        record = party_account.record(con, by, party_kind, party, ("opening_balance", opening_id))
+        if record.reversed or record.variant == "reversal":
+            raise ValueError("الرصيد الافتتاحي معكوس")
+        table = "customers" if party_kind == "customer" else "suppliers"
+        name, = _one(con, f"SELECT name FROM {table} WHERE id=?", (party,))
+        return party, record.number, party_opening_table(record, name)
+    if kind == "supplier_direct":
+        users.require(con, by, "treasury.view", ValueError)
+        party, = _one(con, "SELECT supplier_id FROM personal_funding_documents "
+                      "WHERE id=? AND kind='supplier_direct'", (identity,))
+        rows = supplier_statement.payment_documents(con, party, date.today().isoformat(),
+                                                    document_key=(kind, identity))
+        if len(rows) != 1 or rows[0][-1] != "مثبت بالدفتر":
+            raise ValueError("المستند غير موجود أو معكوس")
+        code, _, number, day, name, amount, state = rows[0]
+        return party, number, supplier_payment_table(code, number, day, name, amount, state)
     if kind == "supplier_payment":
         party, name, number, day, amount = _one(con,
             "SELECT m.supplier_id,s.name,m.number,m.movement_date,m.amount "

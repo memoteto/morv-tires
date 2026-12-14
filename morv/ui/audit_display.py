@@ -36,7 +36,7 @@ PURPOSES = {
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
-    **{kind: WHATSAPP_LABELS[kind] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
+    **{kind: WHATSAPP_LABELS[kind] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice", *shared_documents.VOUCHER_KINDS)},
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "customer_statement": "كشف حساب عميل", "supplier_statement": "كشف حساب مورد",
     "installment_reminder": "تذكير بقسط", "customer_receipt": "سند قبض عميل",
