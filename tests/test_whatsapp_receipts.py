@@ -193,7 +193,7 @@ class InstallmentReceiptTest(unittest.TestCase):
         self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_contract_register_scope_is_read_only_and_orders_before_paging(self):
-        from morv.infra import shared_documents
+        from morv.infra import installment_view, shared_documents
 
         view = installment_view.collection_view(self.con, self.contract)
         before = tuple(self.con.iterdump())
