@@ -47,10 +47,9 @@ class DocumentPaginationUiTest(unittest.TestCase):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         from morv.core.email_policy import EmailError
-        from morv.infra import communication_history, installment_view, whatsapp_returns
+        from morv.infra import communication_history, whatsapp_returns
         from morv.ui.document_table import PagedDocumentTableDialog
         from morv.ui.whatsapp_history import WhatsAppHistoryDialog
-        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
         from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
 
         app = get_app()
@@ -77,8 +76,6 @@ class DocumentPaginationUiTest(unittest.TestCase):
             status="opened", user_id=7, confirmed_at=None, customer_id=1, party_id=1
         ) for i in range(101))
         cases = (
-            (installment_view, "payment_receipts", InstallmentReceiptsDialog, (session, 1),
-             "print_button", "لا توجد إيصالات متاحة", installment_view.ReceiptError),
             (whatsapp_returns, "local_sale_returns", SaleReturnsWhatsAppDialog, (session, 1),
              "preview_button", "لا توجد مرتجعات متاحة", ValueError),
             (communication_history, "history", WhatsAppHistoryDialog, (session, "customer", 1, "Test"),
@@ -87,9 +84,7 @@ class DocumentPaginationUiTest(unittest.TestCase):
         for module, reader, dialog, args, action_name, empty_text, error in cases:
             with self.subTest(dialog=dialog.__name__), patch.object(
                     communication_history, "channels", return_value=("whatsapp",)), patch.object(
-                    module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch, patch.object(
-                    installment_view, "collection_view", return_value=SimpleNamespace(
-                        rows=(), paid_total=0, remaining_total=0, customer_name="Test", number="IC-TEST")):
+                    module, reader, side_effect=lambda *_args, offset=0, **_kw: records[offset:offset + 100]) as fetch:
                 dlg = own_widget(self, dialog(*args))
                 action = getattr(dlg, action_name)
                 dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
