@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic
 
-from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile, Signal, Slot
+from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile, Signal, Slot, QSignalBlocker
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QScrollArea,
                                QSizePolicy, QWidget)
 from shiboken6 import isValid
 from pathlib import Path
@@ -844,8 +844,25 @@ class PrintPreview(_PagedPreview):
                 ("حفظ صورة", self.save_image, self.page_count == 1, "fa6-image"),
             ])
             self.save_button = actions["حفظ PDF"]
-            if self.page_count != 1:
-                actions["حفظ صورة"].setToolTip("المستند متعدد الصفحات؛ احفظ PDF")
+            self.image_action = actions["حفظ صورة"]
+            self._sync_image_action()
+
+    def _sync_image_action(self):
+        if hasattr(self, "image_action"):
+            single = self.page_count == 1
+            self.image_action.setEnabled(single)
+            self.image_action.setToolTip("" if single else "المستند متعدد الصفحات؛ احفظ PDF")
+
+    def replace_document(self, identity, doc, review):
+        """Render the new first page before replacing any output reference."""
+        shape = shape_for(identity)
+        if shape.key != self.shape.key:
+            raise PrintError("حجم ورق المستند لا يطابق المعاينة")
+        pages = print_doc.preview_page_count(identity, doc, shape)
+        self.replace_pages(pages, lambda index: print_doc.preview_image(identity, doc, shape, page_index=index))
+        self.shop, self.doc, self._review_document = identity, doc, review
+        self.title_label.setText(f"معاينة الطباعة · {doc.title} {doc.number}")
+        self._sync_image_action()
 
     def _review_current(self):
         if self._review_document is not None:
@@ -908,6 +925,93 @@ class PrintPreview(_PagedPreview):
             return
         self.printed = True
         self.accept()
+
+
+class ReviewedDocumentVariants(PrintPreview):
+    """One central preview; actions are bound to the active, reviewed document."""
+
+    def __init__(self, parent, session, choices, initial):
+        self.session, self.choices = session, dict(choices)
+        self.kind = initial
+        self._active_review = None
+        doc, identity, review = self._prepare(initial)
+        super().__init__(parent, identity, doc, allow_export=True, review=review)
+        self._active_review = review
+        self.source = QComboBox(self)
+        for kind, (label, _load, _ref) in self.choices.items():
+            self.source.addItem(label, kind)
+        self.source.setCurrentIndex(self.source.findData(initial))
+        self.body.insertWidget(0, self.source)
+        self.source.currentIndexChanged.connect(self._source_changed)
+        self.share_button = None
+        self._refresh_variant_sharing()
+
+    def _prepare(self, kind):
+        _label, load, _ref = self.choices[kind]
+        doc, identity, review = reviewed_snapshot(load)
+
+        def checked():
+            if self._active_review is not checked or self.kind != kind:
+                raise ValueError("تغير اختيار المستند؛ أعد تنفيذ الإجراء")
+            review()
+
+        return doc, identity, checked
+
+    def _source_changed(self, _index):
+        kind = self.source.currentData()
+        if kind == self.kind:
+            return
+        try:
+            doc, identity, review = self._prepare(kind)
+            self.replace_document(identity, doc, review)
+        except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
+            with QSignalBlocker(self.source):
+                self.source.setCurrentIndex(self.source.findData(self.kind))
+            self.notice.show_message(str(error))
+            return
+        self.kind, self._active_review = kind, review
+        self._refresh_variant_sharing()
+        self.notice.show_message("")
+
+    def _refresh_variant_sharing(self):
+        if self.share_button is not None:
+            self._action_layout.removeWidget(self.share_button)
+            self.share_button.hide()
+            self.share_button.deleteLater()
+        self.share_button, self.share_actions = add_reviewed_sharing(
+            self, self.session, self._active_review, email_ref=self.choices[self.kind][2])
+
+
+def open_installment_documents(parent, session, contract_id, *, initial="installment_contract", validate=None):
+    """Open the same three variants from the contract list or the party register."""
+    from morv.infra import installment_view, shop
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+
+    def load(kind):
+        with read_snapshot(session.con):
+            if not session.can_read("installments.manage"):
+                raise ValueError("لا تملك صلاحية الاطلاع على العقد")
+            if validate is not None:
+                validate()
+            contract = installment_view.get_contract(session.con, contract_id)
+            return shared_document(kind, contract), print_doc.a4_identity(shop.load(session.con))
+
+    choices = [(kind, (label, lambda kind=kind: load(kind), Ref(kind, contract_id))) for kind, label in (
+        ("installment_contract", "العقد فقط"),
+        ("installment_original_schedule", "جدول الأقساط الأصلي فقط"),
+        ("installment_bundle", "العقد والجدول معًا"),
+    )]
+    try:
+        dialog = ReviewedDocumentVariants(parent, session, choices, initial)
+    except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
+        from morv.ui.widgets import info
+        info(parent, "مستندات العقد", str(error), error=True)
+        return
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
 
 
 def report_spec(table, shop, printed_at, operator):
