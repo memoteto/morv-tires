@@ -97,6 +97,8 @@ FEATURE_SLOT = {
     "inventory.lot_price.set": "record_actions",
     "report.document.print": "page_actions",
     "report.document.share": "page_actions",
+    "report.document.xlsx": "page_actions",
+    "report.document.pdf": "page_actions",
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
@@ -175,9 +177,20 @@ FEATURE_HOST = {
     "treasury.internal_voucher.document": ("treasury_page", "TreasuryPage"),
     "report.document.print": ("reports_page", "ReportsPage"),
     "report.document.share": ("reports_page", "ReportsPage"),
+    "report.document.xlsx": ("reports_page", "ReportsPage"),
+    "report.document.pdf": ("reports_page", "ReportsPage"),
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
+
+
+def list_action_host(cls) -> tuple[str, str]:
+    """Resolve an inherited action to the nearest registered ListPage owner."""
+    for base in cls.__mro__:
+        host = (base.__module__.rsplit(".", 1)[-1], base.__name__)
+        if host in LIST_HOSTS:
+            return host
+    raise ValueError(f"Unapproved list host: {cls.__module__}.{cls.__name__}")
 
 
 def validate_list_action(feature: str, module: str, page: str, slot: str) -> None:

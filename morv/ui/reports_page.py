@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QWidget)
 
 from morv.core.money import fmt
@@ -88,7 +88,11 @@ class ReportsPage(ListPage):
     def extra_actions(self):
         self.print_report_btn = self.header_feature_action("report.document.print", "طباعة", self.print_report, "fa6-print", enabled=False)
         self.share_report_btn = self.header_feature_action("report.document.share", "إرسال", self.share_report, "fa6-share-nodes", enabled=False)
-        return [self.print_report_btn, self.share_report_btn]
+        self.export_csv_btn = self.header_feature_action("report.document.xlsx", "تصدير Excel", self.export_csv,
+                                                         "fa6-file-excel", enabled=False)
+        self.export_pdf_btn = self.header_feature_action("report.document.pdf", "تحميل PDF", self.export_pdf,
+                                                         "fa6-file-pdf", enabled=False)
+        return [self.export_csv_btn, self.export_pdf_btn, self.print_report_btn, self.share_report_btn]
 
     def extra_header(self) -> QWidget:
         self.table = None
@@ -109,8 +113,6 @@ class ReportsPage(ListPage):
                                         DateEdit(optional=True, allow_future=True))
         self.range_labels = (muted("من"), muted("إلى"))
         self.compare_box = QCheckBox("مقارنة بالفترة السابقة")
-        self.export_csv_btn = QPushButton("تصدير Excel")
-        self.export_pdf_btn = QPushButton("تحميل PDF")
         row.addWidget(muted("التقرير"))
         row.addWidget(self.report_combo)
         row.addWidget(self.account_combo)
@@ -120,8 +122,6 @@ class ReportsPage(ListPage):
         row.addWidget(self.to_edit)
         row.addWidget(self.compare_box)
         row.addStretch(1)
-        row.addWidget(self.export_csv_btn)
-        row.addWidget(self.export_pdf_btn)
         self.notice = Notice()
         self.layout().addWidget(self.notice)
         self.report_combo.currentIndexChanged.connect(lambda _i: self._controls_changed())
@@ -129,8 +129,6 @@ class ReportsPage(ListPage):
         self.compare_box.toggled.connect(lambda _on: self.reload())
         self.from_edit.editingFinished.connect(self.reload)
         self.to_edit.editingFinished.connect(self.reload)
-        self.export_csv_btn.clicked.connect(self.export_csv)
-        self.export_pdf_btn.clicked.connect(self.export_pdf)
         return host
 
     def _fill_report_combo(self) -> None:

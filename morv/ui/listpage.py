@@ -587,8 +587,7 @@ class ListPage(QWidget):
         self.preview_subtitle.setVisible(bool(sub))
 
     def _feature_button(self, feature, slot, text, on_click, icon_name, enabled):
-        cls = type(self)
-        placement.validate_list_action(feature, cls.__module__.rsplit(".", 1)[-1], cls.__name__, slot)
+        placement.validate_list_action(feature, *placement.list_action_host(type(self)), slot)
         button = icon_button(text, icon_name)
         button.setEnabled(enabled)
         button.clicked.connect(on_click)
@@ -631,9 +630,9 @@ class ListPage(QWidget):
                    for f, t, c, i, *rest in specs]
         if more is not None:
             title, icon, entries = more
-            cls = type(self)
+            host = placement.list_action_host(type(self))
             for feature, *_ in entries:
-                placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
+                placement.validate_list_action(feature, *host, "record_actions")
             menu = menu_button(title, [(label, callback, enabled)
                                        for _, label, callback, enabled in entries], icon)
             if primary is not None:
@@ -649,8 +648,7 @@ class ListPage(QWidget):
             self.actions(*buttons[start:start + 2])
 
     def _compact_record_actions(self, specs, *, more, spaced_icons):
-        cls = type(self)
-        host = (cls.__module__.rsplit(".", 1)[-1], cls.__name__)
+        host = placement.list_action_host(type(self))
         icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
         def compact_icon(name):
             # Keep a visible fallback for older four-field secondary registrations.
