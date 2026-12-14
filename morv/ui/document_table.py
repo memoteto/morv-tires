@@ -166,7 +166,7 @@ class DocumentTableView(QTableView):
 class AccountFiltersMixin:
     """Same search and date controls for party and contract registers."""
 
-    def init_account_filters(self):
+    def init_account_filters(self, *, allow_future=False):
         self.search = QLineEdit()
         self.search.setPlaceholderText("بحث عن مستند…")
         self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته")
@@ -177,7 +177,8 @@ class AccountFiltersMixin:
         for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
                            ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
             self.period_filter.addItem(label, key)
-        self.date_from, self.date_to = DateEdit(), DateEdit()
+        self.date_from, self.date_to = (DateEdit(allow_future=allow_future),
+                                        DateEdit(allow_future=allow_future))
         self.date_from.setText(date.today().replace(day=1).isoformat())
         self.date_to.setText(date.today().isoformat())
         self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
