@@ -418,20 +418,32 @@ class ConsentMigrationTest(unittest.TestCase):
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_upgrade_from_73_extends_party_account_purposes_without_granting_consent(self):
+        self._assert_scope_upgrade(74, ("customer_operations", "customer_installment_statement",
+                                        "customer_deposit_statement"),
+                                   ("supplier_operations", "purchase_invoice"))
+
+    def test_upgrade_from_74_extends_voucher_purposes_without_granting_consent(self):
+        self._assert_scope_upgrade(75, ("customer_opening_balance",),
+                                   ("supplier_direct", "supplier_opening_balance"),
+                                   existing_customer_purpose="customer_operations",
+                                   existing_supplier_purpose="purchase_invoice")
+
+    def _assert_scope_upgrade(self, target, customer_scopes, supplier_scopes,
+                              *, existing_customer_purpose="sale", existing_supplier_purpose="supplier_statement"):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"MORV_DATA_DIR": folder}):
             root = Path(folder)
             with closing(open_db(root / "old.db", create=True)) as con:
                 migrations = load_migrations()
-                migrate(con, migrations[:73])
-                self.assertEqual(current_version(con), 73)
+                migrate(con, migrations[:target - 1])
+                self.assertEqual(current_version(con), target - 1)
                 admin = users.create_user(con, None, "admin", "Admin", "Admin12345", "manager")
                 cid = seed_party(con, "customer", "11")
                 sid = seed_party(con, "supplier", "22")
-                active = consents.grant(con, admin, "customer", cid, "sale", "01100000011",
+                active = consents.grant(con, admin, "customer", cid, existing_customer_purpose, "01100000011",
                                         confirmed=True, expected=None)
-                previous = consents.grant(con, admin, "supplier", sid, "supplier_statement",
+                previous = consents.grant(con, admin, "supplier", sid, existing_supplier_purpose,
                                           "01100000011", confirmed=True, expected=None)
-                consents.revoke(con, admin, "supplier", sid, "supplier_statement", "01100000011",
+                consents.revoke(con, admin, "supplier", sid, existing_supplier_purpose, "01100000011",
                                 expected=previous)
                 deleted = consents.grant(con, admin, "customer", cid, "sale_quote", "01100000011",
                                          confirmed=True, expected=None)
@@ -439,7 +451,7 @@ class ConsentMigrationTest(unittest.TestCase):
                 item = con.execute(
                     "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
                     "VALUES('service','SV','service','service',10000,10000,10000) RETURNING id").fetchone()[0]
-                sales.post_sale(con, admin, request_key="consent-74-sale", customer_id=cid,
+                sales.post_sale(con, admin, request_key=f"consent-{target}-sale", customer_id=cid,
                                 lines=[SaleLineIn(item, 1, 10000)], payments=[Payment("cash", 10000, received=10000)],
                                 sale_date=date.today().isoformat())
 
@@ -449,10 +461,8 @@ class ConsentMigrationTest(unittest.TestCase):
                                           "sales", "sale_lines", "customers", "suppliers", "audit_log")}
 
                 phone = "+201100000011"
-                scopes = tuple((cid, None, phone, purpose, admin.id) for purpose in (
-                    "customer_operations", "customer_installment_statement", "customer_deposit_statement"
-                )) + tuple((None, sid, phone, purpose, admin.id) for purpose in (
-                    "supplier_operations", "purchase_invoice"))
+                scopes = (tuple((cid, None, phone, purpose, admin.id) for purpose in customer_scopes)
+                          + tuple((None, sid, phone, purpose, admin.id) for purpose in supplier_scopes))
                 insert = ("INSERT INTO whatsapp_consents(customer_id,supplier_id,phone,purpose,granted_by) "
                           "VALUES(?,?,?,?,?)")
                 before = snapshot(con)
@@ -460,16 +470,16 @@ class ConsentMigrationTest(unittest.TestCase):
                     with self.subTest(before_upgrade=values), self.assertRaises(sqlite3.IntegrityError):
                         con.execute(insert, values)
                 backups = []
-                self.assertEqual(migrate(con, migrations[:74], before_apply=lambda: backups.append(
-                    backup.create_backup(con, "pre_migration", root / "backups", plain=True))), [74])
-                self.assertEqual(current_version(con), 74)
+                self.assertEqual(migrate(con, migrations[:target], before_apply=lambda: backups.append(
+                    backup.create_backup(con, "pre_migration", root / "backups", plain=True))), [target])
+                self.assertEqual(current_version(con), target)
                 self.assertEqual(len(backups), 1)
                 self.assertTrue(backups[0].ok)
                 with closing(sqlite3.connect(backups[0].path)) as old:
-                    self.assertEqual(current_version(old), 73)
+                    self.assertEqual(current_version(old), target - 1)
                     self.assertEqual(snapshot(old), before)
                 self.assertEqual(snapshot(con), before)
-                self.assertEqual(consents.status(con, admin, "customer", cid, "sale", "01100000011"), active)
+                self.assertEqual(consents.status(con, admin, "customer", cid, existing_customer_purpose, "01100000011"), active)
                 self.assertEqual(con.execute(
                     "SELECT seq FROM sqlite_sequence WHERE name='whatsapp_consents'").fetchone()[0], deleted.id)
                 for values in scopes:
@@ -486,4 +496,4 @@ class ConsentMigrationTest(unittest.TestCase):
                     "SELECT 1 FROM whatsapp_consents WHERE revoked_at IS NULL").fetchone())
                 self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
-                self.assertEqual(migrate(con, migrations[:74]), [])
+                self.assertEqual(migrate(con, migrations[:target]), [])
