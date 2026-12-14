@@ -153,6 +153,8 @@ def capture_routes(win, app, out, tag, h, fixtures):
             button = next(b for _, buttons in page._action_groups for b in buttons if b.text() == text)
             button.click()
             _settle(app)
+            for suffix in ("document", "email", "whatsapp"):
+                assert f"{case}_{suffix}_{tag}" in evidence["dialogs"]
 
         win.go_key("reports")
         _settle(app)
@@ -229,7 +231,7 @@ def benchmark(win, app, out):
         end = perf_counter()
         ticks.append(end)
         row = {"operation": name, "lines": line_count, "elapsed_ms": round((end-start)*1000, 1),
-               "max_event_gap_ms": round(max(b-a for a, b in zip(ticks, ticks[1:]))*1000, 1),
+               "max_event_gap_ms": round(max(b-a for a, b in zip(ticks[:-1], ticks[1:], strict=True))*1000, 1),
                "report_builds": len(calls), "ui_builds": sum(ui for ui, _ in calls),
                "ui_build_ms": round(sum(ms for ui, ms in calls if ui), 1)}
         results.append(row)
