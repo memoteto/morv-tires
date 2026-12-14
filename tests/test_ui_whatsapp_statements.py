@@ -136,8 +136,7 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 _settle(self.app)
                 self.assertIs(dialog.view, table)
                 with patch.object(PartyStatementDialog, "exec") as obsolete, patch(
-                        "morv.ui.printing.ReportPreview") as preview, patch(
-                        "morv.ui.whatsapp_documents.open_statement_whatsapp") as opened:
+                        "morv.ui.printing.ReportPreview") as preview:
                     self.assertEqual("واتساب" in dialog.send_actions, available)
                     if available:
                         dialog.send_actions["واتساب"].trigger()
@@ -151,9 +150,11 @@ class StatementWhatsAppUiTest(unittest.TestCase):
                 return 0
 
             label = "حساب العميل" if kind == "customer" else "حساب المورد"
-            with patch.object(PartyAccountDialog, "exec", autospec=True, side_effect=inspect_account) as opened:
+            # Install the mock before constructing the account and its action callbacks.
+            with patch("morv.ui.whatsapp_documents.open_statement_whatsapp") as opened, patch.object(
+                    PartyAccountDialog, "exec", autospec=True, side_effect=inspect_account) as account_exec:
                 invoke_record_action(record_actions(page)[label])
-                opened.assert_called_once()
+                account_exec.assert_called_once()
             self.assertEqual(completed, [True], "Qt callback did not complete all statement assertions")
 
         for kind, cls, identity in (
