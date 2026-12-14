@@ -829,6 +829,8 @@ def document_preview_spec(shop, doc, image=None):
 
 
 class PrintPreview(_PagedPreview):
+    close_after_print = True
+
     def __init__(self, parent, shop, doc: print_doc.Document, *, allow_export=False, review=None):
         self.shop, self.doc = shop, doc
         self._review_document = review
@@ -924,11 +926,16 @@ class PrintPreview(_PagedPreview):
             self.print_btn.setText(str(e))
             return
         self.printed = True
-        self.accept()
+        if self.close_after_print:
+            self.accept()
+        else:
+            self.notice.show_message("تمت طباعة المستند", "success")
 
 
 class ReviewedDocumentVariants(PrintPreview):
     """One central preview; actions are bound to the active, reviewed document."""
+
+    close_after_print = False
 
     def __init__(self, parent, session, choices, initial):
         self.session, self.choices = session, dict(choices)
