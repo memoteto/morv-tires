@@ -206,7 +206,7 @@ class ReminderWhatsAppTest(unittest.TestCase):
 
         collect, more = record_buttons(listing)
         self.assertEqual([collect.text(), more.text()], ["تحصيل قسط", "المزيد"])
-        reminder = record_actions(listing)["تذكير عبر واتساب"]
+        reminder = record_actions(listing)["تذكير بالسداد — واتساب"]
         self.assertTrue(reminder.isEnabled())
         self.assertFalse(reminder.icon().isNull())
         self.assertTrue(more.property("spacedIcon"))
@@ -235,13 +235,11 @@ class ReminderWhatsAppTest(unittest.TestCase):
         listing.show_preview_id(self.contract)
         self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
         actions = record_actions(listing)
-        self.assertEqual(set(actions),
-                         {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي",
-                          "جدول الأقساط الأصلي"})
-        schedule = actions["جدول الأقساط الأصلي"]
-        self.assertTrue(schedule.isEnabled())
-        self.assertFalse(schedule.icon().isNull())
+        self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "مستندات العقد"})
+        documents = actions["مستندات العقد"]
+        self.assertTrue(documents.isEnabled())
+        self.assertFalse(documents.icon().isNull())
         with patch("morv.ui.installments_page.ContractsPage.preview_contract") as preview:
             listing.show_preview_id(self.contract)
-            invoke_record_action(record_actions(listing)["جدول الأقساط الأصلي"])
-            preview.assert_called_once_with(self.contract, original_schedule=True)
+            invoke_record_action(record_actions(listing)["مستندات العقد"])
+            preview.assert_called_once_with(self.contract)
