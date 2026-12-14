@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import get_ident
-from time import perf_counter
+from time import perf_counter, sleep
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -187,6 +187,7 @@ def capture_routes(win, app, out, tag, h, fixtures):
 def benchmark(win, app, out):
     import re
     from collections import Counter
+    from contextlib import ExitStack
     from io import BytesIO
 
     from pypdf import PdfReader, PdfWriter
@@ -207,6 +208,11 @@ def benchmark(win, app, out):
     ui_thread = get_ident()
     original = reports.build_for
     results, violations = [], []
+    # The diagnostic changes only the scheduling, not the renderer or dataset.
+    # A positive pause releases the GIL and lets ready threads run even on
+    # platforms where sleep(0) does not yield to a lower-priority thread.
+    modes = ("profiled", "plain", "cooperative")
+    pause_seconds = 0.001
     day = date.today().isoformat()
     win.go_key("reports")
     page = win.pages["reports"]
@@ -235,8 +241,8 @@ def benchmark(win, app, out):
         assert amounts == money, ("missing or duplicated financial values", money - amounts, amounts - money)
         return len(reader.pages)
 
-    def measure(name, line_count, callback, expected=None):
-        calls, native, completed, rss = [], [], [], []
+    def measure(name, line_count, callback, expected=None, *, mode="profiled"):
+        calls, native, completed, rss, pauses = [], [], [], [], []
         ticks = [perf_counter()]
 
         def sample_memory():
@@ -277,6 +283,25 @@ def benchmark(win, app, out):
                 return timed("drawContents", super().drawContents, *args)
 
         original_paint = report_export.paint_device
+        original_layout = report_export._layout_parts
+        original_draw = report_export._draw_page
+
+        def checkpoint():
+            # Never sleep on the GUI thread or in an authorization callback.
+            assert get_ident() != ui_thread, "large report rendered on GUI thread"
+            before = perf_counter()
+            sleep(pause_seconds)
+            pauses.append(perf_counter() - before)
+
+        def layout(*args, **kwargs):
+            for part in original_layout(*args, **kwargs):
+                checkpoint()
+                yield part
+
+        def draw(*args, **kwargs):
+            result = original_draw(*args, **kwargs)
+            checkpoint()
+            return result
 
         def paint(*args, **kwargs):
             pages = timed("paint_device", original_paint, *args, **kwargs)
@@ -296,9 +321,16 @@ def benchmark(win, app, out):
         pulse.start()
         memory_timer.start()
         try:
-            with patch.object(reports, "build_for", build), \
-                    patch.object(report_export, "QTextDocument", MeasuredDocument), \
-                    patch.object(report_export, "paint_device", paint):
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(reports, "build_for", build))
+                stack.enter_context(patch.object(report_export, "paint_device", paint))
+                if mode == "profiled":
+                    stack.enter_context(patch.object(report_export, "QTextDocument", MeasuredDocument))
+                elif mode == "cooperative":
+                    # Both this and the plain control use the native QTextDocument.
+                    # Only the boundaries of the existing layout/draw units change.
+                    stack.enter_context(patch.object(report_export, "_layout_parts", layout))
+                    stack.enter_context(patch.object(report_export, "_draw_page", draw))
                 output = callback()
                 assert wait_until(lambda: not page._exporting, timeout_ms=120000), name
                 app.processEvents()
@@ -315,12 +347,15 @@ def benchmark(win, app, out):
                 output, reviewed_pages = output
                 assert reviewed_pages == completed[0], "attachment preview and PDF page counts differ"
             verified = verify_pdf(output, expected, completed[0])
+            if mode == "cooperative":
+                assert len(pauses) > verified, "layout/draw checkpoints were not exercised"
         gap_start, gap_end = max(zip(ticks[:-1], ticks[1:], strict=True), key=lambda pair: pair[1] - pair[0])
         spans = [{"stage": label, "ui_thread": ui, "start_ms": round((a-start)*1000, 1),
                   "duration_ms": round((b-a)*1000, 1),
                   "longest_gap_overlap_ms": round(max(0, min(b, gap_end)-max(a, gap_start))*1000, 1)}
                  for label, ui, a, b in sorted(native, key=lambda item: item[2])]
-        row = {"operation": name, "lines": line_count, "elapsed_ms": round((end-start)*1000, 1),
+        row = {"operation": name, "lines": line_count, "mode": mode,
+               "elapsed_ms": round((end-start)*1000, 1),
                "max_event_gap_ms": round((gap_end-gap_start)*1000, 1),
                "longest_gap_start_ms": round((gap_start-start)*1000, 1),
                "report_builds": len(calls), "ui_builds": sum(ui for ui, _ in calls),
@@ -328,12 +363,15 @@ def benchmark(win, app, out):
         row["native_stages"] = spans
         row["verified_pdf_pages"] = verified
         row["sampled_peak_rss_bytes"] = max(rss)
+        row["checkpoints"] = len(pauses)
+        row["checkpoint_wait_ms"] = round(sum(pauses)*1000, 1)
         results.append(row)
         print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
         (out / "report_action_benchmark.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         # The previous 3214-line run blocked the GUI for 3.5–8.2 seconds.
         # Allow CI scheduling variance, but reject a recurrence of the measured multi-second freeze.
         if line_count > reports.JOURNAL_LIMIT and name != "share_menu" and row["max_event_gap_ms"] > 1500:
+            # A passing experiment cannot turn an unchanged production path green.
             violations.append(row)
 
     def scenario(amount):
@@ -371,8 +409,9 @@ def benchmark(win, app, out):
         measure("share_menu", line_count, sharing)
         ref = email_documents.Ref("internal_report", 1, report_scope=scope)
 
-        def print_full():
-            path = out / f"journal_print_{line_count}.pdf"
+        def print_full(mode):
+            suffix = "" if mode == "profiled" else f"_{mode}"
+            path = out / f"journal_print_{line_count}{suffix}.pdf"
             path.unlink(missing_ok=True)
             printer = QPrinter()
             printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
@@ -394,8 +433,6 @@ def benchmark(win, app, out):
                 assert paint.call_count == 1 and paint.call_args.args[0] == expected
             return path.read_bytes()
 
-        measure("print_pdf_device", line_count, print_full, expected)
-
         def email():
             dlg = EmailComposeDialog(win.session, ref, win)
             try:
@@ -415,31 +452,67 @@ def benchmark(win, app, out):
             finally:
                 dispose(dlg, app)
 
-        measure("email_attachment_review", line_count, email, expected)
-
-        def wa():
+        def wa(mode):
             dlg = SharedDocumentWhatsAppPreview(win.session, "internal_report", 1, 1, win, report_scope=scope)
             try:
                 dlg.phone.setCurrentIndex(1)
                 assert dlg.prepared is not None and dlg.prepared.document == expected
-                path = out / f"journal_whatsapp_{line_count}.pdf"
+                suffix = "" if mode == "profiled" else f"_{mode}"
+                path = out / f"journal_whatsapp_{line_count}{suffix}.pdf"
+                path.unlink(missing_ok=True)
                 assert dlg._write_pdf_attachment(dlg.prepared, str(path)), dlg.notice.text()
                 return path.read_bytes()
             finally:
                 dispose(dlg, app)
 
-        measure("whatsapp_attachment", line_count, wa, expected)
-
-        def download():
-            path = out / f"journal_download_{line_count}.pdf"
+        def download(mode):
+            suffix = "" if mode == "profiled" else f"_{mode}"
+            path = out / f"journal_download_{line_count}{suffix}.pdf"
             path.unlink(missing_ok=True)
             page.export_pdf_to(str(path))
             assert wait_until(lambda: not page._exporting, timeout_ms=120000)
             return path.read_bytes()
 
-        measure("download_pdf", line_count, download, expected)
+        # Preserve the original profiled pass; alternate the order of the two
+        # unprofiled runs across routes to reduce systematic cache-order bias.
+        operations = (
+            ("print_pdf_device", print_full),
+            ("email_attachment_review", lambda _mode: email()),
+            ("whatsapp_attachment", wa),
+            ("download_pdf", download),
+        )
+
+        def compare(name, action, mode):
+            _settle(app)
+            measure(name, line_count, lambda: action(mode), expected, mode=mode)
+            assert reports.build_for(con, actor, scope.key, scope.start, scope.end, full=True) == expected
+
+        for name, action in operations:
+            compare(name, action, "profiled")
+        if amount:
+            for index, (name, action) in enumerate(operations):
+                order = modes[1:] if index % 2 == 0 else tuple(reversed(modes[1:]))
+                for mode in order:
+                    compare(name, action, mode)
+
     for amount in (0, 1600):
         scenario(amount)
+    large = [row for row in results if row["lines"] > reports.JOURNAL_LIMIT and row["operation"] != "share_menu"]
+    comparison = []
+    for name in ("print_pdf_device", "email_attachment_review", "whatsapp_attachment", "download_pdf"):
+        records = {row["mode"]: row for row in large if row["operation"] == name}
+        assert set(records) == set(modes), (name, records.keys())
+        assert len({row["verified_pdf_pages"] for row in records.values()}) == 1, (name, records)
+        comparison.append({"operation": name, "modes": {
+            mode: {key: records[mode][key] for key in (
+                "elapsed_ms", "max_event_gap_ms", "verified_pdf_pages", "sampled_peak_rss_bytes",
+                "checkpoints", "checkpoint_wait_ms")} for mode in modes}})
+    summary = {"platform": sys.platform, "pause_seconds": pause_seconds, "limit_ms": 1500,
+               "comparison": comparison, "all_operations_pass": {
+                   mode: all(row["max_event_gap_ms"] <= 1500 for row in large if row["mode"] == mode)
+                   for mode in modes}}
+    (out / "report_scheduling_comparison.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print("MORV-SCHEDULING-COMPARISON", json.dumps(summary), flush=True)
     if violations:
         raise RuntimeError(f"report rendering blocked GUI: {violations}")
 
