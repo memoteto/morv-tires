@@ -8,7 +8,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
 from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog, SafeCountDialog
-from morv.ui.widgets import danger_button, icon_button, info as show_info, kpi_tile, muted
+from morv.ui.widgets import danger_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
 SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
@@ -211,9 +211,8 @@ class TreasuryPage(ListPage):
         if (info and info[1] == "supplier_payment" and info[4] is None
                 and self.session.can_read("treasury.manage")):
             # A treasury row is a journal line. Only the source movement identifies its voucher.
-            voucher = icon_button("سند سداد المورد", "fa6-eye")
-            voucher.clicked.connect(lambda: self._open_supplier_payment(row_id, entry.source_id))
-            self.actions(voucher)
+            self.record_feature_action("treasury.supplier_payment.document", "سند سداد المورد",
+                                       lambda: self._open_supplier_payment(row_id, entry.source_id), "fa6-eye")
         if info and info[1] != "reversal" and info[4] is None and self.can_edit():
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
