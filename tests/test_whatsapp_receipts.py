@@ -192,6 +192,35 @@ class InstallmentReceiptTest(unittest.TestCase):
             installment_view.payment_receipts(self.con, None, self.contract)
         self.assertEqual(tuple(self.con.iterdump()), before)
 
+    def test_contract_register_scope_is_read_only_and_orders_before_paging(self):
+        from morv.infra import shared_documents
+
+        view = installment_view.collection_view(self.con, self.contract)
+        before = tuple(self.con.iterdump())
+        scope = shared_documents.AccountScope(oldest=True)
+        owner, number, table = shared_documents.resolve(
+            self.con, "installment_schedule", self.contract, by=self.admin, account_scope=scope)
+        self.assertEqual((owner, number), (self.cid, view.number))
+        expected = tuple(str(row.no) for row in sorted(view.rows, key=lambda row: (row.due_date, row.no)))
+        self.assertEqual(tuple(cells[0] for kind, cells in table.rows if kind == "line"), expected)
+        _, _, reversed_table = shared_documents.resolve(
+            self.con, "installment_schedule", self.contract, by=self.admin,
+            account_scope=shared_documents.AccountScope(oldest=False))
+        self.assertEqual(tuple(cells[0] for kind, cells in reversed_table.rows if kind == "line"),
+                         expected[::-1])
+        row = view.rows[0]
+        _, _, filtered = shared_documents.resolve(
+            self.con, "installment_schedule", self.contract, by=self.admin,
+            account_scope=shared_documents.AccountScope(start=row.due_date, end=row.due_date, oldest=True))
+        self.assertEqual(tuple(cells[1] for kind, cells in filtered.rows if kind == "line"),
+                         tuple(r.due_date for r in view.rows if r.due_date == row.due_date))
+        self.assertEqual(installment_view.payment_receipts(
+            self.con, self.admin, self.contract, oldest=True, limit=1)[0].id, self.payment.id)
+        with self.assertRaises(ValueError):
+            shared_documents.resolve(self.con, "installment_schedule", self.contract,
+                                     by=self.admin, account_scope=shared_documents.AccountScope(kind="invalid"))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_reminder_flags_do_not_substitute_for_receipt_consent(self):
         grant = consents.status(self.con, self.admin, "customer", self.cid, "installment_receipt", "01100000011")
         consents.revoke(self.con, self.admin, "customer", self.cid, "installment_receipt",
