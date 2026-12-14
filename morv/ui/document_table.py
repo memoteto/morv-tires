@@ -1,21 +1,23 @@
 """Shared table-document layout: business rules stay in each document model."""
+from datetime import date
+
 from PySide6.QtCore import QEvent, QItemSelectionModel, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
                                QStyledItemDelegate, QTableView, QVBoxLayout, QWidget, QSizePolicy,
                                QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame, QCheckBox,
-                               QStyle, QStyleOptionButton, QStyleOptionViewItem)
+                               QStyle, QStyleOptionButton, QStyleOptionViewItem, QComboBox, QLineEdit)
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.ui.workers import run_async
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
-from morv.ui import theme
+from morv.ui import icons, theme, tokens
 from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
 from morv.ui.summary_widgets import amount_row, is_atomic_value, read_only_table
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import action_row, card, field, icon_button, muted
+from morv.ui.widgets import DateEdit, action_row, card, field, icon_button, muted
 
 
 class DocumentEditor(QStyledItemDelegate):
@@ -159,6 +161,43 @@ class DocumentTableView(QTableView):
             painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
             painter.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter, self.empty_text)
             painter.end()
+
+
+class AccountFiltersMixin:
+    """Same search and date controls for party and contract registers."""
+
+    def init_account_filters(self):
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("بحث عن مستند…")
+        self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته")
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
+                              QLineEdit.ActionPosition.LeadingPosition)
+        self.period_filter = QComboBox()
+        for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
+                           ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
+            self.period_filter.addItem(label, key)
+        self.date_from, self.date_to = DateEdit(), DateEdit()
+        self.date_from.setText(date.today().replace(day=1).isoformat())
+        self.date_to.setText(date.today().isoformat())
+        self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
+        self.dates.hide()
+
+    def _period(self):
+        period = self.period_filter.currentData()
+        today = date.today()
+        if period == "today":
+            return today.isoformat(), today.isoformat()
+        if period == "month":
+            return today.replace(day=1).isoformat(), today.isoformat()
+        if period == "previous":
+            from datetime import timedelta
+
+            last = today.replace(day=1) - timedelta(days=1)
+            return last.replace(day=1).isoformat(), last.isoformat()
+        if period == "custom":
+            return self.date_from.text(), self.date_to.text()
+        return "", ""
 
 
 class DocumentTableDialog(Modal):
