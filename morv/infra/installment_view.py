@@ -4,6 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from morv.core.text import norm_ar
 from morv.infra import installment_clauses, users
 from morv.infra.db.connection import read_snapshot
 from contextlib import nullcontext
@@ -223,8 +224,16 @@ def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
             where.append("payment_date<=?")
             params.append(end)
         if query.strip():
-            where.append("(instr(number,?)>0 OR instr(payment_date,?)>0 OR instr(method,?)>0)")
-            params.extend([query.strip()] * 3)
+            query = query.strip()
+            normalized = norm_ar(query)
+            matches = tuple(method for method, label in METHOD_LABELS.items()
+                            if normalized and normalized in norm_ar(label))
+            filters = ["instr(number,?)>0", "instr(payment_date,?)>0", "instr(method,?)>0"]
+            params.extend([query] * 3)
+            if matches:
+                filters.append("method IN (" + ",".join("?" for _ in matches) + ")")
+                params.extend(matches)
+            where.append("(" + " OR ".join(filters) + ")")
         direction = "ASC" if oldest else "DESC"
         order = "id DESC" if oldest is None else f"payment_date {direction}, id {direction}"
         ids = con.execute("SELECT id FROM installment_payments WHERE " + " AND ".join(where)
