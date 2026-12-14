@@ -281,6 +281,68 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             opened.assert_not_called()
             notice.assert_called_once()
 
+    def test_contract_paging_and_date_order_with_shared_nonshrinking_footer(self):
+        from dataclasses import replace
+        from morv.infra import installment_view
+        from morv.ui.document_table import PagedDocumentTableDialog
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        from tests.whatsapp_history_checks import click_history_row
+
+        f = self.f
+        receipt = installment_view.payment_receipt(f.con, f.admin, f.payment.id)
+        records = tuple(replace(receipt, id=i, number=f"TEST-{i}") for i in range(1, 102))
+
+        def fetch(*_args, offset=0, limit=100, oldest=False, **_kwargs):
+            ordered = records if oldest else records[::-1]
+            return ordered[offset:offset + limit]
+
+        dlg = own_widget(self, InstallmentReceiptsDialog(self.session, f.contract))
+        dlg.show()
+        self.assertTrue(wait_until(lambda: dlg._data is not None))
+        initial_height = dlg._preferred_height
+        with patch.object(installment_view, "payment_receipts", side_effect=fetch) as reader:
+            dlg.tabs.setCurrentIndex(1)
+            self.assertTrue(wait_until(lambda: dlg._data is not None))
+            self.assertIs(type(dlg).selected, PagedDocumentTableDialog.selected)
+            self.assertIs(type(dlg).move_page, PagedDocumentTableDialog.move_page)
+            self.assertEqual([r.id for r in dlg.model.rows], list(range(101, 1, -1)))
+            self.assertEqual(dlg.count.text(), "النتائج 1 — 100")
+            self.assertTrue(dlg.next.isEnabled())
+            self.assertFalse(dlg.previous.isEnabled())
+            self.assertIsNone(dlg.selected())
+            click_history_row(dlg, 0)
+            self.assertEqual(dlg.selected().id, 101)
+            dlg.next.click()
+            self.assertEqual(dlg.offset, 100)
+            self.assertEqual(reader.call_args.kwargs["offset"], 100)
+            self.assertEqual([r.id for r in dlg.model.rows], [1])
+            self.assertEqual(dlg.count.text(), "النتائج 101 — 101")
+            self.assertIsNone(dlg.selected())
+            self.assertFalse(dlg.next.isEnabled())
+            self.assertTrue(dlg.previous.isEnabled())
+            dlg.previous.click()
+            self.assertEqual(dlg.offset, 0)
+            dlg.view.horizontalHeader().sectionClicked.emit(0)
+            self.assertEqual([r.id for r in dlg.model.rows], list(range(1, 101)))
+            self.assertEqual(dlg.offset, 0)
+            dlg.next.click()
+            self.assertEqual([r.id for r in dlg.model.rows], [101])
+            reader.side_effect = installment_view.ReceiptError("Read refused")
+            dlg.reload()
+            self.assertEqual(dlg.model.rowCount(), 0)
+            self.assertIn("Read refused", dlg.notice.text())
+            self.assertIsNone(dlg.selected())
+            self.assertFalse(dlg.print_button.isEnabled())
+            self.assertFalse(dlg.download_button.isEnabled())
+            self.assertFalse(dlg.next.isEnabled())
+            self.assertFalse(dlg.previous.isEnabled())
+        dlg.tabs.setCurrentIndex(0)
+        self.assertTrue(wait_until(lambda: dlg._data is not None))
+        self.assertGreaterEqual(dlg._preferred_height, initial_height)
+        previous = tuple(r.no for r in dlg.statement_model.rows)
+        dlg.statement_view.horizontalHeader().sectionClicked.emit(1)
+        self.assertEqual(tuple(r.no for r in dlg.statement_model.rows), previous[::-1])
+
     def test_real_rtl_click_selects_payment_and_pdf_has_exact_allocations(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
