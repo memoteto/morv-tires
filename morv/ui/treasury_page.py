@@ -3,12 +3,12 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, safe_count, treasury, treasury_view
+from morv.infra import cash_closing, safe_count, shared_documents, treasury, treasury_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
 from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog, SafeCountDialog
-from morv.ui.widgets import danger_button, kpi_tile, muted
+from morv.ui.widgets import danger_button, icon_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
 SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
@@ -208,10 +208,35 @@ class TreasuryPage(ListPage):
             ["الحساب", "مدين", "دائن"],
             [(f"{ltr(code)} {name}", ltr(fmt(debit)) if debit else "—", ltr(fmt(credit)) if credit else "—")
              for code, name, debit, credit in entry.lines])
+        if (info and info[1] == "supplier_payment" and info[4] is None
+                and self.session.can_read("treasury.manage")):
+            # A treasury row is a journal line. Only the source movement identifies its voucher.
+            voucher = icon_button("سند سداد المورد", "fa6-eye")
+            voucher.clicked.connect(lambda: self._open_supplier_payment(row_id, entry.source_id))
+            self.actions(voucher)
         if info and info[1] != "reversal" and info[4] is None and self.can_edit():
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
+
+    def _open_supplier_payment(self, row_id, movement_id):
+        from morv.infra.db.connection import DatabaseFailure, read_snapshot
+        from morv.ui.purchase_return_dialogs import open_supplier_payment_document
+
+        try:
+            if (self.current_id != row_id or not self.session.can_read("treasury.view")
+                    or not self.session.can_read("treasury.manage")):
+                raise ValueError("تغير اختيار الحركة أو صلاحية عرض السند")
+            with read_snapshot(self.session.con):
+                entry = treasury_view.get_entry(self.session.con, row_id)
+                if entry.source_type != "treasury_movement" or entry.source_id != movement_id:
+                    raise ValueError("تغير مصدر الحركة")
+                supplier_id, _, _ = shared_documents.resolve(self.session.con, "supplier_payment", movement_id)
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            show_info(self, "سند سداد المورد", str(error), error=True)
+            return
+        open_supplier_payment_document(self, self.session, supplier_id, "supplier_payment", movement_id,
+                                       payments_only=True)
 
     def _reverse(self, movement_id: int, row_id: int) -> None:
         if ReverseDialog(self.session, movement_id, self).exec() == QDialog.DialogCode.Accepted:

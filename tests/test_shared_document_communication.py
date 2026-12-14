@@ -221,3 +221,47 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
         old = json.dumps([reference, preview.party_kind, preview.party_id, preview.recipient],
                          ensure_ascii=False, sort_keys=True)
         self.assertEqual(email_delivery._key(preview), sha256(old.encode("utf-8")).hexdigest())
+
+    @require_qt()
+    def test_supplier_voucher_local_review_matches_both_channels_and_treasury_source(self):
+        from unittest.mock import patch
+        from morv.ui.purchase_return_dialogs import open_supplier_payment_document
+        from morv.ui.session import Session
+        from morv.ui.treasury_page import TreasuryPage
+        from morv.ui.widgets import dispose
+        from tests.qt_app import get_app
+
+        supplier = self.suppliers[0]
+        self.grant("supplier_payment", supplier)
+        before = self.snapshot()
+        session = Session(self.con, self.admin)
+        ref = email_documents.Ref("supplier_payment", self.payment.id)
+        email = email_documents.prepare(self.con, self.admin, ref)
+        wa = self.prepare("supplier_payment", self.payment.id, supplier)
+        app = get_app()
+        page = TreasuryPage(session)
+        self.addCleanup(dispose, page, app)
+        row_id, = self.con.execute(
+            "SELECT l.id FROM journal_lines l JOIN treasury_movements m ON m.journal_entry_id=l.entry_id "
+            "WHERE m.id=? AND l.account_code='1110'", (self.payment.id,)).fetchone()
+        page.show_preview_id(row_id)
+        button = next(button for _, buttons in page._action_groups for button in buttons
+                      if button.text() == "سند سداد المورد")
+        with patch("morv.ui.printing.open_reviewed_document") as opened:
+            button.click()
+            opened.assert_called_once()
+            parent, actor_session, load = opened.call_args.args
+            self.assertIs(parent, page)
+            self.assertIs(actor_session, session)
+            local, _ = load()
+            self.assertEqual(local, email.document)
+            self.assertEqual(local, wa.document)
+            self.assertEqual(opened.call_args.kwargs["email_ref"], ref)
+            self.assertEqual(opened.call_args.kwargs["whatsapp_ref"],
+                             ("supplier_payment", self.payment.id, supplier.id))
+        with patch("morv.ui.printing.open_reviewed_document") as opened:
+            open_supplier_payment_document(page, session, self.suppliers[1].id,
+                                           "supplier_payment", self.payment.id)
+            with self.assertRaises(ValueError):
+                opened.call_args.args[2]()
+        self.assertEqual(self.snapshot(), before)

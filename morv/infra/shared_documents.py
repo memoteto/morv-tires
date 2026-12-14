@@ -1,7 +1,7 @@
 """Resolve shared financial document snapshots without choosing a communication channel."""
 from dataclasses import dataclass
 
-from morv.infra import customer_deposits, installment_view, party_ledger, purchase_view, reports, users
+from morv.infra import customer_deposits, installment_view, party_ledger, purchase_view, reports, supplier_statement, users
 
 KINDS = {
     "installment_contract": ("customer", "installments.manage", "عقد بيع بالتقسيط"),
@@ -77,6 +77,19 @@ def _one(con, sql, args):
     return row
 
 
+def supplier_payment_table(kind, number, day, name, amount, state):
+    """Render the same posted supplier document for local review and external sharing."""
+    if kind not in ("supplier_payment", "supplier_direct", "payment_reversal", "supplier_direct_reversal"):
+        raise ValueError("نوع سند المورد غير صالح")
+    label = "سند " + supplier_statement.TEXTS[kind]
+    subtitle = f"{name} · التاريخ {day}"
+    if state != "مثبت بالدفتر":
+        subtitle += " · الحالة: " + state
+    return reports.Table("supplier_payment", f"{label} {number}", subtitle,
+                         ("البيان", "المبلغ (ج.م)"), (reports.TEXT, reports.MONEY),
+                         (("grand", ("المبلغ المعكوس" if state == "مستند عكس" else "المبلغ المسدد", amount)),))
+
+
 def resolve(con, kind, identity, *, by=None, account_scope=None):
     if type(kind) is not str or kind not in KINDS or type(identity) is not int or identity <= 0:
         raise ValueError("هوية المستند غير صالحة")
@@ -96,9 +109,7 @@ def resolve(con, kind, identity, *, by=None, account_scope=None):
             "FROM treasury_movements m JOIN suppliers s ON s.id=m.supplier_id "
             "WHERE m.id=? AND m.kind='supplier_payment' "
             "AND NOT EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id)", (identity,))
-        table = reports.Table("email_supplier_payment", f"سند سداد مورد {number}", f"{name} · التاريخ {day}",
-                              ("البيان", "المبلغ (ج.م)"), (reports.TEXT, reports.MONEY),
-                              (("grand", ("المبلغ المسدد", amount)),))
+        table = supplier_payment_table(kind, number, day, name, amount, "مثبت بالدفتر")
         return party, number, table
     if kind == "customer_deposit":
         party, name = _one(con, "SELECT d.customer_id,c.name FROM customer_deposits d "

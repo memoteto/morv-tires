@@ -505,10 +505,9 @@ class SupplierReturnsDialog(HistoryDialog):
 
 
 def open_supplier_payment_document(parent, session, supplier_id, kind, document_id, *, payments_only=False):
-    from morv.infra import shop, supplier_statement
+    from morv.infra import shared_documents, shop, supplier_statement
     from morv.infra.db.connection import read_snapshot
     from morv.infra.email_documents import Ref
-    from morv.infra.reports import Table, TEXT, MONEY
     from morv.ui import print_doc, printing
 
     def load_payment():
@@ -523,14 +522,7 @@ def open_supplier_payment_document(parent, session, supplier_id, kind, document_
             if len(rows) != 1:
                 raise ValueError("السند غير موجود لهذا المورد")
             code, _identity, number, day, name, amount, state = rows[0]
-            label = "سند " + supplier_statement.TEXTS[code]
-            title = f"{label} {number}"
-            subtitle = f"{name} · التاريخ {day}"
-            if state != "مثبت بالدفتر":
-                subtitle += " · الحالة: " + state
-            table = Table("supplier_payment", title, subtitle, ("البيان", "المبلغ (ج.م)"),
-                          (TEXT, MONEY), (("grand", ("المبلغ المسدد" if state != "مستند عكس"
-                                                   else "المبلغ المعكوس", amount)),))
+            table = shared_documents.supplier_payment_table(code, number, day, name, amount, state)
             return table, print_doc.a4_identity(shop.load(session.con))
 
     printing.open_reviewed_document(parent, session, load_payment,
