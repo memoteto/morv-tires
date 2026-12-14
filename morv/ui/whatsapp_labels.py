@@ -1,4 +1,6 @@
 """Shared Arabic labels for the supported WhatsApp message purposes."""
+from morv.infra import shared_documents
+
 KINDS = {
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
@@ -19,4 +21,5 @@ KINDS = {
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
+    **{kind: shared_documents.KINDS[kind][2] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
 }

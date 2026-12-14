@@ -54,7 +54,8 @@ def _fresh(con, by, data):
         fresh = purchase_request_communication.prepare(con, by, doc.id, doc.revision_id, data.supplier_id, data.phone)
         return fresh, "purchase_request", data.supplier_id, doc.id, f"{doc.number} / {doc.revision_no}", None
     if isinstance(data, whatsapp_shared_documents.Preview):
-        fresh = whatsapp_shared_documents.prepare(con, by, data.kind, data.identity, data.party_id, data.phone)
+        fresh = whatsapp_shared_documents.prepare(con, by, data.kind, data.identity, data.party_id, data.phone,
+                                                  account_scope=data.account_scope)
         return fresh, data.kind, data.party_id, data.identity, data.number, None
     if isinstance(data, whatsapp_quote.QuotePreview):
         quote = data.quote

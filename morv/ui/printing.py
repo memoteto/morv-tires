@@ -41,7 +41,10 @@ def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsap
     entries = []
     if email_ref is not None and session.can("email.communicate"):
         try:
-            email_documents.prepare(session.con, session.user, email_ref)
+            if email_ref.kind in shared_documents.ACCOUNT_MODES:
+                email_documents.prepare(session.con, session.user, email_ref, check_only=True)
+            else:
+                email_documents.prepare(session.con, session.user, email_ref)
         except (EmailError, DatabaseFailure):
             pass
         else:
@@ -55,12 +58,14 @@ def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsap
     if (whatsapp_ref is None and email_ref is not None and email_ref.kind in shared_documents.KINDS
             and session.can("whatsapp.communicate")):
         try:
-            target = whatsapp_shared_documents.recipient(session.con, session.user, email_ref.kind, email_ref.id)
+            scope_kwargs = ({"account_scope": email_ref.account_scope} if email_ref.account_scope is not None else {})
+            target = whatsapp_shared_documents.recipient(session.con, session.user, email_ref.kind, email_ref.id,
+                                                         **scope_kwargs)
         except (WhatsAppError, DatabaseFailure):
             pass
         else:
             whatsapp_action = lambda: open_shared_whatsapp(
-                dialog, session, email_ref.kind, email_ref.id, target.party_id)
+                dialog, session, email_ref.kind, email_ref.id, target.party_id, **scope_kwargs)
 
     if whatsapp_ref is not None and session.can("whatsapp.communicate"):
         kind, identity, party_id = whatsapp_ref

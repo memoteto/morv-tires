@@ -7,6 +7,16 @@ from morv.core.money import to_latin
 from morv.core.whatsapp import WhatsAppError, normalize_phone, render_message
 
 DEFAULT_TEMPLATES = {
+    "customer_operations": ("مرحبًا {اسم_العميل}،\n"
+        "نرفق كشف عمليات العميل.\n{اسم_المحل}"),
+    "supplier_operations": ("السادة / {اسم_المورد}،\n"
+        "نرفق كشف عمليات المورد.\n{اسم_المحل}"),
+    "customer_installment_statement": ("مرحبًا {اسم_العميل}،\n"
+        "نرفق كشف حساب التقسيط.\n{اسم_المحل}"),
+    "customer_deposit_statement": ("مرحبًا {اسم_العميل}،\n"
+        "نرفق كشف حساب العربون.\n{اسم_المحل}"),
+    "purchase_invoice": ("السادة / {اسم_المورد}،\n"
+        "نرفق بيان فاتورة الشراء رقم {رقم_المستند}.\n{اسم_المحل}"),
     "installment_contract": ("مرحبًا {اسم_العميل}،\n"
         "نرفق عقد بيع بالتقسيط رقم {رقم_المستند}.\n{اسم_المحل}"),
     "installment_original_schedule": ("مرحبًا {اسم_العميل}،\n"
@@ -52,6 +62,11 @@ _STATEMENT = {"بداية_الفترة", "نهاية_الفترة", "الرصي�
 _RECEIPT = _COMMON | {"اسم_العميل", "رقم_الإيصال", "التاريخ", "المبلغ_المحصل", "طريقة_الدفع"}
 _RETURN = _COMMON | {"رقم_المرتجع", "التاريخ", "ضريبة_المرتجع"}
 _ALLOWED = {
+    "customer_operations": _COMMON | {"اسم_العميل", "رقم_المستند"},
+    "supplier_operations": _COMMON | {"اسم_المورد", "رقم_المستند"},
+    "customer_installment_statement": _COMMON | {"اسم_العميل", "رقم_المستند"},
+    "customer_deposit_statement": _COMMON | {"اسم_العميل", "رقم_المستند"},
+    "purchase_invoice": _COMMON | {"اسم_المورد", "رقم_المستند"},
     "installment_contract": _COMMON | {"اسم_العميل", "رقم_المستند"},
     "installment_original_schedule": _COMMON | {"اسم_العميل", "رقم_المستند"},
     "installment_bundle": _COMMON | {"اسم_العميل", "رقم_المستند"},

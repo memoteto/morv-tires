@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QSizePolicy
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import party_account, party_ledger, shop
+from morv.infra import party_account, party_ledger, shared_documents, shop
 from morv.infra.db.connection import DatabaseFailure, read_snapshot
 from morv.infra.email_documents import Ref
 from morv.ui import icons, print_doc, printing, tokens
@@ -341,8 +341,16 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         params = dict(self._params)
         mode = params["mode"]
         report_params = {k: v for k, v in params.items() if k not in ("limit", "offset")}
-        ref = (Ref(f"{self.party}_statement", self.party_id, start=data.period.start, end=data.period.end)
-               if mode in ("1310", "2110") else None)
+        if mode in ("1310", "2110"):
+            ref = Ref(f"{self.party}_statement", self.party_id, start=data.period.start, end=data.period.end)
+        else:
+            kind = shared_documents.account_kind(self.party, mode)
+            scope = shared_documents.AccountScope(
+                start=params["start"], end=params["end"],
+                kind=params["kind"] if mode == "all" else "",
+                query=params["query"] if mode == "all" else "",
+                oldest=params["oldest"] if mode == "all" else False)
+            ref = Ref(kind, self.party_id, account_scope=scope) if kind is not None else None
 
         def load():
             if self._data is not data or self._params != params or self._loading or self.search_timer.isActive():

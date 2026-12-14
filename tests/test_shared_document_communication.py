@@ -7,6 +7,7 @@ from morv.core.sales_rules import Payment
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import customer_deposits, customers, email_documents, installments, purchasing, sales, treasury
 from morv.infra import shared_documents, users, whatsapp, whatsapp_consents, whatsapp_history, whatsapp_shared_documents
+from morv.infra import email_delivery, party_ledger
 from tests.qt_app import require_qt
 from tests.test_email_delivery import DeliveryFixture
 
@@ -31,7 +32,7 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                 self.con, self.admin, request_key=f"shared-doc-{kind}", customer_id=self.c.id,
                 kind=kind, amount=amount, method=method, doc_date=self.today))
         supplier = self.suppliers[0]
-        purchasing.post_invoice(self.con, self.admin, request_key="shared-doc-purchase",
+        self.purchase = purchasing.post_invoice(self.con, self.admin, request_key="shared-doc-purchase",
                                 supplier_id=supplier.id, supplier_invoice_no="SD-P",
                                 invoice_date=self.today, lines=[purchasing.PurchaseLine(self.battery, 2, 20000)])
         self.payment = treasury.post_movement(self.con, self.admin, request_key="shared-doc-payment",
@@ -53,6 +54,7 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
             "installment_contract", "installment_original_schedule", "installment_bundle", "installment_schedule")]
         cases.extend(("customer_deposit", doc.id, self.c) for doc in self.deposits)
         cases.append(("supplier_payment", self.payment.id, self.suppliers[0]))
+        cases.append(("purchase_invoice", self.purchase.id, self.suppliers[0]))
         granted = set()
         for kind, identity, party in cases:
             with self.subTest(kind=kind, identity=identity):
@@ -125,7 +127,8 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
         cases = [(kind, self.contract.id, self.c) for kind in (
             "installment_contract", "installment_original_schedule", "installment_bundle", "installment_schedule")]
         cases.extend((("customer_deposit", self.deposits[0].id, self.c),
-                      ("supplier_payment", self.payment.id, self.suppliers[0])))
+                      ("supplier_payment", self.payment.id, self.suppliers[0]),
+                      ("purchase_invoice", self.purchase.id, self.suppliers[0])))
         for kind, _, party in cases:
             self.grant(kind, party)
         for dark in (False, True):
@@ -158,3 +161,63 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                         self.assertFalse(path.exists())
                     finally:
                         dispose(dlg, app)
+
+    def test_scoped_account_documents_share_exact_reports_and_revalidate(self):
+        from morv.core.email_policy import EmailError
+
+        supplier = self.suppliers[0]
+        number, = self.con.execute("SELECT number FROM sales WHERE customer_id=? ORDER BY id LIMIT 1",
+                                   (self.c.id,)).fetchone()
+        cases = (
+            ("customer_operations", self.c, shared_documents.AccountScope(
+                start=self.today, end=self.today, kind="sale", query=number, oldest=True)),
+            ("supplier_operations", supplier, shared_documents.AccountScope(
+                start=self.today, end=self.today, kind="purchase_invoice", oldest=True)),
+            ("customer_installment_statement", self.c, shared_documents.AccountScope(
+                start=self.today, end=self.today)),
+            ("customer_deposit_statement", self.c, shared_documents.AccountScope(
+                start=self.today, end=self.today)),
+        )
+        for kind, party, scope in cases:
+            with self.subTest(kind=kind):
+                party_kind = shared_documents.KINDS[kind][0]
+                ref = email_documents.Ref(kind, party.id, account_scope=scope)
+                with self.assertRaises(EmailError):
+                    email_documents.prepare(self.con, self.admin, email_documents.Ref(kind, party.id))
+                with self.assertRaises(WhatsAppError):
+                    whatsapp_shared_documents.recipient(self.con, self.admin, kind, party.id, account_scope=scope)
+                grant = self.grant(kind, party)
+                before = self.snapshot()
+                email = email_documents.prepare(self.con, self.admin, ref)
+                wa = whatsapp_shared_documents.prepare(self.con, self.admin, kind, party.id, party.id,
+                                                       party.mobile, account_scope=scope)
+                expected = party_ledger.report(self.con, self.admin, party_kind, party.id,
+                    mode=shared_documents.ACCOUNT_MODES[kind], start=scope.start, end=scope.end,
+                    kind=scope.kind, query=scope.query, oldest=scope.oldest)
+                self.assertTrue(expected.rows)
+                self.assertEqual(email.document, expected)
+                self.assertEqual(wa.document, expected)
+                self.assertEqual(wa.account_scope, scope)
+                changed = replace(email, ref=replace(ref, account_scope=replace(scope, end="")))
+                self.assertNotEqual(email_delivery._key(email), email_delivery._key(changed))
+                attempt = whatsapp_history.begin(self.con, self.admin, wa)
+                whatsapp_history.finish(self.con, self.admin, attempt, True)
+                self.assertEqual(self.snapshot(), before)
+                whatsapp_consents.revoke(self.con, self.admin, party_kind, party.id, kind,
+                                         party.mobile, expected=grant)
+                with self.assertRaises(WhatsAppError):
+                    whatsapp_history.begin(self.con, self.admin, wa)
+                self.assertEqual(email_documents.prepare(self.con, self.admin, ref).document, expected)
+
+    def test_legacy_email_key_unchanged_when_scope_is_absent(self):
+        import json
+        from dataclasses import asdict
+        from hashlib import sha256
+
+        preview = email_documents.prepare(self.con, self.admin,
+                                          email_documents.Ref("purchase_invoice", self.purchase.id))
+        reference = asdict(preview.ref)
+        reference.pop("account_scope")
+        old = json.dumps([reference, preview.party_kind, preview.party_id, preview.recipient],
+                         ensure_ascii=False, sort_keys=True)
+        self.assertEqual(email_delivery._key(preview), sha256(old.encode("utf-8")).hexdigest())
