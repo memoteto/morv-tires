@@ -103,10 +103,8 @@ class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin
                                          multiline_rows=True)
         self.date_order = DateHeaderOrder(self.view, (0,), self.reset_filter)
         self.contract_button = menu_button("مستندات العقد", [
-            ("العقد", lambda: self.preview_selected(contract_kind="installment_contract"), True),
-            ("جدول الأقساط الأصلي", lambda: self.preview_selected(contract_kind="installment_original_schedule"), True),
-            ("العقد والجدول", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
-            ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
+            ("مستندات العقد", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
+            ("كشف حساب العقد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
         self.init_account_actions()
         self.reverse_btn = danger_button("عكس المستند")
