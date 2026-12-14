@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, safe_count, shared_documents, treasury, treasury_view
+from morv.infra import cash_closing, internal_documents, safe_count, shared_documents, treasury, treasury_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
@@ -213,10 +213,30 @@ class TreasuryPage(ListPage):
             # A treasury row is a journal line. Only the source movement identifies its voucher.
             self.record_feature_action("treasury.supplier_payment.document", "سند سداد المورد",
                                        lambda: self._open_supplier_payment(row_id, entry.source_id), "fa6-eye")
+        elif info and self.session.can_read("treasury.view"):
+            self.record_feature_action("treasury.internal_voucher.document", "مستند الحركة",
+                                       lambda: self._open_internal_voucher(row_id, entry.source_id), "fa6-eye")
         if info and info[1] != "reversal" and info[4] is None and self.can_edit():
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
+
+    def _open_internal_voucher(self, row_id, movement_id):
+        from morv.infra import shop
+        from morv.infra.db.connection import read_snapshot
+        from morv.ui import print_doc, printing
+
+        def load():
+            with read_snapshot(self.session.con):
+                if self.current_id != row_id or not self.session.can_read("treasury.view"):
+                    raise ValueError("تغير اختيار الحركة أو صلاحية عرض المستند")
+                entry = treasury_view.get_entry(self.session.con, row_id)
+                if entry.source_type != "treasury_movement" or entry.source_id != movement_id:
+                    raise ValueError("تغير مصدر الحركة")
+                table = internal_documents.treasury_voucher(self.session.con, self.session.user, movement_id)
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        printing.open_reviewed_document(self, self.session, load)
 
     def _open_supplier_payment(self, row_id, movement_id):
         from morv.infra.db.connection import DatabaseFailure, read_snapshot
