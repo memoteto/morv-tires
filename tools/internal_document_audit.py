@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import get_ident
-from time import perf_counter, sleep
+from time import perf_counter
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -208,11 +208,10 @@ def benchmark(win, app, out):
     ui_thread = get_ident()
     original = reports.build_for
     results, violations = [], []
-    # The diagnostic changes only the scheduling, not the renderer or dataset.
-    # A positive pause releases the GIL and lets ready threads run even on
-    # platforms where sleep(0) does not yield to a lower-priority thread.
-    modes = ("profiled", "plain", "cooperative")
-    pause_seconds = 0.001
+    # The comparison at 25255a0 established the cooperative strategy.
+    # Both runs below exercise the actual production renderer, including its
+    # checkpoints. The profiled run retains the original native-stage evidence.
+    modes = ("profiled", "plain")
     day = date.today().isoformat()
     win.go_key("reports")
     page = win.pages["reports"]
@@ -283,25 +282,16 @@ def benchmark(win, app, out):
                 return timed("drawContents", super().drawContents, *args)
 
         original_paint = report_export.paint_device
-        original_layout = report_export._layout_parts
-        original_draw = report_export._draw_page
+        original_sleep = report_export.sleep
 
-        def checkpoint():
-            # Never sleep on the GUI thread or in an authorization callback.
-            assert get_ident() != ui_thread, "large report rendered on GUI thread"
+        def observe_sleep(seconds):
+            # Observe the actual production pause, never inject a candidate
+            # scheduling policy or change the sleep duration in the audit.
+            assert get_ident() != ui_thread, "render pause on GUI thread"
+            assert seconds == report_export._RENDER_YIELD_SECONDS == 0.001
             before = perf_counter()
-            sleep(pause_seconds)
+            original_sleep(seconds)
             pauses.append(perf_counter() - before)
-
-        def layout(*args, **kwargs):
-            for part in original_layout(*args, **kwargs):
-                checkpoint()
-                yield part
-
-        def draw(*args, **kwargs):
-            result = original_draw(*args, **kwargs)
-            checkpoint()
-            return result
 
         def paint(*args, **kwargs):
             pages = timed("paint_device", original_paint, *args, **kwargs)
@@ -324,13 +314,9 @@ def benchmark(win, app, out):
             with ExitStack() as stack:
                 stack.enter_context(patch.object(reports, "build_for", build))
                 stack.enter_context(patch.object(report_export, "paint_device", paint))
+                stack.enter_context(patch.object(report_export, "sleep", observe_sleep))
                 if mode == "profiled":
                     stack.enter_context(patch.object(report_export, "QTextDocument", MeasuredDocument))
-                elif mode == "cooperative":
-                    # Both this and the plain control use the native QTextDocument.
-                    # Only the boundaries of the existing layout/draw units change.
-                    stack.enter_context(patch.object(report_export, "_layout_parts", layout))
-                    stack.enter_context(patch.object(report_export, "_draw_page", draw))
                 output = callback()
                 assert wait_until(lambda: not page._exporting, timeout_ms=120000), name
                 app.processEvents()
@@ -347,8 +333,15 @@ def benchmark(win, app, out):
                 output, reviewed_pages = output
                 assert reviewed_pages == completed[0], "attachment preview and PDF page counts differ"
             verified = verify_pdf(output, expected, completed[0])
-            if mode == "cooperative":
-                assert len(pauses) > verified, "layout/draw checkpoints were not exercised"
+            if line_count > reports.JOURNAL_LIMIT:
+                # One pause per bounded layout and painted page, plus the
+                # first image drawn from the email attachment's same layout.
+                expected_pauses = len(tuple(report_export._report_parts(expected))) + verified
+                if name == "email_attachment_review":
+                    expected_pauses += 1
+                assert len(pauses) == expected_pauses, ("missing production checkpoints", len(pauses), expected_pauses)
+            else:
+                assert not pauses, "small synchronous document was delayed"
         gap_start, gap_end = max(zip(ticks[:-1], ticks[1:], strict=True), key=lambda pair: pair[1] - pair[0])
         spans = [{"stage": label, "ui_thread": ui, "start_ms": round((a-start)*1000, 1),
                   "duration_ms": round((b-a)*1000, 1),
@@ -371,7 +364,6 @@ def benchmark(win, app, out):
         # The previous 3214-line run blocked the GUI for 3.5–8.2 seconds.
         # Allow CI scheduling variance, but reject a recurrence of the measured multi-second freeze.
         if line_count > reports.JOURNAL_LIMIT and name != "share_menu" and row["max_event_gap_ms"] > 1500:
-            # A passing experiment cannot turn an unchanged production path green.
             violations.append(row)
 
     def scenario(amount):
@@ -473,8 +465,8 @@ def benchmark(win, app, out):
             assert wait_until(lambda: not page._exporting, timeout_ms=120000)
             return path.read_bytes()
 
-        # Preserve the original profiled pass; alternate the order of the two
-        # unprofiled runs across routes to reduce systematic cache-order bias.
+        # Retain the original profiled pass and verify the actual production
+        # paths again without the native QTextDocument diagnostic wrappers.
         operations = (
             ("print_pdf_device", print_full),
             ("email_attachment_review", lambda _mode: email()),
@@ -490,10 +482,8 @@ def benchmark(win, app, out):
         for name, action in operations:
             compare(name, action, "profiled")
         if amount:
-            for index, (name, action) in enumerate(operations):
-                order = modes[1:] if index % 2 == 0 else tuple(reversed(modes[1:]))
-                for mode in order:
-                    compare(name, action, mode)
+            for name, action in operations:
+                compare(name, action, "plain")
 
     for amount in (0, 1600):
         scenario(amount)
@@ -507,7 +497,7 @@ def benchmark(win, app, out):
             mode: {key: records[mode][key] for key in (
                 "elapsed_ms", "max_event_gap_ms", "verified_pdf_pages", "sampled_peak_rss_bytes",
                 "checkpoints", "checkpoint_wait_ms")} for mode in modes}})
-    summary = {"platform": sys.platform, "pause_seconds": pause_seconds, "limit_ms": 1500,
+    summary = {"platform": sys.platform, "pause_seconds": report_export._RENDER_YIELD_SECONDS, "limit_ms": 1500,
                "comparison": comparison, "all_operations_pass": {
                    mode: all(row["max_event_gap_ms"] <= 1500 for row in large if row["mode"] == mode)
                    for mode in modes}}

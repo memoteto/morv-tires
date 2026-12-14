@@ -4,8 +4,9 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from html import escape
+from time import sleep
 
-from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
+from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QThread, QUrl
 from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter,
                            QTextDocument)
 
@@ -19,6 +20,9 @@ _DPI = 96
 # Native Qt HTML parsing and pagination on a multi-thousand-row table held
 # up GUI timers even in a QThread. Bound each document, not the report.
 _LAYOUT_ROWS = 300
+# Measured in the scheduling comparison on Windows and Linux (PR #454).
+# A positive pause between native units gives the GUI thread a chance to run.
+_RENDER_YIELD_SECONDS = 0.001
 _LOGO = "morv:report-logo"
 _NUMBER = re.compile(r"([+-]?\d[\d,.\-:/]*)")
 _CELL = f"padding: 2px 5px; border: 1px solid {LIGHT['border']};"
@@ -169,11 +173,20 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
     return body, body_height, footer_height
 
 
+def _yield_render_thread():
+    # Never delay the synchronous GUI path. Do not process GUI events or
+    # transfer Qt paint objects between threads.
+    if not QThread.isMainThread():
+        sleep(_RENDER_YIELD_SECONDS)
+
+
 def _layout_parts(table, shop, printed_at, operator, width, height):
     for index, part in enumerate(_report_parts(table)):
         body, body_height, footer_height = _page_documents(
             part, shop, printed_at, operator, width, height, include_header=index == 0)
-        yield body, body_height, footer_height, max(1, body.pageCount())
+        count = max(1, body.pageCount())
+        _yield_render_thread()
+        yield body, body_height, footer_height, count
 
 
 def _draw_page(painter, part, width, height, index, absolute, pages, printed_at, operator):
@@ -190,6 +203,7 @@ def _draw_page(painter, part, width, height, index, absolute, pages, printed_at,
     painter.translate(0, height - footer_height)
     foot.drawContents(painter)
     painter.restore()
+    _yield_render_thread()
 
 
 def _part_image(part, width, height, index, absolute, pages, printed_at, operator):

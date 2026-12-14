@@ -732,6 +732,40 @@ class SaleDocumentTest(unittest.TestCase):
                 printing.render_report(owner, table, fail)
             self.assertEqual(printing.render_report(owner, table, lambda: 42), 42)
 
+    def test_render_yield_only_pauses_the_background_thread(self):
+        from threading import get_ident
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, report_export, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.show()
+        table = Table("test", "تقرير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        observed = []
+        actual_sleep = report_export.sleep
+
+        def record(seconds):
+            observed.append((get_ident(), seconds))
+            actual_sleep(seconds)
+
+        with patch.object(report_export, "sleep", record), patch.object(workers, "SYNC", False):
+            report_export._yield_render_thread()
+            self.assertEqual(observed, [])
+
+            def work():
+                report_export._yield_render_thread()
+                return get_ident()
+
+            worker = printing.render_report(owner, table, work)
+            self.assertNotEqual(worker, gui)
+            self.assertEqual(observed, [(worker, report_export._RENDER_YIELD_SECONDS)])
+            self.assertEqual(report_export._RENDER_YIELD_SECONDS, 0.001)
+
     def test_reviewed_report_prints_every_page_and_refuses_stale_data(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
