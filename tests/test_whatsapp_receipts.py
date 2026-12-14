@@ -247,6 +247,48 @@ class InstallmentReceiptTest(unittest.TestCase):
                 contract_id=self.contract, amount=1, method="cash", payment_date=tomorrow)
         self.assertEqual(tuple(self.con.iterdump()), before)
 
+    def test_receipt_search_matches_displayed_arabic_payment_methods(self):
+        from morv.infra import installment_view
+
+        payments = {"card": self.payment}
+        for method in ("cash", "transfer", "wallet"):
+            payments[method] = installments.collect_payment(
+                self.con, self.admin, request_key=f"arabic-search-{method}",
+                contract_id=self.contract, amount=100, method=method)
+        repeat = installments.collect_payment(self.con, self.admin,
+            request_key="arabic-search-repeat-cash", contract_id=self.contract, amount=100, method="cash")
+        other = self.f.contract(self.f.customer("22", False))
+        installments.collect_payment(self.con, self.admin, request_key="arabic-search-other-contract",
+            contract_id=other, amount=100, method="cash")
+        before = tuple(self.con.iterdump())
+
+        def find(query, **kwargs):
+            return tuple(r.id for r in installment_view.payment_receipts(
+                self.con, self.admin, self.contract, query=query, **kwargs))
+
+        for method, label in installment_view.METHOD_LABELS.items():
+            expected = (repeat.id, payments[method].id) if method == "cash" else (payments[method].id,)
+            with self.subTest(method=method, label=label):
+                self.assertEqual(find(label), expected)
+                self.assertEqual(find(method), expected)
+        for query in ("نقدا", "نقد", "  نقدًا  "):
+            self.assertEqual(find(query), (repeat.id, payments["cash"].id))
+            self.assertEqual(find(query, oldest=True, limit=1), (payments["cash"].id,))
+            self.assertEqual(find(query, oldest=True, offset=1, limit=1), (repeat.id,))
+        self.assertEqual(find("بطاقه"), (payments["card"].id,))
+        self.assertEqual(find("الكترونية"), (payments["wallet"].id,))
+        self.assertEqual(find("تحويل"), (payments["transfer"].id,))
+        self.assertEqual(find(self.payment.number), (self.payment.id,))
+        self.assertEqual(find("طريقة غير موجودة"), ())
+        self.assertEqual(find("' OR 1=1 --"), ())
+        day = self.con.execute("SELECT payment_date FROM installment_payments WHERE id=?",
+                               (self.payment.id,)).fetchone()[0]
+        self.assertEqual(find("نقد", start=day, end=day), (repeat.id, payments["cash"].id))
+        with self.assertRaises(installment_view.ReceiptError):
+            installment_view.payment_receipts(self.con, None, self.contract, query="نقد")
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_real_receipt_page_and_full_read_measurements(self):
         from time import perf_counter
         from morv.infra import installment_view
