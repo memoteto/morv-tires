@@ -178,57 +178,58 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             listing.show_preview_id(contract_id)
             actions = record_actions(listing)
             self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
-            self.assertEqual(set(actions),
-                             {"تحصيل قسط", "كشف حساب العقد", "العقد فقط", "العقد مع جدول الأقساط الأصلي",
-                              "جدول الأقساط الأصلي"})
+            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "مستندات العقد"})
             self.assertTrue(actions["كشف حساب العقد"].isEnabled())
-            self.assertTrue(actions["العقد فقط"].isEnabled())
-            self.assertTrue(actions["العقد مع جدول الأقساط الأصلي"].isEnabled())
+            self.assertTrue(actions["مستندات العقد"].isEnabled())
             return actions["كشف حساب العقد"]
 
         def inspect(expected_ids, whatsapp_allowed):
             def run(dialog):
                 self.assertIs(dialog.session, session)
+                dialog.show()
+                self.assertTrue(wait_until(lambda: dialog._data is not None))
+                self.assertEqual(dialog.tabs.currentIndex(), 0)
+                self.assertTrue(dialog.statement_view.isVisible())
+                self.assertTrue(dialog.print_button.isEnabled())
+                self.assertTrue(dialog.download_button.isEnabled())
+                from morv.ui import theme
+                for i, row in enumerate(dialog.statement_model.rows):
+                    key = {"ok": "success", "danger": "danger", "warn": "warn"}.get(row.tone)
+                    if key:
+                        index = dialog.statement_model.index(i, 5)
+                        brush = dialog.statement_model.data(index, Qt.ItemDataRole.ForegroundRole)
+                        self.assertEqual(brush.color().name(), theme.current_colors()[key].lower())
+                schedule = dialog.statement_model.rows
+                load, ref = dialog._statement_context()
+                statement, _branding = load()
+                self.assertEqual(ref.kind, "installment_schedule")
+                self.assertEqual(len([r for kind, r in statement.rows if kind == "line"]), len(schedule))
+                self.assertEqual(tuple(r[1] for kind, r in statement.rows if kind == "line"),
+                                 tuple(r.due_date for r in schedule))
+                with patch("morv.ui.printing.ReviewedReportActions.print_document", return_value=True) as printed:
+                    dialog.print_button.click()
+                    printed.assert_called_once()
+                preferred = dialog._preferred_height
+                dialog.tabs.setCurrentIndex(1)
+                self.assertTrue(wait_until(lambda: dialog._data is not None))
+                self.assertTrue(dialog.view.isVisible())
                 self.assertEqual([doc.id for doc in dialog.model.rows], expected_ids)
                 self.assertIsNone(dialog.selected())
-                self.assertFalse(dialog.print_button.isEnabled())
+                self.assertTrue(dialog.print_button.isEnabled())
+                self.assertFalse(dialog.previous.isVisible())
+                self.assertFalse(dialog.next.isVisible())
+                self.assertIsNone(dialog.send_button)
+                self.assertGreaterEqual(dialog._preferred_height, preferred)
                 if expected_ids:
                     from tests.whatsapp_history_checks import click_history_row
-                    dialog.show()
-                    get_app().processEvents()
-                    dialog.view.columns.reflow()
-                    self.assertFalse(dialog.previous.isVisible())
-                    self.assertFalse(dialog.next.isVisible())
-                    self.assertFalse(dialog.count.isVisible())
                     click_history_row(dialog, 0)
-                    self.assertTrue(dialog.print_button.isEnabled())
                     self.assertEqual(dialog.model.columnCount(), 4)
                     self.assertIn(dialog.selected().at[11:], dialog.receipt_date(dialog.selected()))
                     if dialog.selected().at[:10] == dialog.selected().day:
                         self.assertNotIn("\n", dialog.receipt_date(dialog.selected()))
-                    dialog.tabs.setCurrentIndex(0)
-                    self.assertTrue(dialog.statement_view.isVisible())
-                    self.assertFalse(dialog.view.isVisible())
-                    self.assertTrue(dialog.statement_button.isVisible())
-                    self.assertFalse(dialog.print_button.isVisible())
-                    from morv.ui import theme
-                    for i, row in enumerate(dialog.statement_model.rows):
-                        key = {"ok": "success", "danger": "danger", "warn": "warn"}.get(row.tone)
-                        if key:
-                            index = dialog.statement_model.index(i, 5)
-                            brush = dialog.statement_model.data(index, Qt.ItemDataRole.ForegroundRole)
-                            self.assertEqual(brush.color().name(), theme.current_colors()[key].lower())
+                    self.assertEqual(sum(r.paid for r in schedule), sum(r.amount for r in dialog.model.rows))
                     with patch("morv.ui.printing.PrintPreview") as preview:
-                        dialog.statement_button.click()
-                        statement = preview.call_args.args[2]
-                        self.assertEqual(statement.title, "كشف حساب عقد التقسيط")
-                        self.assertEqual(len(statement.grid.rows), len(dialog.statement_model.rows))
-                    self.assertEqual(sum(r.paid for r in dialog.statement_model.rows),
-                                     sum(r.amount for r in dialog.model.rows))
-                    dialog.tabs.setCurrentIndex(1)
-                    self.assertTrue(dialog.view.isVisible())
-                    with patch("morv.ui.printing.PrintPreview") as preview:
-                        dialog.print_button.click()
+                        dialog.view.doubleClicked.emit(dialog.model.index(0, 0))
                         self.assertEqual(preview.call_args.args[2].number, f.payment.number)
                         entries = preview.return_value.add_document_menu.call_args.args[2]
                         self.assertEqual(any(label == "واتساب" for label, *_rest in entries), whatsapp_allowed)
@@ -292,10 +293,11 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         dlg = own_widget(self, InstallmentReceiptsDialog(self.session, f.contract))
         dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         dlg.show()
-        self.assertTrue(wait_until(dlg.view.isVisible))
+        dlg.tabs.setCurrentIndex(1)
+        self.assertTrue(wait_until(lambda: dlg.view.isVisible() and dlg._data is not None))
         dlg.view.columns.reflow()
         self.assertIsNone(dlg.selected())
-        self.assertFalse(dlg.print_button.isEnabled())
+        self.assertTrue(dlg.print_button.isEnabled())
         index = dlg.model.index(0, 0)
         point = dlg.view.visualRect(index).center()
         self.assertEqual(dlg.view.indexAt(point), index)
@@ -304,7 +306,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         self.assertEqual(dlg.selected().id, f.payment.id)
         with patch("morv.ui.printing.PrintPreview") as local, patch(
                 "morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
-            dlg.print_button.click()
+            QTest.mouseDClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
             entries = local.return_value.add_document_menu.call_args.args[2]
             next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
             opened.assert_called_once_with(local.return_value, self.session, "installment_receipt", f.payment.id, f.cid)
