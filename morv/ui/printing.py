@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
                                QSizePolicy, QWidget)
 from pathlib import Path
 
@@ -26,7 +26,8 @@ class PrintError(RuntimeError):
 
 def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
-    from morv.infra import email_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
+    from morv.infra import (email_documents, internal_documents, shared_documents, whatsapp_receipts,
+                            whatsapp_returns, whatsapp_shared_documents)
     from morv.ui.email_documents import open_ref
     from morv.ui.whatsapp_documents import open_receipt_whatsapp, open_return_whatsapp, open_shared_whatsapp
 
@@ -55,10 +56,13 @@ def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsap
                     dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
             entries.append(("البريد الإلكتروني", email, True, "fa6-envelope"))
 
-    if (whatsapp_ref is None and email_ref is not None and email_ref.kind in shared_documents.KINDS
+    if (whatsapp_ref is None and email_ref is not None
+            and (email_ref.kind in shared_documents.KINDS or email_ref.kind in internal_documents.KINDS)
             and session.can("whatsapp.communicate")):
         try:
             scope_kwargs = ({"account_scope": email_ref.account_scope} if email_ref.account_scope is not None else {})
+            if email_ref.report_scope is not None:
+                scope_kwargs["report_scope"] = email_ref.report_scope
             target = whatsapp_shared_documents.recipient(session.con, session.user, email_ref.kind, email_ref.id,
                                                          **scope_kwargs)
         except (WhatsAppError, DatabaseFailure):
@@ -380,6 +384,19 @@ def send(shop, doc: print_doc.Document) -> str:
     except Exception as e:      # noqa: BLE001 - a printer failure must reach the user, not the log alone
         raise PrintError(f"تعذّرت الطباعة: {e}") from e
     return printer.printerName()
+
+
+def popup_document_entries(button, entries):
+    """Use the same action labels and icons in a direct page action menu."""
+    menu = QMenu(button)
+    for label, callback, enabled, name in entries:
+        action = menu.addAction(icons.icon(name, tokens.ICON_MUTED, 18), label)
+        action.setEnabled(enabled)
+        action.triggered.connect(lambda _checked=False, run=callback: run())
+    try:
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+    finally:
+        menu.deleteLater()
 
 
 def document_menu(owner, title, icon, entries, *, on_change=None):

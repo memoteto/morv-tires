@@ -8,14 +8,14 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import income_statement, ledger, reports, shop
+from morv.infra import income_statement, internal_documents, ledger, reports, shop, users
 from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
-from morv.ui import report_export, tokens
+from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
 from morv.ui.listpage import ListPage
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, muted
+from morv.ui.widgets import DateEdit, Notice, muted
 from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
@@ -27,6 +27,7 @@ class _Rows(list):
     table = None
     error = ""
     period = None
+    scope = None
 
 
 def _cell_text(value, kind: str) -> str:
@@ -84,10 +85,16 @@ class ReportsPage(ListPage):
         self._access_timer.stop()
         super().hideEvent(event)
 
+    def extra_actions(self):
+        self.print_report_btn = self.header_feature_action("report.document.print", "طباعة", self.print_report, "fa6-print", enabled=False)
+        self.share_report_btn = self.header_feature_action("report.document.share", "إرسال", self.share_report, "fa6-share-nodes", enabled=False)
+        return [self.print_report_btn, self.share_report_btn]
+
     def extra_header(self) -> QWidget:
         self.table = None
         self._column_schema = None
         self._loaded_period = None
+        self._loaded_scope = None
         self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
@@ -103,7 +110,7 @@ class ReportsPage(ListPage):
         self.range_labels = (muted("من"), muted("إلى"))
         self.compare_box = QCheckBox("مقارنة بالفترة السابقة")
         self.export_csv_btn = QPushButton("تصدير Excel")
-        self.export_pdf_btn = QPushButton("طباعة / PDF")
+        self.export_pdf_btn = QPushButton("تحميل PDF")
         row.addWidget(muted("التقرير"))
         row.addWidget(self.report_combo)
         row.addWidget(self.account_combo)
@@ -115,6 +122,8 @@ class ReportsPage(ListPage):
         row.addStretch(1)
         row.addWidget(self.export_csv_btn)
         row.addWidget(self.export_pdf_btn)
+        self.notice = Notice()
+        self.layout().addWidget(self.notice)
         self.report_combo.currentIndexChanged.connect(lambda _i: self._controls_changed())
         self.account_combo.currentIndexChanged.connect(lambda _i: self.reload())
         self.compare_box.toggled.connect(lambda _on: self.reload())
@@ -179,6 +188,8 @@ class ReportsPage(ListPage):
         # Read the controls on the UI thread: fetch runs on a worker.
         self._params = (self._key(), self.account_combo.currentData() or "", self.from_edit.text(), self.to_edit.text(),
                         self.compare_box.isChecked() and self._key() in COMPARABLE)
+        self._loaded_scope = None
+        self._sync_document_buttons()
         super().reload(keep_id)
 
     def can_edit(self) -> bool:
@@ -206,6 +217,8 @@ class ReportsPage(ListPage):
         self.table = None
         self._column_schema = None
         self._loaded_period = None
+        self._loaded_scope = None
+        self._sync_document_buttons()
         self.model.beginResetModel()
         self.model.columns = self.columns[:]
         self.model.rows = []
@@ -233,6 +246,8 @@ class ReportsPage(ListPage):
     def _check_access(self):
         if self.table is not None and not self._covers(self.table):
             self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
+        elif self._loaded_scope is not None:
+            self._sync_document_buttons()
 
     def _guarded(self, table) -> bool:
         if self._covers(table):
@@ -262,6 +277,7 @@ class ReportsPage(ListPage):
         rows.extend(data)
         rows.table = table
         rows.period = (start, end)
+        rows.scope = internal_documents.ReportScope(key, start, end, account if key in reports.NEEDS_PARAM else "", compare)
         return rows
 
     def _apply_columns(self, table) -> None:
@@ -294,10 +310,12 @@ class ReportsPage(ListPage):
             keep_id = None
         self.table = rows.table
         self._loaded_period = rows.period
+        self._loaded_scope = rows.scope
         self._apply_columns(self.table)
         super()._on_fetch_done(rows, err, keep_id, gen)
         self.export_csv_btn.setEnabled(self.table is not None and not self._exporting)
         self.export_pdf_btn.setEnabled(self.table is not None and not self._exporting)
+        self._sync_document_buttons()
 
     def total(self) -> str:
         if not self.can_view():
@@ -350,6 +368,64 @@ class ReportsPage(ListPage):
         self._exporting = busy
         self.export_csv_btn.setEnabled(not busy and self.table is not None)
         self.export_pdf_btn.setEnabled(not busy and self.table is not None)
+        self._sync_document_buttons()
+
+    def _sync_document_buttons(self):
+        ready = self._loaded_scope is not None and self.table is not None and not self._exporting
+        self.print_report_btn.setEnabled(ready)
+        manager = users.is_active_manager(self.session.con, self.session.user) if ready else False
+        self.share_report_btn.setEnabled(ready and manager)
+
+    def _document_action(self, share):
+        from morv.infra.email_documents import Ref
+
+        scope, displayed = self._loaded_scope, self.table
+        if scope is None or self._exporting or not self._guarded(displayed):
+            return
+        if share and not users.is_active_manager(self.session.con, self.session.user):
+            self.notice.show_message("مشاركة التقارير الداخلية للمدير فقط")
+            return
+        if self.search.text().strip():
+            self.notice.show_message("امسح البحث أولًا: المستند يشمل التقرير الكامل للفترة، لا نتائج البحث فقط")
+            return
+        gen = self._fetch_gen
+        actor = self.session.user
+
+        def use(table):
+            def load():
+                if (gen != self._fetch_gen or scope != self._loaded_scope or self.search.text().strip()):
+                    raise ValueError("تغير نطاق التقرير؛ أعد تحديد الإجراء")
+                fresh = internal_documents.report_table(self.session.con, actor, scope)
+                if fresh != table:
+                    raise ValueError("تغيرت بيانات التقرير؛ حدّث التقرير")
+                return fresh, print_doc.a4_identity(shop.load(self.session.con))
+
+            try:
+                if scope.key != "journal" and table != displayed:
+                    raise ValueError("تغيرت بيانات التقرير؛ حدّث التقرير")
+                if share:
+                    _, _, review = printing.reviewed_snapshot(load)
+                    ref = Ref("internal_report", 1, report_scope=scope)
+                    entries = printing.reviewed_sharing_entries(self, self.session, review, email_ref=ref)
+                    if entries:
+                        printing.popup_document_entries(self.share_report_btn, entries)
+                    else:
+                        self.notice.show_message("اعتمد المستلم الداخلي وفعّل قناة الإرسال من الإعدادات")
+                else:
+                    printing.reviewed_report_actions(self, load, actor.display_name).print_document()
+            except (ValueError, LookupError, ClosedDatabase, printing.PrintError) as error:
+                self.notice.show_message(str(error))
+
+        if scope.key == "journal":
+            self._run_export(lambda con: internal_documents.report_table(con, actor, scope), use)
+        else:
+            use(displayed)
+
+    def print_report(self):
+        self._document_action(False)
+
+    def share_report(self):
+        self._document_action(True)
 
     def _export_with(self, path, render) -> None:
         if not self._guarded(self.table):

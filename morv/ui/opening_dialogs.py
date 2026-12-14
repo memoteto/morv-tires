@@ -255,7 +255,9 @@ class OpeningTab(QWidget):
                 table = internal_documents.opening_voucher(self.session.con, self.session.user, identity)
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
-        printing.open_reviewed_document(self, self.session, load)
+        from morv.infra.email_documents import Ref
+
+        printing.open_reviewed_document(self, self.session, load, email_ref=Ref("opening_internal", identity))
 
     def enter(self) -> None:
         if OpeningBalancesDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:

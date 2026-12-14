@@ -1,5 +1,54 @@
 """Read-only internal vouchers from posted sources; never use these as party documents."""
+from dataclasses import dataclass
+
 from morv.infra import opening_balances, reports, treasury, users
+
+KINDS = {
+    "internal_report": ("internal", "reports.view", "تقرير داخلي"),
+    "treasury_internal": ("internal", "treasury.view", "مستند حركة خزينة"),
+    "opening_internal": ("internal", "opening.post", "مستند الأرصدة الافتتاحية"),
+}
+
+
+@dataclass(frozen=True)
+class ReportScope:
+    key: str
+    start: str
+    end: str
+    account: str = ""
+    compare: bool = False
+
+
+def report_table(con, by, scope):
+    if (type(scope) is not ReportScope or scope.key not in reports.KEYS
+            or any(type(v) is not str for v in (scope.key, scope.start, scope.end, scope.account))
+            or type(scope.compare) is not bool):
+        raise ValueError("نطاق التقرير غير صالح")
+    reports._range(scope.start, scope.end)
+    return reports.build_for(con, by, scope.key, scope.start, scope.end, scope.account,
+                             scope.compare, full=scope.key == "journal")
+
+
+def resolve(con, by, kind, identity, scope=None):
+    from morv.infra import internal_recipients
+
+    if kind not in KINDS or type(identity) is not int or identity <= 0:
+        raise ValueError("مرجع المستند الداخلي غير صالح")
+    internal_recipients.require_manager(con, by)
+    users.require(con, by, KINDS[kind][1], ValueError)
+    if kind == "internal_report":
+        if identity != 1:
+            raise ValueError("مرجع التقرير غير صالح")
+        table = report_table(con, by, scope)
+        number = f"{scope.key}_{scope.start}_{scope.end}_{scope.account}_{int(scope.compare)}"
+        return number, table
+    if scope is not None:
+        raise ValueError("نطاق التقرير لا يخص هذا المستند")
+    table = (treasury_voucher(con, by, identity) if kind == "treasury_internal"
+             else opening_voucher(con, by, identity))
+    number = (treasury.movement_info(con, identity)[0] if kind == "treasury_internal"
+              else opening_balances.current(con)[1])
+    return number, table
 
 
 def _table(key, title, subtitle, lines):

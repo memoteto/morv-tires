@@ -236,7 +236,9 @@ class TreasuryPage(ListPage):
                 table = internal_documents.treasury_voucher(self.session.con, self.session.user, movement_id)
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
-        printing.open_reviewed_document(self, self.session, load)
+        from morv.infra.email_documents import Ref
+
+        printing.open_reviewed_document(self, self.session, load, email_ref=Ref("treasury_internal", movement_id))
 
     def _open_supplier_payment(self, row_id, movement_id):
         from morv.infra.db.connection import DatabaseFailure, read_snapshot

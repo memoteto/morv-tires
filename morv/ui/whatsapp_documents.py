@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
-from morv.infra import shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
+from morv.infra import internal_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
@@ -307,20 +307,20 @@ def open_return_whatsapp(parent, session, kind, document_id, party_id):
 
 
 class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
-    def __init__(self, session, kind, document_id, party_id, parent=None, *, account_scope=None):
+    def __init__(self, session, kind, document_id, party_id, parent=None, *, account_scope=None, report_scope=None):
         self.kind, self.document_id = kind, document_id
-        self.account_scope = account_scope
+        self.account_scope, self.report_scope = account_scope, report_scope
         recipient = whatsapp_shared_documents.recipient(session.con, session.user, kind, document_id,
-                                                         account_scope=account_scope)
+                                                         account_scope=account_scope, report_scope=report_scope)
         if recipient.party_id != party_id:
             raise WhatsAppError("المستند لا يخص المستلم المحدد")
-        label = shared_documents.KINDS[kind][2]
+        label = (internal_documents.KINDS if kind in internal_documents.KINDS else shared_documents.KINDS)[kind][2]
         super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
 
     def _prepare(self, selected):
         return whatsapp_shared_documents.prepare(self.session.con, self.session.user, self.kind,
                                                 self.document_id, self.recipient.party_id, selected,
-                                                account_scope=self.account_scope)
+                                                account_scope=self.account_scope, report_scope=self.report_scope)
 
     def _render_preview(self, data):
         doc = printing.shared_document(data.kind, data.document)
@@ -351,12 +351,12 @@ class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
             yield prepared, path
 
 
-def open_shared_whatsapp(parent, session, kind, document_id, party_id, *, account_scope=None):
+def open_shared_whatsapp(parent, session, kind, document_id, party_id, *, account_scope=None, report_scope=None):
     if session.readonly:
         return
     try:
         dlg = SharedDocumentWhatsAppPreview(session, kind, document_id, party_id, parent,
-                                            account_scope=account_scope)
+                                            account_scope=account_scope, report_scope=report_scope)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

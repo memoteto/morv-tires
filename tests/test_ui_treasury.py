@@ -95,7 +95,8 @@ class TreasuryPageTest(unittest.TestCase):
                 opened.assert_called_once()
                 load = opened.call_args.args[2]
                 self.assertEqual(load()[0], expected)
-                self.assertEqual(opened.call_args.kwargs, {})
+                from morv.infra.email_documents import Ref
+                self.assertEqual(opened.call_args.kwargs, {"email_ref": Ref("treasury_internal", doc.id)})
         self.assertEqual(tuple(self.con.iterdump()), before)
         users.set_permission(self.con, self.session.user, self.cashier_session.user.id, "treasury.view", True)
         self.assertEqual(internal_documents.treasury_voucher(

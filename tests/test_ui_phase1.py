@@ -222,7 +222,7 @@ class SettingsTest(_Base):
         k = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         admin_page = own_widget(self, SettingsPage(self.session()))
         self.assertEqual(set(admin_page.destinations), {
-            "shop", "printing", "whatsapp", "email", "item_fields", "partners", "opening", "tax", "sales_options",
+            "shop", "printing", "whatsapp", "email", "internal_recipient", "item_fields", "partners", "opening", "tax", "sales_options",
             "users", "audit", "backup", "appearance", "shortcuts",
         })
         self.assertIsNone(admin_page.fields_tab)
@@ -239,6 +239,8 @@ class SettingsTest(_Base):
         users.set_permission(self.con, self.admin, k.id, "email.settings", True)
         granted = own_widget(self, SettingsPage(self.session(k)))
         self.assertNotIn("email", granted.destinations)
+        self.assertNotIn("internal_recipient", granted.destinations)
+        self.assertFalse(granted.open_page("internal_recipient"))
         self.assertFalse(granted.open_page("email"))
         self.assertTrue(p.open_page("backup"))
         self.assertFalse(p.backup_tab.restore_btn.isVisibleTo(p))

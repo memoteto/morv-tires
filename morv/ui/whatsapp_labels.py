@@ -2,6 +2,7 @@
 from morv.infra import shared_documents
 
 KINDS = {
+    "internal_document": "المستندات الداخلية",
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
     "customer_statement": "كشف حساب عميل",

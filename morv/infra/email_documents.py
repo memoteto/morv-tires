@@ -7,13 +7,14 @@ from pathlib import Path
 
 from morv.core.email_policy import EmailError, render_template
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import (email_config, email_contacts, installment_view, reports,
+from morv.infra import (email_config, email_contacts, installment_view, internal_documents, internal_recipients, reports,
                         rfq, rfq_documents, sale_quotes, sale_view, shop, statement_document,
                         shared_documents, supplier_offers, users, whatsapp_receipts, whatsapp_returns)
 from morv.infra.db.connection import read_snapshot
 
 
 KINDS = {
+    **internal_documents.KINDS,
     "purchase_request": ("supplier", "purchases.requests.view", "طلب شراء"),
     "sale": ("customer", "sales.post", "فاتورة بيع"),
     "sale_quote": ("customer", "sales.quote.view", "عرض سعر"),
@@ -48,6 +49,7 @@ class Ref:
     end: str = ""
     row_no: int | None = None
     account_scope: shared_documents.AccountScope | None = None
+    report_scope: internal_documents.ReportScope | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Preview:
     shop: shop.Shop
     logo_digest: str
     config: object
+    recipient_version: str = ""
 
     def templates(self):
         values = dict(document=self.label, number=self.number, recipient=self.name, shop=self.shop.name)
@@ -179,6 +182,8 @@ def prepare(con, by, ref, *, check_only=False):
     _id(ref.id)
     if (ref.kind in shared_documents.ACCOUNT_MODES) != (ref.account_scope is not None):
         raise EmailError("نطاق كشف الحساب غير صالح لهذا المستند")
+    if (ref.kind == "internal_report") != (ref.report_scope is not None):
+        raise EmailError("نطاق التقرير غير صالح")
     if ref.kind in ("sale_quote", "supplier_rfq", "supplier_offer", "supplier_award", "purchase_request"):
         _id(ref.revision)
     elif ref.revision is not None:
@@ -201,20 +206,26 @@ def prepare(con, by, ref, *, check_only=False):
             config = email_config.load(con)
             if not config.enabled:
                 raise EmailError("البريد الإلكتروني غير مفعّل")
-            if check_only and ref.kind in shared_documents.ACCOUNT_MODES:
+            version = ""
+            if ref.kind in internal_documents.KINDS:
+                approved, recipient = internal_recipients.current(con, by, "email")
+                number, document = internal_documents.resolve(con, by, ref.kind, ref.id, ref.report_scope)
+                cid, name, version = 1, approved.name, approved.version
+            elif check_only and ref.kind in shared_documents.ACCOUNT_MODES:
                 cid, number = shared_documents.account_context(con, by, ref.kind, ref.id, ref.account_scope)
                 document = None
             else:
                 cid, number, document = _document(con, by, ref, party_kind)
             _id(cid)
-            name, recipient = email_contacts.current_recipient(con, by, party_kind, cid)
+            if party_kind != "internal":
+                name, recipient = email_contacts.current_recipient(con, by, party_kind, cid)
             identity = shop.load(con)
             if not identity.name.strip():
                 raise EmailError("أكمل اسم المحل قبل إرسال المستند")
             if check_only:
                 return None
             return Preview(ref, party_kind, cid, name, recipient, number, label, document, identity,
-                           _logo_digest(identity), config)
+                           _logo_digest(identity), config, version)
     except (LookupError, WhatsAppError, ValueError) as error:
         if isinstance(error, EmailError):
             raise

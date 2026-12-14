@@ -95,6 +95,8 @@ FEATURE_SLOT = {
     "inventory.valuation.reverse": "record_actions",
     "inventory.reconcile": "page_actions",
     "inventory.lot_price.set": "record_actions",
+    "report.document.print": "page_actions",
+    "report.document.share": "page_actions",
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
@@ -171,6 +173,8 @@ FEATURE_HOST = {
     "treasury.personal_claims.view": ("treasury_page", "TreasuryPage"),
     "treasury.supplier_payment.document": ("treasury_page", "TreasuryPage"),
     "treasury.internal_voucher.document": ("treasury_page", "TreasuryPage"),
+    "report.document.print": ("reports_page", "ReportsPage"),
+    "report.document.share": ("reports_page", "ReportsPage"),
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }

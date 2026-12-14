@@ -256,6 +256,40 @@ class ReportsPageTest(unittest.TestCase):
         page.report_combo.setCurrentIndex(page.report_combo.findData("ledger"))
         self.assertGreater(page.account_combo.count(), 10)
 
+    def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from morv.infra import email_config, internal_recipients, shop, whatsapp
+        from tests.test_email_foundation import config
+
+        actor = self.session.user
+        shop.save_identity(self.con, actor, shop.Shop(name="Test Shop", phone="01000000099"))
+        email_config.save(self.con, actor, config(), expected=email_config.load(self.con))
+        old = whatsapp.load(self.con)
+        whatsapp.save(self.con, actor, replace(old, enabled=True, enabled_types=("internal_document",)), expected=old)
+        internal_recipients.save(self.con, actor, "Internal recipient", "internal@example.com", "01000000088",
+                                 expected=internal_recipients.load(self.con), confirmed=True)
+        page = self.page()
+        self.assertTrue(page.share_report_btn.isEnabled())
+        with patch("morv.ui.printing.popup_document_entries") as popup, \
+                patch("morv.ui.email_documents.open_ref") as email, \
+                patch("morv.ui.whatsapp_documents.open_shared_whatsapp") as wa:
+            page.share_report()
+            popup.assert_called_once()
+            entries = popup.call_args.args[1]
+            self.assertEqual({label for label, *_ in entries}, {"البريد الإلكتروني", "واتساب"})
+            for _, callback, _, _ in entries:
+                callback()
+            ref = email.call_args.args[2]
+            self.assertEqual(ref.kind, "internal_report")
+            self.assertEqual(ref.report_scope, page._loaded_scope)
+            self.assertEqual(wa.call_args.kwargs["report_scope"], ref.report_scope)
+            popup.reset_mock()
+            page.search.setText("test")
+            page.share_report()
+            popup.assert_not_called()
+            self.assertIn("امسح البحث", page.notice.text())
+
     def test_report_picker_switches_tables_and_exports(self):
         import os
         from morv.infra.reports import KEYS as reports_keys

@@ -102,7 +102,8 @@ class OpeningBalancesUiTest(unittest.TestCase):
             table, _ = load()
             self.assertEqual(table.rows[-1][1][-2:], (500000, 500000))
             self.assertEqual(len(table.rows), 3)
-            self.assertEqual(opened.call_args.kwargs, {})
+            from morv.infra.email_documents import Ref
+            self.assertEqual(opened.call_args.kwargs, {"email_ref": Ref("opening_internal", dlg.saved.id)})
         self.assertEqual(tuple(self.con.iterdump()), before)
         clerk = users.create_user(self.con, self.admin, "voucherclerk", "Clerk", "Clerk12345", "cashier")
         users.set_permission(self.con, self.admin, clerk.id, "opening.post", True)

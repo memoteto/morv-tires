@@ -8,11 +8,12 @@ from morv.core.text import ltr
 from morv.core.security import PERMISSIONS
 from morv.infra.defective_view import STATUS_TEXT
 from morv.infra.treasury import LABELS as MOVEMENT_LABELS
-from morv.infra import shared_documents
+from morv.infra import internal_documents, shared_documents
 from morv.ui.whatsapp_labels import KINDS as WHATSAPP_LABELS
 
 
 ENTITIES = {
+    "internal": "مستلم داخلي",
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
     "purchase_return": "مرتجع شراء", "journal_entry": "قيد محاسبي", "stock_issue": "صرف مخزون",
@@ -30,6 +31,7 @@ ENTITIES = {
     "rfq_award": "اعتماد عرض مورد", "whatsapp.contact": "محاولة تواصل واتساب",
 }
 PURPOSES = {
+    **{kind: label for kind, (_, _, label) in internal_documents.KINDS.items()},
     "installment_contract": "عقد بيع بالتقسيط",
     "installment_original_schedule": "جدول الأقساط الأصلي",
     "installment_bundle": "العقد مع جدول الأقساط",
@@ -45,6 +47,8 @@ PURPOSES = {
     "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
 }
 EXTRA_ACTIONS = {
+    "internal.recipient.change": "تغيير اعتماد المستلم الداخلي",
+    "internal.recipient.restore": "إلغاء اعتماد المستلم الداخلي بعد الاستعادة",
     "purchase.request.save": "حفظ طلب شراء",
     "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",

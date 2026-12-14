@@ -224,6 +224,7 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                                           email_documents.Ref("purchase_invoice", self.purchase.id))
         reference = asdict(preview.ref)
         reference.pop("account_scope")
+        reference.pop("report_scope")
         old = json.dumps([reference, preview.party_kind, preview.party_id, preview.recipient],
                          ensure_ascii=False, sort_keys=True)
         self.assertEqual(email_delivery._key(preview), sha256(old.encode("utf-8")).hexdigest())

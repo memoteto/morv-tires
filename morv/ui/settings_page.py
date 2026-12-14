@@ -53,6 +53,7 @@ SETTINGS_GROUPS = (
         ("printing", "المستندات والطباعة", "printer", "settings.edit"),
         ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
         ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
+        ("internal_recipient", "مستلم المستندات الداخلية", "fa6-share-nodes", "email.settings"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
@@ -91,7 +92,7 @@ class SettingsPage(PageFrame):
         for title, icon_name, routes in SETTINGS_GROUPS:
             allowed = [r for r in routes if (r[3] is None or
                        (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
-                       and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
+                       and (r[0] not in ("email", "internal_recipient") or users.is_active_manager(session.con, session.user))]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
@@ -123,6 +124,9 @@ class SettingsPage(PageFrame):
         if key == "email":
             from morv.ui.email_settings import EmailSettings
             return EmailSettings(self.session)
+        if key == "internal_recipient":
+            from morv.ui.internal_recipient_settings import InternalRecipientSettings
+            return InternalRecipientSettings(self.session)
         if key == "item_fields":
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)
@@ -168,7 +172,7 @@ class SettingsPage(PageFrame):
         allowed = self.session.can_read if key == "audit" else self.session.can
         if permission is not None and not allowed(permission):
             return False
-        if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
+        if key in ("email", "internal_recipient") and not users.is_active_manager(self.session.con, self.session.user):
             return False
         if self.destinations[key] is None:
             widget = self._build(key)
