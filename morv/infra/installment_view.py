@@ -200,7 +200,8 @@ def payment_receipt(con, by, payment_id):
         return ReceiptDocument("installment_receipt", *row[:-2], allocations, at=row[-1])
 
 
-def payment_receipts(con, by, contract_id, *, offset=0, limit=100):
+def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
+                     oldest=None, start="", end="", query=""):
     with nullcontext() if con.in_transaction else read_snapshot(con):
         users.require(con, by, "installments.manage", ReceiptError)
         if (type(contract_id) is not int or contract_id <= 0 or type(offset) is not int or offset < 0
@@ -208,8 +209,26 @@ def payment_receipts(con, by, contract_id, *, offset=0, limit=100):
             raise ReceiptError("مرجع سجل التحصيل غير صالح")
         if not con.execute("SELECT 1 FROM installment_contracts WHERE id=?", (contract_id,)).fetchone():
             raise ReceiptError("العقد غير موجود")
-        ids = con.execute("SELECT id FROM installment_payments WHERE contract_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                          (contract_id, limit, offset)).fetchall()
+        if oldest is not None and type(oldest) is not bool:
+            raise ReceiptError("ترتيب التاريخ غير صالح")
+        if any(type(value) is not str for value in (start, end, query)):
+            raise ReceiptError("نطاق سجل التحصيل غير صالح")
+        from morv.infra.party_ledger import _dates
+        start, end = _dates(start, end)
+        where, params = ["contract_id=?"], [contract_id]
+        if start:
+            where.append("payment_date>=?")
+            params.append(start)
+        if end:
+            where.append("payment_date<=?")
+            params.append(end)
+        if query.strip():
+            where.append("(instr(number,?)>0 OR instr(payment_date,?)>0 OR instr(method,?)>0)")
+            params.extend([query.strip()] * 3)
+        direction = "ASC" if oldest else "DESC"
+        order = "id DESC" if oldest is None else f"payment_date {direction}, id {direction}"
+        ids = con.execute("SELECT id FROM installment_payments WHERE " + " AND ".join(where)
+                          + f" ORDER BY {order} LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
         return tuple(payment_receipt(con, by, identity) for (identity,) in ids)
 
 
