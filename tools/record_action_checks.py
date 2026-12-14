@@ -1,5 +1,48 @@
 """Inspect real record buttons and menu actions for UI regression and visual audits."""
 
+def inspect_document_popup(invoke, inspect):
+    """Observe the real modal menu, without replacing a Shiboken native exec method.
+
+    The timer runs inside the menu's own event loop. Always close the menu,
+    and propagate callback failures after exec returns instead of losing them
+    in Qt signal delivery.
+    """
+    from unittest.mock import patch
+
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMenu
+    from morv.ui import printing
+
+    visits, errors = [], []
+
+    def create(parent):
+        menu = QMenu(parent)
+
+        def visit():
+            try:
+                if not menu.isVisible():
+                    raise AssertionError("document popup was not rendered")
+                visits.append(menu)
+                inspect(menu)
+            except Exception as error:
+                errors.append(error)
+            finally:
+                menu.close()
+
+        timer = QTimer(menu)
+        timer.setSingleShot(True)
+        timer.timeout.connect(visit)
+        timer.start(0)
+        return menu
+
+    with patch.object(printing, "QMenu", side_effect=create):
+        invoke()
+    if errors:
+        raise errors[0]
+    if len(visits) != 1:
+        raise AssertionError(f"expected one rendered document popup, got {len(visits)}")
+
+
 def record_buttons(page):
     return [button for _, group in page._action_groups for button in group]
 

@@ -60,11 +60,12 @@ def seed(con, actor):
 
 
 def capture_routes(win, app, out, tag, h, fixtures):
-    from PySide6.QtWidgets import QMenu, QPushButton
+    from PySide6.QtWidgets import QPushButton
     from morv.infra import party_account
     from morv.ui import party_account_documents, printing
     from morv.ui.email_documents import EmailComposeDialog
     from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
+    from tools.record_action_checks import inspect_document_popup
 
     session = win.session
     con, actor = session.con, session.user
@@ -164,14 +165,12 @@ def capture_routes(win, app, out, tag, h, fixtures):
         assert page.share_report_btn.isEnabled() and page.print_report_btn.isEnabled()
         shot(win, "header", False)
 
-        def popup(menu, point):
-            menu.popup(point)
+        def popup(menu):
             shot(menu, "menu", False)
             menu.hide()
             channels(menu)
 
-        with patch.object(QMenu, "exec", popup):
-            page.share_report()
+        inspect_document_popup(page.share_report, popup)
         _settle(app)
 
     required = {

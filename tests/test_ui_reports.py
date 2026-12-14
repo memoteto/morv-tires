@@ -257,11 +257,10 @@ class ReportsPageTest(unittest.TestCase):
         self.assertGreater(page.account_combo.count(), 10)
 
     def test_document_menu_actions_are_shared_and_preserve_callbacks(self):
-        from unittest.mock import patch
-
-        from PySide6.QtWidgets import QMenu, QPushButton, QWidget
+        from PySide6.QtWidgets import QPushButton, QWidget
         from morv.ui import printing
         from morv.ui.widgets import dispose
+        from tools.record_action_checks import inspect_document_popup
 
         owner = QWidget()
         self.addCleanup(dispose, owner, self.app)
@@ -284,8 +283,9 @@ class ReportsPageTest(unittest.TestCase):
             menu.actions()[1].setEnabled(True)
             menu.actions()[1].trigger()
 
-        with patch.object(QMenu, "exec", lambda menu, *_: inspect(menu)):
-            printing.popup_document_entries(anchor, entries)
+        owner.show()
+        anchor.show()
+        inspect_document_popup(lambda: printing.popup_document_entries(anchor, entries), inspect)
         actions["تحميل"].trigger()
         actions["إرسال"].setEnabled(True)
         actions["إرسال"].trigger()
