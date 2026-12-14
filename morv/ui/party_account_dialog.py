@@ -1,24 +1,22 @@
 """One permission-scoped account register for customers and suppliers."""
-from datetime import date
-
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QSizePolicy
+from PySide6.QtWidgets import QComboBox, QDialog, QSizePolicy
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import party_account, party_ledger, shared_documents, shop
 from morv.infra.db.connection import DatabaseFailure, read_snapshot
 from morv.infra.email_documents import Ref
-from morv.ui import icons, print_doc, printing, tokens
+from morv.ui import print_doc, printing, tokens
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import PartyStatementPanel
-from morv.ui.document_table import PagedDocumentTableDialog
+from morv.ui.document_table import AccountFiltersMixin, PagedDocumentTableDialog
 from morv.ui.modal import Modal
 from morv.ui.party_account_documents import open_record
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.table_model import TupleModel
 from morv.ui.table_sort import DateHeaderOrder
-from morv.ui.widgets import DateEdit, danger_button, field, icon_button, menu_button, muted
+from morv.ui.widgets import danger_button, field, icon_button, menu_button, muted
 from morv.ui.workers import run_async
 
 
@@ -52,7 +50,7 @@ class PartyStatementDialog(Modal):
         self.add_close_footer()
 
 
-class PartyAccountDialog(printing.AccountReportActionsMixin, PagedDocumentTableDialog):
+class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin, PagedDocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, party, party_id, name, parent=None):
@@ -81,32 +79,18 @@ class PartyAccountDialog(printing.AccountReportActionsMixin, PagedDocumentTableD
             label.parentWidget().setToolTip("الرصيد الحالي لا يتغير بتصفية المستندات")
         self.period_metrics = ({caption: metrics[caption] for caption in self.period_captions}
                                if party == "supplier" else {})
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("بحث عن مستند…")
-        self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته")
-        self.search.setClearButtonEnabled(True)
-        self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
-                              QLineEdit.ActionPosition.LeadingPosition)
+        self.init_account_filters()
         self.mode_filter = QComboBox()
         default_mode = "all" if party == "customer" else "2110"
         self.mode_filter.addItem(party_ledger.MODES[default_mode], default_mode)
         self.kind_filter = QComboBox()
         self.kind_filter.addItem("جميع العمليات", "")
-        self.period_filter = QComboBox()
-        for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
-                           ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
-            self.period_filter.addItem(label, key)
         self.body.addWidget(AdaptiveFields([
             field("نوع الحساب", self.mode_filter), field("نوع العملية", self.kind_filter),
             field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
         ], max_columns=4, column_weights=(2, 2, 4, 2),
             minimum_width=tokens.LAYOUT["filter_min"], fit_individual_columns=True))
-        self.date_from, self.date_to = DateEdit(), DateEdit()
-        self.date_from.setText(date.today().replace(day=1).isoformat())
-        self.date_to.setText(date.today().isoformat())
-        self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
         self.body.addWidget(self.dates)
-        self.dates.hide()
         if not self.period_metrics:
             self.period_metrics = self.add_document_metrics(
                 [(caption, "—") for caption in self.period_captions], columns=4, adaptive=True)
@@ -196,22 +180,6 @@ class PartyAccountDialog(printing.AccountReportActionsMixin, PagedDocumentTableD
         self.offset = 0
         self.dates.setVisible(self.period_filter.currentData() == "custom")
         self.reload()
-
-    def _period(self):
-        period = self.period_filter.currentData()
-        today = date.today()
-        if period == "today":
-            return today.isoformat(), today.isoformat()
-        if period == "month":
-            return today.replace(day=1).isoformat(), today.isoformat()
-        if period == "previous":
-            from datetime import timedelta
-
-            last = today.replace(day=1) - timedelta(days=1)
-            return last.replace(day=1).isoformat(), last.isoformat()
-        if period == "custom":
-            return self.date_from.text(), self.date_to.text()
-        return "", ""
 
     def reload(self):
         self._data = None
