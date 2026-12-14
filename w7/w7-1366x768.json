@@ -1,0 +1,154 @@
+[
+  {
+    "tag": "1366x768_light",
+    "count": 11,
+    "badge": "11",
+    "rows": [
+      {
+        "title": "النسخ الاحتياطي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط متأخرة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "الإقفال اليومي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مديونيات العملاء",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مراجعة فوائد التقسيط",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "نقص المخزون",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "إطارات قديمة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "قفل الفترة المالية",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "جرد الخزنة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مستحقات الموردين",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط اليوم",
+        "icon_right": true,
+        "arrow_left": true
+      }
+    ],
+    "fits_screen": true,
+    "horizontal_scroll": false,
+    "vertical_scroll": true,
+    "footer_visible": true,
+    "popup": [
+      22,
+      52,
+      460,
+      716
+    ],
+    "bell": [
+      22,
+      14
+    ]
+  },
+  {
+    "tag": "1366x768_dark",
+    "count": 11,
+    "badge": "11",
+    "rows": [
+      {
+        "title": "النسخ الاحتياطي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط متأخرة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "الإقفال اليومي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مديونيات العملاء",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مراجعة فوائد التقسيط",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "نقص المخزون",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "إطارات قديمة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "قفل الفترة المالية",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "جرد الخزنة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مستحقات الموردين",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط اليوم",
+        "icon_right": true,
+        "arrow_left": true
+      }
+    ],
+    "fits_screen": true,
+    "horizontal_scroll": false,
+    "vertical_scroll": true,
+    "footer_visible": true,
+    "popup": [
+      22,
+      52,
+      460,
+      716
+    ],
+    "bell": [
+      22,
+      14
+    ]
+  }
+]
