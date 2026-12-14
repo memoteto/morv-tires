@@ -334,15 +334,19 @@ class PagedDocumentTableDialog(DocumentTableDialog):
         if getattr(self, "_compact_history", False):
             self._history_fit_timer.start(0)
 
+    def _history_table(self):
+        return self.view
+
     def _fit_history_content(self):
         if not self.isVisible():
             return
         self.body.activate()
         if self._grow_history:
             # Measure after column reflow; keep the initial or previously reached height.
-            self.view.columns.reflow()
+            active = self._history_table()
+            active.columns.reflow()
             self.body.activate()
-            missing = max(0, self.view.verticalHeader().length() - self.view.viewport().height())
+            missing = max(0, active.verticalHeader().length() - active.viewport().height())
             screen = self.screen()
             limit = max(1, screen.availableGeometry().height() - LAYOUT["modal_screen_margin_y"])
             wanted = max(self._preferred_height, min(self.height() + missing, limit))
