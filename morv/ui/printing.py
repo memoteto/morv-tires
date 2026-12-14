@@ -386,13 +386,24 @@ def send(shop, doc: print_doc.Document) -> str:
     return printer.printerName()
 
 
+def _document_menu_actions(menu, entries):
+    """One native action construction path for page and preview document menus."""
+    menu.setObjectName("compactRecordMenu")
+    actions = {}
+    for label, callback, enabled, name in entries:
+        action = menu.addAction(label)
+        action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
+        action.setIconVisibleInMenu(True)
+        action.setEnabled(enabled)
+        action.triggered.connect(lambda _checked=False, run=callback: run())
+        actions[label] = action
+    return actions
+
+
 def popup_document_entries(button, entries):
     """Use the same action labels and icons in a direct page action menu."""
     menu = QMenu(button)
-    for label, callback, enabled, name in entries:
-        action = menu.addAction(icons.icon(name, tokens.ICON_MUTED, 18), label)
-        action.setEnabled(enabled)
-        action.triggered.connect(lambda _checked=False, run=callback: run())
+    _document_menu_actions(menu, entries)
     try:
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
     finally:
@@ -403,16 +414,10 @@ def document_menu(owner, title, icon, entries, *, on_change=None):
     """Build the same native document action menu for previews and account windows."""
     if not entries:
         return None, {}
-    button = menu_button(title, [(label, callback, enabled)
-                                for label, callback, enabled, _icon in entries],
-                         icon, compact_record=True)
+    button = menu_button(title, [], icon, compact_record=True)
     button.setParent(owner.footer)
     space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
-    actions = {}
-    for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
-        action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
-        action.setIconVisibleInMenu(True)
-        actions[label] = action
+    actions = _document_menu_actions(button.menu(), entries)
 
     def sync():
         button.setVisible(any(action.isVisible() for action in actions.values()))

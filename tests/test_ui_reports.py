@@ -256,6 +256,44 @@ class ReportsPageTest(unittest.TestCase):
         page.report_combo.setCurrentIndex(page.report_combo.findData("ledger"))
         self.assertGreater(page.account_combo.count(), 10)
 
+    def test_document_menu_actions_are_shared_and_preserve_callbacks(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMenu, QPushButton, QWidget
+        from morv.ui import printing
+        from morv.ui.widgets import dispose
+
+        owner = QWidget()
+        self.addCleanup(dispose, owner, self.app)
+        owner.footer = QWidget(owner)
+        anchor = QPushButton(owner)
+        hits = []
+        entries = [("تحميل", lambda: hits.append("download"), True, "fa6-download"),
+                   ("إرسال", lambda: hits.append("send"), False, "fa6-envelope")]
+        button, actions = printing.document_menu(owner, "المستند", "fa6-eye", entries)
+
+        def inspect(menu):
+            self.assertEqual(menu.objectName(), button.menu().objectName())
+            self.assertEqual([a.text() for a in menu.actions()], list(actions))
+            for action in menu.actions():
+                reference = actions[action.text()]
+                self.assertEqual(action.isEnabled(), reference.isEnabled())
+                self.assertTrue(action.isIconVisibleInMenu())
+                self.assertFalse(action.icon().isNull())
+            menu.actions()[0].trigger()
+            menu.actions()[1].setEnabled(True)
+            menu.actions()[1].trigger()
+
+        with patch.object(QMenu, "exec", lambda menu, *_: inspect(menu)):
+            printing.popup_document_entries(anchor, entries)
+        actions["تحميل"].trigger()
+        actions["إرسال"].setEnabled(True)
+        actions["إرسال"].trigger()
+        self.assertEqual(hits, ["download", "send", "download", "send"])
+        actions["تحميل"].setVisible(False)
+        actions["إرسال"].setVisible(False)
+        self.assertTrue(button.isHidden())
+
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace
         from unittest.mock import patch

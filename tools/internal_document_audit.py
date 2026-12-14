@@ -1,0 +1,360 @@
+"""Render the actual new document routes and measure full-report actions without external delivery."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+from threading import get_ident
+from time import perf_counter
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools.ui_audit import SIZES, _capture_checked, _screen_config, _settle
+
+
+def seed(con, actor):
+    from morv.core.email_policy import EmailConfig
+    from morv.infra import (customers, email_config, internal_recipients, opening_balances,
+                            shop, suppliers, treasury, whatsapp, whatsapp_consents)
+
+    customer = customers.create(con, actor, customers.Customer(
+        None, "عميل الأرصدة التجريبي", "01000000011", email="customer@example.com", email_ok=True))
+    supplier = suppliers.create(con, actor, suppliers.Supplier(
+        None, "مورد السداد التجريبي", "01000000022", email="supplier@example.com", email_ok=True))
+    day = date.today().isoformat()
+    line = opening_balances.OpeningLine
+    opening = opening_balances.post_opening(con, actor, request_key="audit-opening", opening_date=day,
+        lines=[line("account", 10000000, account="1110"),
+               line("customer", 100000, customer_id=customer.id),
+               line("supplier", 200000, supplier_id=supplier.id),
+               line("retained", 9900000)])
+    payment = treasury.post_movement(con, actor, request_key="audit-payment", kind="supplier_payment",
+        amount=50000, memo="سداد مورد", money_account="1110", supplier_id=supplier.id,
+        movement_date=day, confirmed=True)
+    creditor = treasury.add_personal_creditor(con, actor, "مسؤول تجريبي")
+    direct = treasury.pay_supplier_personal(con, actor, request_key="audit-direct", creditor_id=creditor,
+        supplier_id=supplier.id, amount=20000, memo="سداد مباشر", confirmed=True)
+    transfer = treasury.post_movement(con, actor, request_key="audit-transfer", kind="transfer",
+        amount=100000, memo="تحويل داخلي", money_account="1110", other_account="1210",
+        movement_date=day, confirmed=True)
+    shop.save_identity(con, actor, shop.Shop(name="مورف — معاينة داخلية", phone="01000000099"))
+    cfg = EmailConfig(enabled=True, host="smtp.example.com", username="shop@example.com",
+                      sender="shop@example.com", sender_name="Morv Tires")
+    email_config.save(con, actor, cfg, expected=email_config.load(con))
+    old = whatsapp.load(con)
+    whatsapp.save(con, actor, replace(old, enabled=True, enabled_types=(
+        "internal_document", "customer_opening_balance", "supplier_opening_balance",
+        "supplier_payment", "supplier_direct")), expected=old)
+    for party, obj, kinds in (
+            ("customer", customer, ("customer_opening_balance",)),
+            ("supplier", supplier, ("supplier_opening_balance", "supplier_payment", "supplier_direct"))):
+        for kind in kinds:
+            whatsapp_consents.grant(con, actor, party, obj.id, kind, obj.mobile, confirmed=True, expected=None)
+    internal_recipients.save(con, actor, "محاسب تجريبي", "internal@example.com", "01000000088",
+                             expected=internal_recipients.load(con), confirmed=True)
+    return customer, supplier, opening, payment, direct, transfer
+
+
+def capture_routes(win, app, out, tag, h, fixtures):
+    from PySide6.QtWidgets import QMenu, QPushButton
+    from morv.infra import party_account
+    from morv.ui import party_account_documents, printing
+    from morv.ui.email_documents import EmailComposeDialog
+    from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
+
+    session = win.session
+    con, actor = session.con, session.user
+    customer, supplier, opening, payment, direct, transfer = fixtures
+    evidence = {"pages": {}, "dialogs": {}}
+    case = ""
+
+    def shot(widget, suffix, dialog=True):
+        name = f"{case}_{suffix}_{tag}"
+        widget.show()
+        _capture_checked(widget, app, out, name, evidence, dialog=dialog, screen_h=h)
+        info = evidence["dialogs" if dialog else "pages"][name]
+        if (dialog and info["outside_screen"]) or any(not b["in_scroll"] for b in info["clipped_buttons"]):
+            raise RuntimeError(f"audit: inaccessible controls or dialog: {name}")
+
+    def channels(menu):
+        actions = menu.actions()
+        assert {a.text() for a in actions} == {"البريد الإلكتروني", "واتساب"}, case
+        assert all(a.isEnabled() and not a.icon().isNull() and a.isIconVisibleInMenu() for a in actions), case
+        for action in actions:
+            action.trigger()
+
+    def email(dlg):
+        assert dlg.data.document == expected, case
+        shot(dlg, "email")
+        dlg.hide()
+        return 0
+
+    def wa(dlg):
+        dlg.phone.setCurrentIndex(1)
+        assert dlg.prepared is not None and dlg.prepared.document == expected, case
+        shot(dlg, "whatsapp")
+        dlg.hide()
+        return 0
+
+    def preview(dlg):
+        nonlocal expected
+        expected = dlg.table
+        shot(dlg, "document")
+        buttons = [b for b in dlg.findChildren(QPushButton) if b.text() == "إرسال" and b.menu() is not None]
+        assert len(buttons) == 1, case
+        channels(buttons[0].menu())
+        dlg.hide()
+        return 0
+
+    def party_record(kind, obj, key):
+        record = party_account.record(con, actor, kind, obj.id, key)
+        party_account_documents.open_record(win, session, kind, obj.id, record)
+
+    expected = None
+    with patch.object(EmailComposeDialog, "exec", email), patch.object(SharedDocumentWhatsAppPreview, "exec", wa), \
+            patch.object(printing.ReportPreview, "exec", preview):
+        for case, kind, obj, key in (
+                ("customer_opening", "customer", customer, ("opening_balance", opening.id)),
+                ("supplier_opening", "supplier", supplier, ("opening_balance", opening.id)),
+                ("supplier_payment", "supplier", supplier, ("supplier_payment", payment.id)),
+                ("supplier_direct", "supplier", supplier, ("supplier_direct", direct.id))):
+            party_record(kind, obj, key)
+            _settle(app)
+            for suffix in ("document", "email", "whatsapp"):
+                assert f"{case}_{suffix}_{tag}" in evidence["dialogs"]
+
+        win.go_key("settings")
+        _settle(app)
+        settings_page = win.pages["settings"]
+        case = "internal_recipient"
+        assert settings_page.open_page("internal_recipient")
+        shot(win, "settings", False)
+        case = "opening_internal"
+        assert settings_page.open_page("opening")
+        shot(win, "status", False)
+        settings_page.opening_tab.document_btn.click()
+        _settle(app)
+
+        win.go_key("treasury")
+        _settle(app)
+        page = win.pages["treasury"]
+        for case, movement, text in (("treasury_payment", payment, "سند سداد المورد"),
+                                     ("treasury_transfer", transfer, "مستند الحركة")):
+            row_id = con.execute("SELECT l.id FROM journal_lines l JOIN treasury_movements m "
+                                 "ON m.journal_entry_id=l.entry_id WHERE m.id=? AND l.account_code='1110'",
+                                 (movement.id,)).fetchone()[0]
+            page.show_preview_id(row_id)
+            _settle(app)
+            shot(win, "row", False)
+            button = next(b for _, buttons in page._action_groups for b in buttons if b.text() == text)
+            button.click()
+            _settle(app)
+
+        win.go_key("reports")
+        _settle(app)
+        page = win.pages["reports"]
+        case = "internal_report"
+        expected = page.table
+        assert page.share_report_btn.isEnabled() and page.print_report_btn.isEnabled()
+        shot(win, "header", False)
+
+        def popup(menu, point):
+            menu.popup(point)
+            shot(menu, "menu", False)
+            menu.hide()
+            channels(menu)
+
+        with patch.object(QMenu, "exec", popup):
+            page.share_report()
+        _settle(app)
+
+    required = {
+        f"{kind}_{suffix}_{tag}"
+        for kind in ("customer_opening", "supplier_opening", "supplier_payment", "supplier_direct",
+                     "opening_internal", "treasury_payment", "treasury_transfer")
+        for suffix in ("document", "email", "whatsapp")
+    } | {f"internal_report_{suffix}_{tag}" for suffix in ("email", "whatsapp")}
+    if required - evidence["dialogs"].keys():
+        raise RuntimeError(f"missing document captures: {sorted(required - evidence['dialogs'].keys())}")
+    (out / f"layout_{tag}.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def benchmark(win, app, out):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtPrintSupport import QPrinter
+    from morv.infra import email_documents, ledger, reports
+    from morv.infra.db.connection import transaction
+    from morv.ui import printing, report_export
+    from morv.ui.email_documents import EmailComposeDialog
+    from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
+    from morv.ui.widgets import dispose
+    from tests.qt_app import wait_until
+
+    con, actor = win.session.con, win.session.user
+    ui_thread = get_ident()
+    original = reports.build_for
+    results = []
+    day = date.today().isoformat()
+    win.go_key("reports")
+    page = win.pages["reports"]
+    page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+    _settle(app)
+
+    def measure(name, line_count, callback):
+        calls = []
+        ticks = [perf_counter()]
+        pulse = QTimer(interval=10)
+        pulse.timeout.connect(lambda: ticks.append(perf_counter()))
+
+        def build(*args, **kwargs):
+            start = perf_counter()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                calls.append((get_ident() == ui_thread, (perf_counter() - start) * 1000))
+
+        start = perf_counter()
+        pulse.start()
+        try:
+            with patch.object(reports, "build_for", build):
+                callback()
+                assert wait_until(lambda: not page._exporting, timeout_ms=120000), name
+                app.processEvents()
+        finally:
+            pulse.stop()
+        end = perf_counter()
+        ticks.append(end)
+        row = {"operation": name, "lines": line_count, "elapsed_ms": round((end-start)*1000, 1),
+               "max_event_gap_ms": round(max(b-a for a, b in zip(ticks, ticks[1:]))*1000, 1),
+               "report_builds": len(calls), "ui_builds": sum(ui for ui, _ in calls),
+               "ui_build_ms": round(sum(ms for ui, ms in calls if ui), 1)}
+        results.append(row)
+        print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
+        (out / "report_action_benchmark.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+
+    def scenario(amount):
+        if amount:
+            with transaction(con):
+                for i in range(amount):
+                    ledger.post_entry(con, actor, day, "test", i + 1, "قيد قياس وهمي",
+                                      [("1110", 100, 0), ("4110", 0, 100)])
+        page.reload()
+        _settle(app)
+        scope = page._loaded_scope
+        expected = reports.build_for(con, actor, scope.key, scope.start, scope.end, full=True)
+        line_count = sum(kind == "line" for kind, _ in expected.rows)
+        if amount:
+            assert line_count > reports.JOURNAL_LIMIT and len(expected.rows) > len(page.table.rows)
+        entries = []
+
+        def sharing():
+            with patch.object(printing, "popup_document_entries", lambda _, values: entries.extend(values)):
+                page.share_report()
+                assert wait_until(lambda: bool(entries) or not page._exporting, timeout_ms=120000)
+                assert {entry[0] for entry in entries} == {"البريد الإلكتروني", "واتساب"}
+
+        measure("share_menu", line_count, sharing)
+        ref = email_documents.Ref("internal_report", 1, report_scope=scope)
+
+        def print_full():
+            path = out / f"journal_print_{line_count}.pdf"
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(path))
+            with patch.object(printing, "printer_for", return_value=printer), \
+                    patch.object(report_export, "paint_device", wraps=report_export.paint_device) as paint:
+                page.print_report()
+                assert wait_until(lambda: not page._exporting, timeout_ms=120000)
+                assert paint.call_count == 1 and paint.call_args.args[0] == expected
+            data = path.read_bytes()
+            assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+
+        measure("print_pdf_device", line_count, print_full)
+
+        def email():
+            dlg = EmailComposeDialog(win.session, ref, win)
+            try:
+                assert dlg.data.document == expected
+                with patch.object(printing.ReportPreview, "exec", return_value=0):
+                    dlg.review_attachment()
+                assert dlg.pdf is not None and dlg.send_btn.isEnabled(), dlg.notice.text()
+                assert dlg.pdf.startswith(b"%PDF-") and dlg.pdf.rstrip().endswith(b"%%EOF")
+            finally:
+                dispose(dlg, app)
+
+        measure("email_attachment_review", line_count, email)
+
+        def wa():
+            dlg = SharedDocumentWhatsAppPreview(win.session, "internal_report", 1, 1, win, report_scope=scope)
+            try:
+                dlg.phone.setCurrentIndex(1)
+                assert dlg.prepared is not None and dlg.prepared.document == expected
+                path = out / f"journal_whatsapp_{line_count}.pdf"
+                assert dlg._write_pdf_attachment(dlg.prepared, str(path)), dlg.notice.text()
+                data = path.read_bytes()
+                assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+            finally:
+                dispose(dlg, app)
+
+        measure("whatsapp_attachment", line_count, wa)
+    for amount in (0, 1600):
+        scenario(amount)
+
+
+def run(out, size):
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QApplication
+    from morv.infra import email_transport, users
+    from morv.infra.db.bootstrap import open_main_db
+    from morv.ui import theme
+    from morv.ui.session import Session
+    from morv.ui.shell import MainWindow
+    from morv.ui.widgets import dispose
+
+    app = QApplication([])
+    theme.load_bundled_fonts()
+    w, h = size
+    geo = app.primaryScreen().availableGeometry()
+    assert (geo.width(), geo.height()) == (w, h), (geo.width(), geo.height(), size)
+    with tempfile.TemporaryDirectory(prefix="morv-internal-audit-") as folder, \
+            patch.dict(os.environ, {"MORV_DATA_DIR": folder}), \
+            patch.object(QDesktopServices, "openUrl", side_effect=AssertionError("external WhatsApp forbidden")), \
+            patch.object(email_transport, "deliver", side_effect=AssertionError("external email forbidden")):
+        con = open_main_db(Path(folder) / "audit.db")
+        try:
+            actor = users.create_user(con, None, "admin", "مدير تجريبي", "Admin12345", "manager")
+            fixtures = seed(con, actor)
+            win = MainWindow(Session(con, actor), app)
+            try:
+                win.health_timer.stop()
+                win.resize(w - 12, h - 48)
+                win.show()
+                for dark in (False, True):
+                    if win.dark != dark:
+                        win.toggle_theme()
+                    tag = f"{w}x{h}_{'dark' if dark else 'light'}"
+                    capture_routes(win, app, out, tag, h, fixtures)
+                if size == (1366, 768):
+                    benchmark(win, app, out)
+                assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                assert not con.execute("PRAGMA foreign_key_check").fetchall()
+            finally:
+                dispose(win, app)
+        finally:
+            con.close()
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    if len(sys.argv) == 3:
+        size = tuple(map(int, sys.argv[2].split("x")))
+        run(out, size)
+    else:
+        for w, h in SIZES:
+            env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={_screen_config(w, h)}")
+            subprocess.run([sys.executable, __file__, str(out), f"{w}x{h}"], env=env, check=True)
