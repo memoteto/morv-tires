@@ -241,7 +241,7 @@ def benchmark(win, app, out):
         return len(reader.pages)
 
     def measure(name, line_count, callback, expected=None, *, mode="profiled"):
-        calls, native, completed, rss, pauses = [], [], [], [], []
+        calls, native, completed, rss, pauses, attempts = [], [], [], [], [], []
         ticks = [perf_counter()]
 
         def sample_memory():
@@ -283,6 +283,12 @@ def benchmark(win, app, out):
 
         original_paint = report_export.paint_device
         original_sleep = report_export.sleep
+        original_page_documents = report_export._page_documents
+
+        def observe_layout(*args, **kwargs):
+            result = original_page_documents(*args, **kwargs)
+            attempts.append(len(args[0].rows))
+            return result
 
         def observe_sleep(seconds):
             # Observe the actual production pause, never inject a candidate
@@ -315,6 +321,7 @@ def benchmark(win, app, out):
                 stack.enter_context(patch.object(reports, "build_for", build))
                 stack.enter_context(patch.object(report_export, "paint_device", paint))
                 stack.enter_context(patch.object(report_export, "sleep", observe_sleep))
+                stack.enter_context(patch.object(report_export, "_page_documents", observe_layout))
                 if mode == "profiled":
                     stack.enter_context(patch.object(report_export, "QTextDocument", MeasuredDocument))
                 output = callback()
@@ -334,9 +341,11 @@ def benchmark(win, app, out):
                 assert reviewed_pages == completed[0], "attachment preview and PDF page counts differ"
             verified = verify_pdf(output, expected, completed[0])
             if line_count > reports.JOURNAL_LIMIT:
-                # One pause per bounded layout and painted page, plus the
-                # first image drawn from the email attachment's same layout.
-                expected_pauses = len(tuple(report_export._report_parts(expected))) + verified
+                # Every actual bounded layout attempt (including a rejected
+                # short-tail candidate) and every painted page must yield.
+                # Content measurement yields once per scan block and sample.
+                assert attempts and max(attempts) <= report_export._LAYOUT_ROWS
+                expected_pauses = len(attempts) + verified + len(expected.rows) // report_export._LAYOUT_ROWS + 1
                 if name == "email_attachment_review":
                     expected_pauses += 1
                 assert len(pauses) == expected_pauses, ("missing production checkpoints", len(pauses), expected_pauses)
@@ -357,6 +366,7 @@ def benchmark(win, app, out):
         row["verified_pdf_pages"] = verified
         row["sampled_peak_rss_bytes"] = max(rss)
         row["checkpoints"] = len(pauses)
+        row["layout_attempts"] = len(attempts)
         row["checkpoint_wait_ms"] = round(sum(pauses)*1000, 1)
         results.append(row)
         print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
@@ -484,6 +494,42 @@ def benchmark(win, app, out):
         if amount:
             for name, action in operations:
                 compare(name, action, "plain")
+            # Compare the previous automatic, independently sized chunks
+            # against the new actual layout on identical data, outside timing.
+            from morv.infra import shop
+            identity = shop.load(con)
+            stamp = day + " 12:00"
+            rect = report_export._page_layout(expected).paintRectPixels(report_export._DPI)
+            width, height = rect.width(), rect.height()
+            control = []
+            for index, part in enumerate(report_export._report_parts(expected)):
+                body, body_height, footer_height = report_export._page_documents(
+                    part, identity, stamp, actor.display_name, width, height, include_header=index == 0)
+                control.append(report_export._LayoutPart(part, body, body_height, footer_height,
+                                                        max(1, body.pageCount()), index == 0, ()))
+            actual = list(report_export._layout_parts(expected, identity, stamp, actor.display_name, width, height))
+
+            def geometry(parts):
+                positions = [report_export._column_geometry(part.body)[0] for part in parts]
+                tails = [report_export._last_page_fraction(part) for part in parts[:-1]]
+                return {"pages": sum(part.pages for part in parts),
+                        "short_intermediate_pages": sum(value < 0.5 for value in tails),
+                        "tail_fractions": tails,
+                        "column_positions": positions,
+                        "column_drift_px": max(max(col) - min(col) for col in zip(*positions, strict=True))}
+
+            before, after = geometry(control), geometry(actual)
+            evidence = {"previous": before, "current": after}
+            (out / "report_layout_comparison.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+            print("MORV-LAYOUT-COMPARISON", json.dumps(evidence), flush=True)
+            assert tuple(row for part in actual for row in part.table.rows) == expected.rows
+            assert all(0 < len(part.table.rows) <= report_export._LAYOUT_ROWS for part in actual)
+            assert after["column_drift_px"] <= 2, evidence
+            assert after["pages"] <= before["pages"], evidence
+            if before["short_intermediate_pages"]:
+                assert after["short_intermediate_pages"] < before["short_intermediate_pages"], evidence
+            else:
+                assert after["short_intermediate_pages"] == 0, evidence
 
     for amount in (0, 1600):
         scenario(amount)
@@ -557,6 +603,11 @@ if __name__ == "__main__":
         size = tuple(map(int, sys.argv[2].split("x")))
         run(out, size)
     else:
+        failed = []
         for w, h in SIZES:
             env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={_screen_config(w, h)}")
-            subprocess.run([sys.executable, __file__, str(out), f"{w}x{h}"], env=env, check=True)
+            result = subprocess.run([sys.executable, __file__, str(out), f"{w}x{h}"], env=env, check=False)
+            if result.returncode:
+                failed.append((f"{w}x{h}", result.returncode))
+        if failed:
+            raise SystemExit(f"internal document audit failed: {failed}")

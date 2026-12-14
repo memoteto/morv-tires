@@ -766,6 +766,62 @@ class SaleDocumentTest(unittest.TestCase):
             self.assertEqual(observed, [(worker, report_export._RENDER_YIELD_SECONDS)])
             self.assertEqual(report_export._RENDER_YIELD_SECONDS, 0.001)
 
+    def test_print_rechecks_live_authorization_after_background_layout(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import get_ident
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        from PySide6.QtPrintSupport import QPrinter
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, report_export, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.notice = SimpleNamespace(show_message=Mock())
+        owner.show()
+        table = Table("test", "تقرير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        calls = []
+        state = {"laid_out": False, "deny": True}
+
+        def review():
+            self.assertEqual(get_ident(), gui)
+            calls.append(state["laid_out"])
+            if state["laid_out"] and state["deny"]:
+                raise ValueError("سحبت صلاحية التقرير")
+
+        original_layout = report_export._layout_parts
+
+        def layout(*args, **kwargs):
+            self.assertNotEqual(get_ident(), gui)
+            yield from original_layout(*args, **kwargs)
+            state["laid_out"] = True
+
+        actions = printing.ReviewedReportActions(owner, table, _shop(), "2026-12-01 10:00", "", review)
+        with TemporaryDirectory() as folder, patch.object(workers, "SYNC", False), patch.object(
+                report_export, "_layout_parts", layout):
+            path = Path(folder) / "denied.pdf"
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(path))
+            with patch.object(printing, "printer_for", return_value=printer), patch.object(
+                    report_export, "QPainter", wraps=report_export.QPainter) as painter:
+                self.assertFalse(actions.print_document())
+                self.assertEqual(calls, [False, False, True])
+                painter.assert_not_called()
+                self.assertFalse(path.exists())
+                self.assertIn("سحبت صلاحية التقرير", owner.notice.show_message.call_args.args[0])
+                state.update(laid_out=False, deny=False)
+                calls.clear()
+                self.assertTrue(actions.print_document())
+                self.assertEqual(calls, [False, False, True])
+                painter.assert_called_once_with(printer)
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+
     def test_reviewed_report_prints_every_page_and_refuses_stale_data(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

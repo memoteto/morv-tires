@@ -1,12 +1,15 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
 from tempfile import TemporaryDirectory
+from threading import Event
+from time import monotonic
 
-from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
+from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile, Signal, Slot
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QScrollArea,
                                QSizePolicy, QWidget)
+from shiboken6 import isValid
 from pathlib import Path
 
 from morv.core.money import fmt
@@ -29,6 +32,8 @@ _REPORT_BACKGROUND_ROWS = 1000
 
 
 class _ReportRenderBusy(Modal):
+    commit_requested = Signal(object)
+
     def __init__(self, parent):
         super().__init__("تجهيز المستند", parent, size="small")
         self.close_btn.hide()
@@ -38,6 +43,19 @@ class _ReportRenderBusy(Modal):
         progress.setRange(0, 0)
         progress.setTextVisible(False)
         self.body.addWidget(progress)
+        self.commit_requested.connect(self._authorize_commit, Qt.ConnectionType.QueuedConnection)
+
+    @Slot(object)
+    def _authorize_commit(self, request):
+        review, cancelled, ready, errors = request
+        try:
+            if cancelled.is_set():
+                raise PrintError("توقف تجهيز المستند")
+            review()
+        except Exception as error:
+            errors.append(error)
+        finally:
+            ready.set()
 
     def reject(self):
         # Do not imply cancellation of a print job or a file currently being rendered.
@@ -47,22 +65,45 @@ class _ReportRenderBusy(Modal):
         event.ignore()
 
 
-def render_report(owner, table, work, *, authorize=None):
+def render_report(owner, table, work, *, authorize=None, commit_authorize=False):
     """Keep the event loop responsive without allowing overlapping document actions.
 
     Only report data and exclusively owned paint devices enter work(). SQL,
     widgets, authorization and final publication remain on the GUI thread.
+    A print task may request one more live authorization immediately before
+    opening its paint device, after all potentially slow layout work.
     """
+    if commit_authorize and authorize is None:
+        raise ValueError("print commit requires authorization")
     if workers.SYNC or len(table.rows) < _REPORT_BACKGROUND_ROWS:
         if authorize is not None:
             authorize()
-        return work()
+        return work(authorize) if commit_authorize else work()
     theme.load_bundled_fonts()
     while owner is not None and not owner.isVisible():
         owner = owner.parentWidget()
     busy = _ReportRenderBusy(owner)
     loop = QEventLoop()
+    busy.destroyed.connect(loop.quit)
     result = []
+    cancelled = Event()
+
+    def authorize_commit():
+        ready, errors = Event(), []
+        if cancelled.is_set():
+            raise PrintError("توقف تجهيز المستند")
+        busy.commit_requested.emit((authorize, cancelled, ready, errors))
+        # Fail closed even if an external shutdown waits for the worker before
+        # the nested GUI event loop has returned.
+        deadline = monotonic() + 10
+        while not ready.wait(0.05):
+            if cancelled.is_set() or monotonic() >= deadline:
+                cancelled.set()
+                raise PrintError("تعذر إعادة التحقق من صلاحية الطباعة")
+        if cancelled.is_set():
+            raise PrintError("توقف تجهيز المستند")
+        if errors:
+            raise errors[0]
 
     def done(value, error):
         result.append((value, error))
@@ -72,11 +113,16 @@ def render_report(owner, table, work, *, authorize=None):
         busy.show()
         if authorize is not None:
             authorize()
-        workers.run_task(work, done, busy)
+        if not isValid(busy):
+            raise PrintError("توقف تجهيز المستند")
+        task = (lambda: work(authorize_commit)) if commit_authorize else work
+        workers.run_task(task, done, busy)
         if not result:
             loop.exec()
         if not result:
-            # Application shutdown may leave the local event loop before completion.
+            # Release a pending authorization before joining the worker.
+            # Its queued GUI callback cannot run once the event loop stops.
+            cancelled.set()
             workers.wait_all()
             raise PrintError("لم يكتمل تجهيز المستند")
         value, error = result[0]
@@ -84,8 +130,10 @@ def render_report(owner, table, work, *, authorize=None):
             raise PrintError(error)
         return value
     finally:
-        busy.hide()
-        busy.deleteLater()
+        cancelled.set()
+        if isValid(busy):
+            busy.hide()
+            busy.deleteLater()
 
 
 def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
@@ -939,14 +987,16 @@ class ReviewedReportActions:
             self._review_document()
             printer = printer_for(self.shop)
 
-            def paint():
+            def paint(authorize_commit):
                 # The printer is used exclusively by this task until it returns.
                 report_export.paint_device(self.table, printer, shop=self.shop,
-                                           printed_at=self.printed_at, operator=self.operator)
+                                           printed_at=self.printed_at, operator=self.operator,
+                                           before_paint=authorize_commit)
                 if printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
                     raise PrintError("تعذر إكمال الطباعة")
 
-            render_report(self.owner, self.table, paint, authorize=self._review_document)
+            render_report(self.owner, self.table, paint, authorize=self._review_document,
+                          commit_authorize=True)
         except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
             self.owner.notice.show_message(str(error))
             return

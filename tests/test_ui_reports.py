@@ -686,8 +686,20 @@ class ReportsPageTest(unittest.TestCase):
         branding = Shop(name="محل اختبار")
         stamp = "2026-11-28 19:45"
         rect = report_export._page_layout(table).paintRectPixels(report_export._DPI)
-        layouts = list(report_export._layout_parts(table, branding, stamp, "مدير", rect.width(), rect.height()))
-        for index, (part, (body, _, _, _)) in enumerate(zip(parts, layouts, strict=True)):
+        with patch.object(report_export, "_page_documents", wraps=report_export._page_documents) as layout:
+            layouts = list(report_export._layout_parts(table, branding, stamp, "مدير", rect.width(), rect.height()))
+            layout_calls = layout.call_count
+        actual_parts = tuple(laid.table for laid in layouts)
+        self.assertEqual(tuple(row for part in actual_parts for row in part.rows), table.rows)
+        self.assertTrue(all(0 < len(part.rows) <= report_export._LAYOUT_ROWS for part in actual_parts))
+        self.assertTrue(all(part.rows[0][0] == "head" for part in actual_parts))
+        self.assertEqual(actual_parts[-1].rows[-1], table.rows[-1])
+        positions = [report_export._column_geometry(laid.body)[0] for laid in layouts]
+        self.assertTrue(all(laid.columns and laid.columns == layouts[0].columns for laid in layouts))
+        self.assertTrue(all(abs(a-b) <= 2 for pos in positions for a, b in zip(pos, positions[0], strict=True)),
+                        positions)
+        for index, laid in enumerate(layouts):
+            part, body = laid.table, laid.body
             grid = body.rootFrame().childFrames()[-1]
             self.assertEqual(grid.rows(), len(part.rows) + 1)
             self.assertEqual(grid.columns(), len(table.headers))
@@ -696,7 +708,7 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(table.title in text, index == 0)
             for _, cells in part.rows:
                 self.assertIn(cells[1], text)
-        pages = sum(count for _, _, _, count in layouts)
+        pages = sum(laid.pages for laid in layouts)
         self.assertEqual(report_export.preview_page_count(table, shop=branding, printed_at=stamp,
                                                          operator="مدير"), pages)
         prepared = []
@@ -710,21 +722,21 @@ class ReportsPageTest(unittest.TestCase):
                         if call.args[2] != 999999]
             self.assertEqual(numbered, [(1, pages)] + [(i, pages) for i in range(1, pages + 1)])
             self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
-            self.assertEqual(layout.call_count, len(parts))
+            self.assertEqual(layout.call_count, layout_calls)
             self.assertEqual(len(prepared), 1)
             count, render = prepared[0]
             self.assertEqual(count, pages)
             self.assertFalse(render(0).isNull())
-            self.assertEqual(layout.call_count, len(parts))
+            self.assertEqual(layout.call_count, layout_calls)
             self.assertFalse(render(pages - 1).isNull())
-            self.assertEqual(layout.call_count, len(parts) + 1)
+            self.assertEqual(layout.call_count, layout_calls + 1)
         with patch.object(report_export, "_footer_html", wraps=report_export._footer_html) as footer:
             image = report_export.preview_image(table, shop=branding, printed_at=stamp,
                                                 operator="مدير", page_index=pages - 1)
             self.assertFalse(image.isNull())
             self.assertEqual([(call.args[2], call.args[3]) for call in footer.call_args_list
                               if call.args[2] != 999999], [(pages, pages)])
-            y = round(rect.height() - layouts[-1][2] - 5)
+            y = round(rect.height() - layouts[-1].footer_height - 5)
             self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
 
     def test_report_layout_failure_does_not_open_a_print_job(self):

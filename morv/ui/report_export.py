@@ -1,14 +1,15 @@
 """Compact Arabic report pages with fixed print metadata, shared by PDF and preview."""
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
+from functools import lru_cache
 from html import escape
 from time import sleep
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QThread, QUrl
-from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter,
-                           QTextDocument)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter,
+                           QTextDocument, QTextLength)
 
 from morv.core.money import fmt
 from morv.infra.reports import CODE, DATE, MONEY, Table
@@ -82,6 +83,10 @@ def _header_html(table: Table, shop: Shop, logo: bool) -> str:
     return head + rule + detail
 
 
+def _display_cell(value, kind):
+    return fmt(value) if kind == MONEY and type(value) is int else ("" if value is None else str(value))
+
+
 def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
                include_header: bool = True) -> str:
     out = [_header_html(table, shop or Shop(), logo)] if include_header else []
@@ -97,7 +102,7 @@ def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
             style += f"color:{LIGHT['total_text']};"
         tds = []
         for value, col in zip(reversed(cells), reversed(table.kinds), strict=True):
-            text = fmt(value) if col == MONEY and type(value) is int else ("" if value is None else str(value))
+            text = _display_cell(value, col)
             if col in (MONEY, CODE, DATE):
                 tds.append(f"<td dir='ltr' align='left' style='{style}'>{_ltr(text) if text else ''}</td>")
             else:
@@ -134,30 +139,81 @@ def _page_layout(table: Table) -> QPageLayout:
                        QMarginsF(12, 12, 12, 12), QPageLayout.Unit.Millimeter)
 
 
-def _report_parts(table):
-    """Partition only the presentation; retain the complete ordered rows and totals.
+def _group_boundary(rows, end, start):
+    # Prefer an existing group boundary without allowing an oversized group
+    # to defeat the bounded native layout size.
+    return next((i for i in range(end, max(start, end - 24), -1)
+                 if rows[i][0] == "head"), end)
 
-    Prefer an existing group boundary (e.g. the next journal entry) near the
-    limit, but never permit a single oversized group to defeat the bound.
-    """
+
+def _bounded_end(table, start):
+    end = min(start + _LAYOUT_ROWS, len(table.rows))
+    return _group_boundary(table.rows, end, start) if end < len(table.rows) else end
+
+
+def _report_parts(table):
+    """Original bounded partition, also used as the audit control."""
     if len(table.rows) <= _LAYOUT_ROWS:
         yield table
         return
     start = 0
     while start < len(table.rows):
-        end = min(start + _LAYOUT_ROWS, len(table.rows))
-        if end < len(table.rows):
-            # A short tail search avoids splitting a normal journal entry.
-            boundary = next((i for i in range(end, max(start, end - 24), -1)
-                             if table.rows[i][0] == "head"), None)
-            if boundary is not None:
-                end = boundary
+        end = _bounded_end(table, start)
         yield replace(table, rows=table.rows[start:end])
         start = end
 
 
+def _column_geometry(body):
+    grid = body.rootFrame().childFrames()[-1]
+    layout = body.documentLayout()
+    bounds = layout.frameBoundingRect(grid)
+    starts = tuple(layout.blockBoundingRect(grid.cellAt(0, col).firstCursorPosition().block()).x()
+                   for col in range(grid.columns()))
+    return starts, bounds.width()
+
+
+def _column_constraints(table, width):
+    """Let Qt size a compact sample of the widest actual cells, once per report.
+
+    Both full lines and individual words influence native table sizing. Keep
+    the original header, row style, font, padding and Arabic text processing;
+    do not allocate columns by their data type or guessed relative weights.
+    """
+    regular = QFont(theme.pick_font().family())
+    regular.setPointSizeF(9.5)
+    bold = QFont(regular)
+    bold.setBold(True)
+    fonts = {False: QFontMetricsF(regular), True: QFontMetricsF(bold)}
+
+    @lru_cache(maxsize=4096)
+    def measure(text, strong):
+        advance = fonts[strong].horizontalAdvance
+        return (max((advance(line) for line in text.splitlines()), default=0.0),
+                max((advance(word) for word in text.split()), default=0.0))
+
+    best = [[(-1.0, 0), (-1.0, 0)] for _ in table.headers]
+    for index, (kind, cells) in enumerate(table.rows):
+        for col, (value, field) in enumerate(zip(cells, table.kinds, strict=True)):
+            for metric, pixels in enumerate(measure(_display_cell(value, field), kind in REPORT_ROW_BACKGROUND)):
+                if pixels > best[col][metric][0]:
+                    best[col][metric] = (pixels, index)
+        if (index + 1) % _LAYOUT_ROWS == 0:
+            _yield_render_thread()
+    indices = sorted({index for column in best for _, index in column})
+    sample = replace(table, rows=tuple(table.rows[i] for i in indices))
+    body = _document(table_html(sample, include_header=False), width)
+    starts, total = _column_geometry(body)
+    widths = [b - a for a, b in zip(starts[:-1], starts[1:], strict=True)]
+    widths.append(total - sum(widths))
+    _yield_render_thread()
+    if total <= 0 or any(value <= 0 for value in widths):
+        # An unusual native layout must not turn into an invalid constraint.
+        return ()
+    return tuple(100 * value / total for value in widths)
+
+
 def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, width: float, height: float,
-                    *, include_header=True):
+                    *, include_header=True, columns=()):
     logo = None
     if include_header and shop.show_logo and shop.logo_path:
         image = QImage(str(shop.logo_path))
@@ -165,6 +221,12 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
             logo = image.scaled(36, 36, Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
     body = _document(table_html(table, shop=shop, logo=logo is not None, include_header=include_header), width, logo)
+    if columns:
+        grid = body.rootFrame().childFrames()[-1]
+        fmt = grid.format()
+        fmt.setColumnWidthConstraints([QTextLength(QTextLength.Type.PercentageLength, value)
+                                       for value in columns])
+        grid.setFormat(fmt)
     # Reserve the footer before paginating. Long user names may wrap rather than overlap the data.
     footer = _document(_footer_html(printed_at, operator, 999999, 999999), width)
     footer_height = footer.size().height()
@@ -180,17 +242,78 @@ def _yield_render_thread():
         sleep(_RENDER_YIELD_SECONDS)
 
 
+@dataclass(frozen=True)
+class _LayoutPart:
+    table: Table
+    body: QTextDocument
+    body_height: float
+    footer_height: float
+    pages: int
+    include_header: bool
+    columns: tuple[float, ...]
+
+
+def _layout_one(table, shop, printed_at, operator, width, height, *, include_header, columns):
+    body, body_height, footer_height = _page_documents(
+        table, shop, printed_at, operator, width, height, include_header=include_header, columns=columns)
+    pages = max(1, body.pageCount())
+    _yield_render_thread()
+    return _LayoutPart(table, body, body_height, footer_height, pages, include_header, columns)
+
+
+def _last_page_fraction(part):
+    grid = part.body.rootFrame().childFrames()[-1]
+    bottom = part.body.documentLayout().frameBoundingRect(grid).bottom()
+    return max(0.0, min(1.0, (bottom - (part.pages - 1) * part.body_height) / part.body_height))
+
+
+def _short_tail_cut(part):
+    """Find rows that can be carried into the next bounded document.
+
+    Only try when the measured last page is less than half full. A row that
+    begins on an earlier page is not a safe cut. Re-layout verifies that the
+    candidate really removed a page before the caller accepts the boundary.
+    """
+    if part.pages <= 1 or _last_page_fraction(part) >= 0.5:
+        return None
+    grid = part.body.rootFrame().childFrames()[-1]
+    layout = part.body.documentLayout()
+    page_top = (part.pages - 1) * part.body_height
+    cut = None
+    for row in range(grid.rows() - 1, 0, -1):
+        if any(layout.blockBoundingRect(grid.cellAt(row, col).firstCursorPosition().block()).top() < page_top
+               for col in range(grid.columns())):
+            break
+        cut = row - 1
+    if not cut:
+        return None
+    return _group_boundary(part.table.rows, cut, 0)
+
+
 def _layout_parts(table, shop, printed_at, operator, width, height):
-    for index, part in enumerate(_report_parts(table)):
-        body, body_height, footer_height = _page_documents(
-            part, shop, printed_at, operator, width, height, include_header=index == 0)
-        count = max(1, body.pageCount())
-        _yield_render_thread()
-        yield body, body_height, footer_height, count
+    if len(table.rows) <= _LAYOUT_ROWS:
+        yield _layout_one(table, shop, printed_at, operator, width, height, include_header=True, columns=())
+        return
+    columns = _column_constraints(table, width)
+    start = 0
+    while start < len(table.rows):
+        end = _bounded_end(table, start)
+        part = replace(table, rows=table.rows[start:end])
+        laid = _layout_one(part, shop, printed_at, operator, width, height,
+                           include_header=start == 0, columns=columns)
+        if end < len(table.rows) and (cut := _short_tail_cut(laid)) is not None:
+            trimmed = replace(part, rows=part.rows[:cut])
+            candidate = _layout_one(trimmed, shop, printed_at, operator, width, height,
+                                    include_header=start == 0, columns=columns)
+            if candidate.pages < laid.pages:
+                end = start + cut
+                laid = candidate
+        yield laid
+        start = end
 
 
 def _draw_page(painter, part, width, height, index, absolute, pages, printed_at, operator):
-    body, body_height, footer_height, _count = part
+    body, body_height, footer_height = part.body, part.body_height, part.footer_height
     painter.save()
     painter.setClipRect(QRectF(0, 0, width, body_height))
     painter.translate(0, -index * body_height)
@@ -217,15 +340,16 @@ def _part_image(part, width, height, index, absolute, pages, printed_at, operato
     return image
 
 
-def _preview_presentation(table, shop, printed_at, operator, width, height, layouts):
+def _preview_presentation(shop, printed_at, operator, width, height, layouts):
     """Keep only value data and the first image; no QTextDocument crosses a thread.
 
     Reuse the existing layout to draw the first page. Later navigation lays
     out only the selected bounded part, not the entire report.
     """
-    parts = tuple(_report_parts(table))
-    counts = tuple(part[3] for part in layouts)
-    pages = sum(counts)
+    # Preserve the actual accepted page boundaries, not the original row cuts.
+    # Only value data (no QTextDocument) is retained in the returned closure.
+    plan = tuple((part.table, part.pages, part.include_header, part.columns) for part in layouts)
+    pages = sum(count for _, count, _, _ in plan)
     first = _part_image(layouts[0], width, height, 0, 0, pages, printed_at, operator)
 
     def render(index):
@@ -234,15 +358,13 @@ def _preview_presentation(table, shop, printed_at, operator, width, height, layo
         if index == 0:
             return QImage(first)
         offset = 0
-        for part, count in zip(parts, counts, strict=True):
+        for part, count, include_header, columns in plan:
             if index < offset + count:
-                body, body_height, footer_height = _page_documents(
-                    part, shop, printed_at, operator, width, height, include_header=offset == 0)
-                actual = max(1, body.pageCount())
-                if actual != count:
+                actual = _layout_one(part, shop, printed_at, operator, width, height,
+                                     include_header=include_header, columns=columns)
+                if actual.pages != count:
                     raise OSError("تغير تخطيط التقرير؛ أعد فتح المعاينة")
-                return _part_image((body, body_height, footer_height, actual),
-                                   width, height, index - offset, index, pages, printed_at, operator)
+                return _part_image(actual, width, height, index - offset, index, pages, printed_at, operator)
             offset += count
         raise ValueError("صفحة التقرير غير موجودة")
 
@@ -253,19 +375,19 @@ def preview_spec(table, *, shop, printed_at, operator=""):
     rect = _page_layout(table).paintRectPixels(_DPI)
     width, height = rect.width(), rect.height()
     layouts = list(_layout_parts(table, shop, printed_at, operator, width, height))
-    return _preview_presentation(table, shop, printed_at, operator, width, height, layouts)
+    return _preview_presentation(shop, printed_at, operator, width, height, layouts)
 
 
 def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, painter: QPainter,
                  width: float, height: float, new_page=None, *, page_index=None, layouts=None,
                  on_preview=None) -> int:
     parts = layouts if layouts is not None else list(_layout_parts(table, shop, printed_at, operator, width, height))
-    pages = sum(part[3] for part in parts)
+    pages = sum(part.pages for part in parts)
     if on_preview is not None:
-        on_preview(_preview_presentation(table, shop, printed_at, operator, width, height, parts))
+        on_preview(_preview_presentation(shop, printed_at, operator, width, height, parts))
     offset = 0
     for part in parts:
-        count = part[3]
+        count = part.pages
         if page_index is None:
             indices = range(count)
         elif offset <= page_index < offset + count:
@@ -283,7 +405,7 @@ def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, paint
 
 def preview_page_count(table: Table, *, shop: Shop, printed_at: str, operator: str = "") -> int:
     rect = _page_layout(table).paintRectPixels(_DPI)
-    return sum(count for _, _, _, count in _layout_parts(
+    return sum(part.pages for part in _layout_parts(
         table, shop, printed_at, operator, rect.width(), rect.height()))
 
 
@@ -299,7 +421,7 @@ def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = 
     return image
 
 
-def paint_device(table, device, *, shop, printed_at, operator="", on_preview=None):
+def paint_device(table, device, *, shop, printed_at, operator="", on_preview=None, before_paint=None):
     layout = _page_layout(table)
     device.setResolution(_DPI)
     if not device.setPageLayout(layout):
@@ -309,6 +431,8 @@ def paint_device(table, device, *, shop, printed_at, operator="", on_preview=Non
         raise OSError("تغير حجم الصفحة؛ اختر طابعة تدعم تخطيط المستند")
     # A failed layout must not start an empty print job.
     layouts = list(_layout_parts(table, shop, printed_at, operator, rect.width(), rect.height()))
+    if before_paint is not None:
+        before_paint()
     painter = QPainter(device)
     if not painter.isActive():
         raise OSError("تعذر فتح جهاز الطباعة")
