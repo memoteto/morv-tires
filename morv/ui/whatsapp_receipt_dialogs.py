@@ -1,4 +1,6 @@
 """Review the contract account and posted receipts with the shared account controls."""
+from contextlib import nullcontext
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QTabBar, QSizePolicy
@@ -138,7 +140,7 @@ class InstallmentReceiptsDialog(AccountFiltersMixin, printing.AccountReportActio
 
     def _fetch_register(self, con, params):
         receipts, scope, offset = params
-        with read_snapshot(con):
+        with nullcontext() if con.in_transaction else read_snapshot(con):
             users.require(con, self.session.user, "installments.manage", ValueError)
             view = installment_view.collection_view(con, self.contract_id)
             if receipts:
@@ -259,12 +261,15 @@ class InstallmentReceiptsDialog(AccountFiltersMixin, printing.AccountReportActio
 
     def print_selected(self):
         record = self.selected()
-        if record is None or self.tabs.currentIndex() != 1 or self._data is None or self._loading:
+        if (record is None or self.tabs.currentIndex() != 1 or self._data is None or self._loading
+                or self.search_timer.isActive()):
             return
+        data, params = self._data, self._params
 
         def load():
             with read_snapshot(self.session.con):
-                if self._fetch_register(self.session.con, self._params) != self._data:
+                if (self._data is not data or self._selection_scope() != params
+                        or self._fetch_register(self.session.con, params) != data):
                     raise ValueError("تغير الحساب؛ حدّث البيانات")
                 try:
                     fresh = installment_view.payment_receipt(self.session.con, self.session.user, record.id)
