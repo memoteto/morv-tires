@@ -59,10 +59,11 @@ def _identity(data):
     return print_doc.a4_identity(data.shop, show_policy=data.ref.kind == "sale" and data.shop.show_policy)
 
 
-def _make_pdf(data, document):
+def _make_pdf(data, document, *, printed_at=None, on_preview=None):
     identity = _identity(data)
     if isinstance(document, Table):
-        writer = lambda path: report_export.export_pdf(document, path, shop=identity)
+        writer = lambda path: report_export.export_pdf(document, path, shop=identity,
+                                                       printed_at=printed_at, on_preview=on_preview)
     else:
         writer = lambda path: print_doc.write_pdf(identity, document, path, "a4")
     try:
@@ -137,15 +138,24 @@ class EmailComposeDialog(Modal):
         self.send_btn.setEnabled(False)
         try:
             self._fresh()
-            document = _render(self.data)
-            pdf = _make_pdf(self.data, document)
-            identity = _identity(self.data)
+            data = self.data
+            document = _render(data)
+            identity = _identity(data)
             if isinstance(document, Table):
-                dlg = printing.ReportPreview(self, document, identity, datetime.now().strftime("%Y-%m-%d %H:%M"))
+                stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+                prepared = []
+                pdf = printing.render_report(self, document, lambda: _make_pdf(
+                    data, document, printed_at=stamp, on_preview=prepared.append))
+                self._fresh()
+                if len(prepared) != 1:
+                    raise EmailError("لم يكتمل تجهيز معاينة المرفق")
+                dlg = printing.ReportPreview(self, document, identity, stamp, presentation=prepared[0])
             else:
+                pdf = _make_pdf(data, document)
                 dlg = printing.PrintPreview(self, identity, document)
                 dlg.print_btn.hide()
             try:
+                self._fresh()
                 dlg.exec()
             finally:
                 dlg.deleteLater()

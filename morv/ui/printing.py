@@ -1,22 +1,25 @@
 """Turns a saved document into a printed page and sends it to the shop's printer."""
 from datetime import datetime
 from tempfile import TemporaryDirectory
+from threading import Event
+from time import monotonic
 
-from PySide6.QtCore import QEvent, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile
+from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSizeF, Qt, QTimer, QIODevice, QSaveFile, Signal, Slot
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
-from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QScrollArea,
                                QSizePolicy, QWidget)
+from shiboken6 import isValid
 from pathlib import Path
 
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.db.connection import DatabaseFailure
-from morv.ui.widgets import icon_button, menu_button, space_button_icon
+from morv.ui.widgets import icon_button, menu_button, muted, space_button_icon
 from morv.infra.installment_view import METHOD_LABELS
 from morv.infra.installment_clauses import clause_text
-from morv.ui import icons, print_doc, report_export, tokens
+from morv.ui import icons, print_doc, report_export, theme, tokens, workers
 from morv.ui.modal import Modal
 from morv.ui.sales_presentation import PRINT_PAYMENT_LABELS
 
@@ -24,9 +27,119 @@ class PrintError(RuntimeError):
     """No printer on this device, or the page could not be sent to it."""
 
 
+# Small vouchers remain immediate. Large reports use the same renderer off the GUI thread.
+_REPORT_BACKGROUND_ROWS = 1000
+
+
+class _ReportRenderBusy(Modal):
+    commit_requested = Signal(object)
+
+    def __init__(self, parent):
+        super().__init__("تجهيز المستند", parent, size="small")
+        self.close_btn.hide()
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.body.addWidget(muted("جارٍ تجهيز التقرير كاملًا. يرجى الانتظار حتى اكتمال العملية."))
+        progress = QProgressBar()
+        progress.setRange(0, 0)
+        progress.setTextVisible(False)
+        self.body.addWidget(progress)
+        self.commit_requested.connect(self._authorize_commit, Qt.ConnectionType.QueuedConnection)
+
+    @Slot(object)
+    def _authorize_commit(self, request):
+        review, cancelled, ready, errors = request
+        try:
+            if cancelled.is_set():
+                raise PrintError("توقف تجهيز المستند")
+            review()
+        except Exception as error:
+            errors.append(error)
+        finally:
+            ready.set()
+
+    def reject(self):
+        # Do not imply cancellation of a print job or a file currently being rendered.
+        pass
+
+    def closeEvent(self, event):
+        event.ignore()
+
+
+def render_report(owner, table, work, *, authorize=None, commit_authorize=False):
+    """Keep the event loop responsive without allowing overlapping document actions.
+
+    Only report data and exclusively owned paint devices enter work(). SQL,
+    widgets, authorization and final publication remain on the GUI thread.
+    A print task may request one more live authorization immediately before
+    opening its paint device, after all potentially slow layout work.
+    """
+    if commit_authorize and authorize is None:
+        raise ValueError("print commit requires authorization")
+    if workers.SYNC or len(table.rows) < _REPORT_BACKGROUND_ROWS:
+        if authorize is not None:
+            authorize()
+        return work(authorize) if commit_authorize else work()
+    theme.load_bundled_fonts()
+    while owner is not None and not owner.isVisible():
+        owner = owner.parentWidget()
+    busy = _ReportRenderBusy(owner)
+    loop = QEventLoop()
+    busy.destroyed.connect(loop.quit)
+    result = []
+    cancelled = Event()
+
+    def authorize_commit():
+        ready, errors = Event(), []
+        if cancelled.is_set():
+            raise PrintError("توقف تجهيز المستند")
+        busy.commit_requested.emit((authorize, cancelled, ready, errors))
+        # Fail closed even if an external shutdown waits for the worker before
+        # the nested GUI event loop has returned.
+        deadline = monotonic() + 10
+        while not ready.wait(0.05):
+            if cancelled.is_set() or monotonic() >= deadline:
+                cancelled.set()
+                raise PrintError("تعذر إعادة التحقق من صلاحية الطباعة")
+        if cancelled.is_set():
+            raise PrintError("توقف تجهيز المستند")
+        if errors:
+            raise errors[0]
+
+    def done(value, error):
+        result.append((value, error))
+        loop.quit()
+
+    try:
+        busy.show()
+        if authorize is not None:
+            authorize()
+        if not isValid(busy):
+            raise PrintError("توقف تجهيز المستند")
+        task = (lambda: work(authorize_commit)) if commit_authorize else work
+        workers.run_task(task, done, busy)
+        if not result:
+            loop.exec()
+        if not result:
+            # Release a pending authorization before joining the worker.
+            # Its queued GUI callback cannot run once the event loop stops.
+            cancelled.set()
+            workers.wait_all()
+            raise PrintError("لم يكتمل تجهيز المستند")
+        value, error = result[0]
+        if error:
+            raise PrintError(error)
+        return value
+    finally:
+        cancelled.set()
+        if isValid(busy):
+            busy.hide()
+            busy.deleteLater()
+
+
 def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
-    from morv.infra import email_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
+    from morv.infra import (email_documents, internal_documents, shared_documents, whatsapp_receipts,
+                            whatsapp_returns, whatsapp_shared_documents)
     from morv.ui.email_documents import open_ref
     from morv.ui.whatsapp_documents import open_receipt_whatsapp, open_return_whatsapp, open_shared_whatsapp
 
@@ -55,10 +168,13 @@ def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsap
                     dialog.notice.show_message("لم تعد صلاحية الإرسال متاحة")
             entries.append(("البريد الإلكتروني", email, True, "fa6-envelope"))
 
-    if (whatsapp_ref is None and email_ref is not None and email_ref.kind in shared_documents.KINDS
+    if (whatsapp_ref is None and email_ref is not None
+            and (email_ref.kind in shared_documents.KINDS or email_ref.kind in internal_documents.KINDS)
             and session.can("whatsapp.communicate")):
         try:
             scope_kwargs = ({"account_scope": email_ref.account_scope} if email_ref.account_scope is not None else {})
+            if email_ref.report_scope is not None:
+                scope_kwargs["report_scope"] = email_ref.report_scope
             target = whatsapp_shared_documents.recipient(session.con, session.user, email_ref.kind, email_ref.id,
                                                          **scope_kwargs)
         except (WhatsAppError, DatabaseFailure):
@@ -382,20 +498,38 @@ def send(shop, doc: print_doc.Document) -> str:
     return printer.printerName()
 
 
+def _document_menu_actions(menu, entries):
+    """One native action construction path for page and preview document menus."""
+    menu.setObjectName("compactRecordMenu")
+    actions = {}
+    for label, callback, enabled, name in entries:
+        action = menu.addAction(label)
+        action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
+        action.setIconVisibleInMenu(True)
+        action.setEnabled(enabled)
+        action.triggered.connect(lambda _checked=False, run=callback: run())
+        actions[label] = action
+    return actions
+
+
+def popup_document_entries(button, entries):
+    """Use the same action labels and icons in a direct page action menu."""
+    menu = QMenu(button)
+    _document_menu_actions(menu, entries)
+    try:
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+    finally:
+        menu.deleteLater()
+
+
 def document_menu(owner, title, icon, entries, *, on_change=None):
     """Build the same native document action menu for previews and account windows."""
     if not entries:
         return None, {}
-    button = menu_button(title, [(label, callback, enabled)
-                                for label, callback, enabled, _icon in entries],
-                         icon, compact_record=True)
+    button = menu_button(title, [], icon, compact_record=True)
     button.setParent(owner.footer)
     space_button_icon(button, padding=tokens.LAYOUT["compact_record_icon_padding"])
-    actions = {}
-    for action, (label, _callback, _enabled, name) in zip(button.menu().actions(), entries, strict=True):
-        action.setIcon(icons.icon(name, tokens.ICON_MUTED, 18))
-        action.setIconVisibleInMenu(True)
-        actions[label] = action
+    actions = _document_menu_actions(button.menu(), entries)
 
     def sync():
         button.setVisible(any(action.isVisible() for action in actions.values()))
@@ -410,7 +544,7 @@ def document_menu(owner, title, icon, entries, *, on_change=None):
 
 
 class _PagedPreview(Modal):
-    def __init__(self, parent, title, pages, render_page, *, roll=False, print_action=None):
+    def __init__(self, parent, title, pages, render_page, *, roll=False, print_action=None, first_image=None):
         super().__init__(title, parent, size="print_preview")
         self._render_page = render_page
         self._roll = roll
@@ -470,7 +604,7 @@ class _PagedPreview(Modal):
         self._fit_timer.timeout.connect(self._fit_page)
         self._window_timer = QTimer(self, singleShot=True, interval=0)
         self._window_timer.timeout.connect(self._fit_window)
-        self._show_page(0)
+        self._show_page(0, image=first_image)
 
     def add_footer_widget(self, w, *, trailing=False):
         # Preserve the existing subclass API and action order.
@@ -560,8 +694,15 @@ class _PagedPreview(Modal):
     def _show_page(self, index, *, image=None):
         if not 0 <= index < self.page_count:
             return
+        try:
+            source = QPixmap.fromImage(self._render_page(index) if image is None else image)
+        except PrintError as error:
+            if self._source.isNull():
+                raise
+            self.notice.show_message(str(error))
+            return
         self.page_index = index
-        self._source = QPixmap.fromImage(self._render_page(index) if image is None else image)
+        self._source = source
         self.page_number.setText(f"{index + 1} / {self.page_count}")
         self.previous_btn.setEnabled(index > 0)
         self.next_btn.setEnabled(index + 1 < self.page_count)
@@ -770,9 +911,7 @@ class PrintPreview(_PagedPreview):
 
 
 def report_spec(table, shop, printed_at, operator):
-    pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
-    return pages, lambda index: report_export.preview_image(
-        table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+    return report_export.preview_spec(table, shop=shop, printed_at=printed_at, operator=operator)
 
 
 def report_download_entries(save, *, single_page):
@@ -789,8 +928,21 @@ class ReviewedReportActions:
     def __init__(self, owner, table, shop, printed_at, operator, review, *, presentation=None):
         self.owner, self.table, self.shop = owner, table, shop
         self.printed_at, self.operator, self._review_document = printed_at, operator, review
-        self.page_count, self._render_page = (presentation if presentation is not None
-                                              else report_spec(table, shop, printed_at, operator))
+        self._presentation = presentation
+
+    def _spec(self):
+        if self._presentation is None:
+            self._presentation = render_report(self.owner, self.table,
+                lambda: report_spec(self.table, self.shop, self.printed_at, self.operator))
+        return self._presentation
+
+    @property
+    def page_count(self):
+        return self._spec()[0]
+
+    def _render_page(self, index):
+        render = self._spec()[1]
+        return render_report(self.owner, self.table, lambda: render(index))
 
     def save_document(self, kind):
         if self._review_document is None or kind not in ("pdf", "xlsx", "png"):
@@ -817,9 +969,10 @@ class ReviewedReportActions:
                     self._review_document()
                     save_pdf_file(source, destination)
             else:
-                with temporary_pdf(self.table.key, lambda path: report_export.export_pdf(
-                        self.table, path, shop=self.shop, operator=self.operator,
-                        printed_at=self.printed_at)) as source:
+                with temporary_pdf(self.table.key, lambda path: render_report(
+                        self.owner, self.table, lambda: report_export.export_pdf(
+                            self.table, path, shop=self.shop, operator=self.operator,
+                            printed_at=self.printed_at))) as source:
                     self._review_document()
                     save_pdf_file(source, destination)
         except (ValueError, LookupError, DatabaseFailure, PrintError, WhatsAppError, OSError) as error:
@@ -833,11 +986,17 @@ class ReviewedReportActions:
         try:
             self._review_document()
             printer = printer_for(self.shop)
-            self._review_document()
-            report_export.paint_device(self.table, printer, shop=self.shop,
-                                       printed_at=self.printed_at, operator=self.operator)
-            if printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
-                raise PrintError("تعذر إكمال الطباعة")
+
+            def paint(authorize_commit):
+                # The printer is used exclusively by this task until it returns.
+                report_export.paint_device(self.table, printer, shop=self.shop,
+                                           printed_at=self.printed_at, operator=self.operator,
+                                           before_paint=authorize_commit)
+                if printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
+                    raise PrintError("تعذر إكمال الطباعة")
+
+            render_report(self.owner, self.table, paint, authorize=self._review_document,
+                          commit_authorize=True)
         except (ValueError, LookupError, DatabaseFailure, PrintError, OSError) as error:
             self.owner.notice.show_message(str(error))
             return
@@ -853,15 +1012,32 @@ def reviewed_report_actions(owner, load, operator=""):
 class ReportPreview(_PagedPreview):
     _report_spec = staticmethod(report_spec)
 
-    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
-        pages, render = self._report_spec(table, shop, printed_at, operator)
+    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None, presentation=None):
+        spec = self._report_spec
+        if presentation is None:
+            presentation = render_report(parent, table, lambda: spec(table, shop, printed_at, operator))
+        pages, raw_render = presentation
+        if review is not None:
+            review()
+
+        def render(index):
+            try:
+                image = render_report(self, table, lambda: raw_render(index), authorize=review)
+                if review is not None:
+                    review()
+                return image
+            except (ValueError, LookupError, DatabaseFailure, OSError) as error:
+                raise PrintError(str(error)) from error
+
+        # The prepared first page is already drawn, so constructing the dialog
+        # need not launch another task or lay out the report again.
         super().__init__(parent, table.title, pages, render,
-                         print_action=self._print if review is not None else None)
+                         print_action=self._print if review is not None else None, first_image=raw_render(0))
         self.table, self.shop, self.operator = table, shop, operator
         self.printed_at = printed_at
         self._review_document = review
         self._report_actions = ReviewedReportActions(self, table, shop, printed_at, operator, review,
-                                                     presentation=(pages, render))
+                                                     presentation=(pages, raw_render))
         if review is not None:
             _, actions = self.add_document_menu("تحميل", "fa6-download",
                                                 report_download_entries(self.save_document, single_page=pages == 1))

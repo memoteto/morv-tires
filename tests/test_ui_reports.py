@@ -256,6 +256,78 @@ class ReportsPageTest(unittest.TestCase):
         page.report_combo.setCurrentIndex(page.report_combo.findData("ledger"))
         self.assertGreater(page.account_combo.count(), 10)
 
+    def test_document_menu_actions_are_shared_and_preserve_callbacks(self):
+        from PySide6.QtWidgets import QPushButton, QWidget
+        from morv.ui import printing
+        from morv.ui.widgets import dispose
+        from tools.record_action_checks import inspect_document_popup
+
+        owner = QWidget()
+        self.addCleanup(dispose, owner, self.app)
+        owner.footer = QWidget(owner)
+        anchor = QPushButton(owner)
+        hits = []
+        entries = [("تحميل", lambda: hits.append("download"), True, "fa6-download"),
+                   ("إرسال", lambda: hits.append("send"), False, "fa6-envelope")]
+        button, actions = printing.document_menu(owner, "المستند", "fa6-eye", entries)
+
+        def inspect(menu):
+            self.assertEqual(menu.objectName(), button.menu().objectName())
+            self.assertEqual([a.text() for a in menu.actions()], list(actions))
+            for action in menu.actions():
+                reference = actions[action.text()]
+                self.assertEqual(action.isEnabled(), reference.isEnabled())
+                self.assertTrue(action.isIconVisibleInMenu())
+                self.assertFalse(action.icon().isNull())
+            menu.actions()[0].trigger()
+            menu.actions()[1].setEnabled(True)
+            menu.actions()[1].trigger()
+
+        owner.show()
+        anchor.show()
+        inspect_document_popup(lambda: printing.popup_document_entries(anchor, entries), inspect)
+        actions["تحميل"].trigger()
+        actions["إرسال"].setEnabled(True)
+        actions["إرسال"].trigger()
+        self.assertEqual(hits, ["download", "send", "download", "send"])
+        actions["تحميل"].setVisible(False)
+        actions["إرسال"].setVisible(False)
+        self.assertTrue(button.isHidden())
+
+    def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from morv.infra import email_config, internal_recipients, shop, whatsapp
+        from tests.test_email_foundation import config
+
+        actor = self.session.user
+        shop.save_identity(self.con, actor, shop.Shop(name="Test Shop", phone="01000000099"))
+        email_config.save(self.con, actor, config(), expected=email_config.load(self.con))
+        old = whatsapp.load(self.con)
+        whatsapp.save(self.con, actor, replace(old, enabled=True, enabled_types=("internal_document",)), expected=old)
+        internal_recipients.save(self.con, actor, "Internal recipient", "internal@example.com", "01000000088",
+                                 expected=internal_recipients.load(self.con), confirmed=True)
+        page = self.page()
+        self.assertTrue(page.share_report_btn.isEnabled())
+        with patch("morv.ui.printing.popup_document_entries") as popup, \
+                patch("morv.ui.email_documents.open_ref") as email, \
+                patch("morv.ui.whatsapp_documents.open_shared_whatsapp") as wa:
+            page.share_report()
+            popup.assert_called_once()
+            entries = popup.call_args.args[1]
+            self.assertEqual({label for label, *_ in entries}, {"البريد الإلكتروني", "واتساب"})
+            for _, callback, _, _ in entries:
+                callback()
+            ref = email.call_args.args[2]
+            self.assertEqual(ref.kind, "internal_report")
+            self.assertEqual(ref.report_scope, page._loaded_scope)
+            self.assertEqual(wa.call_args.kwargs["report_scope"], ref.report_scope)
+            popup.reset_mock()
+            page.search.setText("test")
+            page.share_report()
+            popup.assert_not_called()
+            self.assertIn("امسح البحث", page.notice.text())
+
     def test_report_picker_switches_tables_and_exports(self):
         import os
         from morv.infra.reports import KEYS as reports_keys
@@ -589,6 +661,101 @@ class ReportsPageTest(unittest.TestCase):
                 image = report_export.preview_image(t, shop=shop, printed_at="2026-11-28 19:45",
                                                     operator="المدير", page_index=index)
                 self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
+
+    def test_large_report_layout_parts_keep_every_row_and_global_page_numbering(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from PySide6.QtGui import QColor
+        from morv.infra.reports import CODE, MONEY, TEXT, Table
+        from morv.infra.shop import Shop
+        from morv.ui import report_export, tokens
+
+        table = Table("journal", "دفتر اليومية", "من 2026-11-01 إلى 2026-11-28",
+                      ("البيان", "المرجع", "المبلغ"), (TEXT, CODE, MONEY),
+                      tuple(("head" if i % 3 == 0 else "line", (f"بند {i}", f"R-{i:05}", i))
+                            for i in range(2 * report_export._LAYOUT_ROWS + 17))
+                      + (("grand", ("الإجمالي", "TOTAL", 123456)),), 0)
+        parts = tuple(report_export._report_parts(table))
+        self.assertGreater(len(parts), 2)
+        self.assertTrue(all(0 < len(part.rows) <= report_export._LAYOUT_ROWS for part in parts))
+        self.assertEqual(tuple(row for part in parts for row in part.rows), table.rows)
+        self.assertTrue(all(part.headers == table.headers and part.kinds == table.kinds for part in parts))
+        self.assertTrue(all(part.rows[0][0] == "head" for part in parts))
+        self.assertEqual(parts[-1].rows[-1], table.rows[-1])
+        branding = Shop(name="محل اختبار")
+        stamp = "2026-11-28 19:45"
+        rect = report_export._page_layout(table).paintRectPixels(report_export._DPI)
+        with patch.object(report_export, "_page_documents", wraps=report_export._page_documents) as layout:
+            layouts = list(report_export._layout_parts(table, branding, stamp, "مدير", rect.width(), rect.height()))
+            layout_calls = layout.call_count
+        actual_parts = tuple(laid.table for laid in layouts)
+        self.assertEqual(tuple(row for part in actual_parts for row in part.rows), table.rows)
+        self.assertTrue(all(0 < len(part.rows) <= report_export._LAYOUT_ROWS for part in actual_parts))
+        self.assertTrue(all(part.rows[0][0] == "head" for part in actual_parts))
+        self.assertEqual(actual_parts[-1].rows[-1], table.rows[-1])
+        positions = [report_export._column_geometry(laid.body)[0] for laid in layouts]
+        self.assertTrue(all(laid.columns and laid.columns == layouts[0].columns for laid in layouts))
+        self.assertTrue(all(abs(a-b) <= 2 for pos in positions for a, b in zip(pos, positions[0], strict=True)),
+                        positions)
+        for index, laid in enumerate(layouts):
+            part, body = laid.table, laid.body
+            grid = body.rootFrame().childFrames()[-1]
+            self.assertEqual(grid.rows(), len(part.rows) + 1)
+            self.assertEqual(grid.columns(), len(table.headers))
+            self.assertEqual(grid.format().headerRowCount(), 1)
+            text = body.toPlainText()
+            self.assertEqual(table.title in text, index == 0)
+            for _, cells in part.rows:
+                self.assertIn(cells[1], text)
+        pages = sum(laid.pages for laid in layouts)
+        self.assertEqual(report_export.preview_page_count(table, shop=branding, printed_at=stamp,
+                                                         operator="مدير"), pages)
+        prepared = []
+        with TemporaryDirectory() as folder, patch.object(
+                report_export, "_footer_html", wraps=report_export._footer_html) as footer, patch.object(
+                report_export, "_page_documents", wraps=report_export._page_documents) as layout:
+            path = Path(folder) / "complete.pdf"
+            report_export.export_pdf(table, str(path), shop=branding, printed_at=stamp, operator="مدير",
+                                     on_preview=prepared.append)
+            numbered = [(call.args[2], call.args[3]) for call in footer.call_args_list
+                        if call.args[2] != 999999]
+            self.assertEqual(numbered, [(1, pages)] + [(i, pages) for i in range(1, pages + 1)])
+            self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            self.assertEqual(layout.call_count, layout_calls)
+            self.assertEqual(len(prepared), 1)
+            count, render = prepared[0]
+            self.assertEqual(count, pages)
+            self.assertFalse(render(0).isNull())
+            self.assertEqual(layout.call_count, layout_calls)
+            self.assertFalse(render(pages - 1).isNull())
+            self.assertEqual(layout.call_count, layout_calls + 1)
+        with patch.object(report_export, "_footer_html", wraps=report_export._footer_html) as footer:
+            image = report_export.preview_image(table, shop=branding, printed_at=stamp,
+                                                operator="مدير", page_index=pages - 1)
+            self.assertFalse(image.isNull())
+            self.assertEqual([(call.args[2], call.args[3]) for call in footer.call_args_list
+                              if call.args[2] != 999999], [(pages, pages)])
+            y = round(rect.height() - layouts[-1].footer_height - 5)
+            self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
+
+    def test_report_layout_failure_does_not_open_a_print_job(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+
+        page = self.journal_page()
+        with TemporaryDirectory() as folder:
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(Path(folder) / "failed.pdf"))
+            with patch.object(report_export, "_page_documents", side_effect=OSError("layout failure")), \
+                    patch.object(report_export, "QPainter") as painter:
+                with self.assertRaisesRegex(OSError, "layout failure"):
+                    report_export.paint_device(page.table, printer, shop=Shop(), printed_at="2026-11-28 19:45")
+                painter.assert_not_called()
 
     def test_slow_moving_offers_day_thresholds_and_journal_exports_everything(self):
         import os

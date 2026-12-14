@@ -135,7 +135,7 @@ class RfqWhatsAppTest(unittest.TestCase):
         options = consents.recipient_options(self.con, self.admin, "supplier", self.supplier)
         self.assertEqual(options.purposes, ("supplier_statement", "supplier_rfq", "purchase_return",
                                              "purchase_request", "supplier_offer", "supplier_award", "supplier_payment",
-                                             "supplier_operations", "purchase_invoice"))
+                                             "supplier_operations", "purchase_invoice", "supplier_direct", "supplier_opening_balance"))
         before = self.con.execute("SELECT count(*) FROM whatsapp_consents").fetchone()[0]
         with read_snapshot(self.con):
             self.assertEqual(consents.consented_phones(self.con, "supplier", self.supplier, "supplier_rfq"),

@@ -59,6 +59,66 @@ class OpeningBase(unittest.TestCase):
 
 
 class OpeningTest(OpeningBase):
+    def test_opening_sharing_is_party_bound_and_refuses_reversal(self):
+        from dataclasses import replace
+        from morv.core.email_policy import EmailError
+        from morv.core.whatsapp import WhatsAppError
+        from morv.infra import (customers, email_config, email_documents, party_account,
+                                shared_documents, shop, suppliers, whatsapp, whatsapp_consents,
+                                whatsapp_history, whatsapp_shared_documents)
+        from tests.test_email_foundation import config
+
+        c = customers.create(self.con, self.admin, customers.Customer(
+            None, "First customer", "01000000044", email="buyer@example.com", email_ok=True))
+        extra = customers.create(self.con, self.admin, customers.Customer(
+            None, "Other customer", "01000000055", email="other@example.com", email_ok=True))
+        s = suppliers.create(self.con, self.admin, suppliers.Supplier(
+            None, "Supplier", "01000000066", email="supplier@example.com", email_ok=True))
+        lines = self.lines()
+        lines[0] = replace(lines[0], amount=450000)
+        lines[1] = replace(lines[1], customer_id=c.id)
+        lines[2] = replace(lines[2], supplier_id=s.id)
+        lines.append(OpeningLine("customer", 50000, customer_id=extra.id))
+        doc = self.post(lines=lines)
+        shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
+        email_config.save(self.con, self.admin, config(), expected=email_config.load(self.con))
+        old = whatsapp.load(self.con)
+        whatsapp.save(self.con, self.admin, replace(old, enabled=True, enabled_types=(
+            "customer_opening_balance", "supplier_opening_balance")), expected=old)
+        prepared = []
+        for party_kind, party, amount in (("customer", c, 100000), ("customer", extra, 50000),
+                                           ("supplier", s, 200000)):
+            kind = f"{party_kind}_opening_balance"
+            identity = shared_documents.opening_identity(self.con, party_kind, party.id, doc.id)
+            ref = email_documents.Ref(kind, identity)
+            email = email_documents.prepare(self.con, self.admin, ref)
+            self.assertEqual(email.party_id, party.id)
+            self.assertEqual(email.document.rows[0][1][1], amount)
+            record = party_account.record(self.con, self.admin, party_kind, party.id, ("opening_balance", doc.id))
+            self.assertEqual(email.document, shared_documents.party_opening_table(record, party.name))
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.recipient(self.con, self.admin, kind, identity)
+            whatsapp_consents.grant(self.con, self.admin, party_kind, party.id, kind, party.mobile,
+                                     confirmed=True, expected=None)
+            before = tuple(self.con.iterdump())
+            data = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity, party.id, party.mobile)
+            self.assertEqual(data.document, email.document)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity, party.id + 100, party.mobile)
+            other_kind = "supplier_opening_balance" if party_kind == "customer" else "customer_opening_balance"
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, email_documents.Ref(other_kind, identity))
+            self.assertEqual(tuple(self.con.iterdump()), before)
+            prepared.append((ref, data))
+        self.assertEqual(len({ref.id for ref, _ in prepared}), 3)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="reverse-opening-voucher",
+                                         opening_id=doc.id, reason="Correction")
+        for ref, data in prepared:
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, ref)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_history.begin(self.con, self.admin, data)
+
     def test_posts_one_entry_per_line_and_clears_the_transitional_account(self):
         r = self.post()
         self.assertEqual(self.con.execute("SELECT count(*) FROM opening_balance_lines WHERE opening_id=?",

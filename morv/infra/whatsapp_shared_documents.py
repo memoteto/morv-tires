@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import shared_documents, shop, whatsapp, whatsapp_consents
+from morv.infra import internal_documents, internal_recipients, shared_documents, shop, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
 
 
@@ -26,6 +26,8 @@ class Preview:
     shop: shop.Shop
     message: str
     account_scope: shared_documents.AccountScope | None = None
+    report_scope: internal_documents.ReportScope | None = None
+    recipient_version: str = ""
 
 
 def _authorized(con, by, kind, identity, *, account_scope=None, check_only=False):
@@ -51,8 +53,26 @@ def _authorized(con, by, kind, identity, *, account_scope=None, check_only=False
     return config, party_kind, party_id, row[0], number, document
 
 
-def recipient(con, by, kind, identity, *, account_scope=None):
+def _internal(con, by, kind, identity, report_scope):
+    try:
+        approved, phone = internal_recipients.current(con, by, "whatsapp")
+        config = whatsapp.load(con)
+        require_enabled(config, "internal_document")
+        number, document = internal_documents.resolve(con, by, kind, identity, report_scope)
+        return approved, phone, config, number, document
+    except (ValueError, LookupError) as error:
+        raise WhatsAppError(str(error)) from error
+
+
+def recipient(con, by, kind, identity, *, account_scope=None, report_scope=None):
     with nullcontext() if con.in_transaction else read_snapshot(con):
+        if kind in internal_documents.KINDS:
+            if account_scope is not None:
+                raise WhatsAppError("نطاق الحساب لا يخص المستند الداخلي")
+            approved, phone, _, _, _ = _internal(con, by, kind, identity, report_scope)
+            return Recipient(1, approved.name, (phone,))
+        if report_scope is not None:
+            raise WhatsAppError("نطاق التقرير لا يخص المستند")
         _, party_kind, party_id, name, _, _ = _authorized(con, by, kind, identity,
                                                           account_scope=account_scope, check_only=True)
         phones = whatsapp_consents.consented_phones(con, party_kind, party_id, kind)
@@ -61,8 +81,24 @@ def recipient(con, by, kind, identity, *, account_scope=None):
         return Recipient(party_id, name, phones)
 
 
-def prepare(con, by, kind, identity, party_id, selected, *, account_scope=None):
+def prepare(con, by, kind, identity, party_id, selected, *, account_scope=None, report_scope=None):
     with nullcontext() if con.in_transaction else read_snapshot(con):
+        if kind in internal_documents.KINDS:
+            if account_scope is not None or type(party_id) is not int or party_id != 1:
+                raise WhatsAppError("مرجع المستلم الداخلي غير صالح")
+            approved, phone, config, number, document = _internal(con, by, kind, identity, report_scope)
+            if selected != phone:
+                raise WhatsAppError("تغير رقم المستلم الداخلي؛ أعد فتح المعاينة")
+            branding = shop.load(con)
+            if not branding.name.strip():
+                raise WhatsAppError("أكمل اسم المحل قبل إرسال المستند")
+            values = {"اسم_المستلم": approved.name, "رقم_المستند": number,
+                      "اسم_المحل": branding.name, "رقم_التواصل": branding.whatsapp or branding.phone}
+            return Preview(kind, identity, 1, number, document, phone, branding,
+                           configured_message(config, "internal_document", values),
+                           report_scope=report_scope, recipient_version=approved.version)
+        if report_scope is not None:
+            raise WhatsAppError("نطاق التقرير لا يخص المستند")
         config, party_kind, owner, name, number, document = _authorized(
             con, by, kind, identity, account_scope=account_scope)
         if type(party_id) is not int or party_id != owner:

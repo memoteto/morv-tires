@@ -2,6 +2,7 @@
 from morv.infra import shared_documents
 
 KINDS = {
+    "internal_document": "المستندات الداخلية",
     "sale": "فاتورة بيع",
     "sale_quote": "عرض سعر للعميل",
     "customer_statement": "كشف حساب عميل",
@@ -21,5 +22,5 @@ KINDS = {
     "installment_schedule": "كشف حالة سداد الأقساط",
     "customer_deposit": "مستند عربون",
     "supplier_payment": "سند سداد مورد",
-    **{kind: shared_documents.KINDS[kind][2] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice")},
+    **{kind: shared_documents.KINDS[kind][2] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice", *shared_documents.VOUCHER_KINDS)},
 }

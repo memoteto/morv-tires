@@ -95,10 +95,16 @@ FEATURE_SLOT = {
     "inventory.valuation.reverse": "record_actions",
     "inventory.reconcile": "page_actions",
     "inventory.lot_price.set": "record_actions",
+    "report.document.print": "page_actions",
+    "report.document.share": "page_actions",
+    "report.document.xlsx": "page_actions",
+    "report.document.pdf": "page_actions",
     "report.inventory_aging.view": "report_filters",
     "report.inventory_valuation.view": "report_filters",
     "treasury.acquisition_cost.pay": "page_actions",
     "treasury.personal_claims.view": "page_actions",
+    "treasury.supplier_payment.document": "record_actions",
+    "treasury.internal_voucher.document": "record_actions",
     "inventory.defective.history": "page_actions",
     "inventory.defective.classify": "record_actions",
     "inventory.defective.impair": "record_actions",
@@ -167,9 +173,24 @@ FEATURE_HOST = {
     "inventory.valuation.history": ("stock_pages", "StockPage"),
     "inventory.lot_price.set": ("stock_pages", "LotsPage"),
     "treasury.personal_claims.view": ("treasury_page", "TreasuryPage"),
+    "treasury.supplier_payment.document": ("treasury_page", "TreasuryPage"),
+    "treasury.internal_voucher.document": ("treasury_page", "TreasuryPage"),
+    "report.document.print": ("reports_page", "ReportsPage"),
+    "report.document.share": ("reports_page", "ReportsPage"),
+    "report.document.xlsx": ("reports_page", "ReportsPage"),
+    "report.document.pdf": ("reports_page", "ReportsPage"),
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
+
+
+def list_action_host(cls) -> tuple[str, str]:
+    """Resolve an inherited action to the nearest registered ListPage owner."""
+    for base in cls.__mro__:
+        host = (base.__module__.rsplit(".", 1)[-1], base.__name__)
+        if host in LIST_HOSTS:
+            return host
+    raise ValueError(f"Unapproved list host: {cls.__module__}.{cls.__name__}")
 
 
 def validate_list_action(feature: str, module: str, page: str, slot: str) -> None:

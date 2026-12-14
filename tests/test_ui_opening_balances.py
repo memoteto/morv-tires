@@ -78,6 +78,45 @@ class OpeningBalancesUiTest(unittest.TestCase):
         self.assertFalse(tab.enter_btn.isEnabled())
         self.assertTrue(tab.reverse_btn.isEnabled())
 
+    def test_internal_opening_voucher_matches_posted_lines_and_refuses_after_reversal(self):
+        from unittest.mock import patch
+        from morv.infra import internal_documents, opening_balances, users
+        from morv.ui.opening_dialogs import OpeningTab
+        from morv.ui.widgets import dispose
+
+        tab = OpeningTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        self.assertTrue(tab.document_btn.isHidden())
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        dlg.save()
+        tab.refresh()
+        self.assertFalse(tab.document_btn.isHidden())
+        before = tuple(self.con.iterdump())
+        with patch("morv.ui.printing.open_reviewed_document") as opened:
+            tab.document_btn.click()
+            opened.assert_called_once()
+            load = opened.call_args.args[2]
+            table, _ = load()
+            self.assertEqual(table.rows[-1][1][-2:], (500000, 500000))
+            self.assertEqual(len(table.rows), 3)
+            from morv.infra.email_documents import Ref
+            self.assertEqual(opened.call_args.kwargs, {"email_ref": Ref("opening_internal", dlg.saved.id)})
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        clerk = users.create_user(self.con, self.admin, "voucherclerk", "Clerk", "Clerk12345", "cashier")
+        users.set_permission(self.con, self.admin, clerk.id, "opening.post", True)
+        users.set_permission(self.con, self.admin, clerk.id, "items.cost_view", False)
+        with self.assertRaises(ValueError):
+            internal_documents.opening_voucher(self.con, clerk, dlg.saved.id)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="reverse-voucher-opening",
+                                         opening_id=dlg.saved.id, reason="Correction")
+        with self.assertRaises(ValueError):
+            load()
+        tab.refresh()
+        self.assertTrue(tab.document_btn.isHidden())
+
     def test_fields_follow_all_seven_line_kinds(self):
         dlg = self.dialog()
         for kind in ("account", "customer", "supplier", "partner_capital",

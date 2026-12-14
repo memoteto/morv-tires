@@ -1,8 +1,7 @@
 """Open selected party records through the existing document rendering and authorization paths."""
-from morv.infra import installment_view, party_account, purchase_view, sale_view, shop, whatsapp_returns
+from morv.infra import installment_view, party_account, purchase_view, sale_view, shared_documents, shop, whatsapp_returns
 from morv.infra.db.connection import read_snapshot
 from morv.infra.email_documents import Ref
-from morv.infra.reports import Table, TEXT, MONEY
 from morv.ui import print_doc, printing
 from morv.ui.whatsapp_documents import return_table
 
@@ -57,14 +56,16 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 return printing.receipt_document(doc), print_doc.receipt_identity(shop_data)
             if kind == "opening_balance":
                 data = party_account.page(session.con, session.user, party, party_id, limit=1)
-                table = Table("party_opening", f"{fresh.label} {fresh.number}",
-                              f"{data.name} · {fresh.day} · {fresh.state}", ("البيان", "المبلغ (ج.م)"),
-                              (TEXT, MONEY), (("grand", (fresh.label, fresh.amount)),))
+                table = shared_documents.party_opening_table(fresh, data.name)
                 return table, print_doc.a4_identity(shop_data)
             raise ValueError("نوع المستند غير مدعوم")
 
-    ref = None if kind == "opening_balance" else Ref(
-        contract_kind if kind == "installment_contract" else kind, identity)
+    if kind == "opening_balance":
+        ref = (None if record.reversed or record.variant == "reversal" else
+               Ref(f"{party}_opening_balance", shared_documents.opening_identity(
+                   session.con, party, party_id, identity)))
+    else:
+        ref = Ref(contract_kind if kind == "installment_contract" else kind, identity)
     wa_ref = ((kind, identity, party_id)
               if kind in ("sale_return", "purchase_return", "installment_receipt") else None)
     printing.open_reviewed_document(parent, session, load, email_ref=ref, whatsapp_ref=wa_ref)

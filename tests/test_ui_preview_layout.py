@@ -24,7 +24,10 @@ class PreviewLayoutTest(unittest.TestCase):
         theme.apply(app, False, theme.DEFAULT_FONT, theme.DEFAULT_SIZE)
 
     def setUp(self):
+        from unittest.mock import patch
+
         from PySide6.QtWidgets import QPushButton
+        from morv.ui import placement
         from morv.ui.listpage import ListPage
 
         class SamplePage(ListPage):
@@ -55,6 +58,13 @@ class PreviewLayoutTest(unittest.TestCase):
             def open_dialog(self, row_id):
                 pass
 
+        # This synthetic page measures layout, not section ownership. Register its
+        # host only for this test; the existing action-specific validation doubles
+        # and all rendered geometry/callback assertions remain unchanged.
+        host = (SamplePage.__module__.rsplit(".", 1)[-1], SamplePage.__name__)
+        registration = patch.dict(placement.LIST_HOSTS, {host: "sales"})
+        registration.start()
+        self.addCleanup(registration.stop)
         self.app = get_app()
         self.page = SamplePage(None)
         self.page.action_hits = []

@@ -11,9 +11,11 @@ _PARTIES = {
                  ("sale", "customer_statement", "installment_reminder", "customer_receipt", "installment_receipt",
                   "sale_return", "sale_quote", "installment_contract", "installment_original_schedule",
                   "installment_bundle", "installment_schedule", "customer_deposit",
-                  "customer_operations", "customer_installment_statement", "customer_deposit_statement")),
+                  "customer_operations", "customer_installment_statement", "customer_deposit_statement",
+                  "customer_opening_balance")),
     "supplier": ("suppliers", "phone2", "suppliers.manage", ("supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
-                  "supplier_offer", "supplier_award", "supplier_payment", "supplier_operations", "purchase_invoice")),
+                  "supplier_offer", "supplier_award", "supplier_payment", "supplier_operations", "purchase_invoice",
+                  "supplier_direct", "supplier_opening_balance")),
 }
 
 

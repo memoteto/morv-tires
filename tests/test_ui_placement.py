@@ -156,6 +156,23 @@ class FeaturePlacementTest(unittest.TestCase):
         moved = ActionSites("purchases_page.py", source.replace("build_preview", "extra_actions"))
         self.assertEqual(sum(_new_local_buttons(moved, allowed).values()), 1)
 
+    def test_inherited_action_host_does_not_bypass_section_or_slot_checks(self):
+        report = type("ReportsPage", (), {"__module__": "morv.ui.reports_page"})
+        derived = type("DerivedReports", (report,), {})
+        host = placement.list_action_host(derived)
+        self.assertEqual(host, ("reports_page", "ReportsPage"))
+        placement.validate_list_action("report.document.print", *host, "page_actions")
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("report.document.print", *host, "record_actions")
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("purchase.rfq.prices", *host, "page_actions")
+        with self.assertRaises(ValueError):
+            placement.list_action_host(type("Unregistered", (), {}))
+        other = type("TreasuryPage", (derived,), {"__module__": "morv.ui.treasury_page"})
+        self.assertEqual(placement.list_action_host(other), ("treasury_page", "TreasuryPage"))
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("report.document.print", *placement.list_action_host(other), "page_actions")
+
     def test_wrong_section_or_slot_fails_and_approved_location_passes(self):
         source = ('class PurchasesListPage:\n    def build_preview(self):\n'
                   '        self.record_feature_action("purchase.acquisition_cost.create", text, run, icon)\n')

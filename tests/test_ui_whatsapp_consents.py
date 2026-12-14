@@ -26,7 +26,7 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         return dlg
 
     def test_quick_creation_requires_explicit_number_bound_consent(self):
-        for kind, count in (("customer", 15), ("supplier", 9)):
+        for kind, count in (("customer", 16), ("supplier", 11)):
             with self.subTest(kind=kind):
                 dlg = self.quick(kind, "01000000011")
                 self.assertFalse(dlg.wa.isChecked())
@@ -50,7 +50,7 @@ class WhatsAppConsentCardTest(unittest.TestCase):
                     self.assertEqual({purpose for _, _, purpose in state.grants},
                                      {"supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
                                       "supplier_offer", "supplier_award", "supplier_payment", "supplier_operations",
-                                      "purchase_invoice"})
+                                      "purchase_invoice", "supplier_direct", "supplier_opening_balance"})
 
                 dlg = self.quick(kind, "01000000033")
                 dlg.wa.click()
@@ -98,8 +98,8 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         from morv.ui.suppliers_page import SupplierDialog
 
         for cls, kind, alternate, count in (
-                (CustomerDialog, "customer", "mobile2", 30),
-                (SupplierDialog, "supplier", "phone2", 18)):
+                (CustomerDialog, "customer", "mobile2", 32),
+                (SupplierDialog, "supplier", "phone2", 22)):
             with self.subTest(kind=kind):
                 dlg = own_widget(self, cls(self.session, None))
                 dlg.show()

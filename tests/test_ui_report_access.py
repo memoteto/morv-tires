@@ -101,6 +101,78 @@ class ReportAccessScreenTest(unittest.TestCase):
         self.assertFalse((self.tmp / "c.csv").exists())
         self.assertIsNone(page.table)
 
+    def test_real_cost_permission_revoked_during_layout_refuses_print_before_device(self):
+        from threading import Event, get_ident
+
+        from PySide6.QtCore import QTimer
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.infra import internal_documents, ledger, shop
+        from morv.infra.db.connection import transaction
+        from morv.ui import print_doc, printing, report_export, workers
+
+        day = "2026-12-01"
+        with transaction(self.con):
+            for index in range(350):
+                ledger.post_entry(self.con, self.admin, day, "test", 10000 + index, "قيد اختبار الصلاحية",
+                                  [("1110", 100, 0), ("4110", 0, 100)])
+        session = self.user_session("print_revoke", ["reports.view", "items.cost_view"])
+        page = self.page(session, "journal")
+        page.show()
+        scope = internal_documents.ReportScope("journal", day, day)
+        gui = get_ident()
+        layout_finished, revoked = Event(), Event()
+        errors = []
+
+        def load():
+            self.assertEqual(get_ident(), gui)
+            return (internal_documents.report_table(self.con, session.user, scope),
+                    print_doc.a4_identity(shop.load(self.con)))
+
+        actions = printing.reviewed_report_actions(page, load, session.user.display_name)
+        self.assertGreaterEqual(len(actions.table.rows), printing._REPORT_BACKGROUND_ROWS)
+        original_layout = report_export._layout_parts
+
+        def layout(*args, **kwargs):
+            self.assertNotEqual(get_ident(), gui)
+            yield from original_layout(*args, **kwargs)
+            layout_finished.set()
+            if not revoked.wait(10):
+                raise AssertionError("GUI did not revoke permission before paint")
+
+        timer = QTimer()
+
+        def revoke():
+            if not layout_finished.is_set():
+                return
+            timer.stop()
+            try:
+                self.users.set_permission(self.con, self.admin, self.uid, "items.cost_view", False)
+            except Exception as error:
+                errors.append(error)
+            finally:
+                revoked.set()
+
+        timer.timeout.connect(revoke)
+        path = self.tmp / "revoked-print.pdf"
+        printer = QPrinter()
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(str(path))
+        timer.start(10)
+        try:
+            with patch.object(workers, "SYNC", False), patch.object(report_export, "_layout_parts", layout), \
+                    patch.object(printing, "printer_for", return_value=printer), patch.object(
+                        report_export, "QPainter", wraps=report_export.QPainter) as painter:
+                self.assertFalse(actions.print_document())
+                self.assertTrue(layout_finished.is_set())
+                self.assertTrue(revoked.is_set())
+                self.assertEqual(errors, [])
+                self.assertNotIn("items.cost_view", self.users.permissions(self.con, session.user))
+                painter.assert_not_called()
+                self.assertFalse(path.exists())
+                self.assertIn("صلاحية", page.notice.text())
+        finally:
+            timer.stop()
+
     def test_result_loaded_before_a_revocation_is_dropped_when_it_arrives(self):
         from morv.infra import reports
         from morv.ui.reports_page import _Rows

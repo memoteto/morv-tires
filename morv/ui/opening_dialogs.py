@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QLabel, QLineEdit,
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import ledger, opening_balances
+from morv.infra import internal_documents, ledger, opening_balances
 from morv.infra.opening_balances import OpeningError, OpeningLine
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields
 from morv.ui.document_table import DocumentDraftDialog
@@ -204,6 +204,9 @@ class OpeningTab(QWidget):
                 ("رقم المستند", "تاريخ بدء التشغيل", "عدد الأسطر"), self.document_labels, strict=True)
         ])
         inner.addWidget(self.document_fields)
+        self.document_btn = icon_button("مستند الأرصدة الافتتاحية", "fa6-eye")
+        self.document_btn.clicked.connect(self.open_document)
+        inner.addLayout(action_row(self.document_btn))
         lay.addWidget(status_card)
         entry, body, _ = section_card("إدخال الأرصدة", "cash")
         body.addWidget(muted("تسجيل الأصول والالتزامات وحقوق الملكية عند بدء التشغيل."))
@@ -231,10 +234,30 @@ class OpeningTab(QWidget):
         self.live_id = live[0] if live else None
         self.status.setText("مستند ساري" if live else "لم تُدخل أرصدة افتتاحية بعد.")
         self.document_fields.setVisible(live is not None)
+        self.document_btn.setVisible(live is not None and self.session.can_read("opening.post")
+                                     and self.session.can_read("items.cost_view"))
         for label, value in zip(self.document_labels, live[1:] if live else ("—", "—", "—"), strict=True):
             label.setText(ltr(str(value)))
         self.enter_btn.setEnabled(live is None)
         self.reverse_btn.setEnabled(live is not None)
+
+    def open_document(self) -> None:
+        from morv.infra import shop
+        from morv.infra.db.connection import read_snapshot
+        from morv.ui import print_doc, printing
+
+        identity = self.live_id
+        if identity is None:
+            return
+
+        def load():
+            with read_snapshot(self.session.con):
+                table = internal_documents.opening_voucher(self.session.con, self.session.user, identity)
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        from morv.infra.email_documents import Ref
+
+        printing.open_reviewed_document(self, self.session, load, email_ref=Ref("opening_internal", identity))
 
     def enter(self) -> None:
         if OpeningBalancesDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:

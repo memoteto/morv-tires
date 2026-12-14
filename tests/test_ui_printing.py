@@ -688,6 +688,140 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual("r80", shape_for(_shop_with("r80")).key)
         self.assertEqual("a4", shape_for(_shop_with("nonsense")).key, "an unknown paper falls back")
 
+    def test_large_report_render_keeps_gui_events_and_authorization_on_gui_thread(self):
+        from threading import Event, get_ident
+        from unittest.mock import Mock, patch
+
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.show()
+        table = Table("test", "تقرير كبير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        released = Event()
+        called = []
+
+        def authorize():
+            called.append(get_ident())
+
+        def work():
+            if not released.wait(3):
+                raise AssertionError("GUI event loop did not advance during render")
+            return get_ident()
+
+        with patch.object(workers, "SYNC", False):
+            QTimer.singleShot(40, released.set)
+            worker = printing.render_report(owner, table, work, authorize=authorize)
+            self.assertNotEqual(worker, gui)
+            self.assertEqual(called, [gui])
+            stale = Mock(side_effect=ValueError("تغير التقرير"))
+            never = Mock()
+            with self.assertRaisesRegex(ValueError, "تغير التقرير"):
+                printing.render_report(owner, table, never, authorize=stale)
+            never.assert_not_called()
+
+            def fail():
+                raise OSError("render failed")
+
+            with self.assertRaisesRegex(printing.PrintError, "render failed"):
+                printing.render_report(owner, table, fail)
+            self.assertEqual(printing.render_report(owner, table, lambda: 42), 42)
+
+    def test_render_yield_only_pauses_the_background_thread(self):
+        from threading import get_ident
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, report_export, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.show()
+        table = Table("test", "تقرير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        observed = []
+        actual_sleep = report_export.sleep
+
+        def record(seconds):
+            observed.append((get_ident(), seconds))
+            actual_sleep(seconds)
+
+        with patch.object(report_export, "sleep", record), patch.object(workers, "SYNC", False):
+            report_export._yield_render_thread()
+            self.assertEqual(observed, [])
+
+            def work():
+                report_export._yield_render_thread()
+                return get_ident()
+
+            worker = printing.render_report(owner, table, work)
+            self.assertNotEqual(worker, gui)
+            self.assertEqual(observed, [(worker, report_export._RENDER_YIELD_SECONDS)])
+            self.assertEqual(report_export._RENDER_YIELD_SECONDS, 0.001)
+
+    def test_print_rechecks_live_authorization_after_background_layout(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import get_ident
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        from PySide6.QtPrintSupport import QPrinter
+        from PySide6.QtWidgets import QWidget
+        from morv.infra.reports import Table, TEXT
+        from morv.ui import printing, report_export, workers
+        from tests.qt_app import own_widget
+
+        owner = own_widget(self, QWidget())
+        owner.notice = SimpleNamespace(show_message=Mock())
+        owner.show()
+        table = Table("test", "تقرير", "", ("البيان",), (TEXT,),
+                      (("line", ("بيان",)),) * printing._REPORT_BACKGROUND_ROWS)
+        gui = get_ident()
+        calls = []
+        state = {"laid_out": False, "deny": True}
+
+        def review():
+            self.assertEqual(get_ident(), gui)
+            calls.append(state["laid_out"])
+            if state["laid_out"] and state["deny"]:
+                raise ValueError("سحبت صلاحية التقرير")
+
+        original_layout = report_export._layout_parts
+
+        def layout(*args, **kwargs):
+            self.assertNotEqual(get_ident(), gui)
+            yield from original_layout(*args, **kwargs)
+            state["laid_out"] = True
+
+        actions = printing.ReviewedReportActions(owner, table, _shop(), "2026-12-01 10:00", "", review)
+        with TemporaryDirectory() as folder, patch.object(workers, "SYNC", False), patch.object(
+                report_export, "_layout_parts", layout):
+            path = Path(folder) / "denied.pdf"
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(path))
+            with patch.object(printing, "printer_for", return_value=printer), patch.object(
+                    report_export, "QPainter", wraps=report_export.QPainter) as painter:
+                self.assertFalse(actions.print_document())
+                self.assertEqual(calls, [False, False, True])
+                painter.assert_not_called()
+                self.assertFalse(path.exists())
+                self.assertIn("سحبت صلاحية التقرير", owner.notice.show_message.call_args.args[0])
+                state.update(laid_out=False, deny=False)
+                calls.clear()
+                self.assertTrue(actions.print_document())
+                self.assertEqual(calls, [False, False, True])
+                painter.assert_called_once_with(printer)
+                self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+
     def test_reviewed_report_prints_every_page_and_refuses_stale_data(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
