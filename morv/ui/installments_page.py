@@ -283,8 +283,7 @@ class ContractsPage(ListPage):
         if c.guarantor_name:
             details.append(("الضامن", c.guarantor_name))
         self.summary_details(details)
-        specs = []
-        reminder = None
+        specs, reminders = [], []
         if self.can_edit() and self.stack is not None and paid.remaining_total > 0:
             specs.append(("installment.collect", "تحصيل قسط",
                           lambda: self.stack.open_collect(row_id), "fa6-file-pdf"))
@@ -293,58 +292,38 @@ class ContractsPage(ListPage):
             except WhatsAppError:
                 pass
             else:
-                reminder = ("installment.whatsapp.reminder", "تذكير عبر واتساب",
-                            lambda: self.preview_whatsapp(row_id), "fa6-whatsapp")
+                reminders.append(("installment.whatsapp.reminder", "واتساب",
+                                  lambda: self.preview_whatsapp(row_id), True, "fa6-whatsapp"))
         from morv.ui.email_documents import can_open, open_documents
-        if self.can_edit():
-            specs.append(("installment.receipts.history", "كشف حساب العقد",
-                          lambda: self.preview_receipts(row_id), "fa6-clock"))
-        else:
-            specs.append(("installment.statement.print", "كشف حساب العقد",
-                          lambda: self.preview_statement(row_id), "fa6-file-pdf"))
-        if reminder is not None:
-            specs.append(reminder)
+        specs.append(("installment.receipts.history", "كشف حساب العقد",
+                      lambda: self.preview_receipts(row_id), "fa6-clock"))
         reminder_kinds = ("installment_reminder",)
         if can_open(self.session, "installment_schedule", row_id, kinds=reminder_kinds):
-            specs.append(("installment.email.documents", "تذكير بالبريد",
-                          lambda: open_documents(self, self.session, "installment_schedule", row_id,
-                                                 kinds=reminder_kinds), "fa6-envelope"))
+            reminders.append(("installment.email.documents", "البريد الإلكتروني",
+                              lambda: open_documents(self, self.session, "installment_schedule", row_id,
+                                                     kinds=reminder_kinds), True, "fa6-envelope"))
         self.record_feature_actions(specs, more=("المزيد", "fa6-chevron-left", [
-            ("installment.contract.print", "العقد فقط", lambda: self.preview_contract(row_id), True, "fa6-file-pdf"),
-            ("installment.bundle.print", "العقد مع جدول الأقساط الأصلي",
-             lambda: self.preview_contract(row_id, combined=True), True, "fa6-calendar"),
-            ("installment.original_schedule.print", "جدول الأقساط الأصلي",
-             lambda: self.preview_contract(row_id, original_schedule=True), True, "fa6-calendar"),
-        ]), compact=True, spaced_icons=True)
+            ("installment.contract.print", "مستندات العقد", lambda: self.preview_contract(row_id),
+             True, "fa6-file-pdf"),
+        ]), groups=(("تذكير بالسداد", "fa6-bell", reminders),), compact=True, spaced_icons=True)
 
     def preview_statement(self, contract_id):
         from morv.ui import printing
         printing.open_installment_statement(self, self.session, contract_id)
 
     def preview_contract(self, contract_id, *, combined=False, original_schedule=False):
-        from morv.infra import shop
-        from morv.ui import print_doc, printing
-        from morv.infra.db.connection import read_snapshot
-        from morv.infra.email_documents import Ref
-
-        def load():
-            with read_snapshot(self.session.con):
-                if not self.session.can_read("installments.manage"):
-                    raise ValueError("لا تملك صلاحية الاطلاع على العقد")
-                contract = installment_view.get_contract(self.session.con, contract_id)
-                doc = printing.shared_document(kind, contract)
-                return doc, print_doc.a4_identity(shop.load(self.session.con))
+        from morv.ui import printing
 
         kind = ("installment_original_schedule" if original_schedule else
                 "installment_bundle" if combined else "installment_contract")
-        printing.open_reviewed_document(self, self.session, load, email_ref=Ref(kind, contract_id))
+        printing.open_installment_documents(self, self.session, contract_id, initial=kind)
 
     def preview_receipts(self, contract_id):
         from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
         from morv.ui.widgets import info
 
-        if not self.can_edit():
-            info(self, "سجل التحصيلات", "لا تملك صلاحية عرض التحصيلات", error=True)
+        if not self.session.can_read("installments.manage"):
+            info(self, "كشف حساب العقد", "لا تملك صلاحية عرض التحصيلات", error=True)
             return
         dialog = InstallmentReceiptsDialog(self.session, contract_id, self)
         try:
