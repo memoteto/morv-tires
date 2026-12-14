@@ -1,25 +1,22 @@
 """One permission-scoped account register for customers and suppliers."""
-from datetime import date
-
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QSizePolicy
+from PySide6.QtWidgets import QComboBox, QDialog, QSizePolicy
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import party_account, party_ledger, shared_documents, shop
 from morv.infra.db.connection import DatabaseFailure, read_snapshot
 from morv.infra.email_documents import Ref
-from morv.ui import icons, print_doc, printing, tokens
+from morv.ui import print_doc, printing, tokens
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.customer_statement_dialog import PartyStatementPanel
-from morv.ui.document_table import PagedDocumentTableDialog
+from morv.ui.document_table import AccountFiltersMixin, PagedDocumentTableDialog
 from morv.ui.modal import Modal
 from morv.ui.party_account_documents import open_record
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.table_model import TupleModel
 from morv.ui.table_sort import DateHeaderOrder
-from morv.ui.widgets import (DateEdit, danger_button, field, icon_button, menu_button, muted,
-                             primary_button)
+from morv.ui.widgets import danger_button, field, icon_button, menu_button, muted
 from morv.ui.workers import run_async
 
 
@@ -53,7 +50,7 @@ class PartyStatementDialog(Modal):
         self.add_close_footer()
 
 
-class PartyAccountDialog(PagedDocumentTableDialog):
+class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin, PagedDocumentTableDialog):
     release_on_close = True
 
     def __init__(self, session, party, party_id, name, parent=None):
@@ -82,32 +79,18 @@ class PartyAccountDialog(PagedDocumentTableDialog):
             label.parentWidget().setToolTip("الرصيد الحالي لا يتغير بتصفية المستندات")
         self.period_metrics = ({caption: metrics[caption] for caption in self.period_captions}
                                if party == "supplier" else {})
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("بحث عن مستند…")
-        self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته")
-        self.search.setClearButtonEnabled(True)
-        self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
-                              QLineEdit.ActionPosition.LeadingPosition)
+        self.init_account_filters()
         self.mode_filter = QComboBox()
         default_mode = "all" if party == "customer" else "2110"
         self.mode_filter.addItem(party_ledger.MODES[default_mode], default_mode)
         self.kind_filter = QComboBox()
         self.kind_filter.addItem("جميع العمليات", "")
-        self.period_filter = QComboBox()
-        for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
-                           ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
-            self.period_filter.addItem(label, key)
         self.body.addWidget(AdaptiveFields([
             field("نوع الحساب", self.mode_filter), field("نوع العملية", self.kind_filter),
             field("البحث", self.search), field("الفترة الزمنية", self.period_filter),
         ], max_columns=4, column_weights=(2, 2, 4, 2),
             minimum_width=tokens.LAYOUT["filter_min"], fit_individual_columns=True))
-        self.date_from, self.date_to = DateEdit(), DateEdit()
-        self.date_from.setText(date.today().replace(day=1).isoformat())
-        self.date_to.setText(date.today().isoformat())
-        self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
         self.body.addWidget(self.dates)
-        self.dates.hide()
         if not self.period_metrics:
             self.period_metrics = self.add_document_metrics(
                 [(caption, "—") for caption in self.period_captions], columns=4, adaptive=True)
@@ -120,17 +103,10 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                                          multiline_rows=True)
         self.date_order = DateHeaderOrder(self.view, (0,), self.reset_filter)
         self.contract_button = menu_button("مستندات العقد", [
-            ("العقد", lambda: self.preview_selected(contract_kind="installment_contract"), True),
-            ("جدول الأقساط الأصلي", lambda: self.preview_selected(contract_kind="installment_original_schedule"), True),
-            ("العقد والجدول", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
-            ("كشف حالة السداد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
+            ("مستندات العقد", lambda: self.preview_selected(contract_kind="installment_bundle"), True),
+            ("كشف حساب العقد", lambda: self.preview_selected(contract_kind="installment_schedule"), True),
         ], "fa6-eye")
-        self.print_button = primary_button("طباعة", "fa6-print", readable_disabled_icon=True)
-        self.print_button.clicked.connect(self.print_statement)
-        self.download_button, self.download_actions = printing.document_menu(
-            self, "تحميل", "fa6-download", printing.report_download_entries(self.save_statement, single_page=False))
-        self.download_button.menu().aboutToShow.connect(self._refresh_download_options)
-        self.send_button, self.send_actions = None, {}
+        self.init_account_actions()
         self.reverse_btn = danger_button("عكس المستند")
         self.reverse_btn.clicked.connect(self.reverse_selected)
         close = self.add_page_footer(self.print_button, extra_actions=(self.download_button,),
@@ -202,22 +178,6 @@ class PartyAccountDialog(PagedDocumentTableDialog):
         self.offset = 0
         self.dates.setVisible(self.period_filter.currentData() == "custom")
         self.reload()
-
-    def _period(self):
-        period = self.period_filter.currentData()
-        today = date.today()
-        if period == "today":
-            return today.isoformat(), today.isoformat()
-        if period == "month":
-            return today.replace(day=1).isoformat(), today.isoformat()
-        if period == "previous":
-            from datetime import timedelta
-
-            last = today.replace(day=1) - timedelta(days=1)
-            return last.replace(day=1).isoformat(), last.isoformat()
-        if period == "custom":
-            return self.date_from.text(), self.date_to.text()
-        return "", ""
 
     def reload(self):
         self._data = None
@@ -364,50 +324,6 @@ class PartyAccountDialog(PagedDocumentTableDialog):
                 return table, print_doc.a4_identity(shop.load(self.session.con))
 
         return load, ref
-
-    def statement_report_actions(self):
-        load, _ref = self._statement_context()
-        return printing.reviewed_report_actions(self, load, self.session.user.display_name)
-
-    def _enable_statement_actions(self, enabled):
-        self.print_button.setEnabled(enabled)
-        self.download_button.setEnabled(enabled)
-        if self.send_button is not None:
-            self.send_button.setEnabled(enabled)
-
-    def _refresh_download_options(self):
-        image = self.download_actions["صورة PNG"]
-        try:
-            single_page = self.statement_report_actions().page_count == 1
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-            single_page = False
-        image.setEnabled(single_page)
-        image.setToolTip("" if single_page else "المستند متعدد الصفحات؛ احفظ PDF")
-
-    def save_statement(self, kind):
-        try:
-            self.statement_report_actions().save_document(kind)
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-
-    def print_statement(self):
-        try:
-            if self.statement_report_actions().print_document():
-                self.notify("تمت طباعة المستند")
-        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
-            self.notice.show_message(str(error))
-
-    def _refresh_sharing(self):
-        if self.send_button is not None:
-            self.footer_layout.removeWidget(self.send_button)
-            self.send_button.hide()
-            self.send_button.deleteLater()
-        load, ref = self._statement_context()
-        entries = printing.reviewed_sharing_entries(self, self.session, load, email_ref=ref)
-        self.send_button, self.send_actions = printing.document_menu(self, "إرسال", "fa6-share-nodes", entries)
-        if self.send_button is not None:
-            self.footer_layout.insertWidget(self.footer_layout.indexOf(self.download_button) + 1, self.send_button)
 
     def reverse_selected(self):
         row = self._selected_document()

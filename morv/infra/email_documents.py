@@ -180,7 +180,8 @@ def prepare(con, by, ref, *, check_only=False):
     if not isinstance(ref, Ref) or ref.kind not in KINDS:
         raise EmailError("نوع المستند غير مدعوم")
     _id(ref.id)
-    if (ref.kind in shared_documents.ACCOUNT_MODES) != (ref.account_scope is not None):
+    if ref.kind != "installment_schedule" and (
+            (ref.kind in shared_documents.ACCOUNT_MODES) != (ref.account_scope is not None)):
         raise EmailError("نطاق كشف الحساب غير صالح لهذا المستند")
     if (ref.kind == "internal_report") != (ref.report_scope is not None):
         raise EmailError("نطاق التقرير غير صالح")

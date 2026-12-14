@@ -616,7 +616,7 @@ class ListPage(QWidget):
         return button
 
     def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False,
-                               compact=False) -> None:
+                               compact=False, groups=()) -> None:
         """Place registered actions, optionally selecting one primary and a shared secondary menu.
 
         Compact secondary entries accept an optional fifth field for the icon name.
@@ -624,8 +624,10 @@ class ListPage(QWidget):
         if compact:
             if primary is not None:
                 raise ValueError("Compact record actions require registered primary candidates")
-            self._compact_record_actions(specs, more=more, spaced_icons=spaced_icons)
+            self._compact_record_actions(specs, more=more, spaced_icons=spaced_icons, groups=groups)
             return
+        if groups:
+            raise ValueError("Grouped actions require a compact record menu")
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
         if more is not None:
@@ -647,7 +649,7 @@ class ListPage(QWidget):
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
 
-    def _compact_record_actions(self, specs, *, more, spaced_icons):
+    def _compact_record_actions(self, specs, *, more, spaced_icons, groups=()):
         host = placement.list_action_host(type(self))
         icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
         def compact_icon(name):
@@ -672,8 +674,18 @@ class ListPage(QWidget):
                 placement.validate_list_action(feature, *host, "record_actions")
             entries.extend((f, t, c, enabled, compact_icon(rest[0] if rest else None))
                            for f, t, c, enabled, *rest in secondary)
+        for title, icon, children in groups:
+            for feature, *_ in children:
+                placement.validate_list_action(feature, *host, "record_actions")
+            if len(children) == 1:
+                feature, label, callback, enabled, name = children[0]
+                entries.append((feature, f"{title} — {label}", callback, enabled, compact_icon(name)))
+            elif children:
+                nested = tuple((label, callback, enabled, compact_icon(name))
+                               for _, label, callback, enabled, name in children)
+                entries.append((None, title, nested, any(child[2] for child in nested), compact_icon(icon)))
         if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
-            if len(entries) == 1:
+            if len(entries) == 1 and not isinstance(entries[0][2], tuple):
                 feature, title, callback, enabled, icon = entries[0]
                 if feature in {"customer.toggle", "supplier.toggle", "inventory.item.toggle"}:
                     button = danger_button(title, icon)
@@ -683,11 +695,19 @@ class ListPage(QWidget):
                 button.clicked.connect(lambda _checked=False, fn=callback: fn())
                 buttons.append(button)
             else:
-                menu = menu_button("المزيد", [(t, c, enabled) for _, t, c, enabled, _ in entries],
-                                   "fa6-chevron-left", compact_record=True)
-                for action, entry in zip(menu.menu().actions(), entries, strict=True):
-                    action.setIcon(icons.icon(entry[-1], tokens.ICON_MUTED, 18))
-                    action.setIconVisibleInMenu(True)
+                from morv.ui.printing import _document_menu_actions
+
+                menu = menu_button("المزيد", [], "fa6-chevron-left", compact_record=True)
+                for _, label, callback, enabled, icon in entries:
+                    if isinstance(callback, tuple):
+                        nested = menu.menu().addMenu(label)
+                        nested.setEnabled(enabled)
+                        _document_menu_actions(nested, callback)
+                        action = nested.menuAction()
+                        action.setIcon(icons.icon(icon, tokens.ICON_MUTED, 18))
+                        action.setIconVisibleInMenu(True)
+                    else:
+                        _document_menu_actions(menu.menu(), [(label, callback, enabled, icon)])
                 buttons.append(menu)
         if spaced_icons:
             for button in buttons:

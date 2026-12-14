@@ -989,7 +989,8 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
     history = InstallmentReceiptsDialog(session, contract.id, win)
     try:
         history.show()
-        app.processEvents()
+        history.tabs.setCurrentIndex(1)
+        _settle(app)
         history.view.columns.reflow()
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
@@ -1004,6 +1005,7 @@ def _capture_installment_contract(win, session, app, out, tag, report, screen_h)
         if history.selected() is None or history.selected().id != payment.id:
             raise RuntimeError("audit: posted receipt is missing from the history")
         history.tabs.setCurrentIndex(0)
+        _settle(app)
         _capture_checked(history, app, out, f"dlg_installment_statement_{tag}", report,
                          dialog=True, screen_h=screen_h)
         history.tabs.setCurrentIndex(1)

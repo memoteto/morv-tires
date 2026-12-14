@@ -114,6 +114,44 @@ def opening_identity(con, party, party_id, opening_id):
     return row[0]
 
 
+def installment_statement_rows(view, scope):
+    """One read-only selection for the contract account table and every output."""
+    if (type(scope) is not AccountScope or type(scope.oldest) is not bool
+            or any(type(value) is not str for value in (scope.start, scope.end, scope.kind, scope.query))
+            or scope.kind):
+        raise ValueError("نطاق كشف العقد غير صالح")
+    # A due date is a scheduled obligation, not the posting date of a journal entry.
+    try:
+        start, end = (date.fromisoformat(value).isoformat() if value else ""
+                      for value in (scope.start, scope.end))
+    except ValueError as error:
+        raise ValueError("تاريخ استحقاق غير صالح") from error
+    if start and end and start > end:
+        raise ValueError("تاريخ البداية بعد تاريخ النهاية")
+    query = scope.query.strip().casefold()
+    rows = (row for row in view.rows
+            if (not start or row.due_date >= start) and (not end or row.due_date <= end)
+            and (not query or any(query in value.casefold() for value in (
+                str(row.no), row.due_date, row.status))))
+    return tuple(sorted(rows, key=lambda row: (row.due_date, row.no), reverse=not scope.oldest))
+
+
+def installment_statement_table(view, scope):
+    rows = installment_statement_rows(view, scope)
+    subtitle = (f"{view.customer_name} · فاتورة {view.sale_number} · "
+                f"{scope.start or 'بداية المدة'} — {scope.end or 'نهاية المدة'}")
+    if scope.query.strip():
+        subtitle += " · بحث: " + scope.query.strip()
+    subtitle += " · حالة السداد الحالية"
+    lines = tuple(("line", (str(r.no), r.due_date, r.amount, r.paid, r.remaining, r.status)) for r in rows)
+    totals = ("", "", sum(r.amount for r in rows), sum(r.paid for r in rows),
+              sum(r.remaining for r in rows), "إجمالي الأقساط المعروضة")
+    return reports.Table("installment_schedule", f"كشف حساب عقد التقسيط {view.number}", subtitle,
+                         ("القسط", "الاستحقاق", "المبلغ", "المسدّد", "المتبقي", "الحالة"),
+                         (reports.CODE, reports.DATE, reports.MONEY, reports.MONEY, reports.MONEY, reports.TEXT),
+                         lines + (("grand", totals),), stretch=5)
+
+
 def resolve(con, kind, identity, *, by=None, account_scope=None):
     if type(kind) is not str or kind not in KINDS or type(identity) is not int or identity <= 0:
         raise ValueError("هوية المستند غير صالحة")
@@ -123,6 +161,11 @@ def resolve(con, kind, identity, *, by=None, account_scope=None):
                                     mode=ACCOUNT_MODES[kind], start=account_scope.start, end=account_scope.end,
                                     kind=account_scope.kind, query=account_scope.query, oldest=account_scope.oldest)
         return party_id, number, table
+    if kind == "installment_schedule" and account_scope is not None:
+        users.require(con, by, "installments.manage", ValueError)
+        party, = _one(con, "SELECT customer_id FROM installment_contracts WHERE id=?", (identity,))
+        view = installment_view.collection_view(con, identity)
+        return party, view.number, installment_statement_table(view, account_scope)
     if account_scope is not None:
         raise ValueError("نطاق كشف الحساب لا يخص هذا المستند")
     if kind == "purchase_invoice":

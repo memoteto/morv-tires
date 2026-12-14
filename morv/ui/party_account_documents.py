@@ -25,8 +25,26 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 ) if record.variant == "reversal" else kind
         open_supplier_payment_document(parent, session, party_id, code, identity)
         return
-    if kind == "installment_contract" and contract_kind not in _CONTRACT_KINDS:
-        raise ValueError("نوع مستند التقسيط غير صالح")
+    if kind == "installment_contract":
+        if contract_kind not in _CONTRACT_KINDS:
+            raise ValueError("نوع مستند التقسيط غير صالح")
+
+        def validate():
+            fresh = party_account.record(session.con, session.user, party, party_id, record.key)
+            if fresh != record or not party_account.can_preview(session.con, session.user, party, fresh):
+                raise ValueError("تغير المستند أو صلاحية عرضه؛ حدّث الحساب")
+
+        if contract_kind != "installment_schedule":
+            printing.open_installment_documents(parent, session, identity, initial=contract_kind, validate=validate)
+            return
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        validate()
+        dialog = InstallmentReceiptsDialog(session, identity, parent)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+        return
 
     def load():
         with read_snapshot(session.con):
@@ -44,11 +62,6 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 if doc.party_id != party_id:
                     raise ValueError("المستند لا يخص هذا الحساب")
                 return return_table(doc), print_doc.a4_identity(shop_data)
-            if kind == "installment_contract":
-                doc = (installment_view.collection_view(session.con, identity)
-                       if contract_kind == "installment_schedule"
-                       else installment_view.get_contract(session.con, identity))
-                return printing.shared_document(contract_kind, doc), print_doc.a4_identity(shop_data)
             if kind == "installment_receipt":
                 doc = installment_view.payment_receipt(session.con, session.user, identity)
                 if doc.customer_id != party_id:
@@ -65,7 +78,7 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                Ref(f"{party}_opening_balance", shared_documents.opening_identity(
                    session.con, party, party_id, identity)))
     else:
-        ref = Ref(contract_kind if kind == "installment_contract" else kind, identity)
+        ref = Ref(kind, identity)
     wa_ref = ((kind, identity, party_id)
               if kind in ("sale_return", "purchase_return", "installment_receipt") else None)
     printing.open_reviewed_document(parent, session, load, email_ref=ref, whatsapp_ref=wa_ref)

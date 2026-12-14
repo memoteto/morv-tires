@@ -4,6 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from morv.core.text import norm_ar
 from morv.infra import installment_clauses, users
 from morv.infra.db.connection import read_snapshot
 from contextlib import nullcontext
@@ -200,7 +201,8 @@ def payment_receipt(con, by, payment_id):
         return ReceiptDocument("installment_receipt", *row[:-2], allocations, at=row[-1])
 
 
-def payment_receipts(con, by, contract_id, *, offset=0, limit=100):
+def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
+                     oldest=None, start="", end="", query=""):
     with nullcontext() if con.in_transaction else read_snapshot(con):
         users.require(con, by, "installments.manage", ReceiptError)
         if (type(contract_id) is not int or contract_id <= 0 or type(offset) is not int or offset < 0
@@ -208,8 +210,34 @@ def payment_receipts(con, by, contract_id, *, offset=0, limit=100):
             raise ReceiptError("مرجع سجل التحصيل غير صالح")
         if not con.execute("SELECT 1 FROM installment_contracts WHERE id=?", (contract_id,)).fetchone():
             raise ReceiptError("العقد غير موجود")
-        ids = con.execute("SELECT id FROM installment_payments WHERE contract_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                          (contract_id, limit, offset)).fetchall()
+        if oldest is not None and type(oldest) is not bool:
+            raise ReceiptError("ترتيب التاريخ غير صالح")
+        if any(type(value) is not str for value in (start, end, query)):
+            raise ReceiptError("نطاق سجل التحصيل غير صالح")
+        from morv.infra.party_ledger import _dates
+        start, end = _dates(start, end)
+        where, params = ["contract_id=?"], [contract_id]
+        if start:
+            where.append("payment_date>=?")
+            params.append(start)
+        if end:
+            where.append("payment_date<=?")
+            params.append(end)
+        if query.strip():
+            query = query.strip()
+            normalized = norm_ar(query)
+            matches = tuple(method for method, label in METHOD_LABELS.items()
+                            if normalized and normalized in norm_ar(label))
+            filters = ["instr(number,?)>0", "instr(payment_date,?)>0", "instr(method,?)>0"]
+            params.extend([query] * 3)
+            if matches:
+                filters.append("method IN (" + ",".join("?" for _ in matches) + ")")
+                params.extend(matches)
+            where.append("(" + " OR ".join(filters) + ")")
+        direction = "ASC" if oldest else "DESC"
+        order = "id DESC" if oldest is None else f"payment_date {direction}, id {direction}"
+        ids = con.execute("SELECT id FROM installment_payments WHERE " + " AND ".join(where)
+                          + f" ORDER BY {order} LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
         return tuple(payment_receipt(con, by, identity) for (identity,) in ids)
 
 

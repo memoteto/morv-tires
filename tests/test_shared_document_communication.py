@@ -168,6 +168,203 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                     finally:
                         dispose(dlg, app)
 
+    def test_contract_statement_scope_matches_both_channels_and_stale_scope_is_refused(self):
+        from morv.infra import installment_view
+
+        identity = self.contract.id
+        kind = "installment_schedule"
+        view = installment_view.collection_view(self.con, identity)
+        self.grant(kind, self.c)
+        for scope in (shared_documents.AccountScope(oldest=True),
+                      shared_documents.AccountScope(oldest=False),
+                      shared_documents.AccountScope(start=view.rows[0].due_date,
+                                                    end=view.rows[0].due_date, oldest=True)):
+            ref = email_documents.Ref(kind, identity, account_scope=scope)
+            before = self.snapshot()
+            local = shared_documents.installment_statement_table(view, scope)
+            email = email_documents.prepare(self.con, self.admin, ref)
+            wa = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+                self.c.id, self.c.mobile, account_scope=scope)
+            self.assertEqual(local, email.document)
+            self.assertEqual(local, wa.document)
+            self.assertEqual(email.party_id, self.c.id)
+            self.assertEqual(self.snapshot(), before)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+                    self.c.id + 1, self.c.mobile, account_scope=scope)
+        scope = shared_documents.AccountScope(oldest=False)
+        old = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+            self.c.id, self.c.mobile, account_scope=scope)
+        installments.collect_payment(self.con, self.admin, request_key="scoped-contract-collection",
+                                     contract_id=identity, amount=1000, method="cash")
+        before = self.snapshot()
+        with self.assertRaises(WhatsAppError):
+            whatsapp_history.begin(self.con, self.admin, old)
+        self.assertEqual(self.snapshot(), before)
+
+    @require_qt()
+    def test_future_contract_filter_real_outputs_and_nonshrinking_geometry(self):
+        from decimal import Decimal
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from time import perf_counter
+        from unittest.mock import patch
+
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_from_string
+        from PySide6.QtCore import QDate
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.infra import installment_view, reports
+        from morv.ui import printing, report_export, theme
+        from morv.ui.email_documents import _make_pdf, _render
+        from morv.ui.session import Session
+        from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        from tests.qt_app import get_app, own_widget
+        from tools.ui_audit import _settle
+
+        app = get_app()
+        self.addCleanup(theme.apply, app)
+        session = Session(self.con, self.admin)
+        kind, identity = "installment_schedule", self.contract.id
+        self.grant(kind, self.c)
+        view = installment_view.collection_view(self.con, identity)
+        before = self.snapshot()
+        for dark in (False, True):
+            theme.apply(app, dark=dark)
+            with self.subTest(dark=dark), TemporaryDirectory() as folder:
+                start = perf_counter()
+                dlg = own_widget(self, InstallmentReceiptsDialog(session, identity))
+                dlg.show()
+                _settle(app)
+                open_ms = (perf_counter() - start) * 1000
+                initial = dlg.size()
+                self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+                self.assertGreater(dlg.date_to.maximumDate(), QDate.currentDate())
+                dlg.date_from.setText(view.rows[0].due_date)
+                dlg.date_to.setText(view.rows[-1].due_date)
+                dlg.period_filter.setCurrentIndex(dlg.period_filter.findData("custom"))
+                _settle(app)
+                dlg.statement_view.horizontalHeader().sectionClicked.emit(1)
+                _settle(app)
+                self.assertEqual(tuple(r.due_date for r in dlg.statement_model.rows),
+                                 tuple(r.due_date for r in view.rows))
+                load, ref = dlg._statement_context()
+                expected, _ = load()
+                email = email_documents.prepare(self.con, self.admin, ref)
+                wa = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity,
+                    self.c.id, self.c.mobile, account_scope=ref.account_scope)
+                self.assertEqual(expected, email.document)
+                self.assertEqual(expected, wa.document)
+                self.assertEqual(_render(email), expected)
+                self.assertTrue(_make_pdf(email, expected).startswith(b"%PDF"))
+                wa_dlg = own_widget(self, SharedDocumentWhatsAppPreview(session, kind, identity,
+                    self.c.id, account_scope=ref.account_scope))
+                wa_dlg.phone.setCurrentIndex(1)
+                with wa_dlg._attachment(wa_dlg.prepared) as (prepared, path):
+                    self.assertEqual(prepared.document, expected)
+                    self.assertTrue(path.read_bytes().startswith(b"%PDF"))
+                wa_dlg.close()
+
+                saved, printed, workbook_path = (Path(folder) / name for name in
+                    ("saved.pdf", "printed.pdf", "saved.xlsx"))
+                printer = QPrinter()
+                printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+                printer.setOutputFileName(str(printed))
+                with patch.object(printing.ReportPreview, "exec") as obsolete, patch(
+                        "morv.ui.printing.QFileDialog.getSaveFileName", return_value=(str(saved), "PDF")), patch(
+                        "morv.ui.report_export.export_pdf", wraps=report_export.export_pdf) as export, patch(
+                        "morv.ui.printing.printer_for", return_value=printer), patch(
+                        "morv.ui.report_export.paint_device", wraps=report_export.paint_device) as paint:
+                    dlg.download_actions["PDF"].trigger()
+                    export.assert_called_once()
+                    self.assertEqual(export.call_args.args[0], expected)
+                    paint.reset_mock()
+                    dlg.print_button.click()
+                    paint.assert_called_once()
+                    self.assertEqual(paint.call_args.args[0], expected)
+                    obsolete.assert_not_called()
+                self.assertTrue(saved.read_bytes().startswith(b"%PDF"))
+                self.assertTrue(printed.read_bytes().startswith(b"%PDF"))
+                with patch("morv.ui.printing.QFileDialog.getSaveFileName",
+                           return_value=(str(workbook_path), "Excel")):
+                    dlg.download_actions["Excel"].trigger()
+                workbook = load_workbook(workbook_path)
+                try:
+                    sheet = workbook.active
+                    header = coordinate_from_string(sheet.freeze_panes)[1] - 1
+                    self.assertEqual(tuple(c.value for c in sheet[header]), expected.headers)
+                    self.assertEqual(sheet.max_row, header + len(expected.rows))
+                    for row, (_, values) in enumerate(expected.rows, start=header + 1):
+                        for col, (value, field) in enumerate(zip(values, expected.kinds, strict=True), start=1):
+                            cell = sheet.cell(row, col)
+                            if field == reports.MONEY and type(value) is int:
+                                self.assertEqual(Decimal(str(cell.value)) * 100, value)
+                            elif value in (None, ""):
+                                self.assertIn(cell.value, (None, ""))
+                            else:
+                                self.assertEqual(cell.value, str(value))
+                finally:
+                    workbook.close()
+                dlg.tabs.setCurrentIndex(1)
+                _settle(app)
+                self.assertEqual(dlg.date_to.maximumDate(), QDate.currentDate())
+                self.assertEqual(dlg.period_filter.currentData(), "all")
+                self.assertIsNotNone(dlg._data)
+                self.assertGreaterEqual(dlg.height(), initial.height())
+                self.assertEqual(dlg.width(), initial.width())
+                self.assertTrue(dlg.screen().availableGeometry().contains(dlg.frameGeometry()))
+                print(f"MORV-455-ACCOUNT dark={dark} open_ms={open_ms:.2f} "
+                      f"initial={initial.width()}x{initial.height()} "
+                      f"receipts={dlg.width()}x{dlg.height()}", flush=True)
+                dlg.tabs.setCurrentIndex(0)
+                _settle(app)
+                self.assertGreater(dlg.date_to.maximumDate(), QDate.currentDate())
+                dlg.close()
+        self.assertEqual(self.snapshot(), before)
+
+    @require_qt()
+    def test_contract_selector_rebinds_both_communication_channels(self):
+        from unittest.mock import patch
+        from morv.ui import printing
+        from morv.ui.email_documents import _render
+        from morv.ui.session import Session
+        from tests.qt_app import get_app
+
+        get_app()
+        session = Session(self.con, self.admin)
+        kinds = ("installment_contract", "installment_original_schedule", "installment_bundle")
+        for kind in kinds:
+            self.grant(kind, self.c)
+        before = self.snapshot()
+
+        def inspect(dialog):
+            stale = dialog._review_document
+            for kind in kinds:
+                dialog.source.setCurrentIndex(dialog.source.findData(kind))
+                self.assertEqual(dialog.kind, kind)
+                self.assertEqual(set(dialog.share_actions), {"البريد الإلكتروني", "واتساب"})
+                expected = email_documents.prepare(self.con, self.admin,
+                    email_documents.Ref(kind, self.contract.id))
+                self.assertEqual(dialog.doc, _render(expected))
+                with patch("morv.ui.email_documents.open_ref") as mail, patch(
+                        "morv.ui.whatsapp_documents.open_shared_whatsapp") as wa:
+                    # Refresh the menu while patched so its captured callbacks use the spies.
+                    dialog._refresh_variant_sharing()
+                    dialog.share_actions["البريد الإلكتروني"].trigger()
+                    dialog.share_actions["واتساب"].trigger()
+                    mail.assert_called_once_with(dialog, session, expected.ref)
+                    wa.assert_called_once_with(dialog, session, kind, self.contract.id, self.c.id)
+            with self.assertRaises(ValueError):
+                stale()
+            return 0
+
+        with patch.object(printing.ReviewedDocumentVariants, "exec", autospec=True,
+                          side_effect=inspect) as opened:
+            printing.open_installment_documents(None, session, self.contract.id)
+            opened.assert_called_once()
+        self.assertEqual(self.snapshot(), before)
+
     def test_scoped_account_documents_share_exact_reports_and_revalidate(self):
         from morv.core.email_policy import EmailError
 
