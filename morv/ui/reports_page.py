@@ -350,13 +350,14 @@ class ReportsPage(ListPage):
         self._set_exporting(True)
 
         def done(result, err):
-            self._check_access()
-            self._set_exporting(False)
             try:
+                self._check_access()
                 if not err and on_ok is not None:
                     on_ok(result)
             except Exception as e:
                 err = str(e) or type(e).__name__
+            finally:
+                self._set_exporting(False)
             if err:
                 self.count_label.setText(f"تعذّر التصدير: {err}")
 
@@ -426,7 +427,7 @@ class ReportsPage(ListPage):
         self._document_action(True)
 
     def _export_with(self, path, render) -> None:
-        if not self._guarded(self.table):
+        if self._exporting or not self._guarded(self.table):
             return
         actor = self.session.user
 

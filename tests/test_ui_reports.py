@@ -687,27 +687,37 @@ class ReportsPageTest(unittest.TestCase):
         stamp = "2026-11-28 19:45"
         rect = report_export._page_layout(table).paintRectPixels(report_export._DPI)
         layouts = list(report_export._layout_parts(table, branding, stamp, "مدير", rect.width(), rect.height()))
-        widths = [tuple(c.rawValue() for c in body.rootFrame().childFrames()[-1].format().columnWidthConstraints())
-                  for body, _, _, _ in layouts]
-        self.assertTrue(widths[0])
-        self.assertTrue(all(w == widths[0] for w in widths))
-        for part, (body, _, _, _) in zip(parts, layouts, strict=True):
+        for index, (part, (body, _, _, _)) in enumerate(zip(parts, layouts, strict=True)):
             grid = body.rootFrame().childFrames()[-1]
             self.assertEqual(grid.rows(), len(part.rows) + 1)
+            self.assertEqual(grid.columns(), len(table.headers))
             self.assertEqual(grid.format().headerRowCount(), 1)
-            self.assertIn(part.rows[0][1][1], body.toPlainText())
-            self.assertIn(part.rows[-1][1][1], body.toPlainText())
+            text = body.toPlainText()
+            self.assertEqual(table.title in text, index == 0)
+            for _, cells in part.rows:
+                self.assertIn(cells[1], text)
         pages = sum(count for _, _, _, count in layouts)
         self.assertEqual(report_export.preview_page_count(table, shop=branding, printed_at=stamp,
                                                          operator="مدير"), pages)
+        prepared = []
         with TemporaryDirectory() as folder, patch.object(
-                report_export, "_footer_html", wraps=report_export._footer_html) as footer:
+                report_export, "_footer_html", wraps=report_export._footer_html) as footer, patch.object(
+                report_export, "_page_documents", wraps=report_export._page_documents) as layout:
             path = Path(folder) / "complete.pdf"
-            report_export.export_pdf(table, str(path), shop=branding, printed_at=stamp, operator="مدير")
+            report_export.export_pdf(table, str(path), shop=branding, printed_at=stamp, operator="مدير",
+                                     on_preview=prepared.append)
             numbered = [(call.args[2], call.args[3]) for call in footer.call_args_list
                         if call.args[2] != 999999]
-            self.assertEqual(numbered, [(i, pages) for i in range(1, pages + 1)])
+            self.assertEqual(numbered, [(1, pages)] + [(i, pages) for i in range(1, pages + 1)])
             self.assertTrue(path.read_bytes().startswith(b"%PDF-"))
+            self.assertEqual(layout.call_count, len(parts))
+            self.assertEqual(len(prepared), 1)
+            count, render = prepared[0]
+            self.assertEqual(count, pages)
+            self.assertFalse(render(0).isNull())
+            self.assertEqual(layout.call_count, len(parts))
+            self.assertFalse(render(pages - 1).isNull())
+            self.assertEqual(layout.call_count, len(parts) + 1)
         with patch.object(report_export, "_footer_html", wraps=report_export._footer_html) as footer:
             image = report_export.preview_image(table, shop=branding, printed_at=stamp,
                                                 operator="مدير", page_index=pages - 1)
@@ -716,6 +726,24 @@ class ReportsPageTest(unittest.TestCase):
                               if call.args[2] != 999999], [(pages, pages)])
             y = round(rect.height() - layouts[-1][2] - 5)
             self.assertEqual(image.pixelColor(rect.width() // 2, y), QColor(tokens.LIGHT["border_strong"]))
+
+    def test_report_layout_failure_does_not_open_a_print_job(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.infra.shop import Shop
+        from morv.ui import report_export
+
+        page = self.journal_page()
+        with TemporaryDirectory() as folder:
+            printer = QPrinter()
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(Path(folder) / "failed.pdf"))
+            with patch.object(report_export, "_page_documents", side_effect=OSError("layout failure")), \
+                    patch.object(report_export, "QPainter") as painter:
+                with self.assertRaisesRegex(OSError, "layout failure"):
+                    report_export.paint_device(page.table, printer, shop=Shop(), printed_at="2026-11-28 19:45")
+                painter.assert_not_called()
 
     def test_slow_moving_offers_day_thresholds_and_journal_exports_everything(self):
         import os

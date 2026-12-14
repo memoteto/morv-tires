@@ -7,7 +7,7 @@ from html import escape
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
 from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter,
-                           QTextDocument, QTextLength, QTextTable)
+                           QTextDocument)
 
 from morv.core.money import fmt
 from morv.infra.reports import CODE, DATE, MONEY, Table
@@ -78,8 +78,9 @@ def _header_html(table: Table, shop: Shop, logo: bool) -> str:
     return head + rule + detail
 
 
-def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False) -> str:
-    out = [_header_html(table, shop or Shop(), logo)]
+def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
+               include_header: bool = True) -> str:
+    out = [_header_html(table, shop or Shop(), logo)] if include_header else []
     # QTextDocument places physical table columns left to right even under an RTL body.
     out.append("<table dir='ltr' width='100%' cellspacing='0'><thead><tr>" +
                "".join(f"<th dir='rtl' style='{_CELL}background:{LIGHT['border']}'>{_rich(h)}</th>"
@@ -151,32 +152,15 @@ def _report_parts(table):
         start = end
 
 
-def _column_constraints(table):
-    """All parts use the same physical column widths and RTL reading order."""
-    weights = [1.35 if kind == TEXT else 1.0 for kind in table.kinds]
-    if 0 <= table.stretch < len(weights) and table.kinds[table.stretch] == TEXT:
-        weights[table.stretch] *= 1.25
-    total = sum(weights)
-    return [QTextLength(QTextLength.Type.PercentageLength, 100 * w / total)
-            for w in reversed(weights)]
-
-
 def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, width: float, height: float,
-                    *, columns=None):
+                    *, include_header=True):
     logo = None
-    if shop.show_logo and shop.logo_path:
+    if include_header and shop.show_logo and shop.logo_path:
         image = QImage(str(shop.logo_path))
         if not image.isNull():
             logo = image.scaled(36, 36, Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
-    body = _document(table_html(table, shop=shop, logo=logo is not None), width, logo)
-    if columns is not None:
-        grid = body.rootFrame().childFrames()[-1]
-        if not isinstance(grid, QTextTable):
-            raise OSError("تعذر تخطيط جدول التقرير")
-        fmt = grid.format()
-        fmt.setColumnWidthConstraints(columns)
-        grid.setFormat(fmt)
+    body = _document(table_html(table, shop=shop, logo=logo is not None, include_header=include_header), width, logo)
     # Reserve the footer before paginating. Long user names may wrap rather than overlap the data.
     footer = _document(_footer_html(printed_at, operator, 999999, 999999), width)
     footer_height = footer.size().height()
@@ -186,19 +170,88 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
 
 
 def _layout_parts(table, shop, printed_at, operator, width, height):
-    columns = _column_constraints(table) if len(table.rows) > _LAYOUT_ROWS else None
-    for part in _report_parts(table):
+    for index, part in enumerate(_report_parts(table)):
         body, body_height, footer_height = _page_documents(
-            part, shop, printed_at, operator, width, height, columns=columns)
+            part, shop, printed_at, operator, width, height, include_header=index == 0)
         yield body, body_height, footer_height, max(1, body.pageCount())
 
 
+def _draw_page(painter, part, width, height, index, absolute, pages, printed_at, operator):
+    body, body_height, footer_height, _count = part
+    painter.save()
+    painter.setClipRect(QRectF(0, 0, width, body_height))
+    painter.translate(0, -index * body_height)
+    body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
+    painter.restore()
+    foot = _document(_footer_html(printed_at, operator, absolute + 1, pages), width)
+    painter.save()
+    painter.setPen(QColor(LIGHT["border_strong"]))
+    painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
+    painter.translate(0, height - footer_height)
+    foot.drawContents(painter)
+    painter.restore()
+
+
+def _part_image(part, width, height, index, absolute, pages, printed_at, operator):
+    image = QImage(width, height, QImage.Format.Format_RGB32)
+    image.fill(0xFFFFFFFF)
+    painter = QPainter(image)
+    try:
+        _draw_page(painter, part, width, height, index, absolute, pages, printed_at, operator)
+    finally:
+        painter.end()
+    return image
+
+
+def _preview_presentation(table, shop, printed_at, operator, width, height, layouts):
+    """Keep only value data and the first image; no QTextDocument crosses a thread.
+
+    Reuse the existing layout to draw the first page. Later navigation lays
+    out only the selected bounded part, not the entire report.
+    """
+    parts = tuple(_report_parts(table))
+    counts = tuple(part[3] for part in layouts)
+    pages = sum(counts)
+    first = _part_image(layouts[0], width, height, 0, 0, pages, printed_at, operator)
+
+    def render(index):
+        if not 0 <= index < pages:
+            raise ValueError("صفحة التقرير غير موجودة")
+        if index == 0:
+            return QImage(first)
+        offset = 0
+        for part, count in zip(parts, counts, strict=True):
+            if index < offset + count:
+                body, body_height, footer_height = _page_documents(
+                    part, shop, printed_at, operator, width, height, include_header=offset == 0)
+                actual = max(1, body.pageCount())
+                if actual != count:
+                    raise OSError("تغير تخطيط التقرير؛ أعد فتح المعاينة")
+                return _part_image((body, body_height, footer_height, actual),
+                                   width, height, index - offset, index, pages, printed_at, operator)
+            offset += count
+        raise ValueError("صفحة التقرير غير موجودة")
+
+    return pages, render
+
+
+def preview_spec(table, *, shop, printed_at, operator=""):
+    rect = _page_layout(table).paintRectPixels(_DPI)
+    width, height = rect.width(), rect.height()
+    layouts = list(_layout_parts(table, shop, printed_at, operator, width, height))
+    return _preview_presentation(table, shop, printed_at, operator, width, height, layouts)
+
+
 def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, painter: QPainter,
-                 width: float, height: float, new_page=None, *, page_index=None) -> int:
-    parts = list(_layout_parts(table, shop, printed_at, operator, width, height))
-    pages = sum(count for _, _, _, count in parts)
+                 width: float, height: float, new_page=None, *, page_index=None, layouts=None,
+                 on_preview=None) -> int:
+    parts = layouts if layouts is not None else list(_layout_parts(table, shop, printed_at, operator, width, height))
+    pages = sum(part[3] for part in parts)
+    if on_preview is not None:
+        on_preview(_preview_presentation(table, shop, printed_at, operator, width, height, parts))
     offset = 0
-    for body, body_height, footer_height, count in parts:
+    for part in parts:
+        count = part[3]
         if page_index is None:
             indices = range(count)
         elif offset <= page_index < offset + count:
@@ -209,18 +262,7 @@ def _paint_pages(table: Table, shop: Shop, printed_at: str, operator: str, paint
             absolute = offset + index
             if absolute and page_index is None and new_page is not None and not new_page():
                 raise OSError("Could not create the next PDF page")
-            painter.save()
-            painter.setClipRect(QRectF(0, 0, width, body_height))
-            painter.translate(0, -index * body_height)
-            body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
-            painter.restore()
-            foot = _document(_footer_html(printed_at, operator, absolute + 1, pages), width)
-            painter.save()
-            painter.setPen(QColor(LIGHT["border_strong"]))
-            painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
-            painter.translate(0, height - footer_height)
-            foot.drawContents(painter)
-            painter.restore()
+            _draw_page(painter, part, width, height, index, absolute, pages, printed_at, operator)
         offset += count
     return pages
 
@@ -243,7 +285,7 @@ def preview_image(table: Table, *, shop: Shop, printed_at: str, operator: str = 
     return image
 
 
-def paint_device(table, device, *, shop, printed_at, operator=""):
+def paint_device(table, device, *, shop, printed_at, operator="", on_preview=None):
     layout = _page_layout(table)
     device.setResolution(_DPI)
     if not device.setPageLayout(layout):
@@ -251,12 +293,15 @@ def paint_device(table, device, *, shop, printed_at, operator=""):
     rect = device.pageLayout().paintRectPixels(device.resolution())
     if rect.size() != layout.paintRectPixels(_DPI).size():
         raise OSError("تغير حجم الصفحة؛ اختر طابعة تدعم تخطيط المستند")
+    # A failed layout must not start an empty print job.
+    layouts = list(_layout_parts(table, shop, printed_at, operator, rect.width(), rect.height()))
     painter = QPainter(device)
     if not painter.isActive():
         raise OSError("تعذر فتح جهاز الطباعة")
     try:
         pages = _paint_pages(table, shop, printed_at, operator, painter,
-                             rect.width(), rect.height(), device.newPage)
+                             rect.width(), rect.height(), device.newPage,
+                             layouts=layouts, on_preview=on_preview)
     finally:
         ended = painter.end()
     if not ended:
@@ -265,10 +310,11 @@ def paint_device(table, device, *, shop, printed_at, operator=""):
 
 
 def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: str = "",
-               printed_at=None) -> None:
+               printed_at=None, on_preview=None) -> None:
     writer = QPdfWriter(path)
     paint_device(table, writer, shop=shop or Shop(), operator=operator,
-                 printed_at=printed_at or datetime.now().strftime("%Y-%m-%d %H:%M"))
+                 printed_at=printed_at or datetime.now().strftime("%Y-%m-%d %H:%M"),
+                 on_preview=on_preview)
 
 
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:

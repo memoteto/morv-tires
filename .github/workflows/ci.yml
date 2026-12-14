@@ -129,7 +129,9 @@ jobs:
       - name: تدقيق المستندات الداخلية وقياس إرسال وطباعة التقارير
         if: matrix.shard == 0
         timeout-minutes: 20
-        run: python tools/internal_document_audit.py internal_document_evidence
+        run: |
+          python -m pip install pypdf==7.2.0
+          python tools/internal_document_audit.py internal_document_evidence
       - name: أدلة المستندات الداخلية
         if: matrix.shard == 0 && always()
         uses: actions/upload-artifact@v4

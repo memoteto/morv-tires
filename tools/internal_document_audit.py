@@ -185,9 +185,15 @@ def capture_routes(win, app, out, tag, h, fixtures):
 
 
 def benchmark(win, app, out):
+    import re
+    from collections import Counter
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QTextDocument
     from PySide6.QtPrintSupport import QPrinter
+    from morv.core.money import fmt
     from morv.infra import email_documents, ledger, reports
     from morv.infra.db.connection import transaction
     from morv.ui import printing, report_export
@@ -195,6 +201,7 @@ def benchmark(win, app, out):
     from morv.ui.whatsapp_documents import SharedDocumentWhatsAppPreview
     from morv.ui.widgets import dispose
     from tests.qt_app import wait_until
+    from tools.ci_resource_sampler import read_process_metrics
 
     con, actor = win.session.con, win.session.user
     ui_thread = get_ident()
@@ -206,9 +213,38 @@ def benchmark(win, app, out):
     page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
     _settle(app)
 
-    def measure(name, line_count, callback):
-        calls, native = [], []
+    def marker(index):
+        return "AUDIT" + "".join(chr(65 + (index // (26 ** n)) % 26) for n in (3, 2, 1, 0)) + "END"
+
+    def verify_pdf(data, expected, painted_pages):
+        """Independent output check, outside the measured preparation interval."""
+        assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+        reader = PdfReader(BytesIO(data), strict=True)
+        assert painted_pages > 0 and len(reader.pages) == painted_pages, "incomplete PDF page count"
+        texts = [p.extract_text() for p in reader.pages]
+        assert all(t.strip() for t in texts), "empty PDF page"
+        text = "\n".join(texts)
+        wanted = re.findall(r"AUDIT[A-Z]{4}END", " ".join(
+            str(cell) for _, cells in expected.rows for cell in cells))
+        actual = re.findall(r"AUDIT[A-Z]{4}END", re.sub(r"\s+", "", text))
+        assert actual == wanted, ("missing, duplicated or reordered journal entries", len(actual), len(wanted))
+        money = Counter(fmt(cell) for _, cells in expected.rows
+                        for cell, kind in zip(cells, expected.kinds, strict=True)
+                        if kind == reports.MONEY and type(cell) is int)
+        amounts = Counter(re.findall(r"(?<![\d,.])[-+]?\d[\d,]*\.\d{2}(?![\d.,])", text))
+        assert amounts == money, ("missing or duplicated financial values", money - amounts, amounts - money)
+        return len(reader.pages)
+
+    def measure(name, line_count, callback, expected=None):
+        calls, native, completed, rss = [], [], [], []
         ticks = [perf_counter()]
+
+        def sample_memory():
+            rss.append(read_process_metrics(os.getpid())[1])
+
+        sample_memory()
+        memory_timer = QTimer(interval=100)
+        memory_timer.timeout.connect(sample_memory)
 
         def timed(label, fn, *args, **kwargs):
             start = perf_counter()
@@ -243,7 +279,9 @@ def benchmark(win, app, out):
         original_paint = report_export.paint_device
 
         def paint(*args, **kwargs):
-            return timed("paint_device", original_paint, *args, **kwargs)
+            pages = timed("paint_device", original_paint, *args, **kwargs)
+            completed.append(pages)
+            return pages
         pulse = QTimer(interval=10)
         pulse.timeout.connect(lambda: ticks.append(perf_counter()))
 
@@ -256,17 +294,27 @@ def benchmark(win, app, out):
 
         start = perf_counter()
         pulse.start()
+        memory_timer.start()
         try:
             with patch.object(reports, "build_for", build), \
                     patch.object(report_export, "QTextDocument", MeasuredDocument), \
                     patch.object(report_export, "paint_device", paint):
-                callback()
+                output = callback()
                 assert wait_until(lambda: not page._exporting, timeout_ms=120000), name
                 app.processEvents()
         finally:
             pulse.stop()
+            memory_timer.stop()
         end = perf_counter()
         ticks.append(end)
+        sample_memory()
+        verified = None
+        if expected is not None:
+            assert len(completed) == 1, ("render did not successfully finish once", completed)
+            if isinstance(output, tuple):
+                output, reviewed_pages = output
+                assert reviewed_pages == completed[0], "attachment preview and PDF page counts differ"
+            verified = verify_pdf(output, expected, completed[0])
         gap_start, gap_end = max(zip(ticks[:-1], ticks[1:], strict=True), key=lambda pair: pair[1] - pair[0])
         spans = [{"stage": label, "ui_thread": ui, "start_ms": round((a-start)*1000, 1),
                   "duration_ms": round((b-a)*1000, 1),
@@ -278,6 +326,8 @@ def benchmark(win, app, out):
                "report_builds": len(calls), "ui_builds": sum(ui for ui, _ in calls),
                "ui_build_ms": round(sum(ms for ui, ms in calls if ui), 1)}
         row["native_stages"] = spans
+        row["verified_pdf_pages"] = verified
+        row["sampled_peak_rss_bytes"] = max(rss)
         results.append(row)
         print("MORV-INTERNAL-BENCH", json.dumps(row), flush=True)
         (out / "report_action_benchmark.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
@@ -290,7 +340,7 @@ def benchmark(win, app, out):
         if amount:
             with transaction(con):
                 for i in range(amount):
-                    ledger.post_entry(con, actor, day, "test", i + 1, "قيد قياس وهمي",
+                    ledger.post_entry(con, actor, day, "test", i + 1, "قيد قياس وهمي " + marker(i),
                                       [("1110", 100, 0), ("4110", 0, 100)])
         page.reload()
         _settle(app)
@@ -299,6 +349,17 @@ def benchmark(win, app, out):
         line_count = sum(kind == "line" for kind, _ in expected.rows)
         if amount:
             assert line_count > reports.JOURNAL_LIMIT and len(expected.rows) > len(page.table.rows)
+            # A syntactically complete but empty PDF must never pass.
+            blank = BytesIO()
+            writer = PdfWriter()
+            writer.add_blank_page(width=595, height=842)
+            writer.write(blank)
+            try:
+                verify_pdf(blank.getvalue(), expected, 1)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("empty PDF passed the independent check")
         entries = []
 
         def sharing():
@@ -312,31 +373,49 @@ def benchmark(win, app, out):
 
         def print_full():
             path = out / f"journal_print_{line_count}.pdf"
+            path.unlink(missing_ok=True)
             printer = QPrinter()
             printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
             printer.setOutputFileName(str(path))
+            outcome = []
+            original_print = printing.ReviewedReportActions.print_document
+
+            def print_reviewed(actions):
+                result = original_print(actions)
+                outcome.append(result)
+                return result
+
             with patch.object(printing, "printer_for", return_value=printer), \
+                    patch.object(printing.ReviewedReportActions, "print_document", print_reviewed), \
                     patch.object(report_export, "paint_device", wraps=report_export.paint_device) as paint:
                 page.print_report()
                 assert wait_until(lambda: not page._exporting, timeout_ms=120000)
+                assert outcome == [True], ("print did not succeed", page.notice.text())
                 assert paint.call_count == 1 and paint.call_args.args[0] == expected
-            data = path.read_bytes()
-            assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+            return path.read_bytes()
 
-        measure("print_pdf_device", line_count, print_full)
+        measure("print_pdf_device", line_count, print_full, expected)
 
         def email():
             dlg = EmailComposeDialog(win.session, ref, win)
             try:
                 assert dlg.data.document == expected
-                with patch.object(printing.ReportPreview, "exec", return_value=0):
+                reviewed = []
+
+                def inspect_preview(preview):
+                    reviewed.append(preview.page_count)
+                    assert not preview._source.isNull()
+                    return 0
+
+                with patch.object(printing.ReportPreview, "exec", inspect_preview):
                     dlg.review_attachment()
                 assert dlg.pdf is not None and dlg.send_btn.isEnabled(), dlg.notice.text()
-                assert dlg.pdf.startswith(b"%PDF-") and dlg.pdf.rstrip().endswith(b"%%EOF")
+                assert len(reviewed) == 1 and reviewed[0] > 0, "attachment was not reviewed"
+                return dlg.pdf, reviewed[0]
             finally:
                 dispose(dlg, app)
 
-        measure("email_attachment_review", line_count, email)
+        measure("email_attachment_review", line_count, email, expected)
 
         def wa():
             dlg = SharedDocumentWhatsAppPreview(win.session, "internal_report", 1, 1, win, report_scope=scope)
@@ -345,12 +424,20 @@ def benchmark(win, app, out):
                 assert dlg.prepared is not None and dlg.prepared.document == expected
                 path = out / f"journal_whatsapp_{line_count}.pdf"
                 assert dlg._write_pdf_attachment(dlg.prepared, str(path)), dlg.notice.text()
-                data = path.read_bytes()
-                assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+                return path.read_bytes()
             finally:
                 dispose(dlg, app)
 
-        measure("whatsapp_attachment", line_count, wa)
+        measure("whatsapp_attachment", line_count, wa, expected)
+
+        def download():
+            path = out / f"journal_download_{line_count}.pdf"
+            path.unlink(missing_ok=True)
+            page.export_pdf_to(str(path))
+            assert wait_until(lambda: not page._exporting, timeout_ms=120000)
+            return path.read_bytes()
+
+        measure("download_pdf", line_count, download, expected)
     for amount in (0, 1600):
         scenario(amount)
     if violations:

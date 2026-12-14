@@ -863,9 +863,7 @@ class PrintPreview(_PagedPreview):
 
 
 def report_spec(table, shop, printed_at, operator):
-    pages = report_export.preview_page_count(table, shop=shop, printed_at=printed_at, operator=operator)
-    return pages, lambda index: report_export.preview_image(
-        table, shop=shop, printed_at=printed_at, operator=operator, page_index=index)
+    return report_export.preview_spec(table, shop=shop, printed_at=printed_at, operator=operator)
 
 
 def report_download_entries(save, *, single_page):
@@ -964,31 +962,27 @@ def reviewed_report_actions(owner, load, operator=""):
 class ReportPreview(_PagedPreview):
     _report_spec = staticmethod(report_spec)
 
-    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None):
+    def __init__(self, parent, table, shop, printed_at, operator="", *, review=None, presentation=None):
         spec = self._report_spec
-        first = None
-        if not workers.SYNC and len(table.rows) >= _REPORT_BACKGROUND_ROWS:
-            def prepare():
-                pages, render = spec(table, shop, printed_at, operator)
-                return pages, render, render(0)
+        if presentation is None:
+            presentation = render_report(parent, table, lambda: spec(table, shop, printed_at, operator))
+        pages, raw_render = presentation
+        if review is not None:
+            review()
 
-            pages, raw_render, first = render_report(parent, table, prepare)
-            if review is not None:
-                review()
+        def render(index):
+            try:
+                image = render_report(self, table, lambda: raw_render(index), authorize=review)
+                if review is not None:
+                    review()
+                return image
+            except (ValueError, LookupError, DatabaseFailure, OSError) as error:
+                raise PrintError(str(error)) from error
 
-            def render(index):
-                try:
-                    image = render_report(self, table, lambda: raw_render(index), authorize=review)
-                    if review is not None:
-                        review()
-                    return image
-                except (ValueError, LookupError, DatabaseFailure) as error:
-                    raise PrintError(str(error)) from error
-        else:
-            pages, raw_render = spec(table, shop, printed_at, operator)
-            render = raw_render
+        # The prepared first page is already drawn, so constructing the dialog
+        # need not launch another task or lay out the report again.
         super().__init__(parent, table.title, pages, render,
-                         print_action=self._print if review is not None else None, first_image=first)
+                         print_action=self._print if review is not None else None, first_image=raw_render(0))
         self.table, self.shop, self.operator = table, shop, operator
         self.printed_at = printed_at
         self._review_document = review
