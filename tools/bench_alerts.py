@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import closing
+from functools import wraps
 from datetime import date, timedelta
 from pathlib import Path
 from time import perf_counter, process_time
@@ -42,12 +43,49 @@ def summary(values):
 def measure(source, database, user_id, today, repeats):
     # Each revision runs in its own interpreter with its own empty application cache.
     sys.path.insert(0, str(source))
-    from morv.infra import business_alerts, users
+    from morv.core import eir
+    from morv.infra import (bank_reconciliation, business_alerts, cash_closing, installment_view,
+                            interest_review, inventory_writedowns, period_lock, reports, stock_asof,
+                            stock_view, suspended_balances, users)
     from morv.infra.db.connection import open_reader, read_snapshot
+
+    sources = (
+        (eir, "calculate"), (interest_review, "review"), (installment_view, "list_view"),
+        (installment_view, "invoices_without_contract"), (cash_closing, "coverage"),
+        (bank_reconciliation, "lock_checks"), (period_lock, "additional_blockers"),
+        (stock_asof, "negative_history"), (inventory_writedowns, "revaluation_warnings"),
+        (suspended_balances, "build"), (stock_view, "summary"),
+        (reports, "credit_aging"), (reports, "supplier_aging"),
+        (business_alerts, "_safe_alert"), (business_alerts, "_old_dot_alert"),
+    )
+    times = {}
+    profiles = []
+
+    def instrument(module, name):
+        original = getattr(module, name, None)
+        if original is None:  # the older revision may not have this source
+            return
+        key = f"{module.__name__.rsplit('.', 1)[-1]}.{name}"
+
+        @wraps(original)
+        def wrapped(*args, **kwargs):
+            start = perf_counter()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                item = times.setdefault(key, {"calls": 0, "ms": 0.0})
+                item["calls"] += 1
+                item["ms"] += (perf_counter() - start) * 1000
+
+        setattr(module, name, wrapped)
+
+    for module, name in sources:
+        instrument(module, name)
 
     cache = {}
     samples, cpu, expected = [], [], None
     for _ in range(repeats + 1):
+        times.clear()
         start, cpu_start = perf_counter(), process_time()
         with closing(open_reader(database)) as con:
             with read_snapshot(con):
@@ -57,14 +95,23 @@ def measure(source, database, user_id, today, repeats):
                 assert con.total_changes == 0
         samples.append((perf_counter() - start) * 1000)
         cpu.append((process_time() - cpu_start) * 1000)
+        profiles.append({key: dict(value) for key, value in times.items()})
         result = [(a.kind, a.tone, a.count, a.amount, a.detail, a.nav_key) for a in alerts]
         if expected is None:
             expected = result
         elif result != expected:
             raise AssertionError("Unchanged snapshot returned different alerts")
+    source_profile = {}
+    for key in sorted({key for profile in profiles for key in profile}):
+        cold = profiles[0].get(key, {"calls": 0, "ms": 0.0})
+        warm = [profile.get(key, {"calls": 0, "ms": 0.0}) for profile in profiles[1:]]
+        source_profile[key] = {"cold_ms": round(cold["ms"], 3), "cold_calls": cold["calls"],
+                               "warm_median_ms": round(statistics.median(v["ms"] for v in warm), 3),
+                               "warm_calls": [v["calls"] for v in warm]}
     return {"source_commit": commit(source), "cold_ms": round(samples[0], 3),
             "cold_cpu_ms": round(cpu[0], 3), "warm": summary(samples[1:]),
-            "warm_cpu": summary(cpu[1:]), "alerts": expected}
+            "warm_cpu": summary(cpu[1:]), "alerts": expected,
+            "source_profile_inclusive": source_profile}
 
 
 def seed_database(path, scale):
@@ -165,6 +212,13 @@ def run(scale, baseline, repeats):
         kinds = {a[0] for a in out["candidate"]["alerts"]}
         if not {"pending_contract", "bank_review", "period_lock", "credit_due", "supplier_due"} <= kinds:
             raise AssertionError(("Missing candidate scenarios", kinds))
+        # Existing alert values must not change as a side effect of performance work.
+        # Period lock tone/detail and new kinds are intentional feature changes vs main.
+        base_alerts = {a[0]: a for a in out["baseline"]["alerts"]}
+        new_alerts = {a[0]: a for a in out["candidate"]["alerts"]}
+        for kind in base_alerts.keys() - {"period_lock"}:
+            if base_alerts[kind] != new_alerts.get(kind):
+                raise AssertionError(("Unexpected change in existing alert", kind))
         out["warm_median_delta_ms"] = round(out["candidate"]["warm"]["median_ms"]
                                             - out["baseline"]["warm"]["median_ms"], 3)
         out["database_unchanged"] = True
