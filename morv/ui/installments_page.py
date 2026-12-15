@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTableView,
                                QVBoxLayout, QWidget)
 
@@ -19,6 +19,7 @@ from morv.ui import summary_widgets, tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, scroll_content
 from morv.ui.installment_clause_dialog import ClauseControl
 from morv.ui.interest_dialogs import InterestRecognitionDialog, ReverseInterestDialog
+from morv.ui.document_table import DocumentTableDialog
 from morv.ui.listpage import PAGE, ListPage
 from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
@@ -353,7 +354,39 @@ class ContractsPage(ListPage):
             notify(self, "لا توجد فاتورة بانتظار عقد تقسيط",
                    "رحّل فاتورة بوسيلة التقسيط أولًا من نقطة البيع.", level="info")
             return
-        self.stack.open_form(waiting[0])
+        if len(waiting) == 1:
+            self.stack.open_form(waiting[0])
+        else:
+            self.open_pending_contracts()
+
+    def open_pending_contracts(self):
+        if not self.can_edit() or self.stack is None:
+            return
+        rows = installment_view.invoices_without_contract(self.session.con)
+        if not rows:
+            notify(self, "لا توجد فاتورة بانتظار عقد تقسيط", level="info")
+            return
+        dlg = DocumentTableDialog("فواتير تقسيط بانتظار عقد", self)
+        dlg.release_on_close = True
+        model = TupleModel([("الفاتورة", lambda r: ltr(r[1])), ("العميل", lambda r: r[2]),
+                            ("التاريخ", lambda r: ltr(r[3])), ("قيمة الفاتورة", lambda r: ltr(fmt(r[4])))])
+        model.reset_rows(rows)
+        view = dlg.read_only_table(model, dlg.body, {0: 2, 1: 3, 2: 2, 3: 2})
+        selected = []
+
+        def choose():
+            indexes = view.selectionModel().selectedRows()
+            if len(indexes) == 1 and self.can_edit():
+                selected.append(model.rows[indexes[0].row()][0])
+                dlg.accept()
+
+        action = dlg.add_footer("استكمال العقد", choose, "إغلاق")
+        action.setEnabled(False)
+        view.selectionModel().selectionChanged.connect(
+            lambda *_: action.setEnabled(bool(view.selectionModel().selectedRows())))
+        view.doubleClicked.connect(lambda _index: choose())
+        if dlg.exec() == QDialog.DialogCode.Accepted and selected and self.can_edit():
+            self.stack.open_form_for_sale(selected[0])
 
 
 class ContractForm(QWidget):
