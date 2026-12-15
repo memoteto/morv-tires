@@ -98,6 +98,25 @@ class LiveAlertsTest(_Base):
         self.assertNotIn('period_lock', {a.kind for a in business_alerts.active(
             self.con, self.admin, '2026-12-20')})
 
+    def test_old_dot_destination_uses_the_alert_cutoff_and_in_stock_condition(self):
+        from datetime import date
+        from morv.infra import stock_view
+
+        for i, dot in enumerate(("0121", "0122", "0125")):
+            purchasing.post_invoice(self.con, self.admin, request_key=self.key("old-dot"),
+                supplier_id=self.sup, supplier_invoice_no=self.key("ref"), invoice_date=self.day,
+                lines=[PurchaseLine(self.tire, i + 1, 10000, dot)])
+        today = date.fromisoformat(self.day)
+        before = self.con.total_changes
+        alert = self.alerts()["old_dot"]
+        rows = stock_view.lots(self.con, old_only=True, today=today, limit=-1)
+        self.assertEqual({row[4] for row in rows}, {"0121", "0122"})
+        self.assertEqual(sum(row[7] for row in rows), alert.count)
+        first = stock_view.lots(self.con, old_only=True, today=today, limit=1)
+        second = stock_view.lots(self.con, old_only=True, today=today, limit=1, offset=1)
+        self.assertEqual(first + second, rows)
+        self.assertEqual(self.con.total_changes, before)
+
     def test_low_stock_reads_all_rows_and_resolves_at_threshold(self):
         self.con.execute('UPDATE items SET min_qty=1 WHERE id=?', (self.tire,))
         self.assertEqual(self.alerts()['low_stock'].count, 1)
