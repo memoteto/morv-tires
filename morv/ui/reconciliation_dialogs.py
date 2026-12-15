@@ -17,6 +17,7 @@ class ReconciliationDialog(Modal):
     def __init__(self, session, parent=None, *, review_through=None):
         super().__init__("مطابقة البنك والمحافظ", parent, size="medium")
         self.session, self.saved, self._last = session, None, None
+        self._shown_book = None
         self._key = uuid.uuid4().hex
         self._names = treasury_view.account_names(session.con, br.ACCOUNTS)
         self.body.addWidget(muted("أدخل رصيد الكشف في تاريخ معيّن؛ يُحسب رصيد البرنامج حتى التاريخ نفسه ويُحفظ معه. "
@@ -49,7 +50,6 @@ class ReconciliationDialog(Modal):
         self.fee_box = QCheckBox("سجّل الفرق كمصروف بنكي (رسوم) بتاريخ الرصيد ثم احفظ محضرًا مطابقًا")
         self.fee_box.setVisible(False)
         self.body.addWidget(self.fee_box)
-        self.review_through = review_through
         self.last_note = muted("")
         self.body.addWidget(self.last_note)
         self.cancel_btn = danger_button("إلغاء آخر محضر لهذا الحساب")
@@ -58,12 +58,12 @@ class ReconciliationDialog(Modal):
         self.account.currentIndexChanged.connect(self._refresh)
         self.date.textChanged.connect(self._refresh)
         self.statement.textChanged.connect(self._diff)
-        self.add_footer("حفظ المحضر", self.save)
+        save_btn = self.add_footer("حفظ المحضر", self.save)
         if codes:
             self._refresh()
         else:
             self.notice.show_message("لا توجد حسابات تحتاج مراجعة المطابقة")
-            self.footer.setEnabled(False)
+            save_btn.setEnabled(False)
             self.cancel_btn.setEnabled(False)
         self.statement.setFocus()
 
