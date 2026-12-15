@@ -93,7 +93,7 @@ class AlertCenter(Modal):
         self._restore_timer.timeout.connect(self._restore_scroll)
         self.counter = muted("جارٍ تحميل الإشعارات…")
         self.counter.setWordWrap(True)
-        self.body.setContentsMargins(12, 8, 12, 8)
+        self.body.setContentsMargins(12, tokens.LAYOUT["alert_padding"], 12, tokens.LAYOUT["alert_padding"])
         self.body.setSpacing(4)
         self.body.addWidget(self.counter)
         self.body.addWidget(self.rows)
@@ -186,6 +186,8 @@ class AlertCenter(Modal):
             self.request_content_fit()
             return
         self.notice.show_message("تعذر تحميل التنبيهات. أعد المحاولة." if self.feed.error else "")
+        if self.feed.error:
+            self.counter.hide()
         self._scroll_value = self.scroll.verticalScrollBar().value()
         focused = next((kind for kind, action in self._actions.items() if action.hasFocus()), None)
         self._clear_rows()
@@ -212,7 +214,9 @@ class AlertCenter(Modal):
             layout = QHBoxLayout(action)
             icon = QLabel()
             colors = theme.current_colors()
-            icon.setPixmap(icons.icon('fa6-' + _ICONS[alert.kind], colors["danger" if group == "bad" else "warn"], 20).pixmap(20, 20))
+            size = tokens.LAYOUT["alert_icon_size"]
+            icon.setPixmap(icons.icon("fa6-" + _ICONS[alert.kind],
+                                     colors["danger" if group == "bad" else "warn"], size).pixmap(size, size))
             layout.addWidget(icon)
             text = QVBoxLayout()
             text.setSpacing(2)
@@ -221,7 +225,21 @@ class AlertCenter(Modal):
             title.setWordWrap(True)
             title.setTextFormat(Qt.TextFormat.PlainText)
             text.addWidget(title)
-            detail = muted(alert_text(alert))
+            detail_text = alert_text(alert)
+            if alert.kind in ("late", "due_today", "safe_count", "interest", "supplier_due", "credit_due"):
+                amount_text = ltr(fmt(alert.amount))
+                # Preserve the full accessible description, but separate the financial value visually.
+                if alert.kind == "safe_count":
+                    detail_text = detail_text.removesuffix(" · رصيدها " + amount_text)
+                    amount_text = "رصيد الخزنة: " + amount_text
+                else:
+                    detail_text = detail_text.replace(" · " + amount_text, "", 1)
+                amount = QLabel(amount_text + " ج.م")
+                amount.setObjectName("alertAmount")
+                amount.setTextFormat(Qt.TextFormat.PlainText)
+                amount.setWordWrap(True)
+                text.addWidget(amount)
+            detail = muted(detail_text)
             detail.setTextFormat(Qt.TextFormat.PlainText)
             detail.setWordWrap(True)
             text.addWidget(detail)
