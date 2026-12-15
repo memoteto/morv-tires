@@ -130,7 +130,9 @@ class InstallmentsUiTest(unittest.TestCase):
 
     def test_pending_contract_selection_opens_chosen_invoice_not_first(self):
         from unittest.mock import patch
-        from PySide6.QtWidgets import QDialog, QPushButton, QTableView
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton, QTableView
         from morv.core.sales_rules import Payment
         from morv.infra import sales
         from morv.infra.sales import SaleLineIn
@@ -144,13 +146,22 @@ class InstallmentsUiTest(unittest.TestCase):
         before = tuple(self.con.iterdump())
 
         def select(dialog):
+            dialog.show()
+            self.app.processEvents()
             table = dialog.findChild(QTableView, "summaryTable")
             self.assertEqual(table.model().rowCount(), 2)
-            table.selectRow(1)
             button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "استكمال العقد")
+            self.assertFalse(button.isEnabled())
+            index = table.model().index(1, 0)
+            table.scrollTo(index)
+            self.app.processEvents()
+            rect = table.visualRect(index)
+            self.assertTrue(table.viewport().rect().contains(rect.center()))
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+            self.assertEqual([i.row() for i in table.selectionModel().selectedRows()], [1])
             self.assertTrue(button.isEnabled())
-            button.click()
-            return QDialog.DialogCode.Accepted
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            return dialog.result()
 
         with patch.object(DocumentTableDialog, "exec", select):
             page.list_page.open_pending_contracts()
