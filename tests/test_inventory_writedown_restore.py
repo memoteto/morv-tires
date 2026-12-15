@@ -58,6 +58,13 @@ class RestoreTest(NrvBase):
         self.assertNotIn("5150", {r[0] for r in self.entry("sale_return")})
         self.assertEqual(self.requests(), [(layer, 25000, 25000, "stale", "open")])
         self.assertTrue(self.reval(period_lock.blockers(self.con, "2026-11-30")))
+        from morv.infra import business_alerts
+        before = tuple(self.con.iterdump())
+        alerts = business_alerts.active(self.con, self.admin, "2026-12-15")
+        period, = [a for a in alerts if a.kind == "period_lock"]
+        self.assertEqual(period.tone, "bad")
+        self.assertIn("موانع قفل", period.detail)
+        self.assertEqual(tuple(self.con.iterdump()), before)
         self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_improved_value_restores_less_and_credits_5150(self):
