@@ -6,38 +6,37 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import business_alerts
 from morv.ui.modal import Modal
-from morv.ui.widgets import Notice, muted
+from morv.ui.widgets import muted
 from morv.ui.alert_feed import feed_for
 from morv.ui import icons, theme, tokens
 
 BELL_GAP = tokens.LAYOUT['alert_popup_gap']
-ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
+
+
+def alert_parts(a):
+    """One localized description and an optional monetary value, without parsing display text."""
+    amount = ltr(fmt(a.amount)) + " ج.م"
+    if a.kind == "whatsapp_reminders":
+        return ("عقد واحد مؤهل للتذكير" if a.count == 1 else f"{ltr(str(a.count))} عقود مؤهلة للتذكير"), ""
+    if a.kind == "late":
+        head = "عقد متأخر" if a.count == 1 else f"{a.count} عقود متأخرة"
+        return " · ".join(part for part in (head, a.detail) if part), amount
+    if a.kind == "due_today":
+        head = "عقد له قسط مستحق اليوم" if a.count == 1 else f"{a.count} عقود لها أقساط مستحقة اليوم"
+        return " · ".join(part for part in (head, a.detail) if part), amount
+    if a.kind == "old_dot":
+        head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
+        return " · ".join(part for part in (head, a.detail) if part), ""
+    if a.kind == "safe_count":
+        when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
+        return when, "رصيد الخزنة: " + amount
+    if a.kind in ("interest", "supplier_due", "credit_due"):
+        return a.detail, amount
+    return a.detail, ""
 
 
 def alert_text(a) -> str:
-    if a.kind == "whatsapp_reminders":
-        return "عقد واحد مؤهل للتذكير" if a.count == 1 else f"{ltr(str(a.count))} عقود مؤهلة للتذكير"
-    if a.kind == "late":
-        return f"{a.count} عقود متأخرة · {ltr(fmt(a.amount))} — {a.detail}"
-    if a.kind == "due_today":
-        head = "قسط مستحق اليوم" if a.count == 1 else f"{a.count} أقساط مستحقة اليوم"
-        tail = f" · {a.detail}" if a.detail else ""
-        return f"{head} · {ltr(fmt(a.amount))}{tail}"
-    if a.kind == "old_dot":
-        head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
-        return f"{head} — {a.detail}" if a.detail else head
-    if a.kind == "safe_count":
-        when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
-        return f"{when} · رصيدها {ltr(fmt(a.amount))}"
-    if a.kind in ('interest', 'supplier_due', 'credit_due'):
-        return f'{a.detail} · {ltr(fmt(a.amount))}'
-    return a.detail
-
-def alert_notice(alert):
-    notice = Notice()
-    notice.setTextFormat(Qt.TextFormat.PlainText)
-    notice.show_message(alert_text(alert), ALERT_LEVEL[alert.tone])
-    return notice
+    return " · ".join(part for part in alert_parts(a) if part)
 
 
 class NotificationBell(QToolButton):
@@ -100,11 +99,10 @@ class AlertCenter(Modal):
         self.body.addStretch(1)
         self.refresh_button = QToolButton()
         self.refresh_button.setObjectName("topButton")
-        self.refresh_button.setIcon(icons.icon("fa6-rotate", theme.current_colors()["muted"], 16))
+        self.refresh_button.setIcon(icons.icon("fa6-arrows-rotate", theme.current_colors()["muted"], 16))
         self.refresh_button.setToolTip("تحديث الإشعارات")
         self.refresh_button.setAccessibleName("تحديث الإشعارات")
         self.refresh_button.clicked.connect(self.reload)
-        self.close_btn.setIcon(icons.icon("fa6-xmark", theme.current_colors()["muted"], 16))
         self.header.layout().insertWidget(1, self.refresh_button)
         self.feed.finished.connect(self._render)
         if self.feed.loaded:
@@ -116,7 +114,7 @@ class AlertCenter(Modal):
         return anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor is not None else None
 
     def _limit_height(self) -> None:
-        """Never taller than the room under the bell, so the bell stays visible."""
+        """Prefer the space below the bell; fit the screen if that space is insufficient."""
         point, screen = self._bell_anchor(), self.screen()
         if point is not None and screen is not None:
             available = screen.availableGeometry()
@@ -167,7 +165,7 @@ class AlertCenter(Modal):
     def reload(self):
         self.refresh_button.setEnabled(False)
         self.feed.refresh()
-        if self.feed.busy:
+        if self.feed.busy and not self._actions:
             self.counter.setText("جارٍ تحديث الإشعارات…" if self.feed.loaded else "جارٍ تحميل الإشعارات…")
             self.counter.show()
 
@@ -176,18 +174,16 @@ class AlertCenter(Modal):
 
     def _render(self):
         self.refresh_button.setEnabled(True)
-        alerts = self.feed.alerts
+        # Cached snapshots must still respect current rights when reopening the popup.
+        alerts = business_alerts.visible(self.session.con, self.session.user, self.feed.alerts)
         state = alerts, self.feed.error
-        self.counter.setText("تعذر تحميل الإشعارات. أعد المحاولة." if self.feed.error else
-                             "لا توجد إشعارات تحتاج إلى إجراء" if not alerts else "")
+        self.counter.setText("لا توجد إشعارات تحتاج إلى إجراء" if not alerts and not self.feed.error else "")
         self.counter.setVisible(bool(self.counter.text()))
         self.title_label.setText("الإشعارات" if self.feed.error else f"الإشعارات · {len(alerts)}")
         if self._rendered == state:
             self.request_content_fit()
             return
         self.notice.show_message("تعذر تحميل التنبيهات. أعد المحاولة." if self.feed.error else "")
-        if self.feed.error:
-            self.counter.hide()
         self._scroll_value = self.scroll.verticalScrollBar().value()
         focused = next((kind for kind, action in self._actions.items() if action.hasFocus()), None)
         self._clear_rows()
@@ -225,16 +221,9 @@ class AlertCenter(Modal):
             title.setWordWrap(True)
             title.setTextFormat(Qt.TextFormat.PlainText)
             text.addWidget(title)
-            detail_text = alert_text(alert)
-            if alert.kind in ("late", "due_today", "safe_count", "interest", "supplier_due", "credit_due"):
-                amount_text = ltr(fmt(alert.amount))
-                # Preserve the full accessible description, but separate the financial value visually.
-                if alert.kind == "safe_count":
-                    detail_text = detail_text.removesuffix(" · رصيدها " + amount_text)
-                    amount_text = "رصيد الخزنة: " + amount_text
-                else:
-                    detail_text = detail_text.replace(" · " + amount_text, "", 1)
-                amount = QLabel(amount_text + " ج.م")
+            detail_text, amount_text = alert_parts(alert)
+            if amount_text:
+                amount = QLabel(amount_text)
                 amount.setObjectName("alertAmount")
                 amount.setTextFormat(Qt.TextFormat.PlainText)
                 amount.setWordWrap(True)
@@ -242,7 +231,10 @@ class AlertCenter(Modal):
             detail = muted(detail_text)
             detail.setTextFormat(Qt.TextFormat.PlainText)
             detail.setWordWrap(True)
-            text.addWidget(detail)
+            if detail_text:
+                text.addWidget(detail)
+            else:
+                detail.deleteLater()
             layout.addLayout(text, 1)
             arrow = QLabel()
             arrow.setPixmap(icons.icon('fa6-chevron-left', tokens.ICON_MUTED, 12).pixmap(12, 12))
