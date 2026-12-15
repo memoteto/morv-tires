@@ -157,6 +157,34 @@ class BankReconciliationTest(unittest.TestCase):
         self.assertIsNone(br.latest(self.con, "1210", through=cutoff))
         self.assertIn("لم تُطابَق قط", br.gaps(self.con, cutoff)[0])
 
+    def test_notification_review_respects_live_approval_without_relaxing_next_lock(self):
+        from morv.infra import business_alerts
+
+        def alerts(day="2026-11-20"):
+            return {a.kind: a for a in business_alerts.active(self.con, self.admin, day)}
+
+        self.assertEqual(alerts()["bank_review"].count, 2)
+        self.assertEqual(alerts()["bank_review"].tone, "warn")
+        self.rec(90000, day="2026-10-10", account="1230")
+        doc = self.rec(695000, memo="فرق موثق")
+        self.assertEqual(alerts()["bank_review"].tone, "bad")
+        self.assertEqual(alerts()["period_lock"].tone, "bad")
+        self.assertEqual([c.account for c in br.review_checks(self.con, "2026-10-31")], ["1210"])
+        day = "2026-10-31"
+        approval = period_lock.BankApproval(doc.id, -5000, day, "فرق معتمد")
+        lock = period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=day,
+                                       bank_approvals=(approval,))
+        self.assertNotIn("bank_review", alerts())
+        self.assertNotIn("period_lock", alerts())
+        self.assertEqual(br.review_checks(self.con, "2026-11-30"), [])
+        self.assertTrue(br.gaps(self.con, "2026-11-30"))
+        period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="مراجعة")
+        self.assertEqual(alerts()["bank_review"].tone, "bad")
+        self.rec(700000)
+        self.assertNotIn("bank_review", alerts())
+        self.assertEqual(alerts()["period_lock"].tone, "warn")
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_unsettled_difference_is_reported_and_blocks_a_lock(self):
         self.rec(695000, day="2026-10-20", memo="رسوم")
         self.rec(90000, day="2026-10-10", account="1230")
