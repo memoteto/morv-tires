@@ -40,7 +40,7 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
-NEEDS_PARAM = {"sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group"}   # one choice from param_choices
+NEEDS_PARAM = {"credit_aging": "aging_scope", "supplier_aging": "aging_scope", "sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group"}   # one choice from param_choices
 IDLE_DAYS = (30, 60, 90, 180, 365)
 DEFAULT_IDLE_DAYS = 90
 JOURNAL_LIMIT = 3000
@@ -66,6 +66,8 @@ def account_choices(con: sqlite3.Connection) -> list[tuple[str, str]]:
 
 
 def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
+    if key in ("credit_aging", "supplier_aging"):
+        return [("all", "كل الأرصدة"), ("due", "المستحق فقط")]
     if key == "partner":
         return list(con.execute("SELECT current_account, name FROM partners ORDER BY name"))
     if key == "bank_reconciliations":
@@ -1499,7 +1501,7 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
     if key == "installment_interest":
         return installment_interest(con, end)
     if key == "credit_aging":
-        return credit_aging(con, end)
+        return credit_aging(con, end, due_only=account == "due")
     if key == "partner":
         return partner_statement(con, account, start, end)
     if key == "daily_sales":
@@ -1539,7 +1541,7 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
     if key == "returns":
         return returns(con, start, end)
     if key == "supplier_aging":
-        return supplier_aging(con, end)
+        return supplier_aging(con, end, due_only=account == "due")
     if key == "item_card":
         return item_card(con, account, start, end)
     raise ReportError("تقرير غير معروف")
