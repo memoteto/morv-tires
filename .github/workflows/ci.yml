@@ -140,6 +140,18 @@ jobs:
           path: internal_document_evidence/
           if-no-files-found: warn
           retention-days: 14
+      - name: مركز الإشعارات على Linux بالثيمين والدقات الثلاث
+        if: runner.os == 'Linux' && matrix.shard == 0
+        timeout-minutes: 8
+        run: python tools/w7_visual.py notification_evidence
+      - name: أدلة مركز الإشعارات على Linux
+        if: runner.os == 'Linux' && matrix.shard == 0 && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: notification-evidence-linux
+          path: notification_evidence/
+          if-no-files-found: error
+          retention-days: 14
       # الورق يُرسم على ويندوز بخطوط ومحرك مختلفين؛ هذه النماذج هي الطريقة الوحيدة لرؤيته
       - name: نماذج المستندات المطبوعة على ويندوز
         if: runner.os == 'Windows' && matrix.shard == 0
@@ -332,7 +344,7 @@ jobs:
       - name: قياس عرض جدول تقارير كبير (حتى 79 ألف صف)
         if: matrix.part == 'samples'
         run: python tools/ui_audit.py ui_audit_out --benchmark-reports
-      - name: مركز الإشعارات بالثيمين والمقاسين المعتمدين
+      - name: مركز الإشعارات بالثيمين والدقات الثلاث
         if: matrix.part == 'samples'
         run: python tools/w7_visual.py ui_audit_out/w7
       - name: نماذج المستندات المطبوعة

@@ -59,6 +59,18 @@ class ListViewTest(unittest.TestCase):
         self.assertEqual(view.kpis.today_count, 1)
         self.assertEqual(view.kpis.today_amount, self._row()[2])
 
+    def test_today_filter_includes_contracts_with_earlier_unpaid_installments(self):
+        today = self.con.execute("SELECT due_date FROM installment_rows WHERE contract_id=? AND no=2",
+                                 (self.contract.id,)).fetchone()[0]
+        before = self.con.total_changes
+        view = installment_view.list_view(self.con, filter_key="today", today=today)
+        self.assertEqual(view.kpis.today_count, 1)
+        self.assertEqual(view.kpis.today_amount, self._row(2)[2])
+        self.assertEqual(tuple(row.contract_id for row in view.rows), (self.contract.id,))
+        self.assertEqual(view.rows[0].status, "متأخر")
+        self.assertEqual(view.rows[0].amount_now, self._row(1)[2] + self._row(2)[2])
+        self.assertEqual(self.con.total_changes, before)
+
     def test_past_due_date_counts_as_late(self):
         view = installment_view.list_view(self.con, today="2026-12-20")
         self.assertEqual((view.rows[0].status, view.rows[0].tone), ("متأخر", "danger"))
@@ -162,7 +174,8 @@ def _reference_list_view(con, query="", filter_key="all", today=None):
         if remaining_total > 0:
             active_count += 1
             active_amount += remaining_total
-        if filter_key in ("all", cat) or (filter_key == "week" and due_week_amt > 0):
+        if (filter_key in ("all", cat) or (filter_key == "week" and due_week_amt > 0)
+                or (filter_key == "today" and due_today_amt > 0)):
             result.append((cid, number, name, mobile, next_open[0] if next_open else "",
                            overdue_amt + due_today_amt, status, tone,
                            f"{paid_rows} من {len(rows)} قسطًا", remaining_total, remaining_total > 0))

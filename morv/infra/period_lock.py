@@ -87,16 +87,22 @@ def _interest_blockers(con: sqlite3.Connection, through: str) -> list[str]:
     return out
 
 
-def _other_blockers(con: sqlite3.Connection, through: str) -> list[str]:
-    out = (_till_blockers(con, through) + _interest_blockers(con, through)
-           + inventory_writedowns.pending_blockers(con, through))
+def additional_blockers(con: sqlite3.Connection, through: str, *, negative=None) -> list[str]:
+    """The remaining period checks, shared with the notification review."""
+    out = inventory_writedowns.pending_blockers(con, through)
+    if negative is None:
+        negative = stock_asof.negative_history(con, through)
     out += [f"صنف {i}: رصيد الكمية سالب بتاريخ {d} ({r}) داخل الفترة؛ عالج الصرف السابق للاستلام أولًا"
-            for i, d, r in stock_asof.negative_history(con, through)]
+            for i, d, r in negative]
     opened = con.execute("SELECT count(*) FROM journal_entries WHERE status <> 'posted' AND entry_date <= ?",
                          (through,)).fetchone()[0]
     if opened:
         out.append(f"يوجد {opened} قيد غير مرحّل بتاريخ داخل الفترة")
     return out
+
+
+def _other_blockers(con: sqlite3.Connection, through: str) -> list[str]:
+    return _till_blockers(con, through) + _interest_blockers(con, through) + additional_blockers(con, through)
 
 
 def blockers(con: sqlite3.Connection, through: str) -> list[str]:

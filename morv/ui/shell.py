@@ -273,7 +273,8 @@ class MainWindow(QMainWindow):
             self.open_backup()
 
     def _alert_count_changed(self):
-        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error),
+                                   urgent=any(a.tone == 'bad' for a in self.alert_feed.alerts))
 
     def open_alert_center(self) -> None:
         dlg = AlertCenter(self.session, self)
@@ -344,7 +345,8 @@ class MainWindow(QMainWindow):
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
                 or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
-        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock',
+                                                    'pending_contract', 'bank_review'):
             return
         if alert.kind == 'backup':
             self.open_backup()
@@ -355,6 +357,16 @@ class MainWindow(QMainWindow):
             page.setCurrentWidget(page.list_page)
             page.list_page.open_filter({'late': 'late', 'due_today': 'today',
                                         'whatsapp_reminders': 'reminders'}[alert.kind])
+        elif alert.kind == 'pending_contract':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.open_pending_contracts()
+        elif alert.kind == 'bank_review':
+            from morv.infra import interest_review
+            page.reconcile_banks(review_through=alert.through or interest_review.default_through())
+        elif alert.kind == 'suspended_review':
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData('suspended'))
+            page.open_filter('month')
         elif alert.kind == 'interest':
             page.setCurrentWidget(page.list_page)
             page.list_page.recognise_interest()
@@ -366,12 +378,9 @@ class MainWindow(QMainWindow):
             if alert.kind == 'low_stock':
                 page.stock_tab.open_filter('low')
             else:
-                page.lots_tab.open_filter('stock')
+                page.lots_tab.open_filter('old_dot')
         elif alert.kind in ('supplier_due', 'credit_due'):
-            with QSignalBlocker(page.report_combo):
-                page.report_combo.setCurrentIndex(page.report_combo.findData(
-                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
-            page.open_filter('month')
+            page.open_due_report('supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging')
 
     def open_contract(self, sale_id: int) -> None:
         if self.session.readonly:
@@ -575,7 +584,7 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.session_panel.set_icons(self.dark, c)
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
+        self.alert_button.setIcon(icons.icon("fa6-bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
         if self.license_button is not None:
             self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))

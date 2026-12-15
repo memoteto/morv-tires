@@ -1,13 +1,13 @@
 """Read-only business alerts shared by the dashboard and notification center."""
 import sqlite3
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from morv.infra import (backup, cash_closing, installment_view, interest_review, ledger,
-                        period_lock, reports, safe_count, stock_view, users, whatsapp_reminders)
+from morv.infra import (backup, bank_reconciliation, cash_closing, installment_view, interest_review,
+                        inventory_writedowns, ledger, period_lock, reports, safe_count, stock_asof,
+                        stock_view, suspended_balances, users, whatsapp_reminders)
 
-OLD_DOT_YEARS = 3
+OLD_DOT_YEARS = stock_view.OLD_DOT_YEARS
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class Alert:
     amount: int
     detail: str             # a customer name, an item name, or the backup message verbatim; "" if none
     nav_key: str | None
+    through: str | None = None  # immutable review cutoff for scoped actions
 
 
 def _due_alerts(con: sqlite3.Connection, today_s: str) -> list[Alert]:
@@ -29,13 +30,7 @@ def _due_alerts(con: sqlite3.Connection, today_s: str) -> list[Alert]:
                             f"أقدمها متأخر {oldest} يومًا", "installments"))
     due_today = installment_view.list_view(con, filter_key="today", today=today_s)
     if due_today.kpis.today_count:
-        customers = con.execute(
-            "SELECT DISTINCT c.id, cu.name FROM installment_rows r "
-            "JOIN installment_contracts c ON c.id = r.contract_id "
-            "JOIN customers cu ON cu.id = c.customer_id WHERE r.due_date = ? "
-            "AND r.amount + r.tax > coalesce((SELECT sum(p.amount) FROM installment_payment_lines p "
-            "WHERE p.row_id = r.id), 0)", (today_s,)).fetchall()
-        detail = customers[0][1] if len(customers) == 1 else ""
+        detail = due_today.rows[0].customer_name if len(due_today.rows) == 1 else ""
         alerts.append(Alert("warn", "due_today", due_today.kpis.today_count, due_today.kpis.today_amount,
                             detail, "installments"))
     return alerts
@@ -51,16 +46,10 @@ def _safe_alert(con: sqlite3.Connection, today_s: str) -> Alert | None:
 
 
 def _old_dot_alert(con: sqlite3.Connection, today: date) -> Alert | None:
-    year = today.year - OLD_DOT_YEARS
-    anniversary = date(year, today.month, min(today.day, monthrange(year, today.month)[1]))
-    # DOT identifies a week, so wait until the whole manufacturing week has aged.
-    sunday = anniversary - timedelta(days=anniversary.isoweekday() % 7)
-    iso_year, week, _ = sunday.isocalendar()
-    cutoff = (iso_year % 100) * 100 + week
+    condition, cutoff = stock_view.old_dot_condition(today)
     rows = con.execute(
         "SELECT l.qty_on_hand, i.name FROM stock_lots l JOIN items i ON i.id = l.item_id "
-        "WHERE i.kind = 'tire' AND l.qty_on_hand > 0 AND l.mfg_key IS NOT NULL "
-        "AND l.mfg_key <= ? ORDER BY l.mfg_key, l.id", (cutoff,)).fetchall()
+        f"WHERE {condition} ORDER BY l.mfg_key, l.id", (cutoff,)).fetchall()
     count = sum(qty for qty, _ in rows)
     oldest_name = rows[0][1] if rows else ""
     if not count:
@@ -97,7 +86,7 @@ def can_open(con, by, nav_key: str, *, kind=None) -> bool:
     if kind == "whatsapp_reminders":
         return nav_key == "installments" and allowed(con, by, kind)
     if nav_key == "treasury":
-        if kind in ('cash_close', 'period_lock'):
+        if kind in ('cash_close', 'period_lock', 'bank_review'):
             return allowed(con, by, kind)
         return users.has_permission(con, by, "treasury.view")
     if nav_key == "reports":
@@ -112,6 +101,8 @@ _PERMISSIONS = {
     "backup": "settings.edit", "cash_close": "treasury.close",
     "period_lock": "period.lock", "interest": "installments.manage",
     "low_stock": "items.manage", "supplier_due": "reports.view", "credit_due": "reports.view",
+    "pending_contract": "installments.manage", "bank_review": "treasury.close",
+    "suspended_review": "reports.view",
 }
 
 
@@ -124,7 +115,7 @@ def allowed(con, by, kind):
 def active(con, by, today=None, *, cache=None):
     kwargs = {'cache': cache} if cache is not None else {}
     return tuple(sorted(visible(con, by, get(con, today, by=by, **kwargs)),
-                        key=lambda a: (0 if a.tone == "bad" else 2 if a.kind == 'due_today' else 1, a.kind)))
+                        key=lambda a: (0 if a.tone == "bad" else 1 if a.kind == "due_today" else 2, a.kind)))
 
 
 def visible(con, by, alerts):
@@ -162,25 +153,59 @@ def _management_alerts(con, today, permitted, cache):
             alerts.append(Alert('warn', 'cash_close', len(state.missing_days), 0,
                                 f'{len(state.missing_days)} أيام سابقة بلا إقفال · '
                                 f'{state.late_lines} حركات تحتاج مراجعة التغطية', 'treasury'))
-    if permitted('period_lock'):
-        last = period_lock.latest_lock(con)
-        after = last[2] if last else '0001-01-01'
-        activity = con.execute("SELECT 1 FROM journal_entries WHERE status='posted' "
-                               "AND entry_date > ? AND entry_date <= ? LIMIT 1", (after, through)).fetchone()
-        if activity:
-            alerts.append(Alert('warn', 'period_lock', 1, 0,
-                                f'نشاط في فترة منتهية لم تُقفل حتى {through}', 'treasury'))
-    if permitted('interest'):
+    if permitted('pending_contract'):
+        waiting = installment_view.invoices_without_contract(con)
+        if waiting:
+            alerts.append(Alert('bad', 'pending_contract', len(waiting), 0,
+                                f'{len(waiting)} فواتير تقسيط بانتظار استكمال العقد', 'installments'))
+    period = permitted('period_lock')
+    bank = permitted('bank_review')
+    last = period_lock.latest_lock(con) if period or bank else None
+    after = last[2] if last else '0001-01-01'
+    unlocked = after < through
+    items = ()
+    if permitted('interest') or (period and unlocked):
         items = _cached(con, cache, 'interest', through,
                         ('installment_contracts', 'installment_rows', 'interest_recognitions',
-                         'sale_returns', 'installment_return_adjustments'), (),
+                         'interest_recognition_reversals', 'sale_returns', 'installment_return_adjustments'), (),
                         lambda: interest_review.review(con, through))
-        if items:
+        if items and permitted('interest'):
             attention = sum(i.status != interest_review.READY for i in items)
             alerts.append(Alert('bad' if attention else 'warn', 'interest', len(items),
                                 sum(i.amount or 0 for i in items),
                                 f'{len(items)} أشهر تحتاج إجراء حتى {through} · {attention} حالات للمراجعة',
                                 'installments'))
+    if unlocked and (period or bank):
+        checks = bank_reconciliation.lock_checks(con, through)
+        pending = bank_reconciliation.review_checks(con, through, checks=checks)
+        if bank and pending:
+            urgent = any(c.issue in ('drift', 'difference') for c in pending)
+            alerts.append(Alert('bad' if urgent else 'warn', 'bank_review', len(pending), 0,
+                                f'{len(pending)} حسابات تحتاج مراجعة المطابقة حتى {through}', 'treasury', through))
+        if period:
+            activity = con.execute("SELECT 1 FROM journal_entries WHERE status='posted' "
+                                   "AND entry_date > ? AND entry_date <= ? LIMIT 1", (after, through)).fetchone()
+            till = cash_closing.coverage(con, through)
+            negative = _cached(con, cache, 'negative_history', through, ('cost_layers', 'cost_allocations'), (),
+                               lambda: stock_asof.negative_history(con, through))
+            other = period_lock.additional_blockers(con, through, negative=negative)
+            notes = inventory_writedowns.revaluation_warnings(con, through)
+            # Previously approved differences alone do not create a new period reminder.
+            # Once review is warranted, show the actual blockers for the new period,
+            # including any difference requiring a fresh period-specific approval.
+            other_blocked = bool(other or items or till.never_closed or till.missing_days or till.late_lines)
+            if activity or other_blocked or pending or notes:
+                blocked = other_blocked or any(c.problem for c in checks)
+                detail = (f'موانع قفل حتى {through}؛ راجع إجراءات الفترة والتنبيهات المرتبطة' if blocked else
+                          f'تنبيهات تقييم تحتاج مراجعة حتى {through}' if notes else
+                          f'نشاط في فترة منتهية لم تُقفل حتى {through}')
+                alerts.append(Alert('bad' if blocked else 'warn', 'period_lock', 1, 0, detail, 'treasury'))
+    if permitted('suspended_review'):
+        state = suspended_balances.build(con)
+        drift_count = bool(state.shortage_drift) + bool(state.overage_drift)
+        if drift_count:
+            alerts.append(Alert('bad', 'suspended_review', drift_count, 0,
+                                'عدم تطابق مستندات الفروق مع الدفتر؛ راجع تقرير الأرصدة المعلقة', 'reports'))
     if permitted('low_stock'):
         rows = stock_view.summary(con, filter_key='low', limit=-1)
         if rows:

@@ -11,12 +11,11 @@ class AlertCenterTest(unittest.TestCase):
     setUp = test_ui_w6_customer_dialogs.CustomerCentralDialogTest.setUp
 
     def test_active_alerts_refresh_and_navigation(self):
-        from PySide6.QtWidgets import QPushButton
+        from PySide6.QtWidgets import QLabel, QPushButton
 
         from morv.infra import business_alerts
         from morv.ui import theme, workers
-        from morv.ui.alert_center import AlertCenter, alert_text
-        from morv.ui.widgets import Notice
+        from morv.ui.alert_center import AlertCenter, alert_parts, alert_text
 
         alerts = (
             business_alerts.Alert("ok", "backup", 0, 0, "سليم", "settings"),
@@ -29,14 +28,25 @@ class AlertCenterTest(unittest.TestCase):
                 with patch.object(business_alerts, "get", return_value=alerts) as source:
                     dlg = own_widget(self, AlertCenter(self.session))
                     dlg.show()
-                    notices = dlg.rows.findChildren(Notice)
-                    self.assertEqual([n.text() for n in notices], [alert_text(alerts[2]), alert_text(alerts[1])])
+                    actions = dlg.rows.findChildren(QPushButton, "alertRow")
+                    self.assertEqual(len(actions), 2)
+                    self.assertEqual(tuple(a.property("alertTone") for a in actions), ("bad", "warn"))
+                    self.assertTrue(actions[0].accessibleName().endswith(alert_text(alerts[2])))
+                    self.assertTrue(actions[1].accessibleName().endswith(alert_text(alerts[1])))
+                    self.assertEqual(actions[0].findChild(QLabel, "alertAmount").text(), alert_parts(alerts[2])[1])
+                    groups = dlg.rows.findChildren(QLabel, "alertGroup")
+                    self.assertEqual([g.property("alertTone") for g in groups], ["bad", "warn"])
+                    self.assertEqual(len(groups), 2)
+                    self.assertTrue(dlg.refresh_button.isVisible())
+                    self.assertTrue(dlg.close_btn.isVisible())
+                    self.assertFalse(dlg.footer.isVisible())
+                    actions[0].setFocus()
                     dlg.refresh_button.click()
                     self.assertEqual(source.call_count, 2)
                     self.app.processEvents()
-                    self.assertEqual(dlg.rows_layout.count(), 2)
-                    row = dlg.rows_layout.itemAt(0).widget()
-                    row.findChild(QPushButton).click()
+                    self.assertEqual(dlg.rows.findChildren(QPushButton, "alertRow"), actions)
+                    self.assertEqual(dlg.rows_layout.count(), 4)
+                    actions[0].click()
                     self.assertEqual(dlg.selected_key, "installments")
                     dlg.close()
 
@@ -64,7 +74,12 @@ class AlertCenterTest(unittest.TestCase):
             self.assertEqual(bell.badge.text(), str(count))
             self.assertEqual(bell.sizeHint(), original)
             self.assertEqual(bell.badge.x() + bell.badge.width(), bell.width())
+        bell.set_count(2, urgent=True)
+        self.assertEqual(bell.badge.property("alertTone"), "bad")
+        bell.set_count(2, urgent=False)
+        self.assertEqual(bell.badge.property("alertTone"), "warn")
         bell.set_count(0, True)
+        self.assertEqual(bell.badge.property("alertTone"), "bad")
         self.assertEqual(bell.badge.text(), "!")
         self.assertTrue(bell.badge.isVisible())
 
@@ -116,14 +131,29 @@ class AlertCenterTest(unittest.TestCase):
             self.assertEqual(win.pages['inventory'].stock_tab.filter_key, 'low')
             win.open_business_alert(Alert('warn', 'old_dot', 1, 0, '', 'inventory'))
             self.assertEqual(win.pages['inventory'].tabs.currentIndex(), 1)
+            self.assertEqual(win.pages['inventory'].lots_tab.filter_key, 'old_dot')
             for kind, report in (('supplier_due', 'supplier_aging'), ('credit_due', 'credit_aging')):
                 win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
                 self.assertEqual(win.pages['reports'].report_combo.currentData(), report)
-                self.assertEqual(win.pages['reports'].filter_key, 'month')
+                from datetime import date
+                from morv.infra import internal_documents, reports
+                page = win.pages['reports']
+                today = date.today().isoformat()
+                self.assertEqual(page.filter_key, 'custom')
+                self.assertEqual(page.account_combo.currentData(), 'due')
+                self.assertEqual(page._loaded_period, (today, today))
+                expected = reports.build_for(self.con, self.session.user, report, today, today, 'due')
+                self.assertEqual(page.table, expected)
+                self.assertEqual(internal_documents.report_table(self.con, self.session.user, page._loaded_scope), expected)
                 win.pages['reports'].search.setText('بحث قديم لا يطابق الإشعار')
                 win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
                 self.assertEqual(win.pages['reports'].search.text(), '')
                 self.assertFalse(win.pages['reports']._debounce.isActive())
+            win.go_key('treasury')
+            with patch.object(win.pages['treasury'], 'reconcile_banks') as review:
+                win.open_business_alert(Alert('warn', 'bank_review', 1, 0, '', 'treasury',
+                                              through='2026-10-31'))
+                review.assert_called_once_with(review_through='2026-10-31')
             self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
             from morv.ui.alert_feed import feed_for
             self.assertIs(feed_for(self.session, win), win.alert_feed)

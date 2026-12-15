@@ -2,6 +2,7 @@
 import uuid
 from datetime import date
 
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
@@ -14,19 +15,27 @@ from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted, set_
 
 
 class ReconciliationDialog(Modal):
-    def __init__(self, session, parent=None):
+    def __init__(self, session, parent=None, *, review_through=None):
         super().__init__("مطابقة البنك والمحافظ", parent, size="medium")
         self.session, self.saved, self._last = session, None, None
+        self._shown_book = None
+        self._review_through = review_through
         self._key = uuid.uuid4().hex
         self._names = treasury_view.account_names(session.con, br.ACCOUNTS)
         self.body.addWidget(muted("أدخل رصيد الكشف في تاريخ معيّن؛ يُحسب رصيد البرنامج حتى التاريخ نفسه ويُحفظ معه. "
                                   "المحضر لا يُنشئ أي قيد."))
         f = form()
         self.account = QComboBox()
-        for code in br.ACCOUNTS:
+        checks = br.review_checks(session.con, review_through) if review_through else ()
+        codes = [c.account for c in checks] if review_through else br.ACCOUNTS
+        for code in codes:
             self.account.addItem(self._names[code], code)
+        if review_through:
+            self.body.addWidget(muted(f"الحسابات التي تحتاج مطابقة حتى {review_through}"))
         self.date = DateEdit()
-        self.date.setText(date.today().isoformat())
+        if review_through:
+            self.date.setMaximumDate(QDate.fromString(review_through, Qt.DateFormat.ISODate))
+        self.date.setText(review_through or date.today().isoformat())
         self.program = QLabel("—")
         self.statement = ltr_edit("0.00")
         self.diff_label = QLabel("—")
@@ -53,8 +62,13 @@ class ReconciliationDialog(Modal):
         self.account.currentIndexChanged.connect(self._refresh)
         self.date.textChanged.connect(self._refresh)
         self.statement.textChanged.connect(self._diff)
-        self.add_footer("حفظ المحضر", self.save)
-        self._refresh()
+        save_btn = self.add_footer("حفظ المحضر", self.save)
+        if codes:
+            self._refresh()
+        else:
+            self.notice.show_message("لا توجد حسابات تحتاج مراجعة المطابقة")
+            save_btn.setEnabled(False)
+            self.cancel_btn.setEnabled(False)
         self.statement.setFocus()
 
     def _program(self):
@@ -62,21 +76,30 @@ class ReconciliationDialog(Modal):
             day = ledger.valid_date(self.date.text().strip(), "تاريخ الرصيد")
         except ledger.LedgerError:
             return None
+        if self._review_through and day > self._review_through:
+            return None
         return br.program_balance(self.session.con, self.account.currentData(), day)
 
     def _refresh(self) -> None:
         con, code = self.session.con, self.account.currentData()
+        if code is None:
+            return
         book = self._shown_book = self._program()
         self.program.setText(ltr(fmt(book)) if book is not None else "—")
-        self._last = br.latest(con, code)
+        latest = br.latest(con, code)
+        self._last = br.latest(con, code, through=self._review_through) if self._review_through else latest
+        can_cancel = bool(self._last and latest and self._last[0] == latest[0])
         if self._last:
             note = f"آخر محضر: {ltr(self._last[1])} · {ltr(self._last[2])} · الفرق {ltr(fmt(self._last[5]))}"
-            if br.drifted(con, code):
+            if br.program_balance(con, code, self._last[2]) != self._last[4]:
                 note += "\nتنبيه: رصيد البرنامج في تاريخ ذلك المحضر تغيّر بعد حفظه."
+            if not can_cancel:
+                note += "\nيوجد محضر لاحق خارج نطاق المراجعة؛ لا يمكن إلغاء هذا المحضر قبل معالجة اللاحق."
         else:
             note = "لا يوجد محضر مطابقة لهذا الحساب بعد."
         self.last_note.setText(note)
         self.cancel_btn.setVisible(self._last is not None)
+        self.cancel_btn.setEnabled(can_cancel)
         self._diff()
 
     def _diff(self) -> None:
@@ -100,6 +123,9 @@ class ReconciliationDialog(Modal):
             self.notice.show_message(f"رصيد الكشف: {e}")
             return
         book = self._shown_book
+        if self._review_through and self.date.text().strip() > self._review_through:
+            self.notice.show_message("تاريخ الرصيد يتجاوز نطاق مراجعة المطابقة")
+            return
         if book is None:
             self.notice.show_message("تاريخ الرصيد غير صالح")
             return
@@ -120,6 +146,13 @@ class ReconciliationDialog(Modal):
         self.accept()
 
     def cancel_last(self) -> None:
+        if not self._last or not self.session.can("treasury.close"):
+            return
+        latest = br.latest(self.session.con, self.account.currentData())
+        if latest is None or latest[0] != self._last[0]:
+            self._refresh()
+            self.notice.show_message("تغيّر آخر محضر ساري؛ راجع المطابقة قبل الإلغاء")
+            return
         dlg = CancelReconciliationDialog(self.session, self._last[0], self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.saved = dlg.saved

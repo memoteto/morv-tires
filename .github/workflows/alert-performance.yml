@@ -1,0 +1,58 @@
+name: Commercial notification benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'tools/bench_alerts.py'
+      - '.github/workflows/alert-performance.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Baseline source commit or branch
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alert-performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare-alert-refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project requirements
+        run: python -m pip install -r candidate/requirements.txt
+      - name: Verify comparison on a small isolated fixture
+        working-directory: candidate
+        run: python tools/bench_alerts.py --baseline ../baseline --scale smoke --repeats 3 --out alert-perf-smoke.json
+      - name: Compare commercial-size notification refreshes
+        working-directory: candidate
+        run: python tools/bench_alerts.py --baseline ../baseline --scale commercial --repeats 7 --out alert-perf-commercial.json
+      - name: Publish measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alert-performance
+          path: candidate/alert-perf-*.json
+          if-no-files-found: warn
+          retention-days: 30

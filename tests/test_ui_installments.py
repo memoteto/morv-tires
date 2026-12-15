@@ -128,6 +128,46 @@ class InstallmentsUiTest(unittest.TestCase):
         p.list_page.open_dialog(None)
         return p, p.form_page
 
+    def test_pending_contract_selection_opens_chosen_invoice_not_first(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton, QTableView
+        from morv.core.sales_rules import Payment
+        from morv.infra import sales
+        from morv.infra.sales import SaleLineIn
+        from morv.ui.document_table import DocumentTableDialog
+
+        item = self.con.execute("SELECT id FROM items").fetchone()[0]
+        sales.post_sale(self.con, self.admin, request_key="ui-ic-waiting-2", customer_id=self.cust,
+                        lines=[SaleLineIn(item, 1, 1200000)], payments=[Payment("installment", 1200000)],
+                        sale_date="2026-11-11")
+        page = self.page()
+        before = tuple(self.con.iterdump())
+
+        def select(dialog):
+            dialog.show()
+            self.app.processEvents()
+            table = dialog.findChild(QTableView, "summaryTable")
+            self.assertEqual(table.model().rowCount(), 2)
+            button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "استكمال العقد")
+            self.assertFalse(button.isEnabled())
+            index = table.model().index(1, 0)
+            table.scrollTo(index)
+            self.app.processEvents()
+            rect = table.visualRect(index)
+            self.assertTrue(table.viewport().rect().contains(rect.center()))
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+            self.assertEqual([i.row() for i in table.selectionModel().selectedRows()], [1])
+            self.assertTrue(button.isEnabled())
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            return dialog.result()
+
+        with patch.object(DocumentTableDialog, "exec", select):
+            page.list_page.open_pending_contracts()
+        self.assertEqual(page.form_page.sale[0], self.sale.id)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_list_counts_invoices_waiting_for_a_contract(self):
         p = self.page()
         self.assertIn("فاتورة بلا عقد", p.list_page.total())

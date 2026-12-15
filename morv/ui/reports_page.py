@@ -1,7 +1,8 @@
 """Reports screen: a report picker, period and account controls, and CSV or PDF export."""
+from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QWidget)
@@ -171,6 +172,19 @@ class ReportsPage(ListPage):
             w.setVisible(custom)
         if getattr(self, "filter_combo", None) is not None:
             self.filter_combo.setVisible(key != "suspended")
+
+    def open_due_report(self, key):
+        if key not in ("credit_aging", "supplier_aging"):
+            raise ValueError("تقرير الاستحقاق غير معروف")
+        with QSignalBlocker(self.report_combo):
+            self.report_combo.setCurrentIndex(self.report_combo.findData(key))
+        self._sync_controls()
+        with QSignalBlocker(self.account_combo), QSignalBlocker(self.from_edit), QSignalBlocker(self.to_edit):
+            self.account_combo.setCurrentIndex(self.account_combo.findData("due"))
+            today = date.today().isoformat()
+            self.from_edit.setText(today)
+            self.to_edit.setText(today)
+        self.open_filter(CUSTOM)
 
     def _controls_changed(self) -> None:
         self._sync_controls()

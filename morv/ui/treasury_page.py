@@ -141,8 +141,11 @@ class TreasuryPage(ListPage):
             self.reload(self.current_id)
             notify(self, "تم تسجيل إجراء جرد الخزنة بنجاح")
 
-    def reconcile_banks(self) -> None:
-        if ReconciliationDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
+    def reconcile_banks(self, *, review_through=None) -> None:
+        if not self.session.can("treasury.close"):
+            return
+        kwargs = {"review_through": review_through} if review_through else {}
+        if ReconciliationDialog(self.session, self, **kwargs).exec() == QDialog.DialogCode.Accepted:
             notify(self, "تم تسجيل إجراء المطابقة بنجاح")
 
     def close_day(self) -> None:

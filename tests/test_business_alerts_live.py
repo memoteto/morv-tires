@@ -42,7 +42,11 @@ class LiveAlertsTest(_Base):
         self.sell('2026-10-21', 100000)  # due today
         self.sell('2026-11-10', 50000)   # future
         self.assertEqual(reports.credit_aging(self.con, self.day).rows[-1][1][-1], 150000)
-        self.assertEqual(self.alerts()['credit_due'].amount, 100000)
+        alert = self.alerts()['credit_due']
+        self.assertEqual(alert.amount, 100000)
+        scoped = reports.build_for(self.con, self.admin, "credit_aging", self.day, self.day, "due")
+        self.assertEqual(scoped, reports.credit_aging(self.con, self.day, due_only=True))
+        self.assertEqual(scoped.rows[-1][1][-1], alert.amount)
         customer_receipts.post_receipt(self.con, self.admin, request_key=self.key('receipt'),
                                        customer_id=self.cust, amount=100000, method='cash', receipt_date=self.day)
         self.assertNotIn('credit_due', self.alerts())
@@ -51,7 +55,11 @@ class LiveAlertsTest(_Base):
     def test_supplier_due_today_partial_payment_and_future_credit_excluded(self):
         self.buy('2026-10-21', 100000)
         self.buy('2026-11-10', 50000)
-        self.assertEqual(self.alerts()['supplier_due'].amount, 100000)
+        alert = self.alerts()['supplier_due']
+        self.assertEqual(alert.amount, 100000)
+        scoped = reports.build_for(self.con, self.admin, "supplier_aging", self.day, self.day, "due")
+        self.assertEqual(scoped, reports.supplier_aging(self.con, self.day, due_only=True))
+        self.assertEqual(scoped.rows[-1][1][-1], alert.amount)
         funder = treasury.add_partner(self.con, self.admin, 'ممول الاختبار')
         treasury.post_movement(self.con, self.admin, request_key=self.key('fund'), kind='partner_deposit',
                                amount=180000, memo='تمويل اختبار', money_account='1110',
@@ -75,6 +83,19 @@ class LiveAlertsTest(_Base):
                                counted=30000, expected_book=30000)
         self.assertNotIn('cash_close', self.alerts())
 
+    def test_pending_contract_alert_is_read_only_and_resolves(self):
+        sale = self.sell('2026-10-15', 1200000, 'installment')
+        before = tuple(self.con.iterdump())
+        alert = self.alerts()['pending_contract']
+        self.assertEqual((alert.tone, alert.count, alert.nav_key), ('bad', 1, 'installments'))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        installments.post_contract(self.con, self.admin, request_key=self.key('contract'),
+                                   sale_id=sale.id, down=200000, rate_bp=1500, months=10,
+                                   first_due='2026-11-13', national_id='29001011201234',
+                                   down_method='cash', contract_date='2026-10-15')
+        self.assertNotIn('pending_contract', self.alerts())
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_empty_period_and_current_month_activity_do_not_prompt_lock(self):
         self.assertNotIn('period_lock', self.alerts())
         self.sell(self.day, 10000, 'cash')
@@ -89,6 +110,25 @@ class LiveAlertsTest(_Base):
         self.assertNotIn('period_lock', self.alerts())
         self.assertNotIn('period_lock', {a.kind for a in business_alerts.active(
             self.con, self.admin, '2026-12-20')})
+
+    def test_old_dot_destination_uses_the_alert_cutoff_and_in_stock_condition(self):
+        from datetime import date
+        from morv.infra import stock_view
+
+        for i, dot in enumerate(("0121", "0122", "0125")):
+            purchasing.post_invoice(self.con, self.admin, request_key=self.key("old-dot"),
+                supplier_id=self.sup, supplier_invoice_no=self.key("ref"), invoice_date=self.day,
+                lines=[PurchaseLine(self.tire, i + 1, 10000, dot)])
+        today = date.fromisoformat(self.day)
+        before = self.con.total_changes
+        alert = self.alerts()["old_dot"]
+        rows = stock_view.lots(self.con, old_only=True, today=today, limit=-1)
+        self.assertEqual({row[4] for row in rows}, {"0121", "0122"})
+        self.assertEqual(sum(row[7] for row in rows), alert.count)
+        first = stock_view.lots(self.con, old_only=True, today=today, limit=1)
+        second = stock_view.lots(self.con, old_only=True, today=today, limit=1, offset=1)
+        self.assertEqual(first + second, rows)
+        self.assertEqual(self.con.total_changes, before)
 
     def test_low_stock_reads_all_rows_and_resolves_at_threshold(self):
         self.con.execute('UPDATE items SET min_qty=1 WHERE id=?', (self.tire,))
