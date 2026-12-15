@@ -168,6 +168,43 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(len(bank_reconciliation.history(self.con, "1210")), 1)
         self.assertIsNone(self.page(self.cashier_session).bank_btn)
 
+    def test_alert_reconciliation_never_targets_a_later_record(self):
+        from unittest.mock import patch
+
+        from morv.infra import bank_reconciliation as br, ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.widgets import dispose
+
+        user = self.session.user
+        with transaction(self.con):
+            ledger.post_entry(self.con, user, "2026-10-01", "test", 901, "قيد اختبار",
+                              [("1210", 30000, 0), ("4110", 0, 30000)])
+        earlier = br.reconcile(self.con, user, request_key="scope-bank-old", account="1210",
+                               statement_date="2026-10-31", statement_balance=29000,
+                               expected_program=30000, memo="فرق اختبار")
+        later = br.reconcile(self.con, user, request_key="scope-bank-new", account="1210",
+                             statement_date="2026-11-30", statement_balance=30000, expected_program=30000)
+        before = tuple(self.con.iterdump())
+        dlg = ReconciliationDialog(self.session, review_through="2026-10-31")
+        self.addCleanup(dispose, dlg, self.app)
+        self.assertEqual(dlg.account.count(), 1)
+        self.assertEqual(dlg.account.currentData(), "1210")
+        self.assertEqual(dlg._last[0], earlier.id)
+        self.assertIn(earlier.number, dlg.last_note.text())
+        self.assertNotIn(later.number, dlg.last_note.text())
+        self.assertFalse(dlg.cancel_btn.isEnabled())
+        with patch("morv.ui.reconciliation_dialogs.CancelReconciliationDialog") as cancel:
+            dlg.cancel_last()
+            cancel.assert_not_called()
+        dlg.date.setText("2026-11-30")
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        direct = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, direct, self.app)
+        self.assertEqual(direct._last[0], later.id)
+
     def test_bank_fee_checkbox_books_the_shortfall_and_saves_a_matching_record(self):
         from morv.infra import ledger
         from morv.infra.db.connection import transaction
