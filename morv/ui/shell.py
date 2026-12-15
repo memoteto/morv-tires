@@ -362,7 +362,7 @@ class MainWindow(QMainWindow):
             page.list_page.open_pending_contracts()
         elif alert.kind == 'bank_review':
             from morv.infra import interest_review
-            page.reconcile_banks(review_through=interest_review.default_through())
+            page.reconcile_banks(review_through=alert.through or interest_review.default_through())
         elif alert.kind == 'suspended_review':
             with QSignalBlocker(page.report_combo):
                 page.report_combo.setCurrentIndex(page.report_combo.findData('suspended'))
