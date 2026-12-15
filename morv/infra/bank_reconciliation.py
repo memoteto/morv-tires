@@ -31,6 +31,7 @@ class LockCheck:
     record: tuple | None
     problem: str | None
     approvable: bool = False
+    issue: str = ""
 
 
 def _require(con, by) -> None:
@@ -247,16 +248,21 @@ def lock_checks(con: sqlite3.Connection, through: str) -> list[LockCheck]:
         last = latest(con, code, through=through)
         problem = None
         approvable = False
+        issue = ""
         if last is None:
+            issue = "missing"
             problem = f"{names[code]}: لم تُطابَق قط حتى {through} وآخر حركة {last_move}"
         elif last[2] < last_move:
+            issue = "stale"
             problem = f"{names[code]}: آخر مطابقة {last[2]} تسبق آخر حركة {last_move}"
         elif program_balance(con, code, last[2]) != last[4]:
+            issue = "drift"
             problem = f"{names[code]}: تغيّر رصيد البرنامج بعد مطابقة {last[2]}"
         elif last[5]:
+            issue = "difference"
             problem = f"{names[code]}: مطابقة {last[2]} بها فرق غير مسوّى {fmt(last[5])}"
             approvable = True
-        out.append(LockCheck(code, last, problem, approvable))
+        out.append(LockCheck(code, last, problem, approvable, issue))
     return out
 
 
@@ -277,7 +283,7 @@ def lock_evidence_memo(memo, checks, reasons):
     return _LOCK_EVIDENCE_PREFIX + json.dumps({"note": memo, "records": records}, ensure_ascii=False)
 
 
-def _supporting_lock(con, reconciliation_id: int) -> str | None:
+def _live_lock_evidence(con):
     for number, memo in con.execute(
         "SELECT l.number, l.memo FROM period_locks l WHERE l.kind='lock' "
         "AND substr(l.memo,1,?)=? "
@@ -286,10 +292,33 @@ def _supporting_lock(con, reconciliation_id: int) -> str | None:
         (len(_LOCK_EVIDENCE_PREFIX), _LOCK_EVIDENCE_PREFIX),
     ):
         try:
-            evidence = json.loads(memo[len(_LOCK_EVIDENCE_PREFIX):])
-            records = evidence["records"]
-            if any(record["id"] == reconciliation_id for record in records):
-                return number
+            records = json.loads(memo[len(_LOCK_EVIDENCE_PREFIX):])["records"]
+            if isinstance(records, list):
+                yield number, records
         except (ValueError, TypeError, KeyError):
             continue
+
+
+def _supporting_lock(con, reconciliation_id: int) -> str | None:
+    for number, records in _live_lock_evidence(con):
+        if any(isinstance(record, dict) and record.get("id") == reconciliation_id for record in records):
+            return number
     return None
+
+
+def difference_approved(con, check: LockCheck) -> bool:
+    """Notification-only evidence of an exact previously accepted difference."""
+    if not check.approvable or check.record is None:
+        return False
+    identity, number, day, statement, book, difference, _at = check.record
+    expected = dict(account=check.account, id=identity, number=number, date=day,
+                    statement=statement, book=book, difference=difference)
+    return any(isinstance(record, dict) and all(record.get(k) == v for k, v in expected.items())
+               and isinstance(record.get("approval_reason"), str) and record["approval_reason"].strip()
+               for _number, records in _live_lock_evidence(con) for record in records)
+
+
+def review_checks(con, through: str) -> list[LockCheck]:
+    """Pending reconciliation issues for a period, excluding precisely approved differences."""
+    return [check for check in lock_checks(con, through)
+            if check.problem and not difference_approved(con, check)]
