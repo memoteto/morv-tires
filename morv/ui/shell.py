@@ -345,7 +345,8 @@ class MainWindow(QMainWindow):
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
                 or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
-        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock',
+                                                    'pending_contract', 'bank_review'):
             return
         if alert.kind == 'backup':
             self.open_backup()
@@ -356,6 +357,16 @@ class MainWindow(QMainWindow):
             page.setCurrentWidget(page.list_page)
             page.list_page.open_filter({'late': 'late', 'due_today': 'today',
                                         'whatsapp_reminders': 'reminders'}[alert.kind])
+        elif alert.kind == 'pending_contract':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.open_pending_contracts()
+        elif alert.kind == 'bank_review':
+            from morv.infra import interest_review
+            page.reconcile_banks(review_through=interest_review.default_through())
+        elif alert.kind == 'suspended_review':
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData('suspended'))
+            page.open_filter('month')
         elif alert.kind == 'interest':
             page.setCurrentWidget(page.list_page)
             page.list_page.recognise_interest()
