@@ -28,13 +28,7 @@ def _due_alerts(con: sqlite3.Connection, today_s: str) -> list[Alert]:
                             f"أقدمها متأخر {oldest} يومًا", "installments"))
     due_today = installment_view.list_view(con, filter_key="today", today=today_s)
     if due_today.kpis.today_count:
-        customers = con.execute(
-            "SELECT DISTINCT c.id, cu.name FROM installment_rows r "
-            "JOIN installment_contracts c ON c.id = r.contract_id "
-            "JOIN customers cu ON cu.id = c.customer_id WHERE r.due_date = ? "
-            "AND r.amount + r.tax > coalesce((SELECT sum(p.amount) FROM installment_payment_lines p "
-            "WHERE p.row_id = r.id), 0)", (today_s,)).fetchall()
-        detail = customers[0][1] if len(customers) == 1 else ""
+        detail = due_today.rows[0].customer_name if len(due_today.rows) == 1 else ""
         alerts.append(Alert("warn", "due_today", due_today.kpis.today_count, due_today.kpis.today_amount,
                             detail, "installments"))
     return alerts
