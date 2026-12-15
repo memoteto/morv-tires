@@ -14,7 +14,7 @@ from morv.ui.widgets import DateEdit, danger_button, form, ltr_edit, muted, set_
 
 
 class ReconciliationDialog(Modal):
-    def __init__(self, session, parent=None):
+    def __init__(self, session, parent=None, *, review_through=None):
         super().__init__("مطابقة البنك والمحافظ", parent, size="medium")
         self.session, self.saved, self._last = session, None, None
         self._key = uuid.uuid4().hex
@@ -23,10 +23,14 @@ class ReconciliationDialog(Modal):
                                   "المحضر لا يُنشئ أي قيد."))
         f = form()
         self.account = QComboBox()
-        for code in br.ACCOUNTS:
+        checks = br.review_checks(session.con, review_through) if review_through else ()
+        codes = [c.account for c in checks] if review_through else br.ACCOUNTS
+        for code in codes:
             self.account.addItem(self._names[code], code)
+        if review_through:
+            self.body.addWidget(muted(f"الحسابات التي تحتاج مطابقة حتى {review_through}"))
         self.date = DateEdit()
-        self.date.setText(date.today().isoformat())
+        self.date.setText(review_through or date.today().isoformat())
         self.program = QLabel("—")
         self.statement = ltr_edit("0.00")
         self.diff_label = QLabel("—")
@@ -45,6 +49,7 @@ class ReconciliationDialog(Modal):
         self.fee_box = QCheckBox("سجّل الفرق كمصروف بنكي (رسوم) بتاريخ الرصيد ثم احفظ محضرًا مطابقًا")
         self.fee_box.setVisible(False)
         self.body.addWidget(self.fee_box)
+        self.review_through = review_through
         self.last_note = muted("")
         self.body.addWidget(self.last_note)
         self.cancel_btn = danger_button("إلغاء آخر محضر لهذا الحساب")
@@ -54,7 +59,12 @@ class ReconciliationDialog(Modal):
         self.date.textChanged.connect(self._refresh)
         self.statement.textChanged.connect(self._diff)
         self.add_footer("حفظ المحضر", self.save)
-        self._refresh()
+        if codes:
+            self._refresh()
+        else:
+            self.notice.show_message("لا توجد حسابات تحتاج مراجعة المطابقة")
+            self.footer.setEnabled(False)
+            self.cancel_btn.setEnabled(False)
         self.statement.setFocus()
 
     def _program(self):
@@ -66,6 +76,8 @@ class ReconciliationDialog(Modal):
 
     def _refresh(self) -> None:
         con, code = self.session.con, self.account.currentData()
+        if code is None:
+            return
         book = self._shown_book = self._program()
         self.program.setText(ltr(fmt(book)) if book is not None else "—")
         self._last = br.latest(con, code)
