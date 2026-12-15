@@ -149,6 +149,11 @@ class AlertCenterTest(unittest.TestCase):
                 win.open_business_alert(Alert('warn', kind, 1, 100, '', 'reports'))
                 self.assertEqual(win.pages['reports'].search.text(), '')
                 self.assertFalse(win.pages['reports']._debounce.isActive())
+            win.go_key('treasury')
+            with patch.object(win.pages['treasury'], 'reconcile_banks') as review:
+                win.open_business_alert(Alert('warn', 'bank_review', 1, 0, '', 'treasury',
+                                              through='2026-10-31'))
+                review.assert_called_once_with(review_through='2026-10-31')
             self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
             from morv.ui.alert_feed import feed_for
             self.assertIs(feed_for(self.session, win), win.alert_feed)
