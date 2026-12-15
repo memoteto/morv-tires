@@ -164,6 +164,7 @@ class BankReconciliationTest(unittest.TestCase):
             return {a.kind: a for a in business_alerts.active(self.con, self.admin, day)}
 
         self.assertEqual(alerts()["bank_review"].count, 2)
+        self.assertEqual(alerts()["bank_review"].through, "2026-10-31")
         self.assertEqual(alerts()["bank_review"].tone, "warn")
         self.rec(90000, day="2026-10-10", account="1230")
         doc = self.rec(695000, memo="فرق موثق")
