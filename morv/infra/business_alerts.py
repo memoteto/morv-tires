@@ -18,6 +18,7 @@ class Alert:
     amount: int
     detail: str             # a customer name, an item name, or the backup message verbatim; "" if none
     nav_key: str | None
+    through: str | None = None  # immutable review cutoff for scoped actions
 
 
 def _due_alerts(con: sqlite3.Connection, today_s: str) -> list[Alert]:
@@ -176,11 +177,11 @@ def _management_alerts(con, today, permitted, cache):
                                 'installments'))
     if unlocked and (period or bank):
         checks = bank_reconciliation.lock_checks(con, through)
-        pending = bank_reconciliation.review_checks(con, through, checks=checks) if bank else ()
+        pending = bank_reconciliation.review_checks(con, through, checks=checks)
         if bank and pending:
             urgent = any(c.issue in ('drift', 'difference') for c in pending)
             alerts.append(Alert('bad' if urgent else 'warn', 'bank_review', len(pending), 0,
-                                f'{len(pending)} حسابات تحتاج مراجعة المطابقة حتى {through}', 'treasury'))
+                                f'{len(pending)} حسابات تحتاج مراجعة المطابقة حتى {through}', 'treasury', through))
         if period:
             activity = con.execute("SELECT 1 FROM journal_entries WHERE status='posted' "
                                    "AND entry_date > ? AND entry_date <= ? LIMIT 1", (after, through)).fetchone()
@@ -189,9 +190,12 @@ def _management_alerts(con, today, permitted, cache):
                                lambda: stock_asof.negative_history(con, through))
             other = period_lock.additional_blockers(con, through, negative=negative)
             notes = inventory_writedowns.revaluation_warnings(con, through)
-            blocked = bool(other or items or till.never_closed or till.missing_days or till.late_lines
-                           or any(c.problem for c in checks))
-            if activity or blocked or notes:
+            # Previously approved differences alone do not create a new period reminder.
+            # Once review is warranted, show the actual blockers for the new period,
+            # including any difference requiring a fresh period-specific approval.
+            other_blocked = bool(other or items or till.never_closed or till.missing_days or till.late_lines)
+            if activity or other_blocked or pending or notes:
+                blocked = other_blocked or any(c.problem for c in checks)
                 detail = (f'موانع قفل حتى {through}؛ راجع إجراءات الفترة والتنبيهات المرتبطة' if blocked else
                           f'تنبيهات تقييم تحتاج مراجعة حتى {through}' if notes else
                           f'نشاط في فترة منتهية لم تُقفل حتى {through}')
