@@ -178,6 +178,13 @@ class BankReconciliationTest(unittest.TestCase):
         self.assertNotIn("period_lock", alerts())
         self.assertEqual(br.review_checks(self.con, "2026-11-30"), [])
         self.assertTrue(br.gaps(self.con, "2026-11-30"))
+        self.assertNotIn("period_lock", alerts("2026-12-20"))
+        # The absence of a reminder must not authorize a later lock.
+        with self.assertRaises(period_lock.LockError):
+            period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date="2026-11-30")
+        self.post("2026-11-05", "1220", 1000)
+        self.assertEqual(alerts("2026-12-20")["period_lock"].tone, "bad")
+        self.assertEqual(alerts("2026-12-20")["bank_review"].count, 1)
         period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="مراجعة")
         self.assertEqual(alerts()["bank_review"].tone, "bad")
         before = tuple(self.con.iterdump())
