@@ -180,6 +180,12 @@ class BankReconciliationTest(unittest.TestCase):
         self.assertTrue(br.gaps(self.con, "2026-11-30"))
         period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="مراجعة")
         self.assertEqual(alerts()["bank_review"].tone, "bad")
+        before = tuple(self.con.iterdump())
+        with self.assertRaises(ReconciliationError):
+            self.rec(700000)
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        br.cancel(self.con, self.admin, request_key=self.key(), reconciliation_id=doc.id, memo="تصحيح المطابقة")
+        self.assertIn("bank_review", alerts())
         self.rec(700000)
         self.assertNotIn("bank_review", alerts())
         self.assertEqual(alerts()["period_lock"].tone, "warn")
