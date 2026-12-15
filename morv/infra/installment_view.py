@@ -354,6 +354,7 @@ SELECT id, number, cname, cmobile, next_tag, overdue_amt, today_amt, kind, paid_
        k_week_count, k_week_amount, k_active_count, k_active_amount
 FROM shaped
 WHERE :fk = 'all' OR (:fk = 'week' AND week_amt > 0)
+      OR (:fk = 'today' AND today_amt > 0)
       OR (:fk = 'reminders' AND id IN (SELECT value FROM json_each(:reminder_ids)))
       OR :fk = (CASE WHEN kind = 'returned' THEN 'done' ELSE kind END)
 ORDER BY id DESC LIMIT :limit OFFSET :offset
