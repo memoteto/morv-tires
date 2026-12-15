@@ -83,6 +83,19 @@ class LiveAlertsTest(_Base):
                                counted=30000, expected_book=30000)
         self.assertNotIn('cash_close', self.alerts())
 
+    def test_pending_contract_alert_is_read_only_and_resolves(self):
+        sale = self.sell('2026-10-15', 1200000, 'installment')
+        before = tuple(self.con.iterdump())
+        alert = self.alerts()['pending_contract']
+        self.assertEqual((alert.tone, alert.count, alert.nav_key), ('bad', 1, 'installments'))
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        installments.post_contract(self.con, self.admin, request_key=self.key('contract'),
+                                   sale_id=sale.id, down=200000, rate_bp=1500, months=10,
+                                   first_due='2026-11-13', national_id='29001011201234',
+                                   down_method='cash', contract_date='2026-10-15')
+        self.assertNotIn('pending_contract', self.alerts())
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_empty_period_and_current_month_activity_do_not_prompt_lock(self):
         self.assertNotIn('period_lock', self.alerts())
         self.sell(self.day, 10000, 'cash')
