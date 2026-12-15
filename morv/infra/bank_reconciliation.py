@@ -318,7 +318,11 @@ def difference_approved(con, check: LockCheck) -> bool:
                for _number, records in _live_lock_evidence(con) for record in records)
 
 
-def review_checks(con, through: str) -> list[LockCheck]:
-    """Pending reconciliation issues for a period, excluding precisely approved differences."""
-    return [check for check in lock_checks(con, through)
-            if check.problem and not difference_approved(con, check)]
+def review_checks(con, through: str, *, checks=None) -> list[LockCheck]:
+    """Pending reconciliation issues for an unlocked period, excluding exact approvals."""
+    locked = ledger.locked_through(con)
+    if locked and through <= locked:
+        return []
+    if checks is None:
+        checks = lock_checks(con, through)
+    return [check for check in checks if check.problem and not difference_approved(con, check)]
