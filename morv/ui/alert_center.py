@@ -67,10 +67,13 @@ class NotificationBell(QToolButton):
 _TITLES = {"whatsapp_reminders": "تذكيرات واتساب اليوم", "late": "أقساط متأخرة", "due_today": "أقساط اليوم", "old_dot": "إطارات قديمة",
            "safe_count": "جرد الخزنة", "backup": "النسخ الاحتياطي", "cash_close": "الإقفال اليومي",
            "period_lock": "قفل الفترة المالية", "interest": "مراجعة فوائد التقسيط",
-           "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء"}
+           "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء",
+           "pending_contract": "عقود تقسيط ناقصة", "bank_review": "مطابقات البنك والمحافظ",
+           "suspended_review": "عدم تطابق الأرصدة المعلقة"}
 _ICONS = {"whatsapp_reminders": "whatsapp", "late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
           "backup": "shield-halved", "cash_close": "cash-register", "period_lock": "lock", "interest": "percent",
-          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users"}
+          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users",
+          "pending_contract": "calendar", "bank_review": "cash-register", "suspended_review": "circle-exclamation"}
 
 
 class AlertCenter(Modal):
