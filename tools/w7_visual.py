@@ -12,6 +12,8 @@ from tools.ui_audit import _screen_config, _settle  # noqa: E402
 
 
 def capture(out, size):
+    from time import perf_counter
+
     from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
@@ -42,9 +44,11 @@ def capture(out, size):
                     tag = f'{size[0]}x{size[1]}_{"dark" if dark else "light"}'
                     if not win.grab().save(str(out / f'bell_{tag}.png')):
                         raise RuntimeError(f"cannot capture bell {tag}")
+                    started = perf_counter()
                     dlg = AlertCenter(session, win)
                     dlg.show()
                     _settle(app)
+                    open_ms = (perf_counter() - started) * 1000
                     if not dlg.grab().save(str(out / f'notifications_{tag}.png')):
                         raise RuntimeError(f"cannot capture notifications {tag}")
                     dlg.scroll.verticalScrollBar().setValue(dlg.scroll.verticalScrollBar().maximum())
@@ -52,6 +56,16 @@ def capture(out, size):
                     if not dlg.grab().save(str(out / f'notifications_bottom_{tag}.png')):
                         raise RuntimeError(f"cannot capture notifications bottom {tag}")
                     actions = dlg.rows.findChildren(QPushButton, 'alertRow')
+                    old_scroll = dlg.scroll.verticalScrollBar().value()
+                    started = perf_counter()
+                    dlg.reload()
+                    _settle(app)
+                    refresh_ms = (perf_counter() - started) * 1000
+                    if dlg.rows.findChildren(QPushButton, 'alertRow') != actions:
+                        raise RuntimeError("unchanged snapshot rebuilt notification rows")
+                    if dlg.scroll.verticalScrollBar().value() != old_scroll:
+                        raise RuntimeError("unchanged refresh moved the scroll")
+                    groups = dlg.rows.findChildren(QLabel, 'alertGroup')
                     geo = app.primaryScreen().availableGeometry()
                     rows = []
                     for action in actions:
@@ -64,16 +78,21 @@ def capture(out, size):
                     result = {'tag': tag, 'count': len(win.alert_feed.alerts),
                               'badge': win.alert_button.badge.text(), 'rows': rows,
                               'fits_screen': geo.contains(dlg.frameGeometry()),
-                              'horizontal_scroll': dlg.scroll.horizontalScrollBar().isVisible(),
+                              'horizontal_scroll': dlg.scroll.horizontalScrollBar().maximum() > 0,
                               'vertical_scroll': dlg.scroll.verticalScrollBar().isVisible(),
+                              'header_visible': dlg.header.isVisible() and dlg.refresh_button.isVisible()
+                                  and dlg.close_btn.isVisible(),
                               'footer_visible': dlg.footer.isVisible(),
+                              'groups': [g.property('alertTone') for g in groups],
+                              'open_ms': round(open_ms, 2), 'refresh_ms': round(refresh_ms, 2),
                               'popup': [dlg.x(), dlg.y(), dlg.width(), dlg.height()],
                               'bell': [win.alert_button.mapToGlobal(QPoint()).x(),
                                        win.alert_button.mapToGlobal(QPoint()).y()]}
                     report.append(result)
                     if (result['count'] != 11 or result['badge'] != '11' or len(rows) != 11
                             or not result['fits_screen'] or result['horizontal_scroll']
-                            or not result['footer_visible']
+                            or not result['header_visible'] or result['footer_visible']
+                            or result['groups'] != ['bad', 'warn']
                             or not all(r['icon_right'] and r['arrow_left'] for r in rows)):
                         raise RuntimeError(f'notification geometry/count mismatch: {result}')
                     # Use the same real demo contracts, not mock review rows.
@@ -108,7 +127,7 @@ def main():
     if one:
         capture(out, tuple(map(int, one.split('x'))))
         return 0
-    for width, height in ((1093, 614), (1366, 768)):
+    for width, height in ((1093, 614), (1366, 768), (1920, 1080)):
         config = Path(_screen_config(width, height))
         env = dict(os.environ, QT_QPA_PLATFORM=f'offscreen:configfile={config}')
         try:
