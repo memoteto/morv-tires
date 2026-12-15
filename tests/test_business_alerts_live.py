@@ -42,7 +42,11 @@ class LiveAlertsTest(_Base):
         self.sell('2026-10-21', 100000)  # due today
         self.sell('2026-11-10', 50000)   # future
         self.assertEqual(reports.credit_aging(self.con, self.day).rows[-1][1][-1], 150000)
-        self.assertEqual(self.alerts()['credit_due'].amount, 100000)
+        alert = self.alerts()['credit_due']
+        self.assertEqual(alert.amount, 100000)
+        scoped = reports.build_for(self.con, self.admin, "credit_aging", self.day, self.day, "due")
+        self.assertEqual(scoped, reports.credit_aging(self.con, self.day, due_only=True))
+        self.assertEqual(scoped.rows[-1][1][-1], alert.amount)
         customer_receipts.post_receipt(self.con, self.admin, request_key=self.key('receipt'),
                                        customer_id=self.cust, amount=100000, method='cash', receipt_date=self.day)
         self.assertNotIn('credit_due', self.alerts())
@@ -51,7 +55,11 @@ class LiveAlertsTest(_Base):
     def test_supplier_due_today_partial_payment_and_future_credit_excluded(self):
         self.buy('2026-10-21', 100000)
         self.buy('2026-11-10', 50000)
-        self.assertEqual(self.alerts()['supplier_due'].amount, 100000)
+        alert = self.alerts()['supplier_due']
+        self.assertEqual(alert.amount, 100000)
+        scoped = reports.build_for(self.con, self.admin, "supplier_aging", self.day, self.day, "due")
+        self.assertEqual(scoped, reports.supplier_aging(self.con, self.day, due_only=True))
+        self.assertEqual(scoped.rows[-1][1][-1], alert.amount)
         funder = treasury.add_partner(self.con, self.admin, 'ممول الاختبار')
         treasury.post_movement(self.con, self.admin, request_key=self.key('fund'), kind='partner_deposit',
                                amount=180000, memo='تمويل اختبار', money_account='1110',
