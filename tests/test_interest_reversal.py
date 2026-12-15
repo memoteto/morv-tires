@@ -65,6 +65,23 @@ class InterestReversalTest(unittest.TestCase):
                                           (again.id,)).fetchone()[0], 2)
         self.assertEqual(R.review(self.con, "2025-07-31"), [])
 
+    def test_notification_cache_invalidates_after_recognition_reversal(self):
+        from datetime import date
+        from morv.infra import business_alerts
+
+        rec = self.recognise("2025-07", "2025-07-31")
+        cache = {}
+        today = "2025-08-15"
+        self.assertLess(date.fromisoformat(today), date.today())
+        self.assertNotIn("interest", {a.kind for a in business_alerts.active(
+            self.con, self.admin, today, cache=cache)})
+        self.reverse(rec)
+        expected = business_alerts.active(self.con, self.admin, today)
+        actual = business_alerts.active(self.con, self.admin, today, cache=cache)
+        self.assertEqual(actual, expected)
+        alert = next(a for a in actual if a.kind == "interest")
+        self.assertEqual((alert.count, alert.amount), (1, rec.amount))
+
     def test_a_misdated_month_is_fixed_by_reverse_and_repost(self):
         rec = self.recognise("2025-07", "2025-09-15")
         self.assertEqual([(i.period, i.status) for i in R.review(self.con, "2025-07-31")], [("2025-07", R.MISDATED)])
