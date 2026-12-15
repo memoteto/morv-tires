@@ -176,7 +176,7 @@ def _management_alerts(con, today, permitted, cache):
                                 'installments'))
     if unlocked and (period or bank):
         checks = bank_reconciliation.lock_checks(con, through)
-        pending = [c for c in checks if c.problem and not bank_reconciliation.difference_approved(con, c)]
+        pending = bank_reconciliation.review_checks(con, through, checks=checks) if bank else ()
         if bank and pending:
             urgent = any(c.issue in ('drift', 'difference') for c in pending)
             alerts.append(Alert('bad' if urgent else 'warn', 'bank_review', len(pending), 0,
