@@ -167,7 +167,7 @@ def _management_alerts(con, today, permitted, cache):
     if permitted('interest') or (period and unlocked):
         items = _cached(con, cache, 'interest', through,
                         ('installment_contracts', 'installment_rows', 'interest_recognitions',
-                         'sale_returns', 'installment_return_adjustments'), (),
+                         'interest_recognition_reversals', 'sale_returns', 'installment_return_adjustments'), (),
                         lambda: interest_review.review(con, through))
         if items and permitted('interest'):
             attention = sum(i.status != interest_review.READY for i in items)
