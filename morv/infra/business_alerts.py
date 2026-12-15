@@ -1,13 +1,12 @@
 """Read-only business alerts shared by the dashboard and notification center."""
 import sqlite3
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.infra import (backup, cash_closing, installment_view, interest_review, ledger,
                         period_lock, reports, safe_count, stock_view, users, whatsapp_reminders)
 
-OLD_DOT_YEARS = 3
+OLD_DOT_YEARS = stock_view.OLD_DOT_YEARS
 
 
 @dataclass(frozen=True)
@@ -51,16 +50,10 @@ def _safe_alert(con: sqlite3.Connection, today_s: str) -> Alert | None:
 
 
 def _old_dot_alert(con: sqlite3.Connection, today: date) -> Alert | None:
-    year = today.year - OLD_DOT_YEARS
-    anniversary = date(year, today.month, min(today.day, monthrange(year, today.month)[1]))
-    # DOT identifies a week, so wait until the whole manufacturing week has aged.
-    sunday = anniversary - timedelta(days=anniversary.isoweekday() % 7)
-    iso_year, week, _ = sunday.isocalendar()
-    cutoff = (iso_year % 100) * 100 + week
+    condition, cutoff = stock_view.old_dot_condition(today)
     rows = con.execute(
         "SELECT l.qty_on_hand, i.name FROM stock_lots l JOIN items i ON i.id = l.item_id "
-        "WHERE i.kind = 'tire' AND l.qty_on_hand > 0 AND l.mfg_key IS NOT NULL "
-        "AND l.mfg_key <= ? ORDER BY l.mfg_key, l.id", (cutoff,)).fetchall()
+        f"WHERE {condition} ORDER BY l.mfg_key, l.id", (cutoff,)).fetchall()
     count = sum(qty for qty, _ in rows)
     oldest_name = rows[0][1] if rows else ""
     if not count:
@@ -124,7 +117,7 @@ def allowed(con, by, kind):
 def active(con, by, today=None, *, cache=None):
     kwargs = {'cache': cache} if cache is not None else {}
     return tuple(sorted(visible(con, by, get(con, today, by=by, **kwargs)),
-                        key=lambda a: (0 if a.tone == "bad" else 2 if a.kind == 'due_today' else 1, a.kind)))
+                        key=lambda a: (0 if a.tone == "bad" else 1 if a.kind == "due_today" else 2, a.kind)))
 
 
 def visible(con, by, alerts):
