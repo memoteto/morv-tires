@@ -273,7 +273,8 @@ class MainWindow(QMainWindow):
             self.open_backup()
 
     def _alert_count_changed(self):
-        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error),
+                                   urgent=any(a.tone == 'bad' for a in self.alert_feed.alerts))
 
     def open_alert_center(self) -> None:
         dlg = AlertCenter(self.session, self)
@@ -366,12 +367,9 @@ class MainWindow(QMainWindow):
             if alert.kind == 'low_stock':
                 page.stock_tab.open_filter('low')
             else:
-                page.lots_tab.open_filter('stock')
+                page.lots_tab.open_filter('old_dot')
         elif alert.kind in ('supplier_due', 'credit_due'):
-            with QSignalBlocker(page.report_combo):
-                page.report_combo.setCurrentIndex(page.report_combo.findData(
-                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
-            page.open_filter('month')
+            page.open_due_report('supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging')
 
     def open_contract(self, sale_id: int) -> None:
         if self.session.readonly:
@@ -575,7 +573,7 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.session_panel.set_icons(self.dark, c)
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
+        self.alert_button.setIcon(icons.icon("fa6-bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
         if self.license_button is not None:
             self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))
