@@ -174,7 +174,8 @@ def _reference_list_view(con, query="", filter_key="all", today=None):
         if remaining_total > 0:
             active_count += 1
             active_amount += remaining_total
-        if filter_key in ("all", cat) or (filter_key == "week" and due_week_amt > 0):
+        if (filter_key in ("all", cat) or (filter_key == "week" and due_week_amt > 0)
+                or (filter_key == "today" and due_today_amt > 0)):
             result.append((cid, number, name, mobile, next_open[0] if next_open else "",
                            overdue_amt + due_today_amt, status, tone,
                            f"{paid_rows} من {len(rows)} قسطًا", remaining_total, remaining_total > 0))
