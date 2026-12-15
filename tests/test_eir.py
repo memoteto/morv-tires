@@ -19,6 +19,38 @@ class EirTest(unittest.TestCase):
         self.assertEqual(sum(m.interest for m in result.months), 1550)
         self.assertEqual(result.markup, 1550)
 
+    def test_rate_reuse_preserves_exact_schedule_across_calendar_shifts(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        from morv.core import eir
+
+        eir._rate_for_flows.cache_clear()
+        self.addCleanup(eir._rate_for_flows.cache_clear)
+        cases = []
+        for day in (date(2026, 1, 10), date(2027, 2, 17), date(2028, 2, 29)):
+            for amount in (9000, 9001):
+                rows = [((day + timedelta(days=30*n)).isoformat(), amount) for n in range(1, 13)]
+                cases.append((100000, day.isoformat(), rows))
+        # An absolute-date shift can alter monthly allocation, but not the EIR
+        # when the exact relative day offsets and integer payments are unchanged.
+        with patch.object(eir, "_rate_for_flows", eir._rate_for_flows.__wrapped__):
+            expected = [calculate(*args) for args in cases]
+        actual = [calculate(*args) for args in cases]
+        self.assertEqual(actual, expected)
+        self.assertEqual([str(s.annual_rate) for s in actual],
+                         [str(s.annual_rate) for s in expected])
+        info = eir._rate_for_flows.cache_info()
+        self.assertEqual((info.misses, info.hits), (2, 4))
+        self.assertNotEqual(actual[0].months, actual[2].months)
+        # A different decimal trap configuration cannot reuse a successful rate
+        # computed in another context.
+        from decimal import Inexact
+        with localcontext() as ctx:
+            ctx.traps[Inexact] = True
+            with self.assertRaises(Inexact):
+                calculate(*cases[0])
+
     def test_original_flat_instalments_are_unchanged(self):
         contract = plan(50000000, 200000, 1500, 10, "2026-12-13")
         payments = [(r.due_date, r.amount) for r in contract.rows]
