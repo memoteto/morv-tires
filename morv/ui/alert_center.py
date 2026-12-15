@@ -75,7 +75,7 @@ _ICONS = {"whatsapp_reminders": "whatsapp", "late": "clock", "due_today": "calen
 
 class AlertCenter(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("الإشعارات", parent, width=tokens.LAYOUT["alert_popup_width"])
+        super().__init__("الإشعارات", parent, size="small")
         self.setWindowFlag(Qt.WindowType.Popup, True)
         self.session = session
         self.selected_key = None
