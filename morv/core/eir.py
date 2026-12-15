@@ -5,7 +5,8 @@ No database, posting, or assumption about actual collection dates is involved.
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import Decimal, ROUND_HALF_UP, getcontext, localcontext
+from functools import lru_cache
 
 DAY_BASIS = Decimal(365)
 
@@ -62,14 +63,26 @@ def _next_month(day: date) -> date:
 
 
 def _rate(financed: int, start: date, payments: list[tuple[date, int]]) -> Decimal:
+    # ACT/365F discounting depends on exact elapsed days, not calendar labels.
+    # Monthly allocation still uses the original calendar dates, independently.
+    offsets = tuple(((due - start).days, amount) for due, amount in payments)
+    ctx = getcontext()
+    context_key = (ctx.prec, ctx.rounding, ctx.Emin, ctx.Emax, ctx.clamp,
+                   tuple(sorted((signal.__name__, enabled) for signal, enabled in ctx.traps.items())))
+    return _rate_for_flows(financed, offsets, context_key)
+
+
+@lru_cache(maxsize=4096)
+def _rate_for_flows(financed: int, payments: tuple[tuple[int, int], ...], _context_key) -> Decimal:
+    """Reuse only identical rate inputs; retain the original Decimal solver exactly."""
     if sum(amount for _, amount in payments) == financed:
         return Decimal(0)
     # Payments made on the contract date cannot be discounted.
-    if sum(amount for due, amount in payments if due == start) >= financed:
+    if sum(amount for days, amount in payments if days == 0) >= financed:
         raise EirError("No finite EIR for cash flows on the contract date")
 
-    flows = tuple((Decimal(amount), Decimal((due - start).days) / DAY_BASIS)
-                  for due, amount in payments)
+    flows = tuple((Decimal(amount), Decimal(days) / DAY_BASIS)
+                  for days, amount in payments)
 
     def present_value(annual_rate: Decimal) -> Decimal:
         factor = Decimal(1) + annual_rate
