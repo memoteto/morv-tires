@@ -24,7 +24,7 @@ class LotsPage(ListPage):
     cache_column_widths = True
     title = "الدفعات (DOT)"
     search_placeholder = "الصنف، الكود، رمز DOT، أو مرجع الدفعة (F2)"
-    filters = [("stock", "بها رصيد"), ("all", "كل الدفعات")]
+    filters = [("stock", "بها رصيد"), ("old_dot", "إطارات قديمة"), ("all", "كل الدفعات")]
     columns = [
         ("الصنف", lambda r: r[2]),
         ("الدفعة", lambda r: ltr(r[1])),
@@ -43,7 +43,8 @@ class LotsPage(ListPage):
         return False
 
     def fetch(self, con, query, filter_key, offset):
-        rows = stock_view.lots(con, query, in_stock_only=filter_key == "stock", offset=offset)
+        rows = stock_view.lots(con, query, in_stock_only=filter_key != "all", offset=offset,
+                               old_only=filter_key == "old_dot")
         if _cost_ok(self.session, con):
             return rows
         return [r[:8] + (None,) for r in rows]
