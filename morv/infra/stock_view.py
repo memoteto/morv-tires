@@ -1,4 +1,7 @@
 """Read-only stock views: lots, movements and balance summary."""
+from calendar import monthrange
+from datetime import date, timedelta
+
 from morv.core.money import to_latin
 from morv.core.text import norm_ar
 
@@ -8,9 +11,31 @@ def _like(q: str) -> tuple[str, str]:
     return f"%{norm_ar(q)}%", f"%{to_latin(q).upper().replace(' ', '')}%"
 
 
-def lots(con, query: str = "", in_stock_only: bool = True, limit: int = 300, offset: int = 0) -> list[tuple]:
+OLD_DOT_YEARS = 3
+
+
+def old_dot_cutoff(today: date) -> int:
+    year = today.year - OLD_DOT_YEARS
+    anniversary = date(year, today.month, min(today.day, monthrange(year, today.month)[1]))
+    # Wait until the whole manufacturing week has aged.
+    sunday = anniversary - timedelta(days=anniversary.isoweekday() % 7)
+    iso_year, week, _ = sunday.isocalendar()
+    return (iso_year % 100) * 100 + week
+
+
+def old_dot_condition(today: date):
+    return ("i.kind = 'tire' AND l.qty_on_hand > 0 AND l.mfg_key IS NOT NULL AND l.mfg_key <= ?",
+            old_dot_cutoff(today))
+
+
+def lots(con, query: str = "", in_stock_only: bool = True, limit: int = 300, offset: int = 0,
+         *, old_only: bool = False, today: date | None = None) -> list[tuple]:
     where, params = [], []
-    if in_stock_only:
+    if old_only:
+        condition, cutoff = old_dot_condition(today or date.today())
+        where.append(condition)
+        params.append(cutoff)
+    elif in_stock_only:
         where.append("l.qty_on_hand > 0")
     if (query or "").strip():
         name_like, lat = _like(query)
