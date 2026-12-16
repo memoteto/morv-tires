@@ -148,6 +148,8 @@ class DashboardViewTest(unittest.TestCase):
                                  refund_method="cash", return_date="2026-11-16")
         view = dashboard_view.get(self.con, today="2026-11-16")
         self.assertEqual((view.sales_total, view.sales_count), (-500000, 0))
+        self.assertTrue(view.sales_activity)
+        self.assertTrue(view.chart_activity)
         self.assertEqual((view.chart_days[-1][1], view.chart_counts[-1]), (-500000, 0))
         self.assertEqual(view.collected_total, -500000)
         self.assertEqual(view.pay_today, (("cash", -500000),))
@@ -156,6 +158,7 @@ class DashboardViewTest(unittest.TestCase):
         self._sale("2026-11-16")
         view = dashboard_view.get(self.con, today="2026-11-16")
         self.assertEqual(view.sales_total, 0)
+        self.assertTrue(view.sales_activity)
         self.assertEqual(view.collected_total, 0)
         self.assertEqual(view.top_month, ())
 

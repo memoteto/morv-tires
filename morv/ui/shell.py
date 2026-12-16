@@ -508,6 +508,12 @@ class MainWindow(QMainWindow):
         raise KeyError(key)
 
     def dashboard_navigate(self, key: str) -> None:
+        if key == "first-item":
+            if self.session.can("sales.post") and self.session.can("items.manage"):
+                self.go_key("inventory")
+                inventory = self.pages["inventory"]
+                inventory.tabs.setCurrentWidget(inventory.items_tab)
+            return
         if key.startswith("kpi:"):
             destination = kpi_destination(self.session, key[4:])
             if destination is None:

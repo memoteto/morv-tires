@@ -138,18 +138,36 @@ class DashboardPage(QWidget):
             sub_lbl.setObjectName("qaSub")
             col.addWidget(sub_lbl)
             outer.addLayout(col, 1)
-            if self.on_navigate:
+            if key == "pos":
+                self.first_action = btn
+                self._first_action_icon = ic
+                self.first_action_title = title_lbl
+                self._first_action_sub = sub_lbl
+                self._first_action_route = key
+                if self.on_navigate:
+                    btn.clicked.connect(lambda: self.on_navigate(self._first_action_route))
+            elif self.on_navigate:
                 btn.clicked.connect(lambda _c=False, k=key: self.on_navigate(k))
             grid.addWidget(btn, 0, i)
         return grid
 
+    def _set_first_action(self, needs_first_item: bool) -> None:
+        first_item = needs_first_item and self.session.can("sales.post") and self.session.can("items.manage")
+        self._first_action_route = "first-item" if first_item else "pos"
+        title = "إعداد الأصناف" if first_item else "فاتورة بيع جديدة"
+        self.first_action_title.setText(title)
+        icon_name = "inventory" if first_item else "pos"
+        self._first_action_icon.setPixmap(icons.icon(icon_name, tokens.ICON_ON_PRIMARY, 20).pixmap(20, 20))
+        self.first_action.setAccessibleName(title)
+        self._first_action_sub.setText("أضف أول صنف" if first_item else "نقطة البيع")
+
     def _kpis(self) -> QGridLayout:
         grid = QGridLayout()
         grid.setSpacing(10)
-        specs = (("sales", "صافي المبيعات", False), ("coll", "صافي المقبوضات", False),
-                 ("due", "أقساط مستحقة ومتأخرة", True), ("cash", "إجمالي الأموال الآن", False))
-        for i, (key, title, danger) in enumerate(specs):
-            box, value, sub = kpi_tile(title, danger=danger, clickable=self.on_navigate is not None)
+        specs = (("sales", "صافي المبيعات"), ("coll", "صافي المقبوضات"),
+                 ("due", "أقساط مستحقة ومتأخرة"), ("cash", "إجمالي الأموال الآن"))
+        for i, (key, title) in enumerate(specs):
+            box, value, sub = kpi_tile(title, clickable=self.on_navigate is not None)
             self.kpi_values[key] = (value, sub)
             if self.on_navigate is not None:
                 box.setCheckable(False)
@@ -219,6 +237,8 @@ class DashboardPage(QWidget):
             if key in groups:
                 value.setText("—")
                 sub.setText(message)
+        if "due" in groups:
+            self._set_due_tone(False)
         if "sales" in groups:
             self.chart.set_points(())
             self.chart_total.setText("—")
@@ -229,11 +249,20 @@ class DashboardPage(QWidget):
                 self._clear(layout)
                 layout.addWidget(muted(message))
 
+    def _set_due_tone(self, attention: bool) -> None:
+        value = self.kpi_values["due"][0]
+        name = "cardTitleDanger" if attention else "cardTitle"
+        if value.objectName() != name:
+            value.setObjectName(name)
+            value.style().unpolish(value)
+            value.style().polish(value)
+
     def _mask_denied(self, allowed) -> None:
         self._clear_groups(set(dashboard_view.KPI_PERMISSIONS) - allowed, DENIED)
         self._refresh_kpi_actions(allowed)
 
     def _show_state(self, allowed, message: str) -> None:
+        self._set_first_action(False)
         self._clear_groups(set(dashboard_view.KPI_PERMISSIONS) - allowed, DENIED)
         self._clear_groups(allowed, message)
         self._refresh_kpi_actions(frozenset())
@@ -262,20 +291,30 @@ class DashboardPage(QWidget):
             return
         allowed &= v.allowed
         self._mask_denied(allowed)
+        self._set_first_action("recent" in allowed and v.needs_first_item)
         period_label = dict(PERIODS)[self.period]
         if "sales" in allowed:
-            self.kpi_values["sales"][0].setText(ltr(fmt(v.sales_total)))
-            self.kpi_values["sales"][1].setText(f"{v.sales_count} فاتورة · {period_label}")
-            self.chart_hint.clear()
-            self.chart_hint.hide()
-            self._fill_chart(v)
+            value, sub = self.kpi_values["sales"]
+            value.setText("—" if v.sales_activity is False else ltr(fmt(v.sales_total)))
+            sub.setText("لا توجد مبيعات أو مرتجعات" if v.sales_activity is False
+                        else f"{v.sales_count} فاتورة · {period_label}")
+            if v.chart_activity is False:
+                self.chart.set_points(())
+                self.chart_total.setText("—")
+                self.chart_hint.setText("لا توجد حركات بيع")
+                self.chart_hint.show()
+            else:
+                self.chart_hint.clear()
+                self.chart_hint.hide()
+                self._fill_chart(v)
         if "coll" in allowed:
             self.kpi_values["coll"][0].setText(ltr(fmt(v.collected_total)))
-            self.kpi_values["coll"][1].setText(period_label)
+            self.kpi_values["coll"][1].setText(f"الصافي صفر · {period_label}" if v.collected_total == 0 else period_label)
             self._fill_breakdown(v.pay_today, v.top_month)
         if "due" in allowed:
+            self._set_due_tone(v.due_amount > 0)
             self.kpi_values["due"][0].setText(ltr(fmt(v.due_amount)))
-            self.kpi_values["due"][1].setText(f"{v.due_count} عقدًا")
+            self.kpi_values["due"][1].setText("لا أقساط مستحقة أو متأخرة" if not v.due_count else f"{v.due_count} عقدًا")
         if "cash" in allowed:
             self.kpi_values["cash"][0].setText(ltr(fmt(v.cash_balance)))
             self.kpi_values["cash"][1].setText(self._closing_text(v))

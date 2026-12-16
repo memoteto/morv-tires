@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import business_alerts, cash_closing, installment_view, ledger, users
+from morv.infra import business_alerts, cash_closing, installment_view, items, ledger, users
 from morv.infra.business_alerts import Alert as Alert
 from morv.infra.business_alerts import _old_dot_alert as _old_dot_alert
 
@@ -46,6 +46,9 @@ class DashboardView:
     chart_counts: tuple[int, ...] = ()    # invoices per chart day, same order as chart_days
     chart_total: int | None = 0           # sum of the seven chart days
     allowed: frozenset[str] = frozenset()
+    sales_activity: bool | None = None
+    chart_activity: bool | None = None
+    needs_first_item: bool = False
 
 
 def _period_start(period: str, today: date) -> str:
@@ -91,13 +94,15 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
     today_s = today_d.isoformat()
     start, _ = period_range(period, today_d)
     allowed = visible_groups(con, by)
-    sales_total = sales_count = None
+    sales_total = sales_count = sales_activity = chart_activity = None
     chart_days, chart_counts = (), ()
     if "sales" in allowed:
         days = [(today_d - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
         per_day = _sales_days(con, min(start, days[0]), today_s)
         sales_total = sum(total for day, (total, _) in per_day.items() if day >= start)
         sales_count = sum(count for day, (_, count) in per_day.items() if day >= start)
+        sales_activity = any(day >= start for day in per_day)
+        chart_activity = any(day >= days[0] for day in per_day)
         chart_days = tuple((d, per_day.get(d, (0, 0))[0]) for d in days)
         chart_counts = tuple(per_day.get(d, (0, 0))[1] for d in days)
 
@@ -133,6 +138,10 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
             "(SELECT group_concat(DISTINCT p.method) FROM sale_payments p WHERE p.sale_id = s.id), s.total, s.sale_date "
             "FROM sales s LEFT JOIN customers c ON c.id = s.customer_id ORDER BY s.id DESC LIMIT 5").fetchall()
 
+    needs_first_item = "recent" in allowed and not recent and (
+        by is None or users.has_permission(con, by, "items.manage")
+    ) and items.count(con) == 0
+
     top_month = ()
     if "coll" in allowed:
         month_start = today_d.replace(day=1).isoformat()
@@ -150,4 +159,4 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
                          tuple(chart_days), tuple(alerts), tuple(recent), tuple(pay_today), tuple(top_month), account_balances,
                          last_closing, unclosed_days,
                          chart_counts, sum(total for _, total in chart_days) if "sales" in allowed else None,
-                         allowed)
+                         allowed, sales_activity, chart_activity, needs_first_item)

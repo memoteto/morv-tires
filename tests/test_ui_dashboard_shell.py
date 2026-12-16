@@ -109,6 +109,26 @@ class DashboardTest(unittest.TestCase):
         self.app.processEvents()
         return page
 
+    def test_first_run_distinguishes_no_sales_from_zero_net_activity(self):
+        from dataclasses import replace
+
+        from morv.core.money import fmt
+        from morv.core.text import ltr
+        from morv.infra import dashboard_view
+
+        page = self.page()
+        fresh = dashboard_view.get(self.con, by=self.session.user, include_alerts=False)
+        page._on_data(fresh)
+        self.assertEqual(page.kpi_values["sales"][0].text(), "—")
+        self.assertIn("لا توجد مبيعات", page.kpi_values["sales"][1].text())
+        self.assertFalse(page.chart_hint.isHidden())
+        self.assertEqual(page.kpi_values["coll"][0].text(), ltr(fmt(0)))
+        self.assertEqual(page.kpi_values["due"][1].text(), "لا أقساط مستحقة أو متأخرة")
+        self.assertEqual(page.kpi_values["due"][0].objectName(), "cardTitle")
+        page._on_data(replace(fresh, sales_activity=True, chart_activity=True))
+        self.assertEqual(page.kpi_values["sales"][0].text(), ltr(fmt(0)))
+        self.assertTrue(page.chart_hint.isHidden())
+
     def test_alert_and_balance_cards_are_gone_but_the_total_and_closing_line_remain(self):
         from PySide6.QtWidgets import QLabel
         from morv.core.money import fmt
@@ -158,6 +178,7 @@ class DashboardTest(unittest.TestCase):
                        pay_today=(("cash", 125000),), top_month=(("خدمة", 1),))
         page._on_data(view)
         self.assertEqual(page.kpi_values["due"][0].text(), ltr(fmt(200000)))
+        self.assertEqual(page.kpi_values["due"][0].objectName(), "cardTitleDanger")
         self.assertEqual(len(page.chart.points), 7)
         layouts = (page.recent_col, page.pay_col, page.top_col)
         old_rows = tuple(layout.itemAt(0).widget() for layout in layouts)
@@ -249,6 +270,37 @@ class ShellSessionTest(unittest.TestCase):
         win.show()
         self.app.processEvents()
         return win
+
+    def test_first_item_shortcut_uses_the_existing_inventory_and_live_permissions(self):
+        from morv.infra import dashboard_view, users
+
+        win = self.window()
+        home = win.pages["home"]
+        self.con.execute("UPDATE items SET active=0")
+        fresh = dashboard_view.get(self.con, by=self.session.user, include_alerts=False)
+        home._on_data(fresh)
+        self.assertEqual(home.first_action_title.text(), "إعداد الأصناف")
+        home.first_action.click()
+        inventory = win.pages["inventory"]
+        self.assertIs(win.stack.currentWidget(), inventory)
+        self.assertIs(inventory.tabs.currentWidget(), inventory.items_tab)
+        self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('service','START-1','خدمة','خدمه',100,100,100)"
+        )
+        populated = dashboard_view.get(self.con, by=self.session.user, include_alerts=False)
+        home._on_data(populated)
+        self.assertEqual(home.first_action_title.text(), "فاتورة بيع جديدة")
+
+        admin = self.session.user
+        cashier = users.create_user(self.con, admin, "startcash", "كاشير", "Cash12345", "cashier")
+        users.set_permission(self.con, admin, cashier.id, "items.manage", False)
+        self.session.user = cashier
+        with patch.object(win, "go_key") as navigate:
+            win.dashboard_navigate("first-item")
+            navigate.assert_not_called()
+        home._on_data(fresh)
+        self.assertEqual(home.first_action_title.text(), "فاتورة بيع جديدة")
 
     def test_dashboard_kpi_navigation_uses_existing_destinations_and_live_rights(self):
         from morv.infra import dashboard_view, users
