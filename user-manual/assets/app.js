@@ -65,7 +65,7 @@ $$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.class
     const selection = make("select");
     selection.setAttribute("aria-label", "اختر خطوة أو موضوعًا في الدرس");
     targets.forEach((node, i) => {
-      const label = node.textContent.trim().replace(/\\s+/g, " ");
+      const label = node.textContent.trim().replace(/\s+/g, " ");
       const option = make("option", (i + 1) + ". " + (label.length > 95 ? label.slice(0, 95) + "…" : label));
       option.value = String(i);
       selection.append(option);
@@ -97,7 +97,7 @@ $$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.class
       if (!voice) { speechStatus.textContent = "لا يوجد صوت عربي محلي متاح في هذا المتصفح. يمكنك متابعة النص والصور دون إنترنت."; return; }
       stop();
       // Read original instructional text, not search or learning controls.
-      const message = new SpeechSynthesisUtterance(content.replace(/\\s+/g, " ").trim());
+      const message = new SpeechSynthesisUtterance(content.replace(/\s+/g, " ").trim());
       message.lang = voice.lang; message.voice = voice; message.rate = 0.9;
       message.onend = () => { speechStatus.textContent = "انتهت القراءة الصوتية."; };
       message.onerror = () => { speechStatus.textContent = "توقفت القراءة الصوتية؛ تابع من النص."; };

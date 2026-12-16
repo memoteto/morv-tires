@@ -1494,9 +1494,9 @@ nav a.reviewed::after{content:" ✓";color:var(--ok)}
 <ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «الاطلاع على الخزينة وحركة الأموال» (<code>treasury.view</code>) إضافة إلى ما سبق</li></ul>
 <h2>تقارير مرتبطة</h2>
 <p><a href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>724a4ae4</code> · لا توجد لقطة لهذه الصفحة.</p></section></main></div><script>"use strict";
-const $=s=>document.querySelector(s),$=s=>[...document.querySelectorAll(s)];
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const norm=s=>s.normalize("NFKD").replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ة/g,"ه").toLowerCase();
-const pages=$("section.page"),links=$("nav a[data-p]");
+const pages=$$("section.page"),links=$$("nav a[data-p]");
 const index=pages.map(p=>({id:p.id,title:p.dataset.title,text:norm(p.dataset.title+" "+p.textContent)}));
 function show(id,jump){const p=document.getElementById(id)&&document.getElementById(id).classList.contains("page")?document.getElementById(id):pages[0];pages.forEach(x=>x.classList.toggle("on",x===p));links.forEach(a=>a.classList.toggle("on",a.dataset.p===p.id));document.title=p.dataset.title+" — دليل Morv Tires";if(jump!==false)window.scrollTo(0,0)}
 function route(){const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);if(t&&!t.classList.contains("page")){const pg=t.closest("section.page");show(pg.id,false);t.scrollIntoView();}else show(h||pages[0].id)}
@@ -1505,7 +1505,7 @@ $("#q").addEventListener("input",e=>{const r=$("#results");r.replaceChildren();c
 const root=document.documentElement;let th;try{th=localStorage.getItem("morv-manual-theme")}catch{}root.dataset.theme=th||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
 $("#theme").addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem("morv-manual-theme",root.dataset.theme)}catch{}});
 $("#print").addEventListener("click",()=>print());
-$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.className="pgnav";const a=pages[i-1],b=pages[i+1];n.innerHTML=(a?`<a href="#${a.id}">→ ${a.dataset.title}</a>`:"<span></span>")+(b?`<a href="#${b.id}">${b.dataset.title} ←</a>`:"<span></span>");p.append(n)});
+$$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.className="pgnav";const a=pages[i-1],b=pages[i+1];n.innerHTML=(a?`<a href="#${a.id}">→ ${a.dataset.title}</a>`:"<span></span>")+(b?`<a href="#${b.id}">${b.dataset.title} ←</a>`:"<span></span>");p.append(n)});
 
 /* Shared offline learning controls. Existing content and evidence are retained. */
 (function () {
@@ -1560,7 +1560,7 @@ $("section.page").forEach((p,i)=>{const n=document.createElement("div");n.classN
     const selection = make("select");
     selection.setAttribute("aria-label", "اختر خطوة أو موضوعًا في الدرس");
     targets.forEach((node, i) => {
-      const label = node.textContent.trim().replace(/\\s+/g, " ");
+      const label = node.textContent.trim().replace(/\s+/g, " ");
       const option = make("option", (i + 1) + ". " + (label.length > 95 ? label.slice(0, 95) + "…" : label));
       option.value = String(i);
       selection.append(option);
@@ -1592,7 +1592,7 @@ $("section.page").forEach((p,i)=>{const n=document.createElement("div");n.classN
       if (!voice) { speechStatus.textContent = "لا يوجد صوت عربي محلي متاح في هذا المتصفح. يمكنك متابعة النص والصور دون إنترنت."; return; }
       stop();
       // Read original instructional text, not search or learning controls.
-      const message = new SpeechSynthesisUtterance(content.replace(/\\s+/g, " ").trim());
+      const message = new SpeechSynthesisUtterance(content.replace(/\s+/g, " ").trim());
       message.lang = voice.lang; message.voice = voice; message.rate = 0.9;
       message.onend = () => { speechStatus.textContent = "انتهت القراءة الصوتية."; };
       message.onerror = () => { speechStatus.textContent = "توقفت القراءة الصوتية؛ تابع من النص."; };
