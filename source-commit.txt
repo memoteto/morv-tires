@@ -1,0 +1,5 @@
+source_ref=ui/claims-report-actions-terminology
+source_sha=c4f48678a40ead4030fea418fa781a4791327a4c
+checkout_sha=a8a35de0b362d405fc0aa7b6311fd5c9cae7acc2
+run_id=49798244964
+run_attempt=1
