@@ -326,6 +326,7 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page.export_csv_btn.isEnabled())
 
     def test_period_picker_moves_only_when_measured_header_fits(self):
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView
         from morv.ui import tokens
         from morv.ui.reports_page import CUSTOM
         from tools.ui_audit import _settle
@@ -347,10 +348,26 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page.to_edit.isVisible())
         header = page.view.horizontalHeader()
         scrollbar = page.view.horizontalScrollBar()
+        def geometry():
+            return (page.view.horizontalScrollMode().name, page.view.viewport().width(),
+                    header.length(), scrollbar.maximum(), scrollbar.isVisible(), page.model.rowCount())
+
+        self.assertIsNone(page.table)
+        self.assertEqual(page.model.rowCount(), 0)
+        self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerPixel)
+        pixel_before = geometry()
+        try:
+            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
+            _settle(self.app)
+            item_mode = geometry()
+        finally:
+            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+            _settle(self.app)
         print(f"REPORT_FILTER_GEOMETRY host={host.width()} needed={host.minimumSizeHint().width()} "
-              f"viewport={page.view.viewport().width()} columns={header.length()} "
-              f"scroll={scrollbar.maximum()} rows={page.model.rowCount()} joined={page._period_in_header}",
-              flush=True)
+              f"pixel_before={pixel_before} item={item_mode} pixel_after={geometry()} "
+              f"joined={page._period_in_header}", flush=True)
+        self.assertLessEqual(header.length(), page.view.viewport().width())
+        self.assertEqual(scrollbar.maximum(), 0)
         self.assertFalse(scrollbar.isVisible())
         self.assertEqual(page.layout().contentsMargins().left(), tokens.LAYOUT["page_margin"])
         # A real report must still fit after leaving the initially blank custom range.
@@ -369,6 +386,22 @@ class ReportsPageTest(unittest.TestCase):
             self.assertIs(page.filter_combo.parentWidget(), host)
             self.assertEqual(page.filter_combo.currentData(), CUSTOM)
             self.assertFalse(scrollbar.isVisible())
+        # The native scrollbar must still expose real overflow; no policy/range suppression.
+        stretch = page.table.stretch
+        header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(stretch, page.view.viewport().width() + 120)
+        try:
+            _settle(self.app)
+            self.assertGreater(header.length(), page.view.viewport().width())
+            self.assertTrue(scrollbar.isVisible())
+            self.assertGreater(scrollbar.maximum(), 0)
+            scrollbar.setValue(scrollbar.maximum())
+            self.assertEqual(scrollbar.value(), scrollbar.maximum())
+            print(f"REPORT_FILTER_REAL_OVERFLOW {geometry()}", flush=True)
+        finally:
+            scrollbar.setValue(0)
+            page._configure_column_sizing(stretch)
+            _settle(self.app)
 
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace

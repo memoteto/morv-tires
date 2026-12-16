@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
@@ -77,6 +77,9 @@ class ReportsPage(ListPage):
 
     def __init__(self, session):
         super().__init__(session)
+        # Use the same pixel-based horizontal scrolling as shared summary/frozen tables.
+        # The native scrollbar should track actual width, not a whole remaining section.
+        self.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self._sync_controls()
         self._access_timer = QTimer(self, interval=500)
         self._access_timer.timeout.connect(self._check_access)
