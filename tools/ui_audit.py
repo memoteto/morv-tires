@@ -21,6 +21,7 @@ def _dialogs(session, item_id):
     from morv.ui.customers_page import CustomerDialog, VehicleDialog
     from morv.ui.inventory_page import ItemDialog
     from morv.ui.opening_dialogs import OpeningBalancesDialog
+    from morv.ui.personal_funding_dialogs import PersonalClaimsDialog
     from morv.ui.modal import Message
     from morv.ui.period_dialogs import PeriodLockDialog
     from morv.ui.profit_dialogs import DistributionDialog
@@ -54,6 +55,11 @@ def _dialogs(session, item_id):
         dlg.more.setChecked(True)
         return dlg
 
+    def personal_claims():
+        dlg = PersonalClaimsDialog(session)
+        dlg.person.setCurrentIndex(1)
+        return dlg
+
     from morv.infra import stock_adjustments
 
     lot_id = _dialog_lot(session, item_id)
@@ -74,6 +80,7 @@ def _dialogs(session, item_id):
             ("customer_expanded", expanded_customer), ("customer_vehicle", VehicleDialog),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
             ("treasury_movement", lambda: MovementDialog(session)), ("treasury_close", lambda: CloseDialog(session)),
+            ("personal_claims", personal_claims),
             ("vat_settlement", lambda: vat_movement("vat_settlement")),
             ("vat_payment", lambda: vat_movement("vat_payment")),
             ("safe_count", lambda: SafeCountDialog(session)),
@@ -1816,6 +1823,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     try:
         admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
         seed(con, admin, n_customers=60, n_items=80, n_suppliers=10)
+        from morv.infra import treasury
+        treasury.add_personal_creditor(con, admin, "مسؤول تجريبي")
         _seed_search_examples(con, admin)
         from tools.defective_demo import seed_defective
         seed_defective(con, admin)

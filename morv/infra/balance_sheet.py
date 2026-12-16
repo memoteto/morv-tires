@@ -3,6 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from morv.core.money import fmt
+from morv.core.text import account_display_name
 from morv.infra import supplier_statement
 from morv.infra.db.connection import read_snapshot
 
@@ -87,6 +88,7 @@ def _build(con: sqlite3.Connection, end: str) -> Statement:
                         Line(code, "دفعات مقدمة للموردين", advances, "إعادة تصنيف للعرض فقط من حساب 2110"))
         if amount == 0:
             continue
+        name = account_display_name(code, name)
         note = ""
         if kind == "equity":
             note = "يخصم من حقوق الملكية" if amount < 0 else ""

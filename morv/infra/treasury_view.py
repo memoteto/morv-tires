@@ -2,6 +2,8 @@
 import sqlite3
 from dataclasses import dataclass
 
+from morv.core.text import account_display_name
+
 ACCOUNTS = ("1110", "1130", "1210", "1220", "1230")
 _IN = "(" + ",".join(f"'{a}'" for a in ACCOUNTS) + ")"
 VAT_SETTLEMENT_FILTER = "vat_settlement"
@@ -57,7 +59,8 @@ def movements(con: sqlite3.Connection, account: str | None = None, query: str = 
 
 def account_names(con: sqlite3.Connection, codes) -> dict[str, str]:
     marks = ",".join("?" * len(codes))
-    return dict(con.execute(f"SELECT code, name FROM accounts WHERE code IN ({marks})", tuple(codes)).fetchall())
+    return {code: account_display_name(code, name) for code, name in con.execute(
+        f"SELECT code, name FROM accounts WHERE code IN ({marks})", tuple(codes))}
 
 
 def count(con: sqlite3.Connection, account: str | None = None) -> int:
@@ -77,4 +80,5 @@ def get_entry(con: sqlite3.Connection, line_id: int) -> EntryView:
     lines = con.execute(
         "SELECT l.account_code, a.name, l.debit, l.credit FROM journal_lines l "
         "JOIN accounts a ON a.code = l.account_code WHERE l.entry_id = ? ORDER BY l.line_no", (head[0],)).fetchall()
-    return EntryView(head[1], head[2], head[3], head[4], head[5], head[6], tuple(lines))
+    shown = tuple((code, account_display_name(code, name), debit, credit) for code, name, debit, credit in lines)
+    return EntryView(head[1], head[2], head[3], head[4], head[5], head[6], shown)

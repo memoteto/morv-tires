@@ -12,6 +12,7 @@ from pathlib import Path
 
 from morv.core import report_access
 from morv.core.money import fmt
+from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
 from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
@@ -62,7 +63,8 @@ class ReportError(ValueError):
 
 
 def account_choices(con: sqlite3.Connection) -> list[tuple[str, str]]:
-    return list(con.execute("SELECT code, code || ' ' || name FROM accounts WHERE postable = 1 ORDER BY code"))
+    return [(code, f"{code} {account_display_name(code, name)}") for code, name in con.execute(
+        "SELECT code, name FROM accounts WHERE postable = 1 ORDER BY code")]
 
 
 def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
@@ -220,7 +222,7 @@ def trial_balance(con, end: str) -> Table:
     for code, name, debit, credit in data:
         net = debit - credit
         d, c = (net, 0) if net > 0 else (0, -net)
-        rows.append(("line", (code, name, d, c)))
+        rows.append(("line", (code, account_display_name(code, name), d, c)))
         debit_total, credit_total = debit_total + d, credit_total + c
     rows.append(("grand", ("", "الإجمالي", debit_total, credit_total)))
     note = "متوازن" if debit_total == credit_total else f"غير متوازن: الفرق {fmt(debit_total - credit_total)}"
@@ -250,7 +252,7 @@ def account_statement(con, account: str, start: str, end: str) -> Table:
         debit_total, credit_total = debit_total + debit, credit_total + credit
         rows.append(("line", (day, doc, memo, debit, credit, balance)))
     rows.append(("grand", ("", "", "الإجمالي والرصيد الختامي", debit_total, credit_total, balance)))
-    return Table("ledger", f"كشف حساب {acc[0]} {acc[1]}", f"من {start} إلى {end}",
+    return Table("ledger", f"كشف حساب {acc[0]} {account_display_name(acc[0], acc[1])}", f"من {start} إلى {end}",
                  ("التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"),
                  (DATE, CODE, TEXT, MONEY, MONEY, MONEY), tuple(rows), 2)
 
@@ -619,7 +621,7 @@ def _journal_groups(con, start: str, end: str):
                     yield head, lines
                 head, lines = (entry_id, day, source, source_id, memo), []
             if code is not None:
-                lines.append((code, name, debit, credit))
+                lines.append((code, account_display_name(code, name), debit, credit))
         if head is not None:
             yield head, lines
     finally:

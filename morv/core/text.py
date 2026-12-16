@@ -10,6 +10,17 @@ _MAP = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه"
 _HARAKAT = re.compile("[ً-ْٰ]")
 
 
+_ACCOUNT_DISPLAY_NAMES = {
+    ("1490", "مخصص هبوط قيمة المخزون"): "مخصص انخفاض قيمة المخزون",
+    ("5150", "خسائر هبوط قيمة المخزون"): "خسائر انخفاض قيمة المخزون",
+}
+
+
+def account_display_name(code: str, stored_name: str) -> str:
+    """Display the approved names of legacy NRV accounts without rewriting stored names."""
+    return _ACCOUNT_DISPLAY_NAMES.get((code, stored_name), stored_name)
+
+
 def norm_ar(text: str) -> str:
     s = _HARAKAT.sub("", to_latin(text or "")).translate(_MAP).lower()
     return " ".join(s.split())
