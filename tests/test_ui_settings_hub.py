@@ -45,8 +45,14 @@ class SettingsHubTest(unittest.TestCase):
         self.assertEqual(page.title.text(), "")
         self.assertEqual(page.description.text(), "")
         self.assertEqual(len(page.hub.cards), 4)
-        self.assertEqual(set(page.destinations), set(page.links))
-        self.assertEqual(len(page.links), 15)
+        self.assertEqual(set(page.destinations), {
+            "shop", "sales_options", "item_fields", "partners", "opening", "tax", "printing",
+            "whatsapp", "email", "internal_recipient", "users", "audit", "backup", "appearance", "shortcuts",
+        })
+        self.assertEqual(set(page.links), {
+            "shop", "sales_options", "item_fields", "partners", "opening", "tax", "printing",
+            "communication", "users", "audit", "backup", "preferences",
+        })
         self.assertIn("internal_recipient", page.destinations)
         self.assertIn("sales_options", page.destinations)
         self.assertIn("email", page.destinations)
@@ -96,14 +102,92 @@ class SettingsHubTest(unittest.TestCase):
         self.assertTrue(page.open_page("shop"))
         self.assertTrue(page.open_page("printing"))
         self.assertTrue(page.open_page("whatsapp"))
+        self.assertTrue(page.open_page("communication"))
+        self.assertEqual(page.current_key, "whatsapp")
+        self.assertTrue(page.section_tabs.isHidden())
+        self.assertEqual(page.section_tabs.count(), 1)
+        self.assertFalse(page.open_page("email"))
+        self.assertFalse(page.open_page("internal_recipient"))
+        self.assertNotIn("email", page.links)
+        self.assertIn("communication", page.links)
         users.set_permission(self.con, self.admin, cashier.id, "settings.edit", False)
         page.show_hub()
         self.assertFalse(page.open_page("shop"))
         self.assertFalse(page.open_page("printing"))
         self.assertFalse(page.open_page("whatsapp"))
+        self.assertFalse(page.open_page("communication"))
         self.assertFalse(page.open_page("item_fields"))
         self.assertIsNone(page.destinations["item_fields"])
         self.assertEqual(page.stack.count(), 4)
+
+    def test_grouped_navigation_keeps_drafts_secrets_and_independent_forms(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import email_config, whatsapp
+        from morv.ui.settings_page import SettingsPage
+        from morv.ui.widgets import dispose
+
+        page = SettingsPage(self.session)
+        self.addCleanup(dispose, page, self.app)
+        page.resize(1074, 636)
+        page.show()
+        self.settle()
+        original_wa = whatsapp.load(self.con)
+        original_email = email_config.load(self.con)
+        page.links["communication"].click()
+        self.settle()
+        self.assertEqual(page.title.text(), "الإرسال والتواصل")
+        self.assertEqual(page.current_key, "whatsapp")
+        tabs = page.section_tabs
+        self.assertTrue(tabs.isVisible())
+        self.assertEqual([tabs.tabData(i) for i in range(tabs.count())],
+                         ["whatsapp", "email", "internal_recipient"])
+        self.assertTrue(all(not tabs.tabIcon(i).isNull() for i in range(tabs.count())))
+        wa = page.destinations["whatsapp"]
+        self.assertIsNone(page.destinations["email"])
+        wa.offsets.setText("0,3")
+        QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(1).center())
+        self.settle()
+        self.assertEqual(page.current_key, "email")
+        email = page.destinations["email"]
+        self.assertIs(page.stack.currentWidget(), email)
+        self.assertTrue(email.save_btn.isVisible())
+        self.assertFalse(wa.save_btn.isVisible())
+        email.subject.setText("Unsaved subject")
+        email.password.setText("synthetic-test-password")
+        QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(2).center())
+        self.settle()
+        self.assertEqual(page.current_key, "internal_recipient")
+        self.assertEqual(email.password.text(), "")
+        self.assertEqual(email.subject.text(), "Unsaved subject")
+        recipient = page.destinations["internal_recipient"]
+        self.assertTrue(recipient.save_btn.isVisible())
+        self.assertFalse(email.save_btn.isVisible())
+        QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(0).center())
+        self.settle()
+        self.assertIs(page.stack.currentWidget(), wa)
+        self.assertEqual(wa.offsets.text(), "0,3")
+        self.assertEqual(whatsapp.load(self.con), original_wa)
+        self.assertEqual(email_config.load(self.con), original_email)
+        page.back.click()
+        self.settle()
+        self.assertTrue(tabs.isHidden())
+        self.assertIs(page.focusWidget(), page.links["communication"])
+        page.links["preferences"].click()
+        self.settle()
+        self.assertEqual(page.title.text(), "تفضيلات البرنامج")
+        self.assertEqual(page.current_key, "appearance")
+        self.assertEqual([tabs.tabData(i) for i in range(tabs.count())], ["appearance", "shortcuts"])
+        appearance = page.appearance_tab
+        appearance.size.setCurrentIndex(appearance.size.findData(18))
+        QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(1).center())
+        self.settle()
+        self.assertEqual(page.current_key, "shortcuts")
+        self.assertEqual(len(page.destinations["shortcuts"].keys), 11)
+        QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(0).center())
+        self.settle()
+        self.assertIs(page.appearance_tab, appearance)
+        self.assertEqual(appearance.size.currentData(), 18)
 
     def test_adaptive_grid_reflows_without_losing_widgets(self):
         from itertools import combinations

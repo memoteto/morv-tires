@@ -3,7 +3,7 @@
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTableView,
+                               QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTabBar, QTableView,
                                QVBoxLayout, QWidget)
 
 from morv.core import security
@@ -17,7 +17,7 @@ from morv.ui.models import AuditModel, BackupsModel
 from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
 from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
-                             primary_button, section_card, icon_button, kbd)
+                             primary_button, section_card, icon_button, kbd, muted_icon)
 
 SHORTCUTS = [
     ("F2", "البحث في القوائم أو البحث عن صنف في نقطة البيع"),
@@ -48,30 +48,38 @@ def _table(model) -> QTableView:
 
 
 SETTINGS_GROUPS = (
-    ("إدارة المحل", "home", (
+    ("إدارة النشاط", "home", (
         ("shop", "بيانات المحل", "home", "settings.edit"),
-        ("printing", "المستندات والطباعة", "printer", "settings.edit"),
-        ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
-        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
-        ("internal_recipient", "مستلم المستندات الداخلية", "fa6-share-nodes", "email.settings"),
+        ("sales_options", "طرق الدفع وفئات الأسعار", "cash", "settings.edit"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
         ("partners", "الشركاء", "customers", "treasury.manage"),
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
         ("tax", "الضريبة", "reports", "tax.settings"),
-        ("sales_options", "طرق الدفع وفئات الأسعار", "cash", "settings.edit"),
     )),
-    ("الأمان والبيانات", "shield", (
+    ("المستندات والتواصل", "printer", (
+        ("printing", "المستندات والطباعة", "printer", "settings.edit"),
+        ("whatsapp", "واتساب", "chat", "settings.edit"),
+        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
+        ("internal_recipient", "المستلم الداخلي", "fa6-share-nodes", "email.settings"),
+    )),
+    ("إدارة النظام", "shield", (
         ("users", "المستخدمون والصلاحيات", "user", "users.manage"),
         ("audit", "سجل العمليات", "reports", "users.manage"),
         ("backup", "النسخ الاحتياطي والاستعادة", "usb", None),
-    )),
-    ("تفضيلات البرنامج", "settings", (
         ("appearance", "المظهر والخطوط", "font", None),
         ("shortcuts", "اختصارات لوحة المفاتيح", "settings", None),
     )),
 )
+
+SETTINGS_SECTIONS = {
+    "communication": ("الإرسال والتواصل", "chat", ("whatsapp", "email", "internal_recipient")),
+    "preferences": ("تفضيلات البرنامج", "settings", ("appearance", "shortcuts")),
+}
+SECTION_BY_ROUTE = {
+    route: section for section, (_, _, routes) in SETTINGS_SECTIONS.items() for route in routes
+}
 
 
 class SettingsPage(PageFrame):
@@ -83,6 +91,15 @@ class SettingsPage(PageFrame):
         self.links = {}
         self._routes = {}
         self.current_key = None
+        self.section_tabs = QTabBar()
+        self.section_tabs.setExpanding(False)
+        self.section_tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self.section_tabs.setAccessibleName("أقسام الإعدادات")
+        self.section_tabs.currentChanged.connect(self._section_changed)
+        self.section_tabs.hide()
+        # The tab selector and its content form one pane, not two separate sections.
+        self.body.setSpacing(0)
+        self.body.addWidget(self.section_tabs)
         self.stack = QStackedWidget()
         self.stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.body.addWidget(self.stack, 1)
@@ -90,21 +107,24 @@ class SettingsPage(PageFrame):
 
         cards = []
         for title, icon_name, routes in SETTINGS_GROUPS:
-            allowed = [r for r in routes if (r[3] is None or
-                       (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
-                       and (r[0] not in ("email", "internal_recipient") or users.is_active_manager(session.con, session.user))]
+            allowed = [r for r in routes if self._route_allowed(r[0], r[3])]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
             header.parentWidget().setMinimumHeight(tokens.LAYOUT["settings_group_header_min"])
             for key, label, icon, permission in allowed:
                 self.destinations[key] = None
-                self._routes[key] = (label, permission)
+                self._routes[key] = (label, permission, icon)
+                link_key = SECTION_BY_ROUTE.get(key, key)
+                if link_key in self.links:
+                    continue
+                if link_key in SETTINGS_SECTIONS:
+                    label, icon, _ = SETTINGS_SECTIONS[link_key]
                 button = icon_button(label, icon)
                 button.setMinimumHeight(tokens.LAYOUT["settings_link_min"])
-                button.clicked.connect(lambda _checked=False, route=key: self.open_page(route))
+                button.clicked.connect(lambda _checked=False, route=link_key: self.open_page(route))
                 inner.addWidget(button)
-                self.links[key] = button
+                self.links[link_key] = button
             inner.addStretch(1)
             cards.append(box)
         self.hub = AdaptiveCards(cards, minimum_width=tokens.LAYOUT["settings_card_min"])
@@ -162,17 +182,58 @@ class SettingsPage(PageFrame):
             return ShortcutsTab()
         raise KeyError(key)
 
-    def title_for(self, key):
-        return self._routes[key][0]
-
-    def open_page(self, key) -> bool:
-        if key not in self.destinations:
-            return False
-        title, permission = self._routes[key]
+    def _route_allowed(self, key, permission):
         allowed = self.session.can_read if key == "audit" else self.session.can
         if permission is not None and not allowed(permission):
             return False
-        if key in ("email", "internal_recipient") and not users.is_active_manager(self.session.con, self.session.user):
+        return key not in ("email", "internal_recipient") or users.is_active_manager(
+            self.session.con, self.session.user)
+
+    def _can_open(self, key):
+        return key in self._routes and self._route_allowed(key, self._routes[key][1])
+
+    def _section_routes(self, section):
+        return [key for key in SETTINGS_SECTIONS[section][2] if self._can_open(key)]
+
+    def title_for(self, key):
+        section = SECTION_BY_ROUTE.get(key)
+        return SETTINGS_SECTIONS[section][0] if section else self._routes[key][0]
+
+    def _sync_section_tabs(self, key):
+        section = SECTION_BY_ROUTE.get(key)
+        routes = self._section_routes(section) if section else []
+        tabs = self.section_tabs
+        blocked = tabs.blockSignals(True)
+        try:
+            if routes != [tabs.tabData(i) for i in range(tabs.count())]:
+                while tabs.count():
+                    tabs.removeTab(0)
+                for route in routes:
+                    label, _, icon = self._routes[route]
+                    index = tabs.addTab(muted_icon(icon), label)
+                    tabs.setTabData(index, route)
+            if key in routes:
+                tabs.setCurrentIndex(routes.index(key))
+            tabs.setVisible(len(routes) > 1)
+        finally:
+            tabs.blockSignals(blocked)
+
+    def _section_changed(self, index):
+        if index < 0:
+            return
+        if not self.open_page(self.section_tabs.tabData(index)):
+            if self._can_open(self.current_key):
+                self._sync_section_tabs(self.current_key)
+            else:
+                self.show_hub()
+
+    def open_page(self, key) -> bool:
+        if key in SETTINGS_SECTIONS:
+            routes = self._section_routes(key)
+            if not routes:
+                return False
+            key = routes[0]
+        if not self._can_open(key):
             return False
         if self.destinations[key] is None:
             widget = self._build(key)
@@ -182,7 +243,8 @@ class SettingsPage(PageFrame):
                 self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.current_key = key
         self.header.show()
-        self.set_header(title, "", back=True)
+        self.set_header(self.title_for(key), "", back=True)
+        self._sync_section_tabs(key)
         self.stack.setCurrentWidget(self.destinations[key])
         return True
 
@@ -191,9 +253,11 @@ class SettingsPage(PageFrame):
         self.current_key = None
         self.set_header("", "", back=False)
         self.header.hide()
+        self.section_tabs.hide()
         self.stack.setCurrentWidget(self.hub)
-        if previous in self.links:
-            self.links[previous].setFocus()
+        link_key = SECTION_BY_ROUTE.get(previous, previous)
+        if link_key in self.links:
+            self.links[link_key].setFocus()
 
     def refresh(self):
         self.show_hub()
@@ -227,7 +291,6 @@ class AppearanceTab(QWidget):
         options.addWidget(box)
         appearance, body = card("المظهر", compact=True)
         body.addWidget(muted("الوضع الفاتح والداكن من زر الشمس أو القمر في الشريط العلوي."))
-        body.addWidget(kbd("Ctrl+D"), 0, Qt.AlignmentFlag.AlignLeading)
         options.addWidget(appearance)
         options.addStretch(1)
 
