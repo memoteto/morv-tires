@@ -55,6 +55,26 @@ code,.num{background:var(--code);padding:1px 6px;border-radius:6px;direction:ltr
 ol.steps[start="2"]{counter-reset:s 1}
 
 tr.report-total>td{font-weight:700;border-top:2px solid var(--line)}
+
+/* Shared learning layer; no changes to application UI. */
+.learning-panel,.learning-quiz,.learning-progress{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0;background:var(--paper)}
+.learning-panel{border-inline-start:4px solid var(--accent)}
+.learning-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.learning-toolbar select{min-width:0;max-width:100%;flex:1 1 180px;font:inherit;padding:7px 9px;color:var(--text);background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.learning-toolbar button,.learning-progress button,.learning-image-button{font-size:.9rem;line-height:1.6}
+.learning-toolbar button:disabled{opacity:.55;cursor:default}
+.learning-status,.learning-progress p{font-size:.85rem;color:var(--muted);margin:5px 0;line-height:1.7}
+.learning-progress progress{width:100%;accent-color:var(--accent)}
+nav a.reviewed::after{content:" ✓";color:var(--ok)}
+.learning-focus{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+.learning-zoom{width:min(96vw,1400px);max-width:96vw;max-height:95vh;overflow:auto;background:var(--paper);color:var(--text);border:1px solid var(--line);border-radius:12px}
+.learning-zoom::backdrop{background:rgba(0,0,0,.7)}
+.learning-zoom-content .guide-annotated{margin:0}
+.learning-zoom-content img{max-width:100%;height:auto}
+.learning-image-button{display:block;margin:4px auto 18px}
+.learning-quiz legend{font-weight:700;padding:0 6px}
+@media(max-width:600px){.top{flex-wrap:wrap;padding:8px 12px;gap:6px}.top .brand{width:100%}.wrap{padding:10px}.learning-toolbar button{padding:6px 10px}}
+@media print{.learning-panel,.learning-progress,.learning-image-button,.learning-quiz,.learning-zoom{display:none!important}.learning-focus{outline:none}html[data-theme=dark]{color-scheme:light;--paper:#fff;--bg:#fff;--text:#16212c;--muted:#52606d;--line:#d5dde5;--accent:#0b5c8a;--accent-2:#e8f3fa;--warn:#8a4b00;--warn-bg:#fff4e0;--bad:#9b1c1c;--bad-bg:#fdecec;--ok:#14633a;--ok-bg:#e6f6ec;--code:#f1f4f7}}
 </style></head><body><div class="top"><span class="brand">Morv Tires · دليل الاستخدام</span><button id="theme" type="button">تبديل المظهر</button><button id="print" type="button">طباعة الدليل كاملًا</button></div><div class="wrap"><nav aria-label="فهرس الدليل"><label for="q">ابحث في الدليل</label><input id="q" type="search" placeholder="مثال: مرتجع، DOT، قفل الفترة"><div id="results" aria-live="polite"></div><details open><summary>ابدأ من هنا</summary><a data-p="start" href="#start">ابدأ من هنا</a><a data-p="00a-dashboard" href="#00a-dashboard">الشاشة الرئيسية (لوحة التحكم)</a></details><details ><summary>البدء والإعدادات</summary><a data-p="installation" href="#installation">التثبيت والتحديث الآمن</a><a data-p="first-setup" href="#first-setup">الإعداد لأول مرة</a><a data-p="login-users" href="#login-users">الدخول والمستخدمون والأدوار</a><a data-p="permissions" href="#permissions">جدول الصلاحيات كاملًا</a><a data-p="settings-map" href="#settings-map">خريطة الإعدادات</a><a data-p="13a-partners" href="#13a-partners">الشركاء</a><a data-p="13b-print-messages" href="#13b-print-messages">الطباعة والواتساب والبريد</a><a data-p="13c-notifications" href="#13c-notifications">الإشعارات ومتابعة العمل</a><a data-p="backup" href="#backup">النسخ الاحتياطي والاستعادة</a><a data-p="license" href="#license">الترخيص والتفعيل</a></details><details ><summary>الأطراف والأصناف</summary><a data-p="suppliers" href="#suppliers">تسجيل مورد</a><a data-p="customers" href="#customers">تسجيل عميل</a><a data-p="items" href="#items">تسجيل صنف</a><a data-p="dot-lots" href="#dot-lots">الدفعات ورمز DOT</a><a data-p="opening-balances" href="#opening-balances">الأرصدة الافتتاحية</a></details><details ><summary>المشتريات</summary><a data-p="purchase-invoice" href="#purchase-invoice">فاتورة شراء واستلام بضاعة</a><a data-p="purchase-return" href="#purchase-return">مرتجع للمورد</a><a data-p="rfq-requests" href="#rfq-requests">طلبات الشراء وعروض أسعار الموردين</a></details><details ><summary>المبيعات</summary><a data-p="pos-sale" href="#pos-sale">فاتورة بيع من نقطة البيع</a><a data-p="28a-sale-return" href="#28a-sale-return">مرتجع بيع</a><a data-p="28b-sale-quote" href="#28b-sale-quote">عرض سعر لعميل</a><a data-p="28c-deposits" href="#28c-deposits">العربون وسندات القبض</a></details><details ><summary>التقسيط</summary><a data-p="installment-contract" href="#installment-contract">عقد التقسيط</a><a data-p="29a-installment-collect" href="#29a-installment-collect">تحصيل الأقساط والاعتراف بالفوائد</a></details><details ><summary>الخزينة</summary><a data-p="29b-treasury-movements" href="#29b-treasury-movements">حركات الخزينة والمصروفات</a><a data-p="29c-cash-closing" href="#29c-cash-closing">إقفال الصندوق اليومي</a><a data-p="29d-safe-count" href="#29d-safe-count">جرد الخزنة</a><a data-p="29e-bank-reconciliation" href="#29e-bank-reconciliation">مطابقة البنك والمحافظ وتسجيل الرسوم البنكية</a></details><details ><summary>المخزون والمعيب</summary><a data-p="29f-stock-adjustment" href="#29f-stock-adjustment">تسوية الجرد</a><a data-p="29g-defective" href="#29g-defective">المخزون المعيب</a></details><details ><summary>المحاسبة</summary><a data-p="29h-chart-accounts" href="#29h-chart-accounts">دليل الحسابات</a><a data-p="29i-costing" href="#29i-costing">تكلفة المخزون: دفعات DOT مقابل التكلفة المحاسبية</a><a data-p="29j-vat" href="#29j-vat">ضريبة القيمة المضافة</a></details><details ><summary>الإقفال والأرباح</summary><a data-p="29k-period-lock" href="#29k-period-lock">قفل الفترة المالية</a><a data-p="29l-profit" href="#29l-profit">توزيع الأرباح</a></details><details ><summary>سيناريوهات</summary><a data-p="29m-full-cycle" href="#29m-full-cycle">دورة كاملة من أول يوم إلى توزيع الأرباح</a><a data-p="29n-what-if" href="#29n-what-if">ماذا لو؟ سيناريوهات وحلولها</a><a data-p="29o-errors" href="#29o-errors">رسائل الخطأ الشائعة ومعناها</a></details><details ><summary>مرجع</summary><a data-p="29p-glossary" href="#29p-glossary">المسرد</a><a data-p="29q-accounting" href="#29q-accounting">المحاسبة من الصفر لغير المحاسب</a><a data-p="29r-report-reading" href="#29r-report-reading">قراءة التقارير واتخاذ القرار</a></details><details ><summary>التقارير</summary><a data-p="reports-basics" href="#reports-basics">شاشة التقارير: الأساسيات</a><a data-p="reports-chooser" href="#reports-chooser">أي تقرير أفتح؟</a></details><details ><summary>التقارير — المالية</summary><a data-p="r-income" href="#r-income">قائمة الدخل</a><a data-p="r-balance_sheet" href="#r-balance_sheet">قائمة المركز المالي</a><a data-p="r-cash_flow" href="#r-cash_flow">قائمة التدفقات النقدية</a><a data-p="r-trial" href="#r-trial">ميزان المراجعة</a><a data-p="r-journal" href="#r-journal">دفتر اليومية</a><a data-p="r-ledger" href="#r-ledger">كشف حساب</a><a data-p="r-partner" href="#r-partner">كشف حساب الشريك</a><a data-p="r-suspended" href="#r-suspended">الأرصدة المعلّقة</a><a data-p="r-vat" href="#r-vat">ضريبة القيمة المضافة</a><a data-p="r-vat_differences" href="#r-vat_differences">تفاصيل فروق الضريبة</a><a data-p="r-partner_distributions" href="#r-partner_distributions">توزيعات أرباح الشركاء</a></details><details ><summary>التقارير — المبيعات</summary><a data-p="r-daily_sales" href="#r-daily_sales">ملخص المبيعات اليومي</a><a data-p="r-sales_profit" href="#r-sales_profit">المبيعات وربحية الأصناف</a><a data-p="r-top_items" href="#r-top_items">الأصناف الأكثر مبيعًا</a><a data-p="r-returns" href="#r-returns">مرتجعات البيع</a></details><details ><summary>التقارير — المشتريات والمخزون</summary><a data-p="r-purchases" href="#r-purchases">المشتريات حسب المورد والصنف</a><a data-p="r-purchase_returns" href="#r-purchase_returns">مرتجعات المشتريات</a><a data-p="r-supplier_performance" href="#r-supplier_performance">أداء الموردين</a><a data-p="r-stock_valuation" href="#r-stock_valuation">تقييم المخزون</a><a data-p="r-reorder_level" href="#r-reorder_level">حد إعادة الطلب</a><a data-p="r-slow_moving" href="#r-slow_moving">الأصناف بطيئة الحركة</a><a data-p="r-dot_ages" href="#r-dot_ages">أعمار DOT للإطارات</a><a data-p="r-inventory_turnover" href="#r-inventory_turnover">دوران المخزون</a><a data-p="r-count_variances" href="#r-count_variances">فروقات تسويات الجرد</a><a data-p="r-item_card" href="#r-item_card">كارت الصنف</a></details><details ><summary>التقارير — ذمم العملاء والموردين</summary><a data-p="r-credit_aging" href="#r-credit_aging">أعمار البيع الآجل</a><a data-p="r-aging" href="#r-aging">أعمار ديون التقسيط</a><a data-p="r-installment_expected" href="#r-installment_expected">التحصيل المتوقع للأقساط</a><a data-p="r-installment_efficiency" href="#r-installment_efficiency">كفاءة تحصيل الأقساط</a><a data-p="r-installment_late" href="#r-installment_late">العقود المتأخرة</a><a data-p="r-installment_interest" href="#r-installment_interest">الفوائد غير المعترف بها</a><a data-p="r-deposit_balances" href="#r-deposit_balances">أرصدة عربون العملاء</a><a data-p="r-suppliers" href="#r-suppliers">أرصدة الموردين</a><a data-p="r-supplier_aging" href="#r-supplier_aging">أعمار مستحقات الموردين</a></details><details ><summary>التقارير — الخزينة</summary><a data-p="r-collections" href="#r-collections">المقبوضات</a><a data-p="r-expenses" href="#r-expenses">المصروفات حسب البند</a><a data-p="r-cash_count_history" href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a><a data-p="r-bank_reconciliations" href="#r-bank_reconciliations">سجل المطابقات البنكية</a></details></nav><main><section class="page" id="start" data-title="ابدأ من هنا"><p class="crumb">دليل Morv Tires / ابدأ من هنا</p><h1>أول تشغيل: من إعداد المحل إلى أول فاتورة</h1>
 <p class="lead">ابدأ بالبيانات الأساسية، ثم أثبت ما لديك فعلًا يوم بدء التشغيل. بعد المراجعة، سجّل كل عملية جديدة بالطريقة المناسبة.</p>
 <h2>1. أعدّ المحل وحساب المدير</h2>
@@ -1474,9 +1494,9 @@ tr.report-total>td{font-weight:700;border-top:2px solid var(--line)}
 <ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li><li>صلاحية «الاطلاع على الخزينة وحركة الأموال» (<code>treasury.view</code>) إضافة إلى ما سبق</li></ul>
 <h2>تقارير مرتبطة</h2>
 <p><a href="#r-cash_count_history">سجل إقفال الصندوق وجرد الخزنة</a> </p><p class="stamp">مصدر المعلومات: مبني على تشغيل فعلي على بيانات وهمية · الالتزام المرجعي <code>724a4ae4</code> · لا توجد لقطة لهذه الصفحة.</p></section></main></div><script>"use strict";
-const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const $=s=>document.querySelector(s),$=s=>[...document.querySelectorAll(s)];
 const norm=s=>s.normalize("NFKD").replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ة/g,"ه").toLowerCase();
-const pages=$$("section.page"),links=$$("nav a[data-p]");
+const pages=$("section.page"),links=$("nav a[data-p]");
 const index=pages.map(p=>({id:p.id,title:p.dataset.title,text:norm(p.dataset.title+" "+p.textContent)}));
 function show(id,jump){const p=document.getElementById(id)&&document.getElementById(id).classList.contains("page")?document.getElementById(id):pages[0];pages.forEach(x=>x.classList.toggle("on",x===p));links.forEach(a=>a.classList.toggle("on",a.dataset.p===p.id));document.title=p.dataset.title+" — دليل Morv Tires";if(jump!==false)window.scrollTo(0,0)}
 function route(){const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);if(t&&!t.classList.contains("page")){const pg=t.closest("section.page");show(pg.id,false);t.scrollIntoView();}else show(h||pages[0].id)}
@@ -1485,5 +1505,150 @@ $("#q").addEventListener("input",e=>{const r=$("#results");r.replaceChildren();c
 const root=document.documentElement;let th;try{th=localStorage.getItem("morv-manual-theme")}catch{}root.dataset.theme=th||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
 $("#theme").addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem("morv-manual-theme",root.dataset.theme)}catch{}});
 $("#print").addEventListener("click",()=>print());
-$$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.className="pgnav";const a=pages[i-1],b=pages[i+1];n.innerHTML=(a?`<a href="#${a.id}">→ ${a.dataset.title}</a>`:"<span></span>")+(b?`<a href="#${b.id}">${b.dataset.title} ←</a>`:"<span></span>");p.append(n)});
+$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.className="pgnav";const a=pages[i-1],b=pages[i+1];n.innerHTML=(a?`<a href="#${a.id}">→ ${a.dataset.title}</a>`:"<span></span>")+(b?`<a href="#${b.id}">${b.dataset.title} ←</a>`:"<span></span>");p.append(n)});
+
+/* Shared offline learning controls. Existing content and evidence are retained. */
+(function () {
+  const key = "morv-manual-completed-v1";
+  let completed = new Set();
+  try { const saved = JSON.parse(localStorage.getItem(key) || "[]"); if (Array.isArray(saved)) completed = new Set(saved.filter(id => pages.some(p => p.id === id))); } catch {}
+  const make = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
+  const button = (text, action) => { const b = make("button", text); b.type = "button"; b.addEventListener("click", action); return b; };
+  const progress = make("div", "", "learning-progress");
+  const meter = make("progress"); meter.max = pages.length; meter.setAttribute("aria-label", "تقدم قراءة الدليل");
+  const count = make("p"); count.setAttribute("aria-live", "polite");
+  progress.append(make("strong", "مسار التعلم"), meter, count);
+  document.querySelector("nav").prepend(progress);
+  const marks = new Map();
+  function refreshProgress() {
+    meter.value = completed.size;
+    count.textContent = "راجعت " + completed.size + " من " + pages.length + " درسًا";
+    for (const [id, b] of marks) {
+      const done = completed.has(id);
+      b.textContent = done ? "إلغاء علامة المراجعة" : "أنهيت مراجعة هذا الدرس";
+      b.setAttribute("aria-pressed", String(done));
+    }
+    for (const a of links) a.classList.toggle("reviewed", completed.has(a.dataset.p));
+  }
+  function save() { try { localStorage.setItem(key, JSON.stringify([...completed])); } catch {} refreshProgress(); }
+  const reset = button("مسح تقدم القراءة", () => { if (confirm("هل تريد مسح علامات مراجعة الدروس؟")) { completed.clear(); save(); } });
+  progress.append(reset);
+  const speech = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window ? window.speechSynthesis : null;
+  const stop = () => { if (speech) speech.cancel(); };
+  addEventListener("hashchange", stop);
+  addEventListener("pagehide", stop);
+  const current = () => pages.find(p => p.classList.contains("on"));
+  const zoom = make("dialog", "", "learning-zoom");
+  const zoomContent = make("div", "", "learning-zoom-content");
+  const close = button("إغلاق الصورة", () => zoom.close());
+  zoom.setAttribute("aria-label", "معاينة الصورة التوضيحية");
+  zoom.append(close, zoomContent);
+  document.body.append(zoom);
+  let zoomOrigin = null;
+  zoom.addEventListener("close", () => { zoomContent.replaceChildren(); if (zoomOrigin) zoomOrigin.focus(); zoomOrigin = null; });
+  for (const p of pages) {
+    const title = p.querySelector("h1");
+    const content = p.textContent;
+    // Navigation follows existing headings and explicitly ordered workflow steps.
+    const targets = [...p.querySelectorAll("h2, ol.steps > li")];
+    if (!targets.length && title) targets.push(title);
+    const panel = make("div", "", "learning-panel");
+    const toolbar = make("div", "", "learning-toolbar");
+    const status = make("p", "", "learning-status");
+    status.setAttribute("aria-live", "polite");
+    let step = 0;
+    const selection = make("select");
+    selection.setAttribute("aria-label", "اختر خطوة أو موضوعًا في الدرس");
+    targets.forEach((node, i) => {
+      const label = node.textContent.trim().replace(/\\s+/g, " ");
+      const option = make("option", (i + 1) + ". " + (label.length > 95 ? label.slice(0, 95) + "…" : label));
+      option.value = String(i);
+      selection.append(option);
+    });
+    const previous = button("السابق", () => jump(step - 1));
+    const next = button("التالي", () => jump(step + 1));
+    function render() {
+      selection.value = String(step);
+      previous.disabled = step === 0;
+      next.disabled = step >= targets.length - 1;
+      status.textContent = "الموضوع " + (step + 1) + " من " + targets.length + " • اختر موضوعًا للانتقال إلى شرحه.";
+    }
+    function jump(i) {
+      if (i < 0 || i >= targets.length) return;
+      stop();
+      targets.forEach(n => n.classList.remove("learning-focus"));
+      step = i;
+      targets[step].classList.add("learning-focus");
+      targets[step].scrollIntoView({block: "center"});
+      render();
+    }
+    selection.addEventListener("change", () => jump(Number(selection.value)));
+    toolbar.append(previous, selection, next);
+    const speechStatus = make("p", "", "learning-status");
+    speechStatus.setAttribute("aria-live", "polite");
+    const read = button("استمع إلى الدرس", () => {
+      if (current() !== p) return;
+      const voice = speech && speech.getVoices().find(v => v.localService && /^ar(?:-|_|$)/i.test(v.lang));
+      if (!voice) { speechStatus.textContent = "لا يوجد صوت عربي محلي متاح في هذا المتصفح. يمكنك متابعة النص والصور دون إنترنت."; return; }
+      stop();
+      // Read original instructional text, not search or learning controls.
+      const message = new SpeechSynthesisUtterance(content.replace(/\\s+/g, " ").trim());
+      message.lang = voice.lang; message.voice = voice; message.rate = 0.9;
+      message.onend = () => { speechStatus.textContent = "انتهت القراءة الصوتية."; };
+      message.onerror = () => { speechStatus.textContent = "توقفت القراءة الصوتية؛ تابع من النص."; };
+      speechStatus.textContent = "قراءة عربية بصوت الجهاز المحلي.";
+      speech.speak(message);
+    });
+    read.disabled = !speech;
+    const halt = button("إيقاف الصوت", () => { stop(); speechStatus.textContent = "توقفت القراءة."; });
+    halt.disabled = !speech;
+    if (!speech) speechStatus.textContent = "القراءة الصوتية غير مدعومة في هذا المتصفح.";
+    const mark = button("", () => { if (completed.has(p.id)) completed.delete(p.id); else completed.add(p.id); save(); });
+    marks.set(p.id, mark);
+    const actions = make("div", "", "learning-toolbar");
+    actions.append(read, halt, mark);
+    panel.append(make("strong", "تعلّم بالخطوات"), toolbar, status, actions, speechStatus,
+      make("p", p.querySelector(".shot") ? "اضغط «تكبير الصورة» لرؤية التفاصيل والأسهم الموجودة." : "هذا الدرس نصي حاليًا؛ لا تتوفر له لقطة موثقة بعد.", "learning-status"),
+      make("p", "علامة المراجعة للتقدم الشخصي، وليست إثباتًا لإتقان العملية أو تنفيذها في البرنامج.", "learning-status"));
+    title.after(panel);
+    render();
+    for (const figure of p.querySelectorAll("figure.shot")) {
+      if (typeof zoom.showModal !== "function") continue;
+      const source = figure.closest(".guide-annotated") || figure;
+      const b = button("تكبير الصورة", () => {
+        if (zoom.open) return;
+        const copy = source.cloneNode(true);
+        copy.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
+        zoomContent.replaceChildren(copy);
+        zoomOrigin = b;
+        zoom.showModal();
+      });
+      b.className = "learning-image-button";
+      source.after(b);
+    }
+  }
+  // Explicit educational examples from the opening-balances and partners lessons.
+  const quizzes = [
+    {id:"start", title:"تأكد من فهم الرصيد الافتتاحي", question:"بدأ المحل بنقد 50,000 ومخزون 50,000 جنيه بلا ديون. كم رأس المال؟", options:["50,000","100,000","150,000"], correct:1, explanation:"100,000 جنيه = النقد + المخزون؛ لا تُسجّل البضاعة الافتتاحية مرة أخرى كشراء جديد."},
+    {id:"13a-partners", title:"تدريب على توزيع الأرباح", question:"إذا كان الربح القابل للتوزيع 6,000 جنيه، ونصيب أحمد 60%، فكم حصته؟", options:["2,400","3,600","6,000"], correct:1, explanation:"6,000 × 60% = 3,600 جنيه. اعتماد الحصة لا يعني دفعها نقدًا."}
+  ];
+  for (const q of quizzes) {
+    const p = pages.find(x => x.id === q.id);
+    if (!p) continue;
+    const box = make("fieldset", "", "learning-quiz");
+    box.append(make("legend", q.title), make("p", q.question));
+    const answer = make("p"); answer.setAttribute("aria-live", "polite");
+    const choices = make("div", "", "learning-toolbar");
+    q.options.forEach((option, i) => choices.append(button(option, () => {
+      answer.textContent = i === q.correct ? "صحيح. " + q.explanation : "حاول مرة أخرى وراجع المثال في الدرس.";
+    })));
+    box.append(choices, answer);
+    const stamp = p.querySelector(".stamp");
+    if (stamp) stamp.before(box); else p.append(box);
+  }
+  function openNavGroup() { const p = current(); const a = p && links.find(a => a.dataset.p === p.id); if (a) { const group = a.closest("details"); if (group) group.open = true; } }
+  addEventListener("hashchange", openNavGroup);
+  openNavGroup();
+  refreshProgress();
+})();
 </script></body></html>
