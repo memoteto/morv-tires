@@ -97,6 +97,8 @@ class SettingsPage(PageFrame):
         self.section_tabs.setAccessibleName("أقسام الإعدادات")
         self.section_tabs.currentChanged.connect(self._section_changed)
         self.section_tabs.hide()
+        # The tab selector and its content form one pane, not two separate sections.
+        self.body.setSpacing(0)
         self.body.addWidget(self.section_tabs)
         self.stack = QStackedWidget()
         self.stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)

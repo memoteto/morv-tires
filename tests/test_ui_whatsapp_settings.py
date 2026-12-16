@@ -189,6 +189,8 @@ class WhatsAppSettingsTest(unittest.TestCase):
                                           for key, control in tab.types.items()},
                 "selector_columns": selectors.columns,
                 "header_hosted": win._detail_host.isAncestorOf(page.header),
+                "section_tabs_height": page.section_tabs.height(),
+                "section_gap": page.body.spacing(),
                 "pending_layout_timers": pending,
             }
 
@@ -200,13 +202,31 @@ class WhatsAppSettingsTest(unittest.TestCase):
             before = geometry_snapshot()
             # The card timer alone does not cover nested fields, shell headers or posted layout requests.
             _settle(self.app)
+            compact = geometry_snapshot()
+            original_spacing = page.body.spacing()
+            try:
+                page.body.setSpacing(tokens.LAYOUT["pane_gap"])
+                _settle(self.app)
+                separated = geometry_snapshot()
+            finally:
+                page.body.setSpacing(original_spacing)
+                _settle(self.app)
             after = geometry_snapshot()
+            print(f"Settings section spacing dark={dark}: compact={compact}; separated={separated}; "
+                  f"restored={after}", flush=True)
             print(f"WhatsApp reference geometry dark={dark}: before={before}; settled={after}", flush=True)
             with self.subTest(dark=dark):
                 self.assertEqual((win.width(), win.height()), (1366, 728))
                 self.assertEqual(area.columns, 2)
                 self.assertEqual(after["pending_layout_timers"], [])
                 self.assertEqual(area.verticalScrollBar().maximum(), 0)
+                self.assertTrue(page.section_tabs.isVisible())
+                self.assertEqual(after["section_gap"], 0)
+                self.assertEqual(separated["section_gap"], tokens.LAYOUT["pane_gap"])
+                self.assertEqual(after["section_tabs_height"], separated["section_tabs_height"])
+                self.assertGreater(after["viewport"][1], separated["viewport"][1])
+                self.assertGreaterEqual(separated["scroll_max"], after["scroll_max"])
+                self.assertEqual(after["viewport"], compact["viewport"])
                 self.assertFalse(area.horizontalScrollBar().isVisible())
                 self.assertEqual(tuple(tab.types), tuple(KINDS))
                 self.assertEqual(tab.type_fields.columns, 3)
