@@ -110,7 +110,7 @@ class ReleaseTest(NrvBase):
         self.con.execute("DROP TRIGGER cost_allocations_no_update")
         self.con.execute("UPDATE cost_allocations SET writedown_released = writedown_released - 1 WHERE issue_id IS NOT NULL")
         text = " ".join(inventory.reconcile(self.con))
-        self.assertIn("تحرير الهبوط", text)
+        self.assertIn("تحرير الانخفاض", text)
 
     def test_migration_is_the_latest_and_adds_one_column(self):
         migs = load_migrations()

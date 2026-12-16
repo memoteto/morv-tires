@@ -127,7 +127,7 @@ class RestoreTest(NrvBase):
                          "released, restored, reason) VALUES (?,?,?,?,0,0,'stale')", (self._fake_return_line(), self.layers[0],
                                                                                        self.tire, "2026-11-12"))
         self.assertEqual(self.reval(period_lock.blockers(self.con, "2026-11-30")), [])
-        self.assertTrue(any("دون هبوط" in w for w in period_lock.warnings(self.con, "2026-11-30")))
+        self.assertTrue(any("دون انخفاض" in w for w in period_lock.warnings(self.con, "2026-11-30")))
 
     def _fake_return_line(self):
         sale, line = self.sell(1, "sale-rst-0007", "2026-11-10")
@@ -170,4 +170,4 @@ class RestoreTest(NrvBase):
         self.con.execute("DROP TRIGGER cost_allocations_no_update")
         self.con.execute("UPDATE cost_allocations SET writedown_released = writedown_released + 1 "
                          "WHERE return_line_id IS NOT NULL")
-        self.assertTrue(any("استعادة الهبوط" in b for b in inventory.reconcile(self.con)))
+        self.assertTrue(any("استعادة الانخفاض" in b for b in inventory.reconcile(self.con)))

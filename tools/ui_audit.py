@@ -2099,6 +2099,7 @@ def _screen_config(w: int, h: int) -> str:
 def benchmark_reports(out: Path):
     """Time the reports page rendering prepared tables of growing size, apart from SQL and fixture cost."""
     import ctypes
+    import faulthandler
     import gc
     import time
     from unittest.mock import patch
@@ -2112,6 +2113,8 @@ def benchmark_reports(out: Path):
     from morv.ui.reports_page import CUSTOM, ReportsPage
     from morv.ui.session import Session
     from morv.ui.widgets import dispose
+
+    faulthandler.enable()
 
     def rss_kib():
         if sys.platform == "linux":
@@ -2152,15 +2155,19 @@ def benchmark_reports(out: Path):
             session = Session(con, user)
             workers.SYNC = False
             for count in (1000, 10000, 79000):
+                print(f"reports-benchmark: preparing {count} source rows", flush=True)
                 prepared = table(count)
                 with patch.object(reports, "build_for", return_value=prepared):
                     before = rss_kib()
                     start = time.perf_counter()
                     page = ReportsPage(session)
+                    print("reports-benchmark: page constructed", flush=True)
                     page.resize(1366, 600)
                     page.show()
+                    print("reports-benchmark: page shown", flush=True)
                     page.set_filter(CUSTOM)
                     page.report_combo.setCurrentIndex(page.report_combo.findData("installment_expected"))
+                    print("reports-benchmark: controls set", flush=True)
                     gap, last = [0.0], [time.perf_counter()]
                     wait, pulse = QEventLoop(), QTimer(interval=5)
 

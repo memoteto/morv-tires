@@ -97,7 +97,7 @@ class ListPage(QWidget):
                 self.filter_combo.addItem(label, key)
             self.filter_combo.currentIndexChanged.connect(
                 lambda _i: self.set_filter(self.filter_combo.currentData()))
-            tools.addWidget(self.filter_combo, 0, 1)
+            self.place_filter_combo(self.filter_combo)
         for key, label in ([] if self.filter_combo else self.filters):
             b = QPushButton(label)
             b.setCheckable(True)
@@ -337,6 +337,10 @@ class ListPage(QWidget):
     def extra_header(self) -> QWidget | None:
         """A widget placed between the add-button row and the search/table (e.g. KPI cards). None by default."""
         return None
+
+    def place_filter_combo(self, combo) -> None:
+        """Keep the list filter in its owning layout unless the page provides a dedicated host."""
+        self.tools_layout.addWidget(combo, 0, 1)
 
     # ---------- Responsive layout ----------
     def resizeEvent(self, event) -> None:

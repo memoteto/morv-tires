@@ -336,16 +336,39 @@ class ReportsPageTest(unittest.TestCase):
         _settle(self.app)
         self.assertTrue(page._period_in_header)
         self.assertIs(page.filter_combo.parentWidget(), page.report_combo.parentWidget())
+        host = page.report_combo.parentWidget()
         page.set_filter(CUSTOM)
         page.resize(1000, 650)
         _settle(self.app)
-        host = page.report_combo.parentWidget()
+        self.assertIs(page.filter_combo.parentWidget(), host)
         self.assertLessEqual(host.minimumSizeHint().width(), host.width())
         self.assertEqual(page.filter_combo.currentData(), CUSTOM)
         self.assertTrue(page.from_edit.isVisible())
         self.assertTrue(page.to_edit.isVisible())
-        self.assertFalse(page.view.horizontalScrollBar().isVisible())
+        header = page.view.horizontalHeader()
+        scrollbar = page.view.horizontalScrollBar()
+        print(f"REPORT_FILTER_GEOMETRY host={host.width()} needed={host.minimumSizeHint().width()} "
+              f"viewport={page.view.viewport().width()} columns={header.length()} "
+              f"scroll={scrollbar.maximum()} rows={page.model.rowCount()} joined={page._period_in_header}",
+              flush=True)
+        self.assertFalse(scrollbar.isVisible())
         self.assertEqual(page.layout().contentsMargins().left(), tokens.LAYOUT["page_margin"])
+        # A real report must still fit after leaving the initially blank custom range.
+        from datetime import date
+        today = date.today().isoformat()
+        page.from_edit.setText(today)
+        page.to_edit.setText(today)
+        page.reload()
+        _settle(self.app)
+        self.assertIsNotNone(page.table)
+        self.assertEqual(page._loaded_period, (today, today))
+        self.assertFalse(scrollbar.isVisible())
+        for width in (1300, 1000, 1300):
+            page.resize(width, 650)
+            _settle(self.app)
+            self.assertIs(page.filter_combo.parentWidget(), host)
+            self.assertEqual(page.filter_combo.currentData(), CUSTOM)
+            self.assertFalse(scrollbar.isVisible())
 
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace

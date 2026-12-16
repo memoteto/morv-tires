@@ -177,10 +177,10 @@ class PersonalClaimsDialog(Modal):
         self.rows = {}
         fields = form()
         self.person = QComboBox()
-        self.add_btn = icon_button("تسجيل مسؤول", "fa6-user-plus")
-        self.repay_btn = icon_button("سداد المستحقات", "fa6-wallet")
+        self.add_btn = icon_button("تسجيل مسؤول", "fa6-plus")
+        self.repay_btn = icon_button("سداد المستحقات", "fa6-cash-register")
         self.direct_btn = icon_button("سداد مباشر لمورد", "fa6-truck")
-        self.history_btn = icon_button("كشف الحساب", "fa6-file-lines")
+        self.history_btn = icon_button("كشف الحساب", "fa6-clock-rotate-left")
         picker = AdaptiveFields((self.person, self.add_btn), minimum_width=0,
                                 fit_individual_columns=True, column_weights=(3, 1))
         fields.addRow("المسؤول", picker)

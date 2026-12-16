@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QWidget)
+                               QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -110,10 +110,21 @@ class ReportsPage(ListPage):
         self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
-        row = self._report_controls = QHBoxLayout(host)
-        self._period_in_header = False
+        self._controls_layout = QVBoxLayout(host)
+        self._controls_layout.setContentsMargins(0, 0, 0, 0)
+        self._controls_layout.setSpacing(0)
+        row = self._report_controls = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
+        self._controls_layout.addLayout(row)
+        self._period_fallback = QHBoxLayout()
+        self._period_fallback.setContentsMargins(0, 0, 0, 0)
+        self._period_fallback.setSpacing(8)
+        self._period_fallback.addStretch(1)
+        self._controls_layout.addLayout(self._period_fallback)
+        self._period_in_header = True
+        self._period_timer = QTimer(self, interval=0, singleShot=True)
+        self._period_timer.timeout.connect(self._arrange_report_period)
         self.report_combo = QComboBox()
         self._fill_report_combo()
         self.account_combo = QComboBox()
@@ -183,28 +194,31 @@ class ReportsPage(ListPage):
             if hasattr(self, "current_id"):
                 self._update_responsive_layout()
 
+    def place_filter_combo(self, combo) -> None:
+        self._report_controls.insertWidget(2, combo)
+
     def _arrange_filters(self, available: int) -> None:
+        # Defer layout mutations until Qt finishes the current resize or visibility change.
+        self._period_timer.start()
+
+    def _arrange_report_period(self) -> None:
         row, combo = self._report_controls, self.filter_combo
         widgets = [row.itemAt(i).widget() for i in range(row.count())]
         widgets = [w for w in widgets if w is not None and w is not combo and not w.isHidden()]
         widths = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).width() for w in widgets)
-        needed = widths + combo.sizeHint().width() + row.spacing() * len(widgets)
+        needed = widths + combo.sizeHint().expandedTo(combo.minimumSizeHint()).width() + row.spacing() * len(widgets)
         room = max(0, self.width() - 2 * tokens.LAYOUT["page_margin"])
         visible = not combo.isHidden()
-        joined = visible and needed <= room
+        joined = not visible or needed <= room
         if joined != self._period_in_header:
             self._period_in_header = joined
-            self._filter_layout_state = None
-            if joined:
-                self.tools_layout.removeWidget(combo)
-                row.insertWidget(2, combo)
-                self.tools_layout.removeWidget(self.search)
-                self.tools_layout.addWidget(self.search, 0, 0)
-            else:
-                row.removeWidget(combo)
-        if not joined:
-            super()._arrange_filters(available)
-        combo.setVisible(visible)
+            # Both layouts own the same header widget; no live widget reparenting.
+            source, target = (self._period_fallback, row) if joined else (row, self._period_fallback)
+            source.removeWidget(combo)
+            target.insertWidget(2 if joined else 0, combo)
+        spacing = 0 if joined else row.spacing()
+        if self._controls_layout.spacing() != spacing:
+            self._controls_layout.setSpacing(spacing)
 
     def open_due_report(self, key):
         if key not in ("credit_aging", "supplier_aging"):
