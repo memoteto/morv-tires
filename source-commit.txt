@@ -1,0 +1,5 @@
+source_ref=docs/partners-opening-balances-guide
+source_sha=ce3d56ba5878de3a8b7133e6ebd85ce384cb7bf5
+checkout_sha=943783c0058e2eb25e180f53fc58efba418a02c1
+run_id=49800336839
+run_attempt=1
