@@ -326,10 +326,13 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page.export_csv_btn.isEnabled())
 
     def test_period_picker_moves_only_when_measured_header_fits(self):
+        from datetime import date
+        from PySide6.QtCore import QAbstractEventDispatcher, QEvent
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView
         from morv.ui import tokens
         from morv.ui.reports_page import CUSTOM
-        from tools.ui_audit import _settle
+        from tests.qt_app import wait_until
+        from tools.ui_audit import _settle, _wait_for_events
 
         page = self.page()
         page.resize(1300, 650)
@@ -338,70 +341,115 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page._period_in_header)
         self.assertIs(page.filter_combo.parentWidget(), page.report_combo.parentWidget())
         host = page.report_combo.parentWidget()
+        header = page.view.horizontalHeader()
+        scrollbar = page.view.horizontalScrollBar()
+        dispatcher = QAbstractEventDispatcher.instance()
+        self.assertIsNotNone(dispatcher)
+        watched = {"view": page.view, "horizontal": header,
+                   "vertical": page.view.verticalHeader(), "viewport": page.view.viewport(),
+                   "header_viewport": header.viewport(), "scrollbar": scrollbar}
+        ranges = []
+        scrollbar.rangeChanged.connect(lambda low, high: ranges.append((low, high)))
+
+        def native_timers():
+            return {name: [(info.timerId, info.interval) for info in dispatcher.registeredTimers(widget)
+                           if info.interval == 0]
+                    for name, widget in watched.items()}
+
+        def geometry():
+            return dict(mode=page.view.horizontalScrollMode().name, viewport=page.view.viewport().width(),
+                        maximum_viewport=page.view.maximumViewportSize().width(), columns=header.length(),
+                        sections=tuple(header.sectionSize(i) for i in range(header.count())),
+                        scroll=scrollbar.maximum(), value=scrollbar.value(), visible=scrollbar.isVisible(),
+                        rows=page.model.rowCount(), joined=page._period_in_header,
+                        fit_timer=page._column_fit_timer.isActive(), period_timer=page._period_timer.isActive())
+
+        def settle_native(label):
+            # The shared audit barrier observes QTimer children, not QBasicTimers registered on the view.
+            # Capture the original observation and drain native layout work without waiting for a desired range.
+            _settle(self.app)
+            before_timers = native_timers()
+            before = geometry()
+            transitions_start = len(ranges)
+
+            def idle():
+                return (not any(native_timers().values()) and not page._column_fit_timer.isActive()
+                        and not page._period_timer.isActive())
+
+            _wait_for_events()
+            self.app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            first_idle = wait_until(idle)
+            _wait_for_events()
+            self.app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            second_idle = wait_until(idle)
+            after = geometry()
+            print(f"REPORT_NATIVE_LAYOUT {label} before={before} timers={before_timers} "
+                  f"after={after} remaining={native_timers()} ranges={ranges[transitions_start:]}",
+                  flush=True)
+            self.assertTrue(first_idle and second_idle, "native view/header timers did not settle")
+            return after
+
         page.set_filter(CUSTOM)
         page.resize(1000, 650)
-        _settle(self.app)
+        settle_native("blank_custom")
         self.assertIs(page.filter_combo.parentWidget(), host)
         self.assertLessEqual(host.minimumSizeHint().width(), host.width())
         self.assertEqual(page.filter_combo.currentData(), CUSTOM)
         self.assertTrue(page.from_edit.isVisible())
         self.assertTrue(page.to_edit.isVisible())
-        header = page.view.horizontalHeader()
-        scrollbar = page.view.horizontalScrollBar()
-        def geometry():
-            return (page.view.horizontalScrollMode().name, page.view.viewport().width(),
-                    header.length(), scrollbar.maximum(), scrollbar.isVisible(), page.model.rowCount())
-
         self.assertIsNone(page.table)
         self.assertEqual(page.model.rowCount(), 0)
         self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerPixel)
-        pixel_before = geometry()
-        try:
-            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
-            _settle(self.app)
-            item_mode = geometry()
-        finally:
-            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-            _settle(self.app)
-        print(f"REPORT_FILTER_GEOMETRY host={host.width()} needed={host.minimumSizeHint().width()} "
-              f"pixel_before={pixel_before} item={item_mode} pixel_after={geometry()} "
-              f"joined={page._period_in_header}", flush=True)
         self.assertLessEqual(header.length(), page.view.viewport().width())
         self.assertEqual(scrollbar.maximum(), 0)
         self.assertFalse(scrollbar.isVisible())
         self.assertEqual(page.layout().contentsMargins().left(), tokens.LAYOUT["page_margin"])
-        # A real report must still fit after leaving the initially blank custom range.
-        from datetime import date
+
         today = date.today().isoformat()
         page.from_edit.setText(today)
         page.to_edit.setText(today)
         page.reload()
-        _settle(self.app)
+        settle_native("valid_custom")
         self.assertIsNotNone(page.table)
         self.assertEqual(page._loaded_period, (today, today))
         self.assertFalse(scrollbar.isVisible())
         for width in (1300, 1000, 1300):
             page.resize(width, 650)
-            _settle(self.app)
+            settle_native(f"resize_{width}")
             self.assertIs(page.filter_combo.parentWidget(), host)
             self.assertEqual(page.filter_combo.currentData(), CUSTOM)
             self.assertFalse(scrollbar.isVisible())
-        # The native scrollbar must still expose real overflow; no policy/range suppression.
+
+        # Retain the real-overflow case and compare both native modes only after each settles.
         stretch = page.table.stretch
-        header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Fixed)
-        header.resizeSection(stretch, page.view.viewport().width() + 120)
         try:
-            _settle(self.app)
+            header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(stretch, page.view.viewport().width() + 120)
+            settle_native("overflow_pixel")
             self.assertGreater(header.length(), page.view.viewport().width())
             self.assertTrue(scrollbar.isVisible())
             self.assertGreater(scrollbar.maximum(), 0)
             scrollbar.setValue(scrollbar.maximum())
             self.assertEqual(scrollbar.value(), scrollbar.maximum())
-            print(f"REPORT_FILTER_REAL_OVERFLOW {geometry()}", flush=True)
         finally:
             scrollbar.setValue(0)
             page._configure_column_sizing(stretch)
-            _settle(self.app)
+            settle_native("restored_pixel")
+        self.assertFalse(scrollbar.isVisible())
+        try:
+            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
+            settle_native("original_mode_valid")
+            self.assertFalse(scrollbar.isVisible())
+            page.from_edit.clear()
+            page.to_edit.clear()
+            page.reload()
+            settle_native("original_mode_blank")
+            self.assertIsNone(page.table)
+            self.assertLessEqual(header.length(), page.view.viewport().width())
+            self.assertFalse(scrollbar.isVisible())
+        finally:
+            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+            settle_native("restored_mode_blank")
 
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace
