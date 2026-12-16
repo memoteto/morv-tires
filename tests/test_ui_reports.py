@@ -294,6 +294,59 @@ class ReportsPageTest(unittest.TestCase):
         actions["إرسال"].setVisible(False)
         self.assertTrue(button.isHidden())
 
+    def test_unconfigured_share_has_reason_and_refreshes_without_blocking_exports(self):
+        from dataclasses import replace
+        from morv.infra import internal_recipients, shop, whatsapp
+        from morv.ui import printing
+
+        actor = self.session.user
+        shop.save_identity(self.con, actor, shop.Shop(name="Test Shop", phone="01000000099"))
+        page = self.page()
+        self.assertFalse(page.share_report_btn.isEnabled())
+        self.assertIn("مستلم داخلي", page.share_report_btn.toolTip())
+        self.assertTrue(page.print_report_btn.isEnabled())
+        self.assertTrue(page.export_pdf_btn.isEnabled())
+        self.assertTrue(page.notice.isHidden())
+        internal_recipients.save(self.con, actor, "Recipient", "", "01000000088",
+                                 expected=internal_recipients.load(self.con), confirmed=True)
+        page._sync_document_buttons()
+        self.assertFalse(page.share_report_btn.isEnabled())
+        self.assertIn("غير مفعّل", page.share_report_btn.toolTip())
+        old = whatsapp.load(self.con)
+        whatsapp.save(self.con, actor, replace(old, enabled=True, enabled_types=("internal_document",)), expected=old)
+        page._sync_document_buttons()
+        self.assertEqual(printing.internal_sharing_status(self.session)[0], ("واتساب",))
+        self.assertTrue(page.share_report_btn.isEnabled())
+        self.assertIn("واتساب", page.share_report_btn.toolTip())
+        self.assertTrue(page.notice.isHidden())
+        internal_recipients.save(self.con, actor, "", "", "", expected=internal_recipients.load(self.con),
+                                 confirmed=True)
+        page._sync_document_buttons()
+        self.assertFalse(page.share_report_btn.isEnabled())
+        self.assertTrue(page.export_csv_btn.isEnabled())
+
+    def test_period_picker_moves_only_when_measured_header_fits(self):
+        from morv.ui import tokens
+        from morv.ui.reports_page import CUSTOM
+        from tools.ui_audit import _settle
+
+        page = self.page()
+        page.resize(1300, 650)
+        page.show()
+        _settle(self.app)
+        self.assertTrue(page._period_in_header)
+        self.assertIs(page.filter_combo.parentWidget(), page.report_combo.parentWidget())
+        page.set_filter(CUSTOM)
+        page.resize(1000, 650)
+        _settle(self.app)
+        host = page.report_combo.parentWidget()
+        self.assertLessEqual(host.minimumSizeHint().width(), host.width())
+        self.assertEqual(page.filter_combo.currentData(), CUSTOM)
+        self.assertTrue(page.from_edit.isVisible())
+        self.assertTrue(page.to_edit.isVisible())
+        self.assertFalse(page.view.horizontalScrollBar().isVisible())
+        self.assertEqual(page.layout().contentsMargins().left(), tokens.LAYOUT["page_margin"])
+
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace
         from unittest.mock import patch

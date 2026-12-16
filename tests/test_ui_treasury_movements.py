@@ -64,6 +64,10 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         claims = PersonalClaimsDialog(self.session)
         self.addCleanup(dispose, claims, self.app)
         self.assertFalse(claims.repay_btn.isEnabled())
+        self.assertEqual(claims.balance.objectName(), "totalValue")
+        self.assertTrue(claims.footer.isAncestorOf(claims.history_btn))
+        self.assertTrue(all(not button.icon().isNull() for button in
+                            (claims.add_btn, claims.repay_btn, claims.direct_btn, claims.history_btn)))
         claims.person.setCurrentIndex(claims.person.findData(person))
         self.assertTrue(claims.repay_btn.isEnabled())
         self.assertIn("1.00", claims.balance.text())

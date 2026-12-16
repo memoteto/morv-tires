@@ -883,7 +883,7 @@ def count_variances(con, start: str, end: str) -> Table:
     rows.append(("total", ("صافي الفروقات", "", "", "", str(gain_q - loss_q), "", gain_v - loss_v, "", "", "")))
     ledger_net, allowance = inventory_report.variance_ledger(con, start, end)
     tie = _tie(ledger_net, gain_v - loss_v, "1410")
-    released = f" · مخصص هبوط محرَّر {fmt(allowance)}" if allowance else ""
+    released = f" · مخصص انخفاض محرَّر {fmt(allowance)}" if allowance else ""
     return Table("count_variances", TITLES["count_variances"],
                  f"فروق تسويات الجرد بالزيادة والعجز وعكسها دون إصلاح المعيب · من {start} إلى {end} · {tie}{released}",
                  ("المستند", "التاريخ", "النوع", "الصنف", "زيادة (كمية)", "عجز (كمية)", "زيادة (قيمة)", "عجز (قيمة)", "السبب", "المستخدم"),

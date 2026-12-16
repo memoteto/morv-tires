@@ -213,7 +213,7 @@ def unlink_gains(con, by, *, key: str, digest: str, day: str, reason: str, entry
     for line_id, *_ in lines:
         if con.execute("SELECT writedown_remaining FROM cost_layers WHERE adjustment_line_id=?",
                        (line_id,)).fetchone()[0]:
-            raise StockAdjustError("لا يمكن عكس الزيادة: وقع على طبقتها هبوط تقييم")
+            raise StockAdjustError("لا يمكن عكس الزيادة: وقع على طبقتها انخفاض تقييم")
     adj_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_adjustments").fetchone()[0]
     con.execute("INSERT INTO stock_adjustments (id, number, request_key, payload_hash, kind, adjust_date, reason, "
                 "reverses_id, journal_entry_id, user_id) VALUES (?,?,?,?,'reversal',?,?,?,?,?)",

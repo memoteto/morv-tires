@@ -1,16 +1,17 @@
 """Manage named personal funding claims through the shared treasury dialogs."""
 import uuid
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import ledger, suppliers, treasury, treasury_view
-from morv.ui import guidance_dialog
+from morv.ui import guidance_dialog, summary_widgets
+from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
 from morv.ui.party_search import PartySearch
-from morv.ui.widgets import ask, form, ltr_edit, muted
+from morv.ui.widgets import ask, card, form, icon_button, ltr_edit, muted, space_button_icon
 
 LABELS = {"funding": "تمويل فعلي", "repayment": "سداد مستحقات", "supplier_direct": "سداد مباشر لمورد",
           "reversal": "عكس مستند"}
@@ -176,20 +177,28 @@ class PersonalClaimsDialog(Modal):
         self.rows = {}
         fields = form()
         self.person = QComboBox()
-        self.balance = muted("—")
-        fields.addRow("المسؤول", self.person)
-        fields.addRow("المستحق له", self.balance)
+        self.add_btn = icon_button("تسجيل مسؤول", "fa6-user-plus")
+        self.repay_btn = icon_button("سداد المستحقات", "fa6-wallet")
+        self.direct_btn = icon_button("سداد مباشر لمورد", "fa6-truck")
+        self.history_btn = icon_button("كشف الحساب", "fa6-file-lines")
+        picker = AdaptiveFields((self.person, self.add_btn), minimum_width=0,
+                                fit_individual_columns=True, column_weights=(3, 1))
+        fields.addRow("المسؤول", picker)
         self.body.addLayout(fields)
-        self.body.addWidget(muted("حقوق المسؤولين التزامات على المحل، منفصلة عن رأس المال وجاري الشركاء."))
-        self.add_btn = QPushButton("تسجيل مسؤول")
-        self.repay_btn = QPushButton("سداد المستحقات")
-        self.direct_btn = QPushButton("سداد مباشر لمورد")
-        self.history_btn = QPushButton("كشف الحساب")
+        balance_card, balance_body = card(compact=True)
+        self.balance = summary_widgets.amount_row(balance_body, "المستحق للمسؤول", strong=True)
+        self.body.addWidget(balance_card)
+        self.body.addWidget(summary_widgets.note("مستحقات مستقلة عن حسابات الشركاء ورأس المال."))
+        self.body.addWidget(AdaptiveFields((self.repay_btn, self.direct_btn), minimum_width=0,
+                                           fit_individual_columns=True))
         for button, action in ((self.add_btn, self.add_person), (self.direct_btn, self.direct_payment),
                                (self.repay_btn, self.repay), (self.history_btn, self.history)):
+            space_button_icon(button)
             button.clicked.connect(action)
-            self.body.addWidget(button)
-        self.add_close_footer()
+        self.add_footer_widget(self.history_btn)
+        close = self.add_close_footer(primary=False)
+        self.footer_layout.removeWidget(close)
+        self.add_footer_widget(close, trailing=True)
         self.person.currentIndexChanged.connect(self._state)
         self.reload()
 

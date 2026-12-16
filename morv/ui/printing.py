@@ -136,6 +136,36 @@ def render_report(owner, table, work, *, authorize=None, commit_authorize=False)
             busy.deleteLater()
 
 
+def internal_sharing_status(session):
+    """Check only channel settings; final document authorization still runs on every action."""
+    from morv.core.email_policy import EmailError
+    from morv.core.whatsapp_policy import require_enabled
+    from morv.infra import email_config, internal_recipients, shop, users, whatsapp
+
+    con, actor = session.con, session.user
+    channels, reasons = [], []
+    try:
+        if not users.is_active_manager(con, actor):
+            return (), "مشاركة المستندات الداخلية للمدير فقط"
+        if not shop.load(con).name.strip():
+            return (), "أكمل اسم المحل قبل الإرسال"
+        for channel, label in (("email", "البريد الإلكتروني"), ("whatsapp", "واتساب")):
+            try:
+                internal_recipients.current(con, actor, channel)
+                if channel == "email":
+                    if not email_config.load(con).enabled:
+                        raise EmailError("البريد الإلكتروني غير مفعّل")
+                else:
+                    require_enabled(whatsapp.load(con), "internal_document")
+            except (ValueError, EmailError, WhatsAppError) as error:
+                reasons.append(f"{label}: {error}")
+            else:
+                channels.append(label)
+    except DatabaseFailure:
+        return (), "تعذّر التحقق من إعدادات الإرسال"
+    return tuple(channels), " · ".join(reasons)
+
+
 def reviewed_sharing_entries(dialog, session, review, *, email_ref=None, whatsapp_ref=None, whatsapp_action=None):
     from morv.core.email_policy import EmailError
     from morv.infra import (email_documents, internal_documents, shared_documents, whatsapp_receipts,

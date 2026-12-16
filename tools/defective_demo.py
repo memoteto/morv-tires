@@ -34,7 +34,7 @@ def seed_defective(con, admin) -> dict:
             layer = con.execute("SELECT max(id) FROM cost_layers").fetchone()[0]
             if k == 0:
                 d = nw.prepare(con, admin, request_key=f"demo-def-nw-{n}", valuation_date=_day(20),
-                               reason="هبوط السوق", basis="عروض وهمية", lines=[LineIn(layer, 95000, 0)])
+                               reason="انخفاض السوق", basis="عروض وهمية", lines=[LineIn(layer, 95000, 0)])
                 nw.approve(con, admin, writedown_id=d.id)
             sale = sales.post_sale(con, admin, request_key=f"demo-def-sale-{n}{k}", customer_id=None,
                                    lines=[SaleLineIn(item, qty, 200000)], sale_date=_day(15),

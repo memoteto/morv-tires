@@ -103,7 +103,7 @@ class DefectivePage(ListPage):
         if info["impairable"] > 0:
             specs.append(("inventory.defective.impair", "تخفيض القيمة", lambda: self.open_value(row_id, "impair"), "edit"))
         if info["recoverable"] > 0:
-            specs.append(("inventory.defective.recover", "استرداد هبوط", lambda: self.open_value(row_id, "recover"),
+            specs.append(("inventory.defective.recover", "استرداد انخفاض", lambda: self.open_value(row_id, "recover"),
                           "edit"))
         if info["status"] == "cosmetic":
             specs.append(("inventory.defective.repair", "إصلاح وإعادة للسليم",
