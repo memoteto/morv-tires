@@ -50,3 +50,12 @@ restore capture depicts an existing installation, not the setup wizard.
 Main compatibility was checked through `b35dbd2d` (#420). Its only application
 change releases a supplier quotation editor on close; it does not change the
 visible controls, text, or layout shown in the captures.
+
+The partners, opening balances, treasury, profit distribution and partner
+statement chapters were rechecked against main `90d8893e859e06488b1306811ff47f79738372ff` (#457).
+New connected numerical examples are illustrative, arithmetic-checked and
+source-based; they have not been executed on a new application fixture.
+The existing screenshots and earlier runtime examples retain their historical
+provenance. The builder accepts an optional per-page source commit; unchanged
+chapters retain their original reference. Unmerged #458 is not a source for
+this documentation update.

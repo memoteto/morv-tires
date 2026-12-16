@@ -7,7 +7,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 STATUS = {"code": "مبني على قراءة الكود", "run": "مبني على تشغيل فعلي على بيانات وهمية", "mixed": "قراءة الكود + تشغيل فعلي على بيانات وهمية"}
-HEAD = re.compile(r"<!--\s*title:(.*?)\|\s*group:(.*?)\|\s*status:\s*(\w+)\s*-->")
+HEAD = re.compile(r"<!--\s*title:(.*?)\|\s*group:(.*?)\|\s*status:\s*(\w+)(?:\s*\|\s*source:\s*([0-9a-f]{7,40}))?\s*-->")
 
 
 SHOT = re.compile(r"\{\{shot:([\w-]+)\|([^}]+)\}\}")
@@ -31,7 +31,7 @@ def load() -> list[dict]:
             raise SystemExit(f"{path.name}: missing header comment")
         slug = re.sub(r"^\d+-", "", path.stem)
         text = SHOT.sub(_shot, text)
-        pages.append({"id": slug, "title": m[1].strip(), "group": m[2].strip(), "status": m[3], "body": text[m.end():].strip()})
+        pages.append({"id": slug, "title": m[1].strip(), "group": m[2].strip(), "status": m[3], "source": m[4], "body": text[m.end():].strip()})
     return pages
 
 
@@ -48,7 +48,7 @@ def build() -> str:
     sections = "".join(
         f'<section class="page" id="{p["id"]}" data-title="{html.escape(p["title"])}">'
         f'<p class="crumb">دليل Morv Tires / {html.escape(p["group"])}</p>{p["body"]}'
-        f'<p class="stamp">مصدر المعلومات: {STATUS[p["status"]]} · الالتزام المرجعي <code>{commit}</code> · {"الصور لقطات حقيقية من البرنامج ببيانات وهمية." if "class=\"shot\"" in p["body"] else "لا توجد لقطة لهذه الصفحة."}</p></section>'
+        f'<p class="stamp">مصدر المعلومات: {STATUS[p["status"]]} · الالتزام المرجعي <code>{p["source"] or commit}</code> · {"الصور لقطات حقيقية من البرنامج ببيانات وهمية." if "class=\"shot\"" in p["body"] else "لا توجد لقطة لهذه الصفحة."}</p></section>'
         for p in pages)
     css = (HERE / "assets" / "style.css").read_text(encoding="utf-8")
     js = (HERE / "assets" / "app.js").read_text(encoding="utf-8")
