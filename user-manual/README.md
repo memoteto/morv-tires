@@ -10,7 +10,7 @@ Open http://127.0.0.1:8765/morv-manual.html. No application install, account, da
 
 The single-file HTML embeds CSS and JavaScript, including the offline navigation, search, theme and print controls. Edit the source fragments in `src/` and regenerate with `python3 user-manual/build.py`. Run `python3 user-manual/check.py --check-repo` to check fragment links and report catalog coverage. The optional example scripts in `tools/` require the application's Python environment and use temporary databases; their results must be verified independently.
 
-This consolidated guide includes 79 pages (41 guide pages + 38 report
+This consolidated guide includes 83 pages (45 guide pages + 38 report
 pages). The application source baselines are documented below. Examples and
 journal entries were run on fictional data (`tools/scenario.py` and
 `tools/report_examples.py`); the report data and the screenshots may come from
@@ -50,3 +50,7 @@ restore capture depicts an existing installation, not the setup wizard.
 Main compatibility was checked through `b35dbd2d` (#420). Its only application
 change releases a supplier quotation editor on close; it does not change the
 visible controls, text, or layout shown in the captures.
+
+## Unified beginner edition (2026-12-16)
+
+This documentation-only revision retains the original 79 pages, including 38 reports, and adds installation, notifications, beginner accounting and report-reading chapters. The first-run library extract duplicates the first-run chapter already consolidated by #409; #439 is preserved. The settings map is rebuilt from #457; its obsolete annotated image is no longer embedded. Other screenshots and executed examples retain their historical provenance. Selected workflow descriptions were checked against main 90d8893; new numerical examples are explicitly educational, not fresh runtime evidence. The expanded error guide is not an exhaustive inventory of all application exceptions or OS errors. Rebuild and run the repository checks before final approval.
