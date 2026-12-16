@@ -399,7 +399,7 @@ class ReportsPageTest(unittest.TestCase):
         self.assertTrue(page.to_edit.isVisible())
         self.assertIsNone(page.table)
         self.assertEqual(page.model.rowCount(), 0)
-        self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerItem)
         self.assertLessEqual(header.length(), page.view.viewport().width())
         self.assertEqual(scrollbar.maximum(), 0)
         self.assertFalse(scrollbar.isVisible())
@@ -420,12 +420,12 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(page.filter_combo.currentData(), CUSTOM)
             self.assertFalse(scrollbar.isVisible())
 
-        # Retain the real-overflow case and compare both native modes only after each settles.
+        # Exercise real overflow with the original, unmodified native scrolling mode.
         stretch = page.table.stretch
         try:
             header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Fixed)
             header.resizeSection(stretch, page.view.viewport().width() + 120)
-            settle_native("overflow_pixel")
+            settle_native("overflow_original")
             self.assertGreater(header.length(), page.view.viewport().width())
             self.assertTrue(scrollbar.isVisible())
             self.assertGreater(scrollbar.maximum(), 0)
@@ -434,22 +434,25 @@ class ReportsPageTest(unittest.TestCase):
         finally:
             scrollbar.setValue(0)
             page._configure_column_sizing(stretch)
-            settle_native("restored_pixel")
+            settle_native("restored_original")
+        self.assertLessEqual(header.length(), page.view.viewport().width())
+        self.assertEqual(scrollbar.maximum(), 0)
         self.assertFalse(scrollbar.isVisible())
-        try:
-            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
-            settle_native("original_mode_valid")
-            self.assertFalse(scrollbar.isVisible())
-            page.from_edit.clear()
-            page.to_edit.clear()
-            page.reload()
-            settle_native("original_mode_blank")
-            self.assertIsNone(page.table)
-            self.assertLessEqual(header.length(), page.view.viewport().width())
-            self.assertFalse(scrollbar.isVisible())
-        finally:
-            page.view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-            settle_native("restored_mode_blank")
+        self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerItem)
+        # Repeat the empty-state transition at the width of the original Linux failure.
+        page.resize(1000, 650)
+        page.from_edit.clear()
+        page.to_edit.clear()
+        page.reload()
+        settle_native("original_mode_blank_again")
+        self.assertIsNone(page.table)
+        self.assertEqual(page.model.rowCount(), 0)
+        self.assertLessEqual(header.length(), page.view.viewport().width())
+        self.assertEqual(scrollbar.maximum(), 0)
+        self.assertFalse(scrollbar.isVisible())
+        self.assertIs(page.filter_combo.parentWidget(), host)
+        self.assertEqual(page.filter_combo.currentData(), CUSTOM)
+        self.assertEqual(page.view.horizontalScrollMode(), QAbstractItemView.ScrollMode.ScrollPerItem)
 
     def test_direct_share_actions_capture_loaded_scope_and_refuse_search(self):
         from dataclasses import replace
