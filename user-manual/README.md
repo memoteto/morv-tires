@@ -58,3 +58,7 @@ This documentation-only revision retains the original 79 pages, including 38 rep
 ## Interactive learning layer (partial implementation)
 
 The shared offline script adds section/step navigation, explicit local reading progress, screenshot enlargement with existing annotations, and two educational self-checks. Optional Arabic speech uses only an installed local Arabic voice and is not a guarantee of audio support on every system. Original chapter text and images are retained. Reading progress is not evidence of execution or competency. No new screen captures or accounting scenario executions are claimed by this revision. The existing 83 pages include 28 with images, 8 with annotated-image wrappers and 2 of 38 reports with images; the remaining visual and instructional reconstruction, permission reconciliation, exhaustive user-facing error inventory and runtime browser/Qt verification remain open. Do not merge on the basis of this change alone.
+
+## Guided commercial training (partial)
+
+The full-cycle lesson links seven training stages to detailed chapters and adds native offline answer-reveal exercises. Three previously embedded annotated captures are reused with explicit historical provenance; they are not new captures and may show different fictional amounts. The start page links to the guided cycle. Coverage is now 29 of 83 pages with images, 9 with annotations, and 43 placements; report image coverage remains 2 of 38. The scenario was read, not rerun. Full browser/Qt verification, fresh captures and other acceptance gaps remain open.
