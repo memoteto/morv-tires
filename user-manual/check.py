@@ -11,6 +11,7 @@ import build  # noqa: E402
 def main(check_repo: bool) -> int:
     problems = []
     pages = build.load()
+    build.prepare_lessons(pages)
     ids = [p["id"] for p in pages]
     problems += [f"duplicate page id {i}" for i in {i for i in ids if ids.count(i) > 1}]
     anchors = set(ids)
@@ -18,14 +19,14 @@ def main(check_repo: bool) -> int:
         if "<h1" not in p["body"]:
             problems.append(f"{p['id']}: no h1")
         # Screenshot payloads are not text and can contain these tokens by chance.
-        scan_text = re.sub(r'src="data:image/png;base64,[A-Za-z0-9+/=]+"', 'src=""', p["body"])
+        scan_text = re.sub(r'src="data:image/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+"', 'src=""', p["body"])
         if re.search(r"TODO|FIXME|lorem", scan_text, re.I):
             problems.append(f"{p['id']}: placeholder text")
         if p["id"].startswith("r-"):
             for header, body in re.findall(r"<thead>(.*?)</thead>\s*<tbody>(.*?)</tbody>", scan_text, re.S):
                 columns = len(re.findall(r"<th\b", header))
                 rows = re.findall(r"<tr(?:\s[^>]*)?>(.*?)</tr>", body, re.S)
-                if any(len(re.findall(r"<td\b", row)) != columns for row in rows):
+                if any(sum(int(span or 1) for span in re.findall(r'<td\b(?: colspan="(\d+)")?', row)) != columns for row in rows):
                     problems.append(f"{p['id']}: report row does not match its column headers")
         anchors |= set(re.findall(r'id="([^"]+)"', p["body"]))
     for p in pages:

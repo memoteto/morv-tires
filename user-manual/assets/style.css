@@ -96,3 +96,18 @@ nav a.reviewed::after{content:" ✓";color:var(--ok)}
 
 /* Shared illustrated coach, manual only. */
 .coach-image{position:relative;display:inline-block;max-width:100%;line-height:0;direction:ltr}.coach-image>img{display:block;max-width:100%;height:auto}.coach-arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.coach-pin{position:absolute;transform:translate(-50%,-50%);border:2px solid white;background:#a61b1b;color:white;font-weight:800;font-size:clamp(11px,1.5vw,18px);line-height:1;width:1.8em;height:1.8em;padding:0;border-radius:50%;box-shadow:0 1px 4px #0008;z-index:1}.coach-pin:focus-visible,.coach-choice:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.coach-pin[aria-pressed=true],.coach-choice[aria-pressed=true]{background:var(--accent);color:var(--paper)}.coach-note{direction:rtl;text-align:start;line-height:1.7;margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--text)}.coach-choices{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.coach-choice{font-size:.83rem;padding:4px 8px}.coach-feedback{min-height:2em;margin:6px 0}.coach-training{border:1px solid var(--line);border-inline-start:4px solid var(--accent);padding:14px;margin:18px 0;border-radius:10px;background:var(--paper)}.coach-training h2{margin-top:0}.coach-small{font-size:.85rem;color:var(--muted)}@media print{.coach-pin,.coach-arrows,.coach-choices{display:none!important}.coach-note{break-inside:avoid}}
+
+.guide-annotated>svg{display:none}
+.guide-annotated .coach-note,.lab{direction:rtl}
+.coach-image{max-width:100%}
+.coach-image .coach-arrows{height:100%;width:100%;inset:0}
+.coach-choice[aria-pressed=true],.coach-pin[aria-pressed=true]{background:#075678;color:#fff}
+.coach-feedback{min-height:3em}
+.lab input{width:100%;box-sizing:border-box}
+.lab button{align-self:end}
+.lab[data-correct=true] .practice-result{border-inline-start:4px solid #21966c}
+.lab[data-correct=false] .practice-result{border-inline-start:4px solid #cf8020}
+.tbl tr.grand,.tbl tr.total{font-weight:bold;background:var(--accent-2)}
+.tbl td[dir=auto]{text-align:start}
+@media(max-width:600px){.coach-image .coach-pin{min-height:0;min-width:0;width:20px;height:20px;font-size:11px}.coach-choices{gap:6px}.learning-zoom-content{overflow:auto}}
+@media print{.lab{display:none}.coach-choices{display:block}.coach-choice{display:block}}
