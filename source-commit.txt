@@ -1,0 +1,5 @@
+source_ref=docs/unified-beginner-manual-20261216
+source_sha=908f21b5b594e090f4f01ba9157d84949db7e412
+checkout_sha=615b030d8c2108afc0d9a4a777eab3bcf4dcba32
+run_id=50037419093
+run_attempt=1
