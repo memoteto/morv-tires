@@ -3,6 +3,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from morv.core.text import account_display_name
+
 PERIODS = (("month", "هذا الشهر"), ("last_month", "الشهر الماضي"), ("year", "هذه السنة"),
            ("last_year", "السنة الماضية"), ("all", "كل الفترات"))
 SUSPENSE_ACCOUNTS = ("2320", "2330")
@@ -87,7 +89,7 @@ def table_rows(st: Statement) -> list[tuple]:
     add("total", "", "صافي الإيرادات", st.revenue_total)
     add("head", "", "تكلفة المبيعات")
     for line in st.cost_of_sales:
-        add("line", line.code, line.name, line.amount)
+        add("line", line.code, account_display_name(line.code, line.name), line.amount)
     add("total", "", "إجمالي تكلفة المبيعات", st.cost_total)
     add("total", "", "مجمل الربح", st.gross_profit)
     add("head", "", "المصروفات التشغيلية")

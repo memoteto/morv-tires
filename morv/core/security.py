@@ -46,7 +46,7 @@ PERMISSIONS = {
     "inventory.writedown.prepare": "إعداد مستند تقييم المخزون بصافي القيمة البيعية",
     "inventory.writedown.approve": "اعتماد مستند تقييم المخزون أو رفضه",
     "inventory.writedown.reverse": "إبطال مستند تقييم مخزون مرحّل",
-    "inventory.defective.dispose": "تصرفات المخزون المعيب: هبوط واسترداد وغيرها",
+    "inventory.defective.dispose": "تصرفات المخزون المعيب: انخفاض واسترداد وغيرها",
     "inventory.defective.classify": "تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)",
     "inventory.defective.reverse": "عكس تصرف في المخزون المعيب",
     "inventory.defective.backfill": "ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع",

@@ -307,45 +307,45 @@ def reconcile(con: sqlite3.Connection) -> list:
                    "LEFT JOIN (SELECT x.layer_id, x.delta FROM inventory_writedown_lines x JOIN inventory_writedowns w "
                    "ON w.id = x.writedown_id WHERE w.status = 'posted') l ON l.layer_id = c.id GROUP BY c.id "
                    "HAVING c.writedown_remaining <> coalesce(sum(l.delta), 0) - " + released):
-            bad.append(f"طبقة {r[0]}: الهبوط {r[1]} ≠ المستندات المرحَّلة بعد التحرير {r[2]}")
+            bad.append(f"طبقة {r[0]}: الانخفاض {r[1]} ≠ المستندات المرحَّلة بعد التحرير {r[2]}")
         if has_release:
             for r in q("SELECT s.id FROM stock_issues s WHERE s.source_type <> 'purchase_return' AND "
                        "(SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations WHERE issue_id = s.id) "
                        "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = s.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"صرف {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيده")
+                bad.append(f"صرف {r[0]}: تحرير الانخفاض لا يطابق مدين 1490 في قيده")
             for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'adjustment' AND "
                        "(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
                        "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
                        "<> (SELECT coalesce(sum(debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"تسوية {r[0]}: تحرير الهبوط لا يطابق مدين 1490 في قيدها")
+                bad.append(f"تسوية {r[0]}: تحرير الانخفاض لا يطابق مدين 1490 في قيدها")
         if has_column(con, "sale_return_lines", "writedown_released"):
             for r in q("SELECT r.id FROM sale_returns r WHERE "
                        "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN sale_return_lines l "
                        "ON l.id = x.return_line_id WHERE l.return_id = r.id) "
                        "<> (SELECT coalesce(sum(credit), 0) FROM journal_lines WHERE entry_id = r.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"مرتجع {r[0]}: استعادة الهبوط لا تطابق دائن 1490 في قيده")
+                bad.append(f"مرتجع {r[0]}: استعادة الانخفاض لا تطابق دائن 1490 في قيده")
             for r in q("SELECT l.id FROM sale_return_lines l WHERE l.writedown_released > 0 AND NOT EXISTS "
                        "(SELECT 1 FROM cost_allocations x WHERE x.return_line_id = l.id) AND l.condition = 'sound'"):
-                bad.append(f"سطر مرتجع {r[0]}: هبوط محرَّر بلا تخصيص")
+                bad.append(f"سطر مرتجع {r[0]}: انخفاض محرَّر بلا تخصيص")
             for r in q("SELECT a.id FROM stock_adjustments a WHERE a.kind = 'reversal' AND "
                        "-(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
                        "stock_adjustment_lines l ON l.id = x.adjustment_line_id WHERE l.adjustment_id = a.id) "
                        "<> (SELECT coalesce(sum(credit - debit), 0) FROM journal_lines WHERE entry_id = a.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"عكس تسوية {r[0]}: حركة الهبوط لا تطابق حركة 1490 في قيده")
+                bad.append(f"عكس تسوية {r[0]}: حركة الانخفاض لا تطابق حركة 1490 في قيده")
             for r in q("SELECT p.id FROM purchase_returns p WHERE "
                        "(SELECT coalesce(sum(x.writedown_released), 0) FROM cost_allocations x JOIN "
                        "purchase_return_lines l ON l.id = x.purchase_return_line_id OR l.issue_id = x.issue_id "
                        "WHERE l.return_id = p.id) "
                        "<> (SELECT coalesce(sum(debit - credit), 0) FROM journal_lines WHERE entry_id = p.journal_entry_id "
                        "AND account_code = '1490')"):
-                bad.append(f"مرتجع مورد {r[0]}: الهبوط المسترد لا يطابق حركة 1490 في قيده")
+                bad.append(f"مرتجع مورد {r[0]}: الانخفاض المسترد لا يطابق حركة 1490 في قيده")
         allowance = -ledger.account_balance(con, "1490")
         if allowance != q("SELECT coalesce(sum(writedown_remaining), 0) FROM cost_layers").fetchone()[0]:
-            bad.append(f"حساب مخصص هبوط المخزون 1490 = {allowance} ≠ مجموع هبوط الطبقات")
+            bad.append(f"حساب مخصص انخفاض المخزون 1490 = {allowance} ≠ مجموع انخفاض الطبقات")
         for r in q("SELECT w.id, w.status, w.entry_id, "
                    "coalesce(sum(CASE WHEN l.delta > 0 THEN l.delta END), 0), "
                    "coalesce(-sum(CASE WHEN l.delta < 0 THEN l.delta END), 0) FROM inventory_writedowns w "
