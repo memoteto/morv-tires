@@ -97,7 +97,7 @@ class ValueDialog(_SegmentForm):
     """Impairment lowers the carried value; recovery gives back part of an earlier impairment."""
 
     def __init__(self, session, segment_id: int, mode: str, parent=None):
-        super().__init__("تخفيض القيمة الدفترية" if mode == "impair" else "استرداد هبوط القيمة", session, segment_id,
+        super().__init__("تخفيض القيمة الدفترية" if mode == "impair" else "استرداد انخفاض القيمة", session, segment_id,
                          parent)
         self.mode = mode
         limit = self.info["impairable"] if mode == "impair" else self.info["recoverable"]
@@ -142,7 +142,7 @@ class RepairDialog(DocumentDraftDialog):
         self._key = uuid.uuid4().hex
         self.line: dd.RepairIn | None = None
         self.form.addWidget(muted("تكلفة الإصلاح تبقى مصروفًا ولا تُضاف للقيمة. تعود القطع بالأقل من قيمتها الدفترية "
-                                  "وصافي القيمة القابلة للتحقق، والفرق خسارة هبوط."))
+                                  "وصافي القيمة القابلة للتحقق، والفرق خسارة انخفاض."))
         self.qty = ltr_edit("1")
         self.qty.setText(str(self.info["qty_left"]))
         self.nrv = ltr_edit("0.00")

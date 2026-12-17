@@ -97,4 +97,4 @@ class ExitsTest(NrvBase):
         self.con.execute("DROP TRIGGER cost_allocations_no_update")
         self.con.execute("UPDATE cost_allocations SET writedown_released = writedown_released + 1 "
                          "WHERE issue_id IN (SELECT id FROM stock_issues WHERE source_type='purchase_return')")
-        self.assertTrue(any("الهبوط المسترد" in b for b in inventory.reconcile(self.con)))
+        self.assertTrue(any("الانخفاض المسترد" in b for b in inventory.reconcile(self.con)))

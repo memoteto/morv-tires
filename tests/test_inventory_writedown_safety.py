@@ -176,7 +176,7 @@ class SafetyTest(NrvBase):
         self.assertEqual(inventory.reconcile(self.con), [])
         self.con.execute("UPDATE cost_layers SET writedown_remaining = writedown_remaining - 1 WHERE id=?", (self.layers[0],))
         text = " ".join(inventory.reconcile(self.con))
-        self.assertIn("الهبوط", text)
+        self.assertIn("الانخفاض", text)
         self.assertIn("1490", text)
 
     # ---- file-level restore keeps data and guards ----

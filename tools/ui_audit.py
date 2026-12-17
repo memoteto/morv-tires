@@ -21,6 +21,7 @@ def _dialogs(session, item_id):
     from morv.ui.customers_page import CustomerDialog, VehicleDialog
     from morv.ui.inventory_page import ItemDialog
     from morv.ui.opening_dialogs import OpeningBalancesDialog
+    from morv.ui.personal_funding_dialogs import PersonalClaimsDialog
     from morv.ui.modal import Message
     from morv.ui.period_dialogs import PeriodLockDialog
     from morv.ui.profit_dialogs import DistributionDialog
@@ -54,6 +55,11 @@ def _dialogs(session, item_id):
         dlg.more.setChecked(True)
         return dlg
 
+    def personal_claims():
+        dlg = PersonalClaimsDialog(session)
+        dlg.person.setCurrentIndex(1)
+        return dlg
+
     from morv.infra import stock_adjustments
 
     lot_id = _dialog_lot(session, item_id)
@@ -74,6 +80,7 @@ def _dialogs(session, item_id):
             ("customer_expanded", expanded_customer), ("customer_vehicle", VehicleDialog),
             ("supplier", lambda: SupplierDialog(session, None)), ("new_user", lambda: NewUserDialog(session)),
             ("treasury_movement", lambda: MovementDialog(session)), ("treasury_close", lambda: CloseDialog(session)),
+            ("personal_claims", personal_claims),
             ("vat_settlement", lambda: vat_movement("vat_settlement")),
             ("vat_payment", lambda: vat_movement("vat_payment")),
             ("safe_count", lambda: SafeCountDialog(session)),
@@ -1816,6 +1823,8 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
     try:
         admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
         seed(con, admin, n_customers=60, n_items=80, n_suppliers=10)
+        from morv.infra import treasury
+        treasury.add_personal_creditor(con, admin, "مسؤول تجريبي")
         _seed_search_examples(con, admin)
         from tools.defective_demo import seed_defective
         seed_defective(con, admin)
@@ -2099,6 +2108,7 @@ def _screen_config(w: int, h: int) -> str:
 def benchmark_reports(out: Path):
     """Time the reports page rendering prepared tables of growing size, apart from SQL and fixture cost."""
     import ctypes
+    import faulthandler
     import gc
     import time
     from unittest.mock import patch
@@ -2112,6 +2122,8 @@ def benchmark_reports(out: Path):
     from morv.ui.reports_page import CUSTOM, ReportsPage
     from morv.ui.session import Session
     from morv.ui.widgets import dispose
+
+    faulthandler.enable()
 
     def rss_kib():
         if sys.platform == "linux":
@@ -2152,15 +2164,19 @@ def benchmark_reports(out: Path):
             session = Session(con, user)
             workers.SYNC = False
             for count in (1000, 10000, 79000):
+                print(f"reports-benchmark: preparing {count} source rows", flush=True)
                 prepared = table(count)
                 with patch.object(reports, "build_for", return_value=prepared):
                     before = rss_kib()
                     start = time.perf_counter()
                     page = ReportsPage(session)
+                    print("reports-benchmark: page constructed", flush=True)
                     page.resize(1366, 600)
                     page.show()
+                    print("reports-benchmark: page shown", flush=True)
                     page.set_filter(CUSTOM)
                     page.report_combo.setCurrentIndex(page.report_combo.findData("installment_expected"))
+                    print("reports-benchmark: controls set", flush=True)
                     gap, last = [0.0], [time.perf_counter()]
                     wait, pulse = QEventLoop(), QTimer(interval=5)
 

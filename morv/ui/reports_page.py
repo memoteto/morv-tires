@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QWidget)
+                               QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
 from morv.core.text import ltr
@@ -16,7 +16,7 @@ from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
 from morv.ui.listpage import ListPage
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, Notice, muted
+from morv.ui.widgets import DateEdit, Notice, muted, space_button_icon
 from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
@@ -55,6 +55,10 @@ class ReportModel(TupleModel):
                 if role == Qt.ItemDataRole.BackgroundRole:
                     return QBrush(QColor(colors[tokens.REPORT_ROW_BACKGROUND[kind]]))
                 if kind == "grand":
+                    cells = self.rows[index.row()][2]
+                    if (len(cells) >= 3 and cells[1] == "صافي النتيجة" and index.column() == 2
+                            and type(cells[2]) is int and cells[2]):
+                        return QBrush(QColor(colors["success" if cells[2] > 0 else "danger"]))
                     return QBrush(QColor(colors["total_text"]))
         return super().data(index, role)
 
@@ -93,7 +97,10 @@ class ReportsPage(ListPage):
                                                          "fa6-file-excel", enabled=False)
         self.export_pdf_btn = self.header_feature_action("report.document.pdf", "تحميل PDF", self.export_pdf,
                                                          "fa6-file-pdf", enabled=False)
-        return [self.export_csv_btn, self.export_pdf_btn, self.print_report_btn, self.share_report_btn]
+        actions = [self.export_csv_btn, self.export_pdf_btn, self.print_report_btn, self.share_report_btn]
+        for button in actions:
+            space_button_icon(button)
+        return actions
 
     def extra_header(self) -> QWidget:
         self.table = None
@@ -103,9 +110,21 @@ class ReportsPage(ListPage):
         self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
-        row = QHBoxLayout(host)
+        self._controls_layout = QVBoxLayout(host)
+        self._controls_layout.setContentsMargins(0, 0, 0, 0)
+        self._controls_layout.setSpacing(0)
+        row = self._report_controls = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
+        self._controls_layout.addLayout(row)
+        self._period_fallback = QHBoxLayout()
+        self._period_fallback.setContentsMargins(0, 0, 0, 0)
+        self._period_fallback.setSpacing(8)
+        self._period_fallback.addStretch(1)
+        self._controls_layout.addLayout(self._period_fallback)
+        self._period_in_header = True
+        self._period_timer = QTimer(self, interval=0, singleShot=True)
+        self._period_timer.timeout.connect(self._arrange_report_period)
         self.report_combo = QComboBox()
         self._fill_report_combo()
         self.account_combo = QComboBox()
@@ -172,6 +191,34 @@ class ReportsPage(ListPage):
             w.setVisible(custom)
         if getattr(self, "filter_combo", None) is not None:
             self.filter_combo.setVisible(key != "suspended")
+            if hasattr(self, "current_id"):
+                self._update_responsive_layout()
+
+    def place_filter_combo(self, combo) -> None:
+        self._report_controls.insertWidget(2, combo)
+
+    def _arrange_filters(self, available: int) -> None:
+        # Defer layout mutations until Qt finishes the current resize or visibility change.
+        self._period_timer.start()
+
+    def _arrange_report_period(self) -> None:
+        row, combo = self._report_controls, self.filter_combo
+        widgets = [row.itemAt(i).widget() for i in range(row.count())]
+        widgets = [w for w in widgets if w is not None and w is not combo and not w.isHidden()]
+        widths = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).width() for w in widgets)
+        needed = widths + combo.sizeHint().expandedTo(combo.minimumSizeHint()).width() + row.spacing() * len(widgets)
+        room = max(0, self.width() - 2 * tokens.LAYOUT["page_margin"])
+        visible = not combo.isHidden()
+        joined = not visible or needed <= room
+        if joined != self._period_in_header:
+            self._period_in_header = joined
+            # Both layouts own the same header widget; no live widget reparenting.
+            source, target = (self._period_fallback, row) if joined else (row, self._period_fallback)
+            source.removeWidget(combo)
+            target.insertWidget(2 if joined else 0, combo)
+        spacing = 0 if joined else row.spacing()
+        if self._controls_layout.spacing() != spacing:
+            self._controls_layout.setSpacing(spacing)
 
     def open_due_report(self, key):
         if key not in ("credit_aging", "supplier_aging"):
@@ -201,6 +248,7 @@ class ReportsPage(ListPage):
         self._params = (self._key(), self.account_combo.currentData() or "", self.from_edit.text(), self.to_edit.text(),
                         self.compare_box.isChecked() and self._key() in COMPARABLE)
         self._loaded_scope = None
+        self.notice.show_message("")
         self._sync_document_buttons()
         super().reload(keep_id)
 
@@ -386,8 +434,11 @@ class ReportsPage(ListPage):
     def _sync_document_buttons(self):
         ready = self._loaded_scope is not None and self.table is not None and not self._exporting
         self.print_report_btn.setEnabled(ready)
-        manager = users.is_active_manager(self.session.con, self.session.user) if ready else False
-        self.share_report_btn.setEnabled(ready and manager)
+        channels, reason = printing.internal_sharing_status(self.session) if ready else ((), "التقرير غير جاهز")
+        self.share_report_btn.setEnabled(ready and bool(channels))
+        tip = "إرسال عبر " + " أو ".join(channels) if channels else reason
+        self.share_report_btn.setToolTip(tip)
+        self.share_report_btn.setAccessibleDescription(tip)
 
     def _document_action(self, share):
         from morv.infra.email_documents import Ref
@@ -395,12 +446,19 @@ class ReportsPage(ListPage):
         scope, displayed = self._loaded_scope, self.table
         if scope is None or self._exporting or not self._guarded(displayed):
             return
+        self.notice.show_message("")
         if share and not users.is_active_manager(self.session.con, self.session.user):
             self.notice.show_message("مشاركة التقارير الداخلية للمدير فقط")
             return
         if self.search.text().strip():
             self.notice.show_message("امسح البحث أولًا: المستند يشمل التقرير الكامل للفترة، لا نتائج البحث فقط")
             return
+        if share:
+            channels, reason = printing.internal_sharing_status(self.session)
+            if not channels:
+                self._sync_document_buttons()
+                self.notice.show_message(reason, "warn")
+                return
         gen = self._fetch_gen
         actor = self.session.user
 
@@ -423,7 +481,8 @@ class ReportsPage(ListPage):
                     if entries:
                         printing.popup_document_entries(self.share_report_btn, entries)
                     else:
-                        self.notice.show_message("اعتمد المستلم الداخلي وفعّل قناة الإرسال من الإعدادات")
+                        self._sync_document_buttons()
+                        self.notice.show_message("تعذّر تجهيز قناة إرسال لهذا التقرير؛ راجع الإعدادات والصلاحيات", "warn")
                 else:
                     printing.reviewed_report_actions(self, load, actor.display_name).print_document()
             except (ValueError, LookupError, ClosedDatabase, printing.PrintError) as error:
