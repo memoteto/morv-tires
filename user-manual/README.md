@@ -82,3 +82,10 @@ Verified 83 lessons, 92 placements, 297 interactive labels, 38 report tables (29
 ## Training checkpoints: November close and December distribution
 
 The worked cycle separates the 30 November pre-distribution snapshot from the 17 December post-distribution, pre-withdrawal snapshot. Both were replayed on one temporary fictional database against main `b54e9e9`, with the distribution posting date fixed to 17 December only in the test harness. The linked report examples with a December end date belong to the second checkpoint.
+
+
+## Independent review inventory (2026-12-17)
+
+The coverage matrix now inventories every one of the 83 generated lessons and all 92 original screenshot placements. `page_id` is the published lesson ID; `image_placements` counts embedded screenshot placements rather than unique captures. `historical_image_reviewed` records inspection of the historical screenshot content for all 38 report pages, not verification of the current Qt layout or of the existing positional arrows. The other screenshots remain marked not independently reviewed. Permissions are 49 in `morv/core/security.py` at the reference commit, with six cashier defaults. Existing worked-example provenance is retained.
+
+A separate local review preview based on the exact published HTML blob `8e0e0c73c0b87e9eb2c7ed0fedc4ed71897cf79c` includes new fingerprint-bound report callouts, 15 guided exercises, and beginner navigation improvements. The local preview is not the HTML published by this branch: the large-file upload was not successful. This inventory-only follow-up deliberately does not change the builder, application code, or published HTML. Do not merge on the basis of this review; integration, build/runtime verification of the branch and remaining acceptance criteria are still open.
