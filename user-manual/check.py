@@ -1,4 +1,5 @@
 """Checks the manual: headers, unique ids, internal links, no external resources, report coverage."""
+import html
 import re
 import sys
 from pathlib import Path
@@ -41,6 +42,24 @@ def main(check_repo: bool, check_published: bool = False) -> int:
     if check_repo:
         sys.path.insert(0, str(HERE.parent))
         from morv.infra import reports
+        from morv.core.security import PERMISSIONS, ROLE_DEFAULTS
+
+        permission_source = (HERE / "src" / "12-permissions.html").read_text(encoding="utf-8")
+        rows = re.findall(
+            r"<tr><td>(.*?)</td><td><code>(.*?)</code></td><td>(✓|—)</td></tr>",
+            permission_source, re.S,
+        )
+        actual = [(html.unescape(key), html.unescape(label), mark) for label, key, mark in rows]
+        expected = [(key, label, "✓" if key in ROLE_DEFAULTS["cashier"] else "—")
+                    for key, label in PERMISSIONS.items()]
+        if actual != expected:
+            problems.append("permissions table differs from current names, order or cashier defaults")
+        generated = next((p["body"] for p in pages if p["id"] == "permissions"), "")
+        visible = re.findall(r"<tr><td>(.*?)</td><td>(✓|—)</td></tr>", generated, re.S)
+        if [(html.unescape(label), mark) for label, mark in visible] != [
+            (label, mark) for _, label, mark in expected
+        ]:
+            problems.append("generated permissions table differs from current permission labels")
         for key in reports.KEYS:
             page = next((p for p in pages if p["id"] == f"r-{key}"), None)
             if page is None:
