@@ -75,7 +75,7 @@ def prepare_lessons(pages):
             body = body[:pos] + shot + body[pos:]
         if key.startswith("r-"):
             body, count = re.subn(r'<h2>مثال حقيقي</h2>.*?</table></div>(?:\s*<p class="note">الجدول الحقيقي.*?</p>)?',
-                                  lambda _: report_example(reports[key[2:]]), body, count=1, flags=re.S)
+                                  lambda _, report=reports[key[2:]]: report_example(report), body, count=1, flags=re.S)
             if count != 1:
                 raise ValueError(key)
             body = re.sub(r' *\(<code>[a-z_.]+</code>\)', '', body)
