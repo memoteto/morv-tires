@@ -62,3 +62,7 @@ The shared offline script adds section/step navigation, explicit local reading p
 ## Guided commercial training (partial)
 
 The full-cycle lesson links seven training stages to detailed chapters and adds native offline answer-reveal exercises. Three previously embedded annotated captures are reused with explicit historical provenance; they are not new captures and may show different fictional amounts. The start page links to the guided cycle. Coverage is now 29 of 83 pages with images, 9 with annotations, and 43 placements; report image coverage remains 2 of 38. The scenario was read, not rerun. Full browser/Qt verification, fresh captures and other acceptance gaps remain open.
+
+## Practice paths and numerical exercises (partial)
+
+Seven linked learning paths, 17 additional operation questions, 38 report-purpose questions, and five offline numerical exercises supplement the existing chapters. Examples are educational and do not execute application transactions or prove competency. All existing images and chapters are preserved; no fresh capture or current application scenario run is claimed. A closed-period troubleshooting instruction now explicitly rejects changing the real document date to bypass a lock. Browser runtime, accessibility, complete field-by-field instruction, permissions/error inventory, current screenshots and accounting scenario re-execution remain open. This is not final acceptance.

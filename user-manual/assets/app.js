@@ -4,7 +4,7 @@ const norm=s=>s.normalize("NFKD").replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]
 const pages=$$("section.page"),links=$$("nav a[data-p]");
 const index=pages.map(p=>({id:p.id,title:p.dataset.title,text:norm(p.dataset.title+" "+p.textContent)}));
 function show(id,jump){const p=document.getElementById(id)&&document.getElementById(id).classList.contains("page")?document.getElementById(id):pages[0];pages.forEach(x=>x.classList.toggle("on",x===p));links.forEach(a=>a.classList.toggle("on",a.dataset.p===p.id));document.title=p.dataset.title+" — دليل Morv Tires";if(jump!==false)window.scrollTo(0,0)}
-function route(){const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);if(t&&!t.classList.contains("page")){const pg=t.closest("section.page");show(pg.id,false);t.scrollIntoView();}else show(h||pages[0].id)}
+function route(){let h;try{h=decodeURIComponent(location.hash.slice(1))}catch{h=""}const t=h&&document.getElementById(h);if(t&&!t.classList.contains("page")){const pg=t.closest("section.page");show(pg.id,false);t.scrollIntoView();}else show(h||pages[0].id)}
 addEventListener("hashchange",route);route();
 $("#q").addEventListener("input",e=>{const r=$("#results");r.replaceChildren();const terms=norm(e.target.value).trim().split(/\s+/).filter(Boolean);if(!terms.length)return;const hits=index.filter(p=>terms.every(t=>p.text.includes(t))).sort((a,b)=>terms.filter(t=>norm(b.title).includes(t)).length-terms.filter(t=>norm(a.title).includes(t)).length).slice(0,25);if(!hits.length){r.textContent="لا توجد نتائج";return}for(const h of hits){const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.title;r.append(a)}});
 const root=document.documentElement;let th;try{th=localStorage.getItem("morv-manual-theme")}catch{}root.dataset.theme=th||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
@@ -155,4 +155,89 @@ $$("section.page").forEach((p,i)=>{const n=document.createElement("div");n.class
   addEventListener("hashchange", openNavGroup);
   openNavGroup();
   refreshProgress();
+})();
+
+/* Shared practical training. Educational simulations never access shop data. */
+(function () {
+  const paths = [["1. تأسيس المحل",["installation","first-setup","13a-partners","items","customers","suppliers","opening-balances"]],["2. تجهيز البضاعة",["items","dot-lots","rfq-requests","purchase-invoice","purchase-return","29i-costing"]],["3. البيع والعمل اليومي",["pos-sale","28a-sale-return","28b-sale-quote","28c-deposits","r-daily_sales"]],["4. التقسيط",["installment-contract","29a-installment-collect","r-aging","r-installment_expected","r-installment_interest"]],["5. الخزينة والمخزون",["29b-treasury-movements","29c-cash-closing","29d-safe-count","29e-bank-reconciliation","29f-stock-adjustment","29g-defective"]],["6. المحاسبة والتقارير والأرباح",["29q-accounting","29r-report-reading","reports-chooser","r-trial","r-income","r-balance_sheet","29k-period-lock","29l-profit","29m-full-cycle"]],["7. إدارة البرنامج وحل المشكلات",["login-users","permissions","settings-map","13b-print-messages","13c-notifications","backup","license","29o-errors"]]];
+  const quizzes = [["items","هل تعريف صنف جديد يضيف كمية فعلية؟","لا، تحتاج إلى حركة مخزون صحيحة.","نعم، حسب سعر البيع.","نعم، وحدة واحدة تلقائيًا.","تعريف الصنف يحدد بياناته؛ الكمية تأتي من مستند مخزون."],["opening-balances","بضاعة موجودة قبل بداية التشغيل وأُثبتت افتتاحيًا. ماذا تفعل؟","لا تسجلها مرة أخرى كشراء جديد.","سجلها كشراء جديد أيضًا.","سجلها بسعر البيع.","منع التكرار يحافظ على المخزون والحسابات."],["purchase-invoice","شراء آجل بـ20,000 بلا ضريبة. ما أثره؟","زيادة المخزون والموردين 20,000.","زيادة الإيراد 20,000.","زيادة الصندوق 20,000.","الشراء الآجل يزيد الأصل والالتزام، ولا يضيف نقدًا."],["pos-sale","بيع آجل بـ30,000 وتكلفته 18,000. كم مجمل الربح؟","12,000","30,000","18,000","مجمل الربح = الإيراد ناقص التكلفة، قبل المصروفات."],["28c-deposits","تحصيل دين سابق بـ4,000: هل هو بيع جديد؟","لا، يخفض المديونية ويزيد النقد.","نعم، يزيد المبيعات.","لا، يخفض المخزون.","التحصيل لا يكرر الإيراد المثبت سابقًا."],["29a-installment-collect","قسط مستحق 1,150 ودفع العميل 500. ماذا تسجل؟","500؛ يبقى 650 من القسط.","1,150 كاملًا.","650 باعتبارها المقبوض.","سجل ما استلمته فعليًا، ثم راجع توزيع التحصيل."],["installment-contract","سعر 8,400 ومقدم 1,000. ما أصل التمويل؟","7,400","8,400","9,400","الأصل الممول هو السعر بعد خصم المقدم، قبل الفوائد."],["29b-treasury-movements","تحويل 5,000 من الصندوق للبنك. ما أثره على الربح؟","صفر في مثال بلا رسوم.","زيادة 5,000.","نقص 5,000.","التحويل بين أصلين ليس إيرادًا ولا مصروفًا."],["29c-cash-closing","النقد الفعلي أقل من الدفتري. ماذا تفعل؟","تحقق من الفرق وسجل الجرد الحقيقي.","غير المبيعات لتصفير الفرق.","أدخل مبلغًا وهميًا.","لا تخفِ العجز؛ اتبع إجراء الإقفال المعتمد."],["29f-stock-adjustment","الجرد الفعلي أقل من الدفاتر. ما الخطوة الآمنة؟","تحقق من الصنف والدفعة والحركات قبل التسوية.","أنشئ بيعًا وهميًا.","عدّل قاعدة البيانات.","تسوية موثقة بعد التحقيق تحافظ على أثر المراجعة."],["29i-costing","10 وحدات بـ2,000 ثم 10 بـ2,200. تكلفة 12 وحدة وفق FIFO؟","24,400","26,400","25,200","10 × 2,000 + 2 × 2,200 = 24,400."],["29k-period-lock","ظهرت موانع للقفل. ماذا تفعل؟","عالج أسباب الموانع وفق المستندات والصلاحيات.","غيّر تاريخ الحركات عشوائيًا.","تجاوز الحماية.","القفل ليس بديلًا عن المطابقة ومعالجة العمليات الناقصة."],["29l-profit","اعتماد حصة شريك 3,600 دون سحب. ما أثره على النقد؟","صفر","نقص 3,600","زيادة 3,600","اعتماد التوزيع يختلف عن دفع الحصة."],["29o-errors","ظهر خطأ بعد اعتماد فاتورة. ما أول إجراء؟","ابحث عن المستند وتحقق من حالة الترحيل.","اضغط اعتماد مرة أخرى فورًا.","احذف قاعدة البيانات.","قد يكون الترحيل نجح وفشل العرض؛ لا تكرر العملية."],["backup","قبل الاستعادة على جهاز يستخدم بيانات حقيقية؟","تحقق من نسخة آمنة ومن ملف الاستعادة وكلمة المرور.","احذف البيانات أولًا.","استعد أي ملف متاح.","احمِ البيانات الأصلية ولا تستبدلها بملف غير متحقق."],["permissions","لا تملك صلاحية عملية. ما الحل؟","اطلب الصلاحية المناسبة من المسؤول.","استخدم حسابًا مشتركًا دون إذن.","عدّل قاعدة البيانات.","الصلاحيات تحمي العمليات ولا ينبغي تجاوزها."],["29q-accounting","أصول 320,000 والتزامات 70,000. ما حقوق الملكية؟","250,000","390,000","70,000","حقوق الملكية = الأصول ناقص الالتزامات."]];
+  const reportGoals = {"income":"معرفة نتيجة النشاط من الإيرادات والتكاليف والمصروفات","balance_sheet":"معرفة الأصول والالتزامات وحقوق الملكية في تاريخ محدد","cash_flow":"فهم حركة النقد ومصادره واستخداماته","trial":"مراجعة أرصدة الحسابات وتوازن المدين والدائن","journal":"تتبع القيود ومصادرها","ledger":"تتبع حركات الحساب ورصيده","partner":"متابعة حركات الشريك ورصيده","suspended":"متابعة الأرصدة المعلقة التي تحتاج مراجعة","vat":"مراجعة أرقام ضريبة القيمة المضافة","vat_differences":"البحث عن تفاصيل فروق الضريبة","partner_distributions":"مراجعة مبالغ توزيع الأرباح على الشركاء","daily_sales":"متابعة ملخص المبيعات اليومي","sales_profit":"مراجعة المبيعات وربحية الأصناف","top_items":"معرفة الأصناف الأكثر مبيعًا","returns":"متابعة مرتجعات البيع","purchases":"تحليل المشتريات حسب المورد والصنف","purchase_returns":"متابعة مرتجعات الشراء","supplier_performance":"مراجعة أداء الموردين","stock_valuation":"مراجعة قيمة المخزون بالتكلفة","reorder_level":"متابعة الأصناف عند حد إعادة الطلب","slow_moving":"معرفة الأصناف بطيئة الحركة","dot_ages":"مراجعة أعمار دفعات الإطارات حسب DOT","inventory_turnover":"تحليل دوران المخزون","count_variances":"مراجعة فروقات الجرد","item_card":"تتبع حركات صنف","credit_aging":"متابعة أعمار مديونية البيع الآجل","aging":"متابعة أعمار مديونية التقسيط","installment_expected":"متابعة التحصيل المتوقع للأقساط","installment_efficiency":"مراجعة كفاءة التحصيل","installment_late":"متابعة العقود المتأخرة","installment_interest":"متابعة الفوائد غير المعترف بها","deposit_balances":"معرفة أرصدة عربون العملاء","suppliers":"معرفة أرصدة الموردين","supplier_aging":"مراجعة أعمار مستحقات الموردين","collections":"متابعة المقبوضات","expenses":"تحليل المصروفات حسب البند","cash_count_history":"مراجعة سجل إقفال الصندوق وجرد الخزنة","bank_reconciliations":"متابعة سجل المطابقات البنكية"};
+  const make = (tag, value, cls) => { const n=document.createElement(tag); if(value) n.textContent=value; if(cls) n.className=cls; return n; };
+  const page = id => document.getElementById(id);
+  const place = (p,n) => p.querySelector(".stamp").before(n);
+  const link = id => { const a=make("a",page(id).dataset.title); a.href="#"+id; return a; };
+  const start=page("start"), hub=make("section","","practice-hub");
+  hub.append(make("h2","اختر مسار التدريب المناسب لك"),make("p","ابدأ بالمسار الذي تحتاجه. هذه روابط للدروس الأصلية؛ نفّذ التمارين في محل تجريبي فقط."));
+  const grid=make("div","","practice-paths");
+  for(const [title,sequence] of paths) {
+    const d=make("details","","practice-path");
+    d.append(make("summary",title));
+    const ol=make("ol");
+    for(const id of sequence) {const li=make("li");li.append(link(id));ol.append(li);}
+    d.append(ol);grid.append(d);
+  }
+  hub.append(grid);start.querySelector(".learning-panel").after(hub);
+  function quiz(id,question,correct,wrong1,wrong2,explanation) {
+    const p=page(id), box=make("fieldset","","learning-quiz practice-quiz");
+    box.append(make("legend","اختبر فهمك"),make("p",question));
+    const choices=make("div","","practice-choices"), result=make("p","","practice-result");
+    result.setAttribute("aria-live","polite");
+    const options=[correct,wrong1,wrong2], shift=(id.length+question.length)%3;
+    for(let i=0;i<3;i++){
+      const value=options[(i+shift)%3], b=make("button",value);
+      b.type="button";
+      b.addEventListener("click",()=>{
+        result.dataset.state=value===correct?"ok":"retry";
+        result.textContent=(value===correct?"إجابة صحيحة. ":"ليست الإجابة الصحيحة. ")+explanation;
+      });
+      choices.append(b);
+    }
+    box.append(choices,result);place(p,box);
+  }
+  for(const args of quizzes) quiz(...args);
+  const reportKeys=Object.keys(reportGoals);
+  for(let i=0;i<reportKeys.length;i++){
+    const key=reportKeys[i], id="r-"+key;
+    const wrong=[reportKeys[(i+13)%reportKeys.length],reportKeys[(i+25)%reportKeys.length]];
+    quiz(id,"ما السؤال الذي يساعدك هذا التقرير على الإجابة عنه؟",reportGoals[key],reportGoals[wrong[0]],reportGoals[wrong[1]],"الغرض: "+reportGoals[key]+". راجع الفترة والمرشحات ثم طابق الرقم بمصدره.");
+  }
+  // Currency is parsed as integer cents, never binary floating-point input.
+  function cents(raw) {
+    if(!/^\d{1,7}(\.\d{1,2})?$/.test(raw)) return null;
+    const [whole,part=""]=raw.split(".");
+    return Number(whole)*100+Number(part.padEnd(2,"0"));
+  }
+  function integer(raw){return /^\d{1,5}$/.test(raw)?Number(raw):null;}
+  function money(n){return (n/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" جنيه";}
+  function sim(id,title,description,fields,calculate) {
+    const box=make("section","","practice-sim");
+    box.append(make("h2",title),make("p",description),make("p","محاكاة حسابية تعليمية فقط؛ لا ترحّل مستندًا ولا تحاكي كل ضوابط Morv Tires.","note"));
+    const form=make("form","","practice-inputs"), inputs=[];
+    for(const [label,initial,kind] of fields){
+      const l=make("label",label), input=make("input");
+      input.type="text";input.inputMode=kind==="m"?"decimal":"numeric";input.dir="ltr";input.value=initial;input.required=true;
+      l.append(input);form.append(l);inputs.push([input,kind]);
+    }
+    const result=make("div","","practice-result");result.setAttribute("aria-live","polite");
+    function refresh(){
+      const values=inputs.map(([input,kind])=>kind==="m"?cents(input.value):integer(input.value));
+      result.replaceChildren();
+      if(values.some(v=>v===null)){result.append(make("p","أدخل أرقامًا موجبة أو صفرًا، وبحد أقصى منزلتين عشريتين للمبالغ."));return;}
+      const lines=calculate(...values);
+      for(const [name,value] of lines){const line=make("p");line.append(make("strong",name+"："),document.createTextNode(value));result.append(line);}
+    }
+    form.addEventListener("submit",e=>e.preventDefault());form.addEventListener("input",refresh);
+    box.append(form,result);place(page(id),box);refresh();
+  }
+  sim("opening-balances","جرّب توازن الأرصدة","افترض عدم وجود حسابات أخرى.",[["نقد","50000","m"],["مخزون","200000","m"],["بنك","30000","m"],["عملاء","40000","m"],["موردون","70000","m"],["حقوق الملكية المدخلة","250000","m"]],(cash,stock,bank,ar,ap,equity)=>{const assets=cash+stock+bank+ar;return [["الأصول",money(assets)],["حقوق الملكية اللازمة",money(assets-ap)],["الفرق",money(assets-ap-equity)],["المراجعة",assets===ap+equity?"متوازن حسابيًا؛ طابق المستندات قبل الاعتماد.":"غير متوازن؛ راجع الأرقام الحقيقية ولا تضف حسابًا وهميًا."]];});
+  sim("pos-sale","جرّب أثر البيع والتحصيل","بيع واحد بلا ضريبة أو خصم، وتحصيل من نفس الفاتورة.",[["إيراد البيع","30000","m"],["تكلفة البضاعة","18000","m"],["المقبوض","10000","m"]],(sales,cost,received)=>received>sales?[["تنبيه","المقبوض أكبر من البيع في هذا المثال."]]:[["مجمل الربح",money(sales-cost)],["المديونية المتبقية",money(sales-received)],["زيادة النقد",money(received)],["انخفاض المخزون",money(cost)]]);
+  sim("29i-costing","جرّب FIFO","دفعتان محاسبيتان؛ الأولى أقدم. لا يشمل النموذج اختيار DOT أو تكاليفًا إضافية.",[["كمية الأولى","10","n"],["تكلفة وحدة الأولى","2000","m"],["كمية الثانية","10","n"],["تكلفة وحدة الثانية","2200","m"],["كمية البيع","12","n"]],(q1,c1,q2,c2,sold)=>{if(sold>q1+q2)return [["تنبيه","الكمية المطلوبة أكبر من المتاح."]];const a=Math.min(sold,q1),b=sold-a,cost=a*c1+b*c2;return [["تكلفة البيع",money(cost)],["المخزون الباقي",money(q1*c1+q2*c2-cost)],["الكمية الباقية",String(q1+q2-sold)]];});
+  sim("installment-contract","جرّب حساب المبلغ الممول","فائدة ثابتة على كامل الأصل، دون ضريبة فوائد أو رسوم. النسبة ليست معدلًا سنويًا.",[["سعر البيع","8400","m"],["المقدم","1000","m"],["نسبة الفائدة الكلية %","15","n"],["عدد الأقساط","6","n"]],(sale,down,rate,months)=>{if(down>=sale||months<1||months>120||rate>100)return [["تنبيه","راجع المقدم وعدد الأقساط والنسبة ضمن حدود هذا التمرين."]];const principal=sale-down,interest=Math.round(principal*rate/100),total=principal+interest,regular=Math.floor(total/months);return [["الأصل الممول",money(principal)],["إجمالي الفائدة",money(interest)],["مجموع الأقساط",money(total)],["قسط تقريبي",money(regular)],["آخر قسط تقريبي",money(total-regular*(months-1))],["تنبيه","هذا ليس جدول EIR أو طريقة التقريب المعتمدة في البرنامج؛ راجع معاينة العقد."]];});
+  sim("29l-profit","جرّب توزيع الأرباح","ربح موجب بلا خسائر أو توزيعات سابقة أو موانع. نسب الشريكين مجموعها 100%.",[["صافي الربح","10000","m"],["الاحتياطي %","10","n"],["التوزيع المطلوب","6000","m"],["حصة أحمد %","60","n"]],(profit,reserve,distribution,share)=>{if(reserve>100||share<1||share>99)return [["تنبيه","الاحتياطي من 0 إلى 100، وحصتا الشريكين موجبتان."]];const cap=profit-Math.round(profit*reserve/100);if(distribution>cap)return [["الحد النظري",money(cap)],["تنبيه","المبلغ يتجاوز الحد النظري."]];const a=Math.round(distribution*share/100);return [["الحد النظري",money(cap)],["أحمد",money(a)],["محمود",money(distribution-a)],["غير موزع",money(profit-distribution)],["الأثر النقدي للاعتماد",money(0)]];});
+  // Every lesson keeps its original content; make the evidence limitation explicit.
+  for(const p of pages){
+    const hasPhoto=!!p.querySelector("figure.shot"), annotated=!!p.querySelector(".guide-annotated");
+    const note=make("p",hasPhoto?(annotated?"الصور المشروحة لقطات تاريخية موثقة؛ تحقق من تطابق الواجهة مع نسختك.":"الصور تاريخية؛ لم تُراجع مواضع جميع الحقول والأسهم على الإصدار الحالي."):"لا توجد لقطة لهذه الصفحة؛ الشرح النصي ليس بديلاً عن التحقق البصري.","practice-evidence");
+    p.querySelector(".learning-panel").append(note);
+  }
 })();
