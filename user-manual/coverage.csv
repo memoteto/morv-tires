@@ -1,84 +1,84 @@
-key,title,group,page,source,documentation,worked_example,screenshot,page_id,image_placements,image_review
-home,الرئيسية,العمليات,00a-dashboard,code_read,documented,no,yes,00a-dashboard,1,not_independently_reviewed
-pos,نقطة البيع,العمليات,28-pos-sale,code_read,documented,run,yes,pos-sale,2,not_independently_reviewed
-sales,المبيعات: فواتير ومرتجعات,العمليات,28a-sale-return,code_read,documented,run,yes,28a-sale-return,1,not_independently_reviewed
-sale_quotes,المبيعات: عروض الأسعار,العمليات,28b-sale-quote,code_read,documented,no,yes,28b-sale-quote,1,not_independently_reviewed
-purchases,المشتريات: فواتير,العمليات,25-purchase-invoice,code_read,documented,run,yes,purchase-invoice,2,not_independently_reviewed
-purchase_returns,مرتجع المورد,العمليات,26-purchase-return,code_read,documented,run,yes,purchase-return,1,not_independently_reviewed
-purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,yes,rfq-requests,3,not_independently_reviewed
-inventory_items,المخزون: الأصناف,العمليات,22-items,code_read,documented,no,yes,items,1,not_independently_reviewed
-inventory_lots,المخزون: الدفعات DOT,العمليات,23-dot-lots,code_read,documented,run,yes,dot-lots,1,not_independently_reviewed
-inventory_stock,المخزون: الجرد والتسويات,العمليات,29f-stock-adjustment,code_read,documented,run,yes,29f-stock-adjustment,1,not_independently_reviewed
-inventory_defective,المخزون المعيب,العمليات,29g-defective,code_read,documented,no,yes,29g-defective,1,not_independently_reviewed
-customers,العملاء,العمليات,21-customers,code_read,documented,no,yes,customers,1,not_independently_reviewed
-customer_receipts_deposits,سندات القبض والعربون,العمليات,28c-deposits,code_read,documented,run,yes,28c-deposits,1,not_independently_reviewed
-suppliers,الموردون,العمليات,20-suppliers,code_read,documented,no,yes,suppliers,1,not_independently_reviewed
-installments_contract,التقسيط: العقد,العمليات,29-installment-contract,ui_run,documented,run,yes,installment-contract,1,not_independently_reviewed
-installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,ui_run,documented,run,yes,29a-installment-collect,3,not_independently_reviewed
-treasury_movements,الخزينة: الحركات,العمليات,29b-treasury-movements,code_read,documented,run,yes,29b-treasury-movements,2,not_independently_reviewed
-cash_closing,إقفال الصندوق,العمليات,29c-cash-closing,code_read,documented,run,yes,29c-cash-closing,1,not_independently_reviewed
-safe_count,جرد الخزنة,العمليات,29d-safe-count,code_read,documented,no,yes,29d-safe-count,1,not_independently_reviewed
-bank_reconciliation,مطابقة البنك والرسوم,العمليات,29e-bank-reconciliation,code_read,documented,run,yes,29e-bank-reconciliation,1,not_independently_reviewed
-period_lock,قفل الفترة,العمليات,29k-period-lock,code_read,documented,run,yes,29k-period-lock,1,not_independently_reviewed
-profit,توزيع الأرباح,العمليات,29l-profit,code_read,documented,run,yes,29l-profit,1,not_independently_reviewed
-vat,ضريبة القيمة المضافة,العمليات,29j-vat,code_read,documented,no,yes,29j-vat,1,not_independently_reviewed
-settings_shop_print_msg,الإعدادات: المحل والطباعة والواتساب والبريد,العمليات,13b-print-messages,code_read,documented,no,yes,13b-print-messages,1,not_independently_reviewed
-settings_partners,الإعدادات: الشركاء,العمليات,13a-partners,code_read,documented,no,yes,13a-partners,1,not_independently_reviewed
-settings_opening,الأرصدة الافتتاحية,العمليات,24-opening-balances,code_read,documented,no,yes,opening-balances,1,not_independently_reviewed
-settings_users,المستخدمون والصلاحيات,العمليات,11-login-users,code_read,documented,no,yes,login-users,1,not_independently_reviewed
-permissions,الصلاحيات (49),العمليات,12-permissions,code_read,documented,generated_from_code,yes,permissions,1,not_independently_reviewed
-backup,النسخ الاحتياطي والاستعادة,العمليات,14-backup,code_read,documented,no,yes,backup,2,not_independently_reviewed
-license,الترخيص,العمليات,15-license,code_read,documented,no,yes,license,1,not_independently_reviewed
-first_setup,الإعداد الأول,العمليات,10-first-setup,code_read,documented,no,yes,first-setup,1,not_independently_reviewed
-reports_basics,شاشة التقارير,العمليات,30-reports-basics,code_read,documented,no,yes,reports-basics,1,not_independently_reviewed
-costing,التكلفة DOT/FIFO/NRV,العمليات,29i-costing,code_read,documented,run,yes,29i-costing,1,not_independently_reviewed
-chart_accounts,دليل الحسابات,العمليات,29h-chart-accounts,code_read,documented,generated_from_code,missing,29h-chart-accounts,0,not_independently_reviewed
-income,قائمة الدخل,التقارير — المالية,40-r-income,code_read,documented,run,yes,r-income,1,historical_image_reviewed
-balance_sheet,قائمة المركز المالي,التقارير — المالية,41-r-balance_sheet,code_read,documented,run,yes,r-balance_sheet,1,historical_image_reviewed
-cash_flow,قائمة التدفقات النقدية,التقارير — المالية,42-r-cash_flow,code_read,documented,run,yes,r-cash_flow,1,historical_image_reviewed
-trial,ميزان المراجعة,التقارير — المالية,43-r-trial,code_read,documented,run,yes,r-trial,1,historical_image_reviewed
-journal,دفتر اليومية,التقارير — المالية,44-r-journal,code_read,documented,run,yes,r-journal,1,historical_image_reviewed
-ledger,كشف حساب,التقارير — المالية,45-r-ledger,code_read,documented,run,yes,r-ledger,1,historical_image_reviewed
-partner,كشف حساب الشريك,التقارير — المالية,46-r-partner,code_read,documented,run,yes,r-partner,1,historical_image_reviewed
-suspended,الأرصدة المعلّقة,التقارير — المالية,47-r-suspended,code_read,documented,run,yes,r-suspended,1,historical_image_reviewed
-vat,ضريبة القيمة المضافة,التقارير — المالية,48-r-vat,code_read,documented,run,yes,r-vat,1,historical_image_reviewed
-vat_differences,تفاصيل فروق الضريبة,التقارير — المالية,49-r-vat_differences,code_read,documented,run,yes,r-vat_differences,1,historical_image_reviewed
-partner_distributions,توزيعات أرباح الشركاء,التقارير — المالية,50-r-partner_distributions,code_read,documented,run,yes,r-partner_distributions,1,historical_image_reviewed
-daily_sales,ملخص المبيعات اليومي,التقارير — المبيعات,51-r-daily_sales,code_read,documented,run,yes,r-daily_sales,1,historical_image_reviewed
-sales_profit,المبيعات وربحية الأصناف,التقارير — المبيعات,52-r-sales_profit,code_read,documented,run,yes,r-sales_profit,1,historical_image_reviewed
-top_items,الأصناف الأكثر مبيعًا,التقارير — المبيعات,53-r-top_items,code_read,documented,run,yes,r-top_items,1,historical_image_reviewed
-returns,مرتجعات البيع,التقارير — المبيعات,54-r-returns,code_read,documented,run,yes,r-returns,1,historical_image_reviewed
-purchases,المشتريات حسب المورد والصنف,التقارير — المشتريات والمخزون,55-r-purchases,code_read,documented,run,yes,r-purchases,1,historical_image_reviewed
-purchase_returns,مرتجعات المشتريات,التقارير — المشتريات والمخزون,56-r-purchase_returns,code_read,documented,run,yes,r-purchase_returns,1,historical_image_reviewed
-supplier_performance,أداء الموردين,التقارير — المشتريات والمخزون,57-r-supplier_performance,code_read,documented,run,yes,r-supplier_performance,1,historical_image_reviewed
-stock_valuation,تقييم المخزون,التقارير — المشتريات والمخزون,58-r-stock_valuation,code_read,documented,run,yes,r-stock_valuation,1,historical_image_reviewed
-reorder_level,حد إعادة الطلب,التقارير — المشتريات والمخزون,59-r-reorder_level,code_read,documented,run,yes,r-reorder_level,1,historical_image_reviewed
-slow_moving,الأصناف بطيئة الحركة,التقارير — المشتريات والمخزون,60-r-slow_moving,code_read,documented,run,yes,r-slow_moving,1,historical_image_reviewed
-dot_ages,أعمار DOT للإطارات,التقارير — المشتريات والمخزون,61-r-dot_ages,code_read,documented,run,yes,r-dot_ages,1,historical_image_reviewed
-inventory_turnover,دوران المخزون,التقارير — المشتريات والمخزون,62-r-inventory_turnover,code_read,documented,run,yes,r-inventory_turnover,1,historical_image_reviewed
-count_variances,فروقات تسويات الجرد,التقارير — المشتريات والمخزون,63-r-count_variances,code_read,documented,run,yes,r-count_variances,1,historical_image_reviewed
-item_card,كارت الصنف,التقارير — المشتريات والمخزون,64-r-item_card,code_read,documented,run,yes,r-item_card,1,historical_image_reviewed
-credit_aging,أعمار البيع الآجل,التقارير — ذمم العملاء والموردين,65-r-credit_aging,code_read,documented,run,yes,r-credit_aging,1,historical_image_reviewed
-aging,أعمار ديون التقسيط,التقارير — ذمم العملاء والموردين,66-r-aging,code_read,documented,run,yes,r-aging,1,historical_image_reviewed
-installment_expected,التحصيل المتوقع للأقساط,التقارير — ذمم العملاء والموردين,67-r-installment_expected,code_read,documented,run,yes,r-installment_expected,1,historical_image_reviewed
-installment_efficiency,كفاءة تحصيل الأقساط,التقارير — ذمم العملاء والموردين,68-r-installment_efficiency,code_read,documented,run,yes,r-installment_efficiency,1,historical_image_reviewed
-installment_late,العقود المتأخرة,التقارير — ذمم العملاء والموردين,69-r-installment_late,code_read,documented,run,yes,r-installment_late,1,historical_image_reviewed
-installment_interest,الفوائد غير المعترف بها,التقارير — ذمم العملاء والموردين,70-r-installment_interest,code_read,documented,run,yes,r-installment_interest,1,historical_image_reviewed
-deposit_balances,أرصدة عربون العملاء,التقارير — ذمم العملاء والموردين,71-r-deposit_balances,code_read,documented,run,yes,r-deposit_balances,1,historical_image_reviewed
-suppliers,أرصدة الموردين,التقارير — ذمم العملاء والموردين,72-r-suppliers,code_read,documented,run,yes,r-suppliers,1,historical_image_reviewed
-supplier_aging,أعمار مستحقات الموردين,التقارير — ذمم العملاء والموردين,73-r-supplier_aging,code_read,documented,run,yes,r-supplier_aging,1,historical_image_reviewed
-collections,المقبوضات,التقارير — الخزينة,74-r-collections,code_read,documented,run,yes,r-collections,1,historical_image_reviewed
-expenses,المصروفات حسب البند,التقارير — الخزينة,75-r-expenses,code_read,documented,run,yes,r-expenses,1,historical_image_reviewed
-cash_count_history,سجل إقفال الصندوق وجرد الخزنة,التقارير — الخزينة,76-r-cash_count_history,code_read,documented,run,yes,r-cash_count_history,1,historical_image_reviewed
-bank_reconciliations,سجل المطابقات البنكية,التقارير — الخزينة,77-r-bank_reconciliations,code_read,documented,run,yes,r-bank_reconciliations,1,historical_image_reviewed
-start,ابدأ من هنا,ابدأ من هنا,00-start,manual_fragment,documented,not_independently_verified,yes,start,5,not_independently_reviewed
-installation,التثبيت والتحديث الآمن,البدء والإعدادات,01-installation,manual_fragment,documented,not_independently_verified,missing,installation,0,not_independently_reviewed
-settings-map,خريطة الإعدادات,البدء والإعدادات,13-settings-map,manual_fragment,documented,not_independently_verified,yes,settings-map,1,not_independently_reviewed
-13c-notifications,الإشعارات ومتابعة العمل,البدء والإعدادات,13c-notifications,manual_fragment,documented,not_independently_verified,yes,13c-notifications,1,not_independently_reviewed
-29m-full-cycle,دورة كاملة من أول يوم إلى توزيع الأرباح,سيناريوهات,29m-full-cycle,manual_fragment,documented,not_independently_verified,yes,29m-full-cycle,3,not_independently_reviewed
-29n-what-if,ماذا لو؟ سيناريوهات وحلولها,سيناريوهات,29n-what-if,manual_fragment,documented,not_independently_verified,missing,29n-what-if,0,not_independently_reviewed
-29o-errors,رسائل الخطأ الشائعة ومعناها,سيناريوهات,29o-errors,manual_fragment,documented,not_independently_verified,yes,29o-errors,1,not_independently_reviewed
-29p-glossary,المسرد,مرجع,29p-glossary,manual_fragment,documented,not_independently_verified,missing,29p-glossary,0,not_independently_reviewed
-29q-accounting,المحاسبة من الصفر لغير المحاسب,مرجع,29q-accounting,manual_fragment,documented,not_independently_verified,missing,29q-accounting,0,not_independently_reviewed
-29r-report-reading,قراءة التقارير واتخاذ القرار,مرجع,29r-report-reading,manual_fragment,documented,not_independently_verified,yes,29r-report-reading,1,not_independently_reviewed
-reports-chooser,أي تقرير أفتح؟,التقارير,31-reports-chooser,manual_fragment,documented,not_independently_verified,yes,reports-chooser,1,not_independently_reviewed
+key,title,group,page,source,documentation,worked_example,screenshot,page_id,image_placements,image_review,beginner_review_layout,new_review_exercise,report_callouts,local_browser_route
+home,الرئيسية,العمليات,00a-dashboard,code_read,documented,no,yes,00a-dashboard,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+pos,نقطة البيع,العمليات,28-pos-sale,code_read,documented,run,yes,pos-sale,2,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+sales,المبيعات: فواتير ومرتجعات,العمليات,28a-sale-return,code_read,documented,run,yes,28a-sale-return,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+sale_quotes,المبيعات: عروض الأسعار,العمليات,28b-sale-quote,code_read,documented,no,yes,28b-sale-quote,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+purchases,المشتريات: فواتير,العمليات,25-purchase-invoice,code_read,documented,run,yes,purchase-invoice,2,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+purchase_returns,مرتجع المورد,العمليات,26-purchase-return,code_read,documented,run,yes,purchase-return,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,yes,rfq-requests,3,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+inventory_items,المخزون: الأصناف,العمليات,22-items,code_read,documented,no,yes,items,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+inventory_lots,المخزون: الدفعات DOT,العمليات,23-dot-lots,code_read,documented,run,yes,dot-lots,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+inventory_stock,المخزون: الجرد والتسويات,العمليات,29f-stock-adjustment,code_read,documented,run,yes,29f-stock-adjustment,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+inventory_defective,المخزون المعيب,العمليات,29g-defective,code_read,documented,no,yes,29g-defective,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+customers,العملاء,العمليات,21-customers,code_read,documented,no,yes,customers,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+customer_receipts_deposits,سندات القبض والعربون,العمليات,28c-deposits,code_read,documented,run,yes,28c-deposits,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+suppliers,الموردون,العمليات,20-suppliers,code_read,documented,no,yes,suppliers,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+installments_contract,التقسيط: العقد,العمليات,29-installment-contract,ui_run,documented,run,yes,installment-contract,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,ui_run,documented,run,yes,29a-installment-collect,3,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+treasury_movements,الخزينة: الحركات,العمليات,29b-treasury-movements,code_read,documented,run,yes,29b-treasury-movements,2,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+cash_closing,إقفال الصندوق,العمليات,29c-cash-closing,code_read,documented,run,yes,29c-cash-closing,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+safe_count,جرد الخزنة,العمليات,29d-safe-count,code_read,documented,no,yes,29d-safe-count,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+bank_reconciliation,مطابقة البنك والرسوم,العمليات,29e-bank-reconciliation,code_read,documented,run,yes,29e-bank-reconciliation,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+period_lock,قفل الفترة,العمليات,29k-period-lock,code_read,documented,run,yes,29k-period-lock,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+profit,توزيع الأرباح,العمليات,29l-profit,code_read,documented,run,yes,29l-profit,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+vat,ضريبة القيمة المضافة,العمليات,29j-vat,code_read,documented,no,yes,29j-vat,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+settings_shop_print_msg,الإعدادات: المحل والطباعة والواتساب والبريد,العمليات,13b-print-messages,code_read,documented,no,yes,13b-print-messages,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+settings_partners,الإعدادات: الشركاء,العمليات,13a-partners,code_read,documented,no,yes,13a-partners,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+settings_opening,الأرصدة الافتتاحية,العمليات,24-opening-balances,code_read,documented,no,yes,opening-balances,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+settings_users,المستخدمون والصلاحيات,العمليات,11-login-users,code_read,documented,no,yes,login-users,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+permissions,الصلاحيات (49),العمليات,12-permissions,code_read,documented,generated_from_code,yes,permissions,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+backup,النسخ الاحتياطي والاستعادة,العمليات,14-backup,code_read,documented,no,yes,backup,2,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+license,الترخيص,العمليات,15-license,code_read,documented,no,yes,license,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+first_setup,الإعداد الأول,العمليات,10-first-setup,code_read,documented,no,yes,first-setup,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
+reports_basics,شاشة التقارير,العمليات,30-reports-basics,code_read,documented,no,yes,reports-basics,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+costing,التكلفة DOT/FIFO/NRV,العمليات,29i-costing,code_read,documented,run,yes,29i-costing,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+chart_accounts,دليل الحسابات,العمليات,29h-chart-accounts,code_read,documented,generated_from_code,missing,29h-chart-accounts,0,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+income,قائمة الدخل,التقارير — المالية,40-r-income,code_read,documented,run,yes,r-income,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+balance_sheet,قائمة المركز المالي,التقارير — المالية,41-r-balance_sheet,code_read,documented,run,yes,r-balance_sheet,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+cash_flow,قائمة التدفقات النقدية,التقارير — المالية,42-r-cash_flow,code_read,documented,run,yes,r-cash_flow,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+trial,ميزان المراجعة,التقارير — المالية,43-r-trial,code_read,documented,run,yes,r-trial,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+journal,دفتر اليومية,التقارير — المالية,44-r-journal,code_read,documented,run,yes,r-journal,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+ledger,كشف حساب,التقارير — المالية,45-r-ledger,code_read,documented,run,yes,r-ledger,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+partner,كشف حساب الشريك,التقارير — المالية,46-r-partner,code_read,documented,run,yes,r-partner,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+suspended,الأرصدة المعلّقة,التقارير — المالية,47-r-suspended,code_read,documented,run,yes,r-suspended,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+vat,ضريبة القيمة المضافة,التقارير — المالية,48-r-vat,code_read,documented,run,yes,r-vat,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+vat_differences,تفاصيل فروق الضريبة,التقارير — المالية,49-r-vat_differences,code_read,documented,run,yes,r-vat_differences,1,historical_image_reviewed,shared_guide,empty_state,fingerprint_bound_historical,passed_local_preview
+partner_distributions,توزيعات أرباح الشركاء,التقارير — المالية,50-r-partner_distributions,code_read,documented,run,yes,r-partner_distributions,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+daily_sales,ملخص المبيعات اليومي,التقارير — المبيعات,51-r-daily_sales,code_read,documented,run,yes,r-daily_sales,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+sales_profit,المبيعات وربحية الأصناف,التقارير — المبيعات,52-r-sales_profit,code_read,documented,run,yes,r-sales_profit,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+top_items,الأصناف الأكثر مبيعًا,التقارير — المبيعات,53-r-top_items,code_read,documented,run,yes,r-top_items,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+returns,مرتجعات البيع,التقارير — المبيعات,54-r-returns,code_read,documented,run,yes,r-returns,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+purchases,المشتريات حسب المورد والصنف,التقارير — المشتريات والمخزون,55-r-purchases,code_read,documented,run,yes,r-purchases,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+purchase_returns,مرتجعات المشتريات,التقارير — المشتريات والمخزون,56-r-purchase_returns,code_read,documented,run,yes,r-purchase_returns,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+supplier_performance,أداء الموردين,التقارير — المشتريات والمخزون,57-r-supplier_performance,code_read,documented,run,yes,r-supplier_performance,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+stock_valuation,تقييم المخزون,التقارير — المشتريات والمخزون,58-r-stock_valuation,code_read,documented,run,yes,r-stock_valuation,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+reorder_level,حد إعادة الطلب,التقارير — المشتريات والمخزون,59-r-reorder_level,code_read,documented,run,yes,r-reorder_level,1,historical_image_reviewed,shared_guide,empty_state,fingerprint_bound_historical,passed_local_preview
+slow_moving,الأصناف بطيئة الحركة,التقارير — المشتريات والمخزون,60-r-slow_moving,code_read,documented,run,yes,r-slow_moving,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+dot_ages,أعمار DOT للإطارات,التقارير — المشتريات والمخزون,61-r-dot_ages,code_read,documented,run,yes,r-dot_ages,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+inventory_turnover,دوران المخزون,التقارير — المشتريات والمخزون,62-r-inventory_turnover,code_read,documented,run,yes,r-inventory_turnover,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+count_variances,فروقات تسويات الجرد,التقارير — المشتريات والمخزون,63-r-count_variances,code_read,documented,run,yes,r-count_variances,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+item_card,كارت الصنف,التقارير — المشتريات والمخزون,64-r-item_card,code_read,documented,run,yes,r-item_card,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+credit_aging,أعمار البيع الآجل,التقارير — ذمم العملاء والموردين,65-r-credit_aging,code_read,documented,run,yes,r-credit_aging,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+aging,أعمار ديون التقسيط,التقارير — ذمم العملاء والموردين,66-r-aging,code_read,documented,run,yes,r-aging,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+installment_expected,التحصيل المتوقع للأقساط,التقارير — ذمم العملاء والموردين,67-r-installment_expected,code_read,documented,run,yes,r-installment_expected,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+installment_efficiency,كفاءة تحصيل الأقساط,التقارير — ذمم العملاء والموردين,68-r-installment_efficiency,code_read,documented,run,yes,r-installment_efficiency,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+installment_late,العقود المتأخرة,التقارير — ذمم العملاء والموردين,69-r-installment_late,code_read,documented,run,yes,r-installment_late,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+installment_interest,الفوائد غير المعترف بها,التقارير — ذمم العملاء والموردين,70-r-installment_interest,code_read,documented,run,yes,r-installment_interest,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+deposit_balances,أرصدة عربون العملاء,التقارير — ذمم العملاء والموردين,71-r-deposit_balances,code_read,documented,run,yes,r-deposit_balances,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+suppliers,أرصدة الموردين,التقارير — ذمم العملاء والموردين,72-r-suppliers,code_read,documented,run,yes,r-suppliers,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+supplier_aging,أعمار مستحقات الموردين,التقارير — ذمم العملاء والموردين,73-r-supplier_aging,code_read,documented,run,yes,r-supplier_aging,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+collections,المقبوضات,التقارير — الخزينة,74-r-collections,code_read,documented,run,yes,r-collections,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+expenses,المصروفات حسب البند,التقارير — الخزينة,75-r-expenses,code_read,documented,run,yes,r-expenses,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+cash_count_history,سجل إقفال الصندوق وجرد الخزنة,التقارير — الخزينة,76-r-cash_count_history,code_read,documented,run,yes,r-cash_count_history,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+bank_reconciliations,سجل المطابقات البنكية,التقارير — الخزينة,77-r-bank_reconciliations,code_read,documented,run,yes,r-bank_reconciliations,1,historical_image_reviewed,shared_guide,read_table_value,fingerprint_bound_historical,passed_local_preview
+start,ابدأ من هنا,ابدأ من هنا,00-start,manual_fragment,documented,not_independently_verified,yes,start,5,not_independently_reviewed,entry_routes,none_added,not_rechecked,passed_local_preview
+installation,التثبيت والتحديث الآمن,البدء والإعدادات,01-installation,manual_fragment,documented,not_independently_verified,missing,installation,0,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+settings-map,خريطة الإعدادات,البدء والإعدادات,13-settings-map,manual_fragment,documented,not_independently_verified,yes,settings-map,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+13c-notifications,الإشعارات ومتابعة العمل,البدء والإعدادات,13c-notifications,manual_fragment,documented,not_independently_verified,yes,13c-notifications,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29m-full-cycle,دورة كاملة من أول يوم إلى توزيع الأرباح,سيناريوهات,29m-full-cycle,manual_fragment,documented,not_independently_verified,yes,29m-full-cycle,3,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29n-what-if,ماذا لو؟ سيناريوهات وحلولها,سيناريوهات,29n-what-if,manual_fragment,documented,not_independently_verified,missing,29n-what-if,0,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29o-errors,رسائل الخطأ الشائعة ومعناها,سيناريوهات,29o-errors,manual_fragment,documented,not_independently_verified,yes,29o-errors,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29p-glossary,المسرد,مرجع,29p-glossary,manual_fragment,documented,not_independently_verified,missing,29p-glossary,0,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29q-accounting,المحاسبة من الصفر لغير المحاسب,مرجع,29q-accounting,manual_fragment,documented,not_independently_verified,missing,29q-accounting,0,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+29r-report-reading,قراءة التقارير واتخاذ القرار,مرجع,29r-report-reading,manual_fragment,documented,not_independently_verified,yes,29r-report-reading,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+reports-chooser,أي تقرير أفتح؟,التقارير,31-reports-chooser,manual_fragment,documented,not_independently_verified,yes,reports-chooser,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview

@@ -8,7 +8,7 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 
 
-def main(check_repo: bool) -> int:
+def main(check_repo: bool, check_published: bool = False) -> int:
     problems = []
     pages = build.load()
     build.prepare_lessons(pages)
@@ -47,6 +47,10 @@ def main(check_repo: bool) -> int:
                 problems.append(f"report {key}: no page r-{key}")
             elif reports.TITLES[key] not in page["body"]:
                 problems.append(f"report {key}: title {reports.TITLES[key]!r} not on page")
+    if check_published:
+        published = HERE / "morv-manual.html"
+        if not published.is_file() or published.read_bytes() != build.build().encode("utf-8"):
+            problems.append("published HTML differs from generated source; rebuild and commit it")
     for line in problems:
         print("PROBLEM", line)
     print(f"{len(pages)} pages, {len(problems)} problems")
@@ -54,4 +58,4 @@ def main(check_repo: bool) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main("--check-repo" in sys.argv))
+    raise SystemExit(main("--check-repo" in sys.argv, "--check-published" in sys.argv))

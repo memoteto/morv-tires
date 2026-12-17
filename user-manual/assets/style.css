@@ -111,3 +111,8 @@ nav a.reviewed::after{content:" ✓";color:var(--ok)}
 .tbl td[dir=auto]{text-align:start}
 @media(max-width:600px){.coach-image .coach-pin{min-height:0;min-width:0;width:20px;height:20px;font-size:11px}.coach-choices{gap:6px}.learning-zoom-content{overflow:auto}}
 @media print{.lab{display:none}.coach-choices{display:block}.coach-choice{display:block}}
+
+/* Shared beginner navigation and training layout. */
+.beginner-start,.beginner-guide{border:1px solid var(--line);border-inline-start:4px solid var(--accent);background:var(--accent-2);border-radius:12px;padding:12px 16px;margin:12px 0}.beginner-start h2,.beginner-start p,.beginner-guide p{margin:4px 0}.beginner-route{border-top:1px solid var(--line);padding:8px 0}.beginner-route>a:first-child{font-weight:700}.beginner-tools{margin:12px 0}.beginner-tools>summary{cursor:pointer;color:var(--accent);font-weight:700}.beginner-tools .learning-panel{margin-top:8px}.beginner-home{font-weight:700;background:var(--accent-2)}.beginner-menu{display:none}.report-lab label{display:block}.report-lab input{max-width:18rem;display:block;margin:4px 0}.guided-lab .practice-choices button{white-space:normal}.guided-lab .practice-result{min-height:1.6em}section.page h2,section.page h3{scroll-margin-top:100px}
+@media(max-width:900px){.beginner-menu{display:inline-block}nav:not(.beginner-open){display:none}.top{flex-wrap:wrap}.wrap{display:block}.beginner-start,.beginner-guide{padding:10px}}
+@media print{.beginner-tools,.beginner-menu,.beginner-home,.guided-lab,.report-lab{display:none!important}.beginner-guide{break-inside:avoid}}

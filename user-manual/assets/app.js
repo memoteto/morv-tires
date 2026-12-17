@@ -1176,17 +1176,18 @@ function addCoach(f,points){
   for(const b of [pin,choice]){b.dataset.coach=String(i+1);b.dataset.explanation=title+' — '+desc;b.setAttribute('aria-pressed',String(i===0));}
  });
 }
+const reportGeometry={"income":["76752c44",0.1048,0.48],"balance_sheet":["fa724eae",0.1362,0.48],"cash_flow":["91f8cce5",0.1362,0.48],"trial":["d0a201ab",0.1048,0.48],"journal":["b3ddb51c",0.1332,0.48],"ledger":["001e2a59",0.1332,0.21],"partner":["ffb3221d",0.1362,0.35],"suspended":["dc65f922",0.1332,0.48],"vat":["9379af17",0.1362,0.48],"vat_differences":["59868be2",0.1362,0.48],"partner_distributions":["901d110a",0.1362,0.48],"daily_sales":["4708cdd9",0.1362,0.48],"sales_profit":["ad660a7e",0.1362,0.31],"top_items":["e734da63",0.1362,0.48],"returns":["020ae8e8",0.1362,0.48],"purchases":["abb9213c",0.1362,0.31],"purchase_returns":["3e2b69da",0.1362,0.48],"supplier_performance":["45672815",0.1662,0.48],"stock_valuation":["3f460f82",0.1362,0.48],"reorder_level":["fe0b7ad4",0.1362,0.48],"slow_moving":["41d187c0",0.1362,0.38],"dot_ages":["94d374bd",0.1362,0.48],"inventory_turnover":["3db7ff3c",0.1662,0.48],"count_variances":["cf8cf636",0.1362,0.48],"item_card":["953986f5",0.1362,0.33],"credit_aging":["b5533794",0.1362,0.35],"aging":["40e0e86b",0.1332,0.48],"installment_expected":["b94a453b",0.1362,0.48],"installment_efficiency":["000d6ac8",0.1362,0.48],"installment_late":["c1c3039e",0.1362,0.48],"installment_interest":["f5d440ed",0.1362,0.48],"deposit_balances":["1f9f1023",0.1332,0.48],"suppliers":["b3f38e77",0.1332,0.48],"supplier_aging":["58969b17",0.1362,0.35],"collections":["05fd9eb4",0.1332,0.48],"expenses":["17e5cb8f",0.1362,0.48],"cash_count_history":["81224ad3",0.1662,0.48],"bank_reconciliations":["520b5f79",0.1362,0.3]};
 for(const p of pages){
  for(const f of p.querySelectorAll('figure.shot')){
   const im=f.querySelector("img"), decision=decisions[p.id.slice(2)];
   const report=p.id.startsWith("r-"), key=sig(im.src.split(",")[1]);
-  const headers=[...p.querySelectorAll("table")[0]?.querySelectorAll("th")||[]].map(t=>t.textContent);
-  const points=report?[
-    [.85,.105,"اختيار التقرير","اختر «"+p.dataset.title+"». "+p.querySelector(".lead").textContent],
-    [.56,.105,"نطاق العرض","طابق التاريخ أو الفترة والاختيارات الظاهرة مع سؤالك قبل مقارنة الأرقام."],
-    [.78,.255,"عناوين الأعمدة","ابدأ من اليمين واقرأ "+headers.slice(0,3).join("، ")+"."],
-    [.38,.35,"قراءة النتيجة",decision]
-  ]:data[key];
+  const geometry=reportGeometry[p.id.slice(2)];
+  const points=report?(geometry&&key===geometry[0]?[
+    [.86,geometry[1],"اختيار التقرير","اختر «"+p.dataset.title+"». "+p.querySelector(".lead").textContent],
+    [geometry[2],geometry[1],"تاريخ نهاية التقرير","اضبط تاريخ القطع أو نهاية الفترة، وراجع بدايتها والمرشحات الظاهرة قبل مقارنة الأرقام."],
+    [.86,geometry[1]+.081,"البحث في البنود","اكتب كلمة للبحث في النتائج المعروضة. لا تخلط بين البحث داخل التقرير وتغيير نطاقه."],
+    [.95,geometry[1]+.146,"عناوين الأعمدة",decision+" راجع معنى الأعمدة وجدول محل التدريب أسفل الصورة."]
+  ]:null):data[key];
   if(!points)continue;
   const caption=f.querySelector("figcaption");
   caption.prepend("صورة للتعرّف على المواضع · ");
@@ -1215,3 +1216,70 @@ document.addEventListener('click',e=>{
 });
 })();
 index.forEach((item,i)=>item.text=norm(item.title+" "+pages[i].textContent));
+
+/* Beginner review: reuse existing lessons and evidence, never post application data. */
+(function(){
+ const E=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+ const A=(id,label)=>{const a=E('a',label||document.getElementById(id).dataset.title);a.href='#'+id;return a;};
+ const B=(label,fn)=>{const b=E('button',label);b.type='button';b.addEventListener('click',fn);return b;};
+ const start=document.getElementById('start'), nav=document.querySelector('nav');
+ const home=A('start','ابدأ من هنا');home.className='beginner-home';nav.prepend(home);
+ const menu=B('الفهرس والبحث',()=>{const open=nav.classList.toggle('beginner-open');menu.setAttribute('aria-expanded',String(open));});menu.className='beginner-menu';menu.setAttribute('aria-expanded','false');document.querySelector('.top').append(menu);
+ function closeNav(){nav.classList.remove('beginner-open');menu.setAttribute('aria-expanded','false');}
+ nav.addEventListener('click',e=>{if(e.target.closest('a[href^="#"]'))closeNav();});
+ addEventListener('hashchange',closeNav);
+ const intro=E('div','','beginner-start');intro.append(E('h2','أول مرة؟ اختر نقطة البداية'),E('p','لا تحتاج إلى قراءة 83 درسًا دفعة واحدة. اختر حالتك، ثم نفّذ دورة تدريبية على بيانات منفصلة عن المحل الحقيقي.'));
+ const routes=[['محل جديد','first-setup','إعداد المحل ثم تمويله وشراء أول بضاعة.','29m-full-cycle'],['محل يعمل بالفعل','opening-balances','جرد الموجود وإثبات الأرصدة مرة واحدة، دون تكرار الشراء.','29m-full-cycle'],['تعلّم العمل اليومي','customers','ابدأ ببطاقة العميل ثم البيع والتحصيل.','pos-sale'],['صاحب المحل أو المحاسب','29r-report-reading','افهم الربح والسيولة وراجع التقارير قبل القفل.','29l-profit']];
+ for(const [label,id,desc,next] of routes){const item=E('div','','beginner-route');item.append(A(id,label),E('p',desc),A(next,'ثم: '+document.getElementById(next).dataset.title));intro.append(item);}
+ intro.append(E('p','إذا لم تثبّت البرنامج بعد: '),A('installation','التثبيت والتحديث الآمن'));start.querySelector('h1').after(intro);
+ for(const p of pages){
+   const panel=p.querySelector('.learning-panel');if(panel){const d=E('details','','beginner-tools');d.append(E('summary','أدوات الدرس: التنقل والصوت وتسجيل القراءة'));panel.before(d);d.append(panel);}
+   const shot=p.querySelector('figure.shot');const guide=E('div','','beginner-guide');guide.append(E('strong','طريقة هذا الدرس'),E('p',p.id.startsWith('r-')?'حدّد سؤالك ← افتح التقرير ← اقرأ الصورة والأعمدة ← جرّب قراءة الجدول ← اتخذ القرار.':shot?'اقرأ الهدف والمسار ← تعرّف على الصورة ← اتبع الخطوات ← راجع النتيجة قبل الاعتماد.':'اقرأ الهدف والشرح ← اتبع الخطوات أو المثال ← راجع النتيجة. لا توجد لقطة مباشرة موثقة لهذا الدرس.'));
+   if(p!==start)p.querySelector('h1').after(guide);
+   if(!shot&&p!==start){const text=p.querySelector('.lead');if(text)text.after(E('p','هذا فصل مرجعي نصي؛ لا تُستخدم صورة من شاشة أخرى على أنها صورته.','note'));}
+ }
+ function exercise(id,title,steps){
+   const p=document.getElementById(id), box=E('section','','practice-sim guided-lab'),status=E('p','','practice-result');status.setAttribute('role','status');
+   let i=0;const stage=E('div'),counter=E('p','','note');
+   box.append(E('h2',title),E('p','تمرين قرارات تدريبي؛ لا يحفظ مستندًا ولا يحاكي كل ضوابط البرنامج.'),counter,stage,status,B('أعد التمرين',()=>{i=0;render();}));
+   function render(){stage.replaceChildren();status.textContent='';counter.textContent='الخطوة '+Math.min(i+1,steps.length)+' من '+steps.length;
+     if(i===steps.length){stage.append(E('p','أكملت خطوات التمرين. طبّقها في محل تجريبي، ثم راجع المستند أو التقرير المتوقع.'));return;}
+     const [q,good,bad,why]=steps[i];stage.append(E('strong',q));const choices=E('div','','practice-choices');
+     const options=i%2?[bad,good]:[good,bad];for(const choice of options)choices.append(B(choice,()=>{if(choice!==good){status.textContent='راجع الخطوة: '+why;status.dataset.state='retry';return;}i++;render();status.textContent='صحيح: '+why;status.dataset.state='ok';}));stage.append(choices);
+   }render();p.querySelector('.stamp').before(box);
+ }
+ const labs=[
+ ['first-setup','تدريب: إعداد أو استعادة',[['لديك نسخة احتياطية من محلك القديم. ماذا تختار؟','مسار الاستعادة','إنشاء محل جديد','استعد بيانات المحل بدل إنشاء سجل مستقل.'],['قبل العمل بعد الاستعادة؟','طابق آخر فاتورة والأرصدة','سجّل فاتورة فورًا','المراجعة تمنع العمل على بيانات ناقصة.']]],
+ ['permissions','تدريب: صلاحيات الموظف',[['موظف يحتاج تسجيل بيع فقط. ماذا تمنحه؟','الصلاحيات اللازمة لعمله','حساب المدير وكلمة مروره','استخدم حسابًا مستقلًا وأقل صلاحيات مناسبة.'],['رفض البرنامج إجراءً غير مسموح. ماذا تفعل؟','راجع المدير','استخدم حساب موظف آخر','لا تتجاوز الصلاحيات.']]],
+ ['suppliers','تدريب: تسجيل مورد',[['المورد موجود برقم الهاتف. ماذا تفعل؟','افتح بطاقته الحالية','سجّل بطاقة مكررة','البطاقة الواحدة تحفظ كشف الحساب الصحيح.'],['عليك دين سابق قبل التشغيل. أين تثبته؟','الأرصدة الافتتاحية','فاتورة شراء وهمية','الدين السابق ليس استلامًا جديدًا.']]],
+ ['items','تدريب: تعريف واستلام الصنف',[['عرّفت إطارًا جديدًا. هل أصبح لديك مخزون؟','لا، يلزم مستند مخزون','نعم، أصبح رصيده وحدة','تعريف الصنف لا يضيف كمية.'],['وصلت 20 وحدة بعد بدء التشغيل. ماذا تسجل؟','فاتورة شراء واستلام','رصيدًا افتتاحيًا مكررًا','الحركة الجديدة تدخل بمستندها.']]],
+ ['purchase-invoice','تدريب: أول فاتورة شراء',[['20 ميشلان و20 هانكوك وشحن 1,000. ما نوع الدفع في دورة المحل؟','آجل بالكامل','نقدي بالكامل','لم يُدفع للمورد عند الاستلام في المثال.'],['ما الإجمالي المتوقع قبل الاعتماد؟','111,000 جنيه','110,000 جنيه','أضف الشحن 1,000 إلى ثمن البضاعة.'],['بعد الاعتماد، أين تراجع النتيجة؟','تقييم المخزون وأرصدة الموردين','قائمة الأرباح وحدها','الشراء الآجل يزيد المخزون ومستحق المورد.']]],
+ ['pos-sale','تدريب: بيع آجل وتحصيل',[['عميل اشترى إطارين بـ6,000 دون دفع. ماذا تختار؟','بيع آجل لعميل مسجل','بيع نقدي','الآجل يثبت دينًا للعميل.'],['دفع لاحقًا 4,000. ماذا تسجل؟','سند قبض على الدين','فاتورة بيع جديدة','التحصيل ليس إيرادًا جديدًا.'],['كم بقي على هذه الفاتورة؟','2,000 جنيه','6,000 جنيه','اطرح المقبوض من الدين.']]],
+ ['purchase-return','تدريب: إرجاع بضاعة للمورد',[['إطاران مرتبطان بفاتورة شراء. كيف تبدأ؟','افتح المستند الأصلي وراجع الكمية','أنشئ شراءً بقيمة سالبة عشوائيًا','المرتجع يجب أن يرتبط بالمصدر.'],['ما قيمة المرتجع في دورة المحل؟','4,650 جنيه','6,450 جنيه','إطاران من الهانكوك بتكلفة وصول 2,325 للوحدة.']]],
+ ['28a-sale-return','تدريب: مرتجع عميل',[['عاد إطار من بيع نقدي. ماذا تفحص؟','الفاتورة والكمية وحالة الإطار','اسم العميل فقط','حالة الإطار تحدد مسار المخزون.'],['الإطار سليم وقيمة المرتجع 4,200. ماذا تراجع بعد الاعتماد؟','المستند والنقد والمخزون','المبيعات دون المرتجع','راجع أثر المرتجع على كل طرف.']]],
+ ['28c-deposits','تدريب: عربون أم قبض دين',[['دفع عميل 1,000 قبل وجود فاتورة. ماذا تسجل؟','عربونًا','إيراد مبيعات','العربون ليس بيعًا.'],['دفع عميل من دين فاتورة سابقة. ماذا تسجل؟','سند قبض','عربونًا جديدًا','القبض يخفض الدين الموجود.']]],
+ ['installment-contract','تدريب: عقد التقسيط',[['فاتورة 8,400 ومقدم 1,000. ما الأصل الممول؟','7,400 جنيه','8,400 جنيه','اطرح المقدم أولًا.'],['فائدة ثابتة كلية 15% دون ضريبة. كم مجموع الأقساط؟','8,510 جنيه','9,510 جنيه','أضف 1,110 فائدة إلى الأصل الممول.'],['هل كل الفائدة ربح فوري؟','لا، اعترف بها وفق القواعد','نعم، كلها فورًا','تابع الاعتراف بالفوائد ولا تكرر الإيراد.']]],
+ ['29a-installment-collect','تدريب: التحصيل الجزئي',[['قسط 1,150 ودفع العميل 500. ماذا تسجل؟','500 فعليًا','1,150','سجّل المقبوض الحقيقي.'],['كم بقي من القسط في المثال البسيط؟','650 جنيه','500 جنيه','راجع توزيع التحصيل وكشف العقد.']]],
+ ['29b-treasury-movements','تدريب: تحويل ومصروف',[['نقلت 10,000 من الصندوق للبنك. هل هو مصروف؟','تحويل بين حسابين','مصروف تشغيل','التحويل لا يغير إجمالي النقد.'],['دفع المحل إيجار 1,500. ماذا تسجل؟','مصروف إيجار','سداد مورد','اختر نوع الحركة وفق المستند.']]],
+ ['29f-stock-adjustment','تدريب: فرق الجرد',[['وجدت إطارًا ناقصًا. أول خطوة؟','تحقق من الصنف والدفعة والمستندات','أنشئ بيعًا وهميًا','راجع السبب قبل التسوية.'],['بعد إثبات العجز؟','سجّل تسوية موثقة','عدّل قاعدة البيانات','التسوية تحافظ على أثر المراجعة.']]],
+ ['29k-period-lock','تدريب: قبل قفل الفترة',[['ظهر مانع بسبب فائدة لم يعترف بها. ماذا تفعل؟','راجع الاعتراف بالفائدة','غيّر تاريخ المستند','عالج المانع ولا تتجاوز الحماية.'],['بعد المطابقة وزوال الموانع؟','راجع التقرير واعتمد القفل إن كنت مخولًا','وزع الأرباح قبل القفل','التوزيع يتطلب فترة مقفلة.']]],
+ ['29l-profit','تدريب: التوزيع والسحب',[['صافي ربح نوفمبر 6,229.94 وحصة أحمد 100% والاحتياطي صفر. ماذا تراجع؟','الحد المسموح ومعاينة التوزيع','رصيد الصندوق وحده','الربح لا يساوي السيولة.'],['اعتمد التوزيع. هل نقص النقد؟','لا، خُصص المبلغ في الجاري','نعم، سُحب نقدًا','السحب حركة مستقلة.']]],
+ ['backup','تدريب: حماية البيانات',[['قبل تحديث أو نقل جهاز؟','خذ نسخة آمنة وتحقق من بيانات استردادها','احذف البيانات الحالية','حافظ على النسخة الأصلية.'],['فشلت الاستعادة؟','احتفظ بالنسخة السليمة وراجع الملف وكلمة المرور','استبدل الأصل بأي ملف','لا تخاطر ببيانات المحل.']]]
+ ];for(const lab of labs)exercise(...lab);
+ // Ask for a value from the actual embedded report table, not the historical image.
+ for(const p of pages.filter(p=>p.id.startsWith('r-'))){
+   const table=p.querySelector('table');if(!table)continue;const headers=[...table.querySelectorAll('thead th')].map(x=>x.textContent.trim());
+   const rows=[...table.querySelectorAll('tbody tr')];const candidates=[];
+   rows.forEach((tr,i)=>{const cells=[...tr.cells].map(x=>x.textContent.trim());if(cells.length!==headers.length)return;
+     const label=cells.find((v,j)=>j>0&&/[\u0600-\u06ff]/.test(v))||cells.find(v=>/[\u0600-\u06ff]/.test(v))||cells.find(v=>v&&!/^[-\d.,%]+$/.test(v));
+     if(!label)return;cells.forEach((v,j)=>{if(j===0)return;const numeric=/^[-+]?\d[\d,]*(?:\.\d+)?%?$/.test(v)?v:p.id==='r-suspended'?v.match(/[-+]?\d[\d,]*\.\d{2}/)?.[0]:null;if(numeric!==null&&numeric!==undefined)candidates.push({i,j,label:p.id==='r-suspended'?(cells[1]||'ملخص الأرصدة المعلقة'):label,v:numeric,priority:(Number(numeric.replace(/[, %]/g,''))!==0?4:0)+(tr.classList.contains('grand')?3:tr.classList.contains('total')?2:1)});});});
+   const pick=candidates.sort((a,b)=>b.priority-a.priority)[0];
+   if(!pick){exercise(p.id,'تدريب: قراءة نتيجة خالية أو صفرية',[['لا توجد حركات مطابقة في جدول هذا المثال. ماذا تفعل؟','راجع الفترة والمرشحات ومصدر البيانات','اعتبر ذلك دليلًا أن المحل بلا نشاط','النتيجة تخص نطاق التقرير ولا تكفي للحكم على كل المحل.']]);continue;}
+   const box=E('section','','practice-sim report-lab');box.append(E('h2','جرّب قراءة جدول التدريب'),E('p','ابحث في جدول الأرقام أعلاه عن الصف '+(pick.i+1)+' («'+pick.label+'») والعمود «'+headers[pick.j]+'». اكتب القيمة الرقمية كما تظهر، دون فواصل الآلاف إن أردت.'));
+   const form=E('form'),label=E('label','القيمة '),input=E('input');input.inputMode='decimal';input.autocomplete='off';label.append(input);const result=E('p','','practice-result');result.setAttribute('role','status');const submit=E('button','تحقق من إجابتي');submit.type='submit';form.append(label,submit);box.append(form,result);
+   const clean=s=>s.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/[,٬\s]/g,'').replace('٫','.').replace(/[%٪]$/,'');
+   form.addEventListener('submit',e=>{e.preventDefault();const value=clean(input.value),ok=/^[-+]?\d+(\.\d+)?$/.test(value)&&Number(value)===Number(clean(pick.v));result.dataset.state=ok?'ok':'retry';result.textContent=ok?'صحيح. القيمة هي '+pick.v+'. الآن اقرأ شرح النتيجة قبل اتخاذ القرار.':'راجع الصف والعمود المحددين والفترة، ثم حاول مرة أخرى.';});
+   table.closest('.tbl').after(box);
+ }
+ index.forEach((item,i)=>item.text=norm(item.title+' '+pages[i].textContent));
+})();
