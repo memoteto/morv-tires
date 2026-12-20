@@ -28,19 +28,20 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
 
     def assert_adjacent(self, purchase):
         from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QFrame
         win, page = self.invoice(purchase=purchase)
         win.resize(1920, 1080)
         self.settle()
         area = page.invoice_layout
-        self.assertEqual(area.columns, 2, "SETUP: wide invoice must have two columns")
-        card = area.summary.findChild(QFrame, "card")
-        self.assertIsNotNone(card)
-        self.assertEqual(area.summary_area.verticalScrollBar().maximum(), 0,
-                         "SETUP: normal summary should fit on large screen")
+        self.assertEqual(area.columns, 1)
+        self.assertTrue(area.summary.isHidden())
         gap = area.footer.mapTo(page, QPoint()).y() - (
-            card.mapTo(page, QPoint()).y() + card.height())
-        self.assertTrue(0 <= gap <= 24, f"POS4_SUMMARY_GAP: {gap}px")
+            area.payment_bar.mapTo(page, QPoint()).y() + area.payment_bar.height())
+        self.assertTrue(0 <= gap <= 24, f"Payment and total gap: {gap}px")
+        page.details_toggle.click()
+        self.settle()
+        self.assertTrue(area.summary.isVisibleTo(area))
+        page.details_toggle.click()
+        self.assertTrue(area.summary.isHidden())
         self.assertTrue(self.visible_inside_page(page, page.total_box))
         self.assertTrue(self.visible_inside_page(page, page.post_btn))
 
@@ -132,6 +133,8 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         win.resize(1920, 1080)
         if not win.dark:
             win.toggle_theme()
+        self.settle()
+        page.details_toggle.click()
         self.settle()
         label = page.tax
         self.assertIsInstance(label, QLabel)

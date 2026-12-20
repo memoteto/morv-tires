@@ -107,9 +107,10 @@ class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False):
+                 line_table=None, fill_summary=False, payment_bar=None):
         super().__init__()
         self.fill_summary = fill_summary
+        self.payment_bar = payment_bar
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -145,6 +146,9 @@ class InvoiceWorkspace(QWidget):
         self._timer.timeout.connect(self._reflow)
         for widget in (primary, summary, footer, self._main_host, self._summary_host):
             widget.installEventFilter(self)
+        if payment_bar is not None:
+            self.grid.addWidget(payment_bar, 1, 0)
+            self.payment_bar.installEventFilter(self)
         self._reflow()
 
     def _column_minima(self):
@@ -161,7 +165,9 @@ class InvoiceWorkspace(QWidget):
     def minimumSizeHint(self):
         margins = self.grid.contentsMargins()
         return QSize(0, self.footer.minimumSizeHint().height() + margins.top()
-                     + margins.bottom() + self.grid.verticalSpacing() + 40)
+                     + margins.bottom() + self.grid.verticalSpacing() + 40
+                     + (self.payment_bar.minimumSizeHint().height() + self.grid.verticalSpacing()
+                        if self.payment_bar is not None else 0))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -194,9 +200,11 @@ class InvoiceWorkspace(QWidget):
         if self.line_table is not None:
             # Reserve summary and card chrome before choosing the line table layout.
             overhead = max(0, left - self.line_table.minimumSizeHint().width())
-            self.line_table.set_discount_budget(max(0, available - right - self.grid.horizontalSpacing() - overhead))
+            reserved = right + self.grid.horizontalSpacing() if self.payment_bar is None else 0
+            self.line_table.set_discount_budget(max(0, available - reserved - overhead))
             left, right = self._column_minima()
-        columns = 2 if available >= left + right + self.grid.horizontalSpacing() else 1
+        columns = 2 if (self.payment_bar is None
+                        and available >= left + right + self.grid.horizontalSpacing()) else 1
         if columns != self.columns:
             focus = self.focusWidget()
             restore_focus = focus is not None and self.summary.isAncestorOf(focus)
@@ -215,11 +223,13 @@ class InvoiceWorkspace(QWidget):
                 self.summary_area.show()
             else:
                 self._summary_panel.hide()
-                self._main_layout.addWidget(self.summary)
+                if self.payment_bar is None:
+                    self._main_layout.addWidget(self.summary)
                 self.grid.addWidget(self.primary_area, 0, 0)
-                self.grid.addWidget(self.footer, 1, 0)
+                self.grid.addWidget(self.footer, 2 if self.payment_bar is not None else 1, 0)
             self.footer.show()
-            self.summary.show()
+            if self.payment_bar is None:
+                self.summary.show()
             self.grid.setColumnStretch(0, 3 if columns == 2 else 1)
             self.grid.setColumnStretch(1, 1 if columns == 2 else 0)
             self.grid.setRowStretch(0, 1)

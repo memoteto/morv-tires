@@ -340,10 +340,10 @@ class PurchaseForm(QWidget):
         primary = QWidget()
         main_col = QVBoxLayout(primary)
         main_col.setContentsMargins(0, 0, 0, 0)
-        main_col.setSpacing(14)
+        main_col.setSpacing(8)
 
         # ---- Card 1: Supplier & invoice header ----
-        box, body, head = section_card("المورد والفاتورة", "suppliers")
+        box, body, head = section_card("المورد والفاتورة", "suppliers", compact=True)
 
         self.sup_search = PartySearch(
             self, label="المورد",
@@ -361,8 +361,6 @@ class PurchaseForm(QWidget):
         self.entry_no.setToolTip("رقم الإدخال")
         self.recv_date = chip(ltr(self._received_date))
         self.recv_date.setToolTip("تاريخ الاستلام")
-        head.addWidget(self.entry_no)
-        head.addWidget(self.recv_date)
 
         self.inv_no = ltr_edit("كما في فاتورته")
         self.inv_date = DateEdit()
@@ -381,13 +379,20 @@ class PurchaseForm(QWidget):
         self.party_info = PartyInfoStrip(self.extra_box)
         self.party_info.set_info("اختر المورد")
         body.addWidget(self.extra_box)
-        body.addWidget(self.party_info)
+        head.setStretch(2, 0)
+        head.addWidget(self.party_info, 1)
+        self.extra_box.layout().addWidget(self.entry_no, 2, 0)
+        self.extra_box.layout().addWidget(self.recv_date, 2, 1)
         main_col.addWidget(box)
 
         # ---- Card 2: Invoice lines ----
-        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases")
+        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases", compact=True)
 
         # Item count chip in card header (we'll update it)
+        self.details_toggle = QPushButton("تفاصيل إضافية")
+        self.details_toggle.setObjectName("link")
+        self.details_toggle.setCheckable(True)
+        ihead_w.addWidget(self.details_toggle)
         self._line_count_lbl = muted("0 سطر")
         ihead_w.addWidget(self._line_count_lbl)
 
@@ -466,8 +471,10 @@ class PurchaseForm(QWidget):
         self._total_lbl = self.total_box.value
         footer.addWidget(self.total_box)
 
-        # Payment row
-        pay_grid = QGridLayout()
+        # Keep payment outside the scrolling detail fields.
+        payment_bar = QFrame()
+        payment_bar.setObjectName("invoiceFooter")
+        pay_grid = QGridLayout(payment_bar)
         pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
@@ -482,11 +489,10 @@ class PurchaseForm(QWidget):
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
         pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
         pay_grid.addWidget(field("من", self.pay_method), 0, 1)
-        sbody.addLayout(pay_grid)
-
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
-        sbody.addWidget(self._rem_lbl)
+        pay_grid.addWidget(self._rem_lbl, 0, 2)
+        pay_grid.setColumnStretch(2, 1)
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
@@ -503,8 +509,12 @@ class PurchaseForm(QWidget):
         sbody.addStretch(1)
 
         sum_col.addWidget(sbox)
+        self.details_toggle.toggled.connect(summary.setVisible)
+        summary.hide()
+        main_col.insertWidget(main_col.indexOf(ibox), summary)
         self.invoice_layout = InvoiceWorkspace(
-            primary, summary, self.summary_footer, spacing=14, line_table=self._line_table)
+            primary, summary, self.summary_footer, spacing=8, line_table=self._line_table,
+            payment_bar=payment_bar)
         root.addWidget(self.invoice_layout, 1)
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
