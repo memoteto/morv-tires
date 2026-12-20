@@ -1,0 +1,5 @@
+source_ref=ux/compact-invoices
+source_sha=e83b59ab896b5f15cfd4e4bfd2308e7b6848c51c
+checkout_sha=3cee6e6ae0fe3648dbdaaee2cf458e1c35377dda
+run_id=50667117396
+run_attempt=1
