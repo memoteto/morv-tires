@@ -51,6 +51,9 @@ class InvoiceSearchTest(PosFixture):
             with self.subTest(purchase=purchase):
                 form = self.invoice(purchase)
                 search = form.item_search
+                if purchase:
+                    self.assertTrue(search.inline_results.isHidden())
+                    search.browse_toggle.setChecked(True)
                 self.assertTrue(search.inline_results.isVisibleTo(form))
                 self.assertFalse(search.popup.isVisible())
                 search.select_category("battery")
@@ -62,12 +65,43 @@ class InvoiceSearchTest(PosFixture):
                 self.assertEqual([row["item_id"] for row in form._rows], [self.ids["tire"]])
                 self.assertEqual(form._rows[0]["qty_spin"].value(), 1)
                 self.assertEqual(search.text(), "")
-                self.assertTrue(search.inline_results.isHidden())
+                self.assertTrue(search.inline_results.isVisibleTo(form))
                 self.assertFalse(search.popup.isVisible())
                 table = form._line_table
                 self.assertEqual(form._rows[0]["widget"]._invoice_primary.indexOf(
                     form._rows[0]["dot_edit" if purchase else "dot_btn"]), 2)
                 self.assertTrue(table.headers[table.dot_index].isVisibleTo(form))
+
+    def test_catalog_tiles_show_dot_and_preserve_search_and_draft(self):
+        from PySide6.QtWidgets import QLabel
+        self.receive_stock()
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                page = self.invoice(purchase)
+                field = page.item_search
+                field.browse_toggle.setChecked(True)
+                self.query(page, "TR-QA")
+                field.search()
+                tile = field.inline_results._layout.itemAt(0).widget()
+                labels = " ".join(label.text() for label in tile.findChildren(QLabel))
+                self.assertEqual(tile.objectName(), "invoiceCatalogTile")
+                if purchase:
+                    self.assertIn("عند الاستلام", labels)
+                    self.assertNotIn("100.00", labels)
+                else:
+                    for value in ("2324", "2424", "100.00"):
+                        self.assertIn(value, labels)
+                tile.click()
+                self.app.processEvents()
+                self.assertTrue(field.inline_results.isVisibleTo(page))
+                self.assertEqual(field.text(), "TR-QA")
+                field.browse_toggle.setChecked(False)
+                self.assertTrue(field.inline_results.isHidden())
+                field.browse_toggle.setChecked(True)
+                self.assertEqual(field.text(), "TR-QA")
+                self.assertEqual(len(page._rows), 1)
+                self.assertEqual(field.inline_results._result_count, 1)
+                self.assertFalse(field.popup.isVisible())
 
     def test_battery_only_does_not_reserve_the_dot_column(self):
         for purchase in (False, True):
@@ -104,10 +138,12 @@ class InvoiceSearchTest(PosFixture):
         for purchase in (False, True):
             with self.subTest(purchase=purchase):
                 f = self.invoice(purchase)
+                f.item_search.browse_toggle.setChecked(True)
                 self.query(f, "بطارية")
                 f._do_item_search()
                 self.assertEqual(f._rows, [])
-                self.assertGreater(f._item_popup._layout.count(), 1)
+                self.assertEqual(f.item_search.inline_results._result_count, 1)
+                self.assertFalse(f._item_popup.isVisible())
 
     def test_arrow_selection(self):
         for purchase in (False, True):
@@ -190,6 +226,7 @@ class InvoiceSearchTest(PosFixture):
     def result_labels(self, form, query):
         from PySide6.QtWidgets import QLabel
 
+        form.item_search.browse_toggle.setChecked(False)
         self.query(form, query)
         form._do_item_search()
         self.app.processEvents()
@@ -288,6 +325,7 @@ class InvoiceSearchTest(PosFixture):
                          (norm_ar("إطار اختبار"), self.ids["tire"]))
         self.con.execute("UPDATE items SET name='بطارية اختبار', name_norm=? WHERE id=?",
                          (norm_ar("بطارية اختبار"), self.ids["battery"]))
+        form.item_search.browse_toggle.setChecked(False)
         self.query(form, "اختبار")
         statements = []
         self.con.set_trace_callback(statements.append)
@@ -354,6 +392,7 @@ class InvoiceSearchTest(PosFixture):
                 "VALUES ('tire',?,?,?,130000,130000,130000)",
                 (f"POPUP-{index}", name, norm_ar(name)))
         form = self.invoice(False)
+        form.item_search.browse_toggle.setChecked(False)
         self.query(form, "POPUP-")
         form._do_item_search()
         self.app.processEvents()

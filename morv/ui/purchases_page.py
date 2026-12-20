@@ -397,15 +397,15 @@ class PurchaseForm(QWidget):
         self.item_search = ItemSearch(self, lambda: ("tire", "battery"))
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-        ibody.addWidget(self.item_search.invoice_controls(
-            (("الكل", None), ("إطارات", "tire"), ("بطاريات", "battery")), on_new=True, count=self._line_count_lbl))
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
             ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي", ""),
             purchase=True, compact_invoice=True)
         self._rows_container = self._line_table.rows
-        ibody.addWidget(self._line_table, 1)
+        ibody.addWidget(self.item_search.invoice_controls(
+            (("الكل", None), ("إطارات", "tire"), ("بطاريات", "battery")), self._line_table,
+            on_new=True, count=self._line_count_lbl), 1)
 
         self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
         self._rows_container.addWidget(self._empty_lbl)
@@ -654,7 +654,6 @@ class PurchaseForm(QWidget):
     # ---------- Item search ----------
     # ---------- Lines: one self-contained row per item, added on pick ----------
     def _add_row(self, item_id: int, kind: str, name: str) -> None:
-        self.item_search.close_browse()
         row_w = QWidget()
         h = self._line_table.purchase_row_layout(row_w)
 

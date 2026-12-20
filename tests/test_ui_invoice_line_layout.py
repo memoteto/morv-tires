@@ -79,7 +79,7 @@ class InvoiceLineLayoutTest(PosFixture):
 
     def name_label(self, page, row):
         from PySide6.QtWidgets import QLabel
-        labels = [label for label in page.findChildren(QLabel)
+        labels = [label for label in row["widget"].findChildren(QLabel)
                   if label.text() == row["name"]]
         self.assertEqual(len(labels), 1, "SETUP: unique item name label")
         return labels[0]

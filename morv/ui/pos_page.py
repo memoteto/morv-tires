@@ -185,13 +185,12 @@ class PosPage(QWidget):
         self.item_search = ItemSearch(self, lambda: ("tire", "battery", "service"), sale_price=self._tier_price)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-        body.addWidget(self.item_search.invoice_controls(KIND_TABS, count=self.count_chip))
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True, compact_invoice=True)
         self._rows_container = self._line_table.rows
-        body.addWidget(self._line_table, 1)
+        body.addWidget(self.item_search.invoice_controls(KIND_TABS, self._line_table, count=self.count_chip), 1)
 
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
@@ -620,7 +619,6 @@ class PosPage(QWidget):
     # ---------- Lines: one self-contained row per item, added on pick ----------
     def _add_row(self, item_id: int, kind: str, name: str, *, qty: int = 1, index: int | None = None,
                  settle: bool = True) -> dict:
-        self.item_search.close_browse()
         row_w = QWidget()
         h = self._line_table.sale_row_layout(row_w)
 
@@ -1244,7 +1242,6 @@ class PosPage(QWidget):
         self.number_edit.setText(sales.next_number_preview(self.session.con))
         self._stamp()
         self._on_row_changed()
-        self.item_search.browse_toggle.setChecked(True)
         self.item_search.setFocus()
 
     def has_draft(self) -> bool:

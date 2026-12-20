@@ -294,8 +294,9 @@ class InvoiceLineTable(QWidget):
             if label.minimumHeight() != height or label.maximumHeight() != height:
                 label.setFixedHeight(height)
         # A wrapped name may grow naturally; its icon remains centered beside it.
-        if cells[1].minimumHeight() != height:
-            cells[1].setMinimumHeight(height)
+        name_minimum = max(height, 2 * cells[1].fontMetrics().lineSpacing()) if self.compact_invoice else height
+        if cells[1].minimumHeight() != name_minimum:
+            cells[1].setMinimumHeight(name_minimum)
 
     def sync_columns(self):
         self._sync_header_gutter()

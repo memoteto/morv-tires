@@ -42,6 +42,20 @@ def available_lots(con, item_id: int) -> list:
                        "WHERE item_id=? AND qty_on_hand > 0 " + _LOT_ORDER, (item_id,)).fetchall()
 
 
+def available_dots(con, item_ids) -> dict[int, tuple[str, ...]]:
+    """Read in-stock DOT codes in the same manufacturing order used for picking lots."""
+    ids = tuple(dict.fromkeys(item_ids))
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    rows = con.execute(f"SELECT item_id, dot FROM stock_lots WHERE item_id IN ({placeholders}) "
+                       "AND qty_on_hand > 0 AND dot IS NOT NULL AND dot <> '' " + _LOT_ORDER, ids)
+    codes = {}
+    for item_id, dot in rows:
+        codes.setdefault(item_id, {})[dot] = None
+    return {item_id: tuple(unique) for item_id, unique in codes.items()}
+
+
 def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     """Public gate over the issue path's own validation, so no caller re-implements it."""
     return _check_picks(con, item_id, qty, picks)
