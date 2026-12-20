@@ -45,6 +45,40 @@ class InvoiceSearchTest(PosFixture):
         form.item_search.setFocus()
         form.item_search.setText(text)
 
+    def test_catalog_picks_without_typing_and_preserves_stock_rules(self):
+        self.receive_stock()
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                form = self.invoice(purchase)
+                search = form.item_search
+                self.assertTrue(search.inline_results.isVisibleTo(form))
+                self.assertFalse(search.popup.isVisible())
+                search.select_category("battery")
+                self.assertEqual(search.inline_results._result_count, int(purchase))
+                search.select_category("tire")
+                self.assertEqual(search.inline_results._result_count, 1)
+                search.inline_results._layout.itemAt(0).widget().click()
+                self.app.processEvents()
+                self.assertEqual([row["item_id"] for row in form._rows], [self.ids["tire"]])
+                self.assertEqual(form._rows[0]["qty_spin"].value(), 1)
+                self.assertEqual(search.text(), "")
+                self.assertTrue(search.inline_results.isHidden())
+                self.assertFalse(search.popup.isVisible())
+                table = form._line_table
+                self.assertEqual(form._rows[0]["widget"]._invoice_primary.indexOf(
+                    form._rows[0]["dot_edit" if purchase else "dot_btn"]), 2)
+                self.assertTrue(table.headers[table.dot_index].isVisibleTo(form))
+
+    def test_battery_only_does_not_reserve_the_dot_column(self):
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                form = self.invoice(purchase)
+                self.query(form, "87654321")
+                self.key(form.item_search, "Return")
+                table = form._line_table
+                self.assertEqual(form._rows[0]["item_id"], self.ids["battery"])
+                self.assertTrue(table.headers[table.dot_index].isHidden())
+
     def test_exact_barcode(self):
         for purchase in (False, True):
             with self.subTest(purchase=purchase):

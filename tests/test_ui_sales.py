@@ -78,10 +78,10 @@ class SalesUiTest(_Fixture, unittest.TestCase):
     def test_pos_design_tabs_change_and_cancel(self):
         from morv.ui.pos_page import PosPage
         dlg = self.destroy_on_cleanup(PosPage(self.session))
-        dlg._set_kind("tire")
-        self.assertEqual(dlg._kind, "tire")
-        dlg._set_kind(None)
-        self.assertIsNone(dlg._kind)
+        dlg.item_search.select_category("tire")
+        self.assertEqual(dlg.item_search.selected_kinds(), ("tire",))
+        dlg.item_search.select_category(None)
+        self.assertEqual(dlg.item_search.selected_kinds(), ("tire", "battery", "service"))
         dlg._add_row(self._service_item_id(), "service", "خدمة وهمية")
         dlg._rows[-1]["price_edit"].setText("10.00")
         dlg._rows[-1]["qty_spin"].setValue(2)

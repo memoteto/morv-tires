@@ -25,7 +25,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
-from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
+from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
@@ -49,7 +49,6 @@ class PosPage(QWidget):
         self._request_key = uuid.uuid4().hex     # One key per invoice: pressing again cannot duplicate it
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
-        self._kind = None
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
         self._tax_error = None
@@ -153,6 +152,7 @@ class PosPage(QWidget):
         trail_icon(self.plate, "car")
         self._invoice_grid = grid
         self._customer_field = party_field(self.customer, "F4", required=False)
+        self._customer_field.setMaximumWidth(380)
         self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
         grid.addWidget(self.tier_field, 0, 2)
         self._place_tier_field()
@@ -164,7 +164,7 @@ class PosPage(QWidget):
         self.extra_box = FoldableDetails(
             [("ملاحظة على الفاتورة", self.note), ("عداد الكيلومترات", self.odometer),
              ("المركبة / اللوحة", self.plate)],
-            "تفاصيل المركبة والملاحظة", self._extra_summary_text)
+            "تفاصيل ▾", self._extra_summary_text)
         self.extra_summary = self.extra_box.summary
         self.extra_toggle = self.extra_box.toggle
         self.party_info = PartyInfoStrip(self.extra_box)
@@ -173,62 +173,23 @@ class PosPage(QWidget):
         body.addWidget(self.extra_box)
         head.setStretch(2, 0)
         head.addWidget(self.party_info, 1)
-        self.extra_box.layout().addWidget(self.number_edit, 1, 0)
-        self.extra_box.layout().addWidget(self.sale_date, 1, 1)
+        head.addWidget(self.number_edit)
+        head.addWidget(self.sale_date)
         return box
 
     def _items_card(self) -> QFrame:
         box, body, head = section_card("الأصناف والخدمات", "purchases", compact=True)
-        self.details_toggle = QPushButton("تفاصيل إضافية")
-        self.details_toggle.setObjectName("link")
-        self.details_toggle.setCheckable(True)
-        head.addWidget(self.details_toggle)
-        self.tier_chip = chip("")
+        self.details_toggle = self.extra_toggle
         self.count_chip = chip("")
-        head.addWidget(self.tier_chip)
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
-        head.addWidget(self.count_chip)
-
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.item_search = ItemSearch(
-            self, lambda: (self._kind,) if self._kind else
-            ("tire", "battery", "service"), icon_size=18, sale_price=self._tier_price)
+        head.parentWidget().hide()
+        self.item_search = ItemSearch(self, lambda: ("tire", "battery", "service"), sale_price=self._tier_price)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-        top.addWidget(self.item_search, 1)
-        top.addWidget(kbd("F2"))
-        seg = QFrame()
-        seg.setObjectName("segBar")
-        sl = QHBoxLayout(seg)
-        sl.setContentsMargins(4, 4, 4, 4)
-        sl.setSpacing(2)
-        self.kind_tabs = {}
-        for label, kind in KIND_TABS:
-            b = QPushButton(label)
-            b.setObjectName("tab")
-            b.setCheckable(True)
-            b.setChecked(kind is None)
-            b.clicked.connect(lambda _c=False, k=kind: self._set_kind(k))
-            self.kind_tabs[kind] = b
-            sl.addWidget(b)
-        top.addWidget(seg)
-        body.addLayout(top)
-
-        quick = QHBoxLayout()
-        quick.setSpacing(8)
-        quick_lbl = muted("إضافة سريعة:")
-        quick.addWidget(quick_lbl)
-        quick_btn = deferred_button("الأصناف الأكثر بيعًا", "plus")
-        quick_btn.setObjectName("quickChip")
-        quick.addWidget(quick_btn)
-        quick_lbl.setVisible(not quick_btn.isHidden())
-        quick.addStretch(1)
-        body.addLayout(quick)
+        body.addWidget(self.item_search.invoice_controls(KIND_TABS, count=self.count_chip))
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
-            ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
+            ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True, compact_invoice=True)
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
 
@@ -276,7 +237,6 @@ class PosPage(QWidget):
         body.addWidget(self.discount_row)
         self.before_tax_value = QLabel()
         self.before_tax_row = kv_row("الإجمالي قبل الضريبة", self.before_tax_value)
-        body.addWidget(self.before_tax_row)
         self.before_tax_row.setVisible(self._tax_enabled)
         self.tax_value = QLabel()
         self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value)
@@ -289,12 +249,17 @@ class PosPage(QWidget):
         self.total_box.setAccessibleName("تعبئة المبلغ النقدي المطلوب")
         self.total_label = self.total_box.value
         footer.addWidget(self.total_box)
-        self.payment_bar = QFrame()
-        self.payment_bar.setObjectName("invoiceFooter")
+        self.payment_bar = QWidget()
         payment = QGridLayout(self.payment_bar)
-        payment.setSpacing(6)
+        payment.setContentsMargins(8, 2, 8, 0)
+        payment.setSpacing(4)
         self._payment_section(body, payment)
-        payment.addWidget(self.tax_row, 2, 0, 1, 2)
+        payment.addWidget(self.before_tax_row, 2, 0)
+        payment.addWidget(self.tax_row, 2, 1)
+        self._applied_sale = muted("")
+        self._applied_sale.setWordWrap(True)
+        self._applied_sale.hide()
+        payment.addWidget(self._applied_sale, 3, 0, 1, 2)
         return box
 
     def _payment_section(self, body: QVBoxLayout, payment: QGridLayout) -> None:
@@ -313,7 +278,7 @@ class PosPage(QWidget):
         self.pay_box = pbox
         pbox.setObjectName("payBox")
         pb = QVBoxLayout(pbox)
-        pb.setContentsMargins(12, 12, 12, 12)
+        pb.setContentsMargins(6, 3, 6, 3)
         pb.setSpacing(10)
         self.cash_box = QWidget()
         cash_layout = QHBoxLayout(self.cash_box)
@@ -342,7 +307,7 @@ class PosPage(QWidget):
         change.setObjectName("changeBox")
         c = QHBoxLayout(change)
         c.setContentsMargins(14, 10, 14, 10)
-        cl = QLabel("الباقي للعميل")
+        cl = self.change_caption = QLabel("الباقي للعميل")
         cl.setObjectName("changeLabel")
         self.change_label = QLabel()
         self.change_label.setObjectName("changeValue")
@@ -418,7 +383,6 @@ class PosPage(QWidget):
             self.tier_combo.addItem(TIER_LABELS[key], key)
         self.tier_combo.blockSignals(False)
         self._place_tier_field()
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
         self._set_tier(self._sales_options.price_tiers[0])
         for combo, blank in ((self.pay1_method, False), (self.pay2_method, True)):
             combo.blockSignals(True)
@@ -433,18 +397,13 @@ class PosPage(QWidget):
         self.tier_combo.blockSignals(True)
         self.tier_combo.setCurrentIndex(max(self.tier_combo.findData(self.tier), 0))
         self.tier_combo.blockSignals(False)
-        self.tier_chip.setText(f"فئة السعر: {TIER_SHORT[self.tier]}")
         for row in getattr(self, "_rows", ()):      # Untouched prices follow the new tier; typed ones stay
             self._apply_auto_price(row)
-        if hasattr(self, "item_search") and self.item_search.popup.isVisible():
-            self.item_search.search()
-
-    def _set_kind(self, kind) -> None:
-        self._kind = kind
-        for k, b in self.kind_tabs.items():
-            b.setChecked(k == kind)
-        if self.item_search.text().strip():
-            self._do_item_search()
+        if hasattr(self, "item_search"):
+            if self.item_search.popup.isVisible():
+                self.item_search.search()
+            elif self.item_search.browse_toggle.isChecked():
+                self.item_search.refresh_browse()
 
     def _method_combo(self, first_blank: bool) -> QComboBox:
         c = QComboBox()
@@ -661,6 +620,7 @@ class PosPage(QWidget):
     # ---------- Lines: one self-contained row per item, added on pick ----------
     def _add_row(self, item_id: int, kind: str, name: str, *, qty: int = 1, index: int | None = None,
                  settle: bool = True) -> dict:
+        self.item_search.close_browse()
         row_w = QWidget()
         h = self._line_table.sale_row_layout(row_w)
 
@@ -685,6 +645,7 @@ class PosPage(QWidget):
         h.addWidget(item_w, 1, Qt.AlignmentFlag.AlignTop)
 
         dot_btn = dot_pick_dialog.opener_button("—")
+        dot_btn.setObjectName("invoiceDot")
         dot_btn.setEnabled(False)
         h.addWidget(dot_btn, 0, Qt.AlignmentFlag.AlignTop)
 
@@ -747,6 +708,7 @@ class PosPage(QWidget):
         disc_edit.textChanged.connect(self._on_row_changed)
         del_btn.clicked.connect(lambda _=False, rw=row: self._remove_row(rw))
 
+        row_w._invoice_requires_dot = kind == "tire"
         self._line_table.register_sale_row(row_w, tax_lbl)
         position = len(self._rows) if index is None else index
         self._rows.insert(position, row)
@@ -1036,6 +998,28 @@ class PosPage(QWidget):
             self.total_label.setText(f"{ltr(fmt(total))} ج.م")
         self._refresh_change()
 
+    def _refresh_applied_sale(self):
+        if not hasattr(self, "_applied_sale"):
+            return
+        applied = []
+        discount = self.invoice_disc.text().strip()
+        if discount:
+            try:
+                if parse_money(discount):
+                    applied.append("خصم الفاتورة: " + ltr(discount))
+            except MoneyError:
+                applied.append("خصم الفاتورة غير صحيح")
+        if self.split_btn.isChecked():
+            try:
+                parts = self._payment_parts(self.total_minor())
+            except (MoneyError, SaleError, sales_rules.SaleRuleError):
+                applied.append("تقسيم الدفع غير مكتمل")
+            else:
+                applied.append(" + ".join(
+                    f"{POS_PAYMENT_LABELS[method]}: {ltr(fmt(amount))}" for method, amount in parts))
+        self._applied_sale.setText(" · ".join(applied))
+        self._applied_sale.setVisible(bool(applied))
+
     def _payment_parts(self, total: int) -> list[tuple]:
         first, second = self._selected_methods()
         if first == "installment" or not self.split_btn.isChecked():
@@ -1092,6 +1076,7 @@ class PosPage(QWidget):
                                  f"\nالمتاح: {ltr(fmt(available))} ج.م")
 
     def _refresh_change(self, *_args) -> None:
+        self._refresh_applied_sale()
         try:
             due = self._cash_due()
         except (MoneyError, SaleError, sales_rules.SaleRuleError):
@@ -1111,9 +1096,13 @@ class PosPage(QWidget):
                 b.setText(ltr(fmt(amounts[i])))
                 b.setProperty("amount", f"{amounts[i] // 100}.{amounts[i] % 100:02d}")
         try:
-            received = parse_money(self.pay1_received.text()) if self.pay1_received.text().strip() else due
-            self.change_label.setText(ltr(fmt(max(received - due, 0))) if due > 0 else ltr(fmt(0)))
+            raw = self.pay1_received.text().strip()
+            received = parse_money(raw) if raw else 0
+            remaining = max(0, due - received)
+            self.change_caption.setText("المتبقي للتحصيل" if remaining else "الباقي للعميل")
+            self.change_label.setText(ltr(fmt(remaining or max(received - due, 0))))
         except MoneyError:
+            self.change_caption.setText("المبلغ المستلم غير صحيح")
             self.change_label.setText("—")
 
     def _fail(self, text: str) -> bool:
@@ -1255,6 +1244,7 @@ class PosPage(QWidget):
         self.number_edit.setText(sales.next_number_preview(self.session.con))
         self._stamp()
         self._on_row_changed()
+        self.item_search.browse_toggle.setChecked(True)
         self.item_search.setFocus()
 
     def has_draft(self) -> bool:

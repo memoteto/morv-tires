@@ -31,6 +31,8 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         win, page = self.invoice(purchase=purchase)
         win.resize(1920, 1080)
         self.settle()
+        page.extra_toggle.setChecked(False)
+        self.settle()
         area = page.invoice_layout
         self.assertEqual(area.columns, 1)
         self.assertTrue(area.summary.isHidden())
@@ -134,7 +136,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         if not win.dark:
             win.toggle_theme()
         self.settle()
-        page.details_toggle.click()
+        page.details_toggle.setChecked(True)
         self.settle()
         label = page.tax
         self.assertIsInstance(label, QLabel)

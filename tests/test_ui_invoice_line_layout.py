@@ -140,7 +140,8 @@ class InvoiceLineLayoutTest(PosFixture):
                              row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
                              row["total_lbl"]]
                 for i, (header, cell) in enumerate(zip(headers, cells, strict=True)):
-                    if purchase and i == 4 and row["kind"] == "battery":
+                    if i == (4 if purchase else 2) and row["kind"] != "tire":
+                        self.assertTrue(cell.isHidden())
                         continue
                     if not purchase and i == 2 and page._line_table.compact_sale_dot:
                         self.assertFalse(header.isVisibleTo(page))

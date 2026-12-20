@@ -290,6 +290,13 @@ class _ElidedSummary(QLabel):
         painter.end()
 
 
+def invoice_details_toggle(title="تفاصيل ▾"):
+    toggle = QPushButton(title)
+    toggle.setObjectName("link")
+    toggle.setCheckable(True)
+    return toggle
+
+
 class FoldableDetails(QWidget):
     """Own the detail grid, toggle and summary; hiding never resets a field."""
     def __init__(self, fields, title, summary, stretches=(3, 2, 2)):
@@ -305,9 +312,7 @@ class FoldableDetails(QWidget):
             editor.textChanged.connect(self.refresh)
         self.summary_text = summary
         self.summary = _ElidedSummary()
-        self.toggle = QPushButton(title)
-        self.toggle.setObjectName("link")
-        self.toggle.setCheckable(True)
+        self.toggle = invoice_details_toggle(title)
         self.toggle.toggled.connect(self.setVisible)
         self.hide()
         self.refresh()

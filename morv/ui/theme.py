@@ -122,6 +122,7 @@ QPushButton {{ background:{t['surface']}; border:1px solid {t['border_strong']};
               min-height:38px; padding:0 14px; }}
 QPushButton#primary {{ background:{t['primary']}; color:{t['on_primary']}; border:0; font-weight:600; }}
 QPushButton#primary:disabled {{ background:{t['border']}; color:{t['muted']}; }}
+QLineEdit#invoiceDot, QPushButton#invoiceDot {{ padding:0 8px; min-height:{LAYOUT['form_input_min_height']}px; }}
 QPushButton#segment {{ min-height:34px; padding:0 12px; border-color:{t['border']}; color:{t['muted']}; }}
 QPushButton#segment:checked {{ background:{t['primary_soft']}; color:{t['primary']}; border-color:{t['primary']}; font-weight:600; }}
 QPushButton#itemResult:checked {{ background:{t['primary_soft']}; border:1px solid {t['primary']}; }}
@@ -332,6 +333,7 @@ QScrollArea#previewScroll {{ background:transparent; border:0; }}
 QScrollArea > QWidget > QWidget {{ background:transparent; }}
 QSpinBox {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
             border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px; padding:0 10px; }}
+QSpinBox#invoiceQuantity {{ padding:0 5px; }}
 QPlainTextEdit {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']}; border-radius:8px; padding:6px 10px; }}
 QToolTip {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
             border-radius:6px; padding:4px 8px; }}

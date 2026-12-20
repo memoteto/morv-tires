@@ -249,6 +249,16 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=point)
         self.assertEqual(spy.count(), 1 if expected_enabled else 0)
 
+    def test_uncollected_cash_is_not_displayed_as_change(self):
+        p = self.page()
+        self.assertEqual(p.change_caption.text(), "المتبقي للتحصيل")
+        self.assertIn("100.00", p.change_label.text())
+        p.pay1_received.setText("25.00")
+        self.assertIn("75.00", p.change_label.text())
+        p.pay1_received.setText("130.00")
+        self.assertEqual(p.change_caption.text(), "الباقي للعميل")
+        self.assertIn("30.00", p.change_label.text())
+
     def test_click_total_fills_exact_cash_without_extra_chip(self):
         p = self.page()
         self.click_total(p, expected_enabled=True)

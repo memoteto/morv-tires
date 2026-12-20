@@ -147,7 +147,15 @@ class InvoiceWorkspace(QWidget):
         for widget in (primary, summary, footer, self._main_host, self._summary_host):
             widget.installEventFilter(self)
         if payment_bar is not None:
-            self.grid.addWidget(payment_bar, 1, 0)
+            checkout = QFrame(self)
+            checkout.setObjectName("invoiceSummaryPane")
+            checkout_layout = QVBoxLayout(checkout)
+            checkout_layout.setContentsMargins(0, 0, 0, 0)
+            checkout_layout.setSpacing(0)
+            checkout_layout.addWidget(payment_bar)
+            checkout_layout.addWidget(footer)
+            footer.layout().setContentsMargins(8, 2, 8, 4)
+            self.grid.addWidget(checkout, 1, 0)
             self.payment_bar.installEventFilter(self)
         self._reflow()
 
@@ -226,7 +234,8 @@ class InvoiceWorkspace(QWidget):
                 if self.payment_bar is None:
                     self._main_layout.addWidget(self.summary)
                 self.grid.addWidget(self.primary_area, 0, 0)
-                self.grid.addWidget(self.footer, 2 if self.payment_bar is not None else 1, 0)
+                if self.payment_bar is None:
+                    self.grid.addWidget(self.footer, 1, 0)
             self.footer.show()
             if self.payment_bar is None:
                 self.summary.show()

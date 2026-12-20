@@ -353,7 +353,9 @@ class PurchaseForm(QWidget):
             can_new=lambda: self.session.can("suppliers.manage"),
         )
 
-        body.addWidget(party_field(self.sup_search))
+        supplier_field = party_field(self.sup_search)
+        supplier_field.setMaximumWidth(380)
+        body.addWidget(supplier_field)
 
         self._received_date = date.today().isoformat()
         entry_no_preview = purchasing.next_number_preview(self.session.con)
@@ -371,7 +373,7 @@ class PurchaseForm(QWidget):
         self.extra_box = FoldableDetails(
             [("رقم فاتورة المورد", self.inv_no), ("تاريخ فاتورة المورد", self.inv_date),
              ("ملاحظة", self.notes)],
-            "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
+            "تفاصيل ▾", self._extra_summary_text, stretches=(2, 2, 3))
         self.vat_details_btn = self.extra_box.add_detail_action("تفاصيل الضريبة", self._edit_vat_details)
         self.vat_details_btn.setVisible(self._vat_enabled)
         self.extra_toggle = self.extra_box.toggle
@@ -381,38 +383,27 @@ class PurchaseForm(QWidget):
         body.addWidget(self.extra_box)
         head.setStretch(2, 0)
         head.addWidget(self.party_info, 1)
-        self.extra_box.layout().addWidget(self.entry_no, 2, 0)
-        self.extra_box.layout().addWidget(self.recv_date, 2, 1)
+        head.addWidget(self.entry_no)
+        head.addWidget(self.recv_date)
         main_col.addWidget(box)
 
         # ---- Card 2: Invoice lines ----
         ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases", compact=True)
 
         # Item count chip in card header (we'll update it)
-        self.details_toggle = QPushButton("تفاصيل إضافية")
-        self.details_toggle.setObjectName("link")
-        self.details_toggle.setCheckable(True)
-        ihead_w.addWidget(self.details_toggle)
+        self.details_toggle = self.extra_toggle
         self._line_count_lbl = muted("0 سطر")
-        ihead_w.addWidget(self._line_count_lbl)
-
-        # Item search — picking a result adds it straight to the lines below
-        item_search_row = QHBoxLayout()
-        item_search_row.setSpacing(8)
+        ihead_w.parentWidget().hide()
         self.item_search = ItemSearch(self, lambda: ("tire", "battery"))
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-
-        new_item_btn = QPushButton("صنف جديد")
-        new_item_btn.clicked.connect(self.item_search.new_item)
-        item_search_row.addWidget(self.item_search, 1)
-        item_search_row.addWidget(new_item_btn)
-        ibody.addLayout(item_search_row)
+        ibody.addWidget(self.item_search.invoice_controls(
+            (("الكل", None), ("إطارات", "tire"), ("بطاريات", "battery")), on_new=True, count=self._line_count_lbl))
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
             ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي", ""),
-            purchase=True)
+            purchase=True, compact_invoice=True)
         self._rows_container = self._line_table.rows
         ibody.addWidget(self._line_table, 1)
 
@@ -472,10 +463,11 @@ class PurchaseForm(QWidget):
         footer.addWidget(self.total_box)
 
         # Keep payment outside the scrolling detail fields.
-        payment_bar = QFrame()
-        payment_bar.setObjectName("invoiceFooter")
+        payment_bar = QWidget()
         pay_grid = QGridLayout(payment_bar)
-        pay_grid.setHorizontalSpacing(10)
+        pay_grid.setContentsMargins(8, 2, 8, 0)
+        pay_grid.setHorizontalSpacing(8)
+        pay_grid.setVerticalSpacing(2)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
         # Keeps the approved summary column width regardless of the account names.
@@ -488,11 +480,15 @@ class PurchaseForm(QWidget):
                 locked.setEnabled(False)
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
         pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
-        pay_grid.addWidget(field("من", self.pay_method), 0, 1)
+        pay_grid.addWidget(field("الدفع من", self.pay_method), 0, 1)
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
         pay_grid.addWidget(self._rem_lbl, 0, 2)
         pay_grid.setColumnStretch(2, 1)
+        self._applied_purchase = muted("")
+        self._applied_purchase.setWordWrap(True)
+        self._applied_purchase.hide()
+        pay_grid.addWidget(self._applied_purchase, 1, 0, 1, 3)
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
@@ -658,6 +654,7 @@ class PurchaseForm(QWidget):
     # ---------- Item search ----------
     # ---------- Lines: one self-contained row per item, added on pick ----------
     def _add_row(self, item_id: int, kind: str, name: str) -> None:
+        self.item_search.close_browse()
         row_w = QWidget()
         h = self._line_table.purchase_row_layout(row_w)
 
@@ -719,6 +716,7 @@ class PurchaseForm(QWidget):
         h.addWidget(cost_w, 1, Qt.AlignmentFlag.AlignTop)
 
         dot_edit = ltr_edit("WWYY")
+        dot_edit.setObjectName("invoiceDot")
         if kind == "battery":
             policy = dot_edit.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
@@ -755,6 +753,7 @@ class PurchaseForm(QWidget):
         del_btn.setFixedSize(30, 30)
         del_btn.setToolTip("حذف السطر")
         h.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignTop)
+        row_w._invoice_requires_dot = kind == "tire"
         self._line_table.register_purchase_row(row_w)
 
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
@@ -986,6 +985,16 @@ class PurchaseForm(QWidget):
                 self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
             else:
                 self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+        applied = []
+        if self._vat_enabled and self._vat_mode in ("inclusive", "exclusive"):
+            applied.append("الضريبة: " + self.tax.text())
+        if allocations is not None:
+            if invoice_discount:
+                applied.append("خصم: " + ltr(fmt(invoice_discount)))
+            if freight_amount:
+                applied.append("شحن: " + ltr(fmt(freight_amount)))
+        self._applied_purchase.setText(" · ".join(applied))
+        self._applied_purchase.setVisible(bool(applied))
         self.total_box.setEnabled(self._can_fill_exact_payment())
         self._line_table.sync_columns()
 

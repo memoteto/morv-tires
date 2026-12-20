@@ -32,7 +32,7 @@ class FixedInvoiceSummaryTest(PosFixture):
             item_id = self.con.execute(
                 "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
                 "VALUES (?,?,?,?,1000,1000,1000)",
-                (kind, f"FIX-{i}", f"Test {i}", f"test {i}")).lastrowid
+                (kind, f"FIX-{kind}-{i}", f"Test {i}", f"test {i}")).lastrowid
             ids.append(item_id)
 
         win = MainWindow(self.session, self.app)
@@ -91,6 +91,25 @@ class FixedInvoiceSummaryTest(PosFixture):
         self.assertEqual(observations[0], observations[1], f"{marker}: moved with scroll")
         self.assertEqual(observations[0], observations[2], f"{marker}: moved on return")
         self.assertIsNone(page.posted)
+
+    def test_normal_desktop_shows_five_rows_without_sacrificing_payment(self):
+        from PySide6.QtCore import QPoint, QRect
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                win, page = self.invoice(purchase=purchase)
+                page.extra_toggle.setChecked(False)
+                win.resize(1366, 768)
+                self.settle()
+                area = page.invoice_layout.primary_area
+                viewport = area.viewport()
+                visible_rows = sum(viewport.rect().contains(
+                    QRect(row["widget"].mapTo(viewport, QPoint()), row["widget"].size()))
+                    for row in page._rows)
+                self.assertGreaterEqual(visible_rows, 5)
+                self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(self.visible_inside_page(page, page.post_btn))
+                field = page.paid if purchase else page.pay1_received
+                self.assertTrue(self.visible_inside_page(page, field))
 
     def test_sale_approval_controls_remain_visible(self):
         _, page = self.invoice()

@@ -1,6 +1,6 @@
 """Shared invoice line columns with aligned cells and flexible item names."""
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
 
 from morv.ui.discount_input import AmountOrPercentRow
 from morv.ui.tokens import LAYOUT
@@ -23,9 +23,11 @@ class InvoiceLineTable(QWidget):
     """Only the name column stretches; all other columns share measured widths."""
 
     def __init__(self, headings, *, purchase=False, dot_column=False, scroll_rows=False,
-                 measured_numeric=False):
+                 measured_numeric=False, compact_invoice=False):
         super().__init__()
         self.purchase = purchase
+        self.compact_invoice = compact_invoice
+        self.dot_index = 4 if purchase else 2 if dot_column else None
         self.measured_numeric = measured_numeric
         # A sale may carry one fixed-width DOT column right after the name; indexes below shift by it.
         self.lead = 1 if dot_column else 0
@@ -53,6 +55,8 @@ class InvoiceLineTable(QWidget):
                 label.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
             head.addWidget(label, 1 if column == 1 else 0)
             self.headers.append(label)
+        if self.compact_invoice and purchase:
+            self._move_purchase_dot(head, self.headers[4])
         outer.addWidget(header)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(LAYOUT["invoice_line_row_gap"])
@@ -106,9 +110,16 @@ class InvoiceLineTable(QWidget):
         secondary.hide()
         return widget._invoice_primary
 
+    @staticmethod
+    def _move_purchase_dot(layout, dot):
+        layout.removeWidget(dot)
+        layout.insertWidget(2, dot, 0, Qt.AlignmentFlag.AlignTop)
+
     def register_purchase_row(self, widget):
         primary = widget._invoice_primary
         widget._invoice_cells = tuple(primary.itemAt(i).widget() for i in range(primary.count()))
+        if self.compact_invoice:
+            self._move_purchase_dot(primary, widget._invoice_cells[4])
         self._place_adjustments(widget)
 
     def _place_adjustments(self, widget):
@@ -181,7 +192,9 @@ class InvoiceLineTable(QWidget):
         if self.lead:
             moves.insert(0, (widget._invoice_cells[2], widget._invoice_dot_label, self.compact_sale_dot))
         for cell, label, compact in moves:
-            label.setVisible(compact)
+            required = (not self.compact_invoice or label is not widget._invoice_dot_label
+                        or getattr(widget, "_invoice_requires_dot", True))
+            label.setVisible(compact and required)
             if compact == (secondary.indexOf(cell) >= 0):
                 continue
             restore_focus = cell.hasFocus()
@@ -193,7 +206,7 @@ class InvoiceLineTable(QWidget):
                 align = (Qt.AlignmentFlag.AlignVCenter if widget._invoice_details is not None
                          else Qt.AlignmentFlag.AlignTop)
                 primary.insertWidget(self._primary_index(widget, cell), cell, 0, align)
-            cell.show()
+            cell.setVisible(required)
             if restore_focus:
                 cell.setFocus()
         details = widget._invoice_details
@@ -275,8 +288,8 @@ class InvoiceLineTable(QWidget):
             labels += (cells[6].layout().itemAt(1).widget(),)  # calculated freight share
         elif self.sale_tax_visible:
             labels += (cells[5 + self.lead],)
-        if self.lead:
-            labels += (cells[2],)                    # The DOT button keeps the height of the price field
+        if self.lead or (self.compact_invoice and self.purchase):
+            labels += (cells[self.dot_index],)
         for label in labels:
             if label.minimumHeight() != height or label.maximumHeight() != height:
                 label.setFixedHeight(height)
@@ -321,6 +334,12 @@ class InvoiceLineTable(QWidget):
         for cells in cells_by_row[1:]:
             widths[0] = max(widths[0], self._text_width(cells[0], cells[0].text()) + 2)
             qty = cells[qty_col]
+            if self.compact_invoice:
+                spin = qty.findChild(QSpinBox)
+                spin.setObjectName("invoiceQuantity")
+                measured = self._text_width(spin, str(spin.maximum())) + 12
+                if spin.width() != measured or spin.minimumWidth() != measured:
+                    spin.setFixedWidth(measured)
             quantity_width = (max(self._text_width(qty, value) for value in ('999999', qty.text()[:17])) + inset
                               if self.measured_numeric else qty.minimumSizeHint().width())
             widths[qty_col] = max(widths[qty_col], quantity_width)
@@ -355,6 +374,13 @@ class InvoiceLineTable(QWidget):
                 widths[tax_col] = max(widths[tax_col], self._text_width(cells[tax_col], cells[tax_col].text()) + 4)
             widths[total] = max(widths[total], self._text_width(cells[total], cells[total].text()) + 4)
 
+        has_dot = (not self.compact_invoice or any(getattr(w, "_invoice_requires_dot", True)
+                                                   for w in purchase_rows + sale_rows))
+        if self.dot_index is not None:
+            if self.compact_invoice:
+                widths[self.dot_index] = max(widths[self.dot_index], DOT_COLUMN_WIDTH)
+            if self.purchase:
+                self.headers[self.dot_index].setVisible(has_dot)
         name_min = max(widths[1], max(widths[price_col], widths[disc_col], widths[total])
                        + LAYOUT["invoice_line_name_icon_space"])
         if self.purchase:
@@ -371,7 +397,7 @@ class InvoiceLineTable(QWidget):
             wide_min = (sum(widths) - widths[1] + name_min + 2 * LAYOUT["invoice_line_margin"]
                         + (len(widths) - 1) * LAYOUT["invoice_line_column_gap"])
             self.sale_min_width = wide_min
-            self.compact_sale_dot = bool(self.lead) and 0 < self._discount_budget < wide_min
+            self.compact_sale_dot = bool(self.lead) and has_dot and 0 < self._discount_budget < wide_min
             if self.compact_sale_dot:
                 wide_min -= widths[2] + LAYOUT["invoice_line_column_gap"]
             compound_discount = any(isinstance(cells[disc_col], AmountOrPercentRow)
@@ -379,7 +405,7 @@ class InvoiceLineTable(QWidget):
             self.compact_sale_discount = (self.sale_tax_visible or compound_discount) and wide_min > self._discount_budget
             self.headers[disc_col].setVisible(not self.compact_sale_discount)
             if self.lead:
-                self.headers[2].setVisible(not self.compact_sale_dot)
+                self.headers[2].setVisible(has_dot and not self.compact_sale_dot)
             for widget in sale_rows:
                 self._place_sale_compact(widget)
         for cells in cells_by_row:
@@ -393,6 +419,15 @@ class InvoiceLineTable(QWidget):
                         cell.setMinimumWidth(name_min)
                 elif cell.minimumWidth() != widths[column] or cell.maximumWidth() != widths[column]:
                     cell.setFixedWidth(widths[column])
+        if self.compact_invoice and self.dot_index is not None:
+            for widget in purchase_rows + sale_rows:
+                dot = widget._invoice_cells[self.dot_index]
+                needed = getattr(widget, "_invoice_requires_dot", True)
+                policy = dot.sizePolicy()
+                if policy.retainSizeWhenHidden() != (has_dot and not needed and not self.compact_sale_dot):
+                    policy.setRetainSizeWhenHidden(has_dot and not needed and not self.compact_sale_dot)
+                    dot.setSizePolicy(policy)
+                dot.setVisible(needed)
         for cells in cells_by_row[1:]:
             self._align_row_height(cells)
         if self.purchase:
