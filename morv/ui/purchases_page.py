@@ -554,8 +554,7 @@ class PurchaseForm(QWidget):
     def _pick_supplier(self, sup_id: int, name: str, mobile: str) -> None:
         changed = self._supplier_id != sup_id
         if self._vat_enabled and changed:
-            has_exceptions = (self._vat_details is not None or self._vat_freight
-                              or any("vat_override" in row for row in self._rows))
+            has_exceptions = self._vat_details is not None or self._has_applied_vat_overrides()
             if has_exceptions and not ask(
                 self, "تغيير المورد", "سيُلغى تخصيص ضريبة هذه الفاتورة عند تغيير المورد. هل تريد المتابعة؟",
             ):
@@ -621,12 +620,23 @@ class PurchaseForm(QWidget):
             self._vat_details.notice.show_message("اعتمد استثناءات الضريبة أو ألغها قبل تغيير المعاملة.", "warn")
             self._vat_details.apply_btn.setFocus()
             return
-        self._set_vat_mode(self.vat_mode.currentData())
-        if self._vat_mode not in ("inclusive", "exclusive"):
+        mode = self.vat_mode.currentData()
+        if mode not in ("inclusive", "exclusive") and self._has_applied_vat_overrides():
+            self._set_vat_mode(self._vat_mode)
+            if not ask(
+                self, "تغيير معاملة الضريبة",
+                "سيُلغى تخصيص ضريبة هذه الفاتورة عند تغيير المعاملة. هل تريد المتابعة؟",
+            ):
+                return
+        self._set_vat_mode(mode)
+        if mode not in ("inclusive", "exclusive"):
             self._reset_vat_overrides()
         self._refresh_vat_costs()
         self.extra_box.refresh()
         self._on_row_changed()
+
+    def _has_applied_vat_overrides(self):
+        return self._vat_freight or any("vat_override" in row for row in self._rows)
 
     def _reset_vat_overrides(self):
         self._vat_freight = False
@@ -693,7 +703,7 @@ class PurchaseForm(QWidget):
         if taxable and any(rate is None or (rate and eligible is None)
                            for rate, eligible in (self._line_vat(row) for row in self._rows)):
             note = "أكمل إعدادات الضريبة أو افتح «استثناءات الضريبة»."
-        elif taxable and (self._vat_freight or any("vat_override" in row for row in self._rows)):
+        elif taxable and self._has_applied_vat_overrides():
             note = "استثناءات ضريبية مطبّقة"
         self.vat_status_note.setText(note)
         self.vat_status_note.setVisible(bool(note))

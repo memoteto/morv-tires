@@ -738,6 +738,8 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(self.invoices(), 0)
 
     def test_no_tax_clears_applied_freight_and_rate_exceptions(self):
+        from unittest.mock import patch
+
         from morv.infra import ledger
 
         self._configure_supplier_vat("registered", deductible=True)
@@ -752,7 +754,10 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertTrue(dlg._vat_kwargs()["freight_taxable"])
         self.assertEqual(row["vat_override"], (500, True))
         self.assertIn("1,155.00", dlg._total_lbl.text())
-        dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("none"))
+        with patch("morv.ui.purchases_page.ask", return_value=True) as confirm:
+            dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("none"))
+        confirm.assert_called_once()
+        self.assertEqual(dlg.vat_mode.currentData(), "none")
         self.assertNotIn("vat_override", row)
         self.assertFalse(dlg._vat_freight)
         self.assertIn("1,100.00", dlg._total_lbl.text())
@@ -764,6 +769,65 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIsNotNone(dlg.posted)
         self.assertEqual(dlg.posted.total, 124000)
         self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
+
+    def test_cancel_preserves_applied_purchase_vat_overrides_and_total(self):
+        from unittest.mock import patch
+
+        self._configure_supplier_vat("registered", deductible=True)
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "1000")
+        dlg.ship.setText("100")
+        dlg._edit_vat_details()
+        panel = dlg._vat_details
+        panel.freight.setChecked(True)
+        panel.editors[0][1].setText("5")
+        panel.apply_btn.click()
+        old_mode = dlg.vat_mode.currentData()
+        total = dlg._total_lbl.text()
+
+        def reject(*_args):
+            self.assertEqual(dlg.vat_mode.currentData(), old_mode)
+            self.assertEqual(row["vat_override"], (500, True))
+            self.assertTrue(dlg._vat_kwargs()["freight_taxable"])
+            return False
+
+        for mode in ("none", "unknown"):
+            with self.subTest(mode=mode), patch("morv.ui.purchases_page.ask", side_effect=reject) as confirm:
+                dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData(mode))
+                confirm.assert_called_once()
+                self.assertEqual(dlg.vat_mode.currentData(), old_mode)
+                self.assertEqual(row["vat_override"], (500, True))
+                self.assertTrue(dlg._vat_kwargs()["freight_taxable"])
+                self.assertEqual(dlg._total_lbl.text(), total)
+        self.assertEqual(self.invoices(), 0)
+
+        with patch("morv.ui.purchases_page.ask", return_value=True) as confirm:
+            dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("unknown"))
+        confirm.assert_called_once()
+        self.assertEqual(dlg.vat_mode.currentData(), "unknown")
+        self.assertNotIn("vat_override", row)
+        self.assertFalse(dlg._vat_freight)
+        self.assertEqual(dlg._total_lbl.text(), "—")
+        self.assertEqual(self.invoices(), 0)
+
+    def test_purchase_vat_mode_switch_only_confirms_when_discarding_overrides(self):
+        from unittest.mock import patch
+
+        self._configure_supplier_vat("registered", deductible=True)
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "1000")
+        with patch("morv.ui.purchases_page.ask") as confirm:
+            dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("none"))
+            dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("inclusive"))
+            self.assertEqual(dlg.vat_mode.currentData(), "inclusive")
+            dlg._edit_vat_details()
+            panel = dlg._vat_details
+            panel.editors[0][1].setText("5")
+            panel.apply_btn.click()
+            dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("exclusive"))
+            self.assertEqual(dlg.vat_mode.currentData(), "exclusive")
+            self.assertEqual(row["vat_override"], (500, True))
+        confirm.assert_not_called()
 
     def test_supplier_folded_details_restore_compact_height(self):
         """A supplier opened expanded must shrink to the same size as a fresh folded form."""
