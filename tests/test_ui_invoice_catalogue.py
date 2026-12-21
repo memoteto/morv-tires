@@ -47,9 +47,16 @@ class InvoiceCatalogueTest(PosFixture):
             self.assertEqual(len(counters), 1)
             counter = counters[0]
             self.assertEqual(counter.objectName(), "muted")
-            self.assertIs(counter.parentWidget(), form._line_table)
-            self.assertLess(form._line_table.headers[0].mapTo(form, QPoint()).y(),
-                            counter.mapTo(form, QPoint()).y())
+            self.assertFalse(counter.wordWrap())
+            self.assertGreaterEqual(counter.contentsRect().width(), counter.fontMetrics().horizontalAdvance(counter.text()))
+            self.assertFalse(form._line_table.isAncestorOf(counter))
+            frame = counter.parentWidget().layout().itemAt(0).widget()
+            self.assertTrue(frame.isAncestorOf(form._line_table))
+            self.assertIs(counter.parentWidget().layout().itemAt(1).widget(), counter)
+            bottom = frame.mapTo(form, QPoint(0, frame.height())).y()
+            top = counter.mapTo(form, QPoint()).y()
+            self.assertLessEqual(bottom, top)
+            self.assertLess(top, form.invoice_layout.summary.mapTo(form, QPoint()).y())
             for row in form._rows:
                 self.assertLess(row["widget"].mapTo(form, QPoint()).y(),
                                 counter.mapTo(form, QPoint()).y())

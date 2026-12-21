@@ -174,8 +174,6 @@ class PosPage(QWidget):
         self.tax_inclusive = QCheckBox("شامل الضريبة")
         self.tax_inclusive.setChecked(True)
         self.tax_inclusive.setToolTip("محدد: الضريبة ضمن السعر. غير محدد: تضاف إلى السعر.")
-        self.no_tax_chip.setVisible(not self._tax_enabled)
-        self.tax_inclusive.setVisible(self._tax_enabled)
         self.tax_inclusive.toggled.connect(self._refresh_total)
         self.subtotal_label = QLabel()
         self.invoice_disc = ltr_edit("0.00")
@@ -194,18 +192,21 @@ class PosPage(QWidget):
         self.discount_caption = self.discount_row.layout().itemAt(0).widget()
         self.before_tax_value = QLabel()
         self.before_tax_row = kv_row("الإجمالي قبل الضريبة", self.before_tax_value, compact=True)
-        self.before_tax_row.setVisible(self._tax_enabled)
         self.tax_value = QLabel()
         self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value, compact=True)
         self.tax_caption = self.tax_row.layout().itemAt(0).widget()
-        self.tax_row.setVisible(self._tax_enabled)
         self.summary_footer = InvoiceFooter()
         self.total_box = InvoiceAmount("الإجمالي النهائي")
         self.total_label = self.total_box.value
         self._payment_section()
-        return InvoiceWorkspace.editor_summary(
-            self.no_tax_chip, self.tax_inclusive, subtotal, self.discount_row,
-            self.before_tax_row, self.tax_row)
+        summary = InvoiceWorkspace.editor_summary(
+            subtotal, self.discount_row, self.tax_inclusive, self.before_tax_row,
+            self.tax_row, self.no_tax_chip)
+        self.no_tax_chip.setVisible(not self._tax_enabled)
+        self.tax_inclusive.setVisible(self._tax_enabled)
+        self.before_tax_row.setVisible(self._tax_enabled)
+        self.tax_row.setVisible(self._tax_enabled)
+        return summary
 
     def _payment_section(self) -> None:
         self.split_btn = QPushButton("تقسيم الدفع على وسيلتين")

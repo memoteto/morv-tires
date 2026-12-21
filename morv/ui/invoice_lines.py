@@ -77,10 +77,13 @@ class InvoiceLineTable(QWidget):
             self.rows_area.verticalScrollBar().rangeChanged.connect(self._queue_column_sync)
         self.sync_columns()
 
-    def add_counts(self):
-        self._counts = muted("")
-        self.layout().addWidget(self._counts)
-        self.update_counts(())
+    def counts_widget(self):
+        if not hasattr(self, "_counts"):
+            self._counts = muted("")
+            self._counts.setWordWrap(False)
+            self._counts.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
+            self.update_counts(())
+        return self._counts
 
     def update_counts(self, rows):
         item_ids, pieces = set(), 0

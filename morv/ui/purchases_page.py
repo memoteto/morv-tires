@@ -34,7 +34,7 @@ from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
-from morv.ui.widgets import (DateEdit, InvoiceAmount, InvoiceFooter, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceAmount, InvoiceFooter, chip, confirm_discard_invoice, deferred_button, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
@@ -393,7 +393,6 @@ class PurchaseForm(QWidget):
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
         self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad, compact=True)
-        self.tax_row.setVisible(self._vat_enabled)
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()
@@ -411,8 +410,9 @@ class PurchaseForm(QWidget):
         self.freight_basis.setMaximumWidth(175)
         self.freight_basis_field = InvoiceWorkspace.payment_input("توزيع الشحن", self.freight_basis)
         self.freight_basis_field.hide()
-        sbox = InvoiceWorkspace.editor_summary(subtotal, self.tax_row, discount, shipping,
-                                               self.freight_basis_field)
+        sbox = InvoiceWorkspace.editor_summary(subtotal, discount, shipping,
+                                               self.freight_basis_field, self.tax_row)
+        self.tax_row.setVisible(self._vat_enabled)
 
         self.summary_footer = InvoiceFooter()
         self._preview_payable: int | None = None

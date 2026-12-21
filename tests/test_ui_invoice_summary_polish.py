@@ -39,6 +39,16 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         card = area.summary.findChild(QFrame, "card")
         self.assertIsNotNone(card)
         self.assertTrue(area.primary_area.widget().isAncestorOf(card))
+        from PySide6.QtWidgets import QPushButton
+        toggle, = [button for button in card.findChildren(QPushButton)
+                   if button.text() == "تفاصيل الفاتورة"]
+        counter = page._line_table.counts_widget()
+        toggle.click()
+        self.settle()
+        self.assertTrue(counter.isVisibleTo(page))
+        self.assertFalse(page._line_table.isAncestorOf(counter))
+        toggle.click()
+        self.settle()
         table = page._line_table
         self.assertGreaterEqual(card.mapTo(area, QPoint()).y(),
                                 table.mapTo(area, QPoint(0, table.height())).y())

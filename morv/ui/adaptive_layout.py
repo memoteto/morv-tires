@@ -119,7 +119,6 @@ class InvoiceWorkspace(QWidget):
     def editor_lines(search, table, *, kinds, empty, tier=None):
         labels = {"tire": "إطارات", "battery": "بطاريات", "service": "خدمات"}
         box, body, _ = section_card(None, "purchases", editor=True)
-        table.add_counts()
         controls = QHBoxLayout()
         controls.setSpacing(8)
         controls.addWidget(search, 1)
@@ -130,7 +129,13 @@ class InvoiceWorkspace(QWidget):
         table.rows.addWidget(empty)
         # Keep invoice lines at the top when there are only a few items.
         table.rows.addStretch(1)
-        return box
+        editor = QWidget()
+        layout = QVBoxLayout(editor)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(box, 1)
+        layout.addWidget(table.counts_widget())
+        return editor
 
     @staticmethod
     def editor_summary(*fields):
@@ -139,8 +144,9 @@ class InvoiceWorkspace(QWidget):
         toggle.setObjectName("link")
         toggle.setCheckable(True)
         toggle.setChecked(True)
-        details = AdaptiveFields(fields, minimum_width=0, max_columns=5, horizontal_spacing=12,
+        details = AdaptiveFields(fields, minimum_width=0, max_columns=5, horizontal_spacing=8,
                                  vertical_spacing=4, fit_individual_columns=True)
+        details.grid.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
         toggle.toggled.connect(details.setVisible)
         body.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
         body.addWidget(details)
@@ -300,6 +306,7 @@ class InvoiceWorkspace(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.primary_area.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_primary_viewport()
             self._queue_reflow()
         if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.FontChange, QEvent.Type.StyleChange):
             self._queue_reflow()
@@ -377,10 +384,18 @@ class InvoiceWorkspace(QWidget):
         self.grid.setColumnMinimumWidth(0, left if columns == 2 else 0)
         self.grid.setColumnMinimumWidth(1, right if columns == 2 else 0)
         if self.payment_link is not None:
-            view = self.primary_area.viewport().width()
-            host = self.primary_area.widget()
-            if host.minimumSizeHint().width() <= view < host.width():
-                host.resize(view, host.height())
+            self._fit_primary_viewport()
+
+    def _fit_primary_viewport(self):
+        view = self.primary_area.viewport().width()
+        host = self.primary_area.widget()
+        minimum = max(host.minimumWidth(), host.minimumSizeHint().width())
+        # Keep Qt from restoring the pre-scrollbar width; preserve real overflow for diagnostics.
+        limit = view if 0 < view and minimum <= view else 16777215
+        if host.maximumWidth() != limit:
+            host.setMaximumWidth(limit)
+        if minimum <= view < host.width():
+            host.resize(view, host.height())
         self.grid.activate()
 
 
