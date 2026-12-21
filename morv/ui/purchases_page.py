@@ -856,7 +856,9 @@ class PurchaseForm(QWidget):
             row["num_lbl"].setText(str(i))
 
     def _on_freight_basis_changed(self) -> None:
-        self.freight_basis_field.setVisible(self._has_positive_freight())
+        visible = self._has_positive_freight()
+        self.freight_basis_field.setVisible(visible)
+        self._line_table.set_purchase_freight_visible(visible)
         manual = self._freight_basis() == "manual"
         for row in self._rows:
             row["freight_edit"].setVisible(manual)

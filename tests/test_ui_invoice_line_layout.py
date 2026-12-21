@@ -107,12 +107,14 @@ class InvoiceLineLayoutTest(PosFixture):
     def test_purchase_names_wrap_and_have_priority(self):
         self.check_names(True)
 
-    def check_alignment(self, purchase):
+    def check_alignment(self, purchase, freight=False):
         from PySide6.QtCore import QPoint
 
         win, page = self.invoice(purchase)
         price_key = "cost_edit" if purchase else "price_edit"
         if purchase:
+            if freight:
+                page.ship.setText("100")
             headings = ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي")
         else:
             headings = ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي")
@@ -146,6 +148,10 @@ class InvoiceLineLayoutTest(PosFixture):
                         self.assertFalse(header.isVisibleTo(page))
                         self.assertTrue(cell.isVisibleTo(page))
                         continue
+                    if purchase and i == 6 and not freight:
+                        self.assertFalse(header.isVisibleTo(page))
+                        self.assertFalse(cell.isVisibleTo(page))
+                        continue
                     if purchase and ((i == 5 and page._line_table.compact_discount)
                                      or (i == 6 and page._line_table.compact_freight)):
                         self.assertFalse(header.isVisibleTo(page))
@@ -160,6 +166,9 @@ class InvoiceLineLayoutTest(PosFixture):
 
     def test_purchase_headers_and_rows_share_column_edges(self):
         self.check_alignment(True)
+
+    def test_purchase_headers_and_rows_share_column_edges_with_freight(self):
+        self.check_alignment(True, freight=True)
 
     def test_sale_vat_column_aligns_and_disappears_when_disabled(self):
         from PySide6.QtCore import QPoint
