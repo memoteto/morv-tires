@@ -1,0 +1,5 @@
+source_ref=phase-supplier-vat-inline
+source_sha=b8dee66f04eaf98747cdfc589db1a0078c6507a6
+checkout_sha=b8dee66f04eaf98747cdfc589db1a0078c6507a6
+run_id=50817716634
+run_attempt=1
