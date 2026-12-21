@@ -67,8 +67,6 @@ class InvoiceLineLayoutTest(PosFixture):
         win, page = self.invoice(purchase)
         win.resize(1366, 768)
         self.settle()
-        page.item_search.catalogue_toggle.click()
-        self.settle()
         self.assertEqual(page.invoice_layout.columns, 2, "POS5_LONG_NAME_REFLOW")
         self.fits(page.invoice_layout, "POS5_MEDIUM_CLIP")
         self.approval_reachable(page, page.invoice_layout)

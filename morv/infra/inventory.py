@@ -42,26 +42,6 @@ def available_lots(con, item_id: int) -> list:
                        "WHERE item_id=? AND qty_on_hand > 0 " + _LOT_ORDER, (item_id,)).fetchall()
 
 
-def catalogue_dots(con, item_ids) -> dict[int, list[str]]:
-    """Return up to four eligible DOTs per shown item in the engine's lot order."""
-    ids = tuple(dict.fromkeys(item_ids))
-    if not ids:
-        return {}
-    placeholders = ",".join("?" for _ in ids)
-    rows = con.execute(
-        "WITH unique_lots AS (SELECT item_id, dot, mfg_key, received_date, id, "
-        "ROW_NUMBER() OVER (PARTITION BY item_id, dot " + _LOT_ORDER + ") AS duplicate_rank "
-        f"FROM stock_lots WHERE item_id IN ({placeholders}) AND qty_on_hand > 0 "
-        "AND dot IS NOT NULL AND dot != ''), "
-        "ranked AS (SELECT item_id, dot, ROW_NUMBER() OVER "
-        "(PARTITION BY item_id " + _LOT_ORDER + ") AS rn FROM unique_lots WHERE duplicate_rank=1) "
-        "SELECT item_id, dot FROM ranked WHERE rn <= 4 ORDER BY item_id, rn", ids)
-    result = {}
-    for item_id, dot in rows:
-        result.setdefault(item_id, []).append(dot)
-    return result
-
-
 def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     """Public gate over the issue path's own validation, so no caller re-implements it."""
     return _check_picks(con, item_id, qty, picks)
