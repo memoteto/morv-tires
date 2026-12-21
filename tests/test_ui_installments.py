@@ -840,8 +840,10 @@ class PosToContractTest(unittest.TestCase):
         idx = p.pay1_method.findData("installment")
         self.assertGreaterEqual(idx, 0)
         p.pay1_method.setCurrentIndex(idx)
-        self.assertFalse(p.pay_box.isVisibleTo(p))
-        self.assertFalse(p.split_btn.isVisibleTo(p))
+        for control in (p.cash_box, *p._split_fields, p.pay1_ref, p.pay2_ref, p.split_btn):
+            self.assertFalse(control.isVisibleTo(p), control.accessibleName())
+        self.assertTrue(p.total_box.isVisibleTo(p))
+        self.assertFalse(p.total_box.isEnabled())
         self.assertTrue(p.instalment_hint.isVisibleTo(p))
 
     def _service_item_id(self):

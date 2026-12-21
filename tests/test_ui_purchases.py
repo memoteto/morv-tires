@@ -543,6 +543,35 @@ class PurchasesUiTest(unittest.TestCase):
         with patch.object(PurchaseVatDialog, "exec", confirm):
             dlg._edit_vat_details()
 
+    def test_vat_mode_by_counts_opens_existing_dialog_without_switching_tabs(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QDialog
+        from morv.ui.purchase_vat import PurchaseVatDialog
+
+        self._configure_supplier_vat("registered", inclusive=True)
+        form = self.dialog()
+        counts = form._line_table.counts_widget()
+        button = form.vat_details_btn
+        self.assertIs(button.parentWidget(), counts.parentWidget())
+        self.assertTrue(button.isVisibleTo(form))
+        self.assertFalse(form.extra_box.isVisibleTo(form))
+        self.assertIn("شاملة", button.text())
+        before = self.con.total_changes
+
+        def select_exclusive(dialog):
+            self.assertEqual(dialog.mode.currentData(), "inclusive")
+            dialog.mode.setCurrentIndex(dialog.mode.findData("exclusive"))
+            dialog.save()
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(PurchaseVatDialog, "exec", select_exclusive):
+            button.click()
+        self.assertEqual(form._vat_mode, "exclusive")
+        self.assertIn("غير شاملة", button.text())
+        self.assertFalse(form.extra_box.isVisibleTo(form))
+        self.assertEqual(self.con.total_changes, before)
+
     def test_exclusive_supplier_tax_preview_and_posting_match(self):
         from PySide6.QtWidgets import QLabel
         from morv.infra import inventory, ledger, purchase_view, suppliers

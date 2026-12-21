@@ -360,9 +360,7 @@ class PurchaseForm(QWidget):
         self.extra_box = FoldableDetails(
             [("رقم فاتورة المورد", self.inv_no), ("تاريخ فاتورة المورد", self.inv_date),
              ("ملاحظة", self.notes)],
-            "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
-        self.vat_details_btn = self.extra_box.add_detail_action("تفاصيل الضريبة", self._edit_vat_details)
-        self.vat_details_btn.setVisible(self._vat_enabled)
+            "بيانات المورد والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
         self.party_info = PartyInfoStrip(self.extra_box)
@@ -411,9 +409,11 @@ class PurchaseForm(QWidget):
         self.freight_basis_field.hide()
         for field in (discount, shipping, self.freight_basis_field):
             field.layout().setAlignment(Qt.AlignmentFlag.AlignLeading)
-        self.tax_status = chip("")
-        self.tax_status.setToolTip("وضع الضريبة في الفاتورة؛ التعديل من تفاصيل الضريبة")
-        self.party_info.add_invoice_status(self._line_table, self.tax_status)
+        no_tax = chip(VAT_MODES["none"])
+        self.party_info.add_invoice_status(self._line_table, no_tax)
+        self.vat_details_btn = self.party_info.add_invoice_status_action("تفاصيل الضريبة", self._edit_vat_details)
+        no_tax.setVisible(not self._vat_enabled)
+        self.vat_details_btn.setVisible(self._vat_enabled)
         sbox = InvoiceWorkspace.editor_summary(subtotal, discount, self.tax_row, shipping, self.freight_basis_field)
         self.tax_row.setVisible(self._vat_enabled)
 
@@ -534,8 +534,6 @@ class PurchaseForm(QWidget):
             parts.append(ltr(self.inv_date.text()))
         if self.notes.text().strip():
             parts.append("ملاحظة")
-        if self._vat_enabled:
-            parts.append(VAT_MODES[self._vat_mode])
         return " · ".join(parts)
 
     def _last_cost_for_mode(self, item_id):
@@ -879,7 +877,7 @@ class PurchaseForm(QWidget):
         return lines, None
 
     def _refresh_summary(self) -> None:
-        self.tax_status.setText(VAT_MODES[self._vat_mode] if self._vat_enabled else VAT_MODES["none"])
+        self.vat_details_btn.setText(f"الضريبة: {VAT_MODES[self._vat_mode]}")
         sub = self._sub_total()
         self._sub_lbl.setText(ltr(fmt(sub)))
         allocations = None

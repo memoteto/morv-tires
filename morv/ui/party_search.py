@@ -312,15 +312,6 @@ class FoldableDetails(QWidget):
         self.hide()
         self.refresh()
 
-    def add_detail_action(self, title, callback):
-        """Secondary action inside the existing folded details, never a page action."""
-        button = QPushButton(title)
-        button.setObjectName("link")
-        button.clicked.connect(callback)
-        grid = self.layout()
-        grid.addWidget(button, grid.rowCount(), 0, 1, grid.columnCount())
-        return button
-
     def refresh(self, *_args):
         self.summary.setText(self.summary_text())
 
@@ -372,6 +363,15 @@ class PartyInfoStrip(QFrame):
     def add_invoice_status(self, table, *tax_widgets):
         for widget in (table.counts_widget(), *tax_widgets):
             self.layout().addWidget(widget)
+
+    def add_invoice_status_action(self, label, callback):
+        action = QPushButton(label)
+        action.setObjectName("link")
+        action.setAccessibleName(label)
+        action.setToolTip(label)
+        action.clicked.connect(callback)
+        self.layout().addWidget(action)
+        return action
 
     def set_info(self, status, *, registered=False, mobile="", description=""):
         self.kind.setText(status)
