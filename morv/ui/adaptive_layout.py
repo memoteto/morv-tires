@@ -133,20 +133,18 @@ class InvoiceWorkspace(QWidget):
         return box
 
     @staticmethod
-    def editor_summary():
-        card, payment, _ = section_card(None, "", compact=True)
+    def editor_summary(*fields):
+        card, body, _ = section_card(None, "", compact=True)
         toggle = QPushButton("تفاصيل الفاتورة")
         toggle.setObjectName("link")
         toggle.setCheckable(True)
         toggle.setChecked(True)
-        details = QWidget()
-        detail_fields = QVBoxLayout(details)
-        detail_fields.setContentsMargins(0, 0, 0, 0)
-        detail_fields.setSpacing(LAYOUT["invoice_summary_spacing"])
+        details = AdaptiveFields(fields, minimum_width=0, max_columns=5, horizontal_spacing=12,
+                                 vertical_spacing=4, fit_individual_columns=True)
         toggle.toggled.connect(details.setVisible)
-        payment.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
-        payment.addWidget(details)
-        return card, detail_fields
+        body.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
+        body.addWidget(details)
+        return card
 
     @staticmethod
     def exact_payment_button(label, callback):
@@ -210,14 +208,16 @@ class InvoiceWorkspace(QWidget):
         summary_layout.addStretch(1)
         workspace = cls(primary, summary_content, footer, spacing=6, content_margins=(6, 4, 6, 4),
                         line_table=table, catalogue_toggle=search.catalogue_toggle,
-                        payment_focus=payment, payment_link=payment_link)
+                        payment_focus=payment, payment_link=payment_link, details_below=True)
         root.addWidget(workspace, 1)
         return workspace
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None, payment_link=None):
+                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None, payment_link=None,
+                 details_below=False):
         super().__init__()
         self.fill_summary = fill_summary
+        self.details_below = details_below
         self.catalogue_toggle = catalogue_toggle
         self.payment_link = payment_link
         self.primary, self.summary, self.footer = primary, summary, footer
@@ -322,12 +322,12 @@ class InvoiceWorkspace(QWidget):
         available = self.width() - margins.left() - margins.right()
         catalogue_open = self.catalogue_toggle is not None and self.catalogue_toggle.isChecked()
         if self.line_table is not None:
-            # With the catalogue open, the summary is below the editor rather than competing with it.
             overhead = max(0, left - self.line_table.minimumSizeHint().width())
-            reserve = 0 if catalogue_open else right + self.grid.horizontalSpacing()
+            reserve = 0 if self.details_below or catalogue_open else right + self.grid.horizontalSpacing()
             self.line_table.set_discount_budget(max(0, available - overhead - reserve))
             left, right = self._column_minima()
-        columns = 2 if not catalogue_open and available >= left + right + self.grid.horizontalSpacing() else 1
+        columns = 2 if (not self.details_below and not catalogue_open
+                        and available >= left + right + self.grid.horizontalSpacing()) else 1
         if columns != self.columns:
             focus = self.focusWidget()
             restore_focus = focus is not None and self.summary.isAncestorOf(focus)

@@ -34,14 +34,17 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         page.item_search.catalogue_toggle.click()
         self.settle()
         area = page.invoice_layout
-        self.assertEqual(area.columns, 2, "SETUP: wide invoice must have two columns")
+        self.assertEqual(area.columns, 1)
+        self.assertFalse(area.summary_area.isVisible())
         card = area.summary.findChild(QFrame, "card")
         self.assertIsNotNone(card)
-        self.assertEqual(area.summary_area.verticalScrollBar().maximum(), 0,
-                         "SETUP: normal summary should fit on large screen")
+        self.assertTrue(area.primary_area.widget().isAncestorOf(card))
+        table = page._line_table
+        self.assertGreaterEqual(card.mapTo(area, QPoint()).y(),
+                                table.mapTo(area, QPoint(0, table.height())).y())
         self.assertIs(area.footer.parentWidget(), area)
         self.assertFalse(area._summary_panel.isAncestorOf(area.footer))
-        self.assertGreater(area.footer.width(), area.primary_area.width())
+        self.assertEqual(area.footer.width(), area.primary_area.width())
         primary_bottom = area.primary_area.mapTo(area, QPoint()).y() + area.primary_area.height()
         gap = area.footer.y() - primary_bottom
         self.assertTrue(0 <= gap <= 12, f"FIXED_PAYMENT_GAP: {gap}px")

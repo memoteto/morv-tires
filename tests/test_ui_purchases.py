@@ -975,8 +975,9 @@ class PurchasesUiTest(unittest.TestCase):
 
         self._configure_supplier_vat("unregistered")
         dlg = self.dialog()
-        body = dlg.tax_row.parentWidget().layout()
-        fields = [body.itemAt(i).widget() for i in range(5)]
+        detail_fields = dlg.tax_row.parentWidget()
+        fields = list(detail_fields.fields)
+        self.assertEqual(len(fields), 5)
         labels = [w.findChild(QLabel, "fieldLabel").text() for w in fields]
         self.assertEqual(labels, ["إجمالي الأصناف", "الضريبة", "الخصم",
                                   "نقل وتحميل", "توزيع الشحن"])

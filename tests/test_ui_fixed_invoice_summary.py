@@ -147,6 +147,28 @@ class FixedInvoiceSummaryTest(PosFixture):
         self.assert_pinned(page, (page.pay1_received, page.pay2_amount), "SALE_SPLIT_PAYMENT_FIXED")
         self.assertEqual(page.pay1_amount.text(), "40.00")
 
+    def test_both_payment_references_fit_without_hiding_first_item(self):
+        window, page = self.invoice()
+        window.resize(1024, 640)
+        page.extra_toggle.setChecked(False)
+        page.item_search.catalogue_toggle.setChecked(True)
+        page.pay1_method.setCurrentIndex(page.pay1_method.findData("card"))
+        page.split_btn.click()
+        page.pay2_method.setCurrentIndex(page.pay2_method.findData("wallet"))
+        page.pay1_amount.setText("25.00")
+        page.pay1_ref.setText("EX-128493")
+        page.pay2_ref.setText("EX-826473")
+        area = page.invoice_layout
+        self.settle()
+        area.primary_area.verticalScrollBar().setValue(0)
+        self.settle()
+        self.assertTrue(self.visible_inside_page(page, page._rows[0]["qty_spin"]))
+        for ref in (page.pay1_ref, page.pay2_ref):
+            self.assertTrue(self.visible_inside_page(page, ref))
+            self.assertTrue(ref.accessibleName())
+        self.assert_pinned(page, (page.pay1_ref, page.pay2_ref), "TWO_PAYMENT_REFERENCES")
+        self.assertEqual((page.pay1_ref.text(), page.pay2_ref.text()), ("EX-128493", "EX-826473"))
+
     def test_fixed_payment_link_reveals_existing_amount_without_posting(self):
         for purchase in (False, True):
             with self.subTest(purchase=purchase):

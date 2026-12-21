@@ -6,7 +6,7 @@ from datetime import date
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+    QComboBox, QDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -382,35 +382,37 @@ class PurchaseForm(QWidget):
         lines = InvoiceWorkspace.editor_lines(
             self.item_search, self._line_table, kinds=kinds, empty=self._empty_lbl)
 
-        sbox, sbody = InvoiceWorkspace.editor_summary()
         row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
         self._sub_lbl.setObjectName("cardTitle")
-        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
+        subtotal = kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad, compact=True)
 
         # Read-only calculated VAT; no input field or tax controls in the summary.
         self.tax = QLabel(ltr(fmt(0)))
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
-        self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad)
-        sbody.addWidget(self.tax_row)
+        self.tax_row = kv_row("الضريبة", self.tax, pad=row_pad, compact=True)
         self.tax_row.setVisible(self._vat_enabled)
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()
-        sbody.addWidget(field("الخصم", disc_field))
+        disc_field.setMaximumWidth(172)
+        discount = InvoiceWorkspace.payment_input("الخصم", disc_field)
 
         # Shipping amount + allocation basis (qty/value/manual, per P01).
         self.ship = ltr_edit("0.00")
-        sbody.addWidget(field("نقل وتحميل", self.ship))
+        self.ship.setMaximumWidth(148)
+        shipping = InvoiceWorkspace.payment_input("نقل وتحميل", self.ship, amount=True)
         basis_labels = {"qty": "بالكمية", "value": "بالقيمة", "manual": "توزيع يدوي"}
         self.freight_basis = QComboBox()
         for basis in FREIGHT_BASES:
             self.freight_basis.addItem(basis_labels[basis], basis)
-        self.freight_basis_field = field("توزيع الشحن", self.freight_basis)
+        self.freight_basis.setMaximumWidth(175)
+        self.freight_basis_field = InvoiceWorkspace.payment_input("توزيع الشحن", self.freight_basis)
         self.freight_basis_field.hide()
-        sbody.addWidget(self.freight_basis_field)
+        sbox = InvoiceWorkspace.editor_summary(subtotal, self.tax_row, discount, shipping,
+                                               self.freight_basis_field)
 
         self.summary_footer = InvoiceFooter()
         self._preview_payable: int | None = None
@@ -426,6 +428,9 @@ class PurchaseForm(QWidget):
         names = treasury_view.account_names(session.con, treasury_view.ACCOUNTS)
         for code in treasury_view.ACCOUNTS:
             self.pay_method.addItem(names.get(code, code), code)
+        if session.can("treasury.manage"):
+            self.pay_method.setToolTip(self.pay_method.currentText())
+            self.pay_method.currentTextChanged.connect(self.pay_method.setToolTip)
         if not session.can("treasury.manage"):
             for locked in (self.paid, self.pay_method):
                 locked.setEnabled(False)
