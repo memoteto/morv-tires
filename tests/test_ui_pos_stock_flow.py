@@ -52,7 +52,6 @@ class PosStockFlowTest(PosFixture):
 
     def add_item(self, form, kind, query, qty, *, barcode=False):
         search = form.item_search
-        search.catalogue_toggle.setChecked(False)
         count = len(form._rows)
         search.setFocus()
         search.setText(query)

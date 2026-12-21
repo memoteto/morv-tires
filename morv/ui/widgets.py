@@ -134,35 +134,28 @@ class InvoiceFooter(QFrame):
             self.updateGeometry()
 
 
-def section_card(title: str | None, icon_name: str, *, compact=False, editor=False) -> tuple:
+def section_card(title: str, icon_name: str, *, compact=False) -> tuple:
     """Card with an icon header row; returns (card, body layout, header layout) for invoice screens."""
     box = QFrame()
     box.setObjectName("card")
     outer = QVBoxLayout(box)
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(0)
-    head = None
-    if title is not None:
-        head_w = QWidget()
-        head_w.setObjectName("cardHead")
-        head = QHBoxLayout(head_w)
-        if editor:
-            x = tokens.LAYOUT["compact_card_padding_x"]
-            y = tokens.LAYOUT["compact_card_spacing"]
-            head.setContentsMargins(x, y, x, y)
-        else:
-            head.setContentsMargins(18, 12, 18, 12)
-        head.setSpacing(8)
-        ic = QLabel()
-        ic.setPixmap(icons.icon(icon_name, ICON_PRIMARY, 18).pixmap(18, 18))
-        t = QLabel(title)
-        t.setObjectName("cardTitle")
-        head.addWidget(ic)
-        head.addWidget(t)
-        head.addStretch(1)
-        outer.addWidget(head_w)
+    head_w = QWidget()
+    head_w.setObjectName("cardHead")
+    head = QHBoxLayout(head_w)
+    head.setContentsMargins(18, 12, 18, 12)
+    head.setSpacing(8)
+    ic = QLabel()
+    ic.setPixmap(icons.icon(icon_name, ICON_PRIMARY, 18).pixmap(18, 18))
+    t = QLabel(title)
+    t.setObjectName("cardTitle")
+    head.addWidget(ic)
+    head.addWidget(t)
+    head.addStretch(1)
+    outer.addWidget(head_w)
     body = QVBoxLayout()
-    if compact or editor:
+    if compact:
         x = tokens.LAYOUT["compact_card_padding_x"]
         y = tokens.LAYOUT["compact_card_padding_y"]
         body.setContentsMargins(x, y, x, y)

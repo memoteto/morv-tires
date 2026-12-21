@@ -370,14 +370,5 @@ def search(con, query: str = "", kind: str | None = None, include_inactive: bool
     return con.execute(sql, (*params, limit, offset)).fetchall()
 
 
-def catalogue_models(con, item_ids) -> dict[int, str]:
-    ids = tuple(dict.fromkeys(item_ids))
-    if not ids:
-        return {}
-    placeholders = ",".join("?" for _ in ids)
-    return dict(con.execute(
-        f"SELECT id, model FROM items WHERE id IN ({placeholders}) AND model IS NOT NULL", ids))
-
-
 def count(con) -> int:
     return con.execute("SELECT count(*) FROM items WHERE active=1").fetchone()[0]

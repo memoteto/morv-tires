@@ -1,11 +1,11 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
-from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import Notice, action_row, icon_button, kbd, muted, primary_button, section_card
+from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
 
 
 def scroll_content(content: QWidget) -> QScrollArea:
@@ -106,56 +106,10 @@ class AdaptiveCards(QScrollArea):
 class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
-    @staticmethod
-    def editor_root(page, header, notice):
-        root = QVBoxLayout(page)
-        root.setContentsMargins(16, 8, 16, 6)
-        root.setSpacing(6)
-        root.addWidget(header)
-        root.addWidget(notice)
-        return root, HeaderPlacement(header, root)
-
-    @staticmethod
-    def editor_lines(search, table, *, kinds, empty, tier=None):
-        labels = {"tire": "إطارات", "battery": "بطاريات", "service": "خدمات"}
-        box, body, _ = section_card(None, "purchases", editor=True)
-        table.add_counts()
-        controls = QHBoxLayout()
-        controls.setSpacing(8)
-        controls.addWidget(search, 1)
-        controls.addWidget(kbd("F2"))
-        body.addLayout(controls)
-        body.addWidget(search.invoice_catalogue(
-            controls, table, categories=tuple((labels[kind], kind) for kind in kinds), tier=tier), 1)
-        table.rows.addWidget(empty)
-        # Keep invoice lines at the top when there are only a few items.
-        table.rows.addStretch(1)
-        return box
-
-    @classmethod
-    def for_editor(cls, root, party, lines, summary, footer, *, table, search, payment):
-        primary = QWidget()
-        primary_layout = QVBoxLayout(primary)
-        primary_layout.setContentsMargins(0, 0, 0, 0)
-        primary_layout.setSpacing(6)
-        primary_layout.addWidget(party)
-        primary_layout.addWidget(lines, 1)
-        summary_content = QWidget()
-        summary_layout = QVBoxLayout(summary_content)
-        summary_layout.setContentsMargins(0, 0, 0, 0)
-        summary_layout.addWidget(summary)
-        summary_layout.addStretch(1)
-        workspace = cls(primary, summary_content, footer, spacing=8, content_margins=(6, 4, 6, 4),
-                        line_table=table, catalogue_toggle=search.catalogue_toggle, payment_focus=payment)
-        root.addWidget(workspace, 1)
-        return workspace
-
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None):
+                 line_table=None, fill_summary=False):
         super().__init__()
         self.fill_summary = fill_summary
-        self.catalogue_toggle = catalogue_toggle
-        self.payment_link = None
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -191,27 +145,7 @@ class InvoiceWorkspace(QWidget):
         self._timer.timeout.connect(self._reflow)
         for widget in (primary, summary, footer, self._main_host, self._summary_host):
             widget.installEventFilter(self)
-        if catalogue_toggle is not None:
-            catalogue_toggle.toggled.connect(self._reflow)
-        if payment_focus is not None:
-            self.payment_link = icon_button("الدفع", "cash")
-            self.payment_link.setToolTip("انتقل إلى حقول الدفع")
-            self.payment_link.clicked.connect(lambda: self._focus_payment(payment_focus))
-            self.footer.add_action(self.payment_link)
         self._reflow()
-
-    def _focus_payment(self, fields):
-        area = self.summary_area if self.columns == 2 else self.primary_area
-        visible = [field for field in fields if field.isVisibleTo(self.summary)]
-        if not visible:
-            return
-        target = next((field for field in reversed(visible) if field.isEnabled()), None)
-        if target is not None:
-            target.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        top = min(field.mapTo(area.widget(), QPoint()).y() for field in visible)
-        bottom = max(field.mapTo(area.widget(), QPoint()).y() + field.height() for field in visible)
-        area.verticalScrollBar().setValue(min(top, bottom + 4 - area.viewport().height())
-                                         if bottom - top < area.viewport().height() else top)
 
     def _column_minima(self):
         primary = max(self.primary.minimumWidth(), self.primary.minimumSizeHint().width())
@@ -257,14 +191,12 @@ class InvoiceWorkspace(QWidget):
         left, right = self._column_minima()
         margins = self.grid.contentsMargins()
         available = self.width() - margins.left() - margins.right()
-        catalogue_open = self.catalogue_toggle is not None and self.catalogue_toggle.isChecked()
         if self.line_table is not None:
-            # With the catalogue open, the summary is below the editor rather than competing with it.
+            # Reserve summary and card chrome before choosing the line table layout.
             overhead = max(0, left - self.line_table.minimumSizeHint().width())
-            reserve = 0 if catalogue_open else right + self.grid.horizontalSpacing()
-            self.line_table.set_discount_budget(max(0, available - overhead - reserve))
+            self.line_table.set_discount_budget(max(0, available - right - self.grid.horizontalSpacing() - overhead))
             left, right = self._column_minima()
-        columns = 2 if not catalogue_open and available >= left + right + self.grid.horizontalSpacing() else 1
+        columns = 2 if available >= left + right + self.grid.horizontalSpacing() else 1
         if columns != self.columns:
             focus = self.focusWidget()
             restore_focus = focus is not None and self.summary.isAncestorOf(focus)
