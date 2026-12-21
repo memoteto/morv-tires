@@ -31,6 +31,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         from PySide6.QtWidgets import QFrame
         win, page = self.invoice(purchase=purchase)
         win.resize(1920, 1080)
+        page.item_search.catalogue_toggle.click()
         self.settle()
         area = page.invoice_layout
         self.assertEqual(area.columns, 2, "SETUP: wide invoice must have two columns")
@@ -110,6 +111,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         field = page.paid     # VAT no longer has an input placeholder.
         self.assertTrue(field.isEnabled(), "paid-now is open for a user with treasury.manage")
         field.setEnabled(False)     # The locked look shown to users without that permission.
+        page.invoice_layout.payment_link.click()
         self.settle()
         self.assertEqual(field.placeholderText(), "0.00")
         self.assertEqual(field.text(), "")
@@ -137,6 +139,8 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.assertIsInstance(label, QLabel)
         self.assertEqual(label.text().strip("\u200e\u200f\u2066\u2069"), "0.00")
         self.assertTrue(label.isEnabled())
+        page.invoice_layout.primary_area.ensureWidgetVisible(page.tax_row)
+        self.settle()
         self.assertTrue(self.visible_inside_page(page, label))
         img = page.tax_row.grab().toImage()
         bg = img.pixelColor(0, 0)

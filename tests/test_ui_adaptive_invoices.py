@@ -112,6 +112,7 @@ class AdaptiveInvoiceTest(PosFixture):
                                     customers.Customer(None, "عميل تجريبي", "01012345678"))
         win = self.window("pos")
         p = win.pages["sales"].form_page
+        p.item_search.catalogue_toggle.setChecked(False)
         p._pick_customer(customers.search(self.con, customer.mobile)[0])
         self.settle()
         area = self.area(p)
@@ -168,6 +169,7 @@ class AdaptiveInvoiceTest(PosFixture):
         stack = win.pages["purchases"]
         stack.open_form()
         p = stack.form_page
+        p.item_search.catalogue_toggle.setChecked(False)
         p._pick_supplier(s.id, s.name, s.mobile)
         self.settle()
         area = self.area(p)

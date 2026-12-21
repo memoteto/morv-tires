@@ -67,6 +67,7 @@ class SalesUiTest(_Fixture, unittest.TestCase):
         # typed query; the live popup must actually find the matching item.
         from morv.ui.pos_page import PosPage
         dlg = self.destroy_on_cleanup(PosPage(self.session))
+        dlg.item_search.catalogue_toggle.setChecked(False)
         dlg.item_search.setText("خدمة")
         dlg._do_item_search()
         # One result button plus the "new item" button.

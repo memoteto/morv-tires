@@ -32,7 +32,7 @@ class FixedInvoiceSummaryTest(PosFixture):
             item_id = self.con.execute(
                 "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
                 "VALUES (?,?,?,?,1000,1000,1000)",
-                (kind, f"FIX-{i}", f"Test {i}", f"test {i}")).lastrowid
+                (kind, f"FIX-{kind}-{i}", f"Test {i}", f"test {i}")).lastrowid
             ids.append(item_id)
 
         win = MainWindow(self.session, self.app)
@@ -107,3 +107,38 @@ class FixedInvoiceSummaryTest(PosFixture):
     def test_purchase_total_remains_visible(self):
         _, page = self.invoice(purchase=True)
         self.assert_pinned(page, (page._total_lbl,), "POS4_PURCHASE_TOTAL")
+
+    def test_open_catalogue_preserves_first_line_and_pinned_controls(self):
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                window, page = self.invoice(purchase)
+                page.extra_toggle.setChecked(False)
+                page.item_search.catalogue_toggle.setChecked(True)
+                for width, height in ((1024, 640), (1366, 768)):
+                    window.resize(width, height)
+                    self.settle()
+                    area = page.invoice_layout
+                    area.primary_area.verticalScrollBar().setValue(0)
+                    self.settle()
+                    self.assertTrue(page.item_search.catalogue.isVisibleTo(page))
+                    self.assertTrue(self.visible_inside_page(page, page._rows[0]["qty_spin"]),
+                                    (purchase, width, "first invoice line"))
+                    for control in (page.total_box, page.post_btn):
+                        self.assertTrue(self.visible_inside_page(page, control),
+                                        (purchase, width, "fixed total and approval"))
+                    self.assertEqual(area.primary_area.horizontalScrollBar().maximum(), 0)
+
+    def test_fixed_payment_link_reveals_existing_amount_without_posting(self):
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                window, page = self.invoice(purchase)
+                page.extra_toggle.setChecked(False)
+                window.activateWindow()
+                self.settle()
+                link = page.invoice_layout.payment_link
+                self.assertTrue(self.visible_inside_page(page, link))
+                link.click()
+                self.settle()
+                amount = page.paid if purchase else page.pay1_received
+                self.assertTrue(self.visible_inside_page(page, amount))
+                self.assertIsNone(page.posted)

@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
-SECTIONS = ["بيانات الفاتورة والعميل", "الأصناف والخدمات", "ملخص الفاتورة", "الدفع"]
+SECTIONS = ["بيانات الفاتورة والعميل", "ملخص الفاتورة", "الدفع"]
 
 HEADER = ["فاتورة بيع جديدة", "مسودة", "المخزن الرئيسي",
           "تعليق الفاتورة", "معاينة الطباعة", "إلغاء"]
@@ -15,8 +15,8 @@ INVOICE = ["رقم الفاتورة", "التاريخ والوقت", "فئة ا�
            "قطاعي", "جملة", "جملة الجملة", "عداد الكيلومترات", "المركبة / اللوحة",
            "ملاحظة على الفاتورة", "رقم الموبايل", "عميل مسجّل", "تغيير العميل"]
 
-ITEMS = ["الكل", "إطارات", "بطاريات", "خدمات", "إضافة سريعة:",
-         "الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
+# Category choices and the shared workspace are exercised as real widgets in the invoice UI tests.
+ITEMS = ["الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
 
 SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة", "الضريبة",
            "المحل غير مسجّل — بدون ضريبة", "الإجمالي النهائي", "ج.م"]
@@ -46,7 +46,8 @@ class PosDesignV1Test(unittest.TestCase):
                             (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
     def test_items(self):
-        self.assert_present("الأصناف والخدمات", ITEMS)
+        self.assert_present("جدول الفاتورة", ITEMS)
+        self.assertNotIn("إضافة سريعة:", SOURCE)
 
     def test_summary(self):
         self.assert_present("ملخص الفاتورة", SUMMARY)
@@ -94,7 +95,6 @@ class PosDesignV1Test(unittest.TestCase):
 
     def test_no_horizontal_scrollbar(self):
         """Owner feedback: the screen was too wide and needed scrolling sideways."""
-        self.assertIn("self.invoice_layout = InvoiceWorkspace(", SOURCE)
         shared = (ROOT / "morv" / "ui" / "adaptive_layout.py").read_text(encoding="utf-8")
         workspace = shared[shared.index("class InvoiceWorkspace("):shared.index("class AdaptiveSplit(")]
         self.assertIn("scroll_content(self._main_host)", workspace)

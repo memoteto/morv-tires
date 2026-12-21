@@ -273,6 +273,9 @@ def _capture_item_search(form, app, out, name, expected, report):
     from PySide6.QtWidgets import QLabel
 
     search = form.item_search
+    catalogue = search.catalogue_toggle
+    was_open = catalogue.isChecked()
+    catalogue.setChecked(False)
     search.setFocus()
     search.setText("AUDIT-SEARCH")
     search.search()
@@ -310,6 +313,7 @@ def _capture_item_search(form, app, out, name, expected, report):
     finally:
         search.clear()
         search.close_results()
+        catalogue.setChecked(was_open)
         _settle(app)
 
 
@@ -1889,6 +1893,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             page = win.stack.currentWidget()
                             page.open_form()
                             _settle(app)
+                            _capture_checked(win, app, out, f"page_purchase_invoice_{w}x{h}_{mode}", report)
                             _capture_item_search(page.form_page, app, out,
                                                  f"popup_purchase_search_{w}x{h}_{mode}", 4, report)
                             page.back_to_list()
