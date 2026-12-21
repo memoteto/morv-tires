@@ -63,3 +63,17 @@ class SupplierVatDefaultsTest(unittest.TestCase):
         with self.assertRaises(suppliers.SupplierError):
             suppliers.update(self.con, admin, saved)
         self.assertIs(suppliers.get(self.con, saved.id).vat_deductible, False)
+
+    def test_v75_to_v76_keeps_existing_supplier_choices_unconfirmed(self):
+        migrate(self.con, self.migrations[:75])
+        self.assertEqual(current_version(self.con), 75)
+        self.con.execute(
+            "UPDATE suppliers SET vat_status='registered', vat_prices_inclusive=1, email=?, email_ok=1 WHERE id=?",
+            ("legacy@example.com", self.supplier_id),
+        )
+        old_fields = "id, name, tax_id, vat_status, vat_prices_inclusive, email, email_ok"
+        before = self.con.execute(f"SELECT {old_fields} FROM suppliers ORDER BY id").fetchall()
+        self.assertEqual(migrate(self.con, self.migrations[:76]), [76])
+        self.assertEqual(self.con.execute(f"SELECT {old_fields} FROM suppliers ORDER BY id").fetchall(), before)
+        self.assertIsNone(suppliers.get(self.con, self.supplier_id).vat_deductible)
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])

@@ -651,7 +651,12 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(dlg.paid.text(), "50.00")
         dlg._edit_vat_details()
         panel = dlg._vat_details
+        self.assertTrue(panel.freight.isHidden())
+        dlg.ship.setText("25")
+        self.assertFalse(panel.freight.isHidden())
         panel.freight.setChecked(True)
+        dlg.ship.clear()
+        self.assertTrue(panel.freight.isHidden())
         panel.editors[0][2].setCurrentIndex(panel.editors[0][2].findData(False))
         dlg._close_vat_details()
         self.assertFalse(dlg._vat_freight)
@@ -662,6 +667,8 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertTrue(dlg.vat_details_btn.isHidden())
 
     def test_inline_exceptions_apply_by_live_row_and_do_not_change_supplier(self):
+        from PySide6.QtWidgets import QPushButton
+
         from morv.infra import ledger, suppliers
 
         self._configure_supplier_vat("registered", inclusive=True, deductible=True)
@@ -673,17 +680,52 @@ class PurchasesUiTest(unittest.TestCase):
         editor.editors[1][2].setCurrentIndex(editor.editors[1][2].findData(False))
         dlg._remove_row(removed)
         added = self.add_row(dlg, self.tire, 1, "1140", "2424")
+        self.assertIs(editor.editors[0][0], target)
+        self.assertIs(editor.editors[1][0], added)
+        self.assertIs(editor.editors[0][2].currentData(), False)
+        editor.bulk.setCurrentIndex(editor.bulk.findData(False))
+        editor.bulk_controls.findChild(QPushButton).click()
+        self.assertIs(editor.editors[1][2].currentData(), False)
+        editor.editors[1][2].setCurrentIndex(editor.editors[1][2].findData(True))
         dlg.post()
         self.assertEqual(self.invoices(), 0)
         self.assertIs(dlg._vat_details, editor)
         editor.apply_btn.click()
         self.assertEqual(target["vat_override"], (1400, False))
-        self.assertNotIn("vat_override", added)
+        self.assertEqual(added["vat_override"], (1400, True))
         self.assertIs(suppliers.get(self.con, self.sup).vat_deductible, True)
         self.assertIn("2,280.00", dlg._total_lbl.text())
         dlg.post()
         self.assertIsNotNone(dlg.posted)
         self.assertEqual(dlg.posted.total, 228000)
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
+
+    def test_no_tax_clears_applied_freight_and_rate_exceptions(self):
+        from morv.infra import ledger
+
+        self._configure_supplier_vat("registered", deductible=True)
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "1000")
+        dlg.ship.setText("100")
+        dlg._edit_vat_details()
+        panel = dlg._vat_details
+        panel.freight.setChecked(True)
+        panel.editors[0][1].setText("5")
+        panel.apply_btn.click()
+        self.assertTrue(dlg._vat_kwargs()["freight_taxable"])
+        self.assertEqual(row["vat_override"], (500, True))
+        self.assertIn("1,155.00", dlg._total_lbl.text())
+        dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("none"))
+        self.assertNotIn("vat_override", row)
+        self.assertFalse(dlg._vat_freight)
+        self.assertIn("1,100.00", dlg._total_lbl.text())
+        dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("exclusive"))
+        self.assertEqual(dlg._line_vat(row), (1400, True))
+        self.assertFalse(dlg._vat_kwargs()["freight_taxable"])
+        self.assertIn("1,240.00", dlg._total_lbl.text())
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual(dlg.posted.total, 124000)
         self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
 
     def test_supplier_folded_details_restore_compact_height(self):

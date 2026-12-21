@@ -565,9 +565,7 @@ class PurchaseForm(QWidget):
             self._close_vat_details()
             self._set_vat_mode(supplier.vat_mode)
             self._vat_deductible = supplier.vat_deductible if supplier.vat_status == "registered" else None
-            self._vat_freight = False
-            for row in self._rows:
-                row.pop("vat_override", None)
+            self._reset_vat_overrides()
         self._supplier_id = sup_id
         self._supplier_name = name
         self._supplier_mobile = mobile
@@ -624,9 +622,16 @@ class PurchaseForm(QWidget):
             self._vat_details.apply_btn.setFocus()
             return
         self._set_vat_mode(self.vat_mode.currentData())
+        if self._vat_mode not in ("inclusive", "exclusive"):
+            self._reset_vat_overrides()
         self._refresh_vat_costs()
         self.extra_box.refresh()
         self._on_row_changed()
+
+    def _reset_vat_overrides(self):
+        self._vat_freight = False
+        for row in self._rows:
+            row.pop("vat_override", None)
 
     def _line_vat(self, row):
         override = row.get("vat_override")
@@ -635,17 +640,18 @@ class PurchaseForm(QWidget):
 
     def _edit_vat_details(self):
         if self._vat_details is not None:
-            self._vat_details.freight.setFocus()
+            self._vat_details.focus_first()
             return
         if not self._vat_enabled or self._vat_mode not in ("inclusive", "exclusive"):
             return
-        panel = PurchaseVatDetails(self._rows, self._line_vat, self._vat_freight,
-                                   self._vat_deductible, self._apply_vat_details, self._close_vat_details, self)
-        panel.setObjectName("purchaseVatDetails")
+        panel = PurchaseVatDetails(self._line_vat, self._vat_freight, self._vat_deductible,
+                                   self._apply_vat_details, self._close_vat_details, self)
         self._vat_details = panel
         self.vat_details_host.addWidget(panel)
+        panel.sync_rows(self._rows)
+        panel.freight.setVisible(self._has_positive_freight())
         panel.show()
-        panel.freight.setFocus()
+        panel.focus_first()
 
     def _cancel_hidden_vat_details(self, checked):
         if not checked:
@@ -654,20 +660,25 @@ class PurchaseForm(QWidget):
     def _close_vat_details(self):
         panel, self._vat_details = self._vat_details, None
         if panel is not None:
+            focus = panel.focusWidget()
+            had_focus = focus is not None and focus.hasFocus()
             self.vat_details_host.removeWidget(panel)
             panel.hide()
             panel.deleteLater()
+            if had_focus:
+                target = self.vat_details_btn if self.vat_details_btn.isVisible() else self.vat_mode
+                target.setFocus()
 
     def _apply_vat_details(self):
         panel = self._vat_details
         if panel is None:
             return
         try:
-            freight, edits = panel.values(self._rows)
+            freight, edits = panel.values()
         except ValueError as error:
             panel.notice.show_message(str(error), "warn")
             return
-        self._vat_freight = freight
+        self._vat_freight = freight and self._has_positive_freight()
         for row, value in edits:
             row["vat_override"] = value
         self._close_vat_details()
@@ -710,7 +721,8 @@ class PurchaseForm(QWidget):
 
     def _vat_kwargs(self):
         return dict(prices_tax_inclusive=self._vat_enabled and self._vat_mode == "inclusive",
-                    freight_taxable=self._vat_enabled and self._vat_mode != "none" and self._vat_freight)
+                    freight_taxable=self._vat_enabled and self._vat_mode in ("inclusive", "exclusive")
+                    and self._has_positive_freight() and self._vat_freight)
 
     def _open_new_supplier_dialog(self, query=None) -> None:
         self.sup_search.close_results()
@@ -854,11 +866,15 @@ class PurchaseForm(QWidget):
     def _renumber(self) -> None:
         for i, row in enumerate(self._rows, start=1):
             row["num_lbl"].setText(str(i))
+        if self._vat_details is not None:
+            self._vat_details.sync_rows(self._rows)
 
     def _on_freight_basis_changed(self) -> None:
         visible = self._has_positive_freight()
         self.freight_basis_field.setVisible(visible)
         self._line_table.set_purchase_freight_visible(visible)
+        if self._vat_details is not None:
+            self._vat_details.freight.setVisible(visible)
         manual = self._freight_basis() == "manual"
         for row in self._rows:
             row["freight_edit"].setVisible(manual)

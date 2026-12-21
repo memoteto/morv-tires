@@ -77,7 +77,7 @@ class SupplierVatFields:
 class PurchaseVatDetails(QWidget):
     """An expandable, bounded editor; only Apply changes the invoice draft."""
 
-    def __init__(self, rows, current_tax, freight_taxable, default_deductible, apply, cancel, parent=None):
+    def __init__(self, current_tax, freight_taxable, default_deductible, apply, cancel, parent=None):
         super().__init__(parent)
         body = QVBoxLayout(self)
         body.setContentsMargins(0, 0, 0, 0)
@@ -85,6 +85,8 @@ class PurchaseVatDetails(QWidget):
         body.addWidget(self.notice)
         self.freight = QCheckBox("الشحن خاضع للضريبة حسب الفاتورة")
         self.freight.setChecked(freight_taxable)
+        self._current_tax = current_tax
+        self._editors = {}
         body.addWidget(self.freight)
 
         scroller = self.scroll = QScrollArea()
@@ -96,27 +98,19 @@ class PurchaseVatDetails(QWidget):
         note = muted("حدد قابلية الخصم حسب الفاتورة. لا يكفي تسجيل المورد وحده.")
         note.setWordWrap(True)
         box.addWidget(note)
-        if len(rows) > 1:
-            bulk = _combo(DEDUCTION_OPTIONS, default_deductible)
-            bulk.setAccessibleName("قابلية الخصم لكل الأسطر")
-            bulk_row = QHBoxLayout()
-            bulk_row.addWidget(bulk, 1)
-            apply_all = QPushButton("تطبيق على الكل")
-            apply_all.clicked.connect(lambda: self._apply_all(bulk.currentData()))
-            bulk_row.addWidget(apply_all)
-            box.addLayout(bulk_row)
-        self.editors = []
-        for index, row in enumerate(rows, 1):
-            rate, deductible = current_tax(row)
-            rate_edit = ltr_edit("0.00")
-            rate_edit.setText(fmt(rate) if rate is not None else "")
-            deduction = _combo(DEDUCTION_OPTIONS, deductible)
-            label = muted(f"{index}. {row['name']}")
-            label.setWordWrap(True)
-            box.addWidget(label)
-            box.addWidget(AdaptiveFields([field("نسبة الضريبة (%)", rate_edit), field("قابلية الخصم", deduction)],
-                                         minimum_width=0, fit_individual_columns=True))
-            self.editors.append((row, rate_edit, deduction))
+        self.bulk = _combo(DEDUCTION_OPTIONS, default_deductible)
+        self.bulk.setAccessibleName("قابلية الخصم لكل الأسطر")
+        self.bulk_controls = QWidget()
+        bulk_row = QHBoxLayout(self.bulk_controls)
+        bulk_row.setContentsMargins(0, 0, 0, 0)
+        bulk_row.addWidget(self.bulk, 1)
+        apply_all = QPushButton("تطبيق على الكل")
+        apply_all.clicked.connect(lambda: self._apply_all(self.bulk.currentData()))
+        bulk_row.addWidget(apply_all)
+        box.addWidget(self.bulk_controls)
+        self.bulk_controls.hide()
+        self._line_rows = QVBoxLayout()
+        box.addLayout(self._line_rows)
         scroller.setWidget(line_box)
         body.addWidget(scroller)
         footer = QHBoxLayout()
@@ -128,24 +122,75 @@ class PurchaseVatDetails(QWidget):
         footer.addWidget(cancel_btn)
         body.addLayout(footer)
 
+    @property
+    def editors(self):
+        return [(row, rate_edit, deduction) for row, _, _, rate_edit, deduction in self._editors.values()]
+
+    def sync_rows(self, rows):
+        active = {id(row) for row in rows}
+        for key in self._editors.keys() - active:
+            _, widget, _, _, _ = self._editors.pop(key)
+            self._line_rows.removeWidget(widget)
+            widget.hide()
+            widget.deleteLater()
+        ordered = {}
+        for i, row in enumerate(rows):
+            key = id(row)
+            entry = self._editors.get(key)
+            if entry is None:
+                entry = self._make_editor(row)
+            _, widget, label, _, _ = entry
+            if self._line_rows.indexOf(widget) != i:
+                self._line_rows.insertWidget(i, widget)
+            label.setText(f"{i + 1}. {row['name']}")
+            ordered[key] = entry
+        self._editors = ordered
+        self.bulk_controls.setVisible(len(ordered) > 1)
+
+    def _make_editor(self, row):
+        rate, deductible = self._current_tax(row)
+        widget = QWidget()
+        box = QVBoxLayout(widget)
+        box.setContentsMargins(0, 0, 0, 0)
+        label = muted("")
+        label.setWordWrap(True)
+        box.addWidget(label)
+        rate_edit = ltr_edit("0.00")
+        rate_edit.setText(fmt(rate) if rate is not None else "")
+        deduction = _combo(DEDUCTION_OPTIONS, deductible)
+        box.addWidget(AdaptiveFields([field("نسبة الضريبة (%)", rate_edit), field("قابلية الخصم", deduction)],
+                                     minimum_width=0, fit_individual_columns=True))
+        return row, widget, label, rate_edit, deduction
+
+    def focus_first(self):
+        if self.freight.isVisibleTo(self):
+            self.freight.setFocus()
+        elif self.editors:
+            self.editors[0][2].setFocus()
+        else:
+            self.apply_btn.setFocus()
+
     def _apply_all(self, value):
         for _, _, deduction in self.editors:
             deduction.setCurrentIndex(deduction.findData(value))
 
-    def values(self, active_rows):
-        active = {id(row) for row in active_rows}
+    def _focus_error(self, widget):
+        self.scroll.ensureWidgetVisible(widget)
+        widget.setFocus()
+
+    def values(self):
         result = []
         for index, (row, rate_edit, deduction) in enumerate(self.editors, 1):
-            if id(row) not in active:
-                continue
             try:
                 rate = parse_money(rate_edit.text())
                 if rate < 0:
                     raise MoneyError("النسبة سالبة")
             except MoneyError as error:
+                self._focus_error(rate_edit)
                 raise ValueError(f"السطر {index}: {error}") from error
             eligible = deduction.currentData() if rate else False
             if eligible is None:
+                self._focus_error(deduction)
                 raise ValueError(f"السطر {index}: حدد قابلية خصم الضريبة.")
             result.append((row, (rate, eligible)))
         return self.freight.isChecked(), result

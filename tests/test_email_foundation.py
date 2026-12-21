@@ -217,13 +217,18 @@ class EmailMigrationTest(unittest.TestCase):
                 migrate(con, migrations[:63])
                 admin = users.create_user(con, None, "admin", "Admin", "Admin12345", "manager")
                 c = customers.create(con, admin, customers.Customer(None, "Test customer", "01000000011"))
-                s = suppliers.create(con, admin, suppliers.Supplier(None, "Test supplier", "01000000022"))
+                # Seed the historical schema before using any current supplier writer.
+                supplier_id = con.execute(
+                    "INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?) RETURNING id",
+                    ("Test supplier", "test supplier", "01000000022"),
+                ).fetchone()[0]
+                users.audit(con, admin, "supplier.create", "supplier", supplier_id, "Test supplier · 01000000022")
                 service = con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super)"
                                       " VALUES('service','EM-SV','Service','service',10000,10000,10000) RETURNING id").fetchone()[0]
                 battery = con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super)"
                                       " VALUES('battery','EM-BT','Battery','battery',30000,30000,30000) RETURNING id").fetchone()[0]
                 today = date.today().isoformat()
-                purchasing.post_invoice(con, admin, request_key="em-migration-purchase", supplier_id=s.id,
+                purchasing.post_invoice(con, admin, request_key="em-migration-purchase", supplier_id=supplier_id,
                                         supplier_invoice_no="EM-1", invoice_date=today,
                                         lines=[purchasing.PurchaseLine(battery, 2, 20000)])
                 sales.post_sale(con, admin, request_key="em-migration-sale", customer_id=c.id, sale_date=today,
