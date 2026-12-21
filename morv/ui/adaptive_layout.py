@@ -1,5 +1,5 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -107,9 +107,11 @@ class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False):
+                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None):
         super().__init__()
         self.fill_summary = fill_summary
+        self.catalogue_toggle = catalogue_toggle
+        self.payment_link = None
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -145,7 +147,27 @@ class InvoiceWorkspace(QWidget):
         self._timer.timeout.connect(self._reflow)
         for widget in (primary, summary, footer, self._main_host, self._summary_host):
             widget.installEventFilter(self)
+        if catalogue_toggle is not None:
+            catalogue_toggle.toggled.connect(self._reflow)
+        if payment_focus is not None:
+            self.payment_link = icon_button("الدفع", "cash")
+            self.payment_link.setToolTip("انتقل إلى حقول الدفع")
+            self.payment_link.clicked.connect(lambda: self._focus_payment(payment_focus))
+            self.footer.add_action(self.payment_link)
         self._reflow()
+
+    def _focus_payment(self, fields):
+        area = self.summary_area if self.columns == 2 else self.primary_area
+        visible = [field for field in fields if field.isVisibleTo(self.summary)]
+        if not visible:
+            return
+        target = next((field for field in reversed(visible) if field.isEnabled()), None)
+        if target is not None:
+            target.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        top = min(field.mapTo(area.widget(), QPoint()).y() for field in visible)
+        bottom = max(field.mapTo(area.widget(), QPoint()).y() + field.height() for field in visible)
+        area.verticalScrollBar().setValue(min(top, bottom + 4 - area.viewport().height())
+                                         if bottom - top < area.viewport().height() else top)
 
     def _column_minima(self):
         primary = max(self.primary.minimumWidth(), self.primary.minimumSizeHint().width())
@@ -191,12 +213,14 @@ class InvoiceWorkspace(QWidget):
         left, right = self._column_minima()
         margins = self.grid.contentsMargins()
         available = self.width() - margins.left() - margins.right()
+        catalogue_open = self.catalogue_toggle is not None and self.catalogue_toggle.isChecked()
         if self.line_table is not None:
-            # Reserve summary and card chrome before choosing the line table layout.
+            # With the catalogue open, the summary is below the editor rather than competing with it.
             overhead = max(0, left - self.line_table.minimumSizeHint().width())
-            self.line_table.set_discount_budget(max(0, available - right - self.grid.horizontalSpacing() - overhead))
+            reserve = 0 if catalogue_open else right + self.grid.horizontalSpacing()
+            self.line_table.set_discount_budget(max(0, available - overhead - reserve))
             left, right = self._column_minima()
-        columns = 2 if available >= left + right + self.grid.horizontalSpacing() else 1
+        columns = 2 if not catalogue_open and available >= left + right + self.grid.horizontalSpacing() else 1
         if columns != self.columns:
             focus = self.focusWidget()
             restore_focus = focus is not None and self.summary.isAncestorOf(focus)

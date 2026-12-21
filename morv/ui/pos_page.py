@@ -55,8 +55,8 @@ class PosPage(QWidget):
         self._tax_error = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 8)
-        root.setSpacing(12)
+        root.setContentsMargins(16, 8, 16, 6)
+        root.setSpacing(6)
         self.notice = Notice()
         header = self._build_header()
         root.addWidget(header)
@@ -71,8 +71,9 @@ class PosPage(QWidget):
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary.setLayout(summary_layout)
         self.invoice_layout = InvoiceWorkspace(
-            primary, summary, self.summary_footer, spacing=16, content_margins=(9, 9, 9, 9),
-            line_table=self._line_table)
+            primary, summary, self.summary_footer, spacing=8, content_margins=(6, 4, 6, 4),
+            line_table=self._line_table,
+            catalogue_toggle=self.item_search.catalogue_toggle, payment_focus=(self.pay1_method, self.pay1_received))
         root.addWidget(self.invoice_layout, 1)
         self._shortcuts()
 
@@ -109,13 +110,13 @@ class PosPage(QWidget):
 
     def _build_right_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
-        col.setSpacing(16)
+        col.setSpacing(6)
         col.addWidget(self._invoice_card())
         col.addWidget(self._items_card(), 1)
         return col
 
     def _invoice_card(self) -> QFrame:
-        box, body, head = section_card("بيانات الفاتورة والعميل", "sales")
+        box, body, head = section_card("بيانات الفاتورة والعميل", "sales", editor=True)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(12)
@@ -173,7 +174,7 @@ class PosPage(QWidget):
         return box
 
     def _items_card(self) -> QFrame:
-        box, body, head = section_card("الأصناف والخدمات", "purchases")
+        box, body, head = section_card("الأصناف والخدمات", "purchases", editor=True)
         self.tier_chip = chip("")
         self.count_chip = chip("")
         head.addWidget(self.tier_chip)
@@ -221,7 +222,8 @@ class PosPage(QWidget):
         self._line_table = InvoiceLineTable(
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
-        body.addWidget(self._line_table, 1)
+        body.addWidget(self.item_search.invoice_catalogue(
+            top, self._line_table, tier=lambda: TIER_SHORT[self.tier]), 1)
 
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
@@ -429,8 +431,8 @@ class PosPage(QWidget):
         self.tier_chip.setText(f"فئة السعر: {TIER_SHORT[self.tier]}")
         for row in getattr(self, "_rows", ()):      # Untouched prices follow the new tier; typed ones stay
             self._apply_auto_price(row)
-        if hasattr(self, "item_search") and self.item_search.popup.isVisible():
-            self.item_search.search()
+        if hasattr(self, "item_search"):
+            self.item_search.refresh_results()
 
     def _set_kind(self, kind) -> None:
         self._kind = kind
@@ -438,6 +440,8 @@ class PosPage(QWidget):
             b.setChecked(k == kind)
         if self.item_search.text().strip():
             self._do_item_search()
+        else:
+            self.item_search.refresh_results()
 
     def _method_combo(self, first_blank: bool) -> QComboBox:
         c = QComboBox()

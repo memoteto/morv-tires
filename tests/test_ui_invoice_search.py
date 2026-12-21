@@ -24,7 +24,9 @@ class InvoiceSearchTest(PosFixture):
 
     def invoice(self, purchase):
         if not purchase:
-            return self.page()
+            form = self.page()
+            form.item_search.catalogue_toggle.setChecked(False)
+            return form
         from morv.ui.purchases_page import PurchasesPage
         from morv.ui.widgets import dispose
         stack = PurchasesPage(self.session)
@@ -33,6 +35,7 @@ class InvoiceSearchTest(PosFixture):
         stack.open_form()
         stack.show()
         self.app.processEvents()
+        stack.form_page.item_search.catalogue_toggle.setChecked(False)
         return stack.form_page
 
     def key(self, widget, name):

@@ -327,8 +327,8 @@ class PurchaseForm(QWidget):
         self._vat_freight = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(16, 8, 16, 6)
+        root.setSpacing(6)
 
         self.notice = Notice()
         header = self._header()
@@ -340,10 +340,10 @@ class PurchaseForm(QWidget):
         primary = QWidget()
         main_col = QVBoxLayout(primary)
         main_col.setContentsMargins(0, 0, 0, 0)
-        main_col.setSpacing(14)
+        main_col.setSpacing(6)
 
         # ---- Card 1: Supplier & invoice header ----
-        box, body, head = section_card("المورد والفاتورة", "suppliers")
+        box, body, head = section_card("المورد والفاتورة", "suppliers", editor=True)
 
         self.sup_search = PartySearch(
             self, label="المورد",
@@ -385,7 +385,7 @@ class PurchaseForm(QWidget):
         main_col.addWidget(box)
 
         # ---- Card 2: Invoice lines ----
-        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases")
+        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases", editor=True)
 
         # Item count chip in card header (we'll update it)
         self._line_count_lbl = muted("0 سطر")
@@ -409,7 +409,8 @@ class PurchaseForm(QWidget):
             ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي", ""),
             purchase=True)
         self._rows_container = self._line_table.rows
-        ibody.addWidget(self._line_table, 1)
+        ibody.addWidget(self.item_search.invoice_catalogue(
+            item_search_row, self._line_table, categories=(("إطارات", "tire"), ("بطاريات", "battery"))), 1)
 
         self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
         self._rows_container.addWidget(self._empty_lbl)
@@ -504,7 +505,8 @@ class PurchaseForm(QWidget):
 
         sum_col.addWidget(sbox)
         self.invoice_layout = InvoiceWorkspace(
-            primary, summary, self.summary_footer, spacing=14, line_table=self._line_table)
+            primary, summary, self.summary_footer, spacing=14, line_table=self._line_table,
+            catalogue_toggle=self.item_search.catalogue_toggle, payment_focus=(self.pay_method, self.paid))
         root.addWidget(self.invoice_layout, 1)
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
