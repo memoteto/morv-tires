@@ -79,9 +79,15 @@ class InvoiceLineTable(QWidget):
 
     def counts_widget(self):
         if not hasattr(self, "_counts"):
-            self._counts = muted("")
-            self._counts.setWordWrap(False)
-            self._counts.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
+            self._counts = QWidget()
+            layout = QVBoxLayout(self._counts)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(2)
+            self._items_count = muted("")
+            self._pieces_count = muted("")
+            for label in (self._items_count, self._pieces_count):
+                label.setWordWrap(False)
+                layout.addWidget(label)
             self.update_counts(())
         return self._counts
 
@@ -91,7 +97,10 @@ class InvoiceLineTable(QWidget):
             item_ids.add(row["item_id"])
             if row["kind"] != "service":
                 pieces += row["qty_spin"].value()
-        self._counts.setText(f"عدد الأصناف: {ltr(str(len(item_ids)))}   ·   عدد القطع: {ltr(str(pieces))}")
+        self._items_count.setText(f"عدد الأصناف: {ltr(str(len(item_ids)))}")
+        self._pieces_count.setText(f"عدد القطع: {ltr(str(pieces))}")
+        for label in (self._items_count, self._pieces_count):
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(label.text()))
 
     def _queue_column_sync(self, *_):
         self._timer.start(0)

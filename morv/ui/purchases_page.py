@@ -410,8 +410,13 @@ class PurchaseForm(QWidget):
         self.freight_basis.setMaximumWidth(175)
         self.freight_basis_field = InvoiceWorkspace.payment_input("توزيع الشحن", self.freight_basis)
         self.freight_basis_field.hide()
-        sbox = InvoiceWorkspace.editor_summary(subtotal, discount, shipping,
-                                               self.freight_basis_field, self.tax_row)
+        for field in (discount, shipping, self.freight_basis_field):
+            field.layout().setAlignment(Qt.AlignmentFlag.AlignLeading)
+        self.summary_amount = QLabel()
+        self.summary_amount.setObjectName("cardTitle")
+        sbox = InvoiceWorkspace.editor_summary(
+            self._line_table, self.summary_amount, subtotal, discount, self.tax_row,
+            shipping, self.freight_basis_field)
         self.tax_row.setVisible(self._vat_enabled)
 
         self.summary_footer = InvoiceFooter()
@@ -940,6 +945,7 @@ class PurchaseForm(QWidget):
                 self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
             else:
                 self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
+        self.summary_amount.setText("الإجمالي  " + self._total_lbl.text())
         self.exact_payment_btn.setEnabled(self._can_fill_exact_payment())
         self._line_table.sync_columns()
 

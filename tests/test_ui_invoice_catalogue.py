@@ -42,26 +42,22 @@ class InvoiceCatalogueTest(PosFixture):
         from morv.ui.adaptive_layout import InvoiceWorkspace
 
         def verify(form, distinct, pieces):
-            counters = [label for label in form.findChildren(QLabel)
-                        if label.text().startswith("عدد الأصناف:")]
-            self.assertEqual(len(counters), 1)
-            counter = counters[0]
-            self.assertEqual(counter.objectName(), "muted")
-            self.assertFalse(counter.wordWrap())
-            self.assertGreaterEqual(counter.contentsRect().width(), counter.fontMetrics().horizontalAdvance(counter.text()))
+            counter = form._line_table.counts_widget()
+            labels = counter.findChildren(QLabel)
+            self.assertEqual([label.text() for label in labels],
+                             [f"عدد الأصناف: {ltr(str(distinct))}", f"عدد القطع: {ltr(str(pieces))}"])
+            self.assertLess(labels[0].y(), labels[1].y())
             self.assertFalse(form._line_table.isAncestorOf(counter))
-            frame = counter.parentWidget().layout().itemAt(0).widget()
-            self.assertTrue(frame.isAncestorOf(form._line_table))
-            self.assertIs(counter.parentWidget().layout().itemAt(1).widget(), counter)
-            bottom = frame.mapTo(form, QPoint(0, frame.height())).y()
-            top = counter.mapTo(form, QPoint()).y()
-            self.assertLessEqual(bottom, top)
-            self.assertLess(top, form.invoice_layout.summary.mapTo(form, QPoint()).y())
-            for row in form._rows:
-                self.assertLess(row["widget"].mapTo(form, QPoint()).y(),
-                                counter.mapTo(form, QPoint()).y())
-            self.assertEqual(counter.text(),
-                             f"عدد الأصناف: {ltr(str(distinct))}   ·   عدد القطع: {ltr(str(pieces))}")
+            area = form.invoice_layout
+            self.assertTrue(area.summary.isAncestorOf(counter))
+            for label in labels:
+                self.assertEqual(label.objectName(), "muted")
+                self.assertFalse(label.wordWrap())
+                self.assertGreaterEqual(label.contentsRect().width(), label.fontMetrics().horizontalAdvance(label.text()))
+            table = form._line_table
+            bottom = table.mapTo(form, QPoint(0, table.height())).y()
+            self.assertLessEqual(bottom, counter.mapTo(form, QPoint()).y())
+            self.assertTrue(form.summary_amount.text().endswith(form.total_box.value.text()))
 
         supplier = suppliers.create(self.con, self.session.user,
                                     suppliers.Supplier(None, "مورد تجريبي", "01012345678"))

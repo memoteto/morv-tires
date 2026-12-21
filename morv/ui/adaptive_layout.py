@@ -129,27 +129,30 @@ class InvoiceWorkspace(QWidget):
         table.rows.addWidget(empty)
         # Keep invoice lines at the top when there are only a few items.
         table.rows.addStretch(1)
-        editor = QWidget()
-        layout = QVBoxLayout(editor)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        layout.addWidget(box, 1)
-        layout.addWidget(table.counts_widget())
-        return editor
+        return box
 
     @staticmethod
-    def editor_summary(*fields):
+    def editor_summary(table, total, *fields):
         card, body, _ = section_card(None, "", compact=True)
+        body.setContentsMargins(10, 2, 10, 2)
+        card.setProperty("compactInvoice", True)
+        strip = QHBoxLayout()
+        strip.setSpacing(10)
+        body.addLayout(strip)
+        strip.addWidget(table.counts_widget())
+        details = AdaptiveFields(fields, minimum_width=0, max_columns=3, horizontal_spacing=8,
+                                 vertical_spacing=2, fit_individual_columns=True)
+        strip.addWidget(details, 1)
+        end = QVBoxLayout()
+        end.setSpacing(0)
         toggle = QPushButton("تفاصيل الفاتورة")
         toggle.setObjectName("link")
         toggle.setCheckable(True)
         toggle.setChecked(True)
-        details = AdaptiveFields(fields, minimum_width=0, max_columns=5, horizontal_spacing=8,
-                                 vertical_spacing=4, fit_individual_columns=True)
-        details.grid.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
         toggle.toggled.connect(details.setVisible)
-        body.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
-        body.addWidget(details)
+        end.addWidget(toggle)
+        end.addWidget(total)
+        strip.addLayout(end)
         return card
 
     @staticmethod
@@ -184,6 +187,7 @@ class InvoiceWorkspace(QWidget):
     def editor_payment(cls, footer, fields, *extra_rows):
         bar = QWidget()
         bar.setObjectName("invoiceSummaryBody")
+        bar.setProperty("compactInvoice", True)
         layout = QVBoxLayout(bar)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
@@ -191,7 +195,7 @@ class InvoiceWorkspace(QWidget):
         link.setAccessibleName("الدفع")
         link.setFixedWidth(34)
         margins = footer.layout().contentsMargins()
-        footer.layout().setContentsMargins(margins.left(), 4, margins.right(), 4)
+        footer.layout().setContentsMargins(margins.left(), 2, margins.right(), 2)
         link.setToolTip("الانتقال إلى خانة الدفع الحالية")
         layout.addWidget(cls.payment_fields(link, *fields))
         for row in extra_rows:
@@ -211,8 +215,8 @@ class InvoiceWorkspace(QWidget):
         summary_layout = QVBoxLayout(summary_content)
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary_layout.addWidget(summary)
-        summary_layout.addStretch(1)
-        workspace = cls(primary, summary_content, footer, spacing=6, content_margins=(6, 4, 6, 4),
+        summary_layout.setSpacing(0)
+        workspace = cls(primary, summary_content, footer, spacing=2, content_margins=(6, 4, 6, 4),
                         line_table=table, catalogue_toggle=search.catalogue_toggle,
                         payment_focus=payment, payment_link=payment_link, details_below=True)
         root.addWidget(workspace, 1)

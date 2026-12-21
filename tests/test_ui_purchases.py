@@ -979,9 +979,10 @@ class PurchasesUiTest(unittest.TestCase):
         fields = list(detail_fields.fields)
         self.assertEqual(len(fields), 5)
         labels = [w.findChild(QLabel, "fieldLabel").text() for w in fields]
-        self.assertEqual(labels, ["إجمالي الأصناف", "الخصم", "نقل وتحميل",
-                                  "توزيع الشحن", "الضريبة"])
-        self.assertIs(fields[-2], dlg.freight_basis_field)
+        self.assertEqual(labels, ["إجمالي الأصناف", "الخصم", "الضريبة",
+                                  "نقل وتحميل", "توزيع الشحن"])
+        self.assertIs(fields[2], dlg.tax_row)
+        self.assertIs(fields[-1], dlg.freight_basis_field)
         self.assertTrue(dlg.freight_basis_field.isHidden())
         for value in ("0", "0.00", "", "٠", "-1", "invalid"):
             dlg.ship.setText(value)

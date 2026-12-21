@@ -54,6 +54,8 @@ class PosVatTest(_Fixture, unittest.TestCase):
         self.assertIn("110.53", p.tax_value.text())
         self.assertIn("1,689.47", p.before_tax_value.text())
         self.assertIn("340.00", p.discount_total.text())
+        self.assertIn("140.00", p.line_discount_value.text())
+        self.assertTrue(p.summary_amount.text().endswith(p.total_label.text()))
         self.assertTrue(p._line_table.sale_tax_visible)
         self.assertIn("110.53", p._rows[0]["tax_lbl"].text())
         self.assertIn("0.00", p._rows[1]["tax_lbl"].text())

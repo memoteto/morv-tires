@@ -49,6 +49,10 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.assertFalse(page._line_table.isAncestorOf(counter))
         toggle.click()
         self.settle()
+        self.assertTrue(card.isAncestorOf(counter))
+        self.assertTrue(self.visible_inside_page(page, counter))
+        self.assertTrue(self.visible_inside_page(page, page.summary_amount))
+        self.assertGreater(counter.mapTo(area, QPoint()).x(), page.summary_amount.mapTo(area, QPoint()).x())
         table = page._line_table
         self.assertGreaterEqual(card.mapTo(area, QPoint()).y(),
                                 table.mapTo(area, QPoint(0, table.height())).y())

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QSpinBox,
+                               QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget)
 
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
@@ -170,6 +170,7 @@ class PosPage(QWidget):
 
     def _summary_card(self) -> QFrame:
         self.no_tax_chip = chip("بدون ضريبة")
+        self.no_tax_chip.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self.no_tax_chip.setToolTip("الضريبة: المحل غير مسجّل — بدون ضريبة")
         self.tax_inclusive = QCheckBox("شامل الضريبة")
         self.tax_inclusive.setChecked(True)
@@ -177,9 +178,11 @@ class PosPage(QWidget):
         self.tax_inclusive.toggled.connect(self._refresh_total)
         self.subtotal_label = QLabel()
         self.invoice_disc = ltr_edit("0.00")
-        self.invoice_disc.setFixedWidth(150)
+        self.invoice_disc.setMaximumWidth(150)
+        self.invoice_disc.setMinimumWidth(self.invoice_disc.fontMetrics().horizontalAdvance("999,999.99")
+                                         + tokens.LAYOUT["invoice_line_edit_inset"])
         self.invoice_disc.textChanged.connect(self._refresh_total)
-        subtotal = kv_row("الإجمالي قبل الخصم", self.subtotal_label, compact=True)
+        subtotal = kv_row("الإجمالي قبل الخصم", self.subtotal_label, pad=0, compact=True)
         discount_box = QWidget()
         discount_layout = QVBoxLayout(discount_box)
         discount_layout.setContentsMargins(0, 0, 0, 0)
@@ -188,20 +191,24 @@ class PosPage(QWidget):
         self.discount_total = muted("")
         discount_layout.addWidget(self.discount_total)
         self.discount_total.hide()
-        self.discount_row = kv_row("خصم على الفاتورة", discount_box, compact=True)
+        self.discount_row = kv_row("خصم على الفاتورة", discount_box, pad=0, compact=True)
         self.discount_caption = self.discount_row.layout().itemAt(0).widget()
         self.before_tax_value = QLabel()
-        self.before_tax_row = kv_row("الإجمالي قبل الضريبة", self.before_tax_value, compact=True)
+        self.before_tax_row = kv_row("الإجمالي قبل الضريبة", self.before_tax_value, pad=0, compact=True)
         self.tax_value = QLabel()
-        self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value, compact=True)
+        self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value, pad=0, compact=True)
         self.tax_caption = self.tax_row.layout().itemAt(0).widget()
         self.summary_footer = InvoiceFooter()
         self.total_box = InvoiceAmount("الإجمالي النهائي")
         self.total_label = self.total_box.value
         self._payment_section()
+        self.summary_amount = QLabel()
+        self.summary_amount.setObjectName("cardTitle")
+        self.line_discount_value = QLabel()
+        line_discount = kv_row("خصم الأصناف", self.line_discount_value, pad=0, compact=True)
         summary = InvoiceWorkspace.editor_summary(
-            subtotal, self.discount_row, self.tax_inclusive, self.before_tax_row,
-            self.tax_row, self.no_tax_chip)
+            self._line_table, self.summary_amount, subtotal, self.discount_row, self.before_tax_row,
+            self.no_tax_chip, line_discount, self.tax_inclusive, self.tax_row)
         self.no_tax_chip.setVisible(not self._tax_enabled)
         self.tax_inclusive.setVisible(self._tax_enabled)
         self.before_tax_row.setVisible(self._tax_enabled)
@@ -944,6 +951,8 @@ class PosPage(QWidget):
             self.total_label.setText("—")
         else:
             self.total_label.setText(f"{ltr(fmt(total))} ج.م")
+        self.summary_amount.setText("الإجمالي  " + self.total_label.text())
+        self.line_discount_value.setText(ltr(fmt(self._line_discount_minor())))
         self._refresh_change()
 
     def _payment_parts(self, total: int) -> list[tuple]:
