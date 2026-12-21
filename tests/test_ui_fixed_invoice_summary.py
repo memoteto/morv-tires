@@ -128,6 +128,25 @@ class FixedInvoiceSummaryTest(PosFixture):
                                         (purchase, width, "fixed total and approval"))
                     self.assertEqual(area.primary_area.horizontalScrollBar().maximum(), 0)
 
+    def test_split_payment_and_first_row_fit_on_small_sale(self):
+        window, page = self.invoice()
+        window.resize(1024, 640)
+        page.extra_toggle.setChecked(False)
+        page.item_search.catalogue_toggle.setChecked(True)
+        page.split_btn.click()
+        page.pay2_method.setCurrentIndex(page.pay2_method.findData("card"))
+        page.pay1_amount.setText("40.00")
+        self.settle()
+        page.invoice_layout.primary_area.verticalScrollBar().setValue(0)
+        self.settle()
+        self.assertTrue(self.visible_inside_page(page, page._rows[0]["qty_spin"]))
+        for control in (page.pay1_method, page.pay1_received, page.pay1_amount,
+                        page.pay2_method, page.pay2_amount, page.pay2_ref):
+            self.assertTrue(page.summary_footer.isAncestorOf(control))
+            self.assertTrue(self.visible_inside_page(page, control), control.accessibleName())
+        self.assert_pinned(page, (page.pay1_received, page.pay2_amount), "SALE_SPLIT_PAYMENT_FIXED")
+        self.assertEqual(page.pay1_amount.text(), "40.00")
+
     def test_fixed_payment_link_reveals_existing_amount_without_posting(self):
         for purchase in (False, True):
             with self.subTest(purchase=purchase):

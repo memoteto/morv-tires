@@ -1,11 +1,11 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
-from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import Notice, action_row, icon_button, kbd, muted, primary_button, section_card
+from morv.ui.widgets import Notice, action_row, field_label, icon_button, kbd, muted, primary_button, section_card
 
 
 def scroll_content(content: QWidget) -> QScrollArea:
@@ -109,7 +109,7 @@ class InvoiceWorkspace(QWidget):
     @staticmethod
     def editor_root(page, header, notice):
         root = QVBoxLayout(page)
-        root.setContentsMargins(16, 8, 16, 6)
+        root.setContentsMargins(16, 6, 16, 4)
         root.setSpacing(6)
         root.addWidget(header)
         root.addWidget(notice)
@@ -146,18 +146,57 @@ class InvoiceWorkspace(QWidget):
         toggle.toggled.connect(details.setVisible)
         payment.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
         payment.addWidget(details)
-        return card, detail_fields, payment
+        return card, detail_fields
 
     @staticmethod
-    def exact_payment_button(layout, label, callback):
+    def exact_payment_button(label, callback):
         button = QPushButton(label)
         button.setObjectName("link")
         button.clicked.connect(callback)
-        layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignLeading)
         return button
 
+    @staticmethod
+    def payment_fields(*fields):
+        return AdaptiveFields(fields, minimum_width=0, max_columns=len(fields),
+                              vertical_spacing=4, horizontal_spacing=4, fit_individual_columns=True)
+
+    @staticmethod
+    def payment_input(label, control, *, amount=False):
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        caption = field_label(label)
+        caption.setBuddy(control)
+        control.setAccessibleName(label)
+        if amount:
+            control.setMinimumWidth(control.fontMetrics().horizontalAdvance("999,999.99")
+                                    + LAYOUT["invoice_line_edit_inset"])
+        row.addWidget(caption)
+        row.addWidget(control, 1)
+        return wrapper
+
     @classmethod
-    def for_editor(cls, root, party, lines, summary, footer, *, table, search, payment):
+    def editor_payment(cls, footer, fields, *extra_rows):
+        bar = QWidget()
+        bar.setObjectName("invoiceSummaryBody")
+        layout = QVBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        link = icon_button("", "cash")
+        link.setAccessibleName("الدفع")
+        link.setFixedWidth(34)
+        margins = footer.layout().contentsMargins()
+        footer.layout().setContentsMargins(margins.left(), 4, margins.right(), 4)
+        link.setToolTip("الانتقال إلى خانة الدفع الحالية")
+        layout.addWidget(cls.payment_fields(link, *fields))
+        for row in extra_rows:
+            layout.addWidget(row)
+        footer.layout().addWidget(bar, footer.layout().count(), 0)
+        return link
+
+    @classmethod
+    def for_editor(cls, root, party, lines, summary, footer, *, table, search, payment_link, payment):
         primary = QWidget()
         primary_layout = QVBoxLayout(primary)
         primary_layout.setContentsMargins(0, 0, 0, 0)
@@ -169,17 +208,18 @@ class InvoiceWorkspace(QWidget):
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary_layout.addWidget(summary)
         summary_layout.addStretch(1)
-        workspace = cls(primary, summary_content, footer, spacing=8, content_margins=(6, 4, 6, 4),
-                        line_table=table, catalogue_toggle=search.catalogue_toggle, payment_focus=payment)
+        workspace = cls(primary, summary_content, footer, spacing=6, content_margins=(6, 4, 6, 4),
+                        line_table=table, catalogue_toggle=search.catalogue_toggle,
+                        payment_focus=payment, payment_link=payment_link)
         root.addWidget(workspace, 1)
         return workspace
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None):
+                 line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None, payment_link=None):
         super().__init__()
         self.fill_summary = fill_summary
         self.catalogue_toggle = catalogue_toggle
-        self.payment_link = None
+        self.payment_link = payment_link
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -204,6 +244,9 @@ class InvoiceWorkspace(QWidget):
         self.primary_area = scroll_content(self._main_host)
         self.summary_area = scroll_content(self._summary_host)
         self.areas = (self.primary_area, self.summary_area)
+        if self.payment_link is not None:
+            self.primary_area.viewport().installEventFilter(self)
+            self.primary_area.verticalScrollBar().rangeChanged.connect(self._queue_reflow)
         self._summary_panel = QFrame(self)
         self._summary_panel.setObjectName("invoiceSummaryPane")
         self._panel_layout = QVBoxLayout(self._summary_panel)
@@ -217,25 +260,18 @@ class InvoiceWorkspace(QWidget):
             widget.installEventFilter(self)
         if catalogue_toggle is not None:
             catalogue_toggle.toggled.connect(self._reflow)
-        if payment_focus is not None:
-            self.payment_link = icon_button("الدفع", "cash")
-            self.payment_link.setToolTip("انتقل إلى حقول الدفع")
+        if self.payment_link is not None:
             self.payment_link.clicked.connect(lambda: self._focus_payment(payment_focus))
-            self.footer.add_action(self.payment_link)
         self._reflow()
 
     def _focus_payment(self, fields):
-        area = self.summary_area if self.columns == 2 else self.primary_area
-        visible = [field for field in fields if field.isVisibleTo(self.summary)]
-        if not visible:
-            return
-        target = next((field for field in reversed(visible) if field.isEnabled()), None)
+        target = next((field for field in reversed(fields)
+                       if field.isVisibleTo(self.footer) and field.isEnabled()), None)
         if target is not None:
             target.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        top = min(field.mapTo(area.widget(), QPoint()).y() for field in visible)
-        bottom = max(field.mapTo(area.widget(), QPoint()).y() + field.height() for field in visible)
-        area.verticalScrollBar().setValue(min(top, bottom + 4 - area.viewport().height())
-                                         if bottom - top < area.viewport().height() else top)
+
+    def _queue_reflow(self, *_args):
+        self._timer.start(0)
 
     def _column_minima(self):
         primary = max(self.primary.minimumWidth(), self.primary.minimumSizeHint().width())
@@ -245,7 +281,8 @@ class InvoiceWorkspace(QWidget):
         self._summary_panel.ensurePolished()
         frame = self._summary_panel.contentsMargins()
         return (primary + self.primary_area.verticalScrollBar().sizeHint().width(),
-                max(footer, summary + self.summary_area.verticalScrollBar().sizeHint().width())
+                max(0 if self.payment_link is not None else footer,
+                    summary + self.summary_area.verticalScrollBar().sizeHint().width())
                 + frame.left() + frame.right())
 
     def minimumSizeHint(self):
@@ -262,8 +299,10 @@ class InvoiceWorkspace(QWidget):
         self._reflow()
 
     def eventFilter(self, watched, event):
+        if watched is self.primary_area.viewport() and event.type() == QEvent.Type.Resize:
+            self._queue_reflow()
         if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.FontChange, QEvent.Type.StyleChange):
-            self._timer.start(0)
+            self._queue_reflow()
             if self.isVisible():
                 self._reflow()
         return super().eventFilter(watched, event)
@@ -302,14 +341,18 @@ class InvoiceWorkspace(QWidget):
                 self._summary_layout.insertWidget(0, self.summary)
                 self.grid.addWidget(self.primary_area, 0, 0)
                 self.grid.addWidget(self._summary_panel, 0, 1, Qt.AlignmentFlag.AlignTop)
-                self._panel_layout.addWidget(self.footer)
+                if self.payment_link is None:
+                    self._panel_layout.addWidget(self.footer)
                 self._summary_panel.show()
                 self.summary_area.show()
             else:
                 self._summary_panel.hide()
                 self._main_layout.addWidget(self.summary)
                 self.grid.addWidget(self.primary_area, 0, 0)
-                self.grid.addWidget(self.footer, 1, 0)
+                if self.payment_link is None:
+                    self.grid.addWidget(self.footer, 1, 0)
+            if self.payment_link is not None:
+                self.grid.addWidget(self.footer, 1, 0, 1, columns)
             self.footer.show()
             self.summary.show()
             self.grid.setColumnStretch(0, 3 if columns == 2 else 1)
@@ -318,11 +361,11 @@ class InvoiceWorkspace(QWidget):
             self.grid.setRowStretch(1, 0)
             if restore_focus:
                 focus.setFocus()
-        self.footer.set_row_width(available if columns == 1 else 0)
+        self.footer.set_row_width(available if self.payment_link is not None or columns == 1 else 0)
         if columns == 2:
             # Use only the height needed by the summary, while reserving the footer on short screens.
             height = self.height() - margins.top() - margins.bottom()
-            footer_height = self.footer.sizeHint().height()
+            footer_height = self.footer.sizeHint().height() if self.payment_link is None else 0
             frame = self._summary_panel.contentsMargins()
             frame_height = frame.top() + frame.bottom()
             natural = (self._summary_host.sizeHint().height() + footer_height
@@ -333,6 +376,11 @@ class InvoiceWorkspace(QWidget):
                 self._summary_panel.setFixedHeight(target)
         self.grid.setColumnMinimumWidth(0, left if columns == 2 else 0)
         self.grid.setColumnMinimumWidth(1, right if columns == 2 else 0)
+        if self.payment_link is not None:
+            view = self.primary_area.viewport().width()
+            host = self.primary_area.widget()
+            if host.minimumSizeHint().width() <= view < host.width():
+                host.resize(view, host.height())
         self.grid.activate()
 
 
@@ -500,7 +548,7 @@ class AdaptiveTableColumns(QObject):
 
 class AdaptiveFields(QWidget):
     def __init__(self, fields, *, minimum_width=None, max_columns=2, column_weights=(),
-                 vertical_spacing=None, fit_individual_columns=False):
+                 vertical_spacing=None, horizontal_spacing=None, fit_individual_columns=False):
         super().__init__()
         self.fields = tuple(fields)
         self.max_columns = max(1, max_columns)
@@ -514,6 +562,8 @@ class AdaptiveFields(QWidget):
         self.grid.setSpacing(LAYOUT["pane_gap"])
         if vertical_spacing is not None:
             self.grid.setVerticalSpacing(vertical_spacing)
+        if horizontal_spacing is not None:
+            self.grid.setHorizontalSpacing(horizontal_spacing)
         self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         for i, widget in enumerate(self.fields):
@@ -529,6 +579,8 @@ class AdaptiveFields(QWidget):
             w.isHidden() and w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)))
 
     def _minimum_for_field(self, widget):
+        if widget.minimumWidth() == widget.maximumWidth():
+            return widget.minimumWidth()
         return max(self.minimum_width, widget.minimumWidth(), widget.minimumSizeHint().width())
 
     def _field_minimum(self):
@@ -613,10 +665,16 @@ class HeaderPlacement:
         self._root = root
         self._header_host = None
 
-    def add_invoice_actions(self, total, post, exit_button):
+    def add_invoice_actions(self, total, post, exit_button, secondary=None):
         layout = self.header.layout()
         index = layout.indexOf(exit_button)
         layout.insertSpacing(index, LAYOUT["compact_card_spacing"])
+        if secondary is not None:
+            secondary.setProperty("invoiceAction", True)
+            secondary.setAccessibleName(secondary.text())
+            secondary.setText("")
+            secondary.setFixedWidth(36)
+            layout.insertWidget(index, secondary)
         post.setProperty("invoiceAction", True)
         layout.insertWidget(index, post)
         layout.insertWidget(index, total)

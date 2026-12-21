@@ -91,7 +91,8 @@ class PosCompactTest(PosFixture):
         shown = [b.text() for b in pos.findChildren(QPushButton) if b.isVisibleTo(pos)]
         for label in ("آجل", "حفظ كمسودة", "تعليق الفاتورة", "معاينة الطباعة"):
             self.assertNotIn(label, shown)
-        self.assertIn("اعتماد وطباعة", shown, "this one is built now: it posts and prints")
+        self.assertEqual(pos.post_print_btn.accessibleName(), "اعتماد وطباعة")
+        self.assertTrue(pos.post_print_btn.isVisibleTo(_win))
         self.assertFalse(hasattr(pos, "_build_hints"))
 
     def test_folded_details_are_saved_and_summarised(self):

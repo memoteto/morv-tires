@@ -382,7 +382,7 @@ class PurchaseForm(QWidget):
         lines = InvoiceWorkspace.editor_lines(
             self.item_search, self._line_table, kinds=kinds, empty=self._empty_lbl)
 
-        sbox, sbody, payment_body = InvoiceWorkspace.editor_summary()
+        sbox, sbody = InvoiceWorkspace.editor_summary()
         row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
@@ -418,12 +418,11 @@ class PurchaseForm(QWidget):
         self._total_lbl = self.total_box.value
 
         # Payment row
-        pay_grid = QGridLayout()
-        pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
         # Keeps the approved summary column width regardless of the account names.
-        self.pay_method.setMinimumWidth(LAYOUT["invoice_payment_combo_min"])
+        self.pay_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pay_method.setMinimumContentsLength(10)
         names = treasury_view.account_names(session.con, treasury_view.ACCOUNTS)
         for code in treasury_view.ACCOUNTS:
             self.pay_method.addItem(names.get(code, code), code)
@@ -431,20 +430,22 @@ class PurchaseForm(QWidget):
             for locked in (self.paid, self.pay_method):
                 locked.setEnabled(False)
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
-        pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
-        pay_grid.addWidget(field("من", self.pay_method), 0, 1)
-        payment_body.addLayout(pay_grid)
         self.exact_payment_btn = InvoiceWorkspace.exact_payment_button(
-            payment_body, "تعبئة كامل المبلغ", self._fill_exact_payment)
+            "تعبئة كامل المبلغ", self._fill_exact_payment)
         self.exact_payment_btn.setToolTip("تعبئة المدفوع الآن بكامل إجمالي الفاتورة")
         self.exact_payment_btn.setEnabled(False)
-
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
-        payment_body.addWidget(self._rem_lbl)
+        self._rem_lbl.setWordWrap(True)
+        self.payment_link = InvoiceWorkspace.editor_payment(
+            self.summary_footer, (InvoiceWorkspace.payment_input("مدفوع الآن", self.paid, amount=True),
+                                  InvoiceWorkspace.payment_input("من", self.pay_method),
+                                  self.exact_payment_btn, self._rem_lbl))
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
+        self.post_btn.setText("اعتماد الاستلام")
+        self.post_btn.setToolTip("اعتماد الاستلام وتحديث المخزون (F9)")
         self.post_btn.clicked.connect(self.post)
         QShortcut(QKeySequence("F2"), self,
                   activated=self.item_search.setFocus)
@@ -455,11 +456,10 @@ class PurchaseForm(QWidget):
         self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.summary_footer.add_action(deferred_button("طباعة إذن الاستلام"))
 
-        payment_body.addStretch(1)
-
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, box, lines, sbox, self.summary_footer, table=self._line_table,
-            search=self.item_search, payment=(self.exact_payment_btn, self.pay_method, self.paid))
+            search=self.item_search, payment_link=self.payment_link,
+            payment=(self.pay_method, self.paid))
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
         self.paid.textChanged.connect(self._on_row_changed)

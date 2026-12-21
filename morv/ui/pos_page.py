@@ -26,7 +26,7 @@ from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
-from morv.ui.widgets import (InvoiceAmount, InvoiceFooter, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceAmount, InvoiceFooter, ask, confirm_discard_invoice, chip, deferred_button, field, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
@@ -58,10 +58,12 @@ class PosPage(QWidget):
         party = self._invoice_card()
         lines = self._items_card()
         summary = self._summary_card()
-        self.header_placement.add_invoice_actions(self.total_box, self.post_btn, self.cancel_btn)
+        self.header_placement.add_invoice_actions(
+            self.total_box, self.post_btn, self.cancel_btn, self.post_print_btn)
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, party, lines, summary, self.summary_footer, table=self._line_table,
-            search=self.item_search, payment=(self.exact_payment_btn, self.pay1_method, self.pay1_received))
+            search=self.item_search, payment_link=self.payment_link,
+            payment=(self.pay1_method, self.pay1_received))
         self._shortcuts()
 
         self._stamp()
@@ -167,7 +169,7 @@ class PosPage(QWidget):
             empty=self.empty_label, tier=lambda: TIER_SHORT[self.tier])
 
     def _summary_card(self) -> QFrame:
-        box, body, payment = InvoiceWorkspace.editor_summary()
+        box, body = InvoiceWorkspace.editor_summary()
         self.no_tax_chip = chip("بدون ضريبة")
         self.no_tax_chip.setToolTip("الضريبة: المحل غير مسجّل — بدون ضريبة")
         body.addWidget(self.no_tax_chip, alignment=Qt.AlignmentFlag.AlignLeading)
@@ -206,99 +208,82 @@ class PosPage(QWidget):
         self.summary_footer = InvoiceFooter()
         self.total_box = InvoiceAmount("الإجمالي النهائي")
         self.total_label = self.total_box.value
-        self._payment_section(payment)
+        self._payment_section()
         return box
 
-    def _payment_section(self, body: QVBoxLayout) -> None:
+    def _payment_section(self) -> None:
         self.split_btn = QPushButton("تقسيم الدفع على وسيلتين")
+        self.split_btn.setText("تقسيم")
+        self.split_btn.setToolTip("تقسيم الدفع على وسيلتين")
         self.split_btn.setObjectName("link")
         self.split_btn.setCheckable(True)
-        label_row = QHBoxLayout()
-        label_row.addWidget(field_label("طريقة الدفع"))
-        label_row.addStretch(1)
-        label_row.addWidget(self.split_btn)
-        body.addLayout(label_row)
-        method_row = QHBoxLayout()
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
-        # Sized to its longest hint, it forced the payment column wide enough to clip the page at 1366px
         self.pay1_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.pay1_method.setMinimumContentsLength(14)
+        self.pay1_method.setMinimumContentsLength(8)
         self.pay1_method.currentIndexChanged.connect(self._on_method_changed)
-        method_row.addWidget(self.pay1_method, 1)
-        method_row.addWidget(kbd("F8"))
-        body.addLayout(method_row)
-        pbox = QFrame()
-        self.pay_box = pbox
-        pbox.setObjectName("payBox")
-        pb = QVBoxLayout(pbox)
-        pb.setContentsMargins(12, 12, 12, 12)
-        pb.setSpacing(10)
-        self.cash_box = QWidget()
-        cash_layout = QVBoxLayout(self.cash_box)
-        cash_layout.setContentsMargins(0, 0, 0, 0)
-        cash_layout.setSpacing(10)
-        rec = QHBoxLayout()
+        self.pay1_method.setAccessibleName("طريقة الدفع")
+        self.pay1_method.setToolTip("طريقة الدفع (F8)")
+
         self.pay1_received = ltr_edit("0.00")
+        self.pay1_received.setAccessibleName("المبلغ المستلم")
         self.pay1_received.textChanged.connect(self._refresh_change)
         self.pay1_received.installEventFilter(self)
         self.pay1_received.setToolTip("Enter: الانتقال إلى زر الاعتماد دون ترحيل")
-        rec.addWidget(muted("المبلغ المستلم"))
-        rec.addStretch(1)
-        rec.addWidget(self.pay1_received, 2)
-        cash_layout.addLayout(rec)
+        self.cash_box = InvoiceWorkspace.payment_input("المستلم", self.pay1_received, amount=True)
         self.exact_payment_btn = InvoiceWorkspace.exact_payment_button(
-            cash_layout, "تعبئة النقد المطلوب", self._fill_exact_cash)
-        chips = QHBoxLayout()
-        chips.setSpacing(6)
+            "بالضبط", self._fill_exact_cash)
+        self.exact_payment_btn.setToolTip("تعبئة النقد المطلوب")
+        chips = QWidget()
+        chip_row = QHBoxLayout(chips)
+        chip_row.setContentsMargins(0, 0, 0, 0)
+        chip_row.setSpacing(4)
         self.amount_chips = []
         for _ in range(2):
             b = QPushButton()
             b.setObjectName("quickChip")
             b.clicked.connect(lambda _c=False, btn=b: self.pay1_received.setText(btn.property("amount") or ""))
             self.amount_chips.append(b)
-            chips.addWidget(b, 1)
-        cash_layout.addLayout(chips)
+            chip_row.addWidget(b)
         change = QFrame()
-        change.setObjectName("changeBox")
-        c = QHBoxLayout(change)
-        c.setContentsMargins(14, 10, 14, 10)
-        cl = QLabel("الباقي للعميل")
+        change_row = QHBoxLayout(change)
+        change_row.setContentsMargins(6, 2, 6, 2)
+        change_row.setSpacing(4)
+        cl = QLabel("الباقي")
         cl.setObjectName("changeLabel")
         self.change_label = QLabel()
         self.change_label.setObjectName("changeValue")
-        c.addWidget(cl)
-        c.addStretch(1)
-        c.addWidget(self.change_label)
-        cash_layout.addWidget(change)
-        pb.addWidget(self.cash_box)
+        change_row.addWidget(cl)
+        change_row.addWidget(self.change_label)
+        change.setAccessibleName("الباقي للعميل")
+        change.setObjectName("changeBox")
+        self._cash_controls = (self.cash_box, self.exact_payment_btn, chips, change)
+
         self.pay1_ref = ltr_edit("رقم الإيصال / المرجع")
-        pb.addWidget(self.pay1_ref)
         self.pay2_ref = ltr_edit("مرجع الوسيلة الثانية")
-        pb.addWidget(self.pay2_ref)
-        body.addWidget(pbox)
         self.credit_hint = muted("")
         self.credit_hint.setVisible(False)
-        body.addWidget(self.credit_hint)
         self.instalment_hint = muted("يُرحَّل كامل المبلغ على حساب التقسيط، ثم يُعتمد العقد ويُحصَّل المقدم.")
         self.instalment_hint.setVisible(False)
-        body.addWidget(self.instalment_hint)
 
-        self.split = QFrame()
-        sp = QGridLayout(self.split)
-        sp.setContentsMargins(0, 0, 0, 0)
         self.pay1_amount = ltr_edit("فارغ = المتبقي")
         self.pay2_method = self._method_combo(first_blank=True)
         self.pay2_amount = ltr_edit("فارغ = المتبقي")
         self.pay1_amount.textChanged.connect(self._refresh_change)
         self.pay2_amount.textChanged.connect(self._refresh_change)
         self.pay2_method.currentIndexChanged.connect(self._on_method_changed)
-        sp.addWidget(field("مبلغ الوسيلة الأولى", self.pay1_amount), 0, 0, 1, 2)
-        sp.addWidget(field("الوسيلة الثانية", self.pay2_method), 1, 0)
-        sp.addWidget(field("مبلغها", self.pay2_amount), 1, 1)
-        self.split.setVisible(False)
+        self._split_fields = (
+            InvoiceWorkspace.payment_input("الأولى", self.pay1_amount, amount=True),
+            InvoiceWorkspace.payment_input("الوسيلة الثانية", self.pay2_method),
+            InvoiceWorkspace.payment_input("مبلغها", self.pay2_amount, amount=True))
+        for widget in self._split_fields:
+            widget.hide()
+        self.pay_box = InvoiceWorkspace.payment_fields(
+            *self._split_fields, self.pay1_ref, self.pay2_ref)
         self.split_btn.toggled.connect(self._on_split_toggled)
-        body.addWidget(self.split)
+        self.payment_link = InvoiceWorkspace.editor_payment(
+            self.summary_footer, (self.pay1_method, *self._cash_controls, self.split_btn),
+            self.pay_box, self.credit_hint, self.instalment_hint)
 
         self.post_btn = QPushButton("اعتماد وتحصيل")
         self.post_btn.setObjectName("primary")
@@ -314,7 +299,6 @@ class PosPage(QWidget):
         self.post_print_btn.setIcon(icons.icon("printer", tokens.ICON_MUTED, 16))
         self.post_print_btn.setToolTip("اعتماد وطباعة (F10)")
         self.post_print_btn.clicked.connect(lambda: self.post(and_print=True))
-        self.summary_footer.add_action(self.post_print_btn)
         self._on_method_changed()
 
     # ---------- Builders ----------
@@ -484,7 +468,8 @@ class PosPage(QWidget):
         return first, second if first != "installment" else None
 
     def _on_split_toggled(self, enabled: bool) -> None:
-        self.split.setVisible(enabled)
+        for widget in self._split_fields:
+            widget.setVisible(enabled)
         if not enabled:
             self.pay2_method.blockSignals(True)
             self.pay2_method.setCurrentIndex(0)
@@ -511,14 +496,15 @@ class PosPage(QWidget):
         cash = "cash" in (first, second)
         reference_methods = ("card", "transfer", "wallet")
         ref1, ref2 = first in reference_methods, second in reference_methods
-        self.cash_box.setVisible(cash)
+        for control in self._cash_controls:
+            control.setVisible(cash)
         self.pay1_ref.setVisible(ref1)
         self.pay2_ref.setVisible(ref2)
-        self.pay_box.setVisible(cash or ref1 or ref2)
+        self.pay_box.setVisible(ref1 or ref2 or self.split_btn.isChecked())
         self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
         caption = "اعتماد البيع الآجل" if first == "credit" and second is None else "اعتماد وتحصيل"
-        self.post_btn.setText(f"{caption} ⌨ F9")
+        self.post_btn.setText(caption)
         self._refresh_credit()
         self._refresh_change()
 
@@ -897,7 +883,7 @@ class PosPage(QWidget):
         self.before_tax_row.setVisible(enabled)
         self.discount_caption.setText("الخصم" if enabled else "خصم على الفاتورة")
         self.invoice_disc.setToolTip("خصم إضافي على الفاتورة" if enabled else "")
-        self.total_box.caption.setText("الإجمالي شامل\nالقيمة المضافة" if enabled else "الإجمالي النهائي")
+        self.total_box.caption.setText("الإجمالي شامل الضريبة" if enabled else "الإجمالي النهائي")
         self._line_table.set_sale_tax_visible(enabled, (
             (row["widget"], row["tax_lbl"]) for row in self._rows))
         self._tax_quote = None

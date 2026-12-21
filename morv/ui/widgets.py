@@ -32,18 +32,20 @@ ICON_MUTED = tokens.ICON_MUTED
 ICON_PRIMARY = tokens.ICON_PRIMARY
 
 
-def _invoice_amount_layout(widget, caption, *, compact):
+def _invoice_amount_layout(widget, caption, *, compact, stacked=False):
     widget.setObjectName("totalBox")
-    layout = QHBoxLayout(widget)
+    layout = QVBoxLayout(widget) if stacked else QHBoxLayout(widget)
+    layout.setSpacing(0 if stacked else tokens.LAYOUT["compact_card_spacing"])
     x = tokens.LAYOUT["compact_card_padding_x"] if compact else 16
-    y = tokens.LAYOUT["compact_card_padding_y"] if compact else 16
+    y = 2 if stacked else tokens.LAYOUT["compact_card_padding_y"] if compact else 16
     layout.setContentsMargins(x, y, x, y)
     label = QLabel(caption)
     label.setObjectName("totalLabel")
     value = QLabel()
     value.setObjectName("totalValue")
     layout.addWidget(label)
-    layout.addStretch(1)
+    if not stacked:
+        layout.addStretch(1)
     layout.addWidget(value)
     return label, value
 
@@ -51,7 +53,7 @@ def _invoice_amount_layout(widget, caption, *, compact):
 class InvoiceAmount(QFrame):
     def __init__(self, caption):
         super().__init__()
-        self.caption, self.value = _invoice_amount_layout(self, caption, compact=True)
+        self.caption, self.value = _invoice_amount_layout(self, caption, compact=True, stacked=True)
         self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
 
 

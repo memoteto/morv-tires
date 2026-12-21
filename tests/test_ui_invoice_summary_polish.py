@@ -26,7 +26,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
     invoice = fixtures.FixedInvoiceSummaryTest.invoice
     visible_inside_page = fixtures.FixedInvoiceSummaryTest.visible_inside_page
 
-    def assert_adjacent(self, purchase):
+    def assert_full_width_payment(self, purchase):
         from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QFrame
         win, page = self.invoice(purchase=purchase)
@@ -39,17 +39,20 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.assertIsNotNone(card)
         self.assertEqual(area.summary_area.verticalScrollBar().maximum(), 0,
                          "SETUP: normal summary should fit on large screen")
-        gap = area.footer.mapTo(page, QPoint()).y() - (
-            card.mapTo(page, QPoint()).y() + card.height())
-        self.assertTrue(0 <= gap <= 24, f"POS4_SUMMARY_GAP: {gap}px")
+        self.assertIs(area.footer.parentWidget(), area)
+        self.assertFalse(area._summary_panel.isAncestorOf(area.footer))
+        self.assertGreater(area.footer.width(), area.primary_area.width())
+        primary_bottom = area.primary_area.mapTo(area, QPoint()).y() + area.primary_area.height()
+        gap = area.footer.y() - primary_bottom
+        self.assertTrue(0 <= gap <= 12, f"FIXED_PAYMENT_GAP: {gap}px")
         self.assertTrue(self.visible_inside_page(page, page.total_box))
         self.assertTrue(self.visible_inside_page(page, page.post_btn))
 
-    def test_wide_sale_summary_has_no_large_gap(self):
-        self.assert_adjacent(False)
+    def test_wide_sale_payment_spans_the_bottom(self):
+        self.assert_full_width_payment(False)
 
-    def test_wide_purchase_summary_has_no_large_gap(self):
-        self.assert_adjacent(True)
+    def test_wide_purchase_payment_spans_the_bottom(self):
+        self.assert_full_width_payment(True)
 
     def assert_compact_row(self, purchase):
         from PySide6.QtCore import QPoint, QRect
