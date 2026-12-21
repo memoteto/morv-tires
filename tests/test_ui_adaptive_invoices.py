@@ -98,12 +98,14 @@ class AdaptiveInvoiceTest(PosFixture):
             self.assertFalse(scroll.isAncestorOf(page.post_btn))
             scroll.verticalScrollBar().setValue(0)
         self.settle()
-        pt = page.post_btn.mapTo(area, QPoint(0, 0))
-        self.assertTrue(page.post_btn.isVisibleTo(page))
-        self.assertGreaterEqual(pt.x(), 0)
-        self.assertLessEqual(pt.x() + page.post_btn.width(), area.width())
-        self.assertGreaterEqual(pt.y(), 0)
-        self.assertLessEqual(pt.y() + page.post_btn.height(), area.height())
+        header = page.header_placement.header
+        self.assertTrue(header.isAncestorOf(page.post_btn))
+        self.assertTrue(page.post_btn.isVisibleTo(page.window()))
+        header_pos = header.mapFromGlobal(page.post_btn.mapToGlobal(QPoint()))
+        self.assertGreaterEqual(header_pos.x(), 0)
+        self.assertLessEqual(header_pos.x() + page.post_btn.width(), header.width())
+        self.assertGreaterEqual(header_pos.y(), 0)
+        self.assertLessEqual(header_pos.y() + page.post_btn.height(), header.height())
 
     def test_pos_narrow_reflows_and_draft_survives(self):
         from morv.infra import customers

@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
-SECTIONS = ["بيانات الفاتورة والعميل", "ملخص الفاتورة", "الدفع"]
+SECTIONS = ["بيانات الفاتورة والعميل", "الدفع"]
 
 HEADER = ["فاتورة بيع جديدة", "مسودة", "المخزن الرئيسي",
           "تعليق الفاتورة", "معاينة الطباعة", "إلغاء"]
@@ -50,7 +50,8 @@ class PosDesignV1Test(unittest.TestCase):
         self.assertNotIn("إضافة سريعة:", SOURCE)
 
     def test_summary(self):
-        self.assert_present("ملخص الفاتورة", SUMMARY)
+        self.assert_present("تفاصيل الفاتورة", SUMMARY)
+        self.assertNotIn("ملخص الفاتورة والدفع", SOURCE)
 
     def test_payment(self):
         from morv.ui.sales_presentation import POS_PAYMENT_LABELS

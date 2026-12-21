@@ -26,7 +26,7 @@ from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
-from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceAmount, InvoiceFooter, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
@@ -58,6 +58,7 @@ class PosPage(QWidget):
         party = self._invoice_card()
         lines = self._items_card()
         summary = self._summary_card()
+        self.header_placement.add_invoice_actions(self.total_box, self.post_btn, self.cancel_btn)
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, party, lines, summary, self.summary_footer, table=self._line_table,
             search=self.item_search, payment=(self.pay1_method, self.pay1_received))
@@ -166,14 +167,14 @@ class PosPage(QWidget):
             empty=self.empty_label, tier=lambda: TIER_SHORT[self.tier])
 
     def _summary_card(self) -> QFrame:
-        box, body, head = section_card("ملخص الفاتورة والدفع", "sales", compact=True)
+        box, body, payment = InvoiceWorkspace.editor_summary()
         self.no_tax_chip = chip("بدون ضريبة")
         self.no_tax_chip.setToolTip("الضريبة: المحل غير مسجّل — بدون ضريبة")
-        head.addWidget(self.no_tax_chip)
+        body.addWidget(self.no_tax_chip, alignment=Qt.AlignmentFlag.AlignLeading)
         self.tax_inclusive = QCheckBox("شامل الضريبة")
         self.tax_inclusive.setChecked(True)
         self.tax_inclusive.setToolTip("محدد: الضريبة ضمن السعر. غير محدد: تضاف إلى السعر.")
-        head.addWidget(self.tax_inclusive)
+        body.addWidget(self.tax_inclusive)
         self.no_tax_chip.setVisible(not self._tax_enabled)
         self.tax_inclusive.setVisible(self._tax_enabled)
         self.tax_inclusive.toggled.connect(self._refresh_total)
@@ -203,13 +204,9 @@ class PosPage(QWidget):
         body.addWidget(self.tax_row)
         self.tax_row.setVisible(self._tax_enabled)
         self.summary_footer = InvoiceFooter()
-        footer = self.summary_footer.layout()
-        self.total_box = InvoiceTotal(
-            "الإجمالي النهائي", self._fill_exact_cash, compact=True)
-        self.total_box.setAccessibleName("تعبئة المبلغ النقدي المطلوب")
+        self.total_box = InvoiceAmount("الإجمالي النهائي")
         self.total_label = self.total_box.value
-        footer.addWidget(self.total_box)
-        self._payment_section(body)
+        self._payment_section(payment)
         return box
 
     def _payment_section(self, body: QVBoxLayout) -> None:
@@ -250,6 +247,8 @@ class PosPage(QWidget):
         rec.addStretch(1)
         rec.addWidget(self.pay1_received, 2)
         cash_layout.addLayout(rec)
+        self.exact_payment_btn = InvoiceWorkspace.exact_payment_button(
+            cash_layout, "تعبئة النقد المطلوب", self._fill_exact_cash)
         chips = QHBoxLayout()
         chips.setSpacing(6)
         self.amount_chips = []
@@ -305,14 +304,9 @@ class PosPage(QWidget):
         self.post_btn.setObjectName("primary")
         self.post_btn.setAutoDefault(False)
         self.post_btn.setDefault(False)
+        self.post_btn.setToolTip("اعتماد الفاتورة (F9)")
         self.post_btn.setIcon(icons.icon("check", tokens.ICON_ON_PRIMARY, 18))
-        self.post_btn.setProperty("shortcutBadge", True)
-        inner = QHBoxLayout(self.post_btn)
-        inner.setContentsMargins(16, 0, 16, 0)
-        inner.addStretch(1)
-        inner.addWidget(kbd("F9", on_primary=True))
         self.post_btn.clicked.connect(self.post)
-        self.summary_footer.add_action(self.post_btn)
         self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.post_print_btn = QPushButton("اعتماد وطباعة")
         self.post_print_btn.setAutoDefault(False)
@@ -523,8 +517,8 @@ class PosPage(QWidget):
         self.pay_box.setVisible(cash or ref1 or ref2)
         self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
-        self.post_btn.setText("اعتماد البيع الآجل" if first == "credit" and second is None
-                              else "اعتماد وتحصيل")
+        caption = "اعتماد البيع الآجل" if first == "credit" and second is None else "اعتماد وتحصيل"
+        self.post_btn.setText(f"{caption} ⌨ F9")
         self._refresh_credit()
         self._refresh_change()
 
@@ -1014,9 +1008,7 @@ class PosPage(QWidget):
             due = self._cash_due()
         except (MoneyError, SaleError, sales_rules.SaleRuleError):
             due = 0
-        self.total_box.setEnabled(due > 0)
-        self.total_box.setCursor(Qt.CursorShape.PointingHandCursor if due > 0 else Qt.CursorShape.ArrowCursor)
-        self.total_box.setToolTip("اضغط لتعبئة النقد المطلوب" if due > 0 else "")
+        self.exact_payment_btn.setEnabled(due > 0)
         amounts = []
         if due > 0:
             for step in (10000, 50000):

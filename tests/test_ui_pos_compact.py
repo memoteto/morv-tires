@@ -74,15 +74,16 @@ class PosCompactTest(PosFixture):
 
     def test_approve_button_is_normal_size_and_visible_at_1366_without_scrolling(self):
         from PySide6.QtCore import QPoint
-        _win, pos = self.window_on_pos()
+        win, pos = self.window_on_pos()
         self.assertEqual(pos.post_btn.objectName(), "primary")
         self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
             "VALUES ('service','SV-9','خدمة','خدمه',50000,50000,50000)")
         pos._add_row(self.con.execute("SELECT id FROM items").fetchone()[0], "service", "خدمة")
         self.app.processEvents()     # with a line the quick-amount row appears, the tallest normal state
-        y = pos.post_btn.mapTo(pos, QPoint(0, 0)).y()
-        self.assertLessEqual(y + pos.post_btn.height(), pos.height(), "approval needs scrolling at 1366x768")
+        y = win.mapFromGlobal(pos.post_btn.mapToGlobal(QPoint())).y()
+        self.assertGreaterEqual(y, 0)
+        self.assertLessEqual(y + pos.post_btn.height(), win.height(), "approval needs scrolling at 1366x768")
 
     def test_unbuilt_actions_and_the_hint_bar_are_gone(self):
         from PySide6.QtWidgets import QPushButton

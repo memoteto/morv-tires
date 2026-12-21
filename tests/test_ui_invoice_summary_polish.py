@@ -55,16 +55,22 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         from PySide6.QtCore import QPoint, QRect
         _, page = self.invoice(purchase=purchase)
         self.assertEqual(page.invoice_layout.columns, 1, "SETUP: narrow invoice")
-        controls = [page.total_box, page.post_btn]
-        if not purchase:
-            controls.append(page.post_print_btn)
-        rects = [QRect(w.mapTo(page, QPoint()), w.size()) for w in controls]
+        exit_button = page.back_btn if purchase else page.cancel_btn
+        controls = [page.total_box, page.post_btn, exit_button]
+        for control in controls:
+            self.assertTrue(page.header_placement.header.isAncestorOf(control))
+        self.assertFalse(page.summary_footer.isAncestorOf(page.post_btn))
+        rects = [QRect(page.mapFromGlobal(w.mapToGlobal(QPoint())), w.size()) for w in controls]
         for i, rect in enumerate(rects):
             self.assertTrue(self.visible_inside_page(page, controls[i]))
             for other in rects[i + 1:]:
                 self.assertFalse(rect.intersects(other))
         self.assertLessEqual(max(r.top() for r in rects), min(r.bottom() for r in rects),
                              f"POS4_COMPACT_ROW: {rects}")
+        self.assertGreaterEqual(rects[1].top(), 0)
+        self.assertLess(rects[1].bottom(), page.invoice_layout.mapTo(page, QPoint()).y())
+        self.assertGreater(abs(rects[1].center().x() - rects[2].center().x()),
+                           (rects[1].width() + rects[2].width()) / 2)
         self.assertIsNone(page.posted)
 
     def test_narrow_sale_total_and_buttons_share_a_row(self):
@@ -72,6 +78,34 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
 
     def test_narrow_purchase_total_and_button_share_a_row(self):
         self.assert_compact_row(True)
+
+    def test_invoice_details_toggle_keeps_amounts_and_leaves_payment_accessible(self):
+        from PySide6.QtWidgets import QPushButton
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                _, page = self.invoice(purchase)
+                toggle, = [button for button in page.invoice_layout.summary.findChildren(QPushButton)
+                           if button.text() == "تفاصيل الفاتورة"]
+                discount = page.disc_edit if purchase else page.invoice_disc
+                payment = page.paid if purchase else page.pay1_received
+                payment.setText("20.00")
+                discount.setText("1.00")
+                result = page.total_box.value.text()
+                before = page.session.con.total_changes
+                self.assertTrue(discount.isVisible())
+                toggle.click()
+                self.settle()
+                self.assertFalse(discount.isVisible())
+                page.invoice_layout.payment_link.click()
+                self.settle()
+                self.assertTrue(self.visible_inside_page(page, payment))
+                toggle.click()
+                self.settle()
+                self.assertTrue(discount.isVisible())
+                self.assertEqual(discount.text(), "1.00")
+                self.assertEqual(payment.text(), "20.00")
+                self.assertEqual(page.total_box.value.text(), result)
+                self.assertEqual(page.session.con.total_changes, before)
 
     def test_approval_buttons_are_compact(self):
         win, page = self.invoice()

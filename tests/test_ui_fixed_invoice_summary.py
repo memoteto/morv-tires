@@ -62,10 +62,10 @@ class FixedInvoiceSummaryTest(PosFixture):
             return False
         ancestor = control.parentWidget()
         while ancestor is not None:
-            rect = QRect(control.mapTo(ancestor, QPoint()), control.size())
+            rect = QRect(ancestor.mapFromGlobal(control.mapToGlobal(QPoint())), control.size())
             if not ancestor.rect().contains(rect):
                 return False
-            if ancestor is page:
+            if ancestor is page or ancestor is page.window():
                 return True
             ancestor = ancestor.parentWidget()
         return False
@@ -84,7 +84,7 @@ class FixedInvoiceSummaryTest(PosFixture):
                 bar.setValue(bar.maximum() if bottom else 0)
             self.settle()
             observations.append(tuple(
-                (control.mapTo(page, QPoint()).toTuple(), self.visible_inside_page(page, control))
+                (page.mapFromGlobal(control.mapToGlobal(QPoint())).toTuple(), self.visible_inside_page(page, control))
                 for control in controls))
         self.assertTrue(all(visible for state in observations for _, visible in state),
                         f"{marker}: clipped control: {observations}")

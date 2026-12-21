@@ -1,7 +1,7 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QScrollArea,
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
@@ -131,6 +131,30 @@ class InvoiceWorkspace(QWidget):
         # Keep invoice lines at the top when there are only a few items.
         table.rows.addStretch(1)
         return box
+
+    @staticmethod
+    def editor_summary():
+        card, payment, _ = section_card(None, "", compact=True)
+        toggle = QPushButton("تفاصيل الفاتورة")
+        toggle.setObjectName("link")
+        toggle.setCheckable(True)
+        toggle.setChecked(True)
+        details = QWidget()
+        detail_fields = QVBoxLayout(details)
+        detail_fields.setContentsMargins(0, 0, 0, 0)
+        detail_fields.setSpacing(LAYOUT["invoice_summary_spacing"])
+        toggle.toggled.connect(details.setVisible)
+        payment.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeading)
+        payment.addWidget(details)
+        return card, detail_fields, payment
+
+    @staticmethod
+    def exact_payment_button(layout, label, callback):
+        button = QPushButton(label)
+        button.setObjectName("link")
+        button.clicked.connect(callback)
+        layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignLeading)
+        return button
 
     @classmethod
     def for_editor(cls, root, party, lines, summary, footer, *, table, search, payment):
@@ -588,6 +612,14 @@ class HeaderPlacement:
         self.header = header
         self._root = root
         self._header_host = None
+
+    def add_invoice_actions(self, total, post, exit_button):
+        layout = self.header.layout()
+        index = layout.indexOf(exit_button)
+        layout.insertSpacing(index, LAYOUT["compact_card_spacing"])
+        post.setProperty("invoiceAction", True)
+        layout.insertWidget(index, post)
+        layout.insertWidget(index, total)
 
     def header_fits(self, width: int, height: int) -> bool:
         layout = self.header.layout()

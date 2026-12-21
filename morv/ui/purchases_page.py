@@ -34,7 +34,7 @@ from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceAmount, InvoiceFooter, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
@@ -382,8 +382,7 @@ class PurchaseForm(QWidget):
         lines = InvoiceWorkspace.editor_lines(
             self.item_search, self._line_table, kinds=kinds, empty=self._empty_lbl)
 
-        sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
-        sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
+        sbox, sbody, payment_body = InvoiceWorkspace.editor_summary()
         row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
@@ -414,14 +413,9 @@ class PurchaseForm(QWidget):
         sbody.addWidget(self.freight_basis_field)
 
         self.summary_footer = InvoiceFooter()
-        footer = self.summary_footer.layout()
         self._preview_payable: int | None = None
-        self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
-        self.total_box.setAccessibleName("تعبئة المدفوع الآن بإجمالي الفاتورة")
-        self.total_box.setToolTip("اضغط لتعبئة المدفوع الآن بكامل إجمالي الفاتورة")
-        self.total_box.setEnabled(False)
+        self.total_box = InvoiceAmount("إجمالي الفاتورة")
         self._total_lbl = self.total_box.value
-        footer.addWidget(self.total_box)
 
         # Payment row
         pay_grid = QGridLayout()
@@ -439,11 +433,15 @@ class PurchaseForm(QWidget):
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
         pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
         pay_grid.addWidget(field("من", self.pay_method), 0, 1)
-        sbody.addLayout(pay_grid)
+        payment_body.addLayout(pay_grid)
+        self.exact_payment_btn = InvoiceWorkspace.exact_payment_button(
+            payment_body, "تعبئة كامل المبلغ", self._fill_exact_payment)
+        self.exact_payment_btn.setToolTip("تعبئة المدفوع الآن بكامل إجمالي الفاتورة")
+        self.exact_payment_btn.setEnabled(False)
 
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
-        sbody.addWidget(self._rem_lbl)
+        payment_body.addWidget(self._rem_lbl)
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
@@ -451,13 +449,13 @@ class PurchaseForm(QWidget):
         QShortcut(QKeySequence("F2"), self,
                   activated=self.item_search.setFocus)
         QShortcut(QKeySequence("F9"), self, activated=self.post)
-        self.summary_footer.add_action(self.post_btn)
+        self.header_placement.add_invoice_actions(self.total_box, self.post_btn, self.back_btn)
 
         # Deferred actions
         self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.summary_footer.add_action(deferred_button("طباعة إذن الاستلام"))
 
-        sbody.addStretch(1)
+        payment_body.addStretch(1)
 
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, box, lines, sbox, self.summary_footer, table=self._line_table,
@@ -496,6 +494,7 @@ class PurchaseForm(QWidget):
         back = QPushButton("رجوع للقائمة")
         back.clicked.connect(lambda: self.stack.back_to_list())
         h.addWidget(back)
+        self.back_btn = back
         return w
 
     # ---------- Builder helpers ----------
@@ -936,7 +935,7 @@ class PurchaseForm(QWidget):
                 self._rem_lbl.setText(f"المتبقي لرصيد المورد: {ltr(fmt(net - paid))} ج.م")
             else:
                 self._rem_lbl.setText(f"يُضاف بالكامل لرصيد المورد: {ltr(fmt(net))} ج.م")
-        self.total_box.setEnabled(self._can_fill_exact_payment())
+        self.exact_payment_btn.setEnabled(self._can_fill_exact_payment())
         self._line_table.sync_columns()
 
     def _can_fill_exact_payment(self) -> bool:
@@ -946,7 +945,7 @@ class PurchaseForm(QWidget):
 
     def _fill_exact_payment(self, *_args) -> None:
         if not self._can_fill_exact_payment():
-            self.total_box.setEnabled(False)
+            self.exact_payment_btn.setEnabled(False)
             return
         self._refresh_summary()
         if self._can_fill_exact_payment():

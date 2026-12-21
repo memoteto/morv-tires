@@ -366,8 +366,9 @@ QFrame#invoiceSummaryPane, QFrame#invoiceFooter {{
 QFrame#invoiceSummaryPane QFrame#card, QFrame#invoiceSummaryPane QFrame#invoiceFooter {{
     background:transparent; border:0;
 }}
-QFrame#invoiceFooter QPushButton[invoiceAction="true"] {{ min-height:34px; padding:0 10px; }}
+QPushButton[invoiceAction="true"] {{ min-height:34px; padding:0 10px; }}
 QFrame#invoiceFooter QPushButton#primary[shortcutBadge="true"] {{ padding-left:48px; }}
+QWidget#invoiceSummaryBody QPushButton#link:disabled {{ color:{t['muted']}; }}
 QWidget#invoiceSummaryBody QLineEdit:disabled {{
     color:{t['muted']}; placeholder-text-color:{t['muted']};
 }}

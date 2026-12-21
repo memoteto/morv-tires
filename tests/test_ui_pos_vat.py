@@ -106,14 +106,14 @@ class PosVatTest(_Fixture, unittest.TestCase):
         self.assertEqual(p._rows[0]["tax_lbl"].text(), "—")
         self.assertEqual(p._rows[0]["total_lbl"].text(), "—")
         self.assertEqual(p.total_label.text(), "—")
-        self.assertFalse(p.total_box.isEnabled())
+        self.assertFalse(p.exact_payment_btn.isEnabled())
         p._fill_exact_cash()
         self.assertEqual(p.pay1_received.text(), "")
         p.post()
         self.assertEqual(self.count_sales(), 0)
         p.invoice_disc.clear()
         self.assertEqual(p.total_minor(), 114000)
-        self.assertTrue(p.total_box.isEnabled())
+        self.assertTrue(p.exact_payment_btn.isEnabled())
 
     def test_split_credit_uses_exclusive_gross_and_exact_cash_share(self):
         p = self.page()

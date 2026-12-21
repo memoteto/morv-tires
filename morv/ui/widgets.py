@@ -2,7 +2,7 @@
 from PySide6.QtCore import QDate, QEvent, QLocale, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPlainTextEdit, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QPlainTextEdit, QPushButton, QSizePolicy, QTableView, QToolButton, QVBoxLayout, QWidget)
 
 from morv.core.text import ltr
 from morv.ui import icons, tokens
@@ -32,29 +32,36 @@ ICON_MUTED = tokens.ICON_MUTED
 ICON_PRIMARY = tokens.ICON_PRIMARY
 
 
+def _invoice_amount_layout(widget, caption, *, compact):
+    widget.setObjectName("totalBox")
+    layout = QHBoxLayout(widget)
+    x = tokens.LAYOUT["compact_card_padding_x"] if compact else 16
+    y = tokens.LAYOUT["compact_card_padding_y"] if compact else 16
+    layout.setContentsMargins(x, y, x, y)
+    label = QLabel(caption)
+    label.setObjectName("totalLabel")
+    value = QLabel()
+    value.setObjectName("totalValue")
+    layout.addWidget(label)
+    layout.addStretch(1)
+    layout.addWidget(value)
+    return label, value
+
+
+class InvoiceAmount(QFrame):
+    def __init__(self, caption):
+        super().__init__()
+        self.caption, self.value = _invoice_amount_layout(self, caption, compact=True)
+        self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+
+
 class InvoiceTotal(QPushButton):
     """Invoice total whose size follows its content rather than button text."""
 
     def __init__(self, caption, on_click=None, *, compact=False):
         super().__init__()
-        self.setObjectName("totalBox")
-        layout = QHBoxLayout(self)
-        x = tokens.LAYOUT["compact_card_padding_x"] if compact else 16
-        y = tokens.LAYOUT["compact_card_padding_y"] if compact else 16
-        layout.setContentsMargins(x, y, x, y)
-
-        label = QLabel(caption)
-        label.setObjectName("totalLabel")
-        self.caption = label
-
-        self.value = QLabel()
-        self.value.setObjectName("totalValue")
-
-        layout.addWidget(label)
-        layout.addStretch(1)
-        layout.addWidget(self.value)
-
-        for child in (label, self.value):
+        self.caption, self.value = _invoice_amount_layout(self, caption, compact=compact)
+        for child in (self.caption, self.value):
             child.setAttribute(
                 Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 

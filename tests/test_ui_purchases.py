@@ -771,8 +771,8 @@ class PurchasesUiTest(unittest.TestCase):
             self.assertFalse(widget.isEnabled())
             self.assertIn("الخزينة", widget.toolTip())
         self.add_row(locked, self.battery, 2, "100")
-        self.assertFalse(locked.total_box.isEnabled())
-        locked.total_box.click()
+        self.assertFalse(locked.exact_payment_btn.isEnabled())
+        locked.exact_payment_btn.click()
         self.assertEqual(locked._paid_amount(), 0)
         open_form = self.dialog(session_with("buyer2", "purchases.post", "treasury.manage"))
         self.assertTrue(open_form.paid.isEnabled() and open_form.pay_method.isEnabled())
@@ -788,11 +788,11 @@ class PurchasesUiTest(unittest.TestCase):
                 for part in parts:
                     self.assertIn(part, dlg._rem_lbl.text())
 
-    def test_click_total_fills_exact_payment_and_keeps_account_without_posting(self):
+    def test_click_exact_payment_fills_exact_payment_and_keeps_account_without_posting(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QSignalSpy, QTest
         dlg = self.dialog()
-        self.assertFalse(dlg.total_box.isEnabled())
+        self.assertFalse(dlg.exact_payment_btn.isEnabled())
         self.add_row(dlg, self.battery, 5, "1800")
         dlg.disc_edit.setText("100")
         dlg.ship.setText("10")
@@ -804,13 +804,16 @@ class PurchasesUiTest(unittest.TestCase):
         QTest.qWait(150)
         self.app.processEvents()
         before = self.con.total_changes
-        point = dlg._total_lbl.geometry().center()
         self.assertTrue(dlg.total_box.isVisible())
-        self.assertIs(dlg._total_lbl.parentWidget(), dlg.total_box)
-        self.assertTrue(dlg.total_box.rect().contains(point))
-        self.assertTrue(dlg.total_box.isEnabled())
-        spy = QSignalSpy(dlg.total_box.clicked)
-        QTest.mouseClick(dlg.total_box, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseClick(dlg.total_box, Qt.MouseButton.LeftButton)
+        self.assertEqual(dlg._paid_amount(), 300000)
+        action = dlg.exact_payment_btn
+        self.assertTrue(action.isEnabled())
+        dlg.invoice_layout.payment_link.click()
+        self.app.processEvents()
+        self.assertTrue(action.isVisible())
+        spy = QSignalSpy(action.clicked)
+        QTest.mouseClick(action, Qt.MouseButton.LeftButton)
         self.assertEqual(spy.count(), 1)
         self.assertEqual(dlg._paid_amount(), 891000)
         self.assertIn("مدفوعة بالكامل", dlg._rem_lbl.text())
@@ -822,20 +825,20 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(self.con.total_changes, before)
         self.assertEqual((self.invoices(), self.movements()), (0, []))
 
-    def test_click_total_uses_current_vat_total_and_refuses_invalid_preview(self):
+    def test_click_exact_payment_uses_current_vat_total_and_refuses_invalid_preview(self):
         self._configure_supplier_vat("registered")
         dlg = self.dialog()
         row = self.add_row(dlg, self.battery, 1, "5000")
         self._confirm_vat(dlg)
-        dlg.total_box.click()
+        dlg.exact_payment_btn.click()
         self.assertEqual(dlg._paid_amount(), 570000)
         row["cost_edit"].setText("abc")
-        self.assertFalse(dlg.total_box.isEnabled())
-        dlg.total_box.click()
+        self.assertFalse(dlg.exact_payment_btn.isEnabled())
+        dlg.exact_payment_btn.click()
         self.assertEqual(dlg._paid_amount(), 570000)
         row["cost_edit"].setText("6000")
-        self.assertTrue(dlg.total_box.isEnabled())
-        dlg.total_box.click()
+        self.assertTrue(dlg.exact_payment_btn.isEnabled())
+        dlg.exact_payment_btn.click()
         self.assertEqual(dlg._paid_amount(), 684000)
         self.assertEqual(self.invoices(), 0)
 
@@ -843,7 +846,7 @@ class PurchasesUiTest(unittest.TestCase):
         from morv.infra import treasury
         self.fund("1130")
         dlg = self.payment_dialog("0")
-        dlg.total_box.click()
+        dlg.exact_payment_btn.click()
         self.assertEqual(dlg._paid_amount(), 20000)
         dlg.post()
         self.assertIsNotNone(dlg.posted)
@@ -972,8 +975,7 @@ class PurchasesUiTest(unittest.TestCase):
 
         self._configure_supplier_vat("unregistered")
         dlg = self.dialog()
-        card_layout = dlg.tax_row.parentWidget().layout()
-        body = card_layout.itemAt(1).layout()
+        body = dlg.tax_row.parentWidget().layout()
         fields = [body.itemAt(i).widget() for i in range(5)]
         labels = [w.findChild(QLabel, "fieldLabel").text() for w in fields]
         self.assertEqual(labels, ["إجمالي الأصناف", "الضريبة", "الخصم",
