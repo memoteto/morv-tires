@@ -1,4 +1,5 @@
 """VAT controls shared by full/quick supplier forms and purchase invoice exceptions."""
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from morv.core.money import MoneyError, fmt, parse_money
@@ -164,19 +165,33 @@ class PurchaseVatDetails(QWidget):
 
     def focus_first(self):
         if self.freight.isVisibleTo(self):
-            self.freight.setFocus()
+            self._focus_control(self.freight)
         elif self.editors:
-            self.editors[0][2].setFocus()
+            self._focus_control(self.editors[0][2])
         else:
-            self.apply_btn.setFocus()
+            self._focus_control(self.apply_btn)
 
     def _apply_all(self, value):
         for _, _, deduction in self.editors:
             deduction.setCurrentIndex(deduction.findData(value))
 
-    def _focus_error(self, widget):
-        self.scroll.ensureWidgetVisible(widget)
+    def _focus_control(self, widget):
         widget.setFocus()
+        # Opening the panel or showing a validation message changes both viewports.
+        QTimer.singleShot(0, self, self._reveal_focus)
+
+    def _reveal_focus(self):
+        target = self.focusWidget()
+        if target is None or not target.hasFocus() or not self.isVisible():
+            return
+        if self.scroll.isAncestorOf(target):
+            self.scroll.ensureWidgetVisible(target, 0, target.height() + 4)
+        parent = self.parentWidget()
+        while parent is not None:
+            if isinstance(parent, QScrollArea):
+                parent.ensureWidgetVisible(self, 0, 6)
+                break
+            parent = parent.parentWidget()
 
     def values(self):
         result = []
@@ -186,11 +201,11 @@ class PurchaseVatDetails(QWidget):
                 if rate < 0:
                     raise MoneyError("النسبة سالبة")
             except MoneyError as error:
-                self._focus_error(rate_edit)
+                self._focus_control(rate_edit)
                 raise ValueError(f"السطر {index}: {error}") from error
             eligible = deduction.currentData() if rate else False
             if eligible is None:
-                self._focus_error(deduction)
+                self._focus_control(deduction)
                 raise ValueError(f"السطر {index}: حدد قابلية خصم الضريبة.")
             result.append((row, (rate, eligible)))
         return self.freight.isChecked(), result

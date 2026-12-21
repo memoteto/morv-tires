@@ -700,6 +700,43 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(dlg.posted.total, 228000)
         self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
 
+    def test_inline_vat_focus_visible_in_both_scroll_areas(self):
+        from PySide6.QtTest import QTest
+        from morv.ui import theme
+
+        self.addCleanup(self.app.setPalette, self.app.palette())
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.addCleanup(self.app.setFont, self.app.font())
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        theme.apply(self.app, False)
+
+        self._configure_supplier_vat("registered")
+        dlg = self.dialog()
+        window = dlg.window()
+        window.resize(1093, 614)
+        for _ in range(5):
+            self.add_row(dlg, self.battery, 1, "1000")
+        window.show()
+        window.activateWindow()
+        dlg.extra_toggle.setChecked(True)
+        QTest.qWait(100)
+        dlg.vat_details_btn.click()
+        panel = dlg._vat_details
+        QTest.qWait(150)
+        first = panel.editors[0][2]
+        self.assertTrue(first.hasFocus())
+        self.assertEqual(first.visibleRegion().boundingRect(), first.rect())
+        for _, _, deduction in panel.editors:
+            deduction.setCurrentIndex(deduction.findData(True))
+        last = panel.editors[-1][1]
+        last.setText("invalid")
+        panel.apply_btn.click()
+        QTest.qWait(150)
+        self.assertTrue(last.hasFocus())
+        self.assertEqual(last.visibleRegion().boundingRect(), last.rect())
+        self.assertFalse(any("vat_override" in row for row in dlg._rows))
+        self.assertEqual(self.invoices(), 0)
+
     def test_no_tax_clears_applied_freight_and_rate_exceptions(self):
         from morv.infra import ledger
 
