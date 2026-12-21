@@ -79,7 +79,6 @@ class InvoiceLineTable(QWidget):
 
     def add_counts(self):
         self._counts = muted("")
-        self._counts.setObjectName("invoiceLineCounts")
         self.layout().addWidget(self._counts)
         self.update_counts(())
 

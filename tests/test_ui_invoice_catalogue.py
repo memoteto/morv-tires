@@ -42,8 +42,11 @@ class InvoiceCatalogueTest(PosFixture):
         from morv.ui.adaptive_layout import InvoiceWorkspace
 
         def verify(form, distinct, pieces):
-            counter = form.findChild(QLabel, "invoiceLineCounts")
-            self.assertIsNotNone(counter)
+            counters = [label for label in form.findChildren(QLabel)
+                        if label.text().startswith("عدد الأصناف:")]
+            self.assertEqual(len(counters), 1)
+            counter = counters[0]
+            self.assertEqual(counter.objectName(), "muted")
             self.assertIs(counter.parentWidget(), form._line_table)
             self.assertLess(form._line_table.headers[0].mapTo(form, QPoint()).y(),
                             counter.mapTo(form, QPoint()).y())
@@ -74,7 +77,6 @@ class InvoiceCatalogueTest(PosFixture):
                 self.assertTrue(categories.isVisible())
                 self.assertEqual([categories.itemText(i) for i in range(categories.count())],
                                  ["الكل", "إطارات", "بطاريات"] + ([] if purchase else ["خدمات"]))
-                self.assertEqual(len(form.findChildren(QLabel, "invoiceLineCounts")), 1)
                 verify(form, 0, 0)
                 if purchase:
                     for dot in ("1925", "2425"):
