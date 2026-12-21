@@ -459,7 +459,7 @@ class PurchaseForm(QWidget):
 
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, box, lines, sbox, self.summary_footer, table=self._line_table,
-            search=self.item_search, payment=(self.pay_method, self.paid))
+            search=self.item_search, payment=(self.exact_payment_btn, self.pay_method, self.paid))
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
         self.paid.textChanged.connect(self._on_row_changed)

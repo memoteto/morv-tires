@@ -61,7 +61,7 @@ class PosPage(QWidget):
         self.header_placement.add_invoice_actions(self.total_box, self.post_btn, self.cancel_btn)
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, party, lines, summary, self.summary_footer, table=self._line_table,
-            search=self.item_search, payment=(self.pay1_method, self.pay1_received))
+            search=self.item_search, payment=(self.exact_payment_btn, self.pay1_method, self.pay1_received))
         self._shortcuts()
 
         self._stamp()

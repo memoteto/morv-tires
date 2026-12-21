@@ -99,6 +99,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
                 page.invoice_layout.payment_link.click()
                 self.settle()
                 self.assertTrue(self.visible_inside_page(page, payment))
+                self.assertTrue(self.visible_inside_page(page, page.exact_payment_btn))
                 toggle.click()
                 self.settle()
                 self.assertTrue(discount.isVisible())
