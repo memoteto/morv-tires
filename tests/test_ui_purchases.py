@@ -805,9 +805,10 @@ class PurchasesUiTest(unittest.TestCase):
         self.app.processEvents()
         before = self.con.total_changes
         self.assertTrue(dlg.total_box.isVisible())
-        QTest.mouseClick(dlg.total_box, Qt.MouseButton.LeftButton)
         self.assertEqual(dlg._paid_amount(), 300000)
         action = dlg.exact_payment_btn
+        self.assertIs(action, dlg.total_box)
+        self.assertTrue(dlg.summary_footer.isAncestorOf(action))
         self.assertTrue(action.isEnabled())
         dlg.invoice_layout.payment_link.click()
         self.app.processEvents()

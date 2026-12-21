@@ -41,7 +41,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.assertTrue(area.primary_area.widget().isAncestorOf(card))
         from PySide6.QtWidgets import QPushButton
         toggle, = [button for button in card.findChildren(QPushButton)
-                   if button.text() == "تفاصيل الفاتورة"]
+                   if button.accessibleName() == "تفاصيل الفاتورة"]
         counter = page._line_table.counts_widget()
         toggle.click()
         self.settle()
@@ -49,10 +49,11 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         self.assertFalse(page._line_table.isAncestorOf(counter))
         toggle.click()
         self.settle()
-        self.assertTrue(card.isAncestorOf(counter))
+        self.assertTrue(page.party_info.isAncestorOf(counter))
         self.assertTrue(self.visible_inside_page(page, counter))
-        self.assertTrue(self.visible_inside_page(page, page.summary_amount))
-        self.assertGreater(counter.mapTo(area, QPoint()).x(), page.summary_amount.mapTo(area, QPoint()).x())
+        self.assertFalse(toggle.text())
+        self.assertTrue(area.footer.isAncestorOf(page.total_box))
+        self.assertIs(page.exact_payment_btn, page.total_box)
         table = page._line_table
         self.assertGreaterEqual(card.mapTo(area, QPoint()).y(),
                                 table.mapTo(area, QPoint(0, table.height())).y())
@@ -76,10 +77,12 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
         _, page = self.invoice(purchase=purchase)
         self.assertEqual(page.invoice_layout.columns, 1, "SETUP: narrow invoice")
         exit_button = page.back_btn if purchase else page.cancel_btn
-        controls = [page.total_box, page.post_btn, exit_button]
+        controls = [page.post_btn, exit_button]
         for control in controls:
             self.assertTrue(page.header_placement.header.isAncestorOf(control))
         self.assertFalse(page.summary_footer.isAncestorOf(page.post_btn))
+        self.assertTrue(page.summary_footer.isAncestorOf(page.total_box))
+        self.assertTrue(self.visible_inside_page(page, page.total_box))
         rects = [QRect(page.mapFromGlobal(w.mapToGlobal(QPoint())), w.size()) for w in controls]
         for i, rect in enumerate(rects):
             self.assertTrue(self.visible_inside_page(page, controls[i]))
@@ -89,14 +92,14 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
                              f"POS4_COMPACT_ROW: {rects}")
         self.assertGreaterEqual(rects[1].top(), 0)
         self.assertLess(rects[1].bottom(), page.invoice_layout.mapTo(page, QPoint()).y())
-        self.assertGreater(abs(rects[1].center().x() - rects[2].center().x()),
-                           (rects[1].width() + rects[2].width()) / 2)
+        self.assertGreater(abs(rects[0].center().x() - rects[1].center().x()),
+                           (rects[0].width() + rects[1].width()) / 2)
         self.assertIsNone(page.posted)
 
-    def test_narrow_sale_total_and_buttons_share_a_row(self):
+    def test_narrow_sale_approval_and_total_remain_visible(self):
         self.assert_compact_row(False)
 
-    def test_narrow_purchase_total_and_button_share_a_row(self):
+    def test_narrow_purchase_approval_and_total_remain_visible(self):
         self.assert_compact_row(True)
 
     def test_invoice_details_toggle_keeps_amounts_and_leaves_payment_accessible(self):
@@ -105,7 +108,7 @@ class InvoiceSummaryPolishTest(fixtures.PosFixture):
             with self.subTest(purchase=purchase):
                 _, page = self.invoice(purchase)
                 toggle, = [button for button in page.invoice_layout.summary.findChildren(QPushButton)
-                           if button.text() == "تفاصيل الفاتورة"]
+                           if button.accessibleName() == "تفاصيل الفاتورة"]
                 discount = page.disc_edit if purchase else page.invoice_disc
                 payment = page.paid if purchase else page.pay1_received
                 payment.setText("20.00")

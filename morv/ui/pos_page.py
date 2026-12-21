@@ -26,7 +26,7 @@ from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
-from morv.ui.widgets import (InvoiceAmount, InvoiceFooter, ask, confirm_discard_invoice, chip, deferred_button, field, ICON_MUTED, ICON_PRIMARY, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceTotal, InvoiceFooter, ask, confirm_discard_invoice, chip, deferred_button, field, ICON_MUTED, ICON_PRIMARY, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
@@ -58,8 +58,7 @@ class PosPage(QWidget):
         party = self._invoice_card()
         lines = self._items_card()
         summary = self._summary_card()
-        self.header_placement.add_invoice_actions(
-            self.total_box, self.post_btn, self.cancel_btn, self.post_print_btn)
+        self.header_placement.add_invoice_actions(self.post_btn, self.cancel_btn, self.post_print_btn)
         self.invoice_layout = InvoiceWorkspace.for_editor(
             root, party, lines, summary, self.summary_footer, table=self._line_table,
             search=self.item_search, payment_link=self.payment_link,
@@ -100,6 +99,7 @@ class PosPage(QWidget):
     def _invoice_card(self) -> QFrame:
         box, body, head = section_card("بيانات الفاتورة والعميل", "sales", editor=True)
         grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(12)
         for c, stretch in enumerate((3, 2, 2)):
@@ -137,9 +137,10 @@ class PosPage(QWidget):
         self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
         grid.addWidget(self.tier_field, 0, 2)
         self._place_tier_field()
-        body.addLayout(grid)
+        party_fields = QWidget()
+        party_fields.setLayout(grid)
 
-        # Vehicle and note are occasional, so they stay folded and leave the room to the item rows
+        # Reuse the same draft fields when switching the party card tabs.
         self.note = QLineEdit()
         self.note.setPlaceholderText("تظهر في الطباعة")
         self.extra_box = FoldableDetails(
@@ -151,8 +152,7 @@ class PosPage(QWidget):
         self.party_info = PartyInfoStrip(self.extra_box)
         self.cust_kind = self.party_info.kind
         self.cust_stats = self.party_info.stats
-        body.addWidget(self.extra_box)
-        body.addWidget(self.party_info)
+        self.party_info.bind_tabs(head, body, party_fields, self.extra_box)
         return box
 
     def _items_card(self) -> QFrame:
@@ -199,16 +199,16 @@ class PosPage(QWidget):
         self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value, pad=0, compact=True)
         self.tax_caption = self.tax_row.layout().itemAt(0).widget()
         self.summary_footer = InvoiceFooter()
-        self.total_box = InvoiceAmount("الإجمالي النهائي")
+        self.total_box = InvoiceTotal("الإجمالي", self._fill_exact_cash, compact=True, stacked=True)
+        self.total_box.setToolTip("تعبئة النقد المطلوب دون اعتماد الفاتورة")
+        self.total_box.setAccessibleName("الإجمالي النهائي: تعبئة النقد المطلوب")
         self.total_label = self.total_box.value
         self._payment_section()
-        self.summary_amount = QLabel()
-        self.summary_amount.setObjectName("cardTitle")
         self.line_discount_value = QLabel()
         line_discount = kv_row("خصم الأصناف", self.line_discount_value, pad=0, compact=True)
+        self.party_info.add_invoice_status(self._line_table, self.tax_inclusive, self.no_tax_chip)
         summary = InvoiceWorkspace.editor_summary(
-            self._line_table, self.summary_amount, subtotal, self.discount_row, self.before_tax_row,
-            self.no_tax_chip, line_discount, self.tax_inclusive, self.tax_row)
+            subtotal, self.discount_row, self.before_tax_row, line_discount, self.tax_row)
         self.no_tax_chip.setVisible(not self._tax_enabled)
         self.tax_inclusive.setVisible(self._tax_enabled)
         self.before_tax_row.setVisible(self._tax_enabled)
@@ -224,25 +224,26 @@ class PosPage(QWidget):
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
         self.pay1_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.pay1_method.setMinimumContentsLength(8)
+        self.pay1_method.setMinimumContentsLength(4)
+        self.pay1_method.setMaximumWidth(126)
         self.pay1_method.currentIndexChanged.connect(self._on_method_changed)
         self.pay1_method.setAccessibleName("طريقة الدفع")
         self.pay1_method.setToolTip("طريقة الدفع (F8)")
 
         self.pay1_received = ltr_edit("0.00")
-        self.pay1_received.setAccessibleName("المبلغ المستلم")
+        self.pay1_received.setMaximumWidth(116)
         self.pay1_received.textChanged.connect(self._refresh_change)
         self.pay1_received.installEventFilter(self)
         self.pay1_received.setToolTip("Enter: الانتقال إلى زر الاعتماد دون ترحيل")
-        self.cash_box = InvoiceWorkspace.payment_input("المستلم", self.pay1_received, amount=True)
-        self.exact_payment_btn = InvoiceWorkspace.exact_payment_button(
-            "بالضبط", self._fill_exact_cash)
-        self.exact_payment_btn.setToolTip("تعبئة النقد المطلوب")
+        self.cash_box = InvoiceWorkspace.payment_input("نقدًا", self.pay1_received, amount=True)
+        self.pay1_received.setAccessibleName("المبلغ المستلم")
+        self.exact_payment_btn = self.total_box
         chips = QWidget()
-        chip_row = QHBoxLayout(chips)
+        chip_row = QVBoxLayout(chips)
         chip_row.setContentsMargins(0, 0, 0, 0)
-        chip_row.setSpacing(4)
+        chip_row.setSpacing(2)
         self.amount_chips = []
+        self.cash_suggestions = chips
         for _ in range(2):
             b = QPushButton()
             b.setObjectName("quickChip")
@@ -250,9 +251,9 @@ class PosPage(QWidget):
             self.amount_chips.append(b)
             chip_row.addWidget(b)
         change = QFrame()
-        change_row = QHBoxLayout(change)
+        change_row = QVBoxLayout(change)
         change_row.setContentsMargins(6, 2, 6, 2)
-        change_row.setSpacing(4)
+        change_row.setSpacing(0)
         cl = QLabel("الباقي")
         cl.setObjectName("changeLabel")
         self.change_label = QLabel()
@@ -261,7 +262,7 @@ class PosPage(QWidget):
         change_row.addWidget(self.change_label)
         change.setAccessibleName("الباقي للعميل")
         change.setObjectName("changeBox")
-        self._cash_controls = (self.cash_box, self.exact_payment_btn, chips, change)
+        self._cash_controls = (self.cash_box, chips, change)
 
         self.pay1_ref = ltr_edit("مرجع الأولى")
         self.pay2_ref = ltr_edit("مرجع الثانية")
@@ -270,7 +271,7 @@ class PosPage(QWidget):
             editor.setAccessibleName(name)
             editor.setToolTip(name)
             editor.textChanged.connect(lambda ref, widget=editor, label=name: widget.setToolTip(ref or label))
-            editor.setFixedWidth(editor.fontMetrics().horizontalAdvance("000000000")
+            editor.setFixedWidth(editor.fontMetrics().horizontalAdvance("00000000")
                                  + tokens.LAYOUT["invoice_line_edit_inset"])
         self.credit_hint = muted("")
         self.credit_hint.setWordWrap(True)
@@ -281,26 +282,30 @@ class PosPage(QWidget):
         self.pay1_amount = ltr_edit("فارغ = المتبقي")
         self.pay2_method = self._method_combo(first_blank=True)
         self.pay2_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.pay2_method.setMinimumContentsLength(8)
+        self.pay2_method.setMinimumContentsLength(4)
+        self.pay2_method.setMaximumWidth(113)
         self.pay2_amount = ltr_edit("فارغ = المتبقي")
+        self.pay1_amount.setMaximumWidth(116)
+        self.pay2_amount.setMaximumWidth(116)
         self.pay1_amount.textChanged.connect(self._refresh_change)
         self.pay2_amount.textChanged.connect(self._refresh_change)
         self.pay2_method.currentIndexChanged.connect(self._on_method_changed)
         self._split_fields = (
-            InvoiceWorkspace.payment_input("مبلغ ١", self.pay1_amount, amount=True),
-            InvoiceWorkspace.payment_input("وسيلة ٢", self.pay2_method),
-            InvoiceWorkspace.payment_input("مبلغ ٢", self.pay2_amount, amount=True))
+            InvoiceWorkspace.payment_input("١", self.pay1_amount, amount=True),
+            InvoiceWorkspace.payment_input("٢", self.pay2_method),
+            InvoiceWorkspace.payment_input("٢", self.pay2_amount, amount=True))
+        self.pay1_amount.setToolTip("مبلغ وسيلة الدفع الأولى — فارغ = المتبقي")
+        self.pay2_amount.setToolTip("مبلغ وسيلة الدفع الثانية — فارغ = المتبقي")
         self.pay1_amount.setAccessibleName("مبلغ وسيلة الدفع الأولى")
         self.pay2_method.setAccessibleName("وسيلة الدفع الثانية")
         self.pay2_amount.setAccessibleName("مبلغ وسيلة الدفع الثانية")
         for widget in self._split_fields:
             widget.hide()
-        self.pay_box = InvoiceWorkspace.payment_fields(
-            *self._split_fields, self.pay1_ref, self.pay2_ref, self.credit_hint)
         self.split_btn.toggled.connect(self._on_split_toggled)
         self.payment_link = InvoiceWorkspace.editor_payment(
-            self.summary_footer, (self.pay1_method, *self._cash_controls, self.split_btn, self.instalment_hint),
-            self.pay_box)
+            self.summary_footer, self.total_box,
+            (self.pay1_method, self.split_btn, *self._split_fields, self.cash_box,
+             self.pay1_ref, self.pay2_ref, chips, change), self.credit_hint, self.instalment_hint)
 
         self.post_btn = QPushButton("اعتماد وتحصيل")
         self.post_btn.setObjectName("primary")
@@ -462,6 +467,7 @@ class PosPage(QWidget):
         return super().eventFilter(watched, event)
 
     def _focus_customer(self) -> None:
+        self.extra_toggle.setChecked(False)
         self.customer.open_search()
 
     def _stamp(self) -> str:
@@ -517,8 +523,6 @@ class PosPage(QWidget):
             control.setVisible(cash)
         self.pay1_ref.setVisible(ref1)
         self.pay2_ref.setVisible(ref2)
-        self.pay_box.setVisible(ref1 or ref2 or self.split_btn.isChecked()
-                                or "credit" in (first, second))
         self.pay2_method.setToolTip(self.pay2_method.currentText())
         self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
@@ -898,11 +902,11 @@ class PosPage(QWidget):
             self.tax_inclusive.blockSignals(False)
         self.no_tax_chip.setVisible(not enabled)
         self.tax_inclusive.setVisible(enabled)
+        self.tax_inclusive.setText("شامل الضريبة" if self.tax_inclusive.isChecked() else "غير شامل الضريبة")
         self.tax_row.setVisible(enabled)
         self.before_tax_row.setVisible(enabled)
         self.discount_caption.setText("الخصم" if enabled else "خصم على الفاتورة")
         self.invoice_disc.setToolTip("خصم إضافي على الفاتورة" if enabled else "")
-        self.total_box.caption.setText("الإجمالي شامل الضريبة" if enabled else "الإجمالي النهائي")
         self._line_table.set_sale_tax_visible(enabled, (
             (row["widget"], row["tax_lbl"]) for row in self._rows))
         self._tax_quote = None
@@ -951,7 +955,6 @@ class PosPage(QWidget):
             self.total_label.setText("—")
         else:
             self.total_label.setText(f"{ltr(fmt(total))} ج.م")
-        self.summary_amount.setText("الإجمالي  " + self.total_label.text())
         self.line_discount_value.setText(ltr(fmt(self._line_discount_minor())))
         self._refresh_change()
 
@@ -1022,6 +1025,7 @@ class PosPage(QWidget):
                 up = -(-due // step) * step
                 if up != due and up not in amounts:
                     amounts.append(up)
+        self.cash_suggestions.setVisible(bool(amounts))
         for i, b in enumerate(self.amount_chips):
             b.setVisible(i < len(amounts))
             if i < len(amounts):

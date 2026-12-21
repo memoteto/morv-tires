@@ -60,9 +60,9 @@ class InvoiceAmount(QFrame):
 class InvoiceTotal(QPushButton):
     """Invoice total whose size follows its content rather than button text."""
 
-    def __init__(self, caption, on_click=None, *, compact=False):
+    def __init__(self, caption, on_click=None, *, compact=False, stacked=False):
         super().__init__()
-        self.caption, self.value = _invoice_amount_layout(self, caption, compact=compact)
+        self.caption, self.value = _invoice_amount_layout(self, caption, compact=compact, stacked=stacked)
         for child in (self.caption, self.value):
             child.setAttribute(
                 Qt.WidgetAttribute.WA_TransparentForMouseEvents)

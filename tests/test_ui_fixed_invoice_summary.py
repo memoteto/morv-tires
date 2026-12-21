@@ -147,6 +147,17 @@ class FixedInvoiceSummaryTest(PosFixture):
         self.assert_pinned(page, (page.pay1_received, page.pay2_amount), "SALE_SPLIT_PAYMENT_FIXED")
         self.assertEqual(page.pay1_amount.text(), "40.00")
 
+        window.resize(1442, 844)
+        self.settle()
+        from PySide6.QtCore import QPoint
+        from morv.ui.adaptive_layout import AdaptiveFields
+        payment = page.summary_footer.findChild(AdaptiveFields)
+        fields = payment._visible_fields()
+        self.assertEqual(payment.columns, len(fields))
+        self.assertTrue(all(self.visible_inside_page(page, widget) for widget in fields))
+        tops = [widget.mapTo(page, QPoint()).y() for widget in fields]
+        self.assertLess(max(tops), min(y + w.height() for y, w in zip(tops, fields, strict=True)))
+
     def test_both_payment_references_fit_without_hiding_first_item(self):
         window, page = self.invoice()
         window.resize(1024, 640)

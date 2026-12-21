@@ -132,35 +132,25 @@ class InvoiceWorkspace(QWidget):
         return box
 
     @staticmethod
-    def editor_summary(table, total, *fields):
+    def editor_summary(*fields):
         card, body, _ = section_card(None, "", compact=True)
         body.setContentsMargins(10, 2, 10, 2)
         card.setProperty("compactInvoice", True)
         strip = QHBoxLayout()
         strip.setSpacing(10)
         body.addLayout(strip)
-        strip.addWidget(table.counts_widget())
         details = AdaptiveFields(fields, minimum_width=0, max_columns=3, horizontal_spacing=8,
                                  vertical_spacing=2, fit_individual_columns=True)
         strip.addWidget(details, 1)
-        end = QVBoxLayout()
-        end.setSpacing(0)
-        toggle = QPushButton("تفاصيل الفاتورة")
-        toggle.setObjectName("link")
+        toggle = icon_button("", "chevron_down")
+        toggle.setAccessibleName("تفاصيل الفاتورة")
+        toggle.setToolTip("إظهار أو إخفاء تفاصيل الفاتورة")
         toggle.setCheckable(True)
         toggle.setChecked(True)
+        toggle.setFixedWidth(34)
         toggle.toggled.connect(details.setVisible)
-        end.addWidget(toggle)
-        end.addWidget(total)
-        strip.addLayout(end)
+        strip.addWidget(toggle)
         return card
-
-    @staticmethod
-    def exact_payment_button(label, callback):
-        button = QPushButton(label)
-        button.setObjectName("link")
-        button.clicked.connect(callback)
-        return button
 
     @staticmethod
     def payment_fields(*fields):
@@ -184,7 +174,7 @@ class InvoiceWorkspace(QWidget):
         return wrapper
 
     @classmethod
-    def editor_payment(cls, footer, fields, *extra_rows):
+    def editor_payment(cls, footer, total, fields, *hints):
         bar = QWidget()
         bar.setObjectName("invoiceSummaryBody")
         bar.setProperty("compactInvoice", True)
@@ -197,9 +187,9 @@ class InvoiceWorkspace(QWidget):
         margins = footer.layout().contentsMargins()
         footer.layout().setContentsMargins(margins.left(), 2, margins.right(), 2)
         link.setToolTip("الانتقال إلى خانة الدفع الحالية")
-        layout.addWidget(cls.payment_fields(link, *fields))
-        for row in extra_rows:
-            layout.addWidget(row)
+        layout.addWidget(cls.payment_fields(link, *fields, total))
+        for hint in hints:
+            layout.addWidget(hint)
         footer.layout().addWidget(bar, footer.layout().count(), 0)
         return link
 
@@ -684,7 +674,7 @@ class HeaderPlacement:
         self._root = root
         self._header_host = None
 
-    def add_invoice_actions(self, total, post, exit_button, secondary=None):
+    def add_invoice_actions(self, post, exit_button, secondary=None):
         layout = self.header.layout()
         index = layout.indexOf(exit_button)
         layout.insertSpacing(index, LAYOUT["compact_card_spacing"])
@@ -696,7 +686,6 @@ class HeaderPlacement:
             layout.insertWidget(index, secondary)
         post.setProperty("invoiceAction", True)
         layout.insertWidget(index, post)
-        layout.insertWidget(index, total)
 
     def header_fits(self, width: int, height: int) -> bool:
         layout = self.header.layout()

@@ -80,9 +80,9 @@ class InvoiceLineTable(QWidget):
     def counts_widget(self):
         if not hasattr(self, "_counts"):
             self._counts = QWidget()
-            layout = QVBoxLayout(self._counts)
+            layout = QHBoxLayout(self._counts)
             layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(2)
+            layout.setSpacing(8)
             self._items_count = muted("")
             self._pieces_count = muted("")
             for label in (self._items_count, self._pieces_count):

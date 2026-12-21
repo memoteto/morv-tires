@@ -34,7 +34,7 @@ class InvoiceCatalogueTest(PosFixture):
         QTest.keyClick(widget, getattr(Qt.Key, "Key_" + name))
         self.app.processEvents()
 
-    def test_shared_counts_below_lines_without_redundant_heading(self):
+    def test_shared_counts_in_party_strip_without_redundant_heading(self):
         from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QLabel
         from morv.core.text import ltr
@@ -46,18 +46,19 @@ class InvoiceCatalogueTest(PosFixture):
             labels = counter.findChildren(QLabel)
             self.assertEqual([label.text() for label in labels],
                              [f"عدد الأصناف: {ltr(str(distinct))}", f"عدد القطع: {ltr(str(pieces))}"])
-            self.assertLess(labels[0].y(), labels[1].y())
+            self.assertEqual(labels[0].y(), labels[1].y())
+            self.assertFalse(labels[0].geometry().intersects(labels[1].geometry()))
             self.assertFalse(form._line_table.isAncestorOf(counter))
             area = form.invoice_layout
-            self.assertTrue(area.summary.isAncestorOf(counter))
+            self.assertTrue(form.party_info.isAncestorOf(counter))
+            self.assertFalse(area.summary.isAncestorOf(counter))
             for label in labels:
                 self.assertEqual(label.objectName(), "muted")
                 self.assertFalse(label.wordWrap())
                 self.assertGreaterEqual(label.contentsRect().width(), label.fontMetrics().horizontalAdvance(label.text()))
             table = form._line_table
-            bottom = table.mapTo(form, QPoint(0, table.height())).y()
-            self.assertLessEqual(bottom, counter.mapTo(form, QPoint()).y())
-            self.assertTrue(form.summary_amount.text().endswith(form.total_box.value.text()))
+            self.assertLess(counter.mapTo(form, QPoint()).y(), table.mapTo(form, QPoint()).y())
+            self.assertTrue(form.summary_footer.isAncestorOf(form.total_box))
 
         supplier = suppliers.create(self.con, self.session.user,
                                     suppliers.Supplier(None, "مورد تجريبي", "01012345678"))

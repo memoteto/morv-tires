@@ -326,7 +326,7 @@ class FoldableDetails(QWidget):
 
 
 class PartyInfoStrip(QFrame):
-    """Shared selected-party status and folded-detail controls."""
+    """Shared party status, detail tabs and invoice status placement."""
     def __init__(self, details):
         super().__init__()
         self.setObjectName("infoStrip")
@@ -340,7 +340,38 @@ class PartyInfoStrip(QFrame):
         layout.addWidget(self.stats)
         layout.addStretch(1)
         layout.addWidget(details.summary)
-        layout.addWidget(details.toggle)
+
+    def bind_tabs(self, head, body, primary, details):
+        title = head.itemAt(1).widget()
+        main_tab = QPushButton(title.text())
+        head.replaceWidget(title, main_tab)
+        title.hide()
+        title.deleteLater()
+        for tab in (main_tab, details.toggle):
+            tab.setProperty("invoiceTab", True)
+            tab.setCheckable(True)
+        main_tab.setObjectName("link")
+        main_tab.setChecked(True)
+        head.insertWidget(2, details.toggle)
+        body.addWidget(primary)
+        body.addWidget(details)
+        body.addWidget(self)
+
+        def show_primary():
+            details.toggle.setChecked(False)
+            main_tab.setChecked(True)
+
+        main_tab.clicked.connect(show_primary)
+
+        def update(open_details):
+            main_tab.setChecked(not open_details)
+            primary.setVisible(not open_details)
+
+        details.toggle.toggled.connect(update)
+
+    def add_invoice_status(self, table, *tax_widgets):
+        for widget in (table.counts_widget(), *tax_widgets):
+            self.layout().addWidget(widget)
 
     def set_info(self, status, *, registered=False, mobile="", description=""):
         self.kind.setText(status)

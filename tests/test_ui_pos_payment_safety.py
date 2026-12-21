@@ -239,10 +239,10 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         self.app.processEvents()
         QTest.qWait(150)
         self.app.processEvents()
-        before = p.pay1_received.text()
-        QTest.mouseClick(p.total_box, Qt.MouseButton.LeftButton)
-        self.assertEqual(p.pay1_received.text(), before)
-        button = p.exact_payment_btn
+        before = self.state()
+        button = p.total_box
+        self.assertIs(button, p.exact_payment_btn)
+        self.assertTrue(p.summary_footer.isAncestorOf(button))
         self.assertEqual(button.isEnabled(), expected_enabled)
         spy = QSignalSpy(button.clicked)
         if expected_enabled:
@@ -253,6 +253,8 @@ class PosPaymentSafetyTest(_Fixture, unittest.TestCase):
         else:
             button.click()
         self.assertEqual(spy.count(), 1 if expected_enabled else 0)
+        self.assertEqual(self.state(), before)
+        self.assertIsNone(p.posted)
 
     def test_click_exact_payment_fills_exact_cash_without_extra_chip(self):
         p = self.page()

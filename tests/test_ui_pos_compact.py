@@ -121,6 +121,21 @@ class PosCompactTest(PosFixture):
         for w in (p.odometer, p.plate, p.note):
             self.assertTrue(w.isVisibleTo(p))
 
+    def test_switching_invoice_tabs_preserves_draft_and_customer_shortcut(self):
+        _win, p = self.window_on_pos()
+        self.assertEqual(p.extra_toggle.parentWidget().objectName(), "cardHead")
+        self.assertTrue(p.customer.isVisible())
+        p.extra_toggle.click()
+        self.assertFalse(p.customer.isVisible())
+        self.assertTrue(p.plate.isVisible())
+        p.plate.setText("ABC 123")
+        p.odometer.setText("84500")
+        p.note.setText("ملاحظة")
+        p._focus_customer()
+        self.assertTrue(p.customer.isVisible())
+        self.assertFalse(p.plate.isVisible())
+        self.assertEqual((p.plate.text(), p.odometer.text(), p.note.text()), ("ABC 123", "84500", "ملاحظة"))
+
 
 if __name__ == "__main__":
     unittest.main()
