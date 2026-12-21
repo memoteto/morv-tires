@@ -1,0 +1,5 @@
+source_ref=ux/invoice-catalog-clean
+source_sha=5088d4fb31f26352ca9c125789613a2a41739246
+checkout_sha=605b19b1150e91a19a517bf80827f44c5de3aaba
+run_id=50728658481
+run_attempt=1
