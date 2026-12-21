@@ -3,7 +3,7 @@ import uuid
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -33,7 +33,7 @@ from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
-from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
+from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
@@ -325,6 +325,8 @@ class PurchaseForm(QWidget):
         self._vat_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._vat_mode = "unknown"
         self._vat_freight = False
+        self._vat_deductible: bool | None = None
+        self._vat_details = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 14, 20, 14)
@@ -374,8 +376,6 @@ class PurchaseForm(QWidget):
             [("رقم فاتورة المورد", self.inv_no), ("تاريخ فاتورة المورد", self.inv_date),
              ("ملاحظة", self.notes)],
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
-        self.vat_details_btn = self.extra_box.add_detail_action("تفاصيل الضريبة", self._edit_vat_details)
-        self.vat_details_btn.setVisible(self._vat_enabled)
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
         self.party_info = PartyInfoStrip(self.extra_box)
@@ -425,7 +425,16 @@ class PurchaseForm(QWidget):
         sum_col.setContentsMargins(0, 0, 0, 0)
         sum_col.setSpacing(14)
 
-        sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        sbox, sbody, shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        self.vat_mode = invoice_vat_control()
+        shead.addWidget(self.vat_mode)
+        self.vat_mode.setVisible(self._vat_enabled)
+        self.vat_mode.setEnabled(False)
+        self.vat_mode.currentIndexChanged.connect(self._change_vat_mode)
+        self.vat_details_btn = self.extra_box.add_detail_action("استثناءات الضريبة", self._edit_vat_details)
+        self.extra_toggle.toggled.connect(self._cancel_hidden_vat_details)
+        self.vat_status_note = muted("")
+        self.vat_status_note.setWordWrap(True)
         sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
         row_pad = LAYOUT["invoice_summary_row_pad"]
 
@@ -433,7 +442,7 @@ class PurchaseForm(QWidget):
         self._sub_lbl.setObjectName("cardTitle")
         sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
 
-        # Read-only calculated VAT; no input field or tax controls in the summary.
+        # The tax amount remains read-only.
         self.tax = QLabel(ltr(fmt(0)))
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
@@ -487,6 +496,7 @@ class PurchaseForm(QWidget):
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
         sbody.addWidget(self._rem_lbl)
+        sbody.addWidget(self.vat_status_note)
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
@@ -502,6 +512,8 @@ class PurchaseForm(QWidget):
 
         sbody.addStretch(1)
 
+        self.vat_details_host = QVBoxLayout()
+        main_col.insertLayout(1, self.vat_details_host)
         sum_col.addWidget(sbox)
         self.invoice_layout = InvoiceWorkspace(
             primary, summary, self.summary_footer, spacing=14, line_table=self._line_table)
@@ -541,12 +553,22 @@ class PurchaseForm(QWidget):
     # ---------- Builder helpers ----------
     def _pick_supplier(self, sup_id: int, name: str, mobile: str) -> None:
         changed = self._supplier_id != sup_id
-        self._supplier_id = sup_id
         if self._vat_enabled and changed:
-            self._vat_mode = suppliers.get(self.session.con, sup_id).vat_mode
+            has_exceptions = (self._vat_details is not None or self._vat_freight
+                              or any("vat_override" in row for row in self._rows))
+            if has_exceptions and not ask(
+                self, "تغيير المورد", "سيُلغى تخصيص ضريبة هذه الفاتورة عند تغيير المورد. هل تريد المتابعة؟",
+            ):
+                self.sup_search.commit_text(self._supplier_name)
+                return
+            supplier = suppliers.get(self.session.con, sup_id)
+            self._close_vat_details()
+            self._set_vat_mode(supplier.vat_mode)
+            self._vat_deductible = supplier.vat_deductible if supplier.vat_status == "registered" else None
             self._vat_freight = False
             for row in self._rows:
                 row.pop("vat_override", None)
+        self._supplier_id = sup_id
         self._supplier_name = name
         self._supplier_mobile = mobile
         self.sup_search.commit_text(name)
@@ -590,26 +612,80 @@ class PurchaseForm(QWidget):
         except ValueError:
             return None
 
-    def _edit_vat_details(self):
-        if not self._vat_enabled:
+    def _set_vat_mode(self, mode):
+        self._vat_mode = mode
+        with QSignalBlocker(self.vat_mode):
+            self.vat_mode.setCurrentIndex(self.vat_mode.findData(mode))
+
+    def _change_vat_mode(self, *_args):
+        if self._vat_details is not None:
+            self._set_vat_mode(self._vat_mode)
+            self._vat_details.notice.show_message("اعتمد استثناءات الضريبة أو ألغها قبل تغيير المعاملة.", "warn")
+            self._vat_details.apply_btn.setFocus()
             return
-        dlg = PurchaseVatDialog(self._vat_mode, self._vat_freight, self._rows,
-                                self._default_vat_rate(), self)
+        self._set_vat_mode(self.vat_mode.currentData())
+        self._refresh_vat_costs()
+        self.extra_box.refresh()
+        self._on_row_changed()
+
+    def _line_vat(self, row):
+        override = row.get("vat_override")
+        rate, eligible = override if override is not None else (self._default_vat_rate(), self._vat_deductible)
+        return rate, False if rate == 0 else eligible
+
+    def _edit_vat_details(self):
+        if self._vat_details is not None:
+            self._vat_details.freight.setFocus()
+            return
+        if not self._vat_enabled or self._vat_mode not in ("inclusive", "exclusive"):
+            return
+        panel = PurchaseVatDetails(self._rows, self._line_vat, self._vat_freight,
+                                   self._vat_deductible, self._apply_vat_details, self._close_vat_details, self)
+        panel.setObjectName("purchaseVatDetails")
+        self._vat_details = panel
+        self.vat_details_host.addWidget(panel)
+        panel.show()
+        panel.freight.setFocus()
+
+    def _cancel_hidden_vat_details(self, checked):
+        if not checked:
+            self._close_vat_details()
+
+    def _close_vat_details(self):
+        panel, self._vat_details = self._vat_details, None
+        if panel is not None:
+            self.vat_details_host.removeWidget(panel)
+            panel.hide()
+            panel.deleteLater()
+
+    def _apply_vat_details(self):
+        panel = self._vat_details
+        if panel is None:
+            return
         try:
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                return
-            mode, freight, values = dlg.result_values
-            self._vat_mode, self._vat_freight = mode, freight
-            for row in self._rows:
-                row.pop("vat_override", None)
-            if mode != "none":
-                for row, value in zip(self._rows, values, strict=True):
-                    row["vat_override"] = value
-            self._refresh_vat_costs()
-            self.extra_box.refresh()
-            self._on_row_changed()
-        finally:
-            dlg.deleteLater()
+            freight, edits = panel.values(self._rows)
+        except ValueError as error:
+            panel.notice.show_message(str(error), "warn")
+            return
+        self._vat_freight = freight
+        for row, value in edits:
+            row["vat_override"] = value
+        self._close_vat_details()
+        self._on_row_changed()
+
+    def _sync_vat_controls(self):
+        available = self._vat_enabled and self._supplier_id is not None
+        taxable = available and self._vat_mode in ("inclusive", "exclusive")
+        self.vat_mode.setEnabled(available)
+        self.vat_details_btn.setVisible(taxable)
+        note = ""
+        if taxable and any(rate is None or (rate and eligible is None)
+                           for rate, eligible in (self._line_vat(row) for row in self._rows)):
+            note = "أكمل إعدادات الضريبة أو افتح «استثناءات الضريبة»."
+        elif taxable and (self._vat_freight or any("vat_override" in row for row in self._rows)):
+            note = "استثناءات ضريبية مطبّقة"
+        self.vat_status_note.setText(note)
+        self.vat_status_note.setVisible(bool(note))
 
     def _vat_lines(self, lines, *, preview=False):
         if not self._vat_enabled:
@@ -622,13 +698,11 @@ class PurchaseForm(QWidget):
             return [replace(line, input_tax_rate=0, input_tax_deductible=False) for line in lines]
         result = []
         for i, (row, line) in enumerate(zip(self._rows, lines, strict=True), 1):
-            rate, eligible = row.get("vat_override") or (self._default_vat_rate(), None)
+            rate, eligible = self._line_vat(row)
             if rate is None:
                 raise PurchaseError("نسبة الضريبة غير محددة في الإعدادات أو تفاصيل الفاتورة.")
-            if not rate:
-                eligible = False
             if eligible is None and not preview:
-                raise PurchaseError(f"السطر {i}: أكد قابلية خصم الضريبة في تفاصيل الفاتورة.")
+                raise PurchaseError(f"السطر {i}: حدد قابلية خصم الضريبة في ملف المورد أو استثناءات الفاتورة.")
             # Preview of supplier payable is independent of deduction eligibility.
             # Do not post or display book cost using this provisional choice.
             result.append(replace(line, input_tax_rate=rate, input_tax_deductible=bool(eligible)))
@@ -797,6 +871,7 @@ class PurchaseForm(QWidget):
                 cost = 0
             self._update_cost_note(row, cost)
         self._line_count_lbl.setText(f"{len(self._rows)} سطر")
+        self._sync_vat_controls()
         self._refresh_summary()
 
     def _draft_lines(self) -> list[PurchaseLine] | None:
@@ -946,7 +1021,7 @@ class PurchaseForm(QWidget):
                 details = (f"خصم الصنف {ltr(fmt(line.line_discount))} ج.م\n"
                            f"حصة خصم الفاتورة {ltr(fmt(allocation.invoice_share))} ج.م\n"
                            f"حصة الشحن {ltr(fmt(allocation.freight_share))} ج.م")
-                if not self._vat_enabled or not calc.tax_amount or row.get("vat_override") is not None:
+                if not self._vat_enabled or not calc.tax_amount or self._line_vat(row)[1] is not None:
                     average = (2 * calc.cost_amount + line.qty) // (2 * line.qty)
                     approx = "≈ " if calc.cost_amount % line.qty else ""
                     details += f"\nمتوسط تكلفة الوحدة {approx}{ltr(fmt(average))} ج.م"
@@ -1017,6 +1092,10 @@ class PurchaseForm(QWidget):
     def post(self) -> None:
         if self._busy:
             return
+        if self._vat_details is not None:
+            self._vat_details.notice.show_message("اعتمد استثناءات الضريبة أو ألغها قبل ترحيل الفاتورة.", "warn")
+            self._vat_details.apply_btn.setFocus()
+            return
         if self._supplier_id is None or self.sup_search.pending:
             self._fail("اختر المورد.")
             return
@@ -1047,8 +1126,10 @@ class PurchaseForm(QWidget):
             lines = self._vat_lines(lines)
         except PurchaseError as error:
             self._fail(str(error))
-            if self._vat_enabled:
-                self.extra_toggle.setChecked(True)
+            if self._vat_mode == "unknown" and self._vat_enabled:
+                self.vat_mode.setFocus()
+            elif self._vat_enabled and self._vat_mode in ("inclusive", "exclusive"):
+                self._edit_vat_details()
             return
         self._busy = True
         self.post_btn.setEnabled(False)

@@ -505,11 +505,12 @@ class PurchasesUiTest(unittest.TestCase):
         row["cost_edit"].setText("9")   # 10% lower than last cost
         self.assertIn("أقل من آخر شراء", row["cost_note"].text())
 
-    def _configure_supplier_vat(self, status, inclusive=False):
+    def _configure_supplier_vat(self, status, inclusive=False, deductible=None):
         from morv.infra import settings, suppliers
         supplier = suppliers.get(self.con, self.sup)
         supplier.vat_status = status
         supplier.vat_prices_inclusive = inclusive
+        supplier.vat_deductible = deductible
         suppliers.update(self.con, self.admin, supplier)
         settings.put(self.con, "tax.enabled", "1")
 
@@ -528,20 +529,15 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(ledger.account_balance(self.con, "1410"), 500000)
 
     def _confirm_vat(self, dlg, eligible=True):
-        from unittest.mock import patch
-
-        from PySide6.QtWidgets import QDialog
-        from morv.ui.purchase_vat import PurchaseVatDialog
-
-        def confirm(modal):
-            for _, deduction in modal.editors:
-                deduction.setCurrentIndex(deduction.findData(eligible))
-            modal.save()
-            self.assertIsNotNone(modal.result_values)
-            return QDialog.DialogCode.Accepted
-
-        with patch.object(PurchaseVatDialog, "exec", confirm):
+        if dlg._vat_details is None:
             dlg._edit_vat_details()
+        editor = dlg._vat_details
+        self.assertIsNotNone(editor)
+        self.assertIs(editor.window(), dlg.window())
+        for _, _, deduction in editor.editors:
+            deduction.setCurrentIndex(deduction.findData(eligible))
+        editor.apply_btn.click()
+        self.assertIsNone(dlg._vat_details)
 
     def test_exclusive_supplier_tax_preview_and_posting_match(self):
         from PySide6.QtWidgets import QLabel
@@ -596,6 +592,8 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertIn("حدد حالة ضريبة المورد", refusal_text(dlg, self.shown))
 
     def test_supplier_switch_resets_tax_exceptions(self):
+        from unittest.mock import patch
+
         from morv.infra import suppliers
         self._configure_supplier_vat("registered")
         dlg = self.dialog()
@@ -604,10 +602,89 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(row["vat_override"], (1400, False))
         other = suppliers.create(self.con, self.admin, suppliers.Supplier(
             None, "مورد آخر", "01000000002", vat_status="unregistered"))
-        dlg._pick_supplier(other.id, other.name, other.mobile)
+        with patch("morv.ui.purchases_page.ask", return_value=False):
+            dlg._pick_supplier(other.id, other.name, other.mobile)
+        self.assertEqual(dlg._supplier_id, self.sup)
+        self.assertEqual(row["vat_override"], (1400, False))
+        dlg._pick_supplier(self.sup, "", "")
+        self.assertEqual(row["vat_override"], (1400, False))
+        with patch("morv.ui.purchases_page.ask", return_value=True):
+            dlg._pick_supplier(other.id, other.name, other.mobile)
         self.assertNotIn("vat_override", row)
         self.assertIn("0.00", dlg.tax.text())
         self.assertIn("5,000.00", dlg._total_lbl.text())
+
+    def test_supplier_deduction_posts_without_opening_details(self):
+        from morv.infra import ledger, suppliers
+
+        self._configure_supplier_vat("registered", inclusive=True, deductible=True)
+        dlg = self.dialog()
+        self.add_row(dlg, self.battery, 1, "1140")
+        self.assertEqual(dlg.vat_mode.currentData(), "inclusive")
+        self.assertIn("1,140.00", dlg._total_lbl.text())
+        self.assertIsNone(dlg._vat_details)
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual(dlg.posted.total, 114000)
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
+        self.assertEqual(ledger.account_balance(self.con, "1410"), 100000)
+        self.assertEqual(ledger.account_balance(self.con, "2110"), -114000)
+        supplier = suppliers.get(self.con, self.sup)
+        supplier.vat_deductible = False
+        suppliers.update(self.con, self.admin, supplier)
+        second = self.dialog()
+        self.add_row(second, self.battery, 1, "1140")
+        second.post()
+        self.assertIsNotNone(second.posted)
+        self.assertEqual(second.posted.total, 114000)
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
+        self.assertEqual(ledger.account_balance(self.con, "1410"), 214000)
+        self.assertEqual(ledger.account_balance(self.con, "2110"), -228000)
+
+    def test_inline_mode_and_cancel_preserve_draft_payment_and_details(self):
+        self._configure_supplier_vat("registered", inclusive=True, deductible=True)
+        dlg = self.dialog()
+        row = self.add_row(dlg, self.battery, 1, "1000")
+        dlg.paid.setText("50.00")
+        dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("exclusive"))
+        self.assertIn("1,140.00", dlg._total_lbl.text())
+        self.assertEqual(dlg.paid.text(), "50.00")
+        dlg._edit_vat_details()
+        panel = dlg._vat_details
+        panel.freight.setChecked(True)
+        panel.editors[0][2].setCurrentIndex(panel.editors[0][2].findData(False))
+        dlg._close_vat_details()
+        self.assertFalse(dlg._vat_freight)
+        self.assertNotIn("vat_override", row)
+        self.assertEqual(self.invoices(), 0)
+        dlg.vat_mode.setCurrentIndex(dlg.vat_mode.findData("none"))
+        self.assertIn("1,000.00", dlg._total_lbl.text())
+        self.assertTrue(dlg.vat_details_btn.isHidden())
+
+    def test_inline_exceptions_apply_by_live_row_and_do_not_change_supplier(self):
+        from morv.infra import ledger, suppliers
+
+        self._configure_supplier_vat("registered", inclusive=True, deductible=True)
+        dlg = self.dialog()
+        removed = self.add_row(dlg, self.tire, 1, "1140", "2324")
+        target = self.add_row(dlg, self.battery, 1, "1140")
+        dlg._edit_vat_details()
+        editor = dlg._vat_details
+        editor.editors[1][2].setCurrentIndex(editor.editors[1][2].findData(False))
+        dlg._remove_row(removed)
+        added = self.add_row(dlg, self.tire, 1, "1140", "2424")
+        dlg.post()
+        self.assertEqual(self.invoices(), 0)
+        self.assertIs(dlg._vat_details, editor)
+        editor.apply_btn.click()
+        self.assertEqual(target["vat_override"], (1400, False))
+        self.assertNotIn("vat_override", added)
+        self.assertIs(suppliers.get(self.con, self.sup).vat_deductible, True)
+        self.assertIn("2,280.00", dlg._total_lbl.text())
+        dlg.post()
+        self.assertIsNotNone(dlg.posted)
+        self.assertEqual(dlg.posted.total, 228000)
+        self.assertEqual(ledger.account_balance(self.con, "1520"), 14000)
 
     def test_supplier_folded_details_restore_compact_height(self):
         """A supplier opened expanded must shrink to the same size as a fresh folded form."""
@@ -734,14 +811,19 @@ class PurchasesUiTest(unittest.TestCase):
         full = self.destroy_on_cleanup(SupplierDialog(self.session, suppliers.get(self.con, self.sup)))
         full.vat_fields.status.setCurrentIndex(full.vat_fields.status.findData("registered"))
         full.vat_fields.prices.setCurrentIndex(full.vat_fields.prices.findData(True))
+        full.vat_fields.deduction.setCurrentIndex(full.vat_fields.deduction.findData(False))
         full.save()
         self.assertIsNotNone(full.saved)
         self.assertEqual(suppliers.get(self.con, self.sup).vat_mode, "inclusive")
+        self.assertIs(suppliers.get(self.con, self.sup).vat_deductible, False)
         quick = self.destroy_on_cleanup(_NewSupplierDialog("مورد سريع", "01000000002", self.session))
-        quick.vat_fields.status.setCurrentIndex(quick.vat_fields.status.findData("unregistered"))
+        quick.vat_fields.status.setCurrentIndex(quick.vat_fields.status.findData("registered"))
+        self.assertIs(quick.vat_fields.prices.currentData(), True)
+        quick.vat_fields.deduction.setCurrentIndex(quick.vat_fields.deduction.findData(True))
         quick.save()
         self.assertIsNotNone(quick.created)
-        self.assertEqual(quick.created.vat_mode, "none")
+        self.assertEqual(quick.created.vat_mode, "inclusive")
+        self.assertIs(quick.created.vat_deductible, True)
 
     def test_discount_shipping_and_payment_enabled_tax_still_disabled(self):
         from morv.infra import treasury_view

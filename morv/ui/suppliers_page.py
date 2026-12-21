@@ -231,8 +231,8 @@ class SupplierDialog(SectionedFormModal):
         hint = muted("تُستخدم مدة السداد في تقرير أعمار ديون الموردين.")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True)
-        mf.addWidget(field("بيانات التحويل", self.bank))
+        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True,
+                                            trailing_field=field("بيانات التحويل", self.bank))
         self.finish_sections(expanded=s and any((
             s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
             s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")))
@@ -249,7 +249,7 @@ class SupplierDialog(SectionedFormModal):
         s = Supplier(self.s.id if self.s else None, self.name.text(), self.mobile.text(), self.phone2.text(),
                      self.contact.text(), self.address.text(), self.tax.text(), self.notes.toPlainText(), True,
                      self.days.value(), limit, self.supplies.currentData(), self.pay.currentData(),
-                     self.creg.text(), self.bank.text(), *self.vat_fields.values())
+                     self.creg.text(), self.bank.text(), **self.vat_fields.values())
         s.email, s.email_ok = self.email_contact.values()
         try:
             options = {**self.wa.save_options(), **self.email_contact.save_options()}
