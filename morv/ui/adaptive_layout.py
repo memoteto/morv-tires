@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QL
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
+from morv.ui.widgets import Notice, action_row, icon_button, kbd, muted, primary_button, section_card
 
 
 def scroll_content(content: QWidget) -> QScrollArea:
@@ -105,6 +105,51 @@ class AdaptiveCards(QScrollArea):
 
 class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
+
+    @staticmethod
+    def editor_root(page, header, notice):
+        root = QVBoxLayout(page)
+        root.setContentsMargins(16, 8, 16, 6)
+        root.setSpacing(6)
+        root.addWidget(header)
+        root.addWidget(notice)
+        return root, HeaderPlacement(header, root)
+
+    @staticmethod
+    def editor_lines(title, search, table, *, kinds, badges, empty, tier=None):
+        labels = {"tire": "إطارات", "battery": "بطاريات", "service": "خدمات"}
+        box, body, head = section_card(title, "purchases", editor=True)
+        for badge in badges:
+            head.addWidget(badge)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        controls.addWidget(search, 1)
+        controls.addWidget(kbd("F2"))
+        body.addLayout(controls)
+        body.addWidget(search.invoice_catalogue(
+            controls, table, categories=tuple((labels[kind], kind) for kind in kinds), tier=tier), 1)
+        table.rows.addWidget(empty)
+        # Keep invoice lines at the top when there are only a few items.
+        table.rows.addStretch(1)
+        return box
+
+    @classmethod
+    def for_editor(cls, root, party, lines, summary, footer, *, table, search, payment):
+        primary = QWidget()
+        primary_layout = QVBoxLayout(primary)
+        primary_layout.setContentsMargins(0, 0, 0, 0)
+        primary_layout.setSpacing(6)
+        primary_layout.addWidget(party)
+        primary_layout.addWidget(lines, 1)
+        summary_content = QWidget()
+        summary_layout = QVBoxLayout(summary_content)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.addWidget(summary)
+        summary_layout.addStretch(1)
+        workspace = cls(primary, summary_content, footer, spacing=8, content_margins=(6, 4, 6, 4),
+                        line_table=table, catalogue_toggle=search.catalogue_toggle, payment_focus=payment)
+        root.addWidget(workspace, 1)
+        return workspace
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
                  line_table=None, fill_summary=False, catalogue_toggle=None, payment_focus=None):

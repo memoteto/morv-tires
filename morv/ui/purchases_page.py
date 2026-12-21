@@ -23,7 +23,7 @@ from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, Pu
 from morv.ui import guidance_dialog, icons
 from morv.ui.funding_dialog import post_with_funding
 from morv.ui.tokens import LAYOUT
-from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
+from morv.ui.adaptive_layout import InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui.item_search import ItemSearch, KIND_ICON
@@ -326,21 +326,8 @@ class PurchaseForm(QWidget):
         self._vat_mode = "unknown"
         self._vat_freight = False
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 8, 16, 6)
-        root.setSpacing(6)
-
         self.notice = Notice()
-        header = self._header()
-        root.addWidget(header)
-        self.header_placement = HeaderPlacement(header, root)
-        root.addWidget(self.notice)
-
-        # Shared adaptive invoice columns
-        primary = QWidget()
-        main_col = QVBoxLayout(primary)
-        main_col.setContentsMargins(0, 0, 0, 0)
-        main_col.setSpacing(6)
+        root, self.header_placement = InvoiceWorkspace.editor_root(self, self._header(), self.notice)
 
         # ---- Card 1: Supplier & invoice header ----
         box, body, head = section_card("المورد والفاتورة", "suppliers", editor=True)
@@ -382,49 +369,20 @@ class PurchaseForm(QWidget):
         self.party_info.set_info("اختر المورد")
         body.addWidget(self.extra_box)
         body.addWidget(self.party_info)
-        main_col.addWidget(box)
-
-        # ---- Card 2: Invoice lines ----
-        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases", editor=True)
-
-        # Item count chip in card header (we'll update it)
         self._line_count_lbl = muted("0 سطر")
-        ihead_w.addWidget(self._line_count_lbl)
-
-        # Item search — picking a result adds it straight to the lines below
-        item_search_row = QHBoxLayout()
-        item_search_row.setSpacing(8)
-        self.item_search = ItemSearch(self, lambda: ("tire", "battery"))
+        kinds = ("tire", "battery")
+        self.item_search = ItemSearch(self, lambda: kinds)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-
-        new_item_btn = QPushButton("صنف جديد")
-        new_item_btn.clicked.connect(self.item_search.new_item)
-        item_search_row.addWidget(self.item_search, 1)
-        item_search_row.addWidget(new_item_btn)
-        ibody.addLayout(item_search_row)
-
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
             ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي", ""),
             purchase=True)
         self._rows_container = self._line_table.rows
-        ibody.addWidget(self.item_search.invoice_catalogue(
-            item_search_row, self._line_table, categories=(("إطارات", "tire"), ("بطاريات", "battery"))), 1)
-
         self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
-        self._rows_container.addWidget(self._empty_lbl)
-        # Trailing stretch absorbs leftover height so rows stay pinned at the
-        # top of the card instead of stretching/centering when there are few.
-        self._rows_container.addStretch(1)
-
-        main_col.addWidget(ibox, 1)
-
-        # ---- sumCol: summary card ----
-        summary = QWidget()
-        sum_col = QVBoxLayout(summary)
-        sum_col.setContentsMargins(0, 0, 0, 0)
-        sum_col.setSpacing(14)
+        lines = InvoiceWorkspace.editor_lines(
+            "الأصناف المستلمة", self.item_search, self._line_table, kinds=kinds,
+            badges=(self._line_count_lbl,), empty=self._empty_lbl)
 
         sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
         sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
@@ -503,11 +461,9 @@ class PurchaseForm(QWidget):
 
         sbody.addStretch(1)
 
-        sum_col.addWidget(sbox)
-        self.invoice_layout = InvoiceWorkspace(
-            primary, summary, self.summary_footer, spacing=14, line_table=self._line_table,
-            catalogue_toggle=self.item_search.catalogue_toggle, payment_focus=(self.pay_method, self.paid))
-        root.addWidget(self.invoice_layout, 1)
+        self.invoice_layout = InvoiceWorkspace.for_editor(
+            root, box, lines, sbox, self.summary_footer, table=self._line_table,
+            search=self.item_search, payment=(self.pay_method, self.paid))
 
         self.disc_edit.textChanged.connect(self._on_row_changed)
         self.paid.textChanged.connect(self._on_row_changed)
@@ -519,6 +475,10 @@ class PurchaseForm(QWidget):
             self.notice.show_message(NO_SUPPLIERS_NOTICE, "warn")
 
     # ---------- Header ----------
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.item_search.refresh_results()
+
     def _header(self) -> QFrame:
         w = QFrame()
         h = QHBoxLayout(w)

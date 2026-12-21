@@ -2,7 +2,7 @@
 import re
 from itertools import zip_longest
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -124,9 +124,12 @@ class _ItemPopup(QFrame):
             name_lbl.setTextFormat(Qt.TextFormat.PlainText)
             name_lbl.setToolTip(name)
             if self.docked:
+                btn.setAccessibleName(f"أضف إلى الفاتورة: {name}")
+                btn.setToolTip(f"اضغط لإضافة «{name}» إلى الفاتورة")
                 title = QHBoxLayout()
                 title.addWidget(ic)
                 title.addWidget(name_lbl, 1)
+                title.addWidget(muted("+"))
                 inner.addLayout(title)
             else:
                 inner.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -158,10 +161,11 @@ class _ItemPopup(QFrame):
                 stock.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 if kind in ("tire", "battery"):
                     qty = balances.get(item_id, 0)
-                    stock.setText(f"متوفر: {ltr(qty)}")
+                    caption = "رصيد فعلي" if self.docked else "متوفر"
+                    stock.setText(f"{caption}: {ltr(qty)}")
                     stock.setObjectName("pillDanger" if qty <= 0 else
                                         "pillWarn" if qty < row[8] else "pillOk")
-                    stock.setToolTip("الرصيد الفعلي قبل اعتماد الفاتورة")
+                    stock.setToolTip("الرصيد الفعلي بالمخزون قبل احتساب سطور الفاتورة الحالية")
                 stock_labels.append(stock)
                 shown = QHBoxLayout() if self.docked else inner
                 if self.docked:
@@ -293,15 +297,16 @@ class _ItemPopup(QFrame):
 
 
 class _InvoiceCatalogue(QWidget):
-    def __init__(self, panel, table):
-        super().__init__()
-        self.panel, self.table = panel, table
+    def __init__(self, parent, table):
+        super().__init__(parent)
+        self.panel = _ItemPopup(self, docked=True)
+        self.panel.hide()
+        self.table = table
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(6)
         self.grid.addWidget(table, 1, 0)
         self.grid.setRowStretch(1, 1)
-        self.panel.setObjectName("invoiceCatalogue")
         self._wide = None
 
     def arrange(self):
@@ -356,24 +361,48 @@ class ItemSearch(QLineEdit):
         self.catalogue_toggle = button
         self.catalogue_tier = tier
         self.catalogue_kind = None
+        self.catalogue_categories = None
         if categories:
-            category = QComboBox()
+            category = self.catalogue_categories = QComboBox()
+            category.setAccessibleName("تصنيف الأصناف")
             category.addItem("الكل", None)
             for label, kind in categories:
                 category.addItem(label, kind)
-            category.currentIndexChanged.connect(lambda _: self._set_catalogue_kind(category.currentData()))
+            category.currentIndexChanged.connect(lambda _: self._select_catalogue_kind(category.currentData()))
             controls.addWidget(category)
-        self.catalogue = _ItemPopup(docked=True)
-        self.catalogue.hide()
-        self.catalogue_area = _InvoiceCatalogue(self.catalogue, table)
+        self.catalogue_area = _InvoiceCatalogue(self.form, table)
+        self.catalogue = self.catalogue_area.panel
+        self.catalogue_new_item = None
+        if self.allow_new:
+            self.catalogue_new_item = icon_button("صنف جديد", "plus")
+            self.catalogue_new_item.setAccessibleName("إنشاء صنف جديد وإضافته للفاتورة")
+            policy = self.catalogue_new_item.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            self.catalogue_new_item.setSizePolicy(policy)
+            self.catalogue_new_item.clicked.connect(self.new_item)
+            controls.addWidget(self.catalogue_new_item)
+            self.popup.installEventFilter(self)
         button.toggled.connect(self._toggle_catalogue)
         button.setChecked(True)
         return self.catalogue_area
 
-    def _set_catalogue_kind(self, kind):
+    def set_catalogue_kind(self, kind):
+        category = self.catalogue_categories
+        if category is not None:
+            index = category.findData(kind)
+            if index >= 0:
+                category.setCurrentIndex(index)
+
+    def _select_catalogue_kind(self, kind):
         self.catalogue_kind = kind
         if self.text().strip() or self._catalogue_open():
             self.search()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, "popup", None) and hasattr(self, "catalogue_new_item"):
+            if event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+                self.catalogue_new_item.setVisible(event.type() == QEvent.Type.Hide)
+        return super().eventFilter(watched, event)
 
     def _kinds(self):
         kind = getattr(self, "catalogue_kind", None)

@@ -17,7 +17,7 @@ from morv.infra import (customer_receipts, customers, inventory, items, lot_pric
                         sales_options, settings, users)
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
-from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
+from morv.ui.adaptive_layout import InvoiceWorkspace
 from morv.ui import dot_pick_dialog
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
@@ -31,7 +31,7 @@ from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_i
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
                  "installment": "يُفتح العقد بعد الاعتماد"}
-KIND_TABS = (("الكل", None), ("إطارات", "tire"), ("بطاريات", "battery"), ("خدمات", "service"))
+SALE_ITEM_KINDS = ("tire", "battery", "service")
 
 
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
@@ -49,32 +49,18 @@ class PosPage(QWidget):
         self._request_key = uuid.uuid4().hex     # One key per invoice: pressing again cannot duplicate it
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
-        self._kind = None
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
         self._tax_error = None
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 8, 16, 6)
-        root.setSpacing(6)
         self.notice = Notice()
-        header = self._build_header()
-        root.addWidget(header)
-        self.header_placement = HeaderPlacement(header, root)
-        root.addWidget(self.notice)
-        primary = QWidget()
-        primary_layout = self._build_right_column()
-        primary_layout.setContentsMargins(0, 0, 0, 0)
-        primary.setLayout(primary_layout)
-        summary = QWidget()
-        summary_layout = self._build_left_column()
-        summary_layout.setContentsMargins(0, 0, 0, 0)
-        summary.setLayout(summary_layout)
-        self.invoice_layout = InvoiceWorkspace(
-            primary, summary, self.summary_footer, spacing=8, content_margins=(6, 4, 6, 4),
-            line_table=self._line_table,
-            catalogue_toggle=self.item_search.catalogue_toggle, payment_focus=(self.pay1_method, self.pay1_received))
-        root.addWidget(self.invoice_layout, 1)
+        root, self.header_placement = InvoiceWorkspace.editor_root(self, self._build_header(), self.notice)
+        party = self._invoice_card()
+        lines = self._items_card()
+        summary = self._summary_card()
+        self.invoice_layout = InvoiceWorkspace.for_editor(
+            root, party, lines, summary, self.summary_footer, table=self._line_table,
+            search=self.item_search, payment=(self.pay1_method, self.pay1_received))
         self._shortcuts()
 
         self._stamp()
@@ -107,13 +93,6 @@ class PosPage(QWidget):
         self.cancel_btn.clicked.connect(self.cancel_invoice)
         h.addWidget(self.cancel_btn)
         return w
-
-    def _build_right_column(self) -> QVBoxLayout:
-        col = QVBoxLayout()
-        col.setSpacing(6)
-        col.addWidget(self._invoice_card())
-        col.addWidget(self._items_card(), 1)
-        return col
 
     def _invoice_card(self) -> QFrame:
         box, body, head = section_card("بيانات الفاتورة والعميل", "sales", editor=True)
@@ -174,70 +153,20 @@ class PosPage(QWidget):
         return box
 
     def _items_card(self) -> QFrame:
-        box, body, head = section_card("الأصناف والخدمات", "purchases", editor=True)
         self.tier_chip = chip("")
         self.count_chip = chip("")
-        head.addWidget(self.tier_chip)
         self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
-        head.addWidget(self.count_chip)
-
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.item_search = ItemSearch(
-            self, lambda: (self._kind,) if self._kind else
-            ("tire", "battery", "service"), icon_size=18, sale_price=self._tier_price)
+        self.item_search = ItemSearch(self, lambda: SALE_ITEM_KINDS, sale_price=self._tier_price)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
-        top.addWidget(self.item_search, 1)
-        top.addWidget(kbd("F2"))
-        seg = QFrame()
-        seg.setObjectName("segBar")
-        sl = QHBoxLayout(seg)
-        sl.setContentsMargins(4, 4, 4, 4)
-        sl.setSpacing(2)
-        self.kind_tabs = {}
-        for label, kind in KIND_TABS:
-            b = QPushButton(label)
-            b.setObjectName("tab")
-            b.setCheckable(True)
-            b.setChecked(kind is None)
-            b.clicked.connect(lambda _c=False, k=kind: self._set_kind(k))
-            self.kind_tabs[kind] = b
-            sl.addWidget(b)
-        top.addWidget(seg)
-        body.addLayout(top)
-
-        quick = QHBoxLayout()
-        quick.setSpacing(8)
-        quick_lbl = muted("إضافة سريعة:")
-        quick.addWidget(quick_lbl)
-        quick_btn = deferred_button("الأصناف الأكثر بيعًا", "plus")
-        quick_btn.setObjectName("quickChip")
-        quick.addWidget(quick_btn)
-        quick_lbl.setVisible(not quick_btn.isHidden())
-        quick.addStretch(1)
-        body.addLayout(quick)
-
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
-        body.addWidget(self.item_search.invoice_catalogue(
-            top, self._line_table, tier=lambda: TIER_SHORT[self.tier]), 1)
-
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
-        self._rows_container.addWidget(self.empty_label)
-        # Trailing stretch absorbs leftover height so rows stay pinned at the
-        # top of the card instead of stretching/centering when there are few.
-        self._rows_container.addStretch(1)
-        return box
-
-    def _build_left_column(self) -> QVBoxLayout:
-        col = QVBoxLayout()
-        col.setSpacing(16)
-        col.addWidget(self._summary_card())
-        col.addStretch(1)
-        return col
+        return InvoiceWorkspace.editor_lines(
+            "الأصناف والخدمات", self.item_search, self._line_table, kinds=SALE_ITEM_KINDS,
+            badges=(self.tier_chip, self.count_chip), empty=self.empty_label, tier=lambda: TIER_SHORT[self.tier])
 
     def _summary_card(self) -> QFrame:
         box, body, head = section_card("ملخص الفاتورة والدفع", "sales", compact=True)
@@ -434,14 +363,12 @@ class PosPage(QWidget):
         if hasattr(self, "item_search"):
             self.item_search.refresh_results()
 
+    @property
+    def _kind(self):
+        return self.item_search.catalogue_kind
+
     def _set_kind(self, kind) -> None:
-        self._kind = kind
-        for k, b in self.kind_tabs.items():
-            b.setChecked(k == kind)
-        if self.item_search.text().strip():
-            self._do_item_search()
-        else:
-            self.item_search.refresh_results()
+        self.item_search.set_catalogue_kind(kind)
 
     def _method_combo(self, first_blank: bool) -> QComboBox:
         c = QComboBox()
@@ -473,6 +400,7 @@ class PosPage(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self.item_search.refresh_results()
         self.item_search.setFocus()
 
     def _focus_last_quantity(self) -> None:
@@ -965,6 +893,7 @@ class PosPage(QWidget):
         if not self.has_draft() and self._sales_options != sales_options.load(self.session.con):
             self._apply_sales_options()
         self._refresh_selected_customer()
+        self.item_search.refresh_results()
         self._refresh_total()
 
     def _refresh_total(self, *_args) -> None:
