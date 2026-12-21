@@ -153,9 +153,6 @@ class PosPage(QWidget):
         return box
 
     def _items_card(self) -> QFrame:
-        self.tier_chip = chip("")
-        self.count_chip = chip("")
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
         self.item_search = ItemSearch(self, lambda: SALE_ITEM_KINDS, sale_price=self._tier_price)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
@@ -165,8 +162,8 @@ class PosPage(QWidget):
         self._rows_container = self._line_table.rows
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         return InvoiceWorkspace.editor_lines(
-            "الأصناف والخدمات", self.item_search, self._line_table, kinds=SALE_ITEM_KINDS,
-            badges=(self.tier_chip, self.count_chip), empty=self.empty_label, tier=lambda: TIER_SHORT[self.tier])
+            self.item_search, self._line_table, kinds=SALE_ITEM_KINDS,
+            empty=self.empty_label, tier=lambda: TIER_SHORT[self.tier])
 
     def _summary_card(self) -> QFrame:
         box, body, head = section_card("ملخص الفاتورة والدفع", "sales", compact=True)
@@ -342,7 +339,6 @@ class PosPage(QWidget):
             self.tier_combo.addItem(TIER_LABELS[key], key)
         self.tier_combo.blockSignals(False)
         self._place_tier_field()
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
         self._set_tier(self._sales_options.price_tiers[0])
         for combo, blank in ((self.pay1_method, False), (self.pay2_method, True)):
             combo.blockSignals(True)
@@ -357,7 +353,6 @@ class PosPage(QWidget):
         self.tier_combo.blockSignals(True)
         self.tier_combo.setCurrentIndex(max(self.tier_combo.findData(self.tier), 0))
         self.tier_combo.blockSignals(False)
-        self.tier_chip.setText(f"فئة السعر: {TIER_SHORT[self.tier]}")
         for row in getattr(self, "_rows", ()):      # Untouched prices follow the new tier; typed ones stay
             self._apply_auto_price(row)
         if hasattr(self, "item_search"):
@@ -829,8 +824,7 @@ class PosPage(QWidget):
             row["total_lbl"].setText(ltr(fmt(max(row["qty_spin"].value() * price - disc, 0))))
 
     def _on_row_changed(self) -> None:
-        pieces = sum(row["qty_spin"].value() for row in self._rows)
-        self.count_chip.setText(f"{ltr(str(len(self._rows)))} سطر · {ltr(str(pieces))} قطعة")
+        self._line_table.update_counts(self._rows)
         self._refresh_total()
 
     def _validate_lines(self) -> tuple[list[SaleLineIn] | None, str | None]:

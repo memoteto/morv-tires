@@ -369,7 +369,6 @@ class PurchaseForm(QWidget):
         self.party_info.set_info("اختر المورد")
         body.addWidget(self.extra_box)
         body.addWidget(self.party_info)
-        self._line_count_lbl = muted("0 سطر")
         kinds = ("tire", "battery")
         self.item_search = ItemSearch(self, lambda: kinds)
         self._item_popup = self.item_search.popup
@@ -381,8 +380,7 @@ class PurchaseForm(QWidget):
         self._rows_container = self._line_table.rows
         self._empty_lbl = muted("ابحث عن صنف أو امسح الباركود أو أضف صنفًا جديدًا.")
         lines = InvoiceWorkspace.editor_lines(
-            "الأصناف المستلمة", self.item_search, self._line_table, kinds=kinds,
-            badges=(self._line_count_lbl,), empty=self._empty_lbl)
+            self.item_search, self._line_table, kinds=kinds, empty=self._empty_lbl)
 
         sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
         sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
@@ -758,7 +756,7 @@ class PurchaseForm(QWidget):
             except MoneyError:
                 cost = 0
             self._update_cost_note(row, cost)
-        self._line_count_lbl.setText(f"{len(self._rows)} سطر")
+        self._line_table.update_counts(self._rows)
         self._refresh_summary()
 
     def _draft_lines(self) -> list[PurchaseLine] | None:

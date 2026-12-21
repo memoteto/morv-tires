@@ -34,6 +34,73 @@ class InvoiceCatalogueTest(PosFixture):
         QTest.keyClick(widget, getattr(Qt.Key, "Key_" + name))
         self.app.processEvents()
 
+    def test_shared_counts_below_lines_without_redundant_heading(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QLabel
+        from morv.core.text import ltr
+        from morv.infra import purchasing, suppliers
+        from morv.ui.adaptive_layout import InvoiceWorkspace
+
+        def verify(form, distinct, pieces):
+            counter = form.findChild(QLabel, "invoiceLineCounts")
+            self.assertIsNotNone(counter)
+            self.assertIs(counter.parentWidget(), form._line_table)
+            self.assertLess(form._line_table.headers[0].mapTo(form, QPoint()).y(),
+                            counter.mapTo(form, QPoint()).y())
+            for row in form._rows:
+                self.assertLess(row["widget"].mapTo(form, QPoint()).y(),
+                                counter.mapTo(form, QPoint()).y())
+            self.assertEqual(counter.text(),
+                             f"عدد الأصناف: {ltr(str(distinct))}   ·   عدد القطع: {ltr(str(pieces))}")
+
+        supplier = suppliers.create(self.con, self.session.user,
+                                    suppliers.Supplier(None, "مورد تجريبي", "01012345678"))
+        purchasing.post_invoice(
+            self.con, self.session.user, request_key="counts-two-lots",
+            supplier_id=supplier.id, supplier_invoice_no="COUNTS-1", invoice_date="2026-11-01",
+            lines=[purchasing.PurchaseLine(self.ids["tire"], qty, 8000, dot)
+                   for qty, dot in ((3, "1925"), (1, "2425"))])
+        service = self.con.execute(
+            "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES ('service','CAT-S','خدمة','خدمة',1000,1000,1000)").lastrowid
+        for purchase in (False, True):
+            with self.subTest(purchase=purchase):
+                form = self.invoice(purchase)
+                self.assertIsInstance(form.invoice_layout, InvoiceWorkspace)
+                labels = [label.text() for label in form.findChildren(QLabel)]
+                self.assertFalse({"الأصناف والخدمات", "الأصناف المستلمة"}.intersection(labels))
+                self.assertFalse(any(label.startswith("فئة السعر:") for label in labels))
+                categories = form.item_search.catalogue_categories
+                self.assertTrue(categories.isVisible())
+                self.assertEqual([categories.itemText(i) for i in range(categories.count())],
+                                 ["الكل", "إطارات", "بطاريات"] + ([] if purchase else ["خدمات"]))
+                self.assertEqual(len(form.findChildren(QLabel, "invoiceLineCounts")), 1)
+                verify(form, 0, 0)
+                if purchase:
+                    for dot in ("1925", "2425"):
+                        form._add_row(self.ids["tire"], "tire", "إطار")
+                        form._rows[-1]["dot_edit"].setText(dot)
+                    form._rows[0]["qty_spin"].setValue(3)
+                else:
+                    form._add_row(self.ids["tire"], "tire", "إطار", qty=4)
+                    self.assertEqual(len({row["lot"] for row in form._rows}), 2)
+                self.app.processEvents()
+                verify(form, 1, 4)
+                if not purchase:
+                    form._add_row(service, "service", "خدمة")
+                    form._rows[-1]["qty_spin"].setValue(2)
+                    self.app.processEvents()
+                    verify(form, 2, 4)
+                    form._remove_row(form._rows[-1])
+                form._remove_row(form._rows[0])
+                form.item_search.catalogue_toggle.click()
+                self.app.processEvents()
+                verify(form, 1, 1)
+                form._remove_row(form._rows[0])
+                self.app.processEvents()
+                verify(form, 0, 0)
+                self.assertEqual(form.invoice_layout.primary_area.horizontalScrollBar().maximum(), 0)
+
     def test_open_catalogue_preserves_query_and_single_result_surface(self):
         for purchase in (False, True):
             with self.subTest(purchase=purchase):

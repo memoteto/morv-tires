@@ -56,13 +56,14 @@ class SalesOptionsUiTest(_Fixture, unittest.TestCase):
         self.assertFalse(page.split_btn.isHidden())
 
     def test_single_tier_and_payment_are_used_and_reset(self):
+        from PySide6.QtWidgets import QLabel
         from morv.ui.pos_page import PosPage
         self.configure(("wallet",), ("wholesale",))
         item = self.item()
         page = self.destroy_on_cleanup(PosPage(self.session))
         self.assertFalse(page.has_draft())
         self.assertTrue(page.tier_field.isHidden())
-        self.assertTrue(page.tier_chip.isHidden())
+        self.assertFalse(any(label.text().startswith("فئة السعر:") for label in page.findChildren(QLabel)))
         self.assertTrue(page.split_btn.isHidden())
         self.assertEqual(page.pay1_method.count(), 1)
         self.assertEqual(page.pay1_method.currentData(), "wallet")

@@ -116,11 +116,10 @@ class InvoiceWorkspace(QWidget):
         return root, HeaderPlacement(header, root)
 
     @staticmethod
-    def editor_lines(title, search, table, *, kinds, badges, empty, tier=None):
+    def editor_lines(search, table, *, kinds, empty, tier=None):
         labels = {"tire": "إطارات", "battery": "بطاريات", "service": "خدمات"}
-        box, body, head = section_card(title, "purchases", editor=True)
-        for badge in badges:
-            head.addWidget(badge)
+        box, body, _ = section_card(None, "purchases", editor=True)
+        table.add_counts()
         controls = QHBoxLayout()
         controls.setSpacing(8)
         controls.addWidget(search, 1)

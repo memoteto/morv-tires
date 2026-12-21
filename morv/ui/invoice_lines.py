@@ -2,6 +2,7 @@
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from morv.core.text import ltr
 from morv.ui.discount_input import AmountOrPercentRow
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
@@ -75,6 +76,20 @@ class InvoiceLineTable(QWidget):
         if self.rows_area is not None:
             self.rows_area.verticalScrollBar().rangeChanged.connect(self._queue_column_sync)
         self.sync_columns()
+
+    def add_counts(self):
+        self._counts = muted("")
+        self._counts.setObjectName("invoiceLineCounts")
+        self.layout().addWidget(self._counts)
+        self.update_counts(())
+
+    def update_counts(self, rows):
+        item_ids, pieces = set(), 0
+        for row in rows:
+            item_ids.add(row["item_id"])
+            if row["kind"] != "service":
+                pieces += row["qty_spin"].value()
+        self._counts.setText(f"عدد الأصناف: {ltr(str(len(item_ids)))}   ·   عدد القطع: {ltr(str(pieces))}")
 
     def _queue_column_sync(self, *_):
         self._timer.start(0)
