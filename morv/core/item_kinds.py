@@ -10,12 +10,13 @@ class Kind:
     revenue: str
     cogs: str | None    # None for a kind that carries no stock cost
     needs_dot: bool = False
+    allows_dot: bool = True
 
 
 ALL = (
     Kind("tire", "إطار", "إطارات", "4110", "5110", needs_dot=True),
     Kind("battery", "بطارية", "بطاريات", "4120", "5120"),
-    Kind("accessory", "إكسسوار", "إكسسوارات", "4160", "5170"),
+    Kind("accessory", "إكسسوار", "إكسسوارات", "4160", "5170", allows_dot=False),
     Kind("service", "خدمة", "خدمات", "4130", None),
 )
 BY_KEY = {k.key: k for k in ALL}
@@ -27,7 +28,3 @@ REVENUE_ACCOUNT = {k.key: k.revenue for k in ALL}
 COGS_ACCOUNTS = {k.key: k.cogs for k in ALL if k.cogs}
 COGS_CODES = tuple(COGS_ACCOUNTS.values())
 
-
-def sql_in(keys: tuple[str, ...] = STOCKED) -> str:
-    """SQL list literal for kind keys; built only from the fixed constants above."""
-    return "(" + ",".join(f"'{k}'" for k in keys) + ")"

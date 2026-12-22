@@ -77,6 +77,8 @@ def _plan_inventory(con, i: int, ln: OpeningLine) -> Planned:
     row = con.execute("SELECT name, kind, active FROM items WHERE id=?", (ln.item_id,)).fetchone()
     if not row or not row[2] or row[1] not in item_kinds.STOCKED:
         raise OpeningError(f"السطر {i}: الصنف غير موجود أو موقوف أو غير مخزّن")
+    if ln.dot and not item_kinds.BY_KEY[row[1]].allows_dot:
+        raise OpeningError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
     d = None
     if ln.dot:
         try:

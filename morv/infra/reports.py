@@ -17,6 +17,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
+from morv.infra import item_kind_sql
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -82,7 +83,7 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return [(str(d), f"{d} يومًا") for d in IDLE_DAYS]
     if key == "item_card":
         return [(str(i), f"{c} · {n}") for i, c, n in con.execute(
-            f"SELECT id, code, name FROM items WHERE kind IN {item_kinds.sql_in()} ORDER BY code")]
+            f"SELECT id, code, name FROM items WHERE kind IN {item_kind_sql.in_list()} ORDER BY code")]
     return account_choices(con)
 
 
@@ -1276,7 +1277,7 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
     """Every stock movement of one item with its lot and running quantity, opening balance first."""
     start, end = _range(start, end)
     try:
-        item = con.execute(f"SELECT id, code, name FROM items WHERE id = ? AND kind IN {item_kinds.sql_in()}",
+        item = con.execute(f"SELECT id, code, name FROM items WHERE id = ? AND kind IN {item_kind_sql.in_list()}",
                            (int(item_id),)).fetchone()
     except ValueError:
         item = None

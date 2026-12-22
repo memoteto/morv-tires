@@ -5,6 +5,7 @@ from datetime import date
 
 from morv.core import dot as dot_rules, item_kinds
 from morv.infra import stock_asof
+from morv.infra import item_kind_sql
 
 BANDS = ("أقل من سنة", "سنة إلى أقل من سنتين", "سنتان إلى أقل من ثلاث سنوات", "ثلاث سنوات فأكثر", "غير محدد")
 UNKNOWN = len(BANDS) - 1
@@ -19,7 +20,7 @@ def reorder_items(con: sqlite3.Connection, item_id: int | None = None) -> list[t
     return con.execute(
         "SELECT i.id, i.code, i.name, coalesce(l.q, 0), i.min_qty, i.min_qty - coalesce(l.q, 0) FROM items i "
         "LEFT JOIN (SELECT item_id, sum(qty_on_hand) q FROM stock_lots GROUP BY item_id) l ON l.item_id = i.id "
-        f"WHERE i.kind IN {item_kinds.sql_in()} AND i.active = 1 AND " + condition +
+        f"WHERE i.kind IN {item_kind_sql.in_list()} AND i.active = 1 AND " + condition +
         " ORDER BY 6 DESC, i.code", () if item_id is None else (item_id,)).fetchall()
 
 

@@ -5,10 +5,10 @@ from datetime import date
 import hashlib
 import json
 
-from morv.core import item_kinds
 from morv.core.text import norm_ar
 from morv.infra import inventory_report, users
 from morv.infra.db.connection import read_snapshot, transaction
+from morv.infra import item_kind_sql
 
 VIEW = "purchases.requests.view"
 MANAGE = "purchases.requests.manage"
@@ -137,7 +137,7 @@ def save(con, by, *, request_key, day, lines, supplier_id=None, supplier_name=""
             name = supplier[0]
         snapshots = []
         for item_id, qty in entries:
-            item = con.execute(f"SELECT code,name FROM items WHERE id=? AND active=1 AND kind IN {item_kinds.sql_in()}",
+            item = con.execute(f"SELECT code,name FROM items WHERE id=? AND active=1 AND kind IN {item_kind_sql.in_list()}",
                                (item_id,)).fetchone()
             if item is None:
                 raise RequestError("اختر أصنافًا مخزنية نشطة فقط")

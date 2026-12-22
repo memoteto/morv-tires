@@ -121,6 +121,8 @@ def _check_items(con, lines: list) -> None:
             raise PurchaseError(f"السطر {i}: الصنف موقوف")
         if row[0] not in item_kinds.STOCKED:
             raise PurchaseError(f"السطر {i}: الخدمات لا تُشترى ولا تُخزَّن")
+        if ln.dot and not item_kinds.BY_KEY[row[0]].allows_dot:
+            raise PurchaseError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
         if item_kinds.BY_KEY[row[0]].needs_dot and not ln.dot:
             raise PurchaseError(f"السطر {i}: رمز DOT إلزامي للإطارات")
 

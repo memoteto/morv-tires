@@ -168,6 +168,33 @@ class AccessoryCycleTest(unittest.TestCase):
         sale_quotes.save_quote(self.con, self.admin, request_key="squote-acc-0001", issued=issued, expires=expires,
                                lines=quote_lines, expected_totals=totals, customer_name="عميل وهمي")
 
+    def test_engine_refuses_dot_on_an_accessory(self):
+        with self.assertRaisesRegex(PurchaseError, "DOT"):
+            purchasing.post_invoice(self.con, self.admin, request_key="buy-dot-00001", supplier_id=self.sup,
+                                    supplier_invoice_no="D-1", invoice_date="2026-11-01",
+                                    lines=[PurchaseLine(self.acc, 1, 5000, "0124")])
+        with self.assertRaises(stock_adjustments.StockAdjustError):
+            stock_adjustments.post_adjustment(
+                self.con, self.admin, request_key="adj-dot-00001", adjust_date="2026-11-13", reason="جرد فعلي",
+                lines=[stock_adjustments.AdjustLine(self.acc, "gain", 1, dot="0124", manual_unit_cost=5000)])
+        with self.assertRaises(opening_balances.OpeningError):
+            opening_balances.post_opening(self.con, self.admin, request_key="open-dot-00001", opening_date="2026-11-01",
+                                          lines=[opening_balances.OpeningLine("inventory", item_id=self.acc, qty=1,
+                                                                              unit_cost=5000, dot="0124")])
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 0)
+
+    def test_reversing_an_accessory_adjustment_restores_stock(self):
+        self.buy(5, 5000)
+        self.n += 1
+        adj = stock_adjustments.post_adjustment(
+            self.con, self.admin, request_key=f"adj-key-{self.n:04d}", adjust_date="2026-11-13", reason="جرد فعلي",
+            lines=[stock_adjustments.AdjustLine(self.acc, "loss", 2)])
+        self.n += 1
+        stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=f"adj-key-{self.n:04d}",
+                                             adjustment_id=adj.id, reason="تصحيح")
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 5)
+        self.assertEqual(self.bal("1410"), self.layers_value())
+
 
 class AccessoryMigrationTest(unittest.TestCase):
     def test_rebuild_keeps_existing_items_fields_and_children(self):

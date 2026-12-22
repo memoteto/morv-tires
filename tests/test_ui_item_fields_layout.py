@@ -143,7 +143,7 @@ class ItemFieldsLayoutTest(unittest.TestCase):
                                     self.table.verticalScrollBar().setValue(self.table.verticalScrollBar().maximum())
                                     self.assertEqual(QRect(button.mapTo(self.tab, QPoint()), button.size()), rect)
             save.assert_not_called()
-        self.assertEqual(cases, 72 * (1 + len(items.KINDS)))   # 72 layout cases per field group
+        self.assertEqual(cases, 360)
 
     def test_field_rules_and_custom_types(self):
         from PySide6.QtCore import Qt
