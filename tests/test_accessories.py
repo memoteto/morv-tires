@@ -8,8 +8,11 @@ from pathlib import Path
 
 from morv.core import item_kinds
 from morv.core.sales_rules import Payment
-from morv.infra import inventory, items, ledger, profit_report, purchasing, sale_returns, sales, stock_adjustments
-from morv.infra import stock_view, users
+from morv.infra import inventory, items, ledger, opening_balances, profit_report, purchase_requests, purchase_returns
+from morv.infra import purchasing, rfq, sale_quotes, sale_returns, sales, settings, stock_adjustments, stock_view, users
+from datetime import date, timedelta
+
+from morv.core.rfq import QuoteLine, QuoteTerms, RequestLine
 from morv.infra.db import migrator
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine, PurchaseError
@@ -96,6 +99,12 @@ class AccessoryCycleTest(unittest.TestCase):
         self.assertIn(("إكسسوارات",), groups)
 
     def test_tire_still_requires_dot_and_service_is_not_purchasable(self):
+        service = items.create(self.con, self.admin, items.Item(
+            None, "service", "SV-9", "خدمة", price_retail=1000, price_wholesale=900, price_super=800)).id
+        with self.assertRaisesRegex(PurchaseError, "الخدمات"):
+            purchasing.post_invoice(self.con, self.admin, request_key="buy-serv-0001", supplier_id=self.sup,
+                                    supplier_invoice_no="V-1", invoice_date="2026-11-01",
+                                    lines=[PurchaseLine(service, 1, 500)])
         tire = items.create(self.con, self.admin, items.Item(
             None, "tire", "TR-9", "إطار", brand="X", price_retail=9000, price_wholesale=8000, price_super=7000,
             attrs={"size": "205/55R16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial"})).id
@@ -103,6 +112,61 @@ class AccessoryCycleTest(unittest.TestCase):
             purchasing.post_invoice(self.con, self.admin, request_key="buy-tire-0001", supplier_id=self.sup,
                                     supplier_invoice_no="T-1", invoice_date="2026-11-01",
                                     lines=[PurchaseLine(tire, 1, 5000)])
+
+    def test_supplier_return_and_purchase_request_accept_the_accessory(self):
+        invoice = self.buy(5, 5000)
+        line = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (invoice.id,)).fetchone()[0]
+        self.n += 1
+        purchase_returns.post_return(self.con, self.admin, request_key=f"pret-key-{self.n:04d}", supplier_id=self.sup,
+                                     lines=[purchase_returns.ReturnLine(line, 2)], reason="إرجاع للمورد",
+                                     return_date="2026-11-05")
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 3)
+        self.assertEqual(self.bal("1410"), self.layers_value())
+        self.n += 1
+        purchase_requests.save(self.con, self.admin, request_key=f"preq-key-{self.n:04d}", day="2026-11-06",
+                               lines=((self.acc, 4),), supplier_id=self.sup)
+
+    def test_opening_stock_and_defective_return_use_the_accessory_accounts(self):
+        self.n += 1
+        opening_balances.post_opening(self.con, self.admin, request_key=f"open-key-{self.n:04d}",
+                                      opening_date="2026-11-01",
+                                      lines=[opening_balances.OpeningLine("inventory", item_id=self.acc, qty=5,
+                                                                          unit_cost=5000),
+                                             opening_balances.OpeningLine("retained", amount=25000)])
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 5)
+        sale = self.sell(2, 9000)
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        self.n += 1
+        sale_returns.post_return(self.con, self.admin, request_key=f"ret-key-{self.n:04d}", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "defective")], reason="عيب", return_date="2026-11-12")
+        self.assertEqual(self.bal("1430"), 5000)
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 3)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_vat_enabled_sale_posts_revenue_and_tax_separately(self):
+        self.buy(5, 5000)
+        settings.put(self.con, "tax.enabled", "1")
+        self.n += 1
+        lines = [SaleLineIn(self.acc, 1, 10000)]
+        sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None,
+                        sale_date="2026-11-10", lines=lines, prices_tax_inclusive=False,
+                        payments=[Payment("cash", 11400, received=11400)])
+        self.assertEqual((self.bal("4160"), self.bal("2350"), self.bal("5170")), (-10000, -1400, 5000))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_rfq_supplier_quote_and_sale_quote_accept_the_accessory_without_dot(self):
+        issued, expires = date.today().isoformat(), (date.today() + timedelta(days=7)).isoformat()
+        saved = rfq.save_request(self.con, self.admin, request_key="rfq-acc-00000001", issued=issued, expires=expires,
+                                 lines=(RequestLine("acc", self.acc, 5),), supplier_ids=(self.sup,))
+        line = rfq.get_request(self.con, self.admin, saved.request_id)["lines"][0]
+        rfq.save_quote(self.con, self.admin, request_key="rfq-acc-00000002", rfq_revision_id=saved.revision_id,
+                       supplier_id=self.sup, reference="Offer", issued=issued, expires=expires,
+                       terms=QuoteTerms(price_mode="none"),
+                       lines=(QuoteLine(line["id"], "lot1", 4, 10000, conformity="match"),))
+        quote_lines = (sale_quotes.QuoteLine(self.acc, 2, 9000),)
+        totals = sale_quotes.preview(self.con, self.admin, quote_lines, 0, prices_tax_inclusive=None)
+        sale_quotes.save_quote(self.con, self.admin, request_key="squote-acc-0001", issued=issued, expires=expires,
+                               lines=quote_lines, expected_totals=totals, customer_name="عميل وهمي")
 
 
 class AccessoryMigrationTest(unittest.TestCase):

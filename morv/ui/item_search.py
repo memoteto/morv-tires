@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items
