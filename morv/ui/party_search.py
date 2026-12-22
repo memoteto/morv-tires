@@ -412,8 +412,7 @@ class _NewSupplierDialog(QuickPartyDialog):
                                                    address=self.addr_edit.text().strip(),
                                                    notes=self.notes_edit.text().strip(),
                                                    tax_id=self.tax_id.text().strip(),
-                                                   vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
+                                                   **self.vat_fields.values()),
                                 **self.wa.save_options())
 
 

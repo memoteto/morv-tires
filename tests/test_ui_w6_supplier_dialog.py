@@ -67,6 +67,7 @@ class SupplierCentralDialogTest(unittest.TestCase):
                 vat = dlg.vat_fields
                 vat.status.setCurrentIndex(vat.status.findData("registered"))
                 vat.prices.setCurrentIndex(vat.prices.findData(True))
+                vat.deduction.setCurrentIndex(vat.deduction.findData(False))
                 QTest.qWait(150)
                 self.assertEqual(dlg._preferred_width, LAYOUT["modal_large_width"])
                 self.assertEqual(dlg.width(), min(LAYOUT["modal_large_width"], width_limit))
@@ -105,7 +106,8 @@ class SupplierCentralDialogTest(unittest.TestCase):
                 self.assertTrue(dlg.extra_card.isVisibleTo(dlg))
                 self.assertEqual(dlg.width(), min(LAYOUT["modal_large_width"], width_limit))
                 self.assertEqual(dlg.contact.text(), "مندوب")
-                self.assertEqual(vat.values(), ("registered", True))
+                self.assertEqual(vat.values(), dict(vat_status="registered", vat_prices_inclusive=True,
+                                                    vat_deductible=False))
                 dlg.close()
 
     def test_nondefault_supplier_choices_are_not_hidden_on_edit(self):

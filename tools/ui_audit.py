@@ -1120,7 +1120,6 @@ def _capture_item_vat(win, session, app, out, tag, report, screen_h):
 def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, report, screen_h):
     """Populate an isolated draft in the real purchase workspace, without posting."""
     from morv.infra import settings
-    from morv.ui.purchase_vat import PurchaseVatDialog
     from morv.ui.purchases_page import PurchaseForm
     from morv.ui.suppliers_page import SupplierDialog
 
@@ -1158,7 +1157,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 _settle(app)
                 expected_tax = "280.00" if mode == "exclusive" else "245.62"
                 # Freight is untaxed in this fixture; two lines of 1000 each.
-                if (form._vat_mode != mode or form.tax_row.isHidden()
+                if (form.vat_mode.currentData() != mode or form.vat_mode.isHidden() or form.tax_row.isHidden()
                         or expected_tax not in form.tax.text()
                         or form.freight_basis_field.isHidden() != (amount == "0")):
                     raise RuntimeError(f"audit: wrong purchase VAT state {mode}/{freight}")
@@ -1169,22 +1168,18 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 # A stacked or short layout may put the summary below the initial viewport.
                 area.ensureWidgetVisible(form.freight_basis_field if amount != "0" else form.ship)
                 _capture_checked(win, app, out, f"form_purchase_vat_{mode}_{freight}_summary_{tag}", report)
-        # Instantiate exactly the production detail dialog with the populated draft.
-        dlg = PurchaseVatDialog(form._vat_mode, form._vat_freight, form._rows,
-                                form._default_vat_rate(), form)
-        try:
-            dlg.show()
-            _settle(app)
-            if len(dlg.editors) != 2 or not dlg.line_box.isVisible():
-                raise RuntimeError("audit: missing VAT line editors")
-            _capture_checked(dlg, app, out, f"dlg_purchase_vat_{tag}", report,
-                             dialog=True, screen_h=screen_h)
-            dlg.scroll.ensureWidgetVisible(dlg.editors[-1][1])
-            _capture_checked(dlg, app, out, f"dlg_purchase_vat_lines_{tag}", report,
-                             dialog=True, screen_h=screen_h)
-        finally:
-            dlg.close()
-            dlg.deleteLater()
+        form.extra_toggle.setChecked(True)
+        form.vat_details_btn.click()
+        _settle(app)
+        panel = form._vat_details
+        if panel is None or len(panel.editors) != 2 or not panel.isVisibleTo(form) or panel.window() is not win:
+            raise RuntimeError("audit: missing inline VAT line editors")
+        form.invoice_layout.primary_area.ensureWidgetVisible(panel)
+        _capture_checked(win, app, out, f"form_purchase_vat_details_{tag}", report)
+        panel.scroll.ensureWidgetVisible(panel.editors[-1][2])
+        _capture_checked(win, app, out, f"form_purchase_vat_detail_lines_{tag}", report)
+        form._close_vat_details()
+        form.extra_toggle.setChecked(False)
         # The registered supplier opens expanded; scroll to the real VAT controls.
         dlg = SupplierDialog(session, supplier_records[0], win)
         try:
@@ -2041,6 +2036,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for state in ("empty", "one", "many", "end"):
                 required.add(f"dlg_sale_quote_{state}_{tag}")
+            required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")

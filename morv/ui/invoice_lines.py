@@ -36,6 +36,7 @@ class InvoiceLineTable(QWidget):
         self.compact_sale_dot = False
         self.sale_min_width = 0
         self.compact_freight = purchase
+        self.purchase_freight_visible = purchase
         self._discount_budget = 0
         self.rows_area = None
         outer = QVBoxLayout(self)
@@ -111,15 +112,21 @@ class InvoiceLineTable(QWidget):
         widget._invoice_cells = tuple(primary.itemAt(i).widget() for i in range(primary.count()))
         self._place_adjustments(widget)
 
+    def set_purchase_freight_visible(self, visible: bool) -> None:
+        if self.purchase and self.purchase_freight_visible != visible:
+            self.purchase_freight_visible = visible
+            self.sync_columns()
+
     def _place_adjustments(self, widget):
         primary, secondary = widget._invoice_primary, widget._invoice_secondary
         discount, freight = widget._invoice_cells[5:7]
-        for column, cell, label, compact in (
-            (5, discount, widget._invoice_discount_label, self.compact_discount),
-            (6, freight, widget._invoice_freight_label, self.compact_freight),
+        for column, cell, label, compact, visible in (
+            (5, discount, widget._invoice_discount_label, self.compact_discount, True),
+            (6, freight, widget._invoice_freight_label, self.compact_freight, self.purchase_freight_visible),
         ):
-            label.setVisible(compact)
+            label.setVisible(visible and compact)
             if compact == (secondary.indexOf(cell) >= 0):
+                cell.setVisible(visible)
                 continue
             focus = cell.focusWidget()
             restore_focus = focus is not None and focus.hasFocus()
@@ -129,10 +136,11 @@ class InvoiceLineTable(QWidget):
             else:
                 secondary.removeWidget(cell)
                 primary.insertWidget(column, cell, 0, Qt.AlignmentFlag.AlignTop)
-            cell.show()
-            if restore_focus:
+            cell.setVisible(visible)
+            if visible and restore_focus:
                 focus.setFocus()
-        secondary.parentWidget().setVisible(self.compact_discount or self.compact_freight)
+        secondary.parentWidget().setVisible(self.compact_discount or
+                                            (self.purchase_freight_visible and self.compact_freight))
 
     def sale_row_layout(self, widget):
         """Use the shared two-line pattern only when a VAT sale needs more room."""
@@ -360,11 +368,11 @@ class InvoiceLineTable(QWidget):
         if self.purchase:
             wide_min = (sum(widths) - widths[1] + name_min + 2 * LAYOUT["invoice_line_margin"]
                         + (len(widths) - 1) * LAYOUT["invoice_line_column_gap"])
-            self.compact_freight = wide_min > self._discount_budget
+            self.compact_freight = self.purchase_freight_visible and wide_min > self._discount_budget
             without_freight = wide_min - widths[6] - LAYOUT["invoice_line_column_gap"]
             self.compact_discount = without_freight > self._discount_budget
             self.headers[5].setVisible(not self.compact_discount)
-            self.headers[6].setVisible(not self.compact_freight)
+            self.headers[6].setVisible(self.purchase_freight_visible and not self.compact_freight)
             for widget in purchase_rows:
                 self._place_adjustments(widget)
         else:
