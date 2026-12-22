@@ -458,29 +458,46 @@ def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: s
 def _spreadsheet_logo(path):
     from openpyxl.drawing.image import Image
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QImageReader
 
-    image = QImage(str(path))
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return None
+    source = QByteArray(payload)
+    buffer = QBuffer(source)
+    if not buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+        return None
+    reader = QImageReader(buffer)
+    image_format = bytes(reader.format()).lower()
+    image = reader.read()
     if image.isNull():
         return None
-    data = QByteArray()
-    buffer = QBuffer(data)
-    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, "PNG"):
-        return None
-    buffer.close()
+
+    # Shop logos may contain JPEG bytes despite the fixed .png filename.
+    if image_format in (b"jpeg", b"jpg", b"png"):
+        image_format = "png" if image_format == b"png" else "jpeg"
+    else:
+        data = QByteArray()
+        output = QBuffer(data)
+        if not output.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(output, "PNG"):
+            return None
+        output.close()
+        payload, image_format = bytes(data), "png"
 
     class QtLogo(Image):
-        """Supply Qt PNG bytes through openpyxl's pinned image writer contract."""
+        """Supply validated image bytes through openpyxl's pinned image writer contract."""
 
-        def __init__(self, payload, width, height):
+        def __init__(self, payload, image_format, width, height):
             self.payload = payload
-            self.format = "png"
+            self.format = image_format
             self.width = width
             self.height = height
 
         def _data(self):
             return self.payload
 
-    return QtLogo(bytes(data), image.width(), image.height())
+    return QtLogo(payload, image_format, image.width(), image.height())
 
 
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:

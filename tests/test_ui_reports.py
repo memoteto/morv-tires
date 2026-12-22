@@ -659,7 +659,10 @@ class ReportsPageTest(unittest.TestCase):
                 relations = ElementTree.fromstring(archive.read("xl/drawings/_rels/drawing1.xml.rels"))
                 self.assertEqual(len(relations), 1)
                 self.assertEqual(relations[0].get("Target").lstrip("/"), media[0])
-                decoded = QImage.fromData(archive.read(media[0]))
+                self.assertEqual(media[0], "xl/media/image1.png")
+                payload = archive.read(media[0])
+                self.assertEqual(payload, (paths.data_dir() / LOGO_FILE).read_bytes())
+                decoded = QImage.fromData(payload)
                 self.assertEqual(decoded.size(), image.size())
                 self.assertEqual(decoded.pixelColor(0, 0), QColor("white"))
             self.assertIn("المدير", sheet.oddFooter.right.text)
@@ -679,10 +682,12 @@ class ReportsPageTest(unittest.TestCase):
         image.fill(QColor("red"))
         table = reports.Table("test", "تقرير", "", ("البيان", "المبلغ"),
                               (reports.TEXT, reports.MONEY), (("line", ("اختبار", 100)),))
-        for case in ("jpeg", "disabled", "invalid", "missing"):
+        for case in ("jpeg", "bmp", "disabled", "invalid", "missing"):
             with self.subTest(case=case):
                 if case in ("jpeg", "disabled"):
                     self.assertTrue(image.save(str(path), "JPEG"))
+                elif case == "bmp":
+                    self.assertTrue(image.save(str(path), "BMP"))
                 elif case == "invalid":
                     path.write_bytes(b"not an image")
                 else:
@@ -691,9 +696,14 @@ class ReportsPageTest(unittest.TestCase):
                 report_export.export_xlsx(table, str(target), shop=Shop(show_logo=case != "disabled"))
                 with ZipFile(target) as archive:
                     media = [name for name in archive.namelist() if name.startswith("xl/media/")]
-                    self.assertEqual(len(media), int(case == "jpeg"))
+                    self.assertEqual(len(media), int(case in ("jpeg", "bmp")))
                     if media:
-                        decoded = QImage.fromData(archive.read(media[0]))
+                        payload = archive.read(media[0])
+                        self.assertEqual(media[0], "xl/media/image1.jpeg" if case == "jpeg"
+                                         else "xl/media/image1.png")
+                        if case == "jpeg":
+                            self.assertEqual(payload, path.read_bytes())
+                        decoded = QImage.fromData(payload)
                         self.assertEqual(decoded.size(), image.size())
                         self.assertGreater(decoded.pixelColor(0, 0).red(), 240)
 
