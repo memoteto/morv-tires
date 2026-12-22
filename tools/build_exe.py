@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Qt modules the app never uses; excluding them shrinks the build
 EXCLUDES = ["PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtOpenGL",
             "PySide6.QtDBus", "PySide6.QtTest", "PySide6.QtConcurrent", "PySide6.QtSql",
-            "PySide6.QtXml", "tkinter", "unittest", "pydoc"]
+            "PySide6.QtXml", "tkinter", "unittest", "pydoc", "PIL"]
 
 # Deleted after the build: software OpenGL, 20 MB a plain widgets app never needs
 DROP_AFTER = ["opengl32sw.dll"]

@@ -455,9 +455,36 @@ def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: s
                  on_preview=on_preview)
 
 
+def _spreadsheet_logo(path):
+    from openpyxl.drawing.image import Image
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+
+    image = QImage(str(path))
+    if image.isNull():
+        return None
+    data = QByteArray()
+    buffer = QBuffer(data)
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, "PNG"):
+        return None
+    buffer.close()
+
+    class QtLogo(Image):
+        """Supply Qt PNG bytes through openpyxl's pinned image writer contract."""
+
+        def __init__(self, payload, width, height):
+            self.payload = payload
+            self.format = "png"
+            self.width = width
+            self.height = height
+
+        def _data(self):
+            return self.payload
+
+    return QtLogo(bytes(data), image.width(), image.height())
+
+
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
     from openpyxl import Workbook
-    from openpyxl.drawing.image import Image
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.page import PageMargins
@@ -516,10 +543,7 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
     band(2, title_start, count, period, size=10, color="muted", align="left")
     identity_row = 1
     if shop.show_logo and shop.logo_path:
-        try:
-            logo = Image(str(shop.logo_path))
-        except OSError:
-            logo = None
+        logo = _spreadsheet_logo(shop.logo_path)
         if logo is not None:
             scale = max(logo.width, logo.height, 1)
             logo.width = max(1, logo.width * 36 // scale)

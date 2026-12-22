@@ -606,11 +606,15 @@ class ReportsPageTest(unittest.TestCase):
     def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
         from decimal import Decimal
         from openpyxl import load_workbook
-        from PIL import Image
+        from xml.etree import ElementTree
+        from zipfile import ZipFile
+        from PySide6.QtGui import QColor, QImage
         from morv.infra import paths, reports
         from morv.infra.shop import Shop, LOGO_FILE
         from morv.ui import report_export, tokens
-        Image.new("RGB", (64, 32), "white").save(paths.data_dir() / LOGO_FILE)
+        image = QImage(64, 32, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        self.assertTrue(image.save(str(paths.data_dir() / LOGO_FILE), "PNG"))
         table = reports.Table("test", "=title", "من 2026-11-01 إلى 2026-11-28 · ملاحظة",
                               ("البيان", "الكود", "المبلغ"), (reports.TEXT, reports.CODE, reports.MONEY),
                               (("line", ("=1+1", "00021", -20001)),
@@ -630,7 +634,6 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(sheet["A2"].alignment.horizontal, "right")
             self.assertEqual(sheet["A3"].value, "هاتف: 01000000000")
             self.assertEqual(sheet["A4"].value, "رقم التسجيل الضريبي: 123-456-789")
-            self.assertEqual(sheet._images[0].anchor._from.col, 0)
             self.assertEqual(sheet.cell(header + 1, 1).data_type, "s")
             self.assertEqual(sheet.cell(header + 1, 1).value, "=1+1")
             self.assertEqual(sheet.cell(header + 1, 2).value, "00021")
@@ -640,11 +643,59 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(amount.number_format, "#,##0.00;-#,##0.00;0.00")
             self.assertEqual(sheet.cell(header + 2, 3).value, 0)
             self.assertEqual(sheet.cell(header + 2, 3).fill.fgColor.rgb[-6:], tokens.LIGHT["primary_soft"][1:])
-            self.assertEqual(len(sheet._images), 1)
+            # Inspect the real OOXML drawing instead of the optional Pillow reader.
+            with ZipFile(path) as archive:
+                drawing = ElementTree.fromstring(archive.read("xl/drawings/drawing1.xml"))
+                ns = {"x": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"}
+                anchors = drawing.findall("x:oneCellAnchor", ns)
+                self.assertEqual(len(anchors), 1)
+                self.assertEqual(anchors[0].findtext("x:from/x:col", namespaces=ns), "0")
+                self.assertEqual(anchors[0].findtext("x:from/x:row", namespaces=ns), "0")
+                self.assertEqual(len(anchors[0].findall("x:pic", ns)), 1)
+                extent = anchors[0].find("x:ext", ns)
+                self.assertEqual((extent.get("cx"), extent.get("cy")), (str(36 * 9525), str(18 * 9525)))
+                media = [name for name in archive.namelist() if name.startswith("xl/media/")]
+                self.assertEqual(len(media), 1)
+                relations = ElementTree.fromstring(archive.read("xl/drawings/_rels/drawing1.xml.rels"))
+                self.assertEqual(len(relations), 1)
+                self.assertEqual(relations[0].get("Target").lstrip("/"), media[0])
+                decoded = QImage.fromData(archive.read(media[0]))
+                self.assertEqual(decoded.size(), image.size())
+                self.assertEqual(decoded.pixelColor(0, 0), QColor("white"))
             self.assertIn("المدير", sheet.oddFooter.right.text)
             self.assertEqual(sheet.oddFooter.left.text, "صفحة &P من &N")
         finally:
             workbook.close()
+
+    def test_xlsx_logo_jpeg_and_empty_or_disabled_logo(self):
+        from zipfile import ZipFile
+        from PySide6.QtGui import QColor, QImage
+        from morv.infra import paths, reports
+        from morv.infra.shop import Shop, LOGO_FILE
+        from morv.ui import report_export
+
+        path = paths.data_dir() / LOGO_FILE
+        image = QImage(40, 80, QImage.Format.Format_RGB32)
+        image.fill(QColor("red"))
+        table = reports.Table("test", "تقرير", "", ("البيان", "المبلغ"),
+                              (reports.TEXT, reports.MONEY), (("line", ("اختبار", 100)),))
+        for case in ("jpeg", "disabled", "invalid", "missing"):
+            with self.subTest(case=case):
+                if case in ("jpeg", "disabled"):
+                    self.assertTrue(image.save(str(path), "JPEG"))
+                elif case == "invalid":
+                    path.write_bytes(b"not an image")
+                else:
+                    path.unlink(missing_ok=True)
+                target = self.tmp / f"{case}.xlsx"
+                report_export.export_xlsx(table, str(target), shop=Shop(show_logo=case != "disabled"))
+                with ZipFile(target) as archive:
+                    media = [name for name in archive.namelist() if name.startswith("xl/media/")]
+                    self.assertEqual(len(media), int(case == "jpeg"))
+                    if media:
+                        decoded = QImage.fromData(archive.read(media[0]))
+                        self.assertEqual(decoded.size(), image.size())
+                        self.assertGreater(decoded.pixelColor(0, 0).red(), 240)
 
     def test_spreadsheet_dialog_defaults_to_xlsx_and_retains_csv(self):
         from unittest.mock import patch
