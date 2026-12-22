@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import costing, inventory_nrv
+from morv.core import old_goods as old_goods_rules
 from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
                         inventory_writedowns, ledger)
-from morv.infra import document_seals
+from morv.infra import document_seals, old_goods
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -54,14 +55,14 @@ def _refund_method(con, sale_id: int, asked) -> str:
 
 
 
-def _require_complete_sale(con, sale_id: int, lines: list[ReturnLineIn]) -> None:
+def _require_complete_sale(con, sale_id: int, lines: list[ReturnLineIn], partial_message: str | None = None) -> None:
     """Only every original invoice line and quantity may cancel the installment contract."""
     expected = dict(con.execute(
         "SELECT id, qty FROM sale_lines WHERE sale_id=?", (sale_id,),
     ).fetchall())
     submitted = {line.sale_line_id: line.qty for line in lines}
     if len(submitted) != len(lines) or submitted != expected:
-        raise ReturnError("مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
+        raise ReturnError(partial_message or "مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
     if con.execute(
         "SELECT 1 FROM sale_returns WHERE sale_id=? LIMIT 1", (sale_id,),
     ).fetchone():
@@ -97,7 +98,7 @@ def _installment_settlement(con, sale_id: int, amount: int, day: str) -> Install
         raise ReturnError("عقد عليه ضريبة فوائد؛ إلغاؤه يحتاج مستند تسوية ضريبية مرتبطًا لم يُعتمد بعد")
     cid, cash_price, down, down_method, markup, contract_date = contract
     if amount != cash_price:
-        raise ReturnError("مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
+        raise ReturnError(partial_message or "مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
     if con.execute(
         "SELECT 1 FROM installment_return_adjustments WHERE contract_id=? LIMIT 1", (cid,),
     ).fetchone():
@@ -249,7 +250,8 @@ def _defective_sale_parts(con, line_id: int):
 def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, lines: list, reason: str,
                 refund_method: str | None = None, return_date: str | None = None,
                 notes: str | None = None,
-                expected_amounts: dict[int, tuple[int, int, int]] | None = None) -> PostedReturn:
+                expected_amounts: dict[int, tuple[int, int, int]] | None = None,
+                old_goods_handling: str | None = None) -> PostedReturn:
     if by is None or not has_permission(con, by, "sales.return"):
         raise ReturnError("لا تملك صلاحية ترحيل مرتجعات البيع")
     key = (request_key or "").strip()
@@ -279,6 +281,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         ).fetchone() and method != "installment":
             raise ReturnError("مرتجع التقسيط يجب تسويته على عقده لا برد نقدي منفرد")
         h = _payload_hash(sale_id, day, lines, method, why)
+        if old_goods_handling:
+            h = hashlib.sha256(f"old-goods-v1:{h}:{old_goods_handling}".encode("utf-8")).hexdigest()
         old = con.execute("SELECT id, number, total, payload_hash FROM sale_returns WHERE request_key=?",
                           (key,)).fetchone()
         if old:
@@ -341,6 +345,18 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
 
         if method == "installment":
             _require_complete_sale(con, sale_id, lines)
+        held = (con.execute("SELECT id, value FROM sale_trade_ins WHERE sale_id=?", (sale_id,)).fetchall()
+                if old_goods.enabled(con) else [])
+        trade_value = sum(v for _, v in held)
+        if held:
+            if old_goods_handling not in old_goods_rules.RETURN_HANDLING:
+                raise ReturnError("الفاتورة استلمت قديمًا؛ اختر رد القديم بعينه أو رد قيمته")
+            _require_complete_sale(con, sale_id, lines, "فاتورة القديم تُرد كاملة مرة واحدة")
+            if old_goods_handling == "item":
+                if {i for i, _ in held} - {r.id for r in old_goods.stock(con)}:
+                    raise ReturnError("بعض القديم بِيع؛ لا يُرد بعينه، ردّ قيمته")
+        elif old_goods_handling:
+            raise ReturnError("الفاتورة لم تستلم قديمًا")
         total = sum(x[4] for x in shaped)
         cost_total = sum(x[5] for x in shaped)
         tax_total = sum(x[8] for x in shaped)
@@ -382,8 +398,11 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 entry.append((installments.RECEIVABLE_ACCOUNT, 0, settlement.receivable_reduced))
             entry.extend((PAYMENT_ACCOUNT[m], 0, amount) for m, amount in settlement.refunds)
         elif total:
-            if total - credit_part:
-                entry.append((PAYMENT_ACCOUNT[method], 0, total - credit_part))
+            cash_back = total - credit_part - (trade_value if old_goods_handling == "item" else 0)
+            if cash_back:
+                entry.append((PAYMENT_ACCOUNT[method], 0, cash_back))
+            if old_goods_handling == "item":
+                entry.append((old_goods_rules.STOCK_ACCOUNT, 0, trade_value))
             if credit_part:
                 entry.append((customer_statement.CUSTOMER_ACCOUNT, 0, credit_part))
         stock_side: dict[str, int] = {}
@@ -429,6 +448,11 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             values.append(tax_total)
         document_seals.prepare(con, "sale_return", return_id, len(shaped))
         con.execute(f"INSERT INTO sale_returns ({', '.join(columns)}) VALUES ({', '.join('?' * len(values))})", values)
+        if held:
+            con.execute("INSERT INTO sale_return_trade_ins (return_id, sale_id, handling, value) VALUES (?,?,?,?)",
+                        (return_id, sale_id, old_goods_handling, trade_value))
+            audit(con, by, "sale.return.trade_in", "sale_return", return_id,
+                  f"{number} · {'رد القديم بعينه' if old_goods_handling == 'item' else 'رد قيمة القديم'} · {trade_value}")
         if settlement:
             con.execute(
                 "INSERT INTO installment_return_adjustments "
