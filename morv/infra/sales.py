@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
 
-from morv.core import sales_rules as rules, tax
+from morv.core import item_kinds, sales_rules as rules, tax
 from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
@@ -14,7 +14,7 @@ from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
 
-STOCK_KINDS = ("tire", "battery")
+STOCK_KINDS = item_kinds.STOCKED
 
 
 def _for_sale_line(detail: Guidance | None, no: int) -> Guidance | None:

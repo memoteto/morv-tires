@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing
+from morv.core import costing, item_kinds
 from morv.core import dot as dotmod
 from morv.infra import inventory, inventory_writedowns, ledger, purchasing
 from morv.infra.db.connection import transaction
@@ -381,7 +381,7 @@ def stocked_items(con: sqlite3.Connection) -> list[tuple]:
     """Active stocked items for the adjustment screen: (id, code, name, on hand)."""
     return con.execute(
         "SELECT i.id, i.code, i.name, coalesce(sum(l.qty_on_hand), 0) FROM items i "
-        "LEFT JOIN stock_lots l ON l.item_id = i.id WHERE i.kind IN ('tire', 'battery') AND i.active = 1 "
+        f"LEFT JOIN stock_lots l ON l.item_id = i.id WHERE i.kind IN {item_kinds.sql_in()} AND i.active = 1 "
         "GROUP BY i.id ORDER BY i.name_norm").fetchall()
 
 

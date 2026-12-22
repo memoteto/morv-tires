@@ -357,9 +357,13 @@ class IdentityMigrationTest(unittest.TestCase):
         for table,(cols,rows) in before_personal.items():
             got=self.con.execute(f'SELECT {",".join(cols)} FROM {table} ORDER BY {self.snapshot_order(table)}').fetchall()
             if table=='accounts':
-                self.assertEqual([r for r in got if r[0]=='2360'],
-                                 [('2360','مستحقات المسؤولين','23','liability','credit',1,1,1)])
-                got=[r for r in got if r[0]!='2360']
+                self.assertEqual([r for r in got if r[0] in ('1410','2360','4160','5170')],
+                                 [('1410','مخزون البضاعة','14','asset','debit',1,1,1),
+                                  ('2360','مستحقات المسؤولين','23','liability','credit',1,1,1),
+                                  ('4160','مبيعات الإكسسوارات','41','revenue','credit',1,1,1),
+                                  ('5170','تكلفة الإكسسوارات المباعة','51','expense','debit',1,1,1)])
+                got=[r for r in got if r[0] not in ('2360','4160','5170')]
+                got=[('1410','مخزون الإطارات والبطاريات',*r[2:]) if r[0]=='1410' else r for r in got]
             self.assertEqual(got[:len(rows)] if table=='schema_migrations' else got,rows,table)
         self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
         self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])

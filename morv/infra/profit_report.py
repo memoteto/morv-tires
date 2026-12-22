@@ -2,12 +2,13 @@
 import sqlite3
 from collections import Counter
 
+from morv.core import item_kinds
 from morv.infra import inventory
 
 CHOICES = (("item", "حسب الصنف"), ("brand", "حسب الماركة"), ("kind", "حسب النوع"), ("size", "حسب المقاس"),
            ("customer", "حسب العميل"))
 LEAD = {"item": ("الكود", "الصنف"), "brand": ("الماركة",), "kind": ("النوع",), "size": ("المقاس",), "customer": ("العميل",)}
-KIND_TEXT = {"tire": "إطارات", "battery": "بطاريات", "service": "خدمات"}
+KIND_TEXT = item_kinds.PLURALS
 NO_CUSTOMER = "بيع بلا عميل"
 # Brand and size are read from the item card today, so they describe the item now, not at the time of sale.
 CURRENT_CARD = frozenset({"brand", "size"})

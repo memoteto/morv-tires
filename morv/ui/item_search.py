@@ -15,7 +15,7 @@ from morv.ui.inventory_page import ItemDialog
 from morv.ui.invoice_lines import wrapping_line_label
 from morv.ui.widgets import ICON_MUTED, chip, muted, trail_icon
 
-KIND_ICON = {"tire": "tire", "battery": "battery", "service": "service"}
+KIND_ICON = {key: key for key in item_kinds.KEYS}
 
 
 def _extra_spec(name, spec):
@@ -84,7 +84,7 @@ class _ItemPopup(QFrame):
                 price_labels.append(price)
                 stock = QLabel()
                 stock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                if kind in ("tire", "battery"):
+                if kind in item_kinds.STOCKED:
                     qty = balances.get(item_id, 0)
                     stock.setText(f"متوفر: {ltr(qty)}")
                     stock.setObjectName("pillDanger" if qty <= 0 else
@@ -241,7 +241,7 @@ class ItemSearch(QLineEdit):
             if len(rows) == 8:
                 break
         balances = (inventory.on_hand_many(self.form.session.con,
-                                           (row[0] for row in rows if row[1] in ("tire", "battery")))
+                                           (row[0] for row in rows if row[1] in item_kinds.STOCKED))
                     if self.sale_price is not None else {})
         self.popup.show_results(rows, self.pick, self.new_item if self.allow_new else None, query,
                                 sale_price=self.sale_price, balances=balances)

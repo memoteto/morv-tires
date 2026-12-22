@@ -3,6 +3,7 @@ from datetime import date
 import json
 
 from morv.core.rfq import RfqError, integer, decode_line, decode_terms
+from morv.core import item_kinds
 from morv.infra import rfq, rfq_identity
 
 
@@ -135,7 +136,7 @@ def reuse_items(con, by, offer_id, revision_id):
             (revision_id,)):
         previous = grouped.get(iid)
         grouped[iid] = (iid, name, qty + (previous[2] if previous else 0),
-                        bool(active) and kind in ('tire', 'battery'))
+                        bool(active) and kind in item_kinds.STOCKED)
     return tuple(grouped.values())
 
 

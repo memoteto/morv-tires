@@ -3,12 +3,12 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import dot as dot_rules
+from morv.core import dot as dot_rules, item_kinds
 from morv.infra import stock_asof
 
 BANDS = ("أقل من سنة", "سنة إلى أقل من سنتين", "سنتان إلى أقل من ثلاث سنوات", "ثلاث سنوات فأكثر", "غير محدد")
 UNKNOWN = len(BANDS) - 1
-COGS_ACCOUNTS = ("5110", "5120")
+COGS_ACCOUNTS = item_kinds.COGS_CODES
 INVENTORY_ACCOUNT, ALLOWANCE_ACCOUNT = "1410", "1490"
 
 
@@ -19,7 +19,7 @@ def reorder_items(con: sqlite3.Connection, item_id: int | None = None) -> list[t
     return con.execute(
         "SELECT i.id, i.code, i.name, coalesce(l.q, 0), i.min_qty, i.min_qty - coalesce(l.q, 0) FROM items i "
         "LEFT JOIN (SELECT item_id, sum(qty_on_hand) q FROM stock_lots GROUP BY item_id) l ON l.item_id = i.id "
-        "WHERE i.kind IN ('tire','battery') AND i.active = 1 AND " + condition +
+        f"WHERE i.kind IN {item_kinds.sql_in()} AND i.active = 1 AND " + condition +
         " ORDER BY 6 DESC, i.code", () if item_id is None else (item_id,)).fetchall()
 
 
@@ -92,7 +92,7 @@ class Turnover:
 
 
 def turnover(con: sqlite3.Connection, start: str, end: str) -> Turnover:
-    """Net cost of sales (5110, 5120) over average merchandise value net of the 1490 allowance."""
+    """Net cost of sales (5110, 5120, 5170) over average merchandise value net of the 1490 allowance."""
     def net_value(day: str, before: bool) -> int:
         return _balance(con, INVENTORY_ACCOUNT, None, day, before) + _balance(con, ALLOWANCE_ACCOUNT, None, day, before)
 

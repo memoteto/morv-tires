@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from morv.core import report_access
+from morv.core import item_kinds, report_access
 from morv.core.money import fmt
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
@@ -82,7 +82,7 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return [(str(d), f"{d} يومًا") for d in IDLE_DAYS]
     if key == "item_card":
         return [(str(i), f"{c} · {n}") for i, c, n in con.execute(
-            "SELECT id, code, name FROM items WHERE kind IN ('tire', 'battery') ORDER BY code")]
+            f"SELECT id, code, name FROM items WHERE kind IN {item_kinds.sql_in()} ORDER BY code")]
     return account_choices(con)
 
 
@@ -856,8 +856,8 @@ def inventory_turnover(con, start: str, end: str) -> Table:
     rows = (("line", ("قيمة المخزون أول الفترة", t.opening, "")),
             ("line", ("قيمة المخزون آخر الفترة", t.closing, "")),
             ("line", ("متوسط قيمة المخزون", t.average, "")),
-            ("line", ("تكلفة الإطارات 5110", t.cogs["5110"], "")),
-            ("line", ("تكلفة البطاريات 5120", t.cogs["5120"], "")),
+            *(("line", (f"تكلفة ال{item_kinds.PLURALS[k]} {code}", t.cogs[code], ""))
+              for k, code in item_kinds.COGS_ACCOUNTS.items()),
             ("total", ("صافي تكلفة المبيعات", t.net_cogs, "")),
             ("grand", ("معدل دوران المخزون مرة خلال الفترة", "", unavailable if ratio is None else f"{ratio // 100}.{ratio % 100:02d}")),
             ("grand", ("متوسط أيام بقاء المخزون", "", unavailable if days is None else str(days))))
@@ -1276,7 +1276,7 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
     """Every stock movement of one item with its lot and running quantity, opening balance first."""
     start, end = _range(start, end)
     try:
-        item = con.execute("SELECT id, code, name FROM items WHERE id = ? AND kind IN ('tire', 'battery')",
+        item = con.execute(f"SELECT id, code, name FROM items WHERE id = ? AND kind IN {item_kinds.sql_in()}",
                            (int(item_id),)).fetchone()
     except ValueError:
         item = None

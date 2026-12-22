@@ -25,7 +25,7 @@ SAFE_WITHOUT_COST = frozenset({
     "installment_expected", "installment_efficiency", "installment_late", "installment_interest",
 })
 # A subtitle part naming any of these would describe or total the hidden figures.
-_COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120")
+_COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120", "5170")
 
 
 def hidden_columns(key: str) -> tuple[str, ...]:

@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer, QSignalBlocker
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QFileDialog, QLineEdit, QPushButton, QComboBox, QLabel, QMenu
 
+from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.rfq import RequestLine, RfqError
 from morv.core.text import ltr
@@ -41,7 +42,7 @@ class RequestDialog(DocumentDraftDialog):
             can_new=lambda: self.session.can("suppliers.manage") and self.session.can("purchases.rfq.manage"))
         self.draft_fields([("التاريخ", self.issued), ("انتهاء الطلب", self.expires)])
         self.summary_layout.insertWidget(1, field("الموردون المدعوون — بحث واختيار متعدد", self.parties))
-        self.item = ItemSearch(self, lambda: ("tire", "battery"))
+        self.item = ItemSearch(self, lambda: item_kinds.STOCKED)
         self.qty = ltr_edit("الكمية")
         self.qty.setText("1")
         self.minimum_year = ltr_edit("اختياري")
@@ -350,7 +351,7 @@ class QuoteDialog(DocumentDraftDialog):
         if self.request is not None:
             self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
         else:
-            self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.pick_item)
+            self.item_search = ItemSearch(self,lambda: item_kinds.STOCKED,on_pick=self.pick_item)
             self.request_line = self.item_search
             self.item_search.textEdited.connect(self.clear_item_selection)
             QShortcut(QKeySequence('Alt+A'), self, activated=self.item_search.setFocus)
@@ -373,7 +374,7 @@ class QuoteDialog(DocumentDraftDialog):
         self.conformity = _combo([('unknown','لم تؤكد المطابقة'),('match','مطابق'),('different','مختلف')])
         self.freight_share = ltr_edit("للشحن اليدوي فقط")
         self.line_notes = QLineEdit()
-        self.offered_item = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.pick_alternative)
+        self.offered_item = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.pick_alternative)
         self.line_tiers_button = icon_button("أسعار حسب الكمية", "fa6-percent")
         self.line_tiers_button.setToolTip('اختياري: عندما يتغير سعر الوحدة عند شراء كمية أكبر.')
         self.line_tiers_button.clicked.connect(self.edit_line_tiers)

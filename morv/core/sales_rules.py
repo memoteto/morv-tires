@@ -1,9 +1,9 @@
 """Pure sale rules: discount allocation, account map, payment checks."""
 from dataclasses import dataclass
 
-from morv.core import money
+from morv.core import item_kinds, money
 
-REVENUE_ACCOUNT = {"tire": "4110", "battery": "4120", "service": "4130"}
+REVENUE_ACCOUNT = item_kinds.REVENUE_ACCOUNT
 PAYMENT_ACCOUNT = {"cash": "1110", "card": "1220", "transfer": "1210", "wallet": "1230", "credit": "1310",
                    "installment": "1320"}
 MAX_PAYMENT_METHODS = 2

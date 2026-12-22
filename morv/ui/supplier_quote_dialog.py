@@ -6,6 +6,7 @@ from uuid import uuid4
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 
+from morv.core import item_kinds
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount, QuoteLine, QuoteTerms, RfqError
 from morv.core.text import ltr
@@ -113,7 +114,7 @@ class SupplierQuoteDialog(Modal):
             reuse = icon_button('استدعاء أصناف', 'fa6-boxes-stacked')
             reuse.clicked.connect(self.reuse_items)
             head.addWidget(reuse)
-        self.item_search = ItemSearch(self, lambda: ('tire', 'battery'), on_pick=self._add_row)
+        self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.line_table = InvoiceLineTable(('#', 'الصنف', 'DOT', 'الكمية', 'السعر', 'الخصم', 'الإجمالي', ''),
                                            dot_column=True, measured_numeric=True)

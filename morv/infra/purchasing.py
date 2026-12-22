@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from morv.core import dot as dotmod
+from morv.core import dot as dotmod, item_kinds
 from morv.core import money
 from morv.core import tax as taxmod
 from morv.infra import ledger, settings
@@ -119,9 +119,9 @@ def _check_items(con, lines: list) -> None:
             raise PurchaseError(f"السطر {i}: الصنف غير موجود")
         if not row[1]:
             raise PurchaseError(f"السطر {i}: الصنف موقوف")
-        if row[0] not in ("tire", "battery"):
+        if row[0] not in item_kinds.STOCKED:
             raise PurchaseError(f"السطر {i}: الخدمات لا تُشترى ولا تُخزَّن")
-        if row[0] == "tire" and not ln.dot:
+        if item_kinds.BY_KEY[row[0]].needs_dot and not ln.dot:
             raise PurchaseError(f"السطر {i}: رمز DOT إلزامي للإطارات")
 
 

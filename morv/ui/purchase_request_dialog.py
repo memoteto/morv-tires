@@ -6,6 +6,7 @@ from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QLineEdit
 
+from morv.core import item_kinds
 from morv.core.text import ltr
 from morv.infra import purchase_requests as requests, suppliers
 from morv.infra.db.connection import DatabaseFailure
@@ -117,7 +118,7 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.notes = QLineEdit()
         self.notes.setMaxLength(2000)
         self.notes.setPlaceholderText("ملاحظات")
-        self.search = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.add_item, allow_new=False)
+        self.search = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.add_item, allow_new=False)
         self.search.setPlaceholderText("اسم الصنف أو الكود أو المقاس")
         self.body.addWidget(AdaptiveFields(
             (field("إضافة صنف", self.search), field("المورد (اختياري)", self.party)),

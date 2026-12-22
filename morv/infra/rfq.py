@@ -5,6 +5,7 @@ import json
 
 from morv.core.rfq import (QuoteLine, QuoteTerms, RequestLine, RfqError, decode_line, decode_terms,
                            encode, integer, period, text)
+from morv.core import item_kinds
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -52,7 +53,7 @@ def _items(con, ids):
         subset = ids[start:start + 500]
         placeholders = ",".join("?" for _ in subset)
         for r in con.execute(f"SELECT id,kind,code,name,brand,model,active FROM items WHERE id IN ({placeholders})", subset):
-            if not r[6] or r[1] not in ("tire", "battery"):
+            if not r[6] or r[1] not in item_kinds.STOCKED:
                 raise RfqError("اختر أصنافًا مخزنية نشطة فقط")
             result[r[0]] = dict(zip(("id", "kind", "code", "name", "brand", "model"), r[:6], strict=True))
             result[r[0]]["attrs"] = {}
