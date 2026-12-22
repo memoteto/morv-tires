@@ -57,6 +57,7 @@ class TradeInDialog(Modal):
         description.setMaxLength(120)
         qty = QSpinBox()
         qty.setRange(1, 1000)
+        qty.setMinimumWidth(80)
         value = ltr_edit("0.00")
         remove = QPushButton("حذف")
         remove.setObjectName("link")
@@ -134,7 +135,6 @@ class TradeInControl(QWidget):
         self.button.setObjectName("link")
         self.button.clicked.connect(self.open_dialog)
         self.label = muted("")
-        self.label.setWordWrap(True)
         self.label.setVisible(False)
         row = QHBoxLayout()
         row.addWidget(self.button)
@@ -166,8 +166,7 @@ class TradeInControl(QWidget):
             self.button.setText("استلام القديم")
             return
         self.button.setText("تعديل القديم")
-        self.label.setText(f"قديم مستلم: {ltr(fmt(self.value()))} ج.م · المطلوب سداده: "
-                           f"{ltr(fmt(max(self._total() - self.value(), 0)))} ج.م")
+        self.label.setText(f"القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(max(self._total() - self.value(), 0)))}")
         self.label.setVisible(True)
 
 
