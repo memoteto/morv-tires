@@ -455,9 +455,53 @@ def export_pdf(table: Table, path: str, *, shop: Shop | None = None, operator: s
                  on_preview=on_preview)
 
 
+def _spreadsheet_logo(path):
+    from openpyxl.drawing.image import Image
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QImageReader
+
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return None
+    source = QByteArray(payload)
+    buffer = QBuffer(source)
+    if not buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+        return None
+    reader = QImageReader(buffer)
+    image_format = bytes(reader.format()).lower()
+    image = reader.read()
+    if image.isNull():
+        return None
+
+    # Shop logos may contain JPEG bytes despite the fixed .png filename.
+    if image_format in (b"jpeg", b"jpg", b"png"):
+        image_format = "png" if image_format == b"png" else "jpeg"
+    else:
+        data = QByteArray()
+        output = QBuffer(data)
+        if not output.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(output, "PNG"):
+            return None
+        output.close()
+        payload, image_format = bytes(data), "png"
+
+    class QtLogo(Image):
+        """Supply validated image bytes through openpyxl's pinned image writer contract."""
+
+        def __init__(self, payload, image_format, width, height):
+            self.payload = payload
+            self.format = image_format
+            self.width = width
+            self.height = height
+
+        def _data(self):
+            return self.payload
+
+    return QtLogo(payload, image_format, image.width(), image.height())
+
+
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
     from openpyxl import Workbook
-    from openpyxl.drawing.image import Image
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.page import PageMargins
@@ -516,10 +560,7 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
     band(2, title_start, count, period, size=10, color="muted", align="left")
     identity_row = 1
     if shop.show_logo and shop.logo_path:
-        try:
-            logo = Image(str(shop.logo_path))
-        except OSError:
-            logo = None
+        logo = _spreadsheet_logo(shop.logo_path)
         if logo is not None:
             scale = max(logo.width, logo.height, 1)
             logo.width = max(1, logo.width * 36 // scale)
