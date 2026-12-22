@@ -12,8 +12,9 @@ from morv.infra import inventory, items, ledger, opening_balances, profit_report
 from morv.infra import purchasing, rfq, sale_quotes, sale_returns, sales, settings, stock_adjustments, stock_view, users
 from datetime import date, timedelta
 
-from morv.core.rfq import QuoteLine, QuoteTerms, RequestLine
+from morv.core.rfq import QuoteLine, QuoteTerms, RequestLine, RfqError
 from morv.infra.db import migrator
+from morv.infra.db.connection import open_db
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine, PurchaseError
 from morv.infra.sale_returns import ReturnLineIn
@@ -194,6 +195,74 @@ class AccessoryCycleTest(unittest.TestCase):
                                              adjustment_id=adj.id, reason="تصحيح")
         self.assertEqual(inventory.on_hand(self.con, self.acc), 5)
         self.assertEqual(self.bal("1410"), self.layers_value())
+
+
+class AccessoryRfqCycleTest(unittest.TestCase):
+    """Request, supplier quote, award and receipt of an accessory, with DOT refused at every step."""
+
+    def setUp(self):
+        from morv.infra import rfq_awards, rfq_purchase
+        self.awards, self.purchase = rfq_awards, rfq_purchase
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.con = open_db(Path(tmp.name) / "rfq.db", create=True)
+        self.addCleanup(self.con.close)
+        migrator.migrate(self.con)
+        self.admin = users.create_user(self.con, None, "admin", "Admin", "Admin12345", "manager")
+        self.sup = self.con.execute("INSERT INTO suppliers(name,name_norm,mobile,payment_days) "
+                                    "VALUES('Supplier','supplier','01000000000',5)").lastrowid
+        self.acc = self.con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('accessory','AC-1','Mat','mat',100,100,100)").lastrowid
+        self.today = date.today()
+        self.issued = (self.today - timedelta(days=2)).isoformat()
+        self.expires = (self.today + timedelta(days=10)).isoformat()
+        self.seq = 0
+
+    def key(self):
+        self.seq += 1
+        return f"acc-rfq-test-{self.seq:08d}"
+
+    def request(self, **line):
+        return rfq.save_request(self.con, self.admin, request_key=self.key(), issued=self.issued, expires=self.expires,
+                                lines=(RequestLine("a", self.acc, 10, **line),), supplier_ids=(self.sup,))
+
+    def test_request_with_minimum_year_and_quote_with_dot_are_refused(self):
+        with self.assertRaisesRegex(RfqError, "سنة التصنيع"):
+            self.request(minimum_year=2024)
+        saved = self.request()
+        line = rfq.get_request(self.con, self.admin, saved.request_id)["lines"][0]["id"]
+        with self.assertRaisesRegex(RfqError, "DOT"):
+            rfq.save_quote(self.con, self.admin, request_key=self.key(), rfq_revision_id=saved.revision_id,
+                           supplier_id=self.sup, reference="Q", issued=self.issued, expires=self.expires,
+                           terms=QuoteTerms(price_mode="none"),
+                           lines=(QuoteLine(line, "l1", 10, 5000, dot="2324", conformity="match"),))
+
+    def test_quote_award_and_receipt_reach_stock_without_dot(self):
+        saved = self.request()
+        line = rfq.get_request(self.con, self.admin, saved.request_id)["lines"][0]["id"]
+        quote = rfq.save_quote(self.con, self.admin, request_key=self.key(), rfq_revision_id=saved.revision_id,
+                               supplier_id=self.sup, reference="Q", issued=self.issued, expires=self.expires,
+                               terms=QuoteTerms(price_mode="none"),
+                               lines=(QuoteLine(line, "l1", 10, 5000, conformity="match"),)).revision_id
+        quote_line = self.con.execute("SELECT id FROM supplier_quote_lines WHERE quote_revision_id=?",
+                                      (quote,)).fetchone()[0]
+        award = self.awards.approve(self.con, self.admin, request_id=saved.request_id,
+                                    expected_revision=saved.revision_id, expected_award=None,
+                                    request_key=self.key(), method="manual", picks=[(quote_line, 10)],
+                                    reason="test reason").award_id
+        award_line = self.con.execute("SELECT id FROM rfq_award_lines WHERE award_id=?", (award,)).fetchone()[0]
+        args = dict(award_id=award, quote_id=quote, supplier_invoice_no="S-1", invoice_date=self.today.isoformat(),
+                    received_date=self.today.isoformat(), receipts=[(award_line, 4)])
+        with self.assertRaisesRegex(RfqError, "DOT"):
+            self.purchase.convert(self.con, self.admin, request_key=self.key(), dots={award_line: "2324"}, **args)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_invoices").fetchone()[0], 0)
+        self.purchase.convert(self.con, self.admin, request_key=self.key(), **args)
+        self.assertEqual(inventory.on_hand(self.con, self.acc), 4)
+        self.assertEqual(self.con.execute("SELECT dot, mfg_key FROM stock_lots").fetchall(), [(None, None)])
+        self.assertEqual(self.con.execute("SELECT coalesce(sum(debit - credit), 0) FROM journal_lines "
+                                          "WHERE account_code='1410'").fetchone()[0],
+                         self.con.execute("SELECT sum(cost_remaining) FROM cost_layers").fetchone()[0])
 
 
 class AccessoryMigrationTest(unittest.TestCase):

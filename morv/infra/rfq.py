@@ -86,6 +86,9 @@ def _append_request(con, by, request_id, number, key, digest, issued, expires, l
         "INSERT INTO rfq_revisions(request_id,revision_no,request_key,payload_hash,request_date,expires_on,"
         "notes,reason,state,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
         (request_id, number, key, digest, issued, expires, notes, reason, state, by.id)).lastrowid
+    for line in lines:
+        if line.minimum_year is not None and not item_kinds.BY_KEY[snapshots[line.item_id]["kind"]].allows_dot:
+            raise RfqError("سنة التصنيع الدنيا لا تنطبق على هذا النوع")
     for index, line in enumerate(lines, 1):
         con.execute("INSERT INTO rfq_lines(revision_id,line_no,line_key,item_id,qty,minimum_year,notes,item_snapshot) "
                     "VALUES(?,?,?,?,?,?,?,?)", (revision_id, index, line.key, line.item_id, line.qty,
@@ -293,6 +296,10 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         if rfq_revision_id is not None and any(ln.request_line_id not in requests for ln in lines):
             raise RfqError("سطر العرض لا ينتمي لإصدار الطلب")
         snapshots = _items(con, [ln.offered_item_id or requests[ln.request_line_id] for ln in lines])
+        for ln in lines:
+            kind = snapshots[ln.offered_item_id or requests[ln.request_line_id]]["kind"]
+            if ln.dot and not item_kinds.BY_KEY[kind].allows_dot:
+                raise RfqError("لا يُسجَّل DOT لهذا النوع")
         from morv.infra import rfq_identity
         identity = rfq_identity.enabled(con)
         commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests,
