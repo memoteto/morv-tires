@@ -505,7 +505,7 @@ def _capture_pos_accessory(win, page, session, app, out, tag, report):
         _settle(app)
 
 
-def _capture_pos_trade_in(win, page, session, app, out, tag, report):
+def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
     """Capture the POS old-goods control, valuation dialog and seeded stock."""
     from morv.core.old_goods import TradeIn
     from morv.core.sales_rules import Payment
@@ -534,7 +534,7 @@ def _capture_pos_trade_in(win, page, session, app, out, tag, report):
         try:
             dlg.show()
             _settle(app)
-            _capture_checked(dlg, app, out, f"dlg_trade_in_{tag}", report, dialog=True)
+            _capture_checked(dlg, app, out, f"dlg_trade_in_{tag}", report, dialog=True, screen_h=screen_h)
         finally:
             dlg.close()
             dlg.deleteLater()
@@ -2015,7 +2015,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
-                            _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
