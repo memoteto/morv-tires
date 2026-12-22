@@ -8,7 +8,7 @@ from pathlib import Path
 
 from morv.core.old_goods import OldGoodsError, TradeIn
 from morv.core.sales_rules import Payment
-from morv.infra import items, ledger, old_goods, reports, purchasing, sale_returns, sales, settings, users
+from morv.infra import items, ledger, old_goods, reports, sale_view, purchasing, sale_returns, sales, settings, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
@@ -252,6 +252,20 @@ class OldGoodsTest(unittest.TestCase):
         old_goods.sell(self.con, self.admin, request_key="og-sale-0012", lines=[(old_goods.stock(self.con)[0].id, 1, 300)],
                        method="cash", sale_date="2026-11-15")
         self.assertEqual(old_goods.return_choice(self.con, first), (1000, False))
+
+    def test_invoice_view_carries_old_goods_and_partial_return_share_is_exact(self):
+        self.sell(trade=[], cash=10000)
+        sale = sales.post_sale(self.con, self.admin, request_key="sale-two-0002", customer_id=None,
+                               sale_date="2026-11-10", lines=[SaleLineIn(self.acc, 2, 10000)],
+                               payments=[Payment("cash", 18000, received=18000)],
+                               trade_ins=[TradeIn("battery", "قديمة", 1, 2000)])
+        view = sale_view.get_sale(self.con, sale.id)
+        self.assertEqual((view.old_goods_value, view.total, view.old_goods[0][1]), (2000, 20000, "قديمة"))
+        self.assertEqual(old_goods.return_share(self.con, sale.id, 10000), 1000)
+        sale_returns.post_return(self.con, self.admin, request_key="ret-share-0001", sale_id=sale.id,
+                                 lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
+                                 return_date="2026-11-12", old_goods_handling="value")
+        self.assertEqual(old_goods.return_share(self.con, sale.id, 10000), 1000)
 
     def test_rows_are_append_only(self):
         self.sell()

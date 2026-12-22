@@ -37,6 +37,11 @@ class TradeInDialog(Modal):
         for it in items or [None]:
             self._add_row(it)
         self.add_footer("اعتماد القديم", self.save)
+        if items:
+            cancel = QPushButton("إلغاء استلام القديم")
+            cancel.setObjectName("link")
+            cancel.clicked.connect(self.drop_all)
+            self.add_footer_widget(cancel)
 
     def _add_row(self, item: TradeIn | None = None) -> None:
         if len(self._rows) >= rules.MAX_LINES:
@@ -96,6 +101,11 @@ class TradeInDialog(Modal):
             return
         self.summary.setText(f"قيمة القديم: {ltr(fmt(value))} · المطلوب بعد القديم: "
                              f"{ltr(fmt(self.invoice_total - value))} ج.م")
+
+    def drop_all(self) -> None:
+        """Take the old goods off the invoice; the invoice itself is untouched."""
+        self.items = []
+        self.accept()
 
     def save(self) -> None:
         try:

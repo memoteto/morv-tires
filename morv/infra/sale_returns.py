@@ -356,12 +356,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         tax_total = sum(x[8] for x in shaped)
         trade_value = 0
         if held:
-            sale_total, earlier = con.execute(
-                "SELECT s.total, coalesce((SELECT sum(total) FROM sale_returns WHERE sale_id = s.id), 0) "
-                "FROM sales s WHERE s.id = ?", (sale_id,)).fetchone()
-            received = sum(v for _, v in held)
-            # Cumulative proportion so the shares of all returns add up to exactly the received value.
-            trade_value = received * (earlier + total) // sale_total - received * earlier // sale_total
+            trade_value = old_goods.return_share(con, sale_id, total)
             if old_goods_handling == "item":
                 _require_complete_sale(con, sale_id, lines, "رد القديم بعينه يلزمه رد الفاتورة كاملة؛ ردّ قيمته")
                 if old_goods.any_sold(con, sale_id):

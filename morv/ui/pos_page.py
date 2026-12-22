@@ -591,6 +591,13 @@ class PosPage(QWidget):
             self.pay2_ref.clear()
         self._on_method_changed()
 
+    def _restore_methods(self, previous: tuple) -> None:
+        for combo, method in ((self.pay1_method, previous[0]), (self.pay2_method, previous[1])):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(combo.findData(method), 0))
+            combo.blockSignals(False)
+        self._previous_methods = previous
+
     def _on_method_changed(self, *_args) -> None:
         first, second = self._selected_methods()
         on_instalments = first == "installment"
@@ -606,8 +613,12 @@ class PosPage(QWidget):
         if ("cash" in previous) != ("cash" in (first, second)):
             self.pay1_received.clear()
         if self.trade_in.items and {"credit", "installment"} & {first, second}:
-            self.trade_in.clear()
-            self.notice.show_message("أُلغي القديم المستلم لأنه لا يُجمع مع الآجل أو التقسيط.", "warn")
+            if ask(self, "القديم المستلم", "الآجل والتقسيط لا يُجمعان مع القديم المستلم. "
+                                           "هل تريد إلغاء القديم والمتابعة؟"):
+                self.trade_in.clear()
+            else:
+                self._restore_methods(previous)
+                return
         cash = "cash" in (first, second)
         reference_methods = ("card", "transfer", "wallet")
         ref1, ref2 = first in reference_methods, second in reference_methods

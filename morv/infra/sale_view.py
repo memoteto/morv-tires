@@ -2,7 +2,7 @@
 import sqlite3
 from dataclasses import dataclass
 from morv.core.money import fmt
-from morv.infra import customer_receipts
+from morv.infra import customer_receipts, old_goods
 
 
 
@@ -56,6 +56,11 @@ class SaleView:
     cashier_name: str = ""
     recorded_at: str = ""
     notes: str = ""
+    old_goods: tuple = ()
+
+    @property
+    def old_goods_value(self) -> int:
+        return sum(v for _, _, _, v in self.old_goods)
 
     @property
     def tax_basis_label(self) -> str:
@@ -129,7 +134,8 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
                     returned=sum(r[2] for r in rets), returns=tuple(rets),
                     tax_enabled=bool(h[10]), prices_tax_inclusive=bool(h[11]), tax_total=h[12],
                     customer_mobile=h[13], customer_address=h[14], customer_tax_id=h[15],
-                    cashier_name=h[16], recorded_at=h[17], notes=h[18])
+                    cashier_name=h[16], recorded_at=h[17], notes=h[18],
+                    old_goods=tuple(old_goods.for_sale(con, sale_id)))
 
 
 def returnable_lines(con: sqlite3.Connection, sale_id: int) -> list[ReturnableLine]:

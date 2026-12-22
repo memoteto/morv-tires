@@ -186,6 +186,19 @@ def return_choice(con: sqlite3.Connection, sale_id: int) -> tuple[int, bool] | N
     return value, not earlier and not any_sold(con, sale_id)
 
 
+def return_share(con: sqlite3.Connection, sale_id: int, return_total: int) -> int:
+    """Old-goods value attributable to one return; cumulative so all returns add up to the received value."""
+    if not enabled(con):
+        return 0
+    received = con.execute("SELECT coalesce(sum(value), 0) FROM sale_trade_ins WHERE sale_id=?", (sale_id,)).fetchone()[0]
+    if not received:
+        return 0
+    sale_total, earlier = con.execute(
+        "SELECT s.total, coalesce((SELECT sum(total) FROM sale_returns WHERE sale_id = s.id), 0) "
+        "FROM sales s WHERE s.id = ?", (sale_id,)).fetchone()
+    return received * (earlier + return_total) // sale_total - received * earlier // sale_total
+
+
 def for_sale(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
     """(category, description, qty, value) received on an invoice, for its preview and print."""
     if not enabled(con):

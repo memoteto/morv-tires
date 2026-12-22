@@ -56,6 +56,15 @@ class OldGoodsUiTest(unittest.TestCase):
         bad.save()
         self.assertEqual(bad.items, [])
 
+    def test_a_recorded_valuation_can_be_cancelled_without_touching_the_invoice(self):
+        from morv.core.old_goods import TradeIn
+        from morv.ui.trade_in_dialog import TradeInDialog
+        dlg = TradeInDialog(10000, [TradeIn("battery", "قديمة", 1, 2000)])
+        own_widget(self, dlg)
+        dlg.drop_all()
+        self.assertEqual(dlg.items, [])
+        self.assertEqual(dlg.result(), dlg.DialogCode.Accepted)
+
     def test_invoice_control_states_value_and_amount_due_without_touching_the_total(self):
         from morv.core.old_goods import TradeIn
         from morv.ui.trade_in_dialog import TradeInControl

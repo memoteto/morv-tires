@@ -506,7 +506,7 @@ def _capture_pos_accessory(win, page, session, app, out, tag, report):
 
 
 def _capture_pos_trade_in(win, page, session, app, out, tag, report):
-    """Old goods on the real sale invoice: control, value and amount due, the valuation dialog, and seed stock."""
+    """Capture the POS old-goods control, valuation dialog and seeded stock."""
     from morv.core.old_goods import TradeIn
     from morv.core.sales_rules import Payment
     from morv.infra import sales, settings

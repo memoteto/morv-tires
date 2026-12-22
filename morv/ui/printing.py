@@ -342,7 +342,7 @@ def sale_document(sale, shop) -> print_doc.Document:
     payment_details = []
     for method, amount, received, reference in sale.payments:
         label = PRINT_PAYMENT_LABELS.get(method, method)
-        if len(sale.payments) > 1 or sale.returned:
+        if len(sale.payments) > 1 or sale.returned or sale.old_goods:
             payment_details.append((label, fmt(amount)))
         if method == "cash" and received is not None and received != amount:
             payment_details.append(("المستلم نقدًا", fmt(received)))
@@ -350,6 +350,10 @@ def sale_document(sale, shop) -> print_doc.Document:
                 payment_details.append(("الباقي للعميل", fmt(received - amount)))
         if reference:
             payment_details.append((f"مرجع {label}", reference))
+    if sale.old_goods:
+        # Old goods settle part of the due; the invoice total above is unchanged.
+        payment_details.insert(0, ("قديم مستلم (يُسدَّد من المستحق)", fmt(sale.old_goods_value)))
+        payment_details.insert(1, ("المبلغ المسدد نقدًا أو بوسائل الدفع", fmt(sale.total - sale.old_goods_value)))
     lines = []
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
