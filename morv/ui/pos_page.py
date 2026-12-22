@@ -10,9 +10,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGrid
 
 from morv.core import item_kinds
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
+from morv.core import old_goods as old_rules
 from morv.core import sales_rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
+from morv.infra import old_goods
 from morv.infra.logs import log
 from morv.infra import (customer_receipts, customers, inventory, items, lot_prices, sale_view, sales,
                         sales_options, settings, users)
@@ -26,6 +28,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
+from morv.ui.trade_in_dialog import TradeInControl
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
@@ -304,6 +307,10 @@ class PosPage(QWidget):
         label_row.addStretch(1)
         label_row.addWidget(self.split_btn)
         body.addLayout(label_row)
+        self.trade_in = TradeInControl(self._total_or_zero, self)
+        self.trade_in.setVisible(self.session.can(old_goods.PERMISSION))
+        self.trade_in.changed.connect(self._refresh_change)
+        body.addWidget(self.trade_in)
         method_row = QHBoxLayout()
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
@@ -598,6 +605,9 @@ class PosPage(QWidget):
             self.pay2_ref.clear()
         if ("cash" in previous) != ("cash" in (first, second)):
             self.pay1_received.clear()
+        if self.trade_in.items and {"credit", "installment"} & {first, second}:
+            self.trade_in.clear()
+            self.notice.show_message("أُلغي القديم المستلم لأنه لا يُجمع مع الآجل أو التقسيط.", "warn")
         cash = "cash" in (first, second)
         reference_methods = ("card", "transfer", "wallet")
         ref1, ref2 = first in reference_methods, second in reference_methods
@@ -955,6 +965,12 @@ class PosPage(QWidget):
                 pass
         return total
 
+    def _total_or_zero(self) -> int:
+        try:
+            return self.total_minor()
+        except (SaleError, MoneyError):
+            return 0
+
     def total_minor(self) -> int:
         """Gross payable in piasters; never use an invalid VAT preview for payment."""
         if self._tax_enabled:
@@ -1039,6 +1055,7 @@ class PosPage(QWidget):
         self._refresh_change()
 
     def _payment_parts(self, total: int) -> list[tuple]:
+        total -= self.trade_in.value()      # old goods settle part of the due; the invoice total is unchanged
         first, second = self._selected_methods()
         if first == "installment" or not self.split_btn.isChecked():
             return [(first, total)]
@@ -1094,6 +1111,7 @@ class PosPage(QWidget):
                                  f"\nالمتاح: {ltr(fmt(available))} ج.م")
 
     def _refresh_change(self, *_args) -> None:
+        self.trade_in.refresh()
         try:
             due = self._cash_due()
         except (MoneyError, SaleError, sales_rules.SaleRuleError):
@@ -1165,9 +1183,11 @@ class PosPage(QWidget):
                 self._refresh_total()
                 self._fail("تغيّر الحساب الضريبي؛ راجع الإجمالي ثم اعتمد مرة أخرى.")
                 return
+            if self.trade_in.items:
+                old_rules.check_trade_ins(self.trade_in.items, quote.total)
             payments = self._payments(quote.total)
             odometer = int(self.odometer.text()) if self.odometer.text().strip() else None
-        except (MoneyError, ValueError, sales_rules.SaleRuleError) as e:
+        except (MoneyError, ValueError, sales_rules.SaleRuleError, old_rules.OldGoodsError) as e:
             self._fail(f"تحقق من المدخلات: {e}")
             return
         customer = self._customer
@@ -1181,7 +1201,8 @@ class PosPage(QWidget):
                 sale_date=self._stamp(), invoice_discount=inv_disc,
                 odometer=odometer, vehicle_plate=self.plate.text().strip() or None,
                 notes=self.note.text().strip() or None,
-                prices_tax_inclusive=basis, expected_totals=quote)
+                prices_tax_inclusive=basis, expected_totals=quote,
+                trade_ins=list(self.trade_in.items))
         except (SaleError, sales_rules.SaleRuleError) as e:
             self._refresh_total()
             refusal = getattr(e, "guidance", None)
@@ -1193,11 +1214,14 @@ class PosPage(QWidget):
         else:
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
+            received = self.trade_in.value()
             self._reset_after_post()
             if and_print:
                 self._print_posted(sale_id)
             else:
-                notify(self, "تم البيع بنجاح", f"رقم الفاتورة: {self.posted.number}")
+                notify(self, "تم البيع بنجاح", f"رقم الفاتورة: {self.posted.number}" + (
+                    f"\nقديم مستلم: {ltr(fmt(received))} ج.م · المطلوب سداده: "
+                    f"{ltr(fmt(self.posted.total - received))} ج.م" if received else ""))
             if on_instalments:
                 self.contract_needed.emit(sale_id)
         finally:
@@ -1251,6 +1275,7 @@ class PosPage(QWidget):
         self.pay2_method.setCurrentIndex(0)
         self.pay2_amount.clear()
         self.split_btn.setChecked(False)
+        self.trade_in.clear()
         self._apply_sales_options()
         self._pick_customer(CASH_CUSTOMER)
         self.number_edit.setText(sales.next_number_preview(self.session.con))
@@ -1266,6 +1291,7 @@ class PosPage(QWidget):
             or self.tier != self._sales_options.price_tiers[0]
             or self.pay1_method.currentData() != self._sales_options.payment_methods[0]
             or self.split_btn.isChecked()
+            or bool(self.trade_in.items)
             or (self._tax_enabled and not self.tax_inclusive.isChecked())
             or any(widget.text().strip() for widget in (
                 self.note, self.plate, self.odometer,

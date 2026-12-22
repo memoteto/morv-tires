@@ -237,6 +237,22 @@ class OldGoodsTest(unittest.TestCase):
         self.assertIn(("ضريبة بيع القديم", 280), [r[1] for r in table.rows if r[0] == "line"])
         self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
 
+    def test_stock_view_helpers_for_the_tab_the_preview_and_the_return_choice(self):
+        self.sell(trade=[TradeIn("tire", "إطار قديم", 4, 1000)], cash=9000)
+        self.sell(trade=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+        self.assertEqual(len(old_goods.rows(self.con)), 2)
+        self.assertEqual([r[1] for r in old_goods.rows(self.con, "بطارية")], ["بطارية قديمة"])
+        self.assertEqual([r[1] for r in old_goods.rows(self.con, "", "tire")], ["إطار قديم"])
+        self.assertEqual(old_goods.totals(self.con), {"qty": 5, "value": 3000, "battery": 1, "tire": 4})
+        first = self.con.execute("SELECT id FROM sales ORDER BY id").fetchone()[0]
+        self.assertEqual(old_goods.for_sale(self.con, first), [("tire", "إطار قديم", 4, 1000)])
+        self.assertEqual(old_goods.return_choice(self.con, first), (1000, True))
+        plain = self.sell(trade=[], cash=10000)
+        self.assertIsNone(old_goods.return_choice(self.con, plain.id))
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0012", lines=[(old_goods.stock(self.con)[0].id, 1, 300)],
+                       method="cash", sale_date="2026-11-15")
+        self.assertEqual(old_goods.return_choice(self.con, first), (1000, False))
+
     def test_rows_are_append_only(self):
         self.sell()
         for sql in ("UPDATE sale_trade_ins SET value=1", "DELETE FROM sale_trade_ins"):

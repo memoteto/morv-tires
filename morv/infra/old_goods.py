@@ -157,3 +157,38 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
         audit(con, by, "old_goods.sale", "old_goods_sale", sale_id,
               f"{number} · {gross} · تكلفة {cost}" + (" · بأقل من التكلفة" if below else ""))
     return PostedOldGoodsSale(sale_id, number, gross, cost, False)
+
+
+def rows(con: sqlite3.Connection, query: str = "", category: str | None = None, limit: int = 300,
+         offset: int = 0) -> list[tuple]:
+    """(id, description, category, qty left, value left, invoice number, received date) for the stock tab."""
+    text = (query or "").strip().lower()
+    found = [(r.id, r.description, r.category, r.qty, r.value, r.sale_number, r.sale_date)
+             for r in stock(con, category if category in rules.CATEGORIES else None)
+             if not text or text in r.description.lower() or text in r.sale_number.lower()]
+    return found[offset:offset + limit]
+
+
+def totals(con: sqlite3.Connection) -> dict:
+    held = stock(con)
+    return {"qty": sum(r.qty for r in held), "value": sum(r.value for r in held),
+            **{c: sum(r.qty for r in held if r.category == c) for c in rules.CATEGORIES}}
+
+
+def return_choice(con: sqlite3.Connection, sale_id: int) -> tuple[int, bool] | None:
+    """(received value, may the old item itself go back) for an invoice that took old goods; else None."""
+    if not enabled(con):
+        return None
+    value = con.execute("SELECT sum(value) FROM sale_trade_ins WHERE sale_id=?", (sale_id,)).fetchone()[0]
+    if not value:
+        return None
+    earlier = con.execute("SELECT 1 FROM sale_returns WHERE sale_id=?", (sale_id,)).fetchone() is not None
+    return value, not earlier and not any_sold(con, sale_id)
+
+
+def for_sale(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
+    """(category, description, qty, value) received on an invoice, for its preview and print."""
+    if not enabled(con):
+        return []
+    return con.execute("SELECT category, description, qty, value FROM sale_trade_ins WHERE sale_id=? ORDER BY line_no",
+                       (sale_id,)).fetchall()
