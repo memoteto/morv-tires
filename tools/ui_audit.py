@@ -134,7 +134,7 @@ def _dialog_lot(session, item_id):
 
 # Tabs holding a table or form of their own, which a shot of the page's first tab never shows
 EXTRA_TABS = {"inventory": (("lots", "الدفعات (DOT)"), ("stock", "الجرد والتسويات"),
-                            ("defective", "المخزون المعيب"))}
+                            ("defective", "المخزون المعيب"), ("old_goods", "المخزون القديم"))}
 
 
 def _open_first_preview(page, app) -> bool:
@@ -502,6 +502,75 @@ def _capture_pos_accessory(win, page, session, app, out, tag, report):
         page.kind_tabs[None].click()
         page._reset_after_post()
         _flush_deleted(app)
+        _settle(app)
+
+
+def _capture_pos_trade_in(win, page, session, app, out, tag, report):
+    """Old goods on the real sale invoice: control, value and amount due, the valuation dialog, and seed stock."""
+    from morv.core.old_goods import TradeIn
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales, settings
+    from morv.infra.sales import SaleLineIn
+    from morv.ui.trade_in_dialog import TradeInDialog
+
+    if page._rows:
+        raise RuntimeError("audit: POS trade-in requires an empty audit draft")
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    items = [TradeIn("battery", "بطارية قديمة 65 أمبير", 1, 20000)]
+    try:
+        page._add_row(item_id, kind, name)
+        row = page._rows[-1]
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        _settle(app)
+        page.trade_in.items = items
+        page.trade_in.refresh()
+        page._refresh_change()
+        _settle(app)
+        if page.trade_in.label.isHidden() or not page.trade_in.button.isVisible():
+            raise RuntimeError("audit: trade-in control or its summary is hidden")
+        _capture_checked(win, app, out, f"page_pos_trade_in_{tag}", report)
+        dlg = TradeInDialog(180000, items, win)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_trade_in_{tag}", report, dialog=True)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+    finally:
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+    basis = True if settings.get(session.con, "tax.enabled", "0") == "1" else None
+    sales.post_sale(session.con, session.user, request_key="audit-trade-in-sale", customer_id=None,
+                    lines=[SaleLineIn(item_id, 1, 90000)], payments=[Payment("cash", 70000, received=70000)],
+                    prices_tax_inclusive=basis, trade_ins=[TradeIn("tire", "إطار قديم 15", 4, 20000)])
+
+
+def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
+    """The return dialog of an invoice that took old goods: the extra choice, whole-invoice and partial."""
+    from morv.infra import sale_view
+    from morv.ui.sale_return_dialog import SaleReturnDialog
+
+    con = session.con
+    row = con.execute("SELECT sale_id FROM sale_trade_ins ORDER BY id LIMIT 1").fetchone()
+    if row is None:
+        raise RuntimeError("audit: no invoice with old goods to return")
+    dlg = SaleReturnDialog(session, sale_view.get_sale(con, row[0]), sale_view.returnable_lines(con, row[0]),
+                           sale_view.refund_methods(con, row[0]), win)
+    try:
+        dlg.reason.setCurrentText("طلب العميل")
+        dlg.model.select_all()
+        dlg.show()
+        _settle(app)
+        if dlg.old_goods is None or not dlg.old_goods.isVisible() or _clipped_buttons(dlg):
+            raise RuntimeError("audit: old-goods choice missing or clipped in the return dialog")
+        _capture_checked(dlg, app, out, f"dlg_sale_return_old_goods_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
         _settle(app)
 
 
@@ -1946,6 +2015,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
@@ -2015,7 +2085,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             print(f"audit: tab {key}/{tab_name} {mode}", flush=True)
                             win.grab().save(str(out / f"{tab_shot}.png"))
                             report["pages"][tab_shot] = _measure(win)
-                            if tab_name == "defective" and _open_first_preview(tabs.currentWidget(), app):
+                            if tab_name in ("defective", "old_goods") and _open_first_preview(tabs.currentWidget(), app):
                                 win.grab().save(str(out / f"{tab_shot}_preview.png"))
                                 report["pages"][f"{tab_shot}_preview"] = _measure(win)
                             tabs.setCurrentIndex(0)
@@ -2028,6 +2098,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
