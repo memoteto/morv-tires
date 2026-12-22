@@ -98,7 +98,7 @@ def _installment_settlement(con, sale_id: int, amount: int, day: str) -> Install
         raise ReturnError("عقد عليه ضريبة فوائد؛ إلغاؤه يحتاج مستند تسوية ضريبية مرتبطًا لم يُعتمد بعد")
     cid, cash_price, down, down_method, markup, contract_date = contract
     if amount != cash_price:
-        raise ReturnError(partial_message or "مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
+        raise ReturnError("مرتجع التقسيط الجزئي موقوف حتى اعتماد سياسة إعادة قياس EIR")
     if con.execute(
         "SELECT 1 FROM installment_return_adjustments WHERE contract_id=? LIMIT 1", (cid,),
     ).fetchone():
@@ -347,19 +347,25 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             _require_complete_sale(con, sale_id, lines)
         held = (con.execute("SELECT id, value FROM sale_trade_ins WHERE sale_id=?", (sale_id,)).fetchall()
                 if old_goods.enabled(con) else [])
-        trade_value = sum(v for _, v in held)
-        if held:
-            if old_goods_handling not in old_goods_rules.RETURN_HANDLING:
-                raise ReturnError("الفاتورة استلمت قديمًا؛ اختر رد القديم بعينه أو رد قيمته")
-            _require_complete_sale(con, sale_id, lines, "فاتورة القديم تُرد كاملة مرة واحدة")
-            if old_goods_handling == "item":
-                if {i for i, _ in held} - {r.id for r in old_goods.stock(con)}:
-                    raise ReturnError("بعض القديم بِيع؛ لا يُرد بعينه، ردّ قيمته")
-        elif old_goods_handling:
+        if held and old_goods_handling not in old_goods_rules.RETURN_HANDLING:
+            raise ReturnError("الفاتورة استلمت قديمًا؛ اختر رد القديم بعينه أو رد قيمته")
+        if not held and old_goods_handling:
             raise ReturnError("الفاتورة لم تستلم قديمًا")
         total = sum(x[4] for x in shaped)
         cost_total = sum(x[5] for x in shaped)
         tax_total = sum(x[8] for x in shaped)
+        trade_value = 0
+        if held:
+            sale_total, earlier = con.execute(
+                "SELECT s.total, coalesce((SELECT sum(total) FROM sale_returns WHERE sale_id = s.id), 0) "
+                "FROM sales s WHERE s.id = ?", (sale_id,)).fetchone()
+            received = sum(v for _, v in held)
+            # Cumulative proportion so the shares of all returns add up to exactly the received value.
+            trade_value = received * (earlier + total) // sale_total - received * earlier // sale_total
+            if old_goods_handling == "item":
+                _require_complete_sale(con, sale_id, lines, "رد القديم بعينه يلزمه رد الفاتورة كاملة؛ ردّ قيمته")
+                if old_goods.any_sold(con, sale_id):
+                    raise ReturnError("بعض القديم بِيع؛ لا يُرد بعينه، ردّ قيمته")
         if total <= 0 and cost_total <= 0:
             raise ReturnError("المرتجع بلا قيمة ولا تكلفة")
         owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]

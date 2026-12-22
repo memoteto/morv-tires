@@ -27,7 +27,7 @@ CREATE TABLE old_goods_sales (
   net_total        INTEGER NOT NULL CHECK (net_total > 0),
   tax_total        INTEGER NOT NULL CHECK (tax_total >= 0),
   total            INTEGER NOT NULL CHECK (total > 0),
-  cost_total       INTEGER NOT NULL CHECK (cost_total > 0),
+  cost_total       INTEGER NOT NULL CHECK (cost_total >= 0),
   notes            TEXT,
   journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id),
   user_id          INTEGER REFERENCES users(id),
@@ -37,8 +37,11 @@ CREATE TABLE old_goods_sales (
 CREATE TABLE old_goods_sale_lines (
   id          INTEGER PRIMARY KEY,
   sale_id     INTEGER NOT NULL REFERENCES old_goods_sales(id),
-  trade_in_id INTEGER NOT NULL UNIQUE REFERENCES sale_trade_ins(id),
-  price       INTEGER NOT NULL CHECK (price > 0)
+  trade_in_id INTEGER NOT NULL REFERENCES sale_trade_ins(id),
+  qty         INTEGER NOT NULL CHECK (qty > 0),
+  price       INTEGER NOT NULL CHECK (price > 0),
+  cost        INTEGER NOT NULL CHECK (cost >= 0),
+  UNIQUE (sale_id, trade_in_id)
 );
 CREATE TRIGGER old_goods_sale_lines_not_returned BEFORE INSERT ON old_goods_sale_lines
 WHEN EXISTS(SELECT 1 FROM sale_trade_ins t JOIN sale_return_trade_ins r ON r.sale_id = t.sale_id
@@ -49,13 +52,14 @@ CREATE TRIGGER old_goods_sales_no_delete BEFORE DELETE ON old_goods_sales BEGIN 
 CREATE TRIGGER old_goods_sale_lines_no_update BEFORE UPDATE ON old_goods_sale_lines BEGIN SELECT RAISE(ABORT, 'بيع قديم مرحّل: لا تعديل'); END;
 CREATE TRIGGER old_goods_sale_lines_no_delete BEFORE DELETE ON old_goods_sale_lines BEGIN SELECT RAISE(ABORT, 'بيع قديم مرحّل: لا حذف'); END;
 
--- How a returned invoice settled its old goods: the item itself goes back, or its value is refunded; never both.
+-- How each return settled its share of the old goods: the item itself goes back (whole-invoice return only),
+-- or its value is refunded; never both.
 CREATE TABLE sale_return_trade_ins (
   id        INTEGER PRIMARY KEY,
   return_id INTEGER NOT NULL UNIQUE REFERENCES sale_returns(id),
-  sale_id   INTEGER NOT NULL UNIQUE REFERENCES sales(id),
+  sale_id   INTEGER NOT NULL REFERENCES sales(id),
   handling  TEXT NOT NULL CHECK (handling IN ('item', 'value')),
-  value     INTEGER NOT NULL CHECK (value > 0)
+  value     INTEGER NOT NULL CHECK (value >= 0)
 );
 CREATE TRIGGER sale_return_trade_ins_not_sold BEFORE INSERT ON sale_return_trade_ins
 WHEN NEW.handling = 'item' AND EXISTS(SELECT 1 FROM old_goods_sale_lines l JOIN sale_trade_ins t ON t.id = l.trade_in_id

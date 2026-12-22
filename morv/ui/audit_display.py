@@ -23,7 +23,7 @@ ENTITIES = {
     "personal_creditor": "مسؤول مموّل", "personal_funding": "مستحقات مسؤول",
     "bank_reconciliation": "مطابقة بنك", "installment_contract": "عقد تقسيط",
     "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل",
-    "customer_deposit": "عربون عميل", "interest_recognition": "إثبات فوائد التقسيط",
+    "customer_deposit": "عربون عميل", "old_goods_sale": "بيع قديم", "interest_recognition": "إثبات فوائد التقسيط",
     "interest_recognition_reversal": "عكس فوائد التقسيط", "opening_balance": "رصيد افتتاحي",
     "profit_distribution": "توزيع أرباح", "profit_share_set": "نسب الأرباح",
     "inventory_writedown": "تخفيض قيمة مخزون", "defective_disposal": "حركة مخزون معيب",

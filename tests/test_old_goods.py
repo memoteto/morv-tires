@@ -8,7 +8,7 @@ from pathlib import Path
 
 from morv.core.old_goods import OldGoodsError, TradeIn
 from morv.core.sales_rules import Payment
-from morv.infra import items, ledger, old_goods, purchasing, sale_returns, sales, settings, users
+from morv.infra import items, ledger, old_goods, reports, purchasing, sale_returns, sales, settings, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
@@ -121,25 +121,25 @@ class OldGoodsTest(unittest.TestCase):
     def test_selling_the_old_goods_shows_cost_and_profit(self):
         self.sell()
         item = old_goods.stock(self.con)[0]
-        done = old_goods.sell(self.con, self.admin, request_key="og-sale-0001", lines=[(item.id, 2500)],
+        done = old_goods.sell(self.con, self.admin, request_key="og-sale-0001", lines=[(item.id, 1, 2500)],
                               method="cash", sale_date="2026-11-15")
         self.assertEqual((done.total, done.cost_total), (2500, 2000))
         self.assertEqual(self.bal("4150"), -2500)
         self.assertEqual(self.bal("5130"), 2000)
         self.assertEqual(self.bal("1420"), 0)
         self.assertEqual(old_goods.stock(self.con), [])
-        again = old_goods.sell(self.con, self.admin, request_key="og-sale-0001", lines=[(item.id, 2500)],
+        again = old_goods.sell(self.con, self.admin, request_key="og-sale-0001", lines=[(item.id, 1, 2500)],
                                method="cash", sale_date="2026-11-15")
         self.assertTrue(again.replayed)
         with self.assertRaisesRegex(OldGoodsError, "غير متاح"):
-            old_goods.sell(self.con, self.admin, request_key="og-sale-0002", lines=[(item.id, 2500)], method="cash",
+            old_goods.sell(self.con, self.admin, request_key="og-sale-0002", lines=[(item.id, 1, 2500)], method="cash",
                            sale_date="2026-11-15")
 
     def test_old_goods_sale_carries_vat_at_the_general_rate(self):
         self.sell()
         settings.put(self.con, "tax.enabled", "1")
         item = old_goods.stock(self.con)[0]
-        old_goods.sell(self.con, self.admin, request_key="og-sale-0003", lines=[(item.id, 2280)], method="cash",
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0003", lines=[(item.id, 1, 2280)], method="cash",
                        sale_date="2026-11-15")
         self.assertEqual(self.bal("2350"), -280)
         self.assertEqual(self.bal("4150"), -2000)
@@ -149,7 +149,7 @@ class OldGoodsTest(unittest.TestCase):
         item = old_goods.stock(self.con)[0]
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.below_cost", False)
         with self.assertRaisesRegex(OldGoodsError, "أقل من تكلفة"):
-            old_goods.sell(self.con, self.cashier, request_key="og-sale-0004", lines=[(item.id, 1500)], method="cash",
+            old_goods.sell(self.con, self.cashier, request_key="og-sale-0004", lines=[(item.id, 1, 1500)], method="cash",
                            sale_date="2026-11-15")
 
     def test_return_gives_back_the_item_and_only_the_cash_paid(self):
@@ -183,22 +183,59 @@ class OldGoodsTest(unittest.TestCase):
         self.sell(trade=[], cash=10000)
         sale = self.sell()
         item = old_goods.stock(self.con)[0]
-        old_goods.sell(self.con, self.admin, request_key="og-sale-0005", lines=[(item.id, 2500)], method="cash",
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0005", lines=[(item.id, 1, 2500)], method="cash",
                        sale_date="2026-11-11")
         with self.assertRaisesRegex(ReturnError, "بِيع"):
             self.give_back(sale.id, "item")
         self.give_back(sale.id, "value")
 
-    def test_partial_return_of_a_trade_in_invoice_is_refused(self):
+    def test_one_unit_of_a_received_line_can_be_sold_and_costs_add_up(self):
+        self.sell(trade=[TradeIn("tire", "إطار قديم 15", 4, 1000)], cash=9000)
+        row = old_goods.stock(self.con)[0]
+        self.assertEqual((row.qty, row.value), (4, 1000))
+        with self.assertRaisesRegex(OldGoodsError, "أكبر من المتاح"):
+            old_goods.sell(self.con, self.admin, request_key="og-sale-0008", lines=[(row.id, 5, 900)], method="cash",
+                           sale_date="2026-11-15")
+        one = old_goods.sell(self.con, self.admin, request_key="og-sale-0009", lines=[(row.id, 1, 400)],
+                             method="cash", sale_date="2026-11-15")
+        self.assertEqual(one.cost_total, 250)
+        left = old_goods.stock(self.con)[0]
+        self.assertEqual((left.qty, left.value), (3, 750))
+        rest = old_goods.sell(self.con, self.admin, request_key="og-sale-0010", lines=[(row.id, 3, 900)],
+                              method="cash", sale_date="2026-11-15")
+        self.assertEqual(rest.cost_total, 750)
+        self.assertEqual((old_goods.stock(self.con), self.bal("1420")), ([], 0))
+
+    def test_partial_returns_are_allowed_and_old_value_shares_add_up(self):
+        self.sell(trade=[], cash=10000)
         self.n += 1
         sale = sales.post_sale(self.con, self.admin, request_key="sale-two-0001", customer_id=None,
                                sale_date="2026-11-10", lines=[SaleLineIn(self.acc, 2, 10000)],
                                payments=[Payment("cash", 18000, received=18000)],
                                trade_ins=[TradeIn("battery", "قديمة", 1, 2000)])
-        with self.assertRaisesRegex(ReturnError, "كاملة"):
-            sale_returns.post_return(self.con, self.admin, request_key="ret-part-0001", sale_id=sale.id,
-                                     lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
-                                     return_date="2026-11-12", old_goods_handling="value")
+        line = self.line_id(sale.id)
+
+        def back(key, handling):
+            return sale_returns.post_return(self.con, self.admin, request_key=key, sale_id=sale.id,
+                                            lines=[ReturnLineIn(line, 1, "sound")], reason="إرجاع",
+                                            return_date="2026-11-12", old_goods_handling=handling)
+        with self.assertRaisesRegex(ReturnError, "ردّ قيمته"):
+            back("ret-part-0001", "item")
+        back("ret-part-0002", "value")
+        back("ret-part-0003", "value")
+        shares = [r[0] for r in self.con.execute("SELECT value FROM sale_return_trade_ins ORDER BY id")]
+        self.assertEqual((shares, sum(shares)), ([1000, 1000], 2000))
+        self.assertEqual(self.bal("1420"), 2000)
+
+    def test_vat_report_recognises_old_goods_sales(self):
+        settings.put(self.con, "tax.enabled", "1")
+        self.sell(prices_tax_inclusive=True)
+        item = old_goods.stock(self.con)[0]
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0011", lines=[(item.id, 1, 2280)], method="cash",
+                       sale_date="2026-11-15")
+        table = reports.vat(self.con, "2026-11-01", "2026-11-30")
+        self.assertIn(("ضريبة بيع القديم", 280), [r[1] for r in table.rows if r[0] == "line"])
+        self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
 
     def test_rows_are_append_only(self):
         self.sell()
@@ -206,7 +243,7 @@ class OldGoodsTest(unittest.TestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 self.con.execute(sql)
         item = old_goods.stock(self.con)[0]
-        old_goods.sell(self.con, self.admin, request_key="og-sale-0006", lines=[(item.id, 2500)], method="cash",
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0006", lines=[(item.id, 1, 2500)], method="cash",
                        sale_date="2026-11-15")
         for sql in ("UPDATE old_goods_sales SET total=1", "DELETE FROM old_goods_sale_lines"):
             with self.assertRaises(sqlite3.DatabaseError):
@@ -216,7 +253,7 @@ class OldGoodsTest(unittest.TestCase):
         a = self.sell()
         b = self.sell(trade=[TradeIn("tire", "إطار قديم", 2, 1000)], cash=9000)
         old_goods.sell(self.con, self.admin, request_key="og-sale-0007",
-                       lines=[(old_goods.stock(self.con)[0].id, 2200)], method="cash", sale_date="2026-11-15")
+                       lines=[(old_goods.stock(self.con)[0].id, 1, 2200)], method="cash", sale_date="2026-11-15")
         self.give_back(b.id, "value")
         self.assertEqual(self.bal("1420"), old_goods.stock_value(self.con))
         self.assertEqual(ledger.account_balance(self.con, "1420"), old_goods.stock_value(self.con))

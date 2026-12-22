@@ -55,15 +55,21 @@ def record_in_tx(con: sqlite3.Connection, by, sale_id: int, number: str, items: 
 
 
 def stock(con: sqlite3.Connection, category: str | None = None) -> list[StockRow]:
-    """Items still held: neither sold nor handed back to the customer on a returned invoice."""
+    """Held items with their remaining quantity and value; handed-back invoices are excluded."""
     rows = con.execute(
-        "SELECT t.id, s.number, s.sale_date, t.category, t.description, t.qty, t.value FROM sale_trade_ins t "
-        "JOIN sales s ON s.id = t.sale_id "
-        "WHERE NOT EXISTS (SELECT 1 FROM old_goods_sale_lines l WHERE l.trade_in_id = t.id) "
-        "AND NOT EXISTS (SELECT 1 FROM sale_return_trade_ins r WHERE r.sale_id = t.sale_id AND r.handling = 'item') "
-        + ("AND t.category = ? " if category else "") + "ORDER BY s.sale_date, t.id",
+        "SELECT t.id, s.number, s.sale_date, t.category, t.description, t.qty - coalesce(sum(l.qty), 0), "
+        "t.value - coalesce(sum(l.cost), 0) FROM sale_trade_ins t JOIN sales s ON s.id = t.sale_id "
+        "LEFT JOIN old_goods_sale_lines l ON l.trade_in_id = t.id "
+        "WHERE NOT EXISTS (SELECT 1 FROM sale_return_trade_ins r WHERE r.sale_id = t.sale_id AND r.handling = 'item') "
+        + ("AND t.category = ? " if category else "") +
+        "GROUP BY t.id HAVING t.qty - coalesce(sum(l.qty), 0) > 0 ORDER BY s.sale_date, t.id",
         (category,) if category else ()).fetchall()
     return [StockRow(*r) for r in rows]
+
+
+def any_sold(con: sqlite3.Connection, sale_id: int) -> bool:
+    return con.execute("SELECT 1 FROM old_goods_sale_lines l JOIN sale_trade_ins t ON t.id = l.trade_in_id "
+                       "WHERE t.sale_id = ?", (sale_id,)).fetchone() is not None
 
 
 def stock_value(con: sqlite3.Connection) -> int:
@@ -75,15 +81,15 @@ def _hash(day, method, reference, lines, inclusive) -> str:
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int, int]], method: str,
+def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int, int, int]], method: str,
          sale_date: str | None = None, reference: str | None = None, notes: str | None = None,
          prices_tax_inclusive: bool = True) -> PostedOldGoodsSale:
-    """Sell held old goods; lines are (trade_in_id, agreed price); cost is the value recorded on receipt."""
+    """Sell held old goods; lines are (trade_in_id, qty, price); cost follows the recorded value."""
     require_permission(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
         raise OldGoodsError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
-    if not lines or len({i for i, _ in lines}) != len(lines):
+    if not lines or len({i for i, _, _ in lines}) != len(lines):
         raise OldGoodsError("اختر قديمًا واحدًا على الأقل دون تكرار")
     if method not in rules.SALE_METHODS:
         raise OldGoodsError("وسيلة القبض غير صحيحة")
@@ -104,15 +110,25 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                 raise OldGoodsError("مفتاح الطلب سبق استخدامه لبيع بمحتوى مختلف")
             return PostedOldGoodsSale(old[0], old[1], old[2], old[3], True)
         held = {r.id: r for r in stock(con)}
+        original = {r[0]: r[1:] for r in con.execute(
+            "SELECT t.id, t.qty, t.value, coalesce((SELECT sum(qty) FROM old_goods_sale_lines WHERE trade_in_id=t.id), 0) "
+            "FROM sale_trade_ins t")}
         cost = price = 0
-        for item_id, p in lines:
+        costs = []
+        for item_id, q, p in lines:
             if item_id not in held:
                 raise OldGoodsError("قديم غير متاح في المخزون (بِيع أو رُدّ للعميل)")
             if day < held[item_id].sale_date:
                 raise OldGoodsError("تاريخ البيع قبل تاريخ استلام القديم")
+            if type(q) is not int or q <= 0 or q > held[item_id].qty:
+                raise OldGoodsError("العدد المباع أكبر من المتاح من هذا القديم")
             if type(p) is not int or p <= 0:
                 raise OldGoodsError("سعر البيع عدد صحيح موجب بالقرش")
-            cost += held[item_id].value
+            total_qty, value, sold = original[item_id]
+            # Cumulative split keeps the unit costs of one received line adding up to its recorded value.
+            c = value * (sold + q) // total_qty - value * sold // total_qty
+            costs.append(c)
+            cost += c
             price += p
         cfg = tax_settings.load(con)
         net, vat, gross = rules.sale_amounts(price, cfg.rate_bp, cfg.enabled, bool(prices_tax_inclusive))
@@ -121,8 +137,9 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
             raise OldGoodsError("السعر أقل من تكلفة القديم ولا تملك صلاحية ذلك")
         sale_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM old_goods_sales").fetchone()[0]
         number = f"OG-{sale_id:06d}"
-        entry = [(PAYMENT_ACCOUNT[method], gross, 0), (rules.COST_ACCOUNT, cost, 0),
-                 (rules.REVENUE_ACCOUNT, 0, net), (rules.STOCK_ACCOUNT, 0, cost)]
+        entry = [(PAYMENT_ACCOUNT[method], gross, 0), (rules.REVENUE_ACCOUNT, 0, net)]
+        if cost:
+            entry += [(rules.COST_ACCOUNT, cost, 0), (rules.STOCK_ACCOUNT, 0, cost)]
         if vat:
             entry.append(("2350", 0, vat))
         try:
@@ -134,9 +151,9 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (sale_id, number, key, h, day, method, ref, net, vat, gross, cost,
                      (notes or "").strip() or None, entry_id, by.id))
-        for item_id, p in lines:
-            con.execute("INSERT INTO old_goods_sale_lines (sale_id, trade_in_id, price) VALUES (?,?,?)",
-                        (sale_id, item_id, p))
+        for (item_id, q, p), c in zip(lines, costs):
+            con.execute("INSERT INTO old_goods_sale_lines (sale_id, trade_in_id, qty, price, cost) VALUES (?,?,?,?,?)",
+                        (sale_id, item_id, q, p, c))
         audit(con, by, "old_goods.sale", "old_goods_sale", sale_id,
               f"{number} · {gross} · تكلفة {cost}" + (" · بأقل من التكلفة" if below else ""))
     return PostedOldGoodsSale(sale_id, number, gross, cost, False)
