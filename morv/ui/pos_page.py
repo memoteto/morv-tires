@@ -600,11 +600,18 @@ class PosPage(QWidget):
 
     def _on_method_changed(self, *_args) -> None:
         first, second = self._selected_methods()
+        previous = getattr(self, "_previous_methods", (None, None))
+        # Ask before anything is cleared so declining leaves every entered amount and reference intact.
+        if self.trade_in.items and {"credit", "installment"} & {first, second}:
+            if not ask(self, "القديم المستلم", "الآجل والتقسيط لا يُجمعان مع القديم المستلم. "
+                                               "هل تريد إلغاء القديم والمتابعة؟"):
+                self._restore_methods(previous)
+                return
+            self.trade_in.clear()
         on_instalments = first == "installment"
         if on_instalments and self.split_btn.isChecked():
             self.split_btn.setChecked(False)
             return
-        previous = getattr(self, "_previous_methods", (None, None))
         self._previous_methods = first, second
         if previous[0] != first:
             self.pay1_ref.clear()
@@ -612,13 +619,6 @@ class PosPage(QWidget):
             self.pay2_ref.clear()
         if ("cash" in previous) != ("cash" in (first, second)):
             self.pay1_received.clear()
-        if self.trade_in.items and {"credit", "installment"} & {first, second}:
-            if ask(self, "القديم المستلم", "الآجل والتقسيط لا يُجمعان مع القديم المستلم. "
-                                           "هل تريد إلغاء القديم والمتابعة؟"):
-                self.trade_in.clear()
-            else:
-                self._restore_methods(previous)
-                return
         cash = "cash" in (first, second)
         reference_methods = ("card", "transfer", "wallet")
         ref1, ref2 = first in reference_methods, second in reference_methods

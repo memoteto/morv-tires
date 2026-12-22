@@ -93,6 +93,28 @@ class OldGoodsUiTest(unittest.TestCase):
         left = self.old_goods.stock(self.con)[0]
         self.assertEqual((left.qty, left.value), (3, 3000))
 
+    def test_declining_credit_keeps_split_amounts_and_old_goods_and_accepting_clears_them(self):
+        from unittest import mock
+        from morv.core.old_goods import TradeIn
+        from morv.ui.pos_page import PosPage
+        page = PosPage(self.session)
+        own_widget(self, page)
+        page.trade_in.items = [TradeIn("tire", "إطار قديم", 1, 1000)]
+        page.split_btn.setChecked(True)
+        page.pay1_amount.setText("20.00")
+        page.pay2_amount.setText("30.00")
+        page.pay2_ref.setText("REF-1")
+        credit = page.pay2_method.findData("credit")
+        before = page.pay2_method.currentIndex()
+        with mock.patch("morv.ui.pos_page.ask", return_value=False):
+            page.pay2_method.setCurrentIndex(credit)
+        self.assertEqual((page.pay1_amount.text(), page.pay2_amount.text(), page.pay2_ref.text()),
+                         ("20.00", "30.00", "REF-1"))
+        self.assertEqual((len(page.trade_in.items), page.pay2_method.currentIndex()), (1, before))
+        with mock.patch("morv.ui.pos_page.ask", return_value=True):
+            page.pay2_method.setCurrentIndex(credit)
+        self.assertEqual(page.trade_in.items, [])
+
     def test_return_dialog_offers_the_choice_only_for_an_invoice_with_old_goods(self):
         from morv.infra import sale_view
         from morv.ui.sale_return_dialog import SaleReturnDialog

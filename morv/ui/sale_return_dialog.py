@@ -227,7 +227,7 @@ class SaleReturnDialog(DocumentTableDialog):
         if self.old_goods is not None:
             # The item itself can go back only with a whole-invoice return of untouched old goods.
             share = old_goods.return_share(self.session.con, self.sale.id, total) if total else 0
-            self.old_goods.setItemText(0, f"رد قيمة القديم ({ltr(fmt(share))}) نقدًا")
+            self.old_goods.setItemText(0, f"رد قيمة القديم ({ltr(fmt(share))})")
             self.old_goods.setItemText(1, "رد القديم بعينه")
             can_item = self._old_choice[1] and total == self.sale.total
             self.old_goods.model().item(1).setEnabled(can_item)
@@ -238,7 +238,7 @@ class SaleReturnDialog(DocumentTableDialog):
             if self.old_goods is not None and amounts:
                 back = self.old_goods.currentData() == "item"
                 text += (f"\nقيمة القديم في هذا المرتجع: {ltr(fmt(share))} — "
-                         + ("يُرد القديم بعينه" if back else "تُرد قيمته نقدًا")
+                         + ("يُرد القديم بعينه" if back else f"تُرد قيمته بوسيلة الرد: {self.refund.currentText()}")
                          + f"\nالمبلغ الذي سيُرد للعميل: {ltr(fmt(total - share if back else total))} ج.م")
             self.refund_breakdown.setText(text)
             self.post_btn.setEnabled(bool(amounts) and not self._busy)
