@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing, inventory_nrv
+from morv.core import costing, inventory_nrv, item_kinds
 from morv.infra import defective_disposals, inventory, inventory_writedowns, ledger
 from morv.infra import document_seals
 from morv.infra.db.connection import transaction
@@ -15,7 +15,7 @@ SUPPLIERS_ACCOUNT = "2110"
 INVENTORY_ACCOUNT = "1410"
 INPUT_VAT_ACCOUNT = "1520"
 SETTLEMENT_DIFF_ACCOUNT = "5160"   # qualifying difference after book cost and deductible VAT
-STOCKED = ("tire", "battery")
+STOCKED = item_kinds.STOCKED
 
 
 class PurchaseReturnError(Exception):

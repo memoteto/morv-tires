@@ -463,6 +463,76 @@ def _capture_pos_vat(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _audit_accessory(con, admin) -> tuple:
+    """The audit accessory with stock, created once: (id, kind, name)."""
+    from morv.core.text import norm_ar
+    from morv.infra import purchasing
+
+    row = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-ACC-1'").fetchone()
+    if row:
+        return row
+    name = "دعاسة أرضية تجريبية"
+    item_id = con.execute(
+        "INSERT INTO items (kind, code, name, name_norm, brand, price_retail, price_wholesale, price_super, min_qty) "
+        "VALUES ('accessory','AUDIT-ACC-1',?,?, 'Generic', 90000, 85000, 80000, 2)", (name, norm_ar(name))).lastrowid
+    supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+    purchasing.post_invoice(con, admin, request_key="audit-accessory-stock", supplier_id=supplier_id,
+                            supplier_invoice_no="AUDIT-ACC", invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 10, 50000)])
+    return item_id, "accessory", name
+
+
+def _capture_pos_accessory(win, page, session, app, out, tag, report):
+    """An accessory in the real sale invoice: no DOT or lot picker, stock shown, price and total filled."""
+    if page._rows:
+        raise RuntimeError("audit: POS accessory requires an empty audit draft")
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    try:
+        page.kind_tabs["accessory"].click()
+        _settle(app)
+        page._add_row(item_id, kind, name)
+        row = page._rows[-1]
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        _settle(app)
+        if len(page._rows) != 1 or not row["widget"].isVisible():
+            raise RuntimeError("audit: accessory row missing in the sale invoice")
+        _capture_checked(win, app, out, f"page_pos_accessory_{tag}", report)
+    finally:
+        page.kind_tabs[None].click()
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+
+
+def _capture_purchase_accessory(win, page, session, app, out, tag, report):
+    """An accessory in the real purchase invoice: the DOT editor stays hidden."""
+    from morv.ui.purchases_page import PurchaseForm
+
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    stack, form = page.invoice_stack, None
+    if page.form_page is not None or page.currentWidget() is not page.list_page:
+        raise RuntimeError("audit: purchase accessory requires the idle invoice list")
+    try:
+        form = PurchaseForm(session, page)
+        stack.addWidget(form)
+        page.setCurrentWidget(form)
+        _settle(app)
+        form._add_row(item_id, kind, name)
+        row = form._rows[-1]
+        row["cost_edit"].setText("500")
+        _settle(app)
+        if not row["dot_edit"].isHidden():
+            raise RuntimeError("audit: accessory purchase row must not show a DOT editor")
+        _capture_checked(win, app, out, f"form_purchase_accessory_{tag}", report)
+    finally:
+        if form is not None:
+            page.setCurrentWidget(page.list_page)
+            stack.removeWidget(form)
+            form.deleteLater()
+        _settle(app)
+
+
 def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
     from morv.infra import settings
     from morv.ui.sale_quote_dialog import SaleQuoteDialog
@@ -1875,6 +1945,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             report["pages"][shot] = _measure(win)
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
@@ -1890,6 +1961,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _settle(app)
                             _capture_purchase_vat(win, page, session, supplier_records, app, out,
                                                   f"{w}x{h}_{mode}", report, h)
+                            _capture_purchase_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                         if _open_first_preview(win.stack.currentWidget(), app):
                             shot = f"page_{key}_preview_{w}x{h}_{mode}"
                             print(f"audit: preview {key} {mode}", flush=True)

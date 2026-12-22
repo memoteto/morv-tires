@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from morv.core import item_kinds
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
 from morv.ui.guidance_dialog import refuse
 from morv.core import dot as dotmod
@@ -394,7 +395,7 @@ class PurchaseForm(QWidget):
         # Item search — picking a result adds it straight to the lines below
         item_search_row = QHBoxLayout()
         item_search_row.setSpacing(8)
-        self.item_search = ItemSearch(self, lambda: ("tire", "battery"))
+        self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
 
@@ -805,7 +806,7 @@ class PurchaseForm(QWidget):
         h.addWidget(cost_w, 1, Qt.AlignmentFlag.AlignTop)
 
         dot_edit = ltr_edit("WWYY")
-        if kind == "battery":
+        if not item_kinds.BY_KEY[kind].needs_dot:
             policy = dot_edit.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
             dot_edit.setSizePolicy(policy)
@@ -997,7 +998,7 @@ class PurchaseForm(QWidget):
                     dot = dotmod.parse_dot(dot_text)
                 except dotmod.DotError as e:
                     return None, f"السطر {i} ({row['name']}): {e}"
-            elif row["kind"] == "tire":
+            elif item_kinds.BY_KEY[row["kind"]].needs_dot:
                 return None, f"رمز DOT إلزامي للإطار «{row['name']}»."
             disc = _resolve_amount_or_percent(row["disc_edit"], row["disc_unit_btn"], qty * cost)
             if disc is None:

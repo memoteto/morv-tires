@@ -83,9 +83,15 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         self.assertEqual(current_version(self.con), len(self.migrations))
         self.assertEqual(self.snapshot(), before)
         accounts_after = self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall()
-        self.assertEqual([a for a in accounts_after if a[0] != "2360"], accounts_nrv)
-        self.assertEqual([a for a in accounts_after if a[0] == "2360"],
-                         [("2360", "مستحقات المسؤولين", "23", "liability", "credit", 1, 1, 1)])
+        later = ("2360", "4160", "5170")
+        renamed = [("1410", "مخزون الإطارات والبطاريات", *a[2:]) if a[0] == "1410" else a
+                   for a in accounts_after if a[0] not in later]
+        self.assertEqual(renamed, accounts_nrv)
+        self.assertEqual([a for a in accounts_after if a[0] in later + ("1410",)], [
+            ("1410", "مخزون البضاعة", "14", "asset", "debit", 1, 1, 1),
+            ("2360", "مستحقات المسؤولين", "23", "liability", "credit", 1, 1, 1),
+            ("4160", "مبيعات الإكسسوارات", "41", "revenue", "credit", 1, 1, 1),
+            ("5170", "تكلفة الإكسسوارات المباعة", "51", "expense", "debit", 1, 1, 1)])
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 

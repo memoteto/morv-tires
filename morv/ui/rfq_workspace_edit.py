@@ -6,6 +6,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
+from morv.core import item_kinds
 from morv.core.money import fmt, parse_money
 from morv.core.text import ltr
 from morv.core.rfq import Discount, RequestLine, RfqError
@@ -169,7 +170,7 @@ class WorkspaceEditor(QWidget):
         return box
 
     def _add_fields(self):
-        self.item = ItemSearch(self.w, lambda: ('tire', 'battery'))
+        self.item = ItemSearch(self.w, lambda: item_kinds.STOCKED)
         self.quantity = ltr_edit()
         self.quantity.setText('1')
         self.quantity.setMaximumWidth(90)
@@ -197,7 +198,7 @@ class WorkspaceEditor(QWidget):
         self.deductible = combo([(None, 'غير محدد'), (True, 'قابلة للخصم'), (False, 'غير قابلة للخصم')])
         self.conformity = combo([('unknown', 'لم تؤكد المطابقة'), ('match', 'مطابق'), ('different', 'مختلف')])
         self.line_notes = QLineEdit()
-        self.alternative = ItemSearch(self, lambda: ('tire', 'battery'))
+        self.alternative = ItemSearch(self, lambda: item_kinds.STOCKED)
         self.alternative_id = None
         self.session = self.w.session
         self.apply_line = icon_button('تطبيق تفاصيل الدفعة', 'fa6-circle-dot')

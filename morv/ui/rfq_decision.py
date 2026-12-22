@@ -6,6 +6,7 @@ from PySide6.QtCore import QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QHBoxLayout, QLineEdit
 
+from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.rfq_compare import dot_notes
 from morv.core.rfq_decide import decide
@@ -122,7 +123,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
             self.financial_button.setToolTip('عرض الموردين والكميات والأسعار المختارة والشروط المالية')
 
     def _build_table(self, advisory):
-        self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.add_need)
+        self.item_search = ItemSearch(self,lambda: item_kinds.STOCKED,on_pick=self.add_need)
         self.search_field = field('بحث الصنف لإضافته إلى الاحتياج',self.item_search)
         self.search_field.hide()
         self.body.addWidget(self.search_field)

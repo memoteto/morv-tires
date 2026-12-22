@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from morv.core.money import to_latin
 from morv.core.text import norm_ar
+from morv.infra import item_kind_sql
 
 
 def _like(q: str) -> tuple[str, str]:
@@ -54,7 +55,7 @@ def lot_movements(con, lot_id: int) -> list[tuple]:
 
 
 def summary(con, query: str = "", filter_key: str = "all", limit: int = 300, offset: int = 0) -> list[tuple]:
-    where, params = ["i.kind IN ('tire', 'battery')", "(i.active = 1 OR coalesce(l.q, 0) > 0)"], []
+    where, params = [f"i.kind IN {item_kind_sql.in_list()}", "(i.active = 1 OR coalesce(l.q, 0) > 0)"], []
     if filter_key == "stock":
         where.append("coalesce(l.q, 0) > 0")
     elif filter_key == "low":

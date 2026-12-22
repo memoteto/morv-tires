@@ -5,11 +5,12 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing
+from morv.core import costing, item_kinds
 from morv.core import dot as dotmod
 from morv.infra import inventory, inventory_writedowns, ledger, purchasing
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
+from morv.infra import item_kind_sql
 
 INVENTORY_ACCOUNT = "1410"
 SHORTAGE_ACCOUNT = "5270"     # loss and damage
@@ -100,6 +101,8 @@ def _price(con, i: int, ln: AdjustLine) -> Priced:
     if not kind or kind[0] not in inventory.COGS_ACCOUNTS:
         raise StockAdjustError(f"السطر {i}: صنف غير موجود أو غير مخزّن")
     if ln.direction == "gain":
+        if ln.dot and not item_kinds.BY_KEY[kind[0]].allows_dot:
+            raise StockAdjustError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
         d = None
         if ln.dot:
             try:
@@ -381,7 +384,7 @@ def stocked_items(con: sqlite3.Connection) -> list[tuple]:
     """Active stocked items for the adjustment screen: (id, code, name, on hand)."""
     return con.execute(
         "SELECT i.id, i.code, i.name, coalesce(sum(l.qty_on_hand), 0) FROM items i "
-        "LEFT JOIN stock_lots l ON l.item_id = i.id WHERE i.kind IN ('tire', 'battery') AND i.active = 1 "
+        f"LEFT JOIN stock_lots l ON l.item_id = i.id WHERE i.kind IN {item_kind_sql.in_list()} AND i.active = 1 "
         "GROUP BY i.id ORDER BY i.name_norm").fetchall()
 
 

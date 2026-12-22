@@ -1,4 +1,5 @@
 """Which reports need cost visibility and which columns hide without it, as pure data rules."""
+from morv.core import item_kinds
 
 COST_PERMISSION = "items.cost_view"
 VIEW_PERMISSION = "reports.view"
@@ -25,7 +26,7 @@ SAFE_WITHOUT_COST = frozenset({
     "installment_expected", "installment_efficiency", "installment_late", "installment_interest",
 })
 # A subtitle part naming any of these would describe or total the hidden figures.
-_COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", "5110", "5120")
+_COST_WORDS = ("التكلفة", "تكلفة", "القيمة", "الربح", "الهامش", "1410", *item_kinds.COGS_CODES)
 
 
 def hidden_columns(key: str) -> tuple[str, ...]:

@@ -2,12 +2,13 @@
 import uuid
 from datetime import date, datetime
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
+from morv.core import item_kinds
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
 from morv.core import sales_rules
 from morv.core.money import MoneyError, fmt, parse_money
@@ -31,10 +32,20 @@ from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_i
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
                  "installment": "يُفتح العقد بعد الاعتماد"}
-KIND_TABS = (("الكل", None), ("إطارات", "tire"), ("بطاريات", "battery"), ("خدمات", "service"))
+KIND_TABS = (("الكل", None), *((label, key) for key, label in item_kinds.PLURALS.items()))
 
 
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
+
+
+class _KindTab(QPushButton):
+    """Kind tab that reserves room for its bold checked state so the label is never clipped."""
+
+    def sizeHint(self):
+        bold = QFont(self.font())
+        bold.setBold(True)
+        hint = super().sizeHint()
+        return QSize(max(hint.width(), QFontMetrics(bold).horizontalAdvance(self.text()) + 32), hint.height())
 
 
 class PosPage(QWidget):
@@ -184,7 +195,7 @@ class PosPage(QWidget):
         top.setSpacing(10)
         self.item_search = ItemSearch(
             self, lambda: (self._kind,) if self._kind else
-            ("tire", "battery", "service"), icon_size=18, sale_price=self._tier_price)
+            item_kinds.KEYS, icon_size=18, sale_price=self._tier_price)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
         top.addWidget(self.item_search, 1)
@@ -196,7 +207,7 @@ class PosPage(QWidget):
         sl.setSpacing(2)
         self.kind_tabs = {}
         for label, kind in KIND_TABS:
-            b = QPushButton(label)
+            b = _KindTab(label)
             b.setObjectName("tab")
             b.setCheckable(True)
             b.setChecked(kind is None)

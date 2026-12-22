@@ -3,13 +3,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing, inventory_nrv
+from morv.core import costing, inventory_nrv, item_kinds
 from morv.core.guidance import Fact, GuidedError, Guidance
 from morv.infra import ledger, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
-COGS_ACCOUNTS = {"tire": "5110", "battery": "5120"}
+COGS_ACCOUNTS = item_kinds.COGS_ACCOUNTS
 INVENTORY_ACCOUNT = "1410"
 ALLOWANCE_ACCOUNT = "1490"
 

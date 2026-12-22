@@ -3,13 +3,13 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from morv.core import tax, tire_catalog, validate
+from morv.core import item_kinds, tax, tire_catalog, validate
 from morv.core.money import MoneyError
 from morv.core.text import norm_ar, scanner_fix
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, is_active_manager, require
 
-KINDS = {"tire": "إطار", "battery": "بطارية", "service": "خدمة"}
+KINDS = item_kinds.LABELS
 FIXED_KEYS = {"name", "code", "barcode", "brand", "model", "price_retail", "price_wholesale", "price_super",
               "min_qty", "notes"}
 

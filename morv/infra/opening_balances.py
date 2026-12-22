@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
 
-from morv.core import dot as dotmod
+from morv.core import dot as dotmod, item_kinds
 from morv.infra import ledger, stock_adjustments
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
@@ -75,8 +75,10 @@ def _plan_inventory(con, i: int, ln: OpeningLine) -> Planned:
     if type(ln.unit_cost) is not int or ln.unit_cost <= 0:
         raise OpeningError(f"السطر {i}: تكلفة الوحدة بالقرش عدد صحيح أكبر من صفر")
     row = con.execute("SELECT name, kind, active FROM items WHERE id=?", (ln.item_id,)).fetchone()
-    if not row or not row[2] or row[1] not in ("tire", "battery"):
+    if not row or not row[2] or row[1] not in item_kinds.STOCKED:
         raise OpeningError(f"السطر {i}: الصنف غير موجود أو موقوف أو غير مخزّن")
+    if ln.dot and not item_kinds.BY_KEY[row[1]].allows_dot:
+        raise OpeningError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
     d = None
     if ln.dot:
         try:
