@@ -151,7 +151,7 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (sale_id, number, key, h, day, method, ref, net, vat, gross, cost,
                      (notes or "").strip() or None, entry_id, by.id))
-        for (item_id, q, p), c in zip(lines, costs):
+        for (item_id, q, p), c in zip(lines, costs, strict=True):
             con.execute("INSERT INTO old_goods_sale_lines (sale_id, trade_in_id, qty, price, cost) VALUES (?,?,?,?,?)",
                         (sale_id, item_id, q, p, c))
         audit(con, by, "old_goods.sale", "old_goods_sale", sale_id,
