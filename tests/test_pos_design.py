@@ -15,7 +15,7 @@ INVOICE = ["رقم الفاتورة", "التاريخ والوقت", "فئة ا�
            "قطاعي", "جملة", "جملة الجملة", "عداد الكيلومترات", "المركبة / اللوحة",
            "ملاحظة على الفاتورة", "رقم الموبايل", "عميل مسجّل", "تغيير العميل"]
 
-ITEMS = ["الكل", "إطارات", "بطاريات", "خدمات", "إضافة سريعة:",
+ITEMS = ["الكل", "إطارات", "بطاريات", "إكسسوارات", "خدمات", "إضافة سريعة:",
          "الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
 
 SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة", "الضريبة",
@@ -46,7 +46,8 @@ class PosDesignV1Test(unittest.TestCase):
                             (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
     def test_items(self):
-        self.assert_present("الأصناف والخدمات", ITEMS)
+        from morv.core import item_kinds
+        self.assert_present("الأصناف والخدمات", ITEMS, item_kinds.PLURALS.values())
 
     def test_summary(self):
         self.assert_present("ملخص الفاتورة", SUMMARY)

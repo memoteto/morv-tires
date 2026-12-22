@@ -143,7 +143,7 @@ class ItemFieldsLayoutTest(unittest.TestCase):
                                     self.table.verticalScrollBar().setValue(self.table.verticalScrollBar().maximum())
                                     self.assertEqual(QRect(button.mapTo(self.tab, QPoint()), button.size()), rect)
             save.assert_not_called()
-        self.assertEqual(cases, 288)
+        self.assertEqual(cases, 72 * (1 + len(items.KINDS)))   # 72 layout cases per field group
 
     def test_field_rules_and_custom_types(self):
         from PySide6.QtCore import Qt
@@ -153,7 +153,7 @@ class ItemFieldsLayoutTest(unittest.TestCase):
 
         checked = Qt.CheckState.Checked
         unchecked = Qt.CheckState.Unchecked
-        for group, ftype in zip(("common", *items.KINDS), ("text", "num", "sel", "bool"), strict=True):
+        for group, ftype in zip(("common", *items.KINDS), ("text", "num", "sel", "bool", "text"), strict=True):
             self.tab.kind.setCurrentIndex(self.tab.kind.findData(group))
 
             def accept_custom(dialog, kind=ftype):
