@@ -1,0 +1,5 @@
+source_ref=phase-old-goods
+source_sha=a666f6f894ffcce7307e85a66b2bf0ec39d4e386
+checkout_sha=a666f6f894ffcce7307e85a66b2bf0ec39d4e386
+run_id=51166592035
+run_attempt=1
