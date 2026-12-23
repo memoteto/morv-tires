@@ -352,6 +352,9 @@ class ItemDialog(Modal):
                     *layout_plan.everyday, *layout_plan.popular, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
         self._plan, self._grouped, self._has_group = layout_plan, True, False
+        self._required_keys = {k for k, fld in visible.items() if fld.required}
+        origin = self.widgets.get("origin")
+        self._origin_hint = origin.placeholderText() if origin is not None else ""
         self._tax_region = self._add_tax_fields() if self._vat_enabled else None
         self._arrange()
 
@@ -374,7 +377,7 @@ class ItemDialog(Modal):
         countries_spare, kept = [], len(layout_plan.everyday)
         if group and not self._grouped:
             # Measured after showing: a scroll bar narrowed the form and the group pushed required fields out.
-            lead, countries_spare, group = lead + group[:1], group[1:], []
+            lead, countries_spare, group = self._ungroup(lead, group)
             used = self._rows(lead, width) + self._rows(prices, width)
         elif group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
             # The fixed height wins. The brand group stays together when it alone fits; the everyday extras
@@ -382,7 +385,7 @@ class ItemDialog(Modal):
             if used <= item_form.ROW_BUDGET:
                 kept = 0
             else:
-                lead, countries_spare, group = lead + group[:1], group[1:], []
+                lead, countries_spare, group = self._ungroup(lead, group)
                 used = self._rows(lead, width) + self._rows(prices, width)
         shown = self._fit_count(extras, width, used, minimum=kept)
         used += self._rows(extras[:shown], width)
@@ -449,6 +452,11 @@ class ItemDialog(Modal):
         old.deleteLater()
         self._suggest()
         self.request_content_fit()
+
+    def _ungroup(self, lead, group):
+        """Brand and any required country join the lead fields; optional countries wait in the extra data."""
+        keep = [c for c in group if c[0] == "brand" or c[0] in self._required_keys]
+        return lead + keep, [c for c in group if c not in keep], []
 
     def _settle_layout(self) -> None:
         """Fit the fixed height and the brand group to the rows the packed regions really took."""
@@ -525,6 +533,8 @@ class ItemDialog(Modal):
         offered = [*dict.fromkeys([*saved_origins, *listed])]
         origin = self.widgets.get("origin")
         if origin is not None:
+            origin.setPlaceholderText(f"المنطقة (ليست بلدًا): {entry.region}" if entry and entry.region
+                                      else self._origin_hint)
             origin.completer().set_values([*offered, *(c for c in self._countries if c not in offered)])
         editor = self.widgets.get("brand_country")
         if editor is None or "brand_country" in self._manual:

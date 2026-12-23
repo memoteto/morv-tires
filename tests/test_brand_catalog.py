@@ -30,9 +30,12 @@ class CatalogRulesTest(unittest.TestCase):
 
     def test_only_a_proven_brand_country_is_stated_and_origins_are_suggestions_only(self):
         proven = [e for t in catalog._ENTRIES.values() for e in t.values() if e.brand_country]
-        self.assertEqual(len(proven), 27)
-        self.assertEqual(catalog.find("tire", "Michelin").brand_country, "فرنسا")
-        self.assertEqual(catalog.find("battery", "Varta").brand_country, "")          # not proven in the catalogue
+        self.assertEqual(len(proven), 72)          # 27 proven in the catalogue file plus 45 from the owner's list
+        for kind, brand, country in (("tire", "Michelin", "فرنسا"), ("battery", "Varta", "ألمانيا"),
+                                     ("battery", "Bosch", "ألمانيا"), ("tire", "Toyo", "اليابان"),
+                                     ("tire", "Kenda", "تايوان"), ("tire", "Canada", "")):
+            self.assertEqual(catalog.find(kind, brand).brand_country, country, brand)
+        self.assertEqual(catalog.find("tire", "CEAT").brand_country, "")           # a bracketed note is not stated
         self.assertEqual(catalog.find("tire", "Kenda").made_in, ())
         self.assertFalse(hasattr(catalog.BrandEntry, "auto_made_in"))
 
@@ -40,7 +43,8 @@ class CatalogRulesTest(unittest.TestCase):
         self.assertEqual(catalog.find("tire", "Michelin").made_in,
                          ("إسبانيا", "ألمانيا", "المجر", "إيطاليا", "بولندا", "تايلاند"))
         self.assertEqual(catalog.find("battery", "ADECO").made_in, ("مصر",))          # a suggested local factory
-        self.assertEqual(catalog.find("battery", "Varta").made_in[-1], "الاتحاد الأوروبي")
+        varta = catalog.find("battery", "Varta")
+        self.assertEqual((varta.made_in, varta.region), (("إسبانيا", "ألمانيا"), "الاتحاد الأوروبي"))   # info only
         declared = catalog.find("tire", "Triangle")
         self.assertEqual(declared.made_in[:len(declared.documented)], declared.documented)
         self.assertTrue(set(declared.declared) <= set(declared.made_in))
@@ -51,6 +55,16 @@ class CatalogRulesTest(unittest.TestCase):
         self.assertNotIn("الاتحاد الأوروبي", catalog.countries())
         for country in catalog.countries():
             self.assertFalse(set("()|،") & set(country), country)
+
+    def test_names_are_shown_in_arabic_and_brands_sharing_one_are_told_apart(self):
+        shown = catalog.names("tire")
+        self.assertIn("ميشلان", shown)
+        self.assertIn("كندا (Kenda)", shown)
+        self.assertIn("كندا (Canada)", shown)
+        self.assertNotIn("كندا", shown)
+        self.assertEqual(catalog.find("tire", "كندا (Kenda)").brand, "Kenda")
+        self.assertEqual(catalog.find("tire", "Canada").display, "كندا (Canada)")
+        self.assertEqual([n for n in shown if "(" in n].__len__(), 2)
 
     def test_search_finds_a_brand_by_its_listed_or_arabic_name_and_by_part(self):
         key = catalog.search_key
@@ -65,8 +79,9 @@ class CatalogRulesTest(unittest.TestCase):
     def test_accessory_and_service_get_no_country_data_but_accessory_may_use_listed_brands(self):
         self.assertIsNone(catalog.find("accessory", "Michelin"))
         self.assertIsNone(catalog.find("service", "Michelin"))
-        self.assertIn("Michelin", catalog.names("accessory"))
-        self.assertIn("Varta", catalog.names("accessory"))
+        self.assertIn("ميشلان", catalog.names("accessory"))
+        self.assertIn("فارتا", catalog.names("accessory"))
+        self.assertNotIn("Varta", catalog.names("accessory"))          # the Latin name is for searching only
         self.assertEqual(len(catalog.names("accessory")), len(set(map(norm_ar, catalog.names("accessory")))))
 
 
@@ -103,7 +118,7 @@ class StoredBrandsTest(unittest.TestCase):
                 self.tire(f"T-{saved}", saved)
                 choices = items.brand_choices(self.con, "tire")
                 self.assertIn(saved, choices)
-                self.assertEqual(len([c for c in choices if catalog.listed_name(c) == "Michelin"]), 1)
+                self.assertEqual(len([c for c in choices if catalog.listed_name(c) == "ميشلان"]), 1)
                 self.con.execute("DELETE FROM item_attrs")
                 self.con.execute("DELETE FROM items")
 

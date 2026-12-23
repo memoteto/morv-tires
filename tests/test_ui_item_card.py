@@ -400,10 +400,10 @@ class ItemCardTest(unittest.TestCase):
     def test_a_listed_brand_fills_only_its_confirmed_country_and_never_the_manufacturing_country(self):
         for kind, brand, brand_country in (
                 ("tire", "Triangle", "الصين"), ("tire", "ميشلان", "فرنسا"), ("tire", "Bridgestone", "اليابان"),
-                ("tire", "Apollo", ""),               # not proven in the catalogue
+                ("tire", "Apollo", ""),               # not stated anywhere
                 ("tire", "كندا", ""),                 # two brands share this Arabic name: not stated
-                ("tire", "Kenda", ""), ("tire", "CEAT", ""),
-                ("battery", "فارتا", ""), ("tire", "Michelin", "فرنسا")):
+                ("tire", "كندا (Kenda)", "تايوان"), ("tire", "Canada", ""), ("tire", "CEAT", ""),
+                ("battery", "فارتا", "ألمانيا"), ("tire", "Michelin", "فرنسا")):
             with self.subTest(brand=brand):
                 dlg = self.card(kind, 1366, 768)
                 self.pick_brand(dlg, brand)
@@ -423,10 +423,11 @@ class ItemCardTest(unittest.TestCase):
         self.assertEqual(dlg.widgets["origin"].text(), "بلد غير موجود في القائمة")
 
     def test_brand_search_is_instant_in_arabic_and_english_and_lists_the_kind_only(self):
-        for kind, cases in (("battery", (("فار", "Varta"), ("var", "Varta"), ("varta", "Varta"), ("Varta", "Varta"),
-                                         ("bosch", "Bosch"), ("Bosch", "Bosch"), ("بوش", "Bosch"))),
-                            ("tire", (("Michelin", "Michelin"), ("mich", "Michelin"), ("ميشل", "Michelin"),
-                                      ("Bridgestone", "Bridgestone"), ("كندا", "Kenda"), ("كندا", "Canada")))):
+        for kind, cases in (("battery", (("فار", "فارتا"), ("var", "فارتا"), ("varta", "فارتا"), ("Varta", "فارتا"),
+                                         ("bosch", "بوش"), ("Bosch", "بوش"), ("بوش", "بوش"))),
+                            ("tire", (("Michelin", "ميشلان"), ("mich", "ميشلان"), ("ميشل", "ميشلان"),
+                                      ("Bridgestone", "بريدجستون"), ("كندا", "كندا (Kenda)"),
+                                      ("Canada", "كندا (Canada)")))):
             completer = self.card(kind, 1366, 768).widgets["brand"].completer()
             for text, expected in cases:
                 with self.subTest(kind=kind, text=text):
@@ -434,7 +435,7 @@ class ItemCardTest(unittest.TestCase):
                     shown = [completer.completionModel().index(i, 0).data() for i in range(completer.completionCount())]
                     self.assertIn(expected, shown)
         completer = self.card("battery", 1366, 768).widgets["brand"].completer()
-        completer.setCompletionPrefix("Michelin")
+        completer.setCompletionPrefix("ميشلان")
         self.assertEqual(completer.completionCount(), 0)          # a tyre brand is not offered for a battery
 
     def test_changing_the_brand_replaces_only_the_country_the_dialog_filled(self):
@@ -510,6 +511,32 @@ class ItemCardTest(unittest.TestCase):
                     self.assertEqual(len(rows), 1)
                     self.assertTrue(all(any(w.isAncestorOf(dlg.widgets[k]) for w in rows[0]) for k in keys))
 
+    def test_required_countries_stay_in_the_main_form_for_every_kind_and_size(self):
+        from morv.infra import items
+
+        for key in ("brand_country", "origin"):
+            items.set_field(self.con, self.session.user, "common", key, required=True)
+        for kind in ("tire", "battery", "accessory"):
+            for width, height in SIZES:
+                with self.subTest(kind=kind, size=(width, height)):
+                    dlg = self.card(kind, width, height)
+                    for key in ("brand", "brand_country", "origin"):
+                        self.assertTrue(dlg.widgets[key].isVisibleTo(dlg), key)
+                    if dlg.fold_toggle is not None:
+                        self.assertFalse(dlg.fold_toggle.isChecked())
+
+    def test_a_region_is_shown_as_information_and_never_as_a_country_choice(self):
+        dlg = self.card("battery", 1366, 768)
+        hint = dlg.widgets["origin"].placeholderText()
+        self.pick_brand(dlg, "فارتا")
+        origin = dlg.widgets["origin"]
+        self.assertIn("الاتحاد الأوروبي", origin.placeholderText())
+        self.assertEqual(origin.text(), "")
+        model = origin.completer().model()
+        self.assertNotIn("الاتحاد الأوروبي", [model.item(i).text() for i in range(model.rowCount())])
+        self.pick_brand(dlg, "بوش")
+        self.assertEqual(origin.placeholderText(), hint)
+
     def test_accessory_keeps_its_notes_in_the_main_form(self):
         dlg = self.card("accessory", 1366, 768)
         self.assertTrue(dlg.widgets["notes"].isVisibleTo(dlg))
@@ -520,8 +547,8 @@ class ItemCardTest(unittest.TestCase):
         self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()), ("", ""))
         names = [dlg.widgets["brand"].completer().model().item(i).text()
                  for i in range(dlg.widgets["brand"].completer().model().rowCount())]
-        self.assertIn("Michelin", names)
-        self.assertIn("Varta", names)
+        self.assertIn("ميشلان", names)
+        self.assertIn("فارتا", names)
         self.assertNotIn("brand", self.card("service", 1366, 768).widgets)
 
     def test_country_fields_follow_the_field_settings(self):
