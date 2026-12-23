@@ -112,6 +112,9 @@ FEATURE_SLOT = {
     "inventory.defective.repair": "record_actions",
     "inventory.defective.sell": "record_actions",
     "inventory.defective.supplier_return": "record_actions",
+    "inventory.old_goods.sell": "record_actions",
+    "pos.trade_in.receive": "invoice_fields",
+    "sale.return.old_goods": "dialog_fields",
 }
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
@@ -125,6 +128,7 @@ LIST_HOSTS = {
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
     ("defective_page", "DefectivePage"): "inventory",
+    ("old_goods_page", "OldGoodsPage"): "inventory",
     ("customers_page", "CustomersPage"): "customers",
     ("suppliers_page", "SuppliersPage"): "suppliers",
     ("installments_page", "ContractsPage"): "installments",

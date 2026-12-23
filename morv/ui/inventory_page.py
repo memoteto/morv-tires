@@ -11,12 +11,16 @@ from morv.infra.items import Item
 from morv.ui import tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.defective_page import DefectivePage, can_view as can_view_defective
+from morv.ui.old_goods_page import OldGoodsPage, can_view as can_view_old_goods
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
 from morv.ui.widgets import (Notice, ask, field, ltr_edit, muted, muted_icon, primary_button,
                              search_completer, searchable_edit)
+
+
+OLD_GOODS_TITLE = "المخزون القديم"
 
 
 class InventoryPage(QWidget):
@@ -26,6 +30,7 @@ class InventoryPage(QWidget):
         self.lots_tab: "LotsPage | None" = None
         self.stock_tab: "StockPage | None" = None
         self.defective_tab: "DefectivePage | None" = None
+        self.old_goods_tab: "OldGoodsPage | None" = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 16, 24, 16)
         self.tabs = QTabWidget()
@@ -36,6 +41,8 @@ class InventoryPage(QWidget):
         self.tabs.addTab(QWidget(), muted_icon("check"), "الجرد والتسويات")
         if can_view_defective(session):
             self.tabs.addTab(QWidget(), muted_icon("alert"), "المخزون المعيب")
+        if can_view_old_goods(session):
+            self.tabs.addTab(QWidget(), muted_icon("inventory"), OLD_GOODS_TITLE)
         self.tabs.currentChanged.connect(self._refresh_tab)
         lay.addWidget(self.tabs)
 
@@ -59,6 +66,14 @@ class InventoryPage(QWidget):
             self.tabs.removeTab(2)
             self.tabs.insertTab(2, self.stock_tab, muted_icon("check"), "الجرد والتسويات")
             self.tabs.setCurrentIndex(2)
+            self.tabs.currentChanged.connect(self._refresh_tab)
+            return
+        if index >= 3 and self.old_goods_tab is None and self.tabs.tabText(index) == OLD_GOODS_TITLE:
+            self.tabs.currentChanged.disconnect(self._refresh_tab)
+            self.old_goods_tab = OldGoodsPage(self._session)
+            self.tabs.removeTab(index)
+            self.tabs.insertTab(index, self.old_goods_tab, muted_icon("inventory"), OLD_GOODS_TITLE)
+            self.tabs.setCurrentIndex(index)
             self.tabs.currentChanged.connect(self._refresh_tab)
             return
         if index == 3 and self.defective_tab is None:

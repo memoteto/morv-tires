@@ -596,7 +596,7 @@ def partner_statement(con, account: str, start: str, end: str) -> Table:
                  table.headers, table.kinds, table.rows, table.stretch)
 
 
-SOURCE_TEXT = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
                "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
                "customer_receipt": "سند قبض",
@@ -1323,6 +1323,7 @@ _VAT_RECONCILIATION = """
             SELECT e.id, 'sale' AS kind, s.number AS document, 0 AS input_vat, s.tax_total AS output_vat
             FROM sales s JOIN period_entries e
                 ON e.id=s.journal_entry_id AND e.source_type='sale' AND e.source_id=s.id
+            --OLD_GOODS_ARM--
             UNION ALL
             SELECT e.id, 'sale_return', r.number, 0, -r.tax_total
             FROM sale_returns r JOIN period_entries e
@@ -1370,6 +1371,20 @@ _VAT_RECONCILIATION = """
 """
 
 
+def _vat_reconciliation(con) -> str:
+    """The document query; the old-goods arm exists only once its table does (older fixtures lack it)."""
+    present = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='old_goods_sales'").fetchone()
+    return _VAT_RECONCILIATION.replace("--OLD_GOODS_ARM--\n", _OLD_GOODS_VAT_ARM if present else "")
+
+
+_OLD_GOODS_VAT_ARM = """            UNION ALL
+            SELECT e.id, 'old_goods_sale', g.number, 0, g.tax_total
+            FROM old_goods_sales g JOIN period_entries e
+                ON e.id=g.journal_entry_id AND e.source_type='old_goods_sale' AND e.source_id=g.id
+            WHERE g.tax_total > 0
+"""
+
+
 def vat(con, start: str, end: str) -> Table:
     """Posted VAT in normal account signs: input debit-positive, output credit-positive.
 
@@ -1377,7 +1392,7 @@ def vat(con, start: str, end: str) -> Table:
     movements are visible, never assumed to be tax payments or netted into document VAT.
     """
     start, end = _range(start, end)
-    data = con.execute(_VAT_RECONCILIATION + """
+    data = con.execute(_vat_reconciliation(con) + """
         SELECT kind, sum(i), sum(o), sum(bad) FROM paired GROUP BY kind
         UNION ALL
         SELECT 'opening', coalesce(sum(i),0), coalesce(sum(o),0), 0
@@ -1393,7 +1408,8 @@ def vat(con, start: str, end: str) -> Table:
     purchase, purchase_return, reversal = (get(k)[0] for k in
                                            ("purchase", "purchase_return", "purchase_reversal"))
     interest = get("installment_interest")[1]
-    net_o = sale + sale_return + interest
+    old_goods_tax = get("old_goods_sale")[1]
+    net_o = sale + sale_return + interest + old_goods_tax
     net_i = purchase + purchase_return + reversal
     period_i = sum(v[0] for k, v in groups.items() if k != "opening")
     period_o = sum(v[1] for k, v in groups.items() if k != "opening")
@@ -1407,6 +1423,7 @@ def vat(con, start: str, end: str) -> Table:
         ("head", ("ضريبة المخرجات", "")),
         ("line", ("ضريبة المبيعات", sale)),
         ("line", ("ضريبة مرتجعات البيع", sale_return)),
+        *([("line", ("ضريبة بيع القديم", old_goods_tax))] if old_goods_tax or "old_goods_sale" in groups else []),
         *([("line", ("ضريبة فوائد التقسيط", interest))] if interest or "installment_interest" in groups else []),
         ("total", ("صافي ضريبة المخرجات", net_o)),
         ("head", ("ضريبة المدخلات القابلة للخصم", "")),
@@ -1440,7 +1457,7 @@ def vat(con, start: str, end: str) -> Table:
 def vat_differences(con, start: str, end: str) -> Table:
     """Explain the same posted-entry exceptions as VAT, without offsetting different accounts."""
     start, end = _range(start, end)
-    exceptions = con.execute(_VAT_RECONCILIATION + """
+    exceptions = con.execute(_vat_reconciliation(con) + """
         SELECT e.entry_date, e.id, e.source_type, e.source_id, p.kind, p.document,
             p.expected_i, p.expected_o, p.i, p.o
         FROM paired p JOIN period_entries e ON e.id=p.id

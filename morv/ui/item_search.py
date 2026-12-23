@@ -50,12 +50,15 @@ class _ItemPopup(QFrame):
         self._layout.setSpacing(2)
         self._result_count = 0
 
-    def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None) -> None:
+    def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None,
+                     extra=None) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
         price_labels, stock_labels = [], []
+        if extra is not None:
+            self._layout.addWidget(self._extra_button(*extra))
         for row in rows[:8]:
             item_id, kind, _code, name = row[0], row[1], row[2], row[3]
             spec = _extra_spec(name, row[4])
@@ -110,7 +113,28 @@ class _ItemPopup(QFrame):
             new_btn.clicked.connect(on_new)
             self._layout.addWidget(new_btn)
         self.selected = -1
-        self._result_count = min(8, len(rows))
+        self._result_count = min(8, len(rows)) + (extra is not None)
+
+    @staticmethod
+    def _extra_button(label, on_click):
+        """A non-item result (for example receiving old goods) shaped like an item row."""
+        btn = QPushButton()
+        btn.setFlat(True)
+        btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        btn.setFixedHeight(50)
+        btn.setObjectName("itemResult")
+        btn.setCheckable(True)
+        inner = QHBoxLayout(btn)
+        inner.setContentsMargins(8, 4, 8, 4)
+        ic = QLabel()
+        ic.setPixmap(icons.icon("inventory", ICON_MUTED, 18).pixmap(18, 18))
+        name_lbl = wrapping_line_label(label)
+        name_lbl.setObjectName("cardTitle")
+        name_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        inner.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+        inner.addWidget(name_lbl, 1)
+        btn.clicked.connect(on_click)
+        return btn
 
     def _row_metrics(self, button):
         inner = button.layout()
@@ -200,8 +224,9 @@ class _ItemPopup(QFrame):
 
 
 class ItemSearch(QLineEdit):
-    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True):
+    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None):
         super().__init__(form)
+        self.extra = extra         # (keyword, label, callback) for a non-item result such as old goods
         self.form = form
         self.on_pick = on_pick
         self.allow_new = allow_new
@@ -244,11 +269,21 @@ class ItemSearch(QLineEdit):
         balances = (inventory.on_hand_many(self.form.session.con,
                                            (row[0] for row in rows if row[1] in item_kinds.STOCKED))
                     if self.sale_price is not None else {})
+        extra = self._extra_result(query)
         self.popup.show_results(rows, self.pick, self.new_item if self.allow_new else None, query,
-                                sale_price=self.sale_price, balances=balances)
-        if not rows and not self.allow_new:
+                                sale_price=self.sale_price, balances=balances, extra=extra)
+        if not rows and not self.allow_new and extra is None:
             return
         self.popup.place_below_or_above(self)
+
+    def _extra_result(self, query):
+        if self.extra is None:
+            return None
+        keyword, label, callback = self.extra
+        word, text = norm_ar(keyword), norm_ar(query)
+        if len(text) < 2 or not (word.startswith(text) or text.startswith(word)):
+            return None
+        return label, lambda: (self.clear(), self.close_results(), callback())
 
     def pick(self, item_id, kind, name):
         self.clear()

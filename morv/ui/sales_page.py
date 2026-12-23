@@ -5,7 +5,8 @@ from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import sale_view, whatsapp_returns
+from morv.core import old_goods as old_rules
+from morv.infra import old_goods, sale_view, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
@@ -84,6 +85,11 @@ class SalesPage(ListPage):
         self.summary_details(details)
         self.summary_section("وسائل الدفع", "cash")
         self.summary_details([(PAYMENT_LABELS.get(p[0], p[0]), ltr(fmt(p[1]))) for p in inv.payments])
+        received = old_goods.for_sale(self.session.con, row_id)
+        if received:
+            self.summary_section("القديم المستلم", "inventory")
+            self.summary_details([(f"{old_rules.CATEGORIES[c]} · {d} × {ltr(str(q))}", ltr(fmt(v)))
+                                  for c, d, q, v in received])
         self.summary_section("تفاصيل الأصناف", "tire")
         headers = ["الصنف", "الكمية", "سعر الوحدة", "الإجمالي"]
         rows = [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)),

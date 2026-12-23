@@ -5,12 +5,12 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
 
-from morv.core import item_kinds, sales_rules as rules, tax
+from morv.core import item_kinds, old_goods as old_rules, sales_rules as rules, tax
 from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
 from morv.infra import customer_receipts, defective_disposals, inventory, ledger, lot_prices, settings
-from morv.infra import document_seals
+from morv.infra import document_seals, old_goods
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
 
@@ -232,7 +232,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
               payments: list, sale_date: str | None = None, invoice_discount: int = 0,
               odometer: int | None = None, vehicle_plate: str | None = None,
               notes: str | None = None, prices_tax_inclusive: bool | None = None,
-              expected_totals: SaleTotals | None = None) -> PostedSale:
+              expected_totals: SaleTotals | None = None, trade_ins: list | None = None) -> PostedSale:
     if by is None or not has_permission(con, by, "sales.post"):
         raise SaleError("لا تملك صلاحية ترحيل فواتير البيع")
     key = (request_key or "").strip()
@@ -249,12 +249,16 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
     if prices_tax_inclusive is not None and type(prices_tax_inclusive) is not bool:
         raise SaleError("طريقة أسعار الضريبة غير صحيحة")
     plate = (vehicle_plate or "").strip() or None
+    trade_ins = list(trade_ins or [])
     payments = [p if isinstance(p, Payment) else Payment(*p) for p in payments]
     with transaction(con):
         if by is None or not has_permission(con, by, "sales.post"):
             raise SaleError("لا تملك صلاحية ترحيل فواتير البيع")
         shaped = _shape(lines)
         h = _payload_hash(customer_id, day, shaped, payments, invoice_discount, odometer, plate)
+        if trade_ins:
+            h = hashlib.sha256(json.dumps([h, [[t.category, t.description.strip(), t.qty, t.value] for t in trade_ins]],
+                                          ensure_ascii=False).encode("utf-8")).hexdigest()
         old = con.execute("SELECT id, number, total, payload_hash FROM sales WHERE request_key=?", (key,)).fetchone()
         vat_hash = (_vat_payload_hash(h, prices_tax_inclusive)
                     if prices_tax_inclusive is not None else None)
@@ -274,8 +278,20 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
         total = totals.total
         if totals.tax_enabled:
             h = vat_hash
+        trade_value = 0
+        if trade_ins:
+            try:
+                old_goods.require_permission(con, by)
+            except old_rules.OldGoodsError as e:
+                raise SaleError(str(e)) from e
+            if any(p.method in ("credit", "installment") for p in payments):
+                raise SaleError("القديم لا يُجمع مع الآجل أو التقسيط في هذه النسخة")
+            try:
+                trade_value = old_rules.check_trade_ins(trade_ins, total)
+            except old_rules.OldGoodsError as e:
+                raise SaleError(str(e)) from e
         try:
-            rules.check_payments(total, payments)
+            rules.check_payments(total - trade_value, payments)
         except SaleRuleError as e:
             raise SaleError(str(e)) from e
         if any(ln.defective for ln in shaped):
@@ -292,6 +308,8 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
             acc = rules.REVENUE_ACCOUNT[kinds[ln.item_id]]
             revenue[acc] = revenue.get(acc, 0) + amounts.revenue
         debit = [(rules.PAYMENT_ACCOUNT[p.method], p.amount, 0) for p in payments]
+        if trade_value:
+            debit.append((old_rules.STOCK_ACCOUNT, trade_value, 0))
         credit = [(acc, 0, amt) for acc, amt in sorted(revenue.items()) if amt]
         if totals.tax_total:
             credit.append(("2350", 0, totals.tax_total))
@@ -357,6 +375,8 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
         for p in payments:
             con.execute("INSERT INTO sale_payments (sale_id, method, amount, received, reference) VALUES (?,?,?,?,?)",
                         (sale_id, p.method, p.amount, p.received, (p.reference or "").strip() or None))
+        if trade_ins:
+            old_goods.record_in_tx(con, by, sale_id, number, trade_ins)
         audit(con, by, "sale.post", "sale", sale_id,
               f"{number} · {total}" + ("".join(f" · {n}" for n in notes_audit)))
         document_seals.seal(con, "sale", sale_id)

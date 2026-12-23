@@ -10,6 +10,7 @@ from morv.ui.guidance_dialog import refuse
 from morv.core import return_rules
 from morv.core.money import fmt
 from morv.core.text import ltr
+from morv.infra import old_goods
 from morv.infra.logs import log
 from morv.infra.sale_returns import ReturnError, ReturnLineIn, post_return, preview_installment_refund
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
@@ -165,10 +166,16 @@ class SaleReturnDialog(DocumentTableDialog):
         self.refund.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.refund.setMinimumContentsLength(12)
         self.note = ltr_edit("ملاحظة (اختيارية)")
-        self.body.addWidget(self.fields([
-            ("تاريخ المرتجع *", self.return_date), ("سبب المرتجع *", self.reason),
-            ("طريقة الرد", self.refund), ("ملاحظة", self.note),
-        ]))
+        entries = [("تاريخ المرتجع *", self.return_date), ("سبب المرتجع *", self.reason),
+                   ("طريقة الرد", self.refund), ("ملاحظة", self.note)]
+        self.old_goods = None
+        self._old_choice = old_goods.return_choice(session.con, sale.id)
+        if self._old_choice:
+            self.old_goods = QComboBox()
+            self.old_goods.addItem(f"رد قيمة القديم ({ltr(fmt(self._old_choice[0]))})", "value")
+            self.old_goods.addItem("رد القديم بعينه", "item")
+            entries.append(("القديم المستلم", self.old_goods))
+        self.body.addWidget(self.fields(entries))
 
         self.add_quantity_toolbar("أصناف الفاتورة", "حدّد الكمية مباشرة في الجدول")
 
@@ -200,6 +207,8 @@ class SaleReturnDialog(DocumentTableDialog):
         self.post_btn = self.add_footer("اعتماد المرتجع", self.post)
         self.model.dataChanged.connect(self._refresh_total)
         self.refund.currentIndexChanged.connect(self._refresh_total)
+        if self.old_goods is not None:
+            self.old_goods.currentIndexChanged.connect(self._refresh_total)
         self.return_date.textChanged.connect(self._refresh_total)
         self._refresh_total()
 
@@ -215,9 +224,23 @@ class SaleReturnDialog(DocumentTableDialog):
         self.before_tax_label.setText(ltr(fmt(total - tax)))
         self.tax_label.setText(ltr(fmt(tax)))
         self.total_label.setText(ltr(fmt(total)) + " جنيه")
+        if self.old_goods is not None:
+            # The item itself can go back only with a whole-invoice return of untouched old goods.
+            share = old_goods.return_share(self.session.con, self.sale.id, total) if total else 0
+            self.old_goods.setItemText(0, f"رد قيمة القديم ({ltr(fmt(share))})")
+            self.old_goods.setItemText(1, "رد القديم بعينه")
+            can_item = self._old_choice[1] and total == self.sale.total
+            self.old_goods.model().item(1).setEnabled(can_item)
+            if not can_item and self.old_goods.currentData() == "item":
+                self.old_goods.setCurrentIndex(0)
         if self.refund.currentData() != "installment":
-            self.refund_breakdown.setText(
-                f"عدد الأصناف المرتجعة: {ltr(str(len(amounts)))}\nطريقة الرد: {self.refund.currentText()}")
+            text = f"عدد الأصناف المرتجعة: {ltr(str(len(amounts)))}\nطريقة الرد: {self.refund.currentText()}"
+            if self.old_goods is not None and amounts:
+                back = self.old_goods.currentData() == "item"
+                text += (f"\nقيمة القديم في هذا المرتجع: {ltr(fmt(share))} — "
+                         + ("يُرد القديم بعينه" if back else f"تُرد قيمته بوسيلة الرد: {self.refund.currentText()}")
+                         + f"\nالمبلغ الذي سيُرد للعميل: {ltr(fmt(total - share if back else total))} ج.م")
+            self.refund_breakdown.setText(text)
             self.post_btn.setEnabled(bool(amounts) and not self._busy)
             return
         if not amounts:
@@ -256,7 +279,8 @@ class SaleReturnDialog(DocumentTableDialog):
                 self.session.con, self.session.user, request_key=self._request_key, sale_id=self.sale.id,
                 lines=self.lines, reason=self.reason.currentText(), refund_method=self.refund.currentData(),
                 return_date=self.return_date.text().strip(), notes=self.note.text().strip() or None,
-                expected_amounts=self.model.expected_amounts())
+                expected_amounts=self.model.expected_amounts(),
+                old_goods_handling=self.old_goods.currentData() if self.old_goods is not None else None)
         except ReturnError as exc:
             refuse(self, f"لم يُرحَّل المرتجع: {exc}", "تعذّر اعتماد المرتجع")
         except Exception:
