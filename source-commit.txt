@@ -1,0 +1,5 @@
+source_ref=phase-item-card
+source_sha=4ba5649944ef04d30240a46da2193c723ef57d6f
+checkout_sha=2c4f0776c5f197980c0ffc7ea3065b32dd6fd294
+run_id=51281881707
+run_attempt=1
