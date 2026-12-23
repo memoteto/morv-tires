@@ -516,12 +516,22 @@ class PackedFields(QWidget):
             natural = max(widget.minimumWidth(), widget.minimumSizeHint().width())
             return natural if widget in compact else max(minimums.get(widget, minimum_width), natural)
 
+        def group_width(start):
+            """Width of the run of checkboxes starting here, so a group of options is not split."""
+            end = start
+            while end < len(fields) and fields[end] in compact:
+                end += 1
+            return sum(need(w) for w in fields[start:end]) + gap * (end - start - 1)
+
         def pack(cap):
             rows, row, used, plain = [], [], 0, 0
-            for widget in fields:
+            for index, widget in enumerate(fields):
                 extra = need(widget) + (gap if row else 0)
                 is_compact = widget in compact
-                if row and (used + extra > width or (cap and not is_compact and plain >= cap)):
+                starts_group = is_compact and (index == 0 or fields[index - 1] not in compact)
+                group_overflows = starts_group and used + gap + group_width(index) > width >= group_width(index)
+                if row and (used + extra > width or group_overflows
+                            or (cap and not is_compact and plain >= cap)):
                     rows.append(row)
                     row, used, plain, extra = [], 0, 0, need(widget)
                 row.append(widget)

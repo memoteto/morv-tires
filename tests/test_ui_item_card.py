@@ -72,20 +72,21 @@ class ItemCardTest(unittest.TestCase):
 
         dlg = self.card("tire", 1366, 768)
         self.assertIsNotNone(dlg.fold_toggle)
-        self.assertTrue(dlg.widgets["rf"].isHidden() or not dlg.widgets["rf"].isVisibleTo(dlg))
+        self.assertTrue(dlg.widgets["rf"].isVisibleTo(dlg), "a popular field is part of the main form")
+        self.assertFalse(dlg.widgets["tread"].isVisibleTo(dlg))
         dlg.fold_toggle.setChecked(True)
         self.app.processEvents()
-        self.assertTrue(dlg.widgets["rf"].isVisibleTo(dlg))
+        self.assertTrue(dlg.widgets["tread"].isVisibleTo(dlg))
         dlg.widgets["rf"].setChecked(True)
         dlg.widgets["tread"].setText("8")
         dlg.fold_toggle.setChecked(False)
         self.assertEqual((dlg.widgets["rf"].isChecked(), dlg.widgets["tread"].text()), (True, "8"))
         item = items.create(self.con, self.session.user, items.Item(
             None, "tire", "TR-FOLD-1", "إطار مختبر", "", "Brand", "", 1000, 900, 800, 0, "", True,
-            {"size": "205/55R16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial", "rf": "1"}))
+            {"size": "205/55R16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial", "tread": "8"}))
         edit = self.card("tire", 1366, 768, items.get(self.con, item.id))
         self.assertTrue(edit.fold_toggle.isChecked())
-        self.assertTrue(edit.widgets["rf"].isChecked())
+        self.assertEqual(edit.widgets["tread"].text(), "8")
 
     def test_examples_are_marked_and_never_saved_as_values(self):
         dlg = self.card("battery", 1366, 768)
