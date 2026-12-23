@@ -185,6 +185,15 @@ _ROWS = (
 
 # Latin spellings, used only to find a brand while typing; the stored brand stays as written.
 _LATIN = {
+    'أدفانس': 'Advance',
+    'باور كينج': 'Power King',
+    'ديلنتي': 'Delinte',
+    'رود إكس': 'RoadX',
+    'لاند سيل': 'Landsail',
+    'لاند سبايدر': 'Landspider',
+    'مايلستون': 'Milestone',
+    'سونار': 'Sonar',
+    'بلاك هوك': 'Blackhawk',
     'ميشلان': 'Michelin',
     'بيريللي': 'Pirelli',
     'بريدجستون': 'Bridgestone',
@@ -228,7 +237,6 @@ _LATIN = {
     'نانكانج': 'Nankang',
     'جود رايد': 'Goodride',
     'زيتيكس': 'Zeetex',
-    'كندا': 'Kenda',
     'رودستون': 'Roadstone',
     'أرمسترونج': 'Armstrong',
     'ديستون': 'Deestone',
@@ -255,13 +263,8 @@ class BrandEntry:
     kind: str
     brand: str
     brand_country: str      # empty when the file does not confirm it
-    made_in: tuple          # manufacturing countries named by the file
-    general: bool           # the file describes the brand's factories in general, not one product
-
-    @property
-    def auto_made_in(self) -> str:
-        """The one country that may be filled automatically: a single, plainly confirmed one."""
-        return self.made_in[0] if len(self.made_in) == 1 and not self.general else ""
+    made_in: tuple          # manufacturing countries the file names; only suggestions, never filled in
+    ambiguous: bool = False  # the file lists the same name twice with different rows
 
 
 def parse_countries(raw: str) -> tuple[tuple, bool]:
@@ -277,24 +280,18 @@ def _brand_country(raw: str) -> str:
     return "" if "(" in text else text      # a bracketed note means the file does not state it plainly
 
 
-def _merge(first: BrandEntry, second: BrandEntry) -> BrandEntry:
-    """Same brand twice in the file: keep what is stated; a conflict is left unconfirmed."""
-    def pick(a, b):
-        return a or b if not (a and b and a != b) else ""
-
-    made_in = first.made_in if not second.made_in or first.made_in == second.made_in else (
-        second.made_in if not first.made_in else ())
-    general = first.general or second.general
-    return BrandEntry(first.kind, first.brand, pick(first.brand_country, second.brand_country), made_in, general)
+def _ambiguous(first: BrandEntry) -> BrandEntry:
+    """The same name twice in the file may be two brands: nothing is stated for it."""
+    return BrandEntry(first.kind, first.brand, "", (), True)
 
 
 def _build() -> dict:
     kinds = {"tire": {}, "battery": {}}
     for kind, brand, brand_country, made_in in _ROWS:
-        countries, general = parse_countries(made_in)
-        entry = BrandEntry(kind, brand, _brand_country(brand_country), countries, general)
+        countries, _general = parse_countries(made_in)
+        entry = BrandEntry(kind, brand, _brand_country(brand_country), countries)
         key = norm_ar(brand)
-        kinds[kind][key] = _merge(kinds[kind][key], entry) if key in kinds[kind] else entry
+        kinds[kind][key] = _ambiguous(entry) if key in kinds[kind] else entry
     return kinds
 
 

@@ -373,6 +373,17 @@ def country_choices(con) -> list[str]:
     return sorted(chosen.values(), key=norm_ar)
 
 
+def brand_history(con, kind: str, brand: str) -> tuple[str, list[str]]:
+    """Saved countries of a brand: its own if all agree, manufacturing ones by use."""
+    rows = con.execute(
+        "SELECT a.field_key, a.value, count(*) FROM items i JOIN item_attrs a ON a.item_id = i.id "
+        "WHERE i.kind=? AND i.brand=? COLLATE NOCASE AND a.field_key IN ('brand_country','origin') "
+        "AND trim(a.value)<>'' GROUP BY a.field_key, a.value ORDER BY count(*) DESC, a.value",
+        (kind, (brand or "").strip())).fetchall()
+    countries = [value for key, value, _n in rows if key == "brand_country"]
+    return (countries[0] if len(countries) == 1 else ""), [value for key, value, _n in rows if key == "origin"]
+
+
 def next_seq(con, kind: str) -> int:
     return con.execute("SELECT count(*)+1 FROM items WHERE kind=?", (kind,)).fetchone()[0]
 

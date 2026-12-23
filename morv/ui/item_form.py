@@ -3,7 +3,8 @@ from dataclasses import dataclass
 
 IDENTITY = ("name", "code", "barcode")
 PRICES = ("price_retail", "price_wholesale", "price_super")
-EVERYDAY = ("model", "brand_country", "origin", "min_qty")
+EVERYDAY = ("model", "min_qty")
+GROUP = ("brand", "brand_country", "origin")      # the brand and its countries are read and filled together
 LEAD = ("size", "volt", "cat", "ah", "brand")
 # Optional fields most used per kind, shown only while they fit the main form's row budget.
 POPULAR = {"tire": ("xl", "rf", "tl", "season"), "battery": ("term", "rc"),
@@ -33,6 +34,7 @@ class FormPlan:
     everyday: tuple    # optional fields that stay visible
     popular: tuple     # most used optional fields of the kind; the dialog shows as many as fit
     folded: tuple      # optional extras shown on request
+    group: tuple = ()  # the brand with its countries, one region; empty when fewer than two are shown
 
 
 def plan(fields, kind: str = "") -> FormPlan:
@@ -47,13 +49,14 @@ def plan(fields, kind: str = "") -> FormPlan:
         return picked
 
     identity, prices = take(IDENTITY), take(PRICES)
+    group = take(GROUP) if sum(k in by_key for k in GROUP) > 1 else ()
     required = [k for k in keys if by_key[k].required and k not in used]
     required.sort(key=lambda k: LEAD.index(k) if k in LEAD else len(LEAD))      # stable: config order otherwise
     specs = take(required)
     everyday = take(EVERYDAY)
     popular = take(POPULAR.get(kind, ()))
     folded = take(sorted(keys, key=lambda k: (k == "notes", by_key[k].kind == "common")))      # notes last
-    return FormPlan(specs, identity, prices, everyday, popular, folded)
+    return FormPlan(specs, identity, prices, everyday, popular, folded, group)
 
 
 def example(kind: str, key: str, stored: str) -> str:

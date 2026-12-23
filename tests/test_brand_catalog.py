@@ -8,6 +8,7 @@ from pathlib import Path
 
 from morv.core import brand_catalog as catalog
 from morv.core import validate
+from morv.core.text import norm_ar
 from morv.infra import items, users
 from morv.infra.db import migrator
 from morv.infra.db.bootstrap import open_main_db
@@ -21,31 +22,25 @@ class CatalogRulesTest(unittest.TestCase):
         self.assertEqual(catalog.parse_countries("الهند، المكسيك (مصانع العلامة)"), (("الهند", "المكسيك"), True))
         self.assertEqual(catalog.parse_countries(""), ((), False))
 
-    def test_the_file_is_complete_and_duplicates_merge_without_inventing_data(self):
+    def test_the_file_is_complete_and_a_repeated_name_is_left_unstated(self):
         self.assertEqual(len(catalog._ROWS), 176)
-        merged = catalog.find("tire", "كندا")
-        self.assertEqual((merged.brand_country, merged.made_in), ("تايوان", ("تايوان",)))
-        self.assertEqual(len(catalog.names("tire")) + len(catalog.names("battery")),
-                         len(catalog._ROWS) - 1)
+        repeated = catalog.find("tire", "كندا")
+        self.assertEqual((repeated.brand_country, repeated.made_in, repeated.ambiguous), ("", (), True))
+        self.assertEqual(len(catalog.names("tire")) + len(catalog.names("battery")), len(catalog._ROWS) - 1)
+        self.assertEqual([e.brand for t in catalog._ENTRIES.values() for e in t.values() if e.ambiguous], ["كندا"])
 
-    def test_only_a_single_plainly_confirmed_country_fills_automatically(self):
-        for kind, table in catalog._ENTRIES.items():
-            for entry in table.values():
-                with self.subTest(kind=kind, brand=entry.brand):
-                    if entry.auto_made_in:
-                        self.assertEqual((len(entry.made_in), entry.general), (1, False))
-                    if entry.general or len(entry.made_in) != 1:
-                        self.assertEqual(entry.auto_made_in, "")
-        self.assertEqual(catalog.find("tire", "ويندا").auto_made_in, "الصين")
-        self.assertEqual(catalog.find("tire", "ميشلان").auto_made_in, "")                  # several countries
-        self.assertEqual(catalog.find("tire", "أبولو").auto_made_in, "")                   # general factories
-        self.assertEqual(catalog.find("battery", "أبولو").auto_made_in, "تركيا")           # other kind, own row
-        self.assertEqual(catalog.find("tire", "أجيت").auto_made_in, "")                    # nothing confirmed
+    def test_manufacturing_countries_are_suggestions_only(self):
+        self.assertFalse(hasattr(catalog.BrandEntry, "auto_made_in"))
+        self.assertEqual(catalog.find("tire", "ويندا").made_in, ("الصين",))
+        self.assertEqual(catalog.find("tire", "جوديير").made_in, ("ألمانيا",))
+        self.assertEqual(len(catalog.find("tire", "ميشلان").made_in), 6)
+        self.assertEqual(catalog.find("tire", "أجيت").made_in, ())
         self.assertEqual(catalog.find("tire", "أجيت").brand_country, "")
+        self.assertEqual(catalog.find("battery", "أبولو").made_in, ("تركيا",))      # its own row, not the tyre's
 
     def test_a_bracketed_brand_country_is_not_adopted(self):
         entry = catalog.find("tire", "سيات")
-        self.assertEqual((entry.brand_country, entry.auto_made_in), ("", "الهند"))
+        self.assertEqual((entry.brand_country, entry.made_in), ("", ("الهند",)))
 
     def test_no_country_in_the_list_carries_notes_or_separators(self):
         for country in catalog.countries():
@@ -57,6 +52,10 @@ class CatalogRulesTest(unittest.TestCase):
         self.assertIn("ميشلان", key("Michelin"))
         self.assertIn("ميشلان", key("ميشلان"))
         self.assertEqual(key("mich"), "mich")                                  # typed part matches by containment
+        for kind, typed, listed in (("battery", "Varta", "فارتا"), ("battery", "Bosch", "بوش"),
+                                    ("tire", "Michelin", "ميشلان"), ("tire", "mich", "ميشلان")):
+            # The typed text is only normalised; the listed value carries its Latin spelling to be found by it.
+            self.assertIn(norm_ar(typed), catalog.search_key(listed), (typed, listed))
         self.assertEqual(catalog.find("tire", "MICHELIN").brand, "ميشلان")
 
     def test_accessory_and_service_get_no_country_data_but_accessory_may_use_listed_brands(self):
@@ -105,6 +104,16 @@ class StoredBrandsTest(unittest.TestCase):
         self.tire("T1", "ماركة")
         self.tire("T2", "ماركه")
         self.assertEqual(len([b for b in items.brand_choices(self.con, "tire") if b in ("ماركة", "ماركه")]), 1)
+
+    def test_saved_brand_history_gives_its_country_when_they_agree_and_origins_by_use(self):
+        self.tire("T1", "ماركة", origin="مصر", brand_country="الأردن")
+        self.tire("T2", "ماركة", origin="مصر", brand_country="الأردن")
+        self.tire("T3", "ماركة", origin="تركيا", brand_country="الأردن")
+        self.assertEqual(items.brand_history(self.con, "tire", "ماركة"), ("الأردن", ["مصر", "تركيا"]))
+        self.tire("T4", "ماركة", brand_country="لبنان")
+        self.assertEqual(items.brand_history(self.con, "tire", "ماركة")[0], "")           # they disagree
+        self.assertEqual(items.brand_history(self.con, "battery", "ماركة"), ("", []))
+        self.assertEqual(items.brand_history(self.con, "tire", "غير محفوظة"), ("", []))
 
     def test_countries_come_from_the_list_plus_typed_ones_once(self):
         self.tire("T1", "ماركة", origin="بلد جديد", brand_country="بلد جديد")

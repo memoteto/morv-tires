@@ -236,7 +236,7 @@ class ItemDialog(Modal):
             w.textEdited.connect(self._suggest_category)
             w.completer().activated[str].connect(self._suggest_category)
         elif fld.key == "brand" and kind != "service":
-            w = searchable_edit(self._brands, brand_catalog.search_key, hint, ltr=False)
+            w = searchable_edit(self._brands, norm_ar, hint, ltr=False, value_key=brand_catalog.search_key)
             w.setText(current)
             w.textChanged.connect(self._suggest)
             w.textEdited.connect(self._brand_edited)
@@ -341,23 +341,30 @@ class ItemDialog(Modal):
         self._category_manual = self.it is not None
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
         self._brands = items.brand_choices(self.session.con, kind)
+        self._known_brands = {norm_ar(b) for b in self._brands}
         self._countries = items.country_choices(self.session.con)
         self._auto, self._manual = {}, set()      # filled from the brand list / typed or chosen by the user
         price_ok = self.session.can("items.prices")
         visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
         layout_plan = item_form.plan(visible.values(), kind)
-        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices, *layout_plan.everyday,
-                    *layout_plan.popular, *layout_plan.folded):
+        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.group, *layout_plan.prices,
+                    *layout_plan.everyday, *layout_plan.popular, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
         width = self.width() - 54
         lead = self._cells([*layout_plan.specs, *layout_plan.identity])
+        group = self._cells(layout_plan.group)
         prices = self._cells(layout_plan.prices)
-        row_height = max((c.sizeHint().height() for _k, c, compact in lead + prices if not compact), default=0)
-        used = self._rows(lead, width) + self._rows(prices, width)
         extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
+        row_height = max((c.sizeHint().height() for _k, c, compact in lead + group + prices if not compact), default=0)
+        used = self._rows(lead, width) + self._rows(group, width) + self._rows(prices, width)
+        countries_spare = []
+        if group and used + self._rows(extras[:len(layout_plan.everyday)], width) > item_form.ROW_BUDGET:
+            # The fixed height wins: the brand returns to the lead fields and its countries go to the extra data.
+            lead, countries_spare, group = lead + group[:1], group[1:], []
+            used = self._rows(lead, width) + self._rows(prices, width)
         shown = self._fit_count(extras, width, used, minimum=len(layout_plan.everyday))
         used += self._rows(extras[:shown], width)
-        spare = [*extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
+        spare = [*countries_spare, *extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
         notes = self._cells([k for k in layout_plan.folded if k == "notes"])
         promoted_count = self._fit_count(spare, width, used)
         promoted, spare = spare[:promoted_count], spare[promoted_count:]
@@ -366,17 +373,17 @@ class ItemDialog(Modal):
         if main_notes:
             used += self._rows(main_notes, width)
             notes = []
-        for _k, cell, compact in lead + prices + extras[:shown] + promoted + spare:
+        for _k, cell, compact in lead + group + prices + extras[:shown] + promoted + spare:
             if compact:
                 cell.setMinimumHeight(row_height)
-        for cells in (lead, prices, extras[:shown], promoted, main_notes):
+        for cells in (lead, group, prices, extras[:shown], promoted, main_notes):
             region = self._pack(cells)
             if region:
                 f.addWidget(region)
         parts = [self._add_tax_fields()] if self._vat_enabled else []
         parts += [p for p in (self._pack(spare), self._pack(notes)) if p]
         if parts:
-            kept = [k for k in (*layout_plan.popular, *layout_plan.folded) if k in {c[0] for c in spare + notes}]
+            kept = [k for k in (*layout_plan.popular, *layout_plan.folded, *layout_plan.group) if k in {c[0] for c in spare + notes}]
             filled = any(self._value(k) not in ("", "0") for k in kept)
             folded = FoldedFields("إظهار البيانات الإضافية", parts, expanded=filled or self._tax_exceptional)
             folded.toggled.connect(self.request_content_fit)
@@ -387,7 +394,7 @@ class ItemDialog(Modal):
         pad = QWidget()
         unused_height = max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"])
         # Keep the native stepper's height allowance even when its field is not displayed.
-        if "min_qty" not in {k for k, _cell, _compact in lead + prices + extras[:shown] + promoted}:
+        if "min_qty" not in {k for k, _cell, _compact in lead + group + prices + extras[:shown] + promoted}:
             stepper = QSpinBox()
             stepper.setObjectName("stepper")
             stepper.setRange(0, 100000)
@@ -464,19 +471,22 @@ class ItemDialog(Modal):
         category.setCurrentText(suggestion)
 
     def _brand_edited(self, text: str) -> None:
-        """Fill the brand's countries when the list confirms them; never replace what the user wrote or saved."""
+        """Offer the brand's known countries; fill only its own, never over a typed or saved value."""
+        known = norm_ar(text) in self._known_brands
+        saved_country, saved_origins = items.brand_history(self.session.con, self.kind, text) if known else ("", [])
         entry = brand_catalog.find(self.kind, text)
-        offered = [*entry.made_in] if entry else []
+        listed = list(entry.made_in) if entry else []
+        offered = [*dict.fromkeys([*saved_origins, *listed])]
         origin = self.widgets.get("origin")
         if origin is not None:
             origin.completer().set_values([*offered, *(c for c in self._countries if c not in offered)])
-        for key, value in (("brand_country", entry.brand_country if entry else ""),
-                           ("origin", entry.auto_made_in if entry else "")):
-            editor = self.widgets.get(key)
-            if editor is None or key in self._manual or editor.text().strip() not in ("", self._auto.get(key, "")):
-                continue
+        editor = self.widgets.get("brand_country")
+        if editor is None or "brand_country" in self._manual:
+            return
+        value = saved_country or (entry.brand_country if entry else "")
+        if editor.text().strip() in ("", self._auto.get("brand_country", "")):
             editor.setText(value)
-            self._auto[key] = value
+            self._auto["brand_country"] = value
 
     def _value(self, key: str) -> str:
         w = self.widgets.get(key)
