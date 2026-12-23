@@ -352,7 +352,7 @@ class ItemDialog(Modal):
         for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.group, *layout_plan.prices,
                     *layout_plan.everyday, *layout_plan.popular, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
-        width = self.width() - 54
+        width = self.width() - 46      # the modal body margins and the scroll frame, as the packed rows really get
         lead = self._cells([*layout_plan.specs, *layout_plan.identity])
         group = self._cells(layout_plan.group)
         prices = self._cells(layout_plan.prices)
