@@ -34,7 +34,7 @@ def _compact(expression):
 
 
 def _scope(state, query, *, words=False, supplier_id=None, item_id=None, size=None, ah=None, reference=None,
-           offer_id=None):
+           offer_id=None, code=None):
     """WHERE clause and parameters for the latest sealed offers of a state, filter and typed text."""
     today = date.today().isoformat()
     params = [state, state, today, state, today, state]
@@ -44,12 +44,20 @@ def _scope(state, query, *, words=False, supplier_id=None, item_id=None, size=No
     for clause, value in (
             ("s.supplier_id=?", supplier_id), ("s.id=?", offer_id),
             ("morv_norm(q.supplier_reference)=?", None if reference is None else norm_ar(reference)),
-            (f"EXISTS({_LINE}l.offered_item_id=?)", item_id),
             (f"EXISTS({_LINE}{_compact(_SIZE)}=?)", None if size is None else norm_ar(size).replace(' ', '')),
             (f"EXISTS({_LINE}{_compact(_AH)}=?)", None if ah is None else norm_ar(ah).replace(' ', ''))):
         if value is not None:
             sql += " AND " + clause
             params.append(value)
+    # A selected historical code and its item identity must match the same saved line.
+    item_conditions = []
+    for expression, value in (("l.offered_item_id", item_id),
+                              (f"morv_norm({_CODE})", None if code is None else norm_ar(code))):
+        if value is not None:
+            item_conditions.append(f"{expression}=?")
+            params.append(value)
+    if item_conditions:
+        sql += f" AND EXISTS({_LINE}" + " AND ".join(item_conditions) + ")"
     if not words:      # the original phrase match, kept for the callers that rely on it
         text = (query or '').strip()
         if text:
@@ -99,7 +107,7 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, incl
 @dataclass(frozen=True)
 class Suggestion:
     kind: str       # supplier, item, code, size, ah, offer or reference
-    key: object     # the record id, or the value itself for size, ah and reference
+    key: object     # record id or value; a code selection uses item_id=key and code=label
     label: str
     detail: str
     offers: int     # offers in the chosen state that carry it
@@ -124,9 +132,13 @@ def _source(kind, key, label, detail, norm, base, group, words, rank_text, *, no
     if not_in_name:
         condition += f" AND NOT ({search_sql.every_word('ln.name_n', not_in_name, matched)})"
     offers = 'ln.oid' if base == 'ln' else 'o.id'
-    sql = (f"SELECT '{kind}' AS kind,min({key}) AS key,min({label}) AS label,min({detail}) AS detail,"
-           f"count(DISTINCT {offers}) AS offers,min({rank}) AS rank,min({norm}) AS norm FROM {base} "
-           f"WHERE {condition} GROUP BY {group}")
+    # Choose one complete matching snapshot, not independent minima from different snapshots.
+    grouped = (f"SELECT min(json_array({rank},{norm},{label},{detail},{key})) AS chosen,"
+               f"count(DISTINCT {offers}) AS offers FROM {base} WHERE {condition} GROUP BY {group}")
+    sql = (f"SELECT '{kind}' AS kind,json_extract(chosen,'$[4]') AS key,"
+           "json_extract(chosen,'$[2]') AS label,json_extract(chosen,'$[3]') AS detail,offers,"
+           "json_extract(chosen,'$[0]') AS rank,json_extract(chosen,'$[1]') AS norm "
+           f"FROM ({grouped})")
     return sql, [*ranked, *matched]
 
 
@@ -146,7 +158,8 @@ def suggest_values(con, by, query, *, state='offered', limit=50, offset=0):
     sources = [
         _source('supplier', 'o.supplier_id', 'o.supplier', "''", 'o.supplier_norm', 'o', 'o.supplier_id', typed, text),
         _source('item', 'ln.item', 'ln.name', 'ln.code', 'ln.name_n', 'ln', 'ln.item', typed, text),
-        _source('code', 'ln.item', 'ln.code', 'ln.name', 'ln.code_n', 'ln', 'ln.item', typed, text, not_in_name=typed),
+        _source('code', 'ln.item', 'ln.code', 'ln.name', 'ln.code_n', 'ln', 'ln.item,ln.code_n', typed, text,
+                not_in_name=typed),
         *(_source(kind, f'ln.{kind}', f'ln.{kind}', "''", f'ln.{kind}_n', 'ln', f'ln.{kind}_n', typed, joined)
           for kind in ('size', 'ah')),
         _source('offer', 'o.id', 'CAST(o.id AS TEXT)', 'o.supplier', 'CAST(o.id AS TEXT)', 'o', 'o.id', typed, joined),

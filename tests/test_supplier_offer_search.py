@@ -181,6 +181,35 @@ class OfferSearchTest(unittest.TestCase):
         self.assertEqual(ids(str(self.c)), [self.c, self.d])   # the number is matched whole; "3" also sits in IN-300
         self.assertEqual(ids("215"), [])                      # sizes are not part of the original match
 
+    def test_historical_codes_keep_their_own_labels_and_exact_selection(self):
+        item = self.f.items[0]
+        self.con.execute("UPDATE items SET name=?, name_norm=?, code=? WHERE id=?",
+                         ("ميشلان الف", norm_ar("ميشلان الف"), "TR-99", item))
+        new = self.offer(3, 0, "NEW-2026")
+        codes = [s for s in self.suggest("TR") if s.kind == "code" and s.key == item]
+        self.assertEqual([(s.label, s.detail, s.offers) for s in codes],
+                         [("TR-0", "ميشلان بريمسي", 1), ("TR-99", "ميشلان الف", 1)])
+        names = [s for s in self.suggest("ميشلان") if s.kind == "item" and s.key == item]
+        self.assertEqual(len(names), 1)
+        self.assertIn((names[0].label, names[0].detail),
+                      [("ميشلان بريمسي", "TR-0"), ("ميشلان الف", "TR-99")])
+        self.assertEqual(names[0].offers, 2)
+        # A reused code on another item must not satisfy selection of the old item.
+        self.con.execute("UPDATE items SET code='TR-0' WHERE id=?", (self.f.items[1],))
+        mixed = rfq.save_quote(
+            self.con, self.by, request_key=self.f.key(), rfq_revision_id=None,
+            supplier_id=self.f.suppliers[3], reference="MIXED", issued=self.f.issued,
+            expires=self.f.expires, terms=QuoteTerms(price_mode="none"),
+            lines=(QuoteLine(None, "a", 5, 9000, offered_item_id=item),
+                   QuoteLine(None, "b", 5, 9000, offered_item_id=self.f.items[1]))).offer_id
+        def ids(**kw):
+            return sorted(r[0] for r in supplier_offers.list_offers(
+                self.con, self.by, state="all", words=True, **kw))
+        self.assertEqual(ids(item_id=codes[0].key, code=codes[0].label), [self.a])
+        self.assertEqual(ids(item_id=codes[1].key, code=codes[1].label), [new, mixed])
+        self.assertEqual(ids(item_id=item), [self.a, new, mixed])
+        self.assertEqual(ids(code="tr-0"), [self.a, mixed])
+
 
 if __name__ == "__main__":
     unittest.main()
