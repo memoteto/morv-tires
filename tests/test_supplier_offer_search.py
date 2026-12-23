@@ -11,7 +11,7 @@ class SearchSqlTest(unittest.TestCase):
     def test_words_fold_digits_hamza_and_case(self):
         self.assertEqual(search_sql.words("  أحمد   ٢١٥ Varta "), ("احمد", "215", "varta"))
         self.assertEqual(search_sql.words(""), ())
-        self.assertEqual(search_sql.words("x" * 200), ())
+        self.assertEqual(search_sql.words("x" * 250), ("x" * 200,))      # cut at the longest reference, not dropped
 
     def test_typed_wildcards_are_literal(self):
         self.assertEqual(search_sql.contains("5%_!"), "%5!%!_!!%")
@@ -120,7 +120,7 @@ class OfferSearchTest(unittest.TestCase):
 
     def test_the_list_uses_the_same_words_and_narrows_by_the_chosen_value(self):
         def ids(**kw):
-            return sorted(r[0] for r in supplier_offers.list_offers(self.con, self.by, state="all", **kw))
+            return sorted(r[0] for r in supplier_offers.list_offers(self.con, self.by, state="all", words=True, **kw))
         self.assertEqual(ids(query="محمد علي"), [self.a, self.d])
         self.assertEqual(ids(query="215"), [self.b, self.d])
         self.assertEqual(ids(query="٢١٥"), [self.b, self.d])
@@ -134,6 +134,52 @@ class OfferSearchTest(unittest.TestCase):
         self.assertEqual(ids(offer_id=self.b), [self.b])
         self.assertEqual(ids(query="محمود", item_id=self.f.items[1]), [self.d])
         self.assertEqual(ids(query="%"), [])
+
+    def test_arabic_digits_in_a_stored_reference_are_found_and_selected_exactly(self):
+        e = self.offer(3, 0, "ألف-٢١٥")
+        self.assertIn(("reference", "ألف-٢١٥"), self.pairs("215"))
+        self.assertIn(("reference", "ألف-٢١٥"), self.pairs("الف 215"))
+        listed = supplier_offers.list_offers(self.con, self.by, state="all", words=True, query="215")
+        self.assertIn(e, [r[0] for r in listed])
+        chosen = supplier_offers.list_offers(self.con, self.by, state="all", words=True, reference="ألف-٢١٥")
+        self.assertEqual([r[0] for r in chosen], [e])
+        self.assertEqual([r[0] for r in supplier_offers.list_offers(
+            self.con, self.by, state="all", words=True, reference="الف-215")], [e])
+
+    def test_values_come_from_the_saved_offer_not_the_current_catalogue(self):
+        self.con.execute("UPDATE item_attrs SET value='195/65R15' WHERE item_id=? AND field_key='size'",
+                         (self.f.items[0],))
+        self.con.execute("UPDATE items SET name='اسم جديد', name_norm='اسم جديد', code='NEW-1' WHERE id=?",
+                         (self.f.items[0],))
+        self.assertEqual([s.label for s in self.suggest("195") if s.kind == "size"], [])
+        self.assertEqual([s.label for s in self.suggest("205/55") if s.kind == "size"], ["205/55R16"])
+        self.assertEqual([s.label for s in self.suggest("اسم جديد") if s.kind == "item"], [])
+        self.assertEqual([(s.label, s.detail) for s in self.suggest("ميشلان") if s.kind == "item"],
+                         [("ميشلان بريمسي", "TR-0")])
+        ids = lambda **kw: sorted(r[0] for r in supplier_offers.list_offers(  # noqa: E731
+            self.con, self.by, state="all", words=True, **kw))
+        self.assertEqual(ids(query="195"), [])
+        self.assertEqual(ids(size="195/65R15"), [])
+        self.assertEqual(ids(size="205/55R16"), [self.a])
+        self.assertEqual(ids(item_id=self.f.items[0]), [self.a])      # identity still follows the item
+
+    def test_the_longest_reference_is_found_and_never_widens_the_list(self):
+        for length in (129, 200):
+            reference = "r" * (length - 1) + "z"
+            offer = self.offer(3, 0, reference)
+            self.assertEqual([(s.kind, s.label) for s in self.suggest(reference) if s.kind == "reference"],
+                             [("reference", reference)])
+            listed = supplier_offers.list_offers(self.con, self.by, state="all", words=True, query=reference)
+            self.assertEqual([r[0] for r in listed], [offer])
+
+    def test_the_default_list_keeps_its_original_phrase_matching(self):
+        def ids(query):
+            return sorted(r[0] for r in supplier_offers.list_offers(self.con, self.by, state="all", query=query))
+        self.assertEqual(ids("محمد علي"), [])                 # a phrase, not words: unchanged for the reuse dialog
+        self.assertEqual(ids("TR-1"), [self.b, self.d])       # item code
+        self.assertEqual(ids("IN-100"), [self.a])
+        self.assertEqual(ids(str(self.c)), [self.c, self.d])   # the number is matched whole; "3" also sits in IN-300
+        self.assertEqual(ids("215"), [])                      # sizes are not part of the original match
 
 
 if __name__ == "__main__":

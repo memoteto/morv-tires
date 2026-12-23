@@ -2,14 +2,18 @@
 from morv.core.text import norm_ar
 
 MAX_WORDS = 8
-MAX_LENGTH = 128
+MAX_LENGTH = 200      # as long as the longest stored reference; longer text is cut, never dropped
 _ESCAPE = "!"
 
 
 def words(query) -> tuple:
     """Normalised words of a query; digits of both scripts, hamza and case are folded."""
-    text = norm_ar(query or "")
-    return tuple(text.split())[:MAX_WORDS] if len(text) <= MAX_LENGTH else ()
+    return tuple(norm_ar((query or "")[:MAX_LENGTH]).split())[:MAX_WORDS]
+
+
+def register(con) -> None:
+    """Make `morv_norm(text)` available to SQL so stored text folds exactly like the typed words."""
+    con.create_function("morv_norm", 1, norm_ar, deterministic=True)
 
 
 def contains(text: str) -> str:
