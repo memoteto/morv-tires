@@ -497,10 +497,10 @@ class ItemCardTest(unittest.TestCase):
         model = dlg.widgets["origin"].completer().model()
         self.assertEqual([model.item(i).text() for i in range(2)], ["مصر", "تركيا"])      # most used first
 
-    def test_brand_and_its_countries_share_one_row_for_tyres_and_accessories(self):
+    def test_brand_and_its_countries_share_one_row_for_every_stock_kind(self):
         from morv.ui.adaptive_layout import PackedFields
 
-        for kind in ("tire", "accessory"):
+        for kind in ("tire", "battery", "accessory"):
             for width, height in SIZES[1:]:
                 with self.subTest(kind=kind, size=(width, height)):
                     dlg = self.card(kind, width, height)

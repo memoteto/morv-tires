@@ -357,12 +357,16 @@ class ItemDialog(Modal):
         extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
         row_height = max((c.sizeHint().height() for _k, c, compact in lead + group + prices if not compact), default=0)
         used = self._rows(lead, width) + self._rows(group, width) + self._rows(prices, width)
-        countries_spare = []
-        if group and used + self._rows(extras[:len(layout_plan.everyday)], width) > item_form.ROW_BUDGET:
-            # The fixed height wins: the brand returns to the lead fields and its countries go to the extra data.
-            lead, countries_spare, group = lead + group[:1], group[1:], []
-            used = self._rows(lead, width) + self._rows(prices, width)
-        shown = self._fit_count(extras, width, used, minimum=len(layout_plan.everyday))
+        countries_spare, kept = [], len(layout_plan.everyday)
+        if group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
+            # The fixed height wins. The brand group stays together when it alone fits; the everyday extras
+            # then move to the extra data, otherwise the brand returns to the lead fields and its countries move.
+            if used <= item_form.ROW_BUDGET:
+                kept = 0
+            else:
+                lead, countries_spare, group = lead + group[:1], group[1:], []
+                used = self._rows(lead, width) + self._rows(prices, width)
+        shown = self._fit_count(extras, width, used, minimum=kept)
         used += self._rows(extras[:shown], width)
         spare = [*countries_spare, *extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
         notes = self._cells([k for k in layout_plan.folded if k == "notes"])
