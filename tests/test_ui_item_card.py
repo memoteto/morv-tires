@@ -91,6 +91,30 @@ class ItemCardTest(unittest.TestCase):
                         self.assertLessEqual(editor.minimumHeight(), editor.maximumHeight())
                         self.assertGreaterEqual(editor.height(), editor.minimumHeight())
 
+    def test_unused_rows_show_existing_optional_fields_before_the_fold(self):
+        from morv.infra import items, settings
+
+        settings.put(self.con, "tax.enabled", "1")
+        custom = items.add_custom_field(self.con, self.session.user, "service", "بيان إضافي", "text")
+        for kind in ("accessory", "service"):
+            dlg = self.card(kind, 1366, 768)
+            self.assertTrue(dlg.widgets["notes"].isVisibleTo(dlg), kind)
+            self.assertFalse(dlg.tax_treatment.isVisibleTo(dlg), kind)
+            self.assertFalse(dlg.fold_toggle.isChecked(), kind)
+            if kind == "service":
+                self.assertTrue(dlg.widgets[custom].isVisibleTo(dlg))
+                self.assertTrue({"brand", "min_qty", "origin"}.isdisjoint(dlg.widgets))
+            dlg.widgets["notes"].setText("ملاحظة اختبار")
+            dlg.fold_toggle.setChecked(True)
+            dlg.fold_toggle.setChecked(False)
+            self.assertEqual(dlg.widgets["notes"].text(), "ملاحظة اختبار")
+
+    def test_no_empty_fold_when_all_enabled_fields_fit_and_tax_is_disabled(self):
+        for kind in ("accessory", "service"):
+            dlg = self.card(kind, 1366, 768)
+            self.assertIsNone(dlg.fold_toggle, kind)
+            self.assertTrue(all(w.isVisibleTo(dlg) for w in dlg.widgets.values()), kind)
+
     def test_extra_specs_fold_keep_values_and_open_for_saved_values(self):
         from morv.infra import items
 
@@ -312,12 +336,13 @@ class ItemCardTest(unittest.TestCase):
 
         for kind in items.KINDS:
             dlg = self.card(kind, 1366, 768)
-            fold = dlg.fold_toggle.parentWidget()
+            fold = dlg.fold_toggle.parentWidget() if dlg.fold_toggle else None
             plan = item_form.plan(items.visible_fields(self.con, kind), kind)
             for key in plan.popular:
                 with self.subTest(kind=kind, key=key):
                     # Collapsed: a field is either visible in the main form or inside the hidden fold.
-                    self.assertNotEqual(fold.isAncestorOf(dlg.widgets[key]), dlg.widgets[key].isVisibleTo(dlg))
+                    hidden = fold is not None and fold.isAncestorOf(dlg.widgets[key])
+                    self.assertNotEqual(hidden, dlg.widgets[key].isVisibleTo(dlg))
 
     def test_extra_data_checkbox_is_collapsed_by_default_and_keeps_values(self):
         from PySide6.QtWidgets import QCheckBox

@@ -305,6 +305,12 @@ class ItemDialog(Modal):
         fields, kw = self._spec(cells)
         return len(PackedFields.rows_for(fields, width, **kw)) if cells else 0
 
+    def _fit_count(self, cells, width, used, *, minimum=0) -> int:
+        for count in range(len(cells), minimum, -1):
+            if used + self._rows(cells[:count], width) <= item_form.ROW_BUDGET:
+                return count
+        return minimum
+
     def _pack(self, cells):
         if not cells:
             return None
@@ -335,20 +341,24 @@ class ItemDialog(Modal):
         row_height = max((c.sizeHint().height() for _k, c, compact in lead + prices if not compact), default=0)
         used = self._rows(lead, width) + self._rows(prices, width)
         extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
-        shown = len(layout_plan.everyday)
-        for count in range(len(extras), shown, -1):
-            if used + self._rows(extras[:count], width) <= item_form.ROW_BUDGET:
-                shown = count
-                break
+        shown = self._fit_count(extras, width, used, minimum=len(layout_plan.everyday))
         used += self._rows(extras[:shown], width)
-        for _k, cell, compact in lead + prices + extras:
-            if compact:
-                cell.setMinimumHeight(row_height)
-        for region in (self._pack(lead), self._pack(prices), self._pack(extras[:shown])):
-            if region:
-                f.addWidget(region)
         spare = [*extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
         notes = self._cells([k for k in layout_plan.folded if k == "notes"])
+        promoted_count = self._fit_count(spare, width, used)
+        promoted, spare = spare[:promoted_count], spare[promoted_count:]
+        used += self._rows(promoted, width)
+        main_notes = notes if notes and used + self._rows(notes, width) <= item_form.ROW_BUDGET else []
+        if main_notes:
+            used += self._rows(main_notes, width)
+            notes = []
+        for _k, cell, compact in lead + prices + extras[:shown] + promoted + spare:
+            if compact:
+                cell.setMinimumHeight(row_height)
+        for cells in (lead, prices, extras[:shown], promoted, main_notes):
+            region = self._pack(cells)
+            if region:
+                f.addWidget(region)
         parts = [self._add_tax_fields()] if self._vat_enabled else []
         parts += [p for p in (self._pack(spare), self._pack(notes)) if p]
         if parts:
@@ -363,7 +373,7 @@ class ItemDialog(Modal):
         pad = QWidget()
         unused_height = max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"])
         # Keep the native stepper's height allowance even when its field is not displayed.
-        if "min_qty" not in {k for k, _cell, _compact in lead + prices + extras[:shown]}:
+        if "min_qty" not in {k for k, _cell, _compact in lead + prices + extras[:shown] + promoted}:
             stepper = QSpinBox()
             stepper.setObjectName("stepper")
             stepper.setRange(0, 100000)
@@ -371,6 +381,11 @@ class ItemDialog(Modal):
             regular = QLineEdit()
             regular.ensurePolished()
             unused_height += max(0, stepper.sizeHint().height() - regular.sizeHint().height())
+        # An empty fold has no action, but its row still belongs to the stable form height.
+        if not parts:
+            toggle_measure = QCheckBox("إظهار البيانات الإضافية")
+            toggle_measure.ensurePolished()
+            unused_height += toggle_measure.sizeHint().height() + f.spacing()
         pad.setFixedHeight(unused_height)
         f.addWidget(pad)
         if self.fold_toggle is not None:
