@@ -1,0 +1,5 @@
+source_ref=phase-preserve-ci-item-card-before
+source_sha=6f27e037c06d668c7be864bf501c162030f3c118
+checkout_sha=6f27e037c06d668c7be864bf501c162030f3c118
+run_id=51251713512
+run_attempt=1
