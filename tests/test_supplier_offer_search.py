@@ -24,7 +24,7 @@ class OfferSearchTest(unittest.TestCase):
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.con, self.by = self.f.con, self.f.admin
-        for supplier, name in zip(self.f.suppliers, ("محمد محمود علي", "أحمد محمد حسن", "سعيد إبراهيم", "Other")):
+        for supplier, name in zip(self.f.suppliers, ("محمد محمود علي", "أحمد محمد حسن", "سعيد إبراهيم", "Other"), strict=True):
             self.con.execute("UPDATE suppliers SET name=?, name_norm=? WHERE id=?",
                              (name, norm_ar(name), supplier))
         for item, name, code, kind, field, value in (
