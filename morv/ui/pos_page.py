@@ -38,6 +38,8 @@ PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "car
 KIND_TABS = (("الكل", None), *((label, key) for key, label in item_kinds.PLURALS.items()))
 
 
+OLD_GOODS_KEYWORD = "قديم"
+OLD_GOODS_TAB = "old_goods"
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
 
 
@@ -64,6 +66,8 @@ class PosPage(QWidget):
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
         self._kind = None
+        self._can_trade_in = session.can(old_goods.PERMISSION)
+        self._last_cash_due = 0
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
         self._tax_error = None
@@ -198,7 +202,9 @@ class PosPage(QWidget):
         top.setSpacing(10)
         self.item_search = ItemSearch(
             self, lambda: (self._kind,) if self._kind else
-            item_kinds.KEYS, icon_size=18, sale_price=self._tier_price)
+            item_kinds.KEYS, icon_size=18, sale_price=self._tier_price,
+            extra=(OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.trade_in.open_dialog())
+            if self._can_trade_in else None)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
         top.addWidget(self.item_search, 1)
@@ -209,7 +215,8 @@ class PosPage(QWidget):
         sl.setContentsMargins(4, 4, 4, 4)
         sl.setSpacing(2)
         self.kind_tabs = {}
-        for label, kind in KIND_TABS:
+        tabs = KIND_TABS + (((OLD_GOODS_KEYWORD, OLD_GOODS_TAB),) if self._can_trade_in else ())
+        for label, kind in tabs:
             b = _KindTab(label)
             b.setObjectName("tab")
             b.setCheckable(True)
@@ -236,6 +243,9 @@ class PosPage(QWidget):
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
+        self.trade_in = TradeInControl(self._total_or_zero, self)
+        self.trade_in.changed.connect(self._on_trade_in_changed)
+        body.addWidget(self.trade_in)
 
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
@@ -307,10 +317,6 @@ class PosPage(QWidget):
         label_row.addStretch(1)
         label_row.addWidget(self.split_btn)
         body.addLayout(label_row)
-        self.trade_in = TradeInControl(self._total_or_zero, self)
-        self.trade_in.setVisible(self.session.can(old_goods.PERMISSION))
-        self.trade_in.changed.connect(self._refresh_change)
-        body.addWidget(self.trade_in)
         method_row = QHBoxLayout()
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
@@ -451,6 +457,12 @@ class PosPage(QWidget):
             self.item_search.search()
 
     def _set_kind(self, kind) -> None:
+        if kind == OLD_GOODS_TAB:
+            # Old goods are not catalogue items: the tab opens the valuation dialog and keeps the filter.
+            for k, b in self.kind_tabs.items():
+                b.setChecked(k == self._kind)
+            self.trade_in.open_dialog()
+            return
         self._kind = kind
         for k, b in self.kind_tabs.items():
             b.setChecked(k == kind)
@@ -597,6 +609,19 @@ class PosPage(QWidget):
             combo.setCurrentIndex(max(combo.findData(method), 0))
             combo.blockSignals(False)
         self._previous_methods = previous
+
+    def _on_trade_in_changed(self) -> None:
+        """Re-fill an untouched exact-cash amount and keep entered payments and references."""
+        previous = self._last_cash_due
+        try:
+            typed = parse_money(self.pay1_received.text()) if self.pay1_received.text().strip() else None
+        except MoneyError:
+            typed = None
+        self._refresh_change()
+        if typed is not None and typed == previous and self._last_cash_due != previous:
+            self._fill_exact_cash()
+        if self.split_btn.isChecked() and (self.pay1_amount.text().strip() or self.pay2_amount.text().strip()):
+            self.notice.show_message("تغيّر المستحق بعد القديم؛ راجع مبالغ تقسيم الدفع.", "warn")
 
     def _on_method_changed(self, *_args) -> None:
         first, second = self._selected_methods()
@@ -1127,6 +1152,7 @@ class PosPage(QWidget):
             due = self._cash_due()
         except (MoneyError, SaleError, sales_rules.SaleRuleError):
             due = 0
+        self._last_cash_due = due
         self.total_box.setEnabled(due > 0)
         self.total_box.setCursor(Qt.CursorShape.PointingHandCursor if due > 0 else Qt.CursorShape.ArrowCursor)
         self.total_box.setToolTip("اضغط لتعبئة النقد المطلوب" if due > 0 else "")

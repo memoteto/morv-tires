@@ -3,15 +3,17 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from morv.core import old_goods as rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.old_goods import OldGoodsError, TradeIn
 from morv.core.text import ltr
 from morv.infra import ledger, old_goods, settings
+from morv.ui import icons
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, field, ltr_edit, muted
+from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, ltr_edit, muted
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة"}
 
@@ -119,35 +121,56 @@ class TradeInDialog(Modal):
         self.accept()
 
 
-class TradeInControl(QWidget):
-    """Small control beside the payment method: opens the dialog and shows value and amount still due."""
+class TradeInControl(QFrame):
+    """Invoice row for received old goods: summary, value, edit and remove; hidden while empty."""
 
     changed = Signal()
 
     def __init__(self, total_provider, parent=None):
         super().__init__(parent)
+        self.setObjectName("tradeInRow")
         self._total = total_provider
         self.items: list[TradeIn] = []
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(2)
-        self.button = QPushButton("استلام القديم")
-        self.button.setObjectName("link")
-        self.button.clicked.connect(self.open_dialog)
-        self.label = muted("")
-        self.label.setVisible(False)
-        row = QHBoxLayout()
-        row.addWidget(self.button)
-        row.addStretch(1)
-        lay.addLayout(row)
-        lay.addWidget(self.label)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(icons.icon("inventory", ICON_MUTED, 18).pixmap(18, 18))
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        self.title = QLabel("قديم مستلم")
+        self.title.setObjectName("cardTitle")
+        self.summary = muted("")
+        self.summary.setWordWrap(True)
+        self.value_label = muted("")
+        for widget in (self.title, self.summary, self.value_label):
+            text.addWidget(widget)
+        self.edit_btn = QPushButton()
+        self.edit_btn.setFlat(True)
+        self.edit_btn.setIcon(icons.icon("edit", ICON_MUTED, 16))
+        self.edit_btn.setFixedSize(30, 30)
+        self.edit_btn.setToolTip("تعديل القديم")
+        self.edit_btn.clicked.connect(self.open_dialog)
+        self.remove_btn = QPushButton()
+        self.remove_btn.setFlat(True)
+        self.remove_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
+        self.remove_btn.setFixedSize(30, 30)
+        self.remove_btn.setToolTip("إلغاء استلام القديم")
+        self.remove_btn.clicked.connect(self.remove)
+        lay.addWidget(mark)
+        lay.addLayout(text, 1)
+        lay.addWidget(self.edit_btn)
+        lay.addWidget(self.remove_btn)
+        self.setVisible(False)
 
     def value(self) -> int:
         return sum(i.value for i in self.items)
 
+    def pieces(self) -> int:
+        return sum(i.qty for i in self.items)
+
     def open_dialog(self) -> None:
-        total = self._total()
-        dialog = TradeInDialog(total, self.items, self)
+        dialog = TradeInDialog(self._total(), self.items, self)
         try:
             if dialog.exec() == dialog.DialogCode.Accepted:
                 self.items = dialog.items
@@ -156,18 +179,24 @@ class TradeInControl(QWidget):
         finally:
             dialog.deleteLater()
 
+    def remove(self) -> None:
+        if ask(self, "إلغاء استلام القديم", "سيُحذف القديم المدخل من هذه الفاتورة. هل تريد المتابعة؟", danger=True):
+            self.clear()
+            self.changed.emit()
+
     def clear(self) -> None:
         self.items = []
         self.refresh()
 
     def refresh(self) -> None:
+        self.setVisible(bool(self.items))
         if not self.items:
-            self.label.setVisible(False)
-            self.button.setText("استلام القديم")
             return
-        self.button.setText("تعديل القديم")
-        self.label.setText(f"القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(max(self._total() - self.value(), 0)))}")
-        self.label.setVisible(True)
+        names = "، ".join(f"{i.description} × {ltr(str(i.qty))}" for i in self.items)
+        self.summary.setText(names)
+        self.summary.setToolTip(names)
+        due = max(self._total() - self.value(), 0)
+        self.value_label.setText(f"قيمة القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(due))} ج.م")
 
 
 class OldGoodsSellDialog(Modal):

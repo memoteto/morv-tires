@@ -72,10 +72,10 @@ class OldGoodsUiTest(unittest.TestCase):
         own_widget(self, control)
         control.items = [TradeIn("battery", "قديمة", 1, 2000)]
         control.refresh()
-        self.assertFalse(control.label.isHidden())
-        self.assertIn("8", control.label.text())
+        self.assertFalse(control.isHidden())
+        self.assertIn("80", control.value_label.text())
         control.clear()
-        self.assertTrue(control.label.isHidden())
+        self.assertTrue(control.isHidden())
 
     def test_stock_tab_lists_the_line_and_sells_part_of_the_quantity(self):
         from morv.ui.old_goods_page import OldGoodsPage
@@ -92,6 +92,36 @@ class OldGoodsUiTest(unittest.TestCase):
         self.assertEqual(dlg.posted.cost_total, 1000)
         left = self.old_goods.stock(self.con)[0]
         self.assertEqual((left.qty, left.value), (3, 3000))
+
+    def test_old_goods_row_search_entry_counts_and_automatic_cash_amount(self):
+        from unittest import mock
+        from morv.core.old_goods import TradeIn
+        from morv.ui.pos_page import PosPage
+        page = PosPage(self.session)
+        own_widget(self, page)
+        item_id = self.con.execute("SELECT id FROM items").fetchone()[0]
+        page._add_row(item_id, "accessory", "دعاسة أرضية")
+        self.assertTrue(page.trade_in.isHidden())
+        page.item_search.setText("قديم")
+        page.item_search.search()
+        self.assertGreaterEqual(page.item_search.popup._result_count, 1)
+        with mock.patch.object(page.trade_in, "open_dialog") as opened:
+            page.item_search.popup._layout.itemAt(0).widget().click()
+        opened.assert_called_once()
+        self.assertEqual(page.item_search.text(), "")
+        page.pay1_received.setText("100.00")
+        page._refresh_change()
+        page.trade_in.items = [TradeIn("tire", "إطار قديم", 3, 2000)]
+        page.trade_in.refresh()
+        page._on_trade_in_changed()
+        self.assertFalse(page.trade_in.isHidden())
+        self.assertEqual(page.pay1_received.text(), "80.00")
+        self.assertIn("1", page.count_chip.text())
+        self.assertNotIn("3 قطعة", page.count_chip.text())
+        self.assertEqual(len(page._rows), 1)
+        with mock.patch("morv.ui.trade_in_dialog.ask", return_value=True):
+            page.trade_in.remove()
+        self.assertTrue(page.trade_in.isHidden())
 
     def test_declining_credit_keeps_split_amounts_and_old_goods_and_accepting_clears_them(self):
         from unittest import mock

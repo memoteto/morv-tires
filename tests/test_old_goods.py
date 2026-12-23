@@ -8,7 +8,8 @@ from pathlib import Path
 
 from morv.core.old_goods import OldGoodsError, TradeIn
 from morv.core.sales_rules import Payment
-from morv.infra import items, ledger, old_goods, reports, sale_view, purchasing, sale_returns, sales, settings, users
+from morv.infra import (items, ledger, old_goods, reports, sale_view, purchasing, sale_returns, sales, settings,
+                        users, whatsapp_returns)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
@@ -226,6 +227,40 @@ class OldGoodsTest(unittest.TestCase):
         shares = [r[0] for r in self.con.execute("SELECT value FROM sale_return_trade_ins ORDER BY id")]
         self.assertEqual((shares, sum(shares)), ([1000, 1000], 2000))
         self.assertEqual(self.bal("1420"), 2000)
+
+    def details(self, return_id):
+        doc = whatsapp_returns._sale_document(self.con, return_id, historical=True)
+        return dict(whatsapp_returns.settlement_details(doc))
+
+    def test_return_document_separates_item_from_value_and_value_is_not_returned_twice(self):
+        self.sell(trade=[], cash=10000)
+        item_sale = self.sell()
+        got = self.details(self.give_back(item_sale.id, "item").id)
+        self.assertEqual((got["مبلغ مردود — نقدًا"], got["رد القديم بعينه بقيمته"], got["إجمالي مرتجع البيع"]),
+                         (8000, 2000, 10000))
+        value_sale = self.sell()
+        posted = self.give_back(value_sale.id, "value")
+        got = self.details(posted.id)
+        self.assertEqual((got["مبلغ مردود — نقدًا"], got["منها قيمة القديم (يبقى القديم لدى المحل)"]), (10000, 2000))
+        self.assertNotIn("رد القديم بعينه بقيمته", got)
+        with self.assertRaises(ReturnError):
+            self.give_back(value_sale.id, "value")
+
+    def test_partial_value_returns_show_each_share_in_the_document(self):
+        self.sell(trade=[], cash=10000)
+        sale = sales.post_sale(self.con, self.admin, request_key="sale-two-0003", customer_id=None,
+                               sale_date="2026-11-10", lines=[SaleLineIn(self.acc, 2, 10000)],
+                               payments=[Payment("cash", 18000, received=18000)],
+                               trade_ins=[TradeIn("battery", "قديمة", 1, 2000)])
+        shares = []
+        for key in ("ret-doc-0001", "ret-doc-0002"):
+            posted = sale_returns.post_return(
+                self.con, self.admin, request_key=key, sale_id=sale.id, return_date="2026-11-12", reason="إرجاع",
+                lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], old_goods_handling="value")
+            got = self.details(posted.id)
+            self.assertEqual(got["مبلغ مردود — نقدًا"], 10000)
+            shares.append(got["منها قيمة القديم (يبقى القديم لدى المحل)"])
+        self.assertEqual(shares, [1000, 1000])
 
     def test_vat_report_recognises_old_goods_sales(self):
         settings.put(self.con, "tax.enabled", "1")

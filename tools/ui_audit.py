@@ -527,8 +527,8 @@ def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
         page.trade_in.refresh()
         page._refresh_change()
         _settle(app)
-        if page.trade_in.label.isHidden() or not page.trade_in.button.isVisible():
-            raise RuntimeError("audit: trade-in control or its summary is hidden")
+        if page.trade_in.isHidden() or not page.trade_in.edit_btn.isVisible():
+            raise RuntimeError("audit: old-goods row or its edit button is hidden")
         _capture_checked(win, app, out, f"page_pos_trade_in_{tag}", report)
         dlg = TradeInDialog(180000, items, win)
         try:
@@ -547,6 +547,31 @@ def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
     sales.post_sale(session.con, session.user, request_key="audit-trade-in-sale", customer_id=None,
                     lines=[SaleLineIn(item_id, 1, 90000)], payments=[Payment("cash", 70000, received=70000)],
                     prices_tax_inclusive=basis, trade_ins=[TradeIn("tire", "إطار قديم 15", 4, 20000)])
+
+
+def _capture_sale_print_old_goods(win, session, app, out, tag, report, screen_h):
+    """Capture the printed sale invoice with and without received old goods."""
+    from morv.infra import sale_view, shop
+    from morv.ui import printing
+
+    con = session.con
+    shop_data = shop.load(con)
+    queries = (("with_old_goods", "IN"), ("without_old_goods", "NOT IN"))
+    for name, op in queries:
+        row = con.execute(f"SELECT id FROM sales WHERE id {op} (SELECT sale_id FROM sale_trade_ins) "
+                          "ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            raise RuntimeError(f"audit: no sale {name.replace('_', ' ')} to print")
+        doc = printing.sale_document(sale_view.get_sale(con, row[0]), shop_data)
+        dlg = printing.PrintPreview(win, shop_data, doc, allow_export=True)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_sale_print_{name}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
 
 
 def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
@@ -2098,6 +2123,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
