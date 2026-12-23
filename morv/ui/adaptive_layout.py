@@ -514,15 +514,17 @@ class PackedFields(QWidget):
         return max(self._minimums.get(widget, self.minimum_width), natural)
 
     def _pack(self, cap: int) -> list:
-        rows, row, used = [], [], 0
+        rows, row, used, plain = [], [], 0, 0
         for widget in self.fields:
             need = self._need(widget)
+            compact = widget in self._compact
             extra = need + (self._gap if row else 0)
-            if row and (used + extra > self.width() or (cap and len(row) >= cap)):
+            if row and (used + extra > self.width() or (cap and not compact and plain >= cap)):
                 rows.append(row)
-                row, used, extra = [], 0, need
+                row, used, plain, extra = [], 0, 0, need
             row.append(widget)
             used += extra
+            plain += 0 if compact else 1
         return rows + ([row] if row else [])
 
     def minimumSizeHint(self):
@@ -538,7 +540,7 @@ class PackedFields(QWidget):
         rows = self._pack(0)
         if len(rows) > 1:
             # Even rows read better than a full row followed by one stray field.
-            balanced = self._pack(-(-len(self.fields) // len(rows)))
+            balanced = self._pack(-(-len([w for w in self.fields if w not in self._compact]) // len(rows)))
             rows = balanced if len(balanced) <= len(rows) else rows
         placed = tuple(tuple(row) for row in rows)
         if placed == self.placed_rows:

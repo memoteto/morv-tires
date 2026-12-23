@@ -126,7 +126,7 @@ class ItemCardTest(unittest.TestCase):
 
         steps = (("rf",), ("tread", "tl"), ("xl", "pr", "season"), ())
         custom = ((), (), (), (("حقل نصي مخصص", "text"), ("خيار مخصص", "bool")))
-        for step, extra in zip(steps, custom):
+        for step, extra in zip(steps, custom, strict=True):
             self.make_required("tire", *step, custom=extra)
             for width, height in SIZES:
                 with self.subTest(step=step, extra=len(extra), size=(width, height)):
@@ -157,7 +157,7 @@ class ItemCardTest(unittest.TestCase):
         tops = {b.mapTo(view, b.rect().topLeft()).y() for b in boxes}
         self.assertEqual(len(tops), 1, "four checkboxes that fit one row must share it")
         ordered = sorted(boxes, key=lambda b: b.mapTo(view, b.rect().topLeft()).x())
-        for left, right in zip(ordered, ordered[1:]):
+        for left, right in zip(ordered, ordered[1:], strict=False):
             gap = right.mapTo(view, right.rect().topLeft()).x() - (left.mapTo(view, left.rect().topLeft()).x()
                                                                      + left.width())
             self.assertLessEqual(gap, 24)
