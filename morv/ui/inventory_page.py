@@ -269,8 +269,6 @@ class ItemDialog(Modal):
             w = QLineEdit(current)
             w.setPlaceholderText(hint)
             w.textChanged.connect(self._suggest)
-        if not isinstance(w, QCheckBox):
-            w.setFixedHeight(tokens.LAYOUT["form_input_min_height"])      # one row height for every input
         if fld.key.startswith("price_") and not price_ok:
             w.setEnabled(False)
         if fld.key in ("name", "code"):
@@ -363,7 +361,17 @@ class ItemDialog(Modal):
         # Rows the kind does not use stay empty so every kind opens at the same height; opening the extras
         # gives that room to them.
         pad = QWidget()
-        pad.setFixedHeight(max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"]))
+        unused_height = max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"])
+        # Keep the native stepper's height allowance even when its field is not displayed.
+        if "min_qty" not in {k for k, _cell, _compact in lead + prices + extras[:shown]}:
+            stepper = QSpinBox()
+            stepper.setObjectName("stepper")
+            stepper.setRange(0, 100000)
+            stepper.ensurePolished()
+            regular = QLineEdit()
+            regular.ensurePolished()
+            unused_height += max(0, stepper.sizeHint().height() - regular.sizeHint().height())
+        pad.setFixedHeight(unused_height)
         f.addWidget(pad)
         if self.fold_toggle is not None:
             self.fold_toggle.toggled.connect(lambda expanded: pad.setVisible(not expanded))

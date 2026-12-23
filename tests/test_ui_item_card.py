@@ -67,6 +67,30 @@ class ItemCardTest(unittest.TestCase):
                         for box in checks:
                             self.assertTrue(box.text(), info)
 
+    def test_editors_keep_the_shared_theme_height_without_clipping(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        from morv.infra import items, settings
+        from morv.ui import theme
+
+        settings.put(self.con, "tax.enabled", "1")
+        for dark in (False, True):
+            theme.apply(self.app, dark=dark)
+            for kind in items.KINDS:
+                dlg = self.card(kind, 1366, 768)
+                dlg.fold_toggle.setChecked(True)
+                dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("special"))
+                from tools.ui_audit import _settle
+
+                _settle(self.app)
+                editors = {**dlg.widgets, "tax_treatment": dlg.tax_treatment, "tax_rate": dlg.tax_rate}
+                for key, editor in editors.items():
+                    if isinstance(editor, QCheckBox):
+                        continue
+                    with self.subTest(dark=dark, kind=kind, key=key):
+                        self.assertLessEqual(editor.minimumHeight(), editor.maximumHeight())
+                        self.assertGreaterEqual(editor.height(), editor.minimumHeight())
+
     def test_extra_specs_fold_keep_values_and_open_for_saved_values(self):
         from morv.infra import items
 
