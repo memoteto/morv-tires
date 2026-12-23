@@ -46,7 +46,8 @@ class ItemCardTest(unittest.TestCase):
                         fields = {f.key: f for f in items.visible_fields(self.con, kind)}
                         shown = {k: w for k, w in dlg.widgets.items() if w.isVisibleTo(dlg)}
                         required = [k for k in shown if fields[k].required]
-                        optional = [k for k in shown if not fields[k].required and k not in item_form.PRICES]
+                        optional = [k for k in shown if not fields[k].required
+                                    and k not in (*item_form.PRICES, *item_form.IDENTITY)]
                         info = dict(kind=kind, size=dlg.size().toTuple(), content=dlg.scroll.widget().height(),
                                     view=dlg.scroll.viewport().height())
                         self.assertTrue(required, info)
@@ -232,6 +233,10 @@ class ItemCardTest(unittest.TestCase):
 
         settings.put(self.con, "tax.enabled", "1")
         dlg = self.card("tire", 1366, 768)
+        self.assertFalse(dlg.tax_treatment.isVisibleTo(dlg), "tax belongs to the folded extra data")
+        dlg.fold_toggle.setChecked(True)
+        self.app.processEvents()
+        self.assertTrue(dlg.tax_treatment.isVisibleTo(dlg))
         self.assertFalse(dlg.tax_rate.isVisibleTo(dlg))
         dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("special"))
         self.app.processEvents()
@@ -249,6 +254,91 @@ class ItemCardTest(unittest.TestCase):
         dlg.save()
         saved = items.get(self.con, dlg.saved.id)
         self.assertEqual((saved.tax_treatment, saved.tax_rate), ("standard", 500))
+
+    def test_every_kind_opens_at_the_same_height_with_the_same_footer(self):
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.infra import items
+
+        for width, height in SIZES[1:]:
+            seen = {}
+            for kind in items.KINDS:
+                dlg = self.card(kind, width, height)
+                save = next(b for b in dlg.footer.findChildren(QPushButton) if b.text() == "حفظ")
+                seen[kind] = (dlg.width(), dlg.height(), save.mapTo(dlg, save.rect().topLeft()).y())
+                self.assertEqual(dlg.scroll.verticalScrollBar().maximum(), 0, (kind, seen[kind]))
+            with self.subTest(size=(width, height)):
+                self.assertEqual(len(set(seen.values())), 1, seen)
+
+    def test_switching_kind_keeps_the_dialog_height_and_footer_position(self):
+        dlg = self.card("tire", 1366, 768)
+        first = (dlg.height(), dlg.footer.mapTo(dlg, dlg.footer.rect().topLeft()).y())
+        for kind in ("battery", "accessory", "service", "tire"):
+            dlg.set_kind(kind)
+            self.app.processEvents()
+            from tools.ui_audit import _settle
+
+            _settle(self.app)
+            self.assertEqual((dlg.height(), dlg.footer.mapTo(dlg, dlg.footer.rect().topLeft()).y()), first, kind)
+
+    def test_popular_fields_are_shown_once_either_in_the_main_form_or_the_fold(self):
+        from morv.infra import items
+        from morv.ui import item_form
+
+        for kind in items.KINDS:
+            dlg = self.card(kind, 1366, 768)
+            fold = dlg.fold_toggle.parentWidget()
+            plan = item_form.plan(items.visible_fields(self.con, kind), kind)
+            for key in plan.popular:
+                with self.subTest(kind=kind, key=key):
+                    # Collapsed: a field is either visible in the main form or inside the hidden fold.
+                    self.assertNotEqual(fold.isAncestorOf(dlg.widgets[key]), dlg.widgets[key].isVisibleTo(dlg))
+
+    def test_extra_data_checkbox_is_collapsed_by_default_and_keeps_values(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        dlg = self.card("tire", 1366, 768)
+        self.assertIsInstance(dlg.fold_toggle, QCheckBox)
+        self.assertEqual(dlg.fold_toggle.text(), "إظهار البيانات الإضافية")
+        self.assertFalse(dlg.fold_toggle.isChecked())
+        dlg.fold_toggle.setChecked(True)
+        dlg.widgets["notes"].setText("ملاحظة")
+        dlg.fold_toggle.setChecked(False)
+        self.assertEqual(dlg.widgets["notes"].text(), "ملاحظة")
+
+    def test_an_exceptional_tax_treatment_opens_the_extra_data_when_editing(self):
+        from morv.infra import items, settings
+
+        settings.put(self.con, "tax.enabled", "1")
+        item = items.create(self.con, self.session.user, items.Item(
+            None, "service", "EXC-1", "خدمة معفاة", price_retail=1000, tax_treatment="exempt"))
+        dlg = self.card("service", 1366, 768, items.get(self.con, item.id))
+        self.assertTrue(dlg.fold_toggle.isChecked())
+        self.assertTrue(dlg.tax_treatment.isVisibleTo(dlg))
+        plain = items.create(self.con, self.session.user, items.Item(None, "service", "EXC-2", "خدمة عادية",
+                                                                    price_retail=1000))
+        ordinary = self.card("service", 1366, 768, items.get(self.con, plain.id))
+        self.assertFalse(ordinary.fold_toggle.isChecked())
+
+    def test_editing_never_drops_values_of_fields_hidden_by_settings(self):
+        from morv.infra import items
+
+        key = items.add_custom_field(self.con, self.session.user, "service", "الوزن", "text")
+        item = items.create(self.con, self.session.user, items.Item(
+            None, "service", "KEEP-1", "خدمة", barcode="123456", price_retail=1000, price_wholesale=900,
+            notes="ملاحظة", attrs={key: "خفيف"}))
+        items.set_field(self.con, self.session.user, "service", key, show=False)
+        items.set_field(self.con, self.session.user, "service", "price_wholesale", show=False)
+        items.set_field(self.con, self.session.user, "service", "notes", show=False)
+        dlg = self.card("service", 1366, 768, items.get(self.con, item.id))
+        self.assertNotIn(key, dlg.widgets)
+        dlg.widgets["name"].setText("خدمة بعد التعديل")
+        dlg.save()
+        self.assertIsNotNone(dlg.saved, dlg.notice.text())
+        items.set_field(self.con, self.session.user, "service", key, show=True)
+        saved = items.get(self.con, item.id)
+        self.assertEqual((saved.price_wholesale, saved.notes, saved.attrs.get(key), saved.barcode),
+                         (900, "ملاحظة", "خفيف", "123456"))
 
 
 if __name__ == "__main__":

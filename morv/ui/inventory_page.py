@@ -210,6 +210,8 @@ class ItemDialog(Modal):
         self._vat_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._vat_editable = self._vat_enabled and users.is_active_manager(session.con, session.user)
         self.tax_treatment = self.tax_rate = None
+        self._tax_exceptional = False
+        self._row_height = field("x", QLineEdit()).sizeHint().height()
         self.add_footer("حفظ", self.save)
         self.set_kind(it.kind if it else "tire")
         if it:
@@ -257,6 +259,7 @@ class ItemDialog(Modal):
             w.setChecked(current == "1")
         elif fld.key == "min_qty":
             w = QSpinBox()
+            w.setButtonSymbols(QSpinBox.ButtonSymbols.PlusMinus)
             w.setRange(0, 100000)
             w.setValue(int(current or 0))
         elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
@@ -274,11 +277,9 @@ class ItemDialog(Modal):
         self.widgets[fld.key] = w
         self._labels[fld.key] = label
 
-    def _region(self, keys, *, minimum=150, minimums=None):
-        """Inputs of one region packed by measured width; a checkbox keeps its natural width beside its text."""
-        if not keys:
-            return None
-        cells, compact, wanted = [], [], {}
+    def _cells(self, keys) -> list:
+        """(key, cell, compact) per key; a checkbox sits in a natural-width cell the height of a field row."""
+        out = []
         for k in keys:
             editor = self.widgets[k]
             if isinstance(editor, QCheckBox):
@@ -288,13 +289,26 @@ class ItemDialog(Modal):
                 lay.addStretch(1)
                 lay.addWidget(editor)
                 editor.setMinimumHeight(tokens.LAYOUT["form_input_min_height"])
-                compact.append(cell)
+                cell.setMinimumHeight(self._row_height)
+                out.append((k, cell, True))
             else:
-                cell = field(self._labels[k], editor)
-                if k in (minimums or {}):
-                    wanted[cell] = minimums[k]
-            cells.append(cell)
-        return PackedFields(cells, minimum_width=minimum, minimums=wanted, compact=compact)
+                out.append((k, field(self._labels[k], editor), False))
+        return out
+
+    @staticmethod
+    def _spec(cells) -> tuple:
+        wanted = {c: item_form.MINIMUM_WIDTH[k] for k, c, _x in cells if k in item_form.MINIMUM_WIDTH}
+        return [c for _k, c, _x in cells], {"minimums": wanted, "compact": [c for _k, c, x in cells if x]}
+
+    def _rows(self, cells, width) -> int:
+        fields, kw = self._spec(cells)
+        return len(PackedFields.rows_for(fields, width, **kw)) if cells else 0
+
+    def _pack(self, cells):
+        if not cells:
+            return None
+        fields, kw = self._spec(cells)
+        return PackedFields(fields, **kw)
 
     def set_kind(self, kind: str) -> None:
         self.kind = kind
@@ -310,36 +324,50 @@ class ItemDialog(Modal):
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
         price_ok = self.session.can("items.prices")
         visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
-        layout_plan = item_form.plan(visible.values())
-        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices,
-                    *layout_plan.everyday, *layout_plan.folded):
+        layout_plan = item_form.plan(visible.values(), kind)
+        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices, *layout_plan.everyday,
+                    *layout_plan.popular, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
-        lead = self._region([*layout_plan.specs, *layout_plan.identity], minimums={"name": 200, "code": 140})
-        prices = self._region(layout_plan.prices, minimum=130)
-        everyday = self._region(layout_plan.everyday)
-        for row in (lead, prices):
-            if row:
-                f.addWidget(row)
-        if self._vat_enabled:
-            self._add_tax_fields(f)
-        if everyday:
-            f.addWidget(everyday)
-        extras = [k for k in layout_plan.folded if k != "notes"]
-        parts = [p for p in (self._region(extras), self._region([k for k in layout_plan.folded if k == "notes"]))
-                 if p]
+        width = self.width() - 54
+        lead = self._cells([*layout_plan.specs, *layout_plan.identity])
+        prices = self._cells(layout_plan.prices)
+        used = self._rows(lead, width) + self._rows(prices, width)
+        extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
+        shown = len(layout_plan.everyday)
+        for count in range(len(extras), shown, -1):
+            if used + self._rows(extras[:count], width) <= item_form.ROW_BUDGET:
+                shown = count
+                break
+        used += self._rows(extras[:shown], width)
+        for region in (self._pack(lead), self._pack(prices), self._pack(extras[:shown])):
+            if region:
+                f.addWidget(region)
+        spare = [*extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
+        notes = self._cells([k for k in layout_plan.folded if k == "notes"])
+        parts = [self._add_tax_fields()] if self._vat_enabled else []
+        parts += [p for p in (self._pack(spare), self._pack(notes)) if p]
         if parts:
-            folded = FoldedFields("إظهار المواصفات الإضافية (اختيارية)", "إخفاء المواصفات الإضافية", parts,
-                                  expanded=any(self._value(k) not in ("", "0") for k in layout_plan.folded))
+            kept = [k for k in (*layout_plan.popular, *layout_plan.folded) if k in {c[0] for c in spare + notes}]
+            filled = any(self._value(k) not in ("", "0") for k in kept)
+            folded = FoldedFields("إظهار البيانات الإضافية", parts, expanded=filled or self._tax_exceptional)
             folded.toggled.connect(self.request_content_fit)
             self.fold_toggle = folded.toggle
             f.addWidget(folded)
+        # Rows the kind does not use stay empty so every kind opens at the same height; opening the extras
+        # gives that room to them.
+        pad = QWidget()
+        pad.setFixedHeight(max(0, item_form.ROW_BUDGET - used) * (self._row_height + tokens.LAYOUT["form_row_gap"]))
+        f.addWidget(pad)
+        if self.fold_toggle is not None:
+            self.fold_toggle.toggled.connect(lambda expanded: pad.setVisible(not expanded))
+            pad.setVisible(not self.fold_toggle.isChecked())
         self.body.replaceWidget(old, self.fields_box)
         old.hide()
         old.deleteLater()
         self._suggest()
         self.request_content_fit()
 
-    def _add_tax_fields(self, layout):
+    def _add_tax_fields(self):
         self.tax_treatment = QComboBox()
         general = None
         try:
@@ -353,6 +381,7 @@ class ItemDialog(Modal):
         treatment = (self.it.tax_treatment if self.it else None) or "standard"
         if treatment == "standard" and self.it and self.it.tax_rate is not None:
             treatment = "special"
+        self._tax_exceptional = treatment != "standard"      # an exception stays visible when editing
         self.tax_treatment.setCurrentIndex(self.tax_treatment.findData(treatment))
         self.tax_rate = ltr_edit("مثال: 5")
         if self.it and self.it.tax_rate is not None:
@@ -361,8 +390,8 @@ class ItemDialog(Modal):
         self.tax_rate.setEnabled(self._vat_editable)
         self.tax_rate.setToolTip("للمدير فقط.")
         rate_field = field("النسبة الخاصة (%)", self.tax_rate)
-        layout.addWidget(AdaptiveFields([field("المعاملة الضريبية", self.tax_treatment), rate_field],
-                                        minimum_width=150, max_columns=2))
+        region = AdaptiveFields([field("المعاملة الضريبية", self.tax_treatment), rate_field],
+                                minimum_width=150, max_columns=2)
         combo, rate = self.tax_treatment, self.tax_rate
 
         def refresh(*_args):
@@ -373,6 +402,7 @@ class ItemDialog(Modal):
 
         combo.currentIndexChanged.connect(refresh)
         refresh()
+        return region
 
     def _category_edited(self, *_args) -> None:
         self._category_manual = True
@@ -420,18 +450,29 @@ class ItemDialog(Modal):
         if "code" in self.widgets:
             self.widgets["code"].setPlaceholderText(code)
 
+    def _stored(self, key: str) -> str:
+        """Value of a fixed field; one not on the form (hidden by settings) keeps its stored value."""
+        if key in self.widgets:
+            return self._value(key)
+        stored = getattr(self.it, key, None) if self.it else None
+        return "" if stored is None else str(stored)
+
     def save(self) -> None:
-        try:
-            prices = [parse_money(self._value(k)) if self._value(k).strip() else 0
-                      for k in ("price_retail", "price_wholesale", "price_super")]
-        except MoneyError as e:
-            self.notice.show_message(f"السعر: {e}")
-            return
+        prices = []
+        for k in ("price_retail", "price_wholesale", "price_super"):
+            if k not in self.widgets:
+                prices.append(getattr(self.it, k) if self.it else 0)
+                continue
+            try:
+                prices.append(parse_money(self._value(k)) if self._value(k).strip() else 0)
+            except MoneyError as e:
+                self.notice.show_message(f"السعر: {e}")
+                return
         name, code = self.suggestions()
         attrs = {k: self._value(k) for k in self.widgets if k not in items.FIXED_KEYS}
         it = Item(self.it.id if self.it else None, self.kind, self._value("code").strip() or code,
-                  self._value("name").strip() or name, self._value("barcode"), self._value("brand"),
-                  self._value("model"), *prices, int(self._value("min_qty") or 0), self._value("notes"), True, attrs)
+                  self._value("name").strip() or name, self._stored("barcode"), self._stored("brand"),
+                  self._stored("model"), *prices, int(self._stored("min_qty") or 0), self._stored("notes"), True, attrs)
         if self._vat_editable and self.tax_treatment is not None:
             treatment = self.tax_treatment.currentData()
             special = treatment == "special"

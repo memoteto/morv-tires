@@ -1288,6 +1288,9 @@ def _capture_item_vat(win, session, app, out, tag, report, screen_h):
             try:
                 dlg.show()
                 _settle(app)
+                if dlg.fold_toggle is not None:
+                    dlg.fold_toggle.setChecked(True)       # tax controls live in the extra-data section
+                    _settle(app)
                 dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("special"))
                 _settle(app)
                 if (dlg.kind != kind or not dlg.tax_treatment.isVisible()

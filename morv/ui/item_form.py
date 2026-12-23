@@ -1,10 +1,17 @@
 """Layout plan and input examples for the item card: required fields first, extras folded away."""
 from dataclasses import dataclass
 
-IDENTITY = ("name", "code")
+IDENTITY = ("name", "code", "barcode")
 PRICES = ("price_retail", "price_wholesale", "price_super")
-EVERYDAY = ("model", "barcode", "min_qty")
+EVERYDAY = ("model", "min_qty")
 LEAD = ("size", "volt", "cat", "ah", "brand")
+# Optional fields most used per kind, shown only while they fit the main form's row budget.
+POPULAR = {"tire": ("xl", "rf", "tl", "season"), "battery": ("term", "rc"),
+           "accessory": ("origin", "war", "cond", "loc"), "service": ("dur", "per")}
+# Narrow fields keep their natural width instead of the default column; others fall back to 150.
+MINIMUM_WIDTH = {"name": 200, "code": 140, "barcode": 160, "li": 100, "si": 100, "volt": 110, "ah": 120,
+                 "cca": 100, "min_qty": 110, "price_retail": 130, "price_wholesale": 130, "price_super": 130}
+ROW_BUDGET = 6      # field rows of the main form; the fixed height comes from this, not from the kind
 
 # Examples that fit each kind; price levels step down from retail so they read as one plausible set.
 EXAMPLES = {
@@ -22,10 +29,11 @@ class FormPlan:
     identity: tuple
     prices: tuple      # retail plus any enabled price level, kept together
     everyday: tuple    # optional fields that stay visible
+    popular: tuple     # most used optional fields of the kind; the dialog shows as many as fit
     folded: tuple      # optional extras shown on request
 
 
-def plan(fields) -> FormPlan:
+def plan(fields, kind: str = "") -> FormPlan:
     """Split visible fields (objects with key and required) into the form regions, each key once."""
     by_key = {f.key: f for f in fields}
     keys = list(by_key)
@@ -41,8 +49,9 @@ def plan(fields) -> FormPlan:
     required.sort(key=lambda k: LEAD.index(k) if k in LEAD else len(LEAD))      # stable: config order otherwise
     specs = take(required)
     everyday = take(EVERYDAY)
+    popular = take(POPULAR.get(kind, ()))
     folded = take(sorted(keys, key=lambda k: (k == "notes", by_key[k].kind == "common")))      # notes last
-    return FormPlan(specs, identity, prices, everyday, folded)
+    return FormPlan(specs, identity, prices, everyday, popular, folded)
 
 
 def example(kind: str, key: str, stored: str) -> str:
