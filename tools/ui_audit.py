@@ -669,6 +669,63 @@ def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
         settings.put(con, "tax.rate", rate)
 
 
+def _capture_offer_search(win, session, app, out, tag, report):
+    """Supplier offers page with live suggestions open, then narrowed by a chosen size."""
+    import time
+    from datetime import date, timedelta
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from morv.core.rfq import QuoteLine, QuoteTerms
+    from morv.infra import rfq
+
+    con = session.con
+    today = date.today()
+    people = [con.execute("INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?)",
+                          (name, name, f"0100{con.execute('SELECT count(*) FROM suppliers').fetchone()[0]:07d}")).lastrowid
+              for n, name in enumerate((f"محمد محمود علي {tag}", f"أحمد محمد حسن {tag}", f"سعيد إبراهيم {tag}"))]
+    goods = []
+    for n, (kind, name, field, value) in enumerate((("tire", "إطار ميشلان", "size", "205/55R16"),
+                                                    ("tire", "إطار بريدجستون", "size", "215/60R17"),
+                                                    ("battery", "بطارية فارتا", "ah", "70"))):
+        item = con.execute("INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+                           " VALUES(?,?,?,?,0,100,100,100)", (kind, f"OS-{tag}-{n}", name, name)).lastrowid
+        con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?,?,?)", (item, field, value))
+        goods.append(item)
+    for n, (who, item) in enumerate(((0, 0), (1, 1), (2, 2), (0, 1))):
+        rfq.save_quote(con, session.user, request_key=f"audit-offer-search-{tag}-{n}", rfq_revision_id=None,
+                       supplier_id=people[who], reference=f"IN-{n + 1}00", issued=today.isoformat(),
+                       expires=(today + timedelta(days=30)).isoformat(), terms=QuoteTerms(price_mode="none"),
+                       lines=(QuoteLine(None, "lot", 5, 9000, offered_item_id=goods[item]),))
+    win.go_key("purchases")
+    page = win.stack.currentWidget()
+    page.tabs.setCurrentIndex(2)
+    offers = page.rfq_page
+    _settle(app)
+    offers.search.setFocus()
+    QTest.keyClicks(offers.search, "2")
+    popup = offers.search.completer().popup()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (popup.isVisible() and popup.model().rowCount() > 1):
+        _wait_for_events()
+    _settle(app)
+    if not popup.isVisible() or popup.model().rowCount() < 2:
+        raise RuntimeError("audit: offer suggestions did not open")
+    win.grab().save(str(out / f"page_offer_search_{tag}.png"))
+    report["pages"][f"page_offer_search_{tag}"] = _measure(win)
+    if not popup.grab().save(str(out / f"popup_offer_search_{tag}.png")):
+        raise RuntimeError("audit: cannot capture the suggestion list")
+    report["pages"][f"popup_offer_search_{tag}"] = {"rows": popup.model().rowCount()}
+    model = popup.model()
+    row = next(i for i in range(model.rowCount()) if model.index(i, 0).data(Qt.ItemDataRole.UserRole + 1)[0][0] == "size")
+    offers.search.completer().activated[type(model.index(row, 0))].emit(model.index(row, 0))
+    popup.hide()
+    _settle(app)
+    _capture_checked(win, app, out, f"page_offer_search_chosen_{tag}", report)
+    page.tabs.setCurrentIndex(0)
+
+
 def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
     from morv.core.sales_rules import Payment
     from morv.infra import sale_view, sales, settings
@@ -2161,6 +2218,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report)
                         _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
@@ -2239,6 +2297,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for state in ("empty", "one", "many", "end"):
                 required.add(f"dlg_sale_quote_{state}_{tag}")
+            required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}"))
             required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
