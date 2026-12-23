@@ -360,7 +360,13 @@ class ItemDialog(Modal):
         row_height = max((c.sizeHint().height() for _k, c, compact in lead + group + prices if not compact), default=0)
         used = self._rows(lead, width) + self._rows(group, width) + self._rows(prices, width)
         countries_spare, kept = [], len(layout_plan.everyday)
-        if group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
+        narrow = width - item_form.SCROLLBAR_ALLOWANCE
+        required_rows = sum(self._rows(cells, narrow) for cells in (lead, prices, group))
+        if group and required_rows > item_form.REQUIRED_ROWS:
+            # Where a scroll bar narrows the form the brand group would push required fields out of view.
+            lead, countries_spare, group = lead + group[:1], group[1:], []
+            used = self._rows(lead, width) + self._rows(prices, width)
+        elif group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
             # The fixed height wins. The brand group stays together when it alone fits; the everyday extras
             # then move to the extra data, otherwise the brand returns to the lead fields and its countries move.
             if used <= item_form.ROW_BUDGET:

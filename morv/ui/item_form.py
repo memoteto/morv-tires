@@ -14,6 +14,9 @@ MINIMUM_WIDTH = {"name": 200, "code": 140, "barcode": 160, "li": 100, "si": 100,
                  "cca": 100, "min_qty": 110, "price_retail": 130, "price_wholesale": 130, "price_super": 130}
 # Short values never stretch to the width of a text field.
 MAXIMUM_WIDTH = {"li": 110, "si": 130, "volt": 130, "min_qty": 120}
+# Rows of required fields that stay in view on the smallest supported screen, scroll bar included.
+REQUIRED_ROWS = 5
+SCROLLBAR_ALLOWANCE = 16
 ROW_BUDGET = 6      # field rows of the main form; the fixed height comes from this, not from the kind
 
 # Examples that fit each kind; price levels step down from retail so they read as one plausible set.
