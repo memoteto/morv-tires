@@ -1,5 +1,4 @@
 """Item card layout plan: required first, every key once, folds only hold optional extras."""
-import contextlib
 import tempfile
 import unittest
 from pathlib import Path
