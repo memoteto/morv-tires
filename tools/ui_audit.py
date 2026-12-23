@@ -1245,6 +1245,34 @@ def _capture_vat_print_preview(win, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_item_cards(win, session, app, out, tag, report, screen_h):
+    """Capture the item card for every kind (add mode) and measure how much of it needs scrolling."""
+    from morv.core import item_kinds
+    from morv.ui.inventory_page import ItemDialog
+
+    for kind in item_kinds.KEYS:
+        dlg = ItemDialog(session, None, win)
+        try:
+            dlg.set_kind(kind)
+            dlg.show()
+            _settle(app)
+            name = f"dlg_item_card_{kind}_{tag}"
+            _capture_checked(dlg, app, out, name, report, dialog=True, screen_h=screen_h)
+            bar = dlg.scroll.verticalScrollBar()
+            report["dialogs"][name]["scroll_range"] = bar.maximum()
+            report["dialogs"][name]["content_height"] = dlg.scroll.widget().height()
+            fold = getattr(dlg, "fold_toggle", None)
+            if kind == "tire" and fold is not None:
+                fold.setChecked(True)
+                _settle(app)
+                _capture_checked(dlg, app, out, f"dlg_item_card_tire_extras_{tag}", report, dialog=True,
+                                 screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
 def _capture_item_vat(win, session, app, out, tag, report, screen_h):
     from morv.infra import items, settings
     from morv.ui.inventory_page import ItemDialog
@@ -2120,6 +2148,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_item_cards(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
