@@ -3,13 +3,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from morv.core import item_kinds, tire_catalog, validate
+from morv.core import item_form, item_kinds, tire_catalog, validate
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items, settings, users
 from morv.infra.items import Item
 from morv.ui import tokens
-from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, FoldedFields
 from morv.ui.defective_page import DefectivePage, can_view as can_view_defective
 from morv.ui.old_goods_page import OldGoodsPage, can_view as can_view_old_goods
 from morv.ui.listpage import ListPage
@@ -187,10 +187,8 @@ class ItemsPage(ListPage):
 class ItemDialog(Modal):
     release_on_close = True
 
-    FIRST = ("brand", "model", "barcode", "name", "code", "price_retail", "price_wholesale", "price_super", "min_qty")
-
     def __init__(self, session, it: Item | None, parent=None):
-        super().__init__("تعديل صنف" if it else "صنف جديد", parent, size="large")
+        super().__init__("تعديل صنف" if it else "صنف جديد", parent, size="medium")
         self.session, self.it, self.saved = session, it, None
         kinds = QHBoxLayout()
         kinds.addWidget(muted("نوع الصنف"))
@@ -206,8 +204,9 @@ class ItemDialog(Modal):
         self.body.addLayout(kinds)
         self.fields_box = QWidget()
         self.body.addWidget(self.fields_box)
-        self.body.addWidget(muted("الحقول الظاهرة والإلزامية تتبع «الإعدادات ← حقول بطاقة الصنف»."))
         self.widgets: dict = {}
+        self._labels: dict = {}
+        self.fold_toggle = None
         self._vat_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._vat_editable = self._vat_enabled and users.is_active_manager(session.con, session.user)
         self.tax_treatment = self.tax_rate = None
@@ -217,12 +216,75 @@ class ItemDialog(Modal):
             for b in self.kind_buttons.values():
                 b.setEnabled(False)      # Kind is fixed once created
 
-    def _ordered_fields(self, kind: str) -> list:
-        all_f = items.visible_fields(self.session.con, kind)
-        specific = [f for f in all_f if f.kind != "common"]
-        common = {f.key: f for f in all_f if f.kind == "common"}
-        head = [common.pop(k) for k in self.FIRST if k in common]
-        return specific + head + list(common.values())
+    def _build_editor(self, fld, kind: str, price_ok: bool) -> None:
+        it = self.it
+        label = fld.label + (" *" if fld.required else "")
+        current = ""
+        if it:
+            current = getattr(it, fld.key, None) if fld.key in items.FIXED_KEYS else it.attrs.get(fld.key, "")
+            if fld.key.startswith("price_"):
+                current = fmt(current) if current else ""
+            current = "" if current is None else str(current)
+        # An example is only a hint: it is marked as one and never saved as data.
+        example = item_form.example(kind, fld.key, fld.example)
+        hint = f"مثال: {example}" if example else ""
+        if kind == "tire" and fld.key == "size":
+            w = searchable_edit(sorted(self._tyre_catalog), tire_catalog.size_search_key, hint)
+            w.setText(current)
+            w.textChanged.connect(self._suggest)
+            w.textEdited.connect(self._suggest_category)
+            w.completer().activated[str].connect(self._suggest_category)
+        elif fld.ftype == "sel":
+            w = QComboBox()
+            options = list(fld.options)
+            if kind == "tire" and fld.key == "cat" and current in tire_catalog.LEGACY_CATEGORIES:
+                options.append(current)
+            w.addItem("")
+            w.addItems(options)
+            if kind == "tire" and fld.key == "cat":
+                w.setEditable(True)
+                w.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+                completer = search_completer(w, options, norm_ar)
+                w.setCompleter(completer)
+                w.lineEdit().textEdited.connect(self._category_edited)
+                w.activated.connect(self._category_edited)
+                completer.activated[str].connect(self._category_edited)
+            if current in options:
+                w.setCurrentText(current)
+            w.currentTextChanged.connect(self._suggest)
+        elif fld.ftype == "bool":
+            w = QCheckBox(label)
+            w.setChecked(current == "1")
+        elif fld.key == "min_qty":
+            w = QSpinBox()
+            w.setRange(0, 100000)
+            w.setValue(int(current or 0))
+        elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
+            w = ltr_edit(hint)
+            w.setText(current)
+            w.textChanged.connect(self._suggest)
+        else:
+            w = QLineEdit(current)
+            w.setPlaceholderText(hint)
+            w.textChanged.connect(self._suggest)
+        if fld.key.startswith("price_") and not price_ok:
+            w.setEnabled(False)
+        if fld.key in ("name", "code"):
+            w.setToolTip("يُقترح تلقائيًا عند تركه فارغًا، ويمكن تعديله يدويًا.")
+        self.widgets[fld.key] = w
+        self._labels[fld.key] = label
+
+    def _region(self, keys, *, columns=3, minimum=150, weights=()) -> list:
+        """Inputs of one region as adaptive rows; checkboxes sit beside their names in a row of their own."""
+        plain = [field(self._labels[k], self.widgets[k]) for k in keys
+                 if not isinstance(self.widgets[k], QCheckBox)]
+        checks = [self.widgets[k] for k in keys if isinstance(self.widgets[k], QCheckBox)]
+        parts = []
+        if plain:
+            parts.append(AdaptiveFields(plain, minimum_width=minimum, max_columns=columns, column_weights=weights))
+        if checks:
+            parts.append(AdaptiveFields(checks, minimum_width=130, max_columns=4))
+        return parts
 
     def set_kind(self, kind: str) -> None:
         self.kind = kind
@@ -233,82 +295,32 @@ class ItemDialog(Modal):
         f = QVBoxLayout(self.fields_box)
         f.setContentsMargins(0, 0, 0, 0)
         f.setSpacing(tokens.LAYOUT["pane_gap"])
-        pending = []
-
-        def flush_fields():
-            if pending:
-                f.addWidget(AdaptiveFields(pending))
-                pending.clear()
-
-        self.widgets = {}
-        it = self.it
-        self._category_manual = it is not None
+        self.widgets, self._labels, self.fold_toggle = {}, {}, None
+        self._category_manual = self.it is not None
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
         price_ok = self.session.can("items.prices")
-        ordered = self._ordered_fields(kind)
-        last_price = next((fld.key for fld in reversed(ordered) if fld.key.startswith("price_")), None)
-        for fld in ordered:
-            label = fld.label + (" *" if fld.required else "")
-            current = ""
-            if it:
-                current = getattr(it, fld.key, None) if fld.key in items.FIXED_KEYS else it.attrs.get(fld.key, "")
-                if fld.key.startswith("price_"):
-                    current = fmt(current) if current else ""
-                current = "" if current is None else str(current)
-            if kind == "tire" and fld.key == "size":
-                w = searchable_edit(sorted(self._tyre_catalog), tire_catalog.size_search_key, fld.example)
-                w.setText(current)
-                w.textChanged.connect(self._suggest)
-                w.textEdited.connect(self._suggest_category)
-                w.completer().activated[str].connect(self._suggest_category)
-            elif fld.ftype == "sel":
-                w = QComboBox()
-                options = list(fld.options)
-                if kind == "tire" and fld.key == "cat" and current in tire_catalog.LEGACY_CATEGORIES:
-                    options.append(current)
-                w.addItem("")
-                w.addItems(options)
-                if kind == "tire" and fld.key == "cat":
-                    w.setEditable(True)
-                    w.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-                    completer = search_completer(w, options, norm_ar)
-                    w.setCompleter(completer)
-                    w.lineEdit().textEdited.connect(self._category_edited)
-                    w.activated.connect(self._category_edited)
-                    completer.activated[str].connect(self._category_edited)
-                if current in options:
-                    w.setCurrentText(current)
-                w.currentTextChanged.connect(self._suggest)
-            elif fld.ftype == "bool":
-                w = QCheckBox("نعم")
-                w.setChecked(current == "1")
-            elif fld.key == "min_qty":
-                w = QSpinBox()
-                w.setRange(0, 100000)
-                w.setValue(int(current or 0))
-            elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
-                w = ltr_edit(fld.example)
-                w.setText(current)
-                w.textChanged.connect(self._suggest)
-            else:
-                w = QLineEdit(current)
-                w.setPlaceholderText(fld.example)
-                w.textChanged.connect(self._suggest)
-            if fld.key.startswith("price_") and not price_ok:
-                w.setEnabled(False)
-            self.widgets[fld.key] = w
-            pending.append(field(label, w))
-            if fld.key == "code":
-                flush_fields()
-                hint = muted("يُقترح الاسم والكود من الماركة والمقاس عند تركهما فارغين، أو أدخلهما يدويًا.")
-                hint.setWordWrap(True)
-                f.addWidget(hint)
-            if self._vat_enabled and fld.key == last_price:
-                flush_fields()
-                self._add_tax_fields(f)
-        flush_fields()
-        if self._vat_enabled and last_price is None:
+        visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
+        layout_plan = item_form.plan(visible.values())
+        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices,
+                    *layout_plan.everyday, *layout_plan.folded):
+            self._build_editor(visible[key], kind, price_ok)
+        rows = (self._region(layout_plan.specs)
+                + self._region(layout_plan.identity, columns=2, minimum=200, weights=(2, 1))
+                + self._region(layout_plan.prices, minimum=130))
+        for row in rows:
+            f.addWidget(row)
+        if self._vat_enabled:
             self._add_tax_fields(f)
+        for row in self._region(layout_plan.everyday):
+            f.addWidget(row)
+        extras = [k for k in layout_plan.folded if k != "notes"]
+        parts = self._region(extras) + self._region([k for k in layout_plan.folded if k == "notes"], columns=1)
+        if parts:
+            folded = FoldedFields("إظهار المواصفات الإضافية (اختيارية)", "إخفاء المواصفات الإضافية", parts,
+                                  expanded=any(self._value(k) not in ("", "0") for k in layout_plan.folded))
+            folded.toggled.connect(self.request_content_fit)
+            self.fold_toggle = folded.toggle
+            f.addWidget(folded)
         self.body.replaceWidget(old, self.fields_box)
         old.hide()
         old.deleteLater()
@@ -317,29 +329,32 @@ class ItemDialog(Modal):
 
     def _add_tax_fields(self, layout):
         self.tax_treatment = QComboBox()
-        for key, label in (("standard", "خاضع للضريبة"), ("exempt", "معفى من الضريبة"),
-                           ("zero", "خاضع بنسبة صفر")):
-            self.tax_treatment.addItem(label, key)
-        treatment = (self.it.tax_treatment if self.it else None) or "standard"
-        self.tax_treatment.setCurrentIndex(self.tax_treatment.findData(treatment))
-        self.tax_rate = ltr_edit("النسبة العامة")
+        general = None
         try:
             general = int(settings.get(self.session.con, "tax.rate", ""))
-            if general >= 0:
-                self.tax_rate.setPlaceholderText(f"النسبة العامة — {fmt(general)}%")
         except ValueError:
             pass
+        standard = "خاضع للضريبة" + (f" ({fmt(general)}%)" if general is not None and general >= 0 else "")
+        for key, label in (("standard", standard), ("special", "خاضع بنسبة خاصة"),
+                           ("exempt", "معفى من الضريبة"), ("zero", "خاضع بنسبة صفر")):
+            self.tax_treatment.addItem(label, key)
+        treatment = (self.it.tax_treatment if self.it else None) or "standard"
+        if treatment == "standard" and self.it and self.it.tax_rate is not None:
+            treatment = "special"
+        self.tax_treatment.setCurrentIndex(self.tax_treatment.findData(treatment))
+        self.tax_rate = ltr_edit("مثال: 5")
         if self.it and self.it.tax_rate is not None:
             self.tax_rate.setText(fmt(self.it.tax_rate))
         self.tax_treatment.setEnabled(self._vat_editable)
         self.tax_rate.setEnabled(self._vat_editable)
-        self.tax_rate.setToolTip("اترك النسبة فارغة لاستخدام النسبة العامة. للمدير فقط.")
-        rate_field = field("نسبة خاصة (%)", self.tax_rate)
-        layout.addWidget(AdaptiveFields([field("المعاملة الضريبية", self.tax_treatment), rate_field]))
+        self.tax_rate.setToolTip("للمدير فقط.")
+        rate_field = field("النسبة الخاصة (%)", self.tax_rate)
+        layout.addWidget(AdaptiveFields([field("المعاملة الضريبية", self.tax_treatment), rate_field],
+                                        minimum_width=150, max_columns=2))
         combo, rate = self.tax_treatment, self.tax_rate
 
         def refresh(*_args):
-            visible = combo.currentData() == "standard"
+            visible = combo.currentData() == "special"
             rate.setVisible(visible)
             rate_field.setVisible(visible)
             self.request_content_fit()
@@ -407,9 +422,13 @@ class ItemDialog(Modal):
                   self._value("model"), *prices, int(self._value("min_qty") or 0), self._value("notes"), True, attrs)
         if self._vat_editable and self.tax_treatment is not None:
             treatment = self.tax_treatment.currentData()
+            special = treatment == "special"
+            treatment = "standard" if special else treatment
+            if special and not self.tax_rate.text().strip():
+                self.notice.show_message("أدخل النسبة الخاصة أو اختر «خاضع للضريبة» بالنسبة العامة.")
+                return
             try:
-                rate = (parse_money(self.tax_rate.text())
-                        if treatment == "standard" and self.tax_rate.text().strip() else None)
+                rate = parse_money(self.tax_rate.text()) if special else None
             except MoneyError as e:
                 self.notice.show_message(f"نسبة الضريبة: {e}")
                 return

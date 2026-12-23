@@ -1,8 +1,8 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QScrollArea,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QPushButton,
+                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
@@ -485,6 +485,41 @@ class AdaptiveFields(QWidget):
         self._placed_fields = visible
         self.grid.invalidate()
         self.updateGeometry()
+
+
+class FoldedFields(QWidget):
+    """A link toggle that reveals optional field regions; hiding never discards what was typed."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, show_text: str, hide_text: str, regions, *, expanded=False):
+        super().__init__()
+        self._texts = (show_text, hide_text)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(LAYOUT["pane_gap"])
+        self.toggle = QPushButton()
+        self.toggle.setObjectName("link")
+        self.toggle.setCheckable(True)
+        self.box = QWidget()
+        box_lay = QVBoxLayout(self.box)
+        box_lay.setContentsMargins(0, 0, 0, 0)
+        box_lay.setSpacing(LAYOUT["pane_gap"])
+        for region in regions:
+            box_lay.addWidget(region)
+        row = QHBoxLayout()
+        row.addWidget(self.toggle)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(self.box)
+        self.toggle.toggled.connect(self._apply)
+        self.toggle.setChecked(expanded)
+        self._apply(expanded)
+
+    def _apply(self, expanded: bool) -> None:
+        self.box.setVisible(expanded)
+        self.toggle.setText(self._texts[1] if expanded else self._texts[0])
+        self.toggled.emit(expanded)
 
 
 class FormBody(QWidget):
