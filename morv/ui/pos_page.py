@@ -39,7 +39,6 @@ KIND_TABS = (("الكل", None), *((label, key) for key, label in item_kinds.PLU
 
 
 OLD_GOODS_KEYWORD = "قديم"
-OLD_GOODS_TAB = "old_goods"
 CASH_CUSTOMER = (None, "عميل نقدي", "", "retail", "individual", "", 1)
 
 
@@ -215,8 +214,7 @@ class PosPage(QWidget):
         sl.setContentsMargins(4, 4, 4, 4)
         sl.setSpacing(2)
         self.kind_tabs = {}
-        tabs = KIND_TABS + (((OLD_GOODS_KEYWORD, OLD_GOODS_TAB),) if self._can_trade_in else ())
-        for label, kind in tabs:
+        for label, kind in KIND_TABS:
             b = _KindTab(label)
             b.setObjectName("tab")
             b.setCheckable(True)
@@ -457,12 +455,6 @@ class PosPage(QWidget):
             self.item_search.search()
 
     def _set_kind(self, kind) -> None:
-        if kind == OLD_GOODS_TAB:
-            # Old goods are not catalogue items: the tab opens the valuation dialog and keeps the filter.
-            for k, b in self.kind_tabs.items():
-                b.setChecked(k == self._kind)
-            self.trade_in.open_dialog()
-            return
         self._kind = kind
         for k, b in self.kind_tabs.items():
             b.setChecked(k == kind)

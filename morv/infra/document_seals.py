@@ -37,6 +37,8 @@ def historical_anomalies(con: sqlite3.Connection) -> list[tuple]:
     query = path.read_text(encoding="utf-8").split("-- audit-query-begin\n", 1)[1].split("-- audit-query-end", 1)[0]
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sale_trade_ins'").fetchone():
         paid = "(SELECT sum(amount) FROM sale_payments WHERE sale_id=p.id)=p.total"
+        if paid not in query:
+            raise RuntimeError("audit query changed; update the old-goods adjustment")
         query = query.replace(paid, "(SELECT sum(amount) FROM sale_payments WHERE sale_id=p.id)"
                               "+coalesce((SELECT sum(value) FROM sale_trade_ins WHERE sale_id=p.id),0)=p.total")
     return con.execute("SELECT kind,document_id,line_count,payment_count FROM (" + query + ") WHERE valid=0").fetchall()
