@@ -275,15 +275,22 @@ class ItemDialog(Modal):
         self._labels[fld.key] = label
 
     def _region(self, keys, *, columns=3, minimum=150, weights=()) -> list:
-        """Inputs of one region as adaptive rows; checkboxes sit beside their names in a row of their own."""
+        """Inputs of one region in balanced rows so no row leaves an empty cell; checkboxes get their own row."""
+        gap = tokens.LAYOUT["form_row_gap"]
         plain = [field(self._labels[k], self.widgets[k]) for k in keys
                  if not isinstance(self.widgets[k], QCheckBox)]
         checks = [self.widgets[k] for k in keys if isinstance(self.widgets[k], QCheckBox)]
         parts = []
-        if plain:
-            parts.append(AdaptiveFields(plain, minimum_width=minimum, max_columns=columns, column_weights=weights))
+        rows = -(-len(plain) // columns)
+        start = 0
+        for r in range(rows):
+            size = len(plain) // rows + (1 if r < len(plain) % rows else 0)
+            chunk = plain[start:start + size]
+            start += size
+            parts.append(AdaptiveFields(chunk, minimum_width=minimum, max_columns=columns,
+                                        column_weights=weights, vertical_spacing=gap))
         if checks:
-            parts.append(AdaptiveFields(checks, minimum_width=130, max_columns=4))
+            parts.append(AdaptiveFields(checks, minimum_width=130, max_columns=4, vertical_spacing=gap))
         return parts
 
     def set_kind(self, kind: str) -> None:
@@ -294,7 +301,7 @@ class ItemDialog(Modal):
         self.fields_box = QWidget()
         f = QVBoxLayout(self.fields_box)
         f.setContentsMargins(0, 0, 0, 0)
-        f.setSpacing(tokens.LAYOUT["pane_gap"])
+        f.setSpacing(tokens.LAYOUT["form_row_gap"])
         self.widgets, self._labels, self.fold_toggle = {}, {}, None
         self._category_manual = self.it is not None
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}

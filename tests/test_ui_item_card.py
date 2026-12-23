@@ -94,7 +94,7 @@ class ItemCardTest(unittest.TestCase):
         self.assertEqual(brand.text(), "")
         dlg.widgets["price_retail"].setText("4200")
         dlg.save()
-        self.assertIn("الماركة", dlg.notice.text())
+        self.assertIn("الجهد", dlg.notice.text())
         self.assertIsNone(dlg.saved)
 
     def test_accessory_has_no_tyre_or_battery_fields_and_saves_and_edits(self):
