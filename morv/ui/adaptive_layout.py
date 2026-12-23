@@ -1,8 +1,8 @@
 """Shared adaptive card layout and page chrome without business dependencies."""
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QScrollArea,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout,
+                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
@@ -485,6 +485,132 @@ class AdaptiveFields(QWidget):
         self._placed_fields = visible
         self.grid.invalidate()
         self.updateGeometry()
+
+
+class PackedFields(QWidget):
+    """Fields packed into rows by their own measured widths; compact ones (checkboxes) keep natural width."""
+
+    def __init__(self, fields, *, minimum_width=150, minimums=None, compact=()):
+        super().__init__()
+        self.fields = tuple(fields)
+        self.minimum_width = minimum_width
+        self._minimums = dict(minimums or {})
+        self._compact = frozenset(compact)
+        self._gap = LAYOUT["form_row_gap"]
+        self.placed_rows = ()
+        self.rows_layout = QVBoxLayout(self)
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(self._gap)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._reflow)
+        self._reflow()
+
+    @staticmethod
+    def rows_for(fields, width, *, minimum_width=150, minimums=None, compact=()) -> list:
+        """The balanced rows these fields take at a width, without building the region."""
+        minimums, compact, gap = minimums or {}, frozenset(compact), LAYOUT["form_row_gap"]
+
+        def need(widget):
+            natural = max(widget.minimumWidth(), widget.minimumSizeHint().width())
+            return natural if widget in compact else max(minimums.get(widget, minimum_width), natural)
+
+        def group_width(start):
+            """Width of the run of checkboxes starting here, so a group of options is not split."""
+            end = start
+            while end < len(fields) and fields[end] in compact:
+                end += 1
+            return sum(need(w) for w in fields[start:end]) + gap * (end - start - 1)
+
+        def pack(cap):
+            rows, row, used, plain = [], [], 0, 0
+            for index, widget in enumerate(fields):
+                extra = need(widget) + (gap if row else 0)
+                is_compact = widget in compact
+                starts_group = is_compact and (index == 0 or fields[index - 1] not in compact)
+                group_overflows = starts_group and used + gap + group_width(index) > width >= group_width(index)
+                if row and (used + extra > width or group_overflows
+                            or (cap and not is_compact and plain >= cap)):
+                    rows.append(row)
+                    row, used, plain, extra = [], 0, 0, need(widget)
+                row.append(widget)
+                used += extra
+                plain += 0 if is_compact else 1
+            return rows + ([row] if row else [])
+
+        rows = pack(0)
+        if len(rows) > 1:
+            # Even rows read better than a full row followed by one stray field.
+            balanced = pack(-(-len([w for w in fields if w not in compact]) // len(rows)))
+            rows = balanced if len(balanced) <= len(rows) else rows
+        return rows
+
+    def _need(self, widget) -> int:
+        natural = max(widget.minimumWidth(), widget.minimumSizeHint().width())
+        if widget in self._compact:
+            return natural
+        return max(self._minimums.get(widget, self.minimum_width), natural)
+
+    def minimumSizeHint(self):
+        return QSize(max((self._need(w) for w in self.fields), default=0), self.rows_layout.minimumSize().height())
+
+    def event(self, event):
+        if hasattr(self, "_timer") and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._timer.start(0)
+        return super().event(event)
+
+    def _reflow(self):
+        rows = self.rows_for(self.fields, self.width(), minimum_width=self.minimum_width,
+                             minimums=self._minimums, compact=self._compact)
+        placed = tuple(tuple(row) for row in rows)
+        if placed == self.placed_rows:
+            return
+        while self.rows_layout.count():
+            old = self.rows_layout.takeAt(0).layout()
+            while old.count():
+                old.takeAt(0)
+            old.deleteLater()
+        for row in rows:
+            line = QHBoxLayout()
+            line.setSpacing(self._gap)
+            for widget in row:
+                line.addWidget(widget, 0 if widget in self._compact else self._need(widget))
+            if all(widget in self._compact for widget in row):
+                line.addStretch(1)
+            self.rows_layout.addLayout(line)
+        self.placed_rows = placed
+        self.rows_layout.invalidate()
+        self.updateGeometry()
+
+
+class FoldedFields(QWidget):
+    """A checkbox that reveals optional field regions; hiding never discards what was typed."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, text: str, regions, *, expanded=False):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(LAYOUT["pane_gap"])
+        self.toggle = QCheckBox(text)
+        self.box = QWidget()
+        box_lay = QVBoxLayout(self.box)
+        box_lay.setContentsMargins(0, 0, 0, 0)
+        box_lay.setSpacing(LAYOUT["pane_gap"])
+        for region in regions:
+            box_lay.addWidget(region)
+        lay.addWidget(self.toggle)
+        lay.addWidget(self.box)
+        self.toggle.toggled.connect(self._apply)
+        self.toggle.setChecked(expanded)
+        self._apply(expanded)
+
+    def _apply(self, expanded: bool) -> None:
+        self.box.setVisible(expanded)
+        self.toggled.emit(expanded)
 
 
 class FormBody(QWidget):

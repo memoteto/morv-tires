@@ -59,7 +59,7 @@ class ItemVatDialogTest(unittest.TestCase):
         self.assertIsNotNone(label)
         self.assertTrue(wrapper.isHidden())
         self.assertFalse(label.isVisible())
-        dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("standard"))
+        dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("special"))
         self.app.processEvents()
         self.assertTrue(dlg.tax_rate.isVisible())
         self.assertTrue(label.isVisible())

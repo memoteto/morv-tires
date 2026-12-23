@@ -204,8 +204,12 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
     return it
 
 
-def _save_attrs(con, item_id: int, attrs: dict) -> None:
-    con.execute("DELETE FROM item_attrs WHERE item_id=?", (item_id,))
+def _save_attrs(con, item_id: int, attrs: dict, shown=None) -> None:
+    """Replace the attributes of the shown fields; a field hidden by settings keeps its stored value."""
+    if shown is None:
+        con.execute("DELETE FROM item_attrs WHERE item_id=?", (item_id,))
+    else:
+        con.executemany("DELETE FROM item_attrs WHERE item_id=? AND field_key=?", [(item_id, k) for k in shown])
     con.executemany("INSERT INTO item_attrs (item_id, field_key, value) VALUES (?,?,?)",
                     [(item_id, k, v) for k, v in attrs.items()])
 
@@ -281,7 +285,8 @@ def update(con, by, it: Item) -> Item:
             "price_super=?, min_qty=?, notes=?, updated_at=strftime('%Y-%m-%d %H:%M:%S','now','localtime') WHERE id=?",
             (it.kind, it.code, it.barcode or None, it.name, norm_ar(it.name), it.brand or None, it.model or None,
              it.price_retail, it.price_wholesale, it.price_super, it.min_qty, it.notes.strip() or None, it.id))
-        _save_attrs(con, it.id, it.attrs)
+        _save_attrs(con, it.id, it.attrs, None if old.kind != it.kind else
+                    [f.key for f in visible_fields(con, it.kind) if f.key not in FIXED_KEYS])
         detail = f"{it.code}"
         if (old.price_retail, old.price_wholesale, old.price_super) != (it.price_retail, it.price_wholesale, it.price_super):
             detail += (f" · الأسعار {old.price_retail}/{old.price_wholesale}/{old.price_super} → "

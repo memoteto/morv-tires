@@ -11,7 +11,7 @@ class ItemCentralDialogTest(unittest.TestCase):
 
     def test_all_item_kinds_use_central_fields(self):
         from PySide6.QtTest import QTest
-        from PySide6.QtWidgets import QLabel, QPushButton
+        from PySide6.QtWidgets import QCheckBox, QLabel, QPushButton
 
         from morv.infra import items, settings
         from morv.ui import theme
@@ -30,11 +30,15 @@ class ItemCentralDialogTest(unittest.TestCase):
                     self.assertEqual(dlg.kind, kind)
                     controls = dict(dlg.widgets, tax_treatment=dlg.tax_treatment, tax_rate=dlg.tax_rate)
                     for key, editor in controls.items():
+                        if isinstance(editor, QCheckBox):
+                            self.assertTrue(editor.text(), key)         # the name sits beside the box
+                            continue
                         wrapper = editor.parentWidget()
                         self.assertIsInstance(wrapper, Field, key)
                         label = wrapper.findChild(QLabel, "fieldLabel")
                         self.assertIsNotNone(label, key)
-                        self.assertLess(label.geometry().bottom(), editor.geometry().top(), key)
+                        if editor.isVisibleTo(dlg):                     # hidden inputs have no geometry
+                            self.assertLess(label.geometry().bottom(), editor.geometry().top(), key)
                     buttons = {b.text(): b for b in dlg.footer.findChildren(QPushButton)}
                     self.assertTrue(buttons["حفظ"].isVisible())
                     self.assertGreater(buttons["حفظ"].x(), buttons["إلغاء"].x())

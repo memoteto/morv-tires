@@ -39,6 +39,7 @@ PATHS = {
     "save": "<path d='M5 3h11l3 3v15H5z'/><path d='M8 3v5h7V3M8 21v-7h8v7'/>",
     "search": "<circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/>",
     "chevron_down": "<path d='m6 9 6 6 6-6'/>",
+    "chevron_up": "<path d='m6 15 6-6 6 6'/>",
     "calendar": "<rect x='3' y='5' width='18' height='16' rx='2'/><path d='M3 10h18M8 3v4M16 3v4'/>",
     "tire": "<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='4'/><path d='M12 3v5M12 16v5M3 12h5M16 12h5'/>",
     "accessory": "<path d='M14.5 6.5a4 4 0 0 0-5 5L3 18l3 3 6.5-6.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-1-1-2.5z'/>",
