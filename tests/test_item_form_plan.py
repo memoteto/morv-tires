@@ -45,7 +45,7 @@ class ItemFormPlanTest(unittest.TestCase):
         _fields, plan = self.plan("accessory")
         self.assertEqual(plan.specs, ("brand",))
         self.assertTrue({"size", "ah", "volt"}.isdisjoint({*plan.specs, *plan.popular, *plan.folded}))
-        self.assertEqual(plan.popular, ("origin", "war", "cond", "loc"))
+        self.assertEqual(plan.popular, ("war", "cond", "loc"))
 
     def test_a_field_made_required_moves_up_and_leaves_the_fold(self):
         self.con.execute("UPDATE item_fields SET required=1 WHERE kind='tire' AND key='tread'")

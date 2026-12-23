@@ -3,11 +3,11 @@ from dataclasses import dataclass
 
 IDENTITY = ("name", "code", "barcode")
 PRICES = ("price_retail", "price_wholesale", "price_super")
-EVERYDAY = ("model", "min_qty")
+EVERYDAY = ("model", "brand_country", "origin", "min_qty")
 LEAD = ("size", "volt", "cat", "ah", "brand")
 # Optional fields most used per kind, shown only while they fit the main form's row budget.
 POPULAR = {"tire": ("xl", "rf", "tl", "season"), "battery": ("term", "rc"),
-           "accessory": ("origin", "war", "cond", "loc"), "service": ("dur", "per")}
+           "accessory": ("war", "cond", "loc"), "service": ("dur", "per")}
 # Narrow fields keep their natural width instead of the default column; others fall back to 150.
 MINIMUM_WIDTH = {"name": 200, "code": 140, "barcode": 160, "li": 100, "si": 100, "volt": 110, "ah": 120,
                  "cca": 100, "min_qty": 110, "price_retail": 130, "price_wholesale": 130, "price_super": 130}

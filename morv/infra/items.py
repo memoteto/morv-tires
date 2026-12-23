@@ -3,7 +3,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from morv.core import item_kinds, tax, tire_catalog, validate
+from morv.core import brand_catalog, item_kinds, tax, tire_catalog, validate
 from morv.core.money import MoneyError
 from morv.core.text import norm_ar, scanner_fix
 from morv.infra.db.connection import transaction
@@ -90,7 +90,7 @@ def tyre_catalog(con) -> dict[str, dict[str, int]]:
 
 
 # Shared fields that mean nothing for a service: no stock, no brand
-SERVICE_HIDDEN = ("brand", "model", "min_qty", "origin", "loc", "war", "cond")
+SERVICE_HIDDEN = ("brand", "model", "min_qty", "origin", "brand_country", "loc", "war", "cond")
 
 
 def visible_fields(con, kind: str) -> list[Field]:
@@ -347,6 +347,30 @@ def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
         (c, c),
     ).fetchmany(2 if unique else 1)
     return get(con, rows[0][0]) if len(rows) == 1 else None
+
+
+def brand_choices(con, kind: str) -> list[str]:
+    """Saved brands of a kind first, then listed brands not already saved under another spelling."""
+    chosen, seen = [], set()
+    saved = con.execute("SELECT DISTINCT brand FROM items WHERE kind=? AND brand IS NOT NULL AND trim(brand)<>'' "
+                        "ORDER BY brand COLLATE NOCASE", (kind,))
+    for (brand,) in saved:
+        if (key := norm_ar(brand)) not in seen:
+            seen.add(key)
+            chosen.append(brand)
+            seen.add(norm_ar(brand_catalog.listed_name(brand)))
+    chosen += [b for b in brand_catalog.names(kind) if norm_ar(b) not in seen]
+    return chosen
+
+
+def country_choices(con) -> list[str]:
+    """Countries to suggest: the listed ones plus any already typed on an item, once each."""
+    typed = con.execute("SELECT DISTINCT value FROM item_attrs WHERE field_key IN ('origin','brand_country') "
+                        "AND trim(value)<>''")
+    chosen = {norm_ar(c): c for c in brand_catalog.countries()}
+    for (country,) in typed:
+        chosen.setdefault(norm_ar(country), country.strip())
+    return sorted(chosen.values(), key=norm_ar)
 
 
 def next_seq(con, kind: str) -> int:

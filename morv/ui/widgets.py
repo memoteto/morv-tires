@@ -342,18 +342,22 @@ def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
 
 class _ContainsCompleter(QCompleter):
     def __init__(self, values, normalize, parent):
-        model = QStandardItemModel(parent)
-        for value in values:
-            item = QStandardItem(value)
-            item.setData(normalize(value), Qt.ItemDataRole.UserRole)
-            model.appendRow(item)
-        super().__init__(model, parent)
+        super().__init__(QStandardItemModel(parent), parent)
         self._normalize = normalize
+        self.set_values(values)
         self.setCompletionRole(Qt.ItemDataRole.UserRole)
         self.setFilterMode(Qt.MatchFlag.MatchContains)
         self.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.setMaxVisibleItems(10)
+
+    def set_values(self, values) -> None:
+        model = self.model()
+        model.clear()
+        for value in values:
+            item = QStandardItem(value)
+            item.setData(self._normalize(value), Qt.ItemDataRole.UserRole)
+            model.appendRow(item)
 
     def splitPath(self, path):
         return [self._normalize(path)]
@@ -366,8 +370,9 @@ def search_completer(parent, values, normalize):
     return _ContainsCompleter(values, normalize, parent)
 
 
-def searchable_edit(values, normalize, placeholder="") -> QLineEdit:
-    edit = ltr_edit(placeholder)
+def searchable_edit(values, normalize, placeholder="", *, ltr=True) -> QLineEdit:
+    edit = ltr_edit(placeholder) if ltr else QLineEdit()
+    edit.setPlaceholderText(placeholder)
     completer = search_completer(edit, values, normalize)
     edit.setCompleter(completer)
     action = edit.addAction(icons.icon("search", ICON_MUTED, 18), QLineEdit.ActionPosition.TrailingPosition)

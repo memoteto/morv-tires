@@ -277,7 +277,7 @@ class AccessoryMigrationTest(unittest.TestCase):
                     "VALUES ('battery','B-1','بطارية','بطارية',100,90,80)")
         con.execute("INSERT INTO item_attrs (item_id, field_key, value) VALUES (1,'ah','70')")
         fields_before = con.execute("SELECT count(*) FROM item_fields").fetchone()[0]
-        self.assertEqual(migrator.migrate(con)[:1], [77])
+        self.assertEqual(migrator.migrate(con, migrator.load_migrations()[:77]), [77])
         self.assertEqual(con.execute("SELECT kind, code FROM items").fetchall(), [("battery", "B-1")])
         self.assertEqual(con.execute("SELECT field_key, value FROM item_attrs").fetchall(), [("ah", "70")])
         self.assertEqual(con.execute("SELECT count(*) FROM item_fields").fetchone()[0], fields_before)

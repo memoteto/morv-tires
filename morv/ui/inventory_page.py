@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from morv.core import item_kinds, tire_catalog, validate
+from morv.core import brand_catalog, item_kinds, tire_catalog, validate
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items, settings, users
@@ -235,6 +235,17 @@ class ItemDialog(Modal):
             w.textChanged.connect(self._suggest)
             w.textEdited.connect(self._suggest_category)
             w.completer().activated[str].connect(self._suggest_category)
+        elif fld.key == "brand" and kind != "service":
+            w = searchable_edit(self._brands, brand_catalog.search_key, hint, ltr=False)
+            w.setText(current)
+            w.textChanged.connect(self._suggest)
+            w.textEdited.connect(self._brand_edited)
+            w.completer().activated[str].connect(self._brand_edited)
+        elif fld.key in ("brand_country", "origin"):
+            w = searchable_edit(self._countries, norm_ar, hint, ltr=False)
+            w.setText(current)
+            w.textEdited.connect(lambda _text, key=fld.key: self._manual.add(key))
+            w.completer().activated[str].connect(lambda _text, key=fld.key: self._manual.add(key))
         elif fld.ftype == "sel":
             w = QComboBox()
             options = list(fld.options)
@@ -329,6 +340,9 @@ class ItemDialog(Modal):
         self.widgets, self._labels, self.fold_toggle = {}, {}, None
         self._category_manual = self.it is not None
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
+        self._brands = items.brand_choices(self.session.con, kind)
+        self._countries = items.country_choices(self.session.con)
+        self._auto, self._manual = {}, set()      # filled from the brand list / typed or chosen by the user
         price_ok = self.session.can("items.prices")
         visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
         layout_plan = item_form.plan(visible.values(), kind)
@@ -448,6 +462,21 @@ class ItemDialog(Modal):
             return
         suggestion = tire_catalog.suggested_category(size, self._tyre_catalog.get(size, {}))
         category.setCurrentText(suggestion)
+
+    def _brand_edited(self, text: str) -> None:
+        """Fill the brand's countries when the list confirms them; never replace what the user wrote or saved."""
+        entry = brand_catalog.find(self.kind, text)
+        offered = [*entry.made_in] if entry else []
+        origin = self.widgets.get("origin")
+        if origin is not None:
+            origin.completer().set_values([*offered, *(c for c in self._countries if c not in offered)])
+        for key, value in (("brand_country", entry.brand_country if entry else ""),
+                           ("origin", entry.auto_made_in if entry else "")):
+            editor = self.widgets.get(key)
+            if editor is None or key in self._manual or editor.text().strip() not in ("", self._auto.get(key, "")):
+                continue
+            editor.setText(value)
+            self._auto[key] = value
 
     def _value(self, key: str) -> str:
         w = self.widgets.get(key)

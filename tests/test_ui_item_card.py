@@ -103,7 +103,7 @@ class ItemCardTest(unittest.TestCase):
             self.assertFalse(dlg.fold_toggle.isChecked(), kind)
             if kind == "service":
                 self.assertTrue(dlg.widgets[custom].isVisibleTo(dlg))
-                self.assertTrue({"brand", "min_qty", "origin"}.isdisjoint(dlg.widgets))
+                self.assertTrue({"brand", "min_qty", "origin", "brand_country"}.isdisjoint(dlg.widgets))
             dlg.widgets["notes"].setText("ملاحظة اختبار")
             dlg.fold_toggle.setChecked(True)
             dlg.fold_toggle.setChecked(False)
@@ -389,6 +389,127 @@ class ItemCardTest(unittest.TestCase):
         saved = items.get(self.con, item.id)
         self.assertEqual((saved.price_wholesale, saved.notes, saved.attrs.get(key), saved.barcode),
                          (900, "ملاحظة", "خفيف", "123456"))
+
+
+    def pick_brand(self, dlg, brand):
+        dlg.widgets["brand"].setText(brand)
+        dlg.widgets["brand"].textEdited.emit(brand)
+
+    def test_a_listed_brand_fills_only_the_countries_the_file_confirms(self):
+        for kind, brand, brand_country, origin in (
+                ("tire", "ويندا", "الصين", "الصين"),            # one plainly confirmed country
+                ("tire", "ميشلان", "فرنسا", ""),               # several manufacturing countries
+                ("tire", "أبولو", "الهند", ""),                # the file speaks of the brand's factories
+                ("tire", "أجيت", "", ""),                      # nothing confirmed
+                ("battery", "فارتا", "ألمانيا", ""),
+                ("tire", "Michelin", "فرنسا", "")):            # found by its Latin spelling
+            with self.subTest(brand=brand):
+                dlg = self.card(kind, 1366, 768)
+                self.pick_brand(dlg, brand)
+                self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()),
+                                 (brand_country, origin))
+
+    def test_a_brand_with_several_manufacturing_countries_offers_them_first_and_allows_any_text(self):
+        dlg = self.card("tire", 1366, 768)
+        self.pick_brand(dlg, "ميشلان")
+        origin = dlg.widgets["origin"]
+        model = origin.completer().model()
+        first = [model.item(i).text() for i in range(6)]
+        self.assertEqual(first, ["إسبانيا", "ألمانيا", "المجر", "إيطاليا", "بولندا", "تايلاند"])
+        origin.setText("إيطاليا")
+        origin.textEdited.emit("إيطاليا")
+        origin.setText("بلد غير موجود في القائمة")
+        self.assertEqual(dlg.widgets["origin"].text(), "بلد غير موجود في القائمة")
+
+    def test_brand_search_is_instant_in_arabic_and_english_and_lists_the_kind_only(self):
+        dlg = self.card("battery", 1366, 768)
+        completer = dlg.widgets["brand"].completer()
+        for text, expected in (("فار", "فارتا"), ("varta", "فارتا"), ("bos", "بوش")):
+            with self.subTest(text=text):
+                completer.setCompletionPrefix(text)
+                shown = [completer.completionModel().index(i, 0).data() for i in range(completer.completionCount())]
+                self.assertIn(expected, shown)
+        completer.setCompletionPrefix("ميشلان")
+        self.assertEqual(completer.completionCount(), 0)          # a tyre brand is not offered for a battery
+
+    def test_changing_the_brand_replaces_only_what_the_dialog_filled(self):
+        dlg = self.card("tire", 1366, 768)
+        self.pick_brand(dlg, "ويندا")
+        self.pick_brand(dlg, "بريدجستون")
+        self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()), ("اليابان", ""))
+        dlg.widgets["origin"].setText("تركيا")
+        dlg.widgets["origin"].textEdited.emit("تركيا")
+        self.pick_brand(dlg, "ويندا")
+        self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()), ("الصين", "تركيا"))
+
+    def test_opening_a_saved_item_never_changes_its_countries_and_a_new_brand_keeps_them(self):
+        from morv.infra import items
+
+        item = items.create(self.con, self.session.user, items.Item(
+            None, "tire", "SAVED-1", "إطار", brand="ميشلان", price_retail=1000,
+            attrs={"size": "205/55R16", "li": "91", "si": "V", "cat": "ملاكي", "cons": "Radial", "origin": "إيطاليا"}))
+        dlg = self.card("tire", 1366, 768, items.get(self.con, item.id))
+        self.assertEqual((dlg.widgets["brand"].text(), dlg.widgets["origin"].text(),
+                          dlg.widgets["brand_country"].text()), ("ميشلان", "إيطاليا", ""))
+        self.pick_brand(dlg, "ويندا")                       # a saved value is not the dialog's to replace
+        self.assertEqual(dlg.widgets["origin"].text(), "إيطاليا")
+        self.assertEqual(dlg.widgets["brand_country"].text(), "الصين")      # an empty one may be filled
+        dlg.save()
+        self.assertIsNotNone(dlg.saved, dlg.notice.text())
+        self.assertEqual(items.get(self.con, item.id).attrs["origin"], "إيطاليا")
+
+    def test_a_new_brand_is_saved_with_the_item_and_offered_next_time(self):
+        from morv.infra import items
+
+        dlg = self.card("battery", 1366, 768)
+        for key, value in (("volt", "12V"), ("tech", "EFB"), ("pol", "الموجب يمين")):
+            dlg.widgets[key].setCurrentText(value)
+        for key, value in (("ah", "70"), ("cca", "640"), ("box", "L3"), ("dims", "278×175×190"),
+                           ("price_retail", "4200")):
+            dlg.widgets[key].setText(value)
+        self.pick_brand(dlg, "ماركة جديدة")
+        dlg.widgets["brand_country"].setText("بلد جديد")
+        dlg.save()
+        self.assertIsNotNone(dlg.saved, dlg.notice.text())
+        self.assertEqual(items.get(self.con, dlg.saved.id).brand, "ماركة جديدة")
+        again = self.card("battery", 1366, 768)
+        self.assertEqual(again.widgets["brand"].completer().model().item(0).text(), "ماركة جديدة")
+        self.assertIn("بلد جديد", [again.widgets["origin"].completer().model().item(i).text()
+                                   for i in range(again.widgets["origin"].completer().model().rowCount())])
+
+    def test_accessory_brand_search_has_no_countries_filled_and_service_has_no_brand(self):
+        dlg = self.card("accessory", 1366, 768)
+        self.pick_brand(dlg, "ميشلان")
+        self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()), ("", ""))
+        names = [dlg.widgets["brand"].completer().model().item(i).text()
+                 for i in range(dlg.widgets["brand"].completer().model().rowCount())]
+        self.assertIn("ميشلان", names)
+        self.assertIn("فارتا", names)
+        self.assertNotIn("brand", self.card("service", 1366, 768).widgets)
+
+    def test_country_fields_follow_the_field_settings(self):
+        from morv.infra import items
+
+        items.set_field(self.con, self.session.user, "common", "brand_country", show=False)
+        dlg = self.card("tire", 1366, 768)
+        self.assertNotIn("brand_country", dlg.widgets)
+        self.pick_brand(dlg, "ويندا")
+        self.assertEqual(dlg.widgets["origin"].text(), "الصين")
+
+    def test_brand_and_country_fields_fit_every_kind_without_clipping(self):
+        from morv.infra import items
+
+        for width, height in SIZES:
+            for kind in items.KINDS:
+                with self.subTest(size=(width, height), kind=kind):
+                    dlg = self.card(kind, width, height)
+                    for key in ("brand", "brand_country", "origin"):
+                        editor = dlg.widgets.get(key)
+                        if editor is None or not editor.isVisibleTo(dlg):
+                            continue
+                        right = editor.mapTo(dlg.scroll.viewport(), editor.rect().bottomRight()).x()
+                        self.assertLessEqual(right, dlg.scroll.viewport().width(), (key, kind))
+                        self.assertGreater(editor.width(), 90, (key, kind))
 
 
 if __name__ == "__main__":
