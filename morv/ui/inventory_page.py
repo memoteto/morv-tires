@@ -314,6 +314,8 @@ class ItemDialog(Modal):
 
     def _rows(self, cells, width) -> int:
         fields, kw = self._spec(cells)
+        for cell in fields:
+            cell.ensurePolished()      # natural widths are only the styled ones once the theme has been applied
         return len(PackedFields.rows_for(fields, width, **kw)) if cells else 0
 
     def _fit_count(self, cells, width, used, *, minimum=0) -> int:
