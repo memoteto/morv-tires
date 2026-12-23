@@ -71,6 +71,8 @@ def qss(t: dict) -> str:
     # QSS takes arrow images only as files, so the theme colour is drawn into one per mode
     t = {"arrow": icons.svg_file("chevron_down", t["muted"]),
          "arrow_off": icons.svg_file("chevron_down", t["border_strong"]),
+         "arrow_up": icons.svg_file("chevron_up", t["muted"]),
+         "arrow_up_off": icons.svg_file("chevron_up", t["border_strong"]),
          "calendar": icons.svg_file("calendar", t["muted"]),
          "checkmark": icons.svg_file("check", t["on_primary"]),
          "checkmark_off": icons.svg_file("check", t["muted"]),
@@ -332,6 +334,15 @@ QScrollArea#previewScroll {{ background:transparent; border:0; }}
 QScrollArea > QWidget > QWidget {{ background:transparent; }}
 QSpinBox {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
             border-radius:8px; min-height:{LAYOUT['form_input_min_height']}px; padding:0 10px; }}
+QSpinBox#stepper::up-button, QSpinBox#stepper::down-button {{ subcontrol-origin:border; width:26px;
+    border-left:1px solid {t['border_strong']}; }}
+QSpinBox#stepper::up-button {{ subcontrol-position:top left; border-bottom:1px solid {t['border_strong']};
+                               border-top-left-radius:7px; }}
+QSpinBox#stepper::down-button {{ subcontrol-position:bottom left; border-bottom-left-radius:7px; }}
+QSpinBox#stepper::up-arrow {{ image:url({t.get('arrow_up', '')}); width:10px; height:10px; }}
+QSpinBox#stepper::down-arrow {{ image:url({t.get('arrow', '')}); width:10px; height:10px; }}
+QSpinBox#stepper::up-arrow:disabled {{ image:url({t.get('arrow_up_off', '')}); }}
+QSpinBox#stepper::down-arrow:disabled {{ image:url({t.get('arrow_off', '')}); }}
 QPlainTextEdit {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']}; border-radius:8px; padding:6px 10px; }}
 QToolTip {{ background:{t['surface']}; color:{t['text']}; border:1px solid {t['border_strong']};
             border-radius:6px; padding:4px 8px; }}

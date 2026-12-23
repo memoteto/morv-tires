@@ -258,7 +258,7 @@ class ItemDialog(Modal):
             w.setChecked(current == "1")
         elif fld.key == "min_qty":
             w = QSpinBox()
-            w.setButtonSymbols(QSpinBox.ButtonSymbols.PlusMinus)
+            w.setObjectName("stepper")
             w.setRange(0, 100000)
             w.setValue(int(current or 0))
         elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
@@ -292,7 +292,10 @@ class ItemDialog(Modal):
                 editor.setMinimumHeight(tokens.LAYOUT["form_input_min_height"])
                 out.append((k, cell, True))
             else:
-                out.append((k, field(self._labels[k], editor), False))
+                cell = field(self._labels[k], editor)
+                if k in item_form.MAXIMUM_WIDTH:
+                    cell.setMaximumWidth(item_form.MAXIMUM_WIDTH[k])
+                out.append((k, cell, False))
         return out
 
     @staticmethod

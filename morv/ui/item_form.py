@@ -11,6 +11,8 @@ POPULAR = {"tire": ("xl", "rf", "tl", "season"), "battery": ("term", "rc"),
 # Narrow fields keep their natural width instead of the default column; others fall back to 150.
 MINIMUM_WIDTH = {"name": 200, "code": 140, "barcode": 160, "li": 100, "si": 100, "volt": 110, "ah": 120,
                  "cca": 100, "min_qty": 110, "price_retail": 130, "price_wholesale": 130, "price_super": 130}
+# Short values never stretch to the width of a text field.
+MAXIMUM_WIDTH = {"li": 110, "si": 130, "volt": 130, "min_qty": 120}
 ROW_BUDGET = 6      # field rows of the main form; the fixed height comes from this, not from the kind
 
 # Examples that fit each kind; price levels step down from retail so they read as one plausible set.
