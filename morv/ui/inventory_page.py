@@ -1,5 +1,5 @@
 """Stock screen tabs: items, lots and stocktake."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
@@ -212,6 +212,10 @@ class ItemDialog(Modal):
         self.tax_treatment = self.tax_rate = None
         self._tax_exceptional = False
         self.add_footer("حفظ", self.save)
+        self._verify_timer = QTimer(self)
+        self._verify_timer.setSingleShot(True)
+        self._verify_timer.setInterval(0)
+        self._verify_timer.timeout.connect(self._settle_layout)
         self.set_kind(it.kind if it else "tire")
         if it:
             for b in self.kind_buttons.values():
@@ -334,12 +338,7 @@ class ItemDialog(Modal):
         self.kind = kind
         for k, b in self.kind_buttons.items():
             b.setChecked(k == kind)
-        old = self.fields_box
-        self.fields_box = QWidget()
-        f = QVBoxLayout(self.fields_box)
-        f.setContentsMargins(0, 0, 0, 0)
-        f.setSpacing(tokens.LAYOUT["form_row_gap"])
-        self.widgets, self._labels, self.fold_toggle = {}, {}, None
+        self.widgets, self._labels = {}, {}
         self._category_manual = self.it is not None
         self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
         self._brands = items.brand_choices(self.session.con, kind)
@@ -352,6 +351,19 @@ class ItemDialog(Modal):
         for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.group, *layout_plan.prices,
                     *layout_plan.everyday, *layout_plan.popular, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
+        self._plan, self._grouped, self._has_group = layout_plan, True, False
+        self._tax_region = self._add_tax_fields() if self._vat_enabled else None
+        self._arrange()
+
+    def _arrange(self, *, expanded=None) -> None:
+        """Place the built editors in regions; the same editors move, so nothing typed is lost."""
+        layout_plan = self._plan
+        old = self.fields_box
+        self.fields_box = QWidget()
+        f = QVBoxLayout(self.fields_box)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setSpacing(tokens.LAYOUT["form_row_gap"])
+        self.fold_toggle = None
         width = self.width() - 46      # the modal body margins and the scroll frame, as the packed rows really get
         lead = self._cells([*layout_plan.specs, *layout_plan.identity])
         group = self._cells(layout_plan.group)
@@ -360,10 +372,8 @@ class ItemDialog(Modal):
         row_height = max((c.sizeHint().height() for _k, c, compact in lead + group + prices if not compact), default=0)
         used = self._rows(lead, width) + self._rows(group, width) + self._rows(prices, width)
         countries_spare, kept = [], len(layout_plan.everyday)
-        narrow = width - item_form.SCROLLBAR_ALLOWANCE
-        required_rows = sum(self._rows(cells, narrow) for cells in (lead, prices, group))
-        if group and required_rows > item_form.REQUIRED_ROWS:
-            # Where a scroll bar narrows the form the brand group would push required fields out of view.
+        if group and not self._grouped:
+            # Measured after showing: a scroll bar narrowed the form and the group pushed required fields out.
             lead, countries_spare, group = lead + group[:1], group[1:], []
             used = self._rows(lead, width) + self._rows(prices, width)
         elif group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
@@ -388,23 +398,32 @@ class ItemDialog(Modal):
         for _k, cell, compact in lead + group + prices + extras[:shown] + promoted + spare:
             if compact:
                 cell.setMinimumHeight(row_height)
-        for cells in (lead, prices, group, extras[:shown], promoted, main_notes):
+        self._has_group = bool(group)
+        self._regions, self._required_regions = [], []
+        for cells, required in ((lead, True), (prices, True), (group, True), (extras[:shown], False),
+                                (promoted, False), (main_notes, False)):
             region = self._pack(cells)
             if region:
                 f.addWidget(region)
-        parts = [self._add_tax_fields()] if self._vat_enabled else []
+                region.reflowed.connect(self._verify_timer.start)
+                self._regions.append(region)
+                if required:
+                    self._required_regions.append(region)
+        parts = [self._tax_region] if self._tax_region is not None else []
         parts += [p for p in (self._pack(spare), self._pack(notes)) if p]
         if parts:
             kept = [k for k in (*layout_plan.popular, *layout_plan.folded, *layout_plan.group) if k in {c[0] for c in spare + notes}]
             filled = any(self._value(k) not in ("", "0") for k in kept)
-            folded = FoldedFields("إظهار البيانات الإضافية", parts, expanded=filled or self._tax_exceptional)
+            folded = FoldedFields("إظهار البيانات الإضافية", parts,
+                                  expanded=filled or self._tax_exceptional if expanded is None else expanded)
             folded.toggled.connect(self.request_content_fit)
             self.fold_toggle = folded.toggle
             f.addWidget(folded)
         # Rows the kind does not use stay empty so every kind opens at the same height; opening the extras
         # gives that room to them.
         pad = QWidget()
-        unused_height = max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"])
+        self._pad, self._row_step = pad, row_height + tokens.LAYOUT["form_row_gap"]
+        unused_height = max(0, item_form.ROW_BUDGET - used) * self._row_step
         # Keep the native stepper's height allowance even when its field is not displayed.
         if "min_qty" not in {k for k, _cell, _compact in lead + group + prices + extras[:shown] + promoted}:
             stepper = QSpinBox()
@@ -419,6 +438,7 @@ class ItemDialog(Modal):
             toggle_measure = QCheckBox("إظهار البيانات الإضافية")
             toggle_measure.ensurePolished()
             unused_height += toggle_measure.sizeHint().height() + f.spacing()
+        self._pad_extra = unused_height - max(0, item_form.ROW_BUDGET - used) * self._row_step
         pad.setFixedHeight(unused_height)
         f.addWidget(pad)
         if self.fold_toggle is not None:
@@ -428,6 +448,20 @@ class ItemDialog(Modal):
         old.hide()
         old.deleteLater()
         self._suggest()
+        self.request_content_fit()
+
+    def _settle_layout(self) -> None:
+        """Fit the fixed height and the brand group to the rows the packed regions really took."""
+        if not self.isVisible() or not self._regions:
+            return
+        required = sum(len(r.placed_rows) for r in self._required_regions)
+        if self._has_group and self._grouped and required > item_form.REQUIRED_ROWS \
+                and self.scroll.verticalScrollBar().maximum() > 0:
+            self._grouped = False
+            self._arrange(expanded=self.fold_toggle.isChecked() if self.fold_toggle else None)
+            return
+        rows = sum(len(r.placed_rows) for r in self._regions)
+        self._pad.setFixedHeight(self._pad_extra + max(0, item_form.ROW_BUDGET - rows) * self._row_step)
         self.request_content_fit()
 
     def _add_tax_fields(self):

@@ -490,6 +490,8 @@ class AdaptiveFields(QWidget):
 class PackedFields(QWidget):
     """Fields packed into rows by their own measured widths; compact ones (checkboxes) keep natural width."""
 
+    reflowed = Signal()
+
     def __init__(self, fields, *, minimum_width=150, minimums=None, compact=()):
         super().__init__()
         self.fields = tuple(fields)
@@ -583,6 +585,7 @@ class PackedFields(QWidget):
         self.placed_rows = placed
         self.rows_layout.invalidate()
         self.updateGeometry()
+        self.reflowed.emit()
 
 
 class FoldedFields(QWidget):
