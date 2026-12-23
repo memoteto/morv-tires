@@ -1,8 +1,9 @@
 """Small shared UI pieces, so screens stay consistent."""
-from PySide6.QtCore import QDate, QEvent, QLocale, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
-from PySide6.QtWidgets import (QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPlainTextEdit, QPushButton, QTableView, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
+                               QMenu, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from morv.core.text import ltr
 from morv.ui import icons, tokens
@@ -366,9 +367,141 @@ class _ContainsCompleter(QCompleter):
     def pathFromIndex(self, index):
         return index.data(Qt.ItemDataRole.DisplayRole) or ""
 
+    def use_source(self, source, on_pick, *, page=50, delay=120, empty_text="لا توجد نتائج") -> None:
+        """Offer values asked of `source(text, offset, limit, deliver)` instead of a fixed list.
+
+        The source may call `deliver(rows)` at once or later; rows are (badge, key, label, detail). An answer
+        for older text is dropped, more rows load when the list is scrolled to its end, and a choice calls
+        `on_pick(key, label, badge)`.
+        """
+        self._source, self._on_pick, self._page, self._empty_text = source, on_pick, page, empty_text
+        self._generation, self._loaded, self._exhausted, self._loading = 0, 0, True, False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(delay)
+        self._timer.timeout.connect(self.reload)
+        self.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)      # the source already chose
+        self.setMaxVisibleItems(8)
+        self.popup().setItemDelegate(_SuggestionDelegate(self.popup()))
+        self.popup().verticalScrollBar().valueChanged.connect(self._scrolled)
+        self.parent().textEdited.connect(self._typed)
+        self.activated[QModelIndex].connect(self._chosen)
+
+    def _typed(self, text) -> None:
+        self._generation += 1      # whatever is still on its way was asked for older text
+        if text.strip():
+            self._timer.start()
+            return
+        self._timer.stop()
+        self.model().clear()
+        self.popup().hide()
+
+    def reload(self) -> None:
+        """Ask the source again for the text now in the box, from the first row."""
+        self._generation += 1
+        self._loaded, self._exhausted, self._loading = 0, False, False
+        self._more(replace=True)
+
+    def load_more(self) -> None:
+        if not self._exhausted and not self._loading:
+            self._more(replace=False)
+
+    def _more(self, *, replace) -> None:
+        text = self.parent().text()
+        if not text.strip():
+            return
+        generation, self._loading = self._generation, True
+
+        def deliver(rows):
+            if generation != self._generation:
+                return
+            self._loading = False
+            self._show(list(rows), replace)
+
+        self._source(text, self._loaded, self._page, deliver)
+
+    def _show(self, rows, replace) -> None:
+        model, bar = self.model(), self.popup().verticalScrollBar()
+        position = bar.value()
+        if replace:
+            model.clear()
+        for badge, key, label, detail in rows:
+            item = QStandardItem(label)
+            item.setData(label, Qt.ItemDataRole.UserRole)
+            item.setData((key, badge), _PAYLOAD)
+            item.setData(detail, _DETAIL)
+            item.setData(badge, _BADGE)
+            model.appendRow(item)
+        self._loaded += len(rows)
+        self._exhausted = len(rows) < self._page
+        if model.rowCount() == 0:
+            empty = QStandardItem(self._empty_text)
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)      # shown, never choosable
+            model.appendRow(empty)
+        if replace:
+            self.setCompletionPrefix(self.parent().text())
+            self.complete()
+        else:
+            bar.setValue(position)      # new rows below must not move the list
+
+    def _scrolled(self, value) -> None:
+        top = self.popup().verticalScrollBar().maximum()
+        if top > 0 and value >= top:
+            self.load_more()
+
+    def _chosen(self, index) -> None:
+        payload = index.data(_PAYLOAD)
+        if payload is not None:
+            self._on_pick(payload[0], index.data(Qt.ItemDataRole.DisplayRole), payload[1])
+
+
+_PAYLOAD, _DETAIL, _BADGE = (Qt.ItemDataRole.UserRole + n for n in (1, 2, 3))
+
+
+class _SuggestionDelegate(QStyledItemDelegate):
+    """Suggestion row: value, then a detail line, with its kind at the trailing edge."""
+
+    def sizeHint(self, option, index):
+        return QSize(option.rect.width(), option.fontMetrics.height() * 2 + 10)
+
+    def paint(self, painter, option, index):
+        plain = QStyleOptionViewItem(option)
+        self.initStyleOption(plain, index)
+        plain.text = ""
+        QApplication.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, plain, painter, option.widget)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        enabled = QPalette.ColorGroup.Active if option.state & QStyle.StateFlag.State_Enabled else QPalette.ColorGroup.Disabled
+        text = option.palette.color(enabled, QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text)
+        muted = QColor(text)
+        muted.setAlpha(150)
+        metrics = option.fontMetrics
+        rect = option.rect.adjusted(10, 3, -10, -3)
+        badge = index.data(_BADGE) or ""
+        room = rect.width() - (metrics.horizontalAdvance(badge) + 12 if badge else 0)
+        lead = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
+        painter.save()
+        painter.setPen(text)
+        painter.drawText(QRect(rect.x(), rect.y(), room, metrics.height()), lead,
+                         metrics.elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", Qt.TextElideMode.ElideRight, room))
+        painter.setPen(muted)
+        if badge:
+            painter.drawText(QRect(rect.x(), rect.y(), rect.width(), metrics.height()),
+                             Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter, badge)
+        painter.drawText(QRect(rect.x(), rect.y() + metrics.height() + 2, rect.width(), metrics.height()), lead,
+                         metrics.elidedText(index.data(_DETAIL) or "", Qt.TextElideMode.ElideRight, rect.width()))
+        painter.restore()
+
 
 def search_completer(parent, values, normalize, value_key=None):
     return _ContainsCompleter(values, normalize, parent, value_key)
+
+
+def suggest_completer(edit, source, on_pick, **options) -> _ContainsCompleter:
+    """Attach live suggestions to a line edit; see `_ContainsCompleter.use_source`."""
+    completer = _ContainsCompleter([], str, edit)
+    completer.use_source(source, on_pick, **options)
+    edit.setCompleter(completer)
+    return completer
 
 
 def searchable_edit(values, normalize, placeholder="", *, ltr=True, value_key=None) -> QLineEdit:
