@@ -364,6 +364,12 @@ class IdentityMigrationTest(unittest.TestCase):
                                   ('5170','تكلفة الإكسسوارات المباعة','51','expense','debit',1,1,1)])
                 got=[r for r in got if r[0] not in ('2360','4160','5170')]
                 got=[('1410','مخزون الإطارات والبطاريات',*r[2:]) if r[0]=='1410' else r for r in got]
+            if table=='item_fields':
+                # 0079 adds one field and relabels only the untouched default label of the origin field.
+                self.assertEqual([r for r in got if r[1]=='brand_country'],
+                                 [('common','brand_country','بلد العلامة','اليابان','text',None,1,0,0,0,0,15)])
+                got=[r for r in got if r[1]!='brand_country']
+                got=[(*r[:2],'بلد المنشأ','كوريا',*r[4:]) if r[1]=='origin' else r for r in got]
             self.assertEqual(got[:len(rows)] if table=='schema_migrations' else got,rows,table)
         self.assertEqual(self.con.execute('PRAGMA foreign_key_check').fetchall(),[])
         self.assertEqual(self.con.execute('PRAGMA integrity_check').fetchall(),[('ok',)])

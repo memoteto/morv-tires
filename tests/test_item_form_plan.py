@@ -23,7 +23,8 @@ class ItemFormPlanTest(unittest.TestCase):
     def test_every_visible_field_is_placed_exactly_once(self):
         for kind in items.KINDS:
             fields, plan = self.plan(kind)
-            placed = [*plan.specs, *plan.identity, *plan.prices, *plan.everyday, *plan.popular, *plan.folded]
+            placed = [*plan.specs, *plan.identity, *plan.prices, *plan.everyday, *plan.popular, *plan.folded,
+                      *plan.group]
             self.assertEqual(sorted(placed), sorted(f.key for f in fields), kind)
 
     def test_required_fields_never_sit_in_the_folded_region(self):
@@ -35,7 +36,9 @@ class ItemFormPlanTest(unittest.TestCase):
 
     def test_tyre_leads_with_size_category_and_brand(self):
         _fields, plan = self.plan("tire")
-        self.assertEqual(plan.specs[:3], ("size", "cat", "brand"))
+        self.assertEqual(plan.specs[:2], ("size", "cat"))
+        self.assertEqual(plan.group, ("brand", "brand_country", "origin"))
+        self.assertNotIn("brand", plan.specs)
         self.assertEqual(plan.popular, ("xl", "rf", "tl", "season"))
         self.assertNotIn("rf", plan.folded)
         self.assertEqual(plan.identity, ("name", "code", "barcode"))
@@ -43,9 +46,15 @@ class ItemFormPlanTest(unittest.TestCase):
 
     def test_accessory_has_no_kind_specific_fields_or_empty_regions(self):
         _fields, plan = self.plan("accessory")
-        self.assertEqual(plan.specs, ("brand",))
+        self.assertEqual((plan.specs, plan.group), ((), ("brand", "brand_country", "origin")))
         self.assertTrue({"size", "ah", "volt"}.isdisjoint({*plan.specs, *plan.popular, *plan.folded}))
-        self.assertEqual(plan.popular, ("origin", "war", "cond", "loc"))
+        self.assertEqual(plan.popular, ("war", "cond", "loc"))
+
+    def test_the_brand_stays_with_the_lead_fields_when_its_countries_are_hidden(self):
+        self.con.execute("UPDATE item_fields SET show=0 WHERE key IN ('brand_country','origin')")
+        _fields, plan = self.plan("tire")
+        self.assertEqual(plan.group, ())
+        self.assertIn("brand", plan.specs)
 
     def test_a_field_made_required_moves_up_and_leaves_the_fold(self):
         self.con.execute("UPDATE item_fields SET required=1 WHERE kind='tire' AND key='tread'")

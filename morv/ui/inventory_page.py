@@ -1,9 +1,9 @@
 """Stock screen tabs: items, lots and stocktake."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from morv.core import item_kinds, tire_catalog, validate
+from morv.core import brand_catalog, item_kinds, tire_catalog, validate
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items, settings, users
@@ -212,6 +212,10 @@ class ItemDialog(Modal):
         self.tax_treatment = self.tax_rate = None
         self._tax_exceptional = False
         self.add_footer("حفظ", self.save)
+        self._verify_timer = QTimer(self)
+        self._verify_timer.setSingleShot(True)
+        self._verify_timer.setInterval(0)
+        self._verify_timer.timeout.connect(self._settle_layout)
         self.set_kind(it.kind if it else "tire")
         if it:
             for b in self.kind_buttons.values():
@@ -235,6 +239,17 @@ class ItemDialog(Modal):
             w.textChanged.connect(self._suggest)
             w.textEdited.connect(self._suggest_category)
             w.completer().activated[str].connect(self._suggest_category)
+        elif fld.key == "brand" and kind != "service":
+            w = searchable_edit(self._brands, norm_ar, hint, ltr=False, value_key=brand_catalog.search_key)
+            w.setText(current)
+            w.textChanged.connect(self._suggest)
+            w.textEdited.connect(self._brand_edited)
+            w.completer().activated[str].connect(self._brand_edited)
+        elif fld.key in ("brand_country", "origin"):
+            w = searchable_edit(self._countries, norm_ar, hint, ltr=False)
+            w.setText(current)
+            w.textEdited.connect(lambda _text, key=fld.key: self._manual.add(key))
+            w.completer().activated[str].connect(lambda _text, key=fld.key: self._manual.add(key))
         elif fld.ftype == "sel":
             w = QComboBox()
             options = list(fld.options)
@@ -303,6 +318,8 @@ class ItemDialog(Modal):
 
     def _rows(self, cells, width) -> int:
         fields, kw = self._spec(cells)
+        for cell in fields:
+            cell.ensurePolished()      # natural widths are only the styled ones once the theme has been applied
         return len(PackedFields.rows_for(fields, width, **kw)) if cells else 0
 
     def _fit_count(self, cells, width, used, *, minimum=0) -> int:
@@ -321,29 +338,58 @@ class ItemDialog(Modal):
         self.kind = kind
         for k, b in self.kind_buttons.items():
             b.setChecked(k == kind)
+        self.widgets, self._labels = {}, {}
+        self._category_manual = self.it is not None
+        self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
+        self._brands = items.brand_choices(self.session.con, kind)
+        self._known_brands = {norm_ar(b) for b in self._brands}
+        self._countries = items.country_choices(self.session.con)
+        self._auto, self._manual = {}, set()      # filled from the brand list / typed or chosen by the user
+        price_ok = self.session.can("items.prices")
+        visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
+        layout_plan = item_form.plan(visible.values(), kind)
+        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.group, *layout_plan.prices,
+                    *layout_plan.everyday, *layout_plan.popular, *layout_plan.folded):
+            self._build_editor(visible[key], kind, price_ok)
+        self._plan, self._grouped, self._has_group = layout_plan, True, False
+        self._required_keys = {k for k, fld in visible.items() if fld.required}
+        origin = self.widgets.get("origin")
+        self._origin_hint = origin.placeholderText() if origin is not None else ""
+        self._tax_region = self._add_tax_fields() if self._vat_enabled else None
+        self._arrange()
+
+    def _arrange(self, *, expanded=None) -> None:
+        """Place the built editors in regions; the same editors move, so nothing typed is lost."""
+        layout_plan = self._plan
         old = self.fields_box
         self.fields_box = QWidget()
         f = QVBoxLayout(self.fields_box)
         f.setContentsMargins(0, 0, 0, 0)
         f.setSpacing(tokens.LAYOUT["form_row_gap"])
-        self.widgets, self._labels, self.fold_toggle = {}, {}, None
-        self._category_manual = self.it is not None
-        self._tyre_catalog = items.tyre_catalog(self.session.con) if kind == "tire" else {}
-        price_ok = self.session.can("items.prices")
-        visible = {fld.key: fld for fld in items.visible_fields(self.session.con, kind)}
-        layout_plan = item_form.plan(visible.values(), kind)
-        for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices, *layout_plan.everyday,
-                    *layout_plan.popular, *layout_plan.folded):
-            self._build_editor(visible[key], kind, price_ok)
-        width = self.width() - 54
+        self.fold_toggle = None
+        width = self.width() - 46      # the modal body margins and the scroll frame, as the packed rows really get
         lead = self._cells([*layout_plan.specs, *layout_plan.identity])
+        group = self._cells(layout_plan.group)
         prices = self._cells(layout_plan.prices)
-        row_height = max((c.sizeHint().height() for _k, c, compact in lead + prices if not compact), default=0)
-        used = self._rows(lead, width) + self._rows(prices, width)
         extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
-        shown = self._fit_count(extras, width, used, minimum=len(layout_plan.everyday))
+        row_height = max((c.sizeHint().height() for _k, c, compact in lead + group + prices if not compact), default=0)
+        used = self._rows(lead, width) + self._rows(group, width) + self._rows(prices, width)
+        countries_spare, kept = [], len(layout_plan.everyday)
+        if group and not self._grouped:
+            # Measured after showing: a scroll bar narrowed the form and the group pushed required fields out.
+            lead, countries_spare, group = self._ungroup(lead, group)
+            used = self._rows(lead, width) + self._rows(prices, width)
+        elif group and used + self._rows(extras[:kept], width) > item_form.ROW_BUDGET:
+            # The fixed height wins. The brand group stays together when it alone fits; the everyday extras
+            # then move to the extra data, otherwise the brand returns to the lead fields and its countries move.
+            if used <= item_form.ROW_BUDGET:
+                kept = 0
+            else:
+                lead, countries_spare, group = self._ungroup(lead, group)
+                used = self._rows(lead, width) + self._rows(prices, width)
+        shown = self._fit_count(extras, width, used, minimum=kept)
         used += self._rows(extras[:shown], width)
-        spare = [*extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
+        spare = [*countries_spare, *extras[shown:], *self._cells([k for k in layout_plan.folded if k != "notes"])]
         notes = self._cells([k for k in layout_plan.folded if k == "notes"])
         promoted_count = self._fit_count(spare, width, used)
         promoted, spare = spare[:promoted_count], spare[promoted_count:]
@@ -352,28 +398,37 @@ class ItemDialog(Modal):
         if main_notes:
             used += self._rows(main_notes, width)
             notes = []
-        for _k, cell, compact in lead + prices + extras[:shown] + promoted + spare:
+        for _k, cell, compact in lead + group + prices + extras[:shown] + promoted + spare:
             if compact:
                 cell.setMinimumHeight(row_height)
-        for cells in (lead, prices, extras[:shown], promoted, main_notes):
+        self._has_group = bool(group)
+        self._regions, self._required_regions = [], []
+        for cells, required in ((lead, True), (prices, True), (group, True), (extras[:shown], False),
+                                (promoted, False), (main_notes, False)):
             region = self._pack(cells)
             if region:
                 f.addWidget(region)
-        parts = [self._add_tax_fields()] if self._vat_enabled else []
+                region.reflowed.connect(self._verify_timer.start)
+                self._regions.append(region)
+                if required:
+                    self._required_regions.append(region)
+        parts = [self._tax_region] if self._tax_region is not None else []
         parts += [p for p in (self._pack(spare), self._pack(notes)) if p]
         if parts:
-            kept = [k for k in (*layout_plan.popular, *layout_plan.folded) if k in {c[0] for c in spare + notes}]
+            kept = [k for k in (*layout_plan.popular, *layout_plan.folded, *layout_plan.group) if k in {c[0] for c in spare + notes}]
             filled = any(self._value(k) not in ("", "0") for k in kept)
-            folded = FoldedFields("إظهار البيانات الإضافية", parts, expanded=filled or self._tax_exceptional)
+            folded = FoldedFields("إظهار البيانات الإضافية", parts,
+                                  expanded=filled or self._tax_exceptional if expanded is None else expanded)
             folded.toggled.connect(self.request_content_fit)
             self.fold_toggle = folded.toggle
             f.addWidget(folded)
         # Rows the kind does not use stay empty so every kind opens at the same height; opening the extras
         # gives that room to them.
         pad = QWidget()
-        unused_height = max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"])
+        self._pad, self._row_step = pad, row_height + tokens.LAYOUT["form_row_gap"]
+        unused_height = max(0, item_form.ROW_BUDGET - used) * self._row_step
         # Keep the native stepper's height allowance even when its field is not displayed.
-        if "min_qty" not in {k for k, _cell, _compact in lead + prices + extras[:shown] + promoted}:
+        if "min_qty" not in {k for k, _cell, _compact in lead + group + prices + extras[:shown] + promoted}:
             stepper = QSpinBox()
             stepper.setObjectName("stepper")
             stepper.setRange(0, 100000)
@@ -386,6 +441,7 @@ class ItemDialog(Modal):
             toggle_measure = QCheckBox("إظهار البيانات الإضافية")
             toggle_measure.ensurePolished()
             unused_height += toggle_measure.sizeHint().height() + f.spacing()
+        self._pad_extra = unused_height - max(0, item_form.ROW_BUDGET - used) * self._row_step
         pad.setFixedHeight(unused_height)
         f.addWidget(pad)
         if self.fold_toggle is not None:
@@ -395,6 +451,25 @@ class ItemDialog(Modal):
         old.hide()
         old.deleteLater()
         self._suggest()
+        self.request_content_fit()
+
+    def _ungroup(self, lead, group):
+        """Brand and any required country join the lead fields; optional countries wait in the extra data."""
+        keep = [c for c in group if c[0] == "brand" or c[0] in self._required_keys]
+        return lead + keep, [c for c in group if c not in keep], []
+
+    def _settle_layout(self) -> None:
+        """Fit the fixed height and the brand group to the rows the packed regions really took."""
+        if not self.isVisible() or not self._regions:
+            return
+        required = sum(len(r.placed_rows) for r in self._required_regions)
+        if self._has_group and self._grouped and required > item_form.REQUIRED_ROWS \
+                and self.scroll.verticalScrollBar().maximum() > 0:
+            self._grouped = False
+            self._arrange(expanded=self.fold_toggle.isChecked() if self.fold_toggle else None)
+            return
+        rows = sum(len(r.placed_rows) for r in self._regions)
+        self._pad.setFixedHeight(self._pad_extra + max(0, item_form.ROW_BUDGET - rows) * self._row_step)
         self.request_content_fit()
 
     def _add_tax_fields(self):
@@ -448,6 +523,26 @@ class ItemDialog(Modal):
             return
         suggestion = tire_catalog.suggested_category(size, self._tyre_catalog.get(size, {}))
         category.setCurrentText(suggestion)
+
+    def _brand_edited(self, text: str) -> None:
+        """Offer the brand's known countries; fill only its own, never over a typed or saved value."""
+        known = norm_ar(text) in self._known_brands
+        saved_country, saved_origins = items.brand_history(self.session.con, self.kind, text) if known else ("", [])
+        entry = brand_catalog.find(self.kind, text)
+        listed = list(entry.made_in) if entry else []
+        offered = [*dict.fromkeys([*saved_origins, *listed])]
+        origin = self.widgets.get("origin")
+        if origin is not None:
+            origin.setPlaceholderText(f"المنطقة (ليست بلدًا): {entry.region}" if entry and entry.region
+                                      else self._origin_hint)
+            origin.completer().set_values([*offered, *(c for c in self._countries if c not in offered)])
+        editor = self.widgets.get("brand_country")
+        if editor is None or "brand_country" in self._manual:
+            return
+        value = saved_country or (entry.brand_country if entry else "")
+        if editor.text().strip() in ("", self._auto.get("brand_country", "")):
+            editor.setText(value)
+            self._auto["brand_country"] = value
 
     def _value(self, key: str) -> str:
         w = self.widgets.get(key)
