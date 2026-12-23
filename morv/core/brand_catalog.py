@@ -1,312 +1,246 @@
-"""Tyre and battery brands with the countries the owner's file confirms."""
+"""Tyre and battery brands with the countries the owner's catalogue documents, as suggestions."""
 from dataclasses import dataclass
 
 from morv.core.text import norm_ar
 
-# Raw rows of the owner's file (kind, brand, brand country, manufacturing countries); blank means unconfirmed.
+# Rows of the owner's catalogue: kind, brand, Arabic search name, proven brand country, countries documented
+# for market models, countries declared worldwide (not proof for a model), suggested local factory, region.
+# A blank cell means the catalogue does not state it; cells list several countries separated by a bar.
 _ROWS = (
-    ('tire', 'آيريس', 'الجزائر', 'الجزائر'),
-    ('tire', 'أبولو', 'الهند', 'الهند (مصانع العلامة)'),
-    ('tire', 'أجيت', '', ''),
-    ('tire', 'أدفانس', 'الصين', ''),
-    ('tire', 'أرمسترونج', 'الولايات المتحدة', 'تايلاند'),
-    ('tire', 'أريسون', '', ''),
-    ('tire', 'أريكسا', '', ''),
-    ('tire', 'أطلس', '', 'تايلاند'),
-    ('tire', 'أفانتيك', '', ''),
-    ('tire', 'أكيليس', '', 'إندونيسيا'),
-    ('tire', 'النصر', '', ''),
-    ('tire', 'إم آر إل', '', ''),
-    ('tire', 'أوتاني', 'تايلاند', 'تايلاند (مصانع العلامة)'),
-    ('tire', 'أوزاكا', '', 'تركيا'),
-    ('tire', 'أوستون', '', 'تايلاند'),
-    ('tire', 'أوفيشن', '', 'الصين'),
-    ('tire', 'أونيكس', '', 'الصين'),
-    ('tire', 'إيست مان', '', ''),
-    ('tire', 'إيفر جرين', '', ''),
-    ('tire', 'إيولس', 'الصين', ''),
-    ('tire', 'بانثر', '', ''),
-    ('tire', 'باور كينج', '', 'الهند'),
-    ('tire', 'براكسنت', '', 'الصين'),
-    ('tire', 'برلين', '', ''),
-    ('tire', 'بريدجستون', 'اليابان', 'المجر، اليابان، بولندا، تايلاند، تركيا'),
-    ('tire', 'بريموس', '', 'الصين'),
-    ('tire', 'برينكس', '', ''),
-    ('tire', 'بلاتين', '', ''),
-    ('tire', 'بلاك هوك', 'الصين', 'الصين'),
-    ('tire', 'بوتو', 'الصين', 'الصين'),
-    ('tire', 'بوس واي', '', 'الصين'),
-    ('tire', 'بي إف جودريتش', '', 'الولايات المتحدة'),
-    ('tire', 'بي إل ستون', '', 'الهند، سريلانكا'),
-    ('tire', 'بي كي تي', 'الهند', 'الهند (مصانع العلامة)'),
-    ('tire', 'بيتلاس', 'تركيا', 'تركيا'),
-    ('tire', 'بيراميدز', 'مصر', 'مصر'),
-    ('tire', 'بيريللي', 'إيطاليا', 'ألمانيا، المكسيك، المملكة المتحدة، تركيا، رومانيا، مصر'),
-    ('tire', 'تاون هول', '', ''),
-    ('tire', 'ترافل ستار', '', ''),
-    ('tire', 'ترانسميت', 'الصين', 'الصين'),
-    ('tire', 'تراينجل', 'الصين', 'الصين (مصانع العلامة)'),
-    ('tire', 'تشاو يانج', 'الصين', 'تايلاند'),
-    ('tire', 'تورك', '', 'الصين'),
-    ('tire', 'تورنادو', '', ''),
-    ('tire', 'تويو', 'اليابان', 'اليابان'),
-    ('tire', 'تيجار', '', ''),
-    ('tire', 'تيجريس', '', 'مصر'),
-    ('tire', 'تيرا كينج', '', 'الصين'),
-    ('tire', 'تيربو', '', 'باكستان'),
-    ('tire', 'تيرسيلو', '', ''),
-    ('tire', 'ثندرر', '', 'تايلاند'),
-    ('tire', 'جود تريب', '', 'الصين'),
-    ('tire', 'جود رايد', 'الصين', 'تايلاند'),
-    ('tire', 'جوديير', 'الولايات المتحدة', 'ألمانيا'),
-    ('tire', 'جي تي راديال', 'إندونيسيا', 'إندونيسيا'),
-    ('tire', 'جي كي تاير', 'الهند', 'الهند، المكسيك (مصانع العلامة)'),
-    ('tire', 'دايموند باك', '', ''),
-    ('tire', 'دبل كوين', 'الصين', 'الصين، تايلاند (مصانع العلامة)'),
-    ('tire', 'دنلوب', 'المملكة المتحدة', 'اليابان'),
-    ('tire', 'ديستون', 'تايلاند', 'تايلاند'),
-    ('tire', 'ديلنتي', 'الصين', ''),
-    ('tire', 'دينامو', '', 'الصين'),
-    ('tire', 'رن جولد', '', ''),
-    ('tire', 'رود إكس', 'الصين', 'الصين'),
-    ('tire', 'رود تراك', '', ''),
-    ('tire', 'رود وينج', '', ''),
-    ('tire', 'رودستون', 'كوريا الجنوبية', 'كوريا الجنوبية'),
-    ('tire', 'روفيلو', '', ''),
-    ('tire', 'زيتيكس', 'الإمارات', 'الصين، تايلاند'),
-    ('tire', 'سان فول', '', ''),
-    ('tire', 'سايرون', '', ''),
-    ('tire', 'سايلون', 'الصين', 'الصين'),
-    ('tire', 'سبورت تراك', '', ''),
-    ('tire', 'ستار ماكس', 'تركيا', ''),
-    ('tire', 'سوبر ستون', '', 'تايلاند'),
-    ('tire', 'سوميتومو', 'اليابان', 'اليابان'),
-    ('tire', 'سونار', '', 'تايوان'),
-    ('tire', 'سيات', 'الهند (أصل إيطالي)', 'الهند'),
-    ('tire', 'سيفنز', '', ''),
-    ('tire', 'طرزان', '', 'تايلاند'),
-    ('tire', 'فاروس', '', 'مصر'),
-    ('tire', 'فايرستون', 'الولايات المتحدة', ''),
-    ('tire', 'فريدشتاين', '', ''),
-    ('tire', 'فورتشن', '', ''),
-    ('tire', 'فورسيوم', 'إندونيسيا', ''),
-    ('tire', 'فولدا', 'ألمانيا', 'ألمانيا، فرنسا'),
-    ('tire', 'فيدرال', '', ''),
-    ('tire', 'كريستال', '', ''),
-    ('tire', 'كندا', '', ''),
-    ('tire', 'كندا', 'تايوان', 'تايوان (مصانع العلامة)'),
-    ('tire', 'كوبر', 'الولايات المتحدة', ''),
-    ('tire', 'كورديانت', '', ''),
-    ('tire', 'كومهو', 'كوريا الجنوبية', 'فيتنام، كوريا الجنوبية'),
-    ('tire', 'كونتيننتال', 'ألمانيا', 'ألمانيا'),
-    ('tire', 'كي ستون', '', ''),
-    ('tire', 'كينكس', '', ''),
-    ('tire', 'لاسا', 'تركيا', 'تركيا، فيتنام'),
-    ('tire', 'لاند سبايدر', '', ''),
-    ('tire', 'لاند سيل', 'الصين', ''),
-    ('tire', 'لانفيجاتور', '', ''),
-    ('tire', 'لاوفن', 'كوريا الجنوبية', 'كوريا الجنوبية'),
-    ('tire', 'لونج لايب', '', ''),
-    ('tire', 'لونج مارش', 'الصين', 'الصين'),
-    ('tire', 'لياو', '', 'الصين، تايلاند'),
-    ('tire', 'لينج لونج', 'الصين', 'تايلاند'),
-    ('tire', 'ماتادور', '', ''),
-    ('tire', 'مارشال', 'كوريا الجنوبية', ''),
-    ('tire', 'ماكسيس', 'تايوان', 'تايلاند'),
-    ('tire', 'مايلستون', '', ''),
-    ('tire', 'مونتريال', '', ''),
-    ('tire', 'ميراج', '', 'الصين'),
-    ('tire', 'ميشلان', 'فرنسا', 'إسبانيا، ألمانيا، المجر، إيطاليا، بولندا، تايلاند'),
-    ('tire', 'مينيل', '', ''),
-    ('tire', 'ناما', '', ''),
-    ('tire', 'نانكانج', 'تايوان', 'تايوان (مصانع العلامة)'),
-    ('tire', 'نوكيان', 'فنلندا', 'فرنسا'),
-    ('tire', 'نيبون', '', ''),
-    ('tire', 'نيكسن', 'كوريا الجنوبية', 'كوريا الجنوبية'),
-    ('tire', 'نيو تيرا', '', ''),
-    ('tire', 'نيو جول', '', 'الهند'),
-    ('tire', 'هانكوك', 'كوريا الجنوبية', 'المجر، كوريا الجنوبية'),
-    ('tire', 'هاي فلاي', '', 'الصين'),
-    ('tire', 'هواقينو', '', 'الصين'),
-    ('tire', 'ووتر فول', '', 'تركيا'),
-    ('tire', 'ويست ليك', 'الصين', 'الصين، تايلاند (مصانع العلامة)'),
-    ('tire', 'ويند فورس', '', ''),
-    ('tire', 'ويندا', 'الصين', 'الصين'),
-    ('tire', 'يوكوهاما', 'اليابان', 'تايلاند (مصانع العلامة)'),
-    ('battery', 'أبولو', '', 'تركيا'),
-    ('battery', 'أديكو', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'أطلس بي إكس', 'كوريا الجنوبية', ''),
-    ('battery', 'إكسايد', '', ''),
-    ('battery', 'النسر', '', 'مصر'),
-    ('battery', 'إنرجايزر', 'الولايات المتحدة', 'إسبانيا'),
-    ('battery', 'أونيفا', '', ''),
-    ('battery', 'إيفركرافت', '', ''),
-    ('battery', 'إيه سي ديلكو', 'الولايات المتحدة', 'السعودية'),
-    ('battery', 'بريستولايت', '', 'مصر'),
-    ('battery', 'بلاتين', 'تركيا', 'تركيا'),
-    ('battery', 'بوش', 'ألمانيا', 'إسبانيا، ألمانيا'),
-    ('battery', 'بيندكس', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'جي تي', '', 'مصر'),
-    ('battery', 'جي فورس', 'مصر', 'مصر'),
-    ('battery', 'جي ماكس جولد', '', ''),
-    ('battery', 'دلتا فورس', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'دورانا', '', 'مصر'),
-    ('battery', 'ديلكر', '', 'إسبانيا'),
-    ('battery', 'روكيت', 'كوريا الجنوبية', ''),
-    ('battery', 'ساميكس', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'سمارت ماركتيلي', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'سوبر جولف', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'سوبر جي إس', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'سورين', '', 'تركيا'),
-    ('battery', 'سوليت', 'كوريا الجنوبية', ''),
-    ('battery', 'سومو', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'سي إس بي', 'تايوان', ''),
-    ('battery', 'شيلك', 'تركيا', 'تركيا'),
-    ('battery', 'فارتا', 'ألمانيا', 'إسبانيا، ألمانيا'),
-    ('battery', 'فولتير', 'مصر', 'مصر'),
-    ('battery', 'كلورايد', 'مصر', 'مصر'),
-    ('battery', 'كومو', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'كينجا', '', 'مصر'),
-    ('battery', 'ماركتيلي', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'ماستر', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'ماكسيس', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'مايلستون', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'موتلو', 'تركيا', 'تركيا'),
-    ('battery', 'هاسك', '', 'مصر'),
-    ('battery', 'هامر', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'هانكوك', 'كوريا الجنوبية', 'كوريا الجنوبية'),
-    ('battery', 'هوجل', 'تركيا', 'تركيا، مصر'),
-    ('battery', 'هيلدن', 'تركيا', 'تركيا'),
-    ('battery', 'وينر', '', 'بولندا'),
-    ('battery', 'يواسا', 'اليابان', 'تركيا'),
-    ('battery', 'يورو تك', '', 'مصر (مصنع العلامة)'),
-    ('battery', 'ييجيت أكو', 'تركيا', 'تركيا'),
+    ('battery', 'ACDelco', 'إيه سي ديلكو', '', 'السعودية', '', '', ''),
+    ('battery', 'ADECO', 'أديكو', '', '', '', 'مصر', ''),
+    ('battery', 'Apollo', 'أبولو', '', 'تركيا', '', '', ''),
+    ('battery', 'ATLASBX', 'أطلس بي إكس', 'كوريا الجنوبية', '', '', '', ''),
+    ('battery', 'Bendex', 'بيندكس', '', '', '', 'مصر', ''),
+    ('battery', 'Bosch', 'بوش', '', 'إسبانيا | ألمانيا', '', '', ''),
+    ('battery', 'Çelik Akü', 'شيلك', '', 'تركيا', '', '', ''),
+    ('battery', 'Chloride', 'كلورايد', 'مصر', 'مصر', '', '', ''),
+    ('battery', 'Como', 'كومو', '', '', '', 'مصر', ''),
+    ('battery', 'CSB', 'سي إس بي', '', '', '', '', ''),
+    ('battery', 'Delker', 'ديلكر', '', 'إسبانيا', '', '', ''),
+    ('battery', 'Delta Force', 'دلتا فورس', '', '', '', 'مصر', ''),
+    ('battery', 'Durana', 'دورانا', '', 'مصر', '', '', ''),
+    ('battery', 'Energizer', 'إنرجايزر', 'الولايات المتحدة', 'إسبانيا', '', '', 'الاتحاد الأوروبي'),
+    ('battery', 'Eurotech', 'يورو تك', '', '', '', 'مصر', ''),
+    ('battery', 'Everkraft', 'إيفركرافت', '', '', '', '', ''),
+    ('battery', 'Exide', 'إكسايد', '', '', '', '', ''),
+    ('battery', 'G-FORCE', 'جي فورس', '', 'مصر', '', '', ''),
+    ('battery', 'Gemax Gold', 'جي ماكس جولد', '', '', '', '', ''),
+    ('battery', 'GT', 'جي تي', '', 'مصر', '', '', ''),
+    ('battery', 'Hammer', 'هامر', '', '', '', 'مصر', ''),
+    ('battery', 'Hankook', 'هانكوك', '', 'كوريا الجنوبية', '', '', ''),
+    ('battery', 'Helden', 'هيلدن', '', 'تركيا', '', '', ''),
+    ('battery', 'Hugel', 'هوجل', '', 'تركيا | مصر', '', '', ''),
+    ('battery', 'Husk', 'هاسك', '', 'مصر', '', '', ''),
+    ('battery', 'Kinga', 'كينجا', '', 'مصر', '', '', ''),
+    ('battery', 'Marchitelli', 'ماركتيلي', '', '', '', 'مصر', ''),
+    ('battery', 'Master', 'ماستر', '', '', '', 'مصر', ''),
+    ('battery', 'Maxxis', 'ماكسيس', '', '', '', 'مصر', ''),
+    ('battery', 'Milestone', 'مايلستون', '', '', '', 'مصر', ''),
+    ('battery', 'Mutlu', 'موتلو', '', 'تركيا', '', '', ''),
+    ('battery', 'NISR', 'النسر', '', 'مصر', '', '', ''),
+    ('battery', 'Onyva', 'أونيفا', '', '', '', '', ''),
+    ('battery', 'Platin', 'بلاتين', '', 'تركيا', '', '', ''),
+    ('battery', 'Prestolite', 'بريستولايت', '', 'مصر', '', '', ''),
+    ('battery', 'Rocket', 'روكيت', 'كوريا الجنوبية', '', '', '', ''),
+    ('battery', 'SAMEX', 'ساميكس', '', '', '', 'مصر', ''),
+    ('battery', 'Smart Marchitelli', 'سمارت ماركتيلي', '', '', '', 'مصر', ''),
+    ('battery', 'Solite', 'سوليت', 'كوريا الجنوبية', '', '', '', ''),
+    ('battery', 'Sorin', 'سورين', '', 'تركيا', '', '', ''),
+    ('battery', 'Sumo', 'سومو', '', '', '', 'مصر', ''),
+    ('battery', 'Super Golf', 'سوبر جولف', '', '', '', 'مصر', ''),
+    ('battery', 'Super GS', 'سوبر جي إس', '', '', '', 'مصر', ''),
+    ('battery', 'Varta', 'فارتا', '', 'إسبانيا | ألمانيا', '', '', 'الاتحاد الأوروبي'),
+    ('battery', 'Volteer', 'فولتير', '', 'مصر', '', '', ''),
+    ('battery', 'Winner', 'وينر', '', 'بولندا', '', '', 'الاتحاد الأوروبي'),
+    ('battery', 'Yigit Aku', 'ييجيت أكو', '', 'تركيا', '', '', ''),
+    ('battery', 'Yuasa', 'يواسا', '', 'تركيا', '', '', ''),
+    ('tire', 'Achilles', 'أكيليس', '', 'إندونيسيا', '', '', ''),
+    ('tire', 'Advance', 'أدفانس', '', '', '', '', ''),
+    ('tire', 'Aeolus', 'إيولس', '', '', '', '', ''),
+    ('tire', 'Agate', 'أجيت', '', '', '', '', ''),
+    ('tire', 'Apollo', 'أبولو', '', '', '', '', ''),
+    ('tire', 'Arexa', 'أريكسا', '', '', '', '', ''),
+    ('tire', 'Arisun', 'أريسون', '', '', '', '', ''),
+    ('tire', 'Armstrong', 'أرمسترونج', 'الولايات المتحدة', 'تايلاند', '', '', ''),
+    ('tire', 'Atlas', 'أطلس', '', 'تايلاند', '', '', ''),
+    ('tire', 'Austone', 'أوستون', '', 'تايلاند', '', '', ''),
+    ('tire', 'Avantech', 'أفانتيك', '', '', '', '', ''),
+    ('tire', 'Berlin', 'برلين', '', '', '', '', ''),
+    ('tire', 'BFGoodrich', 'بي إف جودريتش', '', 'الولايات المتحدة', '', '', ''),
+    ('tire', 'BKT', 'بي كي تي', '', '', '', '', ''),
+    ('tire', 'Blackhawk', 'بلاك هوك', '', 'الصين', '', '', ''),
+    ('tire', 'Bossway', 'بوس واي', '', 'الصين', '', '', ''),
+    ('tire', 'BOTO', 'بوتو', '', 'الصين', '', '', ''),
+    ('tire', 'Bridgestone', 'بريدجستون', 'اليابان', 'المجر | اليابان | بولندا | تايلاند | تركيا', '', '', ''),
+    ('tire', 'Canada', 'كندا', '', '', '', '', ''),
+    ('tire', 'CEAT', 'سيات', '', 'الهند', '', '', ''),
+    ('tire', 'Chaoyang', 'تشاو يانج', 'الصين', 'تايلاند', '', '', ''),
+    ('tire', 'Continental', 'كونتيننتال', 'ألمانيا', 'ألمانيا', '', '', ''),
+    ('tire', 'Cooper', 'كوبر', '', '', '', '', ''),
+    ('tire', 'Cordiant', 'كورديانت', '', '', '', '', ''),
+    ('tire', 'Crystal', 'كريستال', '', '', '', '', ''),
+    ('tire', 'Deestone', 'ديستون', '', 'تايلاند', '', '', ''),
+    ('tire', 'Delinte', 'ديلنتي', '', '', '', '', ''),
+    ('tire', 'Diamondback', 'دايموند باك', '', '', '', '', ''),
+    ('tire', 'Double Coin', 'دبل كوين', 'الصين', '', 'الصين | تايلاند', '', ''),
+    ('tire', 'Dunlop', 'دنلوب', 'المملكة المتحدة', 'اليابان', '', '', ''),
+    ('tire', 'Dynamo', 'دينامو', '', 'الصين', '', '', ''),
+    ('tire', 'Eastman', 'إيست مان', '', '', '', '', ''),
+    ('tire', 'Evergreen', 'إيفر جرين', '', '', '', '', ''),
+    ('tire', 'Faros', 'فاروس', '', 'مصر', '', '', ''),
+    ('tire', 'Federal', 'فيدرال', '', '', '', '', ''),
+    ('tire', 'Firestone', 'فايرستون', '', '', '', '', ''),
+    ('tire', 'Forceum', 'فورسيوم', '', '', '', '', ''),
+    ('tire', 'Fortune', 'فورتشن', '', '', '', '', ''),
+    ('tire', 'Fulda', 'فولدا', '', 'ألمانيا | فرنسا', '', '', ''),
+    ('tire', 'Goodride', 'جود رايد', '', 'تايلاند', '', '', ''),
+    ('tire', 'Goodtrip', 'جود تريب', '', 'الصين', '', '', ''),
+    ('tire', 'Goodyear', 'جوديير', 'الولايات المتحدة', 'ألمانيا', '', '', ''),
+    ('tire', 'GT Radial', 'جي تي راديال', '', 'إندونيسيا', '', '', ''),
+    ('tire', 'Hankook', 'هانكوك', 'كوريا الجنوبية', 'المجر | كوريا الجنوبية', '', '', ''),
+    ('tire', 'Hifly', 'هاي فلاي', '', 'الصين', '', '', ''),
+    ('tire', 'Huaqino', 'هواقينو', '', 'الصين', '', '', ''),
+    ('tire', 'Iris', 'آيريس', '', 'الجزائر', '', '', ''),
+    ('tire', 'JK Tyre', 'جي كي تاير', '', '', '', '', ''),
+    ('tire', 'Kenda', 'كندا', '', '', '', '', ''),
+    ('tire', 'Kenex', 'كينكس', '', '', '', '', ''),
+    ('tire', 'Keystone', 'كي ستون', '', '', '', '', ''),
+    ('tire', 'Kumho', 'كومهو', 'كوريا الجنوبية', 'فيتنام | كوريا الجنوبية', '', '', ''),
+    ('tire', 'Landsail', 'لاند سيل', '', '', '', '', ''),
+    ('tire', 'Landspider', 'لاند سبايدر', '', '', '', '', ''),
+    ('tire', 'Lanvigator', 'لانفيجاتور', '', '', '', '', ''),
+    ('tire', 'Lassa', 'لاسا', 'تركيا', 'تركيا | فيتنام', '', '', ''),
+    ('tire', 'Laufenn', 'لاوفن', 'كوريا الجنوبية', 'كوريا الجنوبية', '', '', ''),
+    ('tire', 'Leao', 'لياو', '', 'الصين | تايلاند', '', '', ''),
+    ('tire', 'Linglong', 'لينج لونج', 'الصين', 'تايلاند', 'الصين | تايلاند', '', ''),
+    ('tire', 'Long Libe', 'لونج لايب', '', '', '', '', ''),
+    ('tire', 'Longmarch', 'لونج مارش', '', 'الصين', '', '', ''),
+    ('tire', 'Marshal', 'مارشال', 'كوريا الجنوبية', '', '', '', ''),
+    ('tire', 'Matador', 'ماتادور', '', '', '', '', ''),
+    ('tire', 'Maxxis', 'ماكسيس', '', 'تايلاند', '', '', ''),
+    ('tire', 'Michelin', 'ميشلان', 'فرنسا', 'إسبانيا | ألمانيا | المجر | إيطاليا | بولندا | تايلاند', '', '', ''),
+    ('tire', 'Milestone', 'مايلستون', '', '', '', '', ''),
+    ('tire', 'Minnell', 'مينيل', '', '', '', '', ''),
+    ('tire', 'Mirage', 'ميراج', '', 'الصين', '', '', ''),
+    ('tire', 'Montreal', 'مونتريال', '', '', '', '', ''),
+    ('tire', 'MRL', 'إم آر إل', '', '', '', '', ''),
+    ('tire', 'Nama', 'ناما', '', '', '', '', ''),
+    ('tire', 'Nankang', 'نانكانج', 'تايوان', '', 'تايوان', '', ''),
+    ('tire', 'Nasr', 'النصر', '', '', '', '', ''),
+    ('tire', 'Neoterra', 'نيو تيرا', '', '', '', '', ''),
+    ('tire', 'New Goal', 'نيو جول', '', 'الهند', '', '', ''),
+    ('tire', 'Nexen', 'نيكسن', 'كوريا الجنوبية', 'كوريا الجنوبية', '', '', ''),
+    ('tire', 'Nipon', 'نيبون', '', '', '', '', ''),
+    ('tire', 'Nokian', 'نوكيان', '', 'فرنسا', '', '', ''),
+    ('tire', 'Onyx', 'أونيكس', '', 'الصين', '', '', ''),
+    ('tire', 'Otani', 'أوتاني', 'تايلاند', '', 'تايلاند', '', ''),
+    ('tire', 'Ovation', 'أوفيشن', '', 'الصين', '', '', ''),
+    ('tire', 'Ozaka', 'أوزاكا', '', 'تركيا', '', '', ''),
+    ('tire', 'Panther', 'بانثر', '', '', '', '', ''),
+    ('tire', 'Petlas', 'بيتلاس', '', 'تركيا', '', '', ''),
+    ('tire', 'Pirelli', 'بيريللي', 'إيطاليا', 'ألمانيا | المكسيك | المملكة المتحدة | تركيا | رومانيا | مصر', '', '', ''),
+    ('tire', 'Platin', 'بلاتين', '', '', '', '', ''),
+    ('tire', 'PLSTONE', 'بي إل ستون', '', 'الهند | سريلانكا', '', '', ''),
+    ('tire', 'Power King', 'باور كينج', '', 'الهند', '', '', ''),
+    ('tire', 'Praxent', 'براكسنت', '', 'الصين', '', '', ''),
+    ('tire', 'Primus', 'بريموس', '', 'الصين', '', '', ''),
+    ('tire', 'Prinx', 'برينكس', '', '', '', '', ''),
+    ('tire', 'Pyramids', 'بيراميدز', '', 'مصر', '', '', ''),
+    ('tire', 'Roadstone', 'رودستون', 'كوريا الجنوبية', 'كوريا الجنوبية', '', '', ''),
+    ('tire', 'Roadtrack', 'رود تراك', '', '', '', '', ''),
+    ('tire', 'Roadwing', 'رود وينج', '', '', '', '', ''),
+    ('tire', 'RoadX', 'رود إكس', '', 'الصين', '', '', ''),
+    ('tire', 'Rovelo', 'روفيلو', '', '', '', '', ''),
+    ('tire', 'Rungold', 'رن جولد', '', '', '', '', ''),
+    ('tire', 'Sailun', 'سايلون', '', 'الصين', '', '', ''),
+    ('tire', 'SIVNS', 'سيفنز', '', '', '', '', ''),
+    ('tire', 'Sonar', 'سونار', '', 'تايوان', '', '', ''),
+    ('tire', 'Sport Track', 'سبورت تراك', '', '', '', '', ''),
+    ('tire', 'Starmaxx', 'ستار ماكس', '', '', '', '', ''),
+    ('tire', 'Sumitomo', 'سوميتومو', '', 'اليابان', '', '', ''),
+    ('tire', 'Sunfull', 'سان فول', '', '', '', '', ''),
+    ('tire', 'Superstone', 'سوبر ستون', '', 'تايلاند', '', '', ''),
+    ('tire', 'Syron', 'سايرون', '', '', '', '', ''),
+    ('tire', 'Tarzan', 'طرزان', '', 'تايلاند', '', '', ''),
+    ('tire', 'Tegrys', 'تيجريس', '', 'مصر', '', '', ''),
+    ('tire', 'Tercelo', 'تيرسيلو', '', '', '', '', ''),
+    ('tire', 'Terraking', 'تيرا كينج', '', 'الصين', '', '', ''),
+    ('tire', 'Thunderer', 'ثندرر', '', 'تايلاند', '', '', ''),
+    ('tire', 'Tigar', 'تيجار', '', '', '', '', ''),
+    ('tire', 'Tornado', 'تورنادو', '', '', '', '', ''),
+    ('tire', 'Torque', 'تورك', '', 'الصين', '', '', ''),
+    ('tire', 'Townhall', 'تاون هول', '', '', '', '', ''),
+    ('tire', 'Toyo', 'تويو', '', 'اليابان', '', '', ''),
+    ('tire', 'Transmate', 'ترانسميت', 'الصين', 'الصين', '', '', ''),
+    ('tire', 'Travelstar', 'ترافل ستار', '', '', '', '', ''),
+    ('tire', 'Triangle', 'تراينجل', 'الصين', '', 'الصين', '', ''),
+    ('tire', 'Turbo', 'تيربو', '', 'باكستان', '', '', ''),
+    ('tire', 'Vredestein', 'فريدشتاين', '', '', '', '', ''),
+    ('tire', 'Waterfall', 'ووتر فول', '', 'تركيا', '', '', ''),
+    ('tire', 'Westlake', 'ويست ليك', '', '', '', '', ''),
+    ('tire', 'Winda', 'ويندا', '', 'الصين', '', '', ''),
+    ('tire', 'Windforce', 'ويند فورس', '', '', '', '', ''),
+    ('tire', 'Yokohama', 'يوكوهاما', 'اليابان', '', 'تايلاند', '', ''),
+    ('tire', 'Zeetex', 'زيتيكس', '', 'الصين | تايلاند', '', '', ''),
 )
-
-# Latin spellings, used only to find a brand while typing; the stored brand stays as written.
-_LATIN = {
-    'أدفانس': 'Advance',
-    'باور كينج': 'Power King',
-    'ديلنتي': 'Delinte',
-    'رود إكس': 'RoadX',
-    'لاند سيل': 'Landsail',
-    'لاند سبايدر': 'Landspider',
-    'مايلستون': 'Milestone',
-    'سونار': 'Sonar',
-    'بلاك هوك': 'Blackhawk',
-    'ميشلان': 'Michelin',
-    'بيريللي': 'Pirelli',
-    'بريدجستون': 'Bridgestone',
-    'جوديير': 'Goodyear',
-    'كونتيننتال': 'Continental',
-    'هانكوك': 'Hankook',
-    'يوكوهاما': 'Yokohama',
-    'دنلوب': 'Dunlop',
-    'فايرستون': 'Firestone',
-    'كومهو': 'Kumho',
-    'نيكسن': 'Nexen',
-    'تويو': 'Toyo',
-    'سوميتومو': 'Sumitomo',
-    'كوبر': 'Cooper',
-    'فولدا': 'Fulda',
-    'نوكيان': 'Nokian',
-    'ماكسيس': 'Maxxis',
-    'لاوفن': 'Laufenn',
-    'مارشال': 'Marshal',
-    'بي إف جودريتش': 'BFGoodrich',
-    'جي تي راديال': 'GT Radial',
-    'سيات': 'Ceat',
-    'جي كي تاير': 'JK Tyre',
-    'أبولو': 'Apollo',
-    'بي كي تي': 'BKT',
-    'تراينجل': 'Triangle',
-    'ويندا': 'Winda',
-    'لاسا': 'Lassa',
-    'بيتلاس': 'Petlas',
-    'كورديانت': 'Cordiant',
-    'فيدرال': 'Federal',
-    'ماتادور': 'Matador',
-    'دبل كوين': 'Double Coin',
-    'ويست ليك': 'Westlake',
-    'تشاو يانج': 'Chaoyang',
-    'لينج لونج': 'Linglong',
-    'لونج مارش': 'Long March',
-    'سايلون': 'Sailun',
-    'ميراج': 'Mirage',
-    'هاي فلاي': 'Hifly',
-    'نانكانج': 'Nankang',
-    'جود رايد': 'Goodride',
-    'زيتيكس': 'Zeetex',
-    'رودستون': 'Roadstone',
-    'أرمسترونج': 'Armstrong',
-    'ديستون': 'Deestone',
-    'أكيليس': 'Achilles',
-    'ثندرر': 'Thunderer',
-    'فارتا': 'Varta',
-    'بوش': 'Bosch',
-    'إكسايد': 'Exide',
-    'إنرجايزر': 'Energizer',
-    'إيه سي ديلكو': 'ACDelco',
-    'أطلس بي إكس': 'Atlas BX',
-    'سوليت': 'Solite',
-    'كلورايد': 'Chloride',
-    'موتلو': 'Mutlu',
-    'يواسا': 'Yuasa',
-    'ديلكر': 'Delkor',
-    'ييجيت أكو': 'Yigit Aku',
-}
-_SEPARATOR = "\u060c"
+_SEPARATOR = "|"
 
 
 @dataclass(frozen=True)
 class BrandEntry:
     kind: str
     brand: str
-    brand_country: str      # empty when the file does not confirm it
-    made_in: tuple          # manufacturing countries the file names; only suggestions, never filled in
-    ambiguous: bool = False  # the file lists the same name twice with different rows
+    arabic: str
+    brand_country: str      # only when the catalogue proves it; empty otherwise
+    documented: tuple       # manufacturing countries documented for market models
+    declared: tuple         # countries the maker declares worldwide: not proof for any model
+    local: tuple            # a suggested local factory
+    region: str
+
+    @property
+    def made_in(self) -> tuple:
+        """Manufacturing countries to offer, best evidence first; none of them is ever filled in."""
+        return tuple(dict.fromkeys([*self.documented, *self.local, *self.declared, *([self.region] if self.region else [])]))
 
 
-def parse_countries(raw: str) -> tuple[tuple, bool]:
-    """Split a manufacturing cell into countries and whether it carries a general note in brackets."""
-    text = (raw or "").strip()
-    general = "(" in text
-    text = text.split("(")[0]
-    return tuple(c.strip() for c in text.split(_SEPARATOR) if c.strip()), general
-
-
-def _brand_country(raw: str) -> str:
-    text = (raw or "").strip()
-    return "" if "(" in text else text      # a bracketed note means the file does not state it plainly
-
-
-def _ambiguous(first: BrandEntry) -> BrandEntry:
-    """The same name twice in the file may be two brands: nothing is stated for it."""
-    return BrandEntry(first.kind, first.brand, "", (), True)
+def parse_countries(cell: str) -> tuple:
+    """Countries of a catalogue cell, separated by a bar."""
+    return tuple(c.strip() for c in (cell or "").split(_SEPARATOR) if c.strip())
 
 
 def _build() -> dict:
     kinds = {"tire": {}, "battery": {}}
-    for kind, brand, brand_country, made_in in _ROWS:
-        countries, _general = parse_countries(made_in)
-        entry = BrandEntry(kind, brand, _brand_country(brand_country), countries)
-        key = norm_ar(brand)
-        kinds[kind][key] = _ambiguous(entry) if key in kinds[kind] else entry
+    for kind, brand, arabic, brand_country, documented, declared, local, region in _ROWS:
+        kinds[kind][norm_ar(brand)] = BrandEntry(kind, brand, arabic, brand_country, parse_countries(documented),
+                                                 parse_countries(declared), parse_countries(local), region)
     return kinds
 
 
 _ENTRIES = _build()
-_BY_ALIAS = {norm_ar(latin): norm_ar(arabic) for arabic, latin in _LATIN.items()}
-_LATIN_OF = {norm_ar(arabic): norm_ar(latin) for arabic, latin in _LATIN.items()}
+
+
+def _by_arabic() -> dict:
+    """Arabic search name to entry, only where the name belongs to one brand of the kind."""
+    found = {}
+    for kind, table in _ENTRIES.items():
+        names = {}
+        for entry in table.values():
+            names.setdefault(norm_ar(entry.arabic), []).append(entry)
+        found[kind] = {name: entries[0] for name, entries in names.items() if len(entries) == 1}
+    return found
+
+
+_BY_ARABIC = _by_arabic()
 
 
 def find(kind: str, brand: str) -> BrandEntry | None:
-    """The entry of a tyre or battery brand by its listed name or Latin spelling; none for other kinds."""
+    """The entry of a tyre or battery brand by its listed name or its unambiguous Arabic name."""
     key = norm_ar(brand)
     table = _ENTRIES.get(kind)
     if table is None or not key:
         return None
-    return table.get(key) or table.get(_BY_ALIAS.get(key, ""))
+    return table.get(key) or _BY_ARABIC[kind].get(key)
 
 
 def listed_name(brand: str) -> str:
@@ -328,22 +262,21 @@ def names(kind: str) -> tuple:
 
 
 def countries() -> tuple:
-    """Every country the file names, once, sorted."""
+    """Every country the catalogue names, once, sorted; regions are not countries."""
     found = set()
     for table in _ENTRIES.values():
         for entry in table.values():
-            found.update(entry.made_in)
+            found.update(entry.documented, entry.declared, entry.local)
             if entry.brand_country:
                 found.add(entry.brand_country)
     return tuple(sorted(found, key=norm_ar))
 
 
 def search_key(value: str) -> str:
-    """Text a brand is searched by: its own spelling plus the listed name and Latin spelling."""
+    """Text a brand is searched by: its own spelling plus its listed name and Arabic name."""
     parts = [norm_ar(value)]
     for kind in _ENTRIES:
         entry = find(kind, value)
         if entry:
-            listed = norm_ar(entry.brand)
-            parts += [listed, _LATIN_OF.get(listed, "")]
+            parts += [norm_ar(entry.brand), norm_ar(entry.arabic)]
     return " ".join(dict.fromkeys(p for p in parts if p))

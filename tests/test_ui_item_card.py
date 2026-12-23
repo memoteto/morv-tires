@@ -399,11 +399,11 @@ class ItemCardTest(unittest.TestCase):
 
     def test_a_listed_brand_fills_only_its_confirmed_country_and_never_the_manufacturing_country(self):
         for kind, brand, brand_country in (
-                ("tire", "ويندا", "الصين"), ("tire", "ميشلان", "فرنسا"), ("tire", "أبولو", "الهند"),
-                ("tire", "أجيت", ""),                 # nothing confirmed
-                ("tire", "كندا", ""),                 # the same name twice in the file: not stated
-                ("tire", "سيات", ""),                 # a bracketed note is not a plain statement
-                ("battery", "فارتا", "ألمانيا"), ("tire", "Michelin", "فرنسا")):
+                ("tire", "Triangle", "الصين"), ("tire", "ميشلان", "فرنسا"), ("tire", "Bridgestone", "اليابان"),
+                ("tire", "Apollo", ""),               # not proven in the catalogue
+                ("tire", "كندا", ""),                 # two brands share this Arabic name: not stated
+                ("tire", "Kenda", ""), ("tire", "CEAT", ""),
+                ("battery", "فارتا", ""), ("tire", "Michelin", "فرنسا")):
             with self.subTest(brand=brand):
                 dlg = self.card(kind, 1366, 768)
                 self.pick_brand(dlg, brand)
@@ -423,10 +423,10 @@ class ItemCardTest(unittest.TestCase):
         self.assertEqual(dlg.widgets["origin"].text(), "بلد غير موجود في القائمة")
 
     def test_brand_search_is_instant_in_arabic_and_english_and_lists_the_kind_only(self):
-        for kind, cases in (("battery", (("فار", "فارتا"), ("var", "فارتا"), ("varta", "فارتا"), ("Varta", "فارتا"),
-                                         ("bosch", "بوش"), ("Bosch", "بوش"), ("بوش", "بوش"))),
-                            ("tire", (("Michelin", "ميشلان"), ("mich", "ميشلان"), ("ميشل", "ميشلان"),
-                                      ("Bridgestone", "بريدجستون")))):
+        for kind, cases in (("battery", (("فار", "Varta"), ("var", "Varta"), ("varta", "Varta"), ("Varta", "Varta"),
+                                         ("bosch", "Bosch"), ("Bosch", "Bosch"), ("بوش", "Bosch"))),
+                            ("tire", (("Michelin", "Michelin"), ("mich", "Michelin"), ("ميشل", "Michelin"),
+                                      ("Bridgestone", "Bridgestone"), ("كندا", "Kenda"), ("كندا", "Canada")))):
             completer = self.card(kind, 1366, 768).widgets["brand"].completer()
             for text, expected in cases:
                 with self.subTest(kind=kind, text=text):
@@ -434,17 +434,17 @@ class ItemCardTest(unittest.TestCase):
                     shown = [completer.completionModel().index(i, 0).data() for i in range(completer.completionCount())]
                     self.assertIn(expected, shown)
         completer = self.card("battery", 1366, 768).widgets["brand"].completer()
-        completer.setCompletionPrefix("ميشلان")
+        completer.setCompletionPrefix("Michelin")
         self.assertEqual(completer.completionCount(), 0)          # a tyre brand is not offered for a battery
 
     def test_changing_the_brand_replaces_only_the_country_the_dialog_filled(self):
         dlg = self.card("tire", 1366, 768)
-        self.pick_brand(dlg, "ويندا")
+        self.pick_brand(dlg, "Triangle")
         self.pick_brand(dlg, "بريدجستون")
         self.assertEqual(dlg.widgets["brand_country"].text(), "اليابان")
         dlg.widgets["brand_country"].setText("بلد كتبه المستخدم")
         dlg.widgets["brand_country"].textEdited.emit("بلد كتبه المستخدم")
-        self.pick_brand(dlg, "ويندا")
+        self.pick_brand(dlg, "Triangle")
         self.assertEqual(dlg.widgets["brand_country"].text(), "بلد كتبه المستخدم")
         self.assertEqual(dlg.widgets["origin"].text(), "")
 
@@ -457,7 +457,7 @@ class ItemCardTest(unittest.TestCase):
         dlg = self.card("tire", 1366, 768, items.get(self.con, item.id))
         self.assertEqual((dlg.widgets["brand"].text(), dlg.widgets["origin"].text(),
                           dlg.widgets["brand_country"].text()), ("ميشلان", "إيطاليا", ""))
-        self.pick_brand(dlg, "ويندا")                       # a saved value is not the dialog's to replace
+        self.pick_brand(dlg, "Triangle")                    # a saved value is not the dialog's to replace
         self.assertEqual(dlg.widgets["origin"].text(), "إيطاليا")
         self.assertEqual(dlg.widgets["brand_country"].text(), "الصين")      # an empty one may be filled
         dlg.save()
@@ -520,8 +520,8 @@ class ItemCardTest(unittest.TestCase):
         self.assertEqual((dlg.widgets["brand_country"].text(), dlg.widgets["origin"].text()), ("", ""))
         names = [dlg.widgets["brand"].completer().model().item(i).text()
                  for i in range(dlg.widgets["brand"].completer().model().rowCount())]
-        self.assertIn("ميشلان", names)
-        self.assertIn("فارتا", names)
+        self.assertIn("Michelin", names)
+        self.assertIn("Varta", names)
         self.assertNotIn("brand", self.card("service", 1366, 768).widgets)
 
     def test_country_fields_follow_the_field_settings(self):
@@ -530,7 +530,7 @@ class ItemCardTest(unittest.TestCase):
         items.set_field(self.con, self.session.user, "common", "brand_country", show=False)
         dlg = self.card("tire", 1366, 768)
         self.assertNotIn("brand_country", dlg.widgets)
-        self.pick_brand(dlg, "ويندا")
+        self.pick_brand(dlg, "Triangle")
         self.assertEqual(dlg.widgets["origin"].text(), "")
 
     def test_brand_and_country_fields_fit_every_kind_without_clipping(self):
