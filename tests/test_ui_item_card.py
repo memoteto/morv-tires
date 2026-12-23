@@ -400,7 +400,7 @@ class ItemCardTest(unittest.TestCase):
     def test_a_listed_brand_fills_only_its_confirmed_country_and_never_the_manufacturing_country(self):
         for kind, brand, brand_country in (
                 ("tire", "Triangle", "الصين"), ("tire", "ميشلان", "فرنسا"), ("tire", "Bridgestone", "اليابان"),
-                ("tire", "Apollo", ""),               # not stated anywhere
+                ("tire", "Apollo", "الهند"), ("tire", "Aeolus", "الصين"),
                 ("tire", "كندا", ""),                 # two brands share this Arabic name: not stated
                 ("tire", "كندا (Kenda)", "تايوان"), ("tire", "Canada", ""), ("tire", "CEAT", ""),
                 ("battery", "فارتا", "ألمانيا"), ("tire", "Michelin", "فرنسا")):
