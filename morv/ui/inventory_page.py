@@ -3,13 +3,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from morv.core import item_form, item_kinds, tire_catalog, validate
+from morv.core import item_kinds, tire_catalog, validate
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items, settings, users
 from morv.infra.items import Item
-from morv.ui import tokens
-from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, FoldedFields
+from morv.ui import item_form, tokens
+from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns, FoldedFields, PackedFields
 from morv.ui.defective_page import DefectivePage, can_view as can_view_defective
 from morv.ui.old_goods_page import OldGoodsPage, can_view as can_view_old_goods
 from morv.ui.listpage import ListPage
@@ -274,24 +274,27 @@ class ItemDialog(Modal):
         self.widgets[fld.key] = w
         self._labels[fld.key] = label
 
-    def _region(self, keys, *, columns=3, minimum=150, weights=()) -> list:
-        """Inputs of one region in balanced rows so no row leaves an empty cell; checkboxes get their own row."""
-        gap = tokens.LAYOUT["form_row_gap"]
-        plain = [field(self._labels[k], self.widgets[k]) for k in keys
-                 if not isinstance(self.widgets[k], QCheckBox)]
-        checks = [self.widgets[k] for k in keys if isinstance(self.widgets[k], QCheckBox)]
-        parts = []
-        rows = -(-len(plain) // columns)
-        start = 0
-        for r in range(rows):
-            size = len(plain) // rows + (1 if r < len(plain) % rows else 0)
-            chunk = plain[start:start + size]
-            start += size
-            parts.append(AdaptiveFields(chunk, minimum_width=minimum, max_columns=columns,
-                                        column_weights=weights, vertical_spacing=gap))
-        if checks:
-            parts.append(AdaptiveFields(checks, minimum_width=130, max_columns=4, vertical_spacing=gap))
-        return parts
+    def _region(self, keys, *, minimum=150, minimums=None):
+        """Inputs of one region packed by measured width; a checkbox keeps its natural width beside its text."""
+        if not keys:
+            return None
+        cells, compact, wanted = [], [], {}
+        for k in keys:
+            editor = self.widgets[k]
+            if isinstance(editor, QCheckBox):
+                cell = QWidget()
+                lay = QVBoxLayout(cell)
+                lay.setContentsMargins(0, 0, 0, 0)
+                lay.addStretch(1)
+                lay.addWidget(editor)
+                editor.setMinimumHeight(tokens.LAYOUT["form_input_min_height"])
+                compact.append(cell)
+            else:
+                cell = field(self._labels[k], editor)
+                if k in (minimums or {}):
+                    wanted[cell] = minimums[k]
+            cells.append(cell)
+        return PackedFields(cells, minimum_width=minimum, minimums=wanted, compact=compact)
 
     def set_kind(self, kind: str) -> None:
         self.kind = kind
@@ -311,17 +314,19 @@ class ItemDialog(Modal):
         for key in (*layout_plan.specs, *layout_plan.identity, *layout_plan.prices,
                     *layout_plan.everyday, *layout_plan.folded):
             self._build_editor(visible[key], kind, price_ok)
-        rows = (self._region(layout_plan.specs)
-                + self._region(layout_plan.identity, columns=2, minimum=200, weights=(2, 1))
-                + self._region(layout_plan.prices, minimum=130))
-        for row in rows:
-            f.addWidget(row)
+        lead = self._region([*layout_plan.specs, *layout_plan.identity], minimums={"name": 200, "code": 140})
+        prices = self._region(layout_plan.prices, minimum=130)
+        everyday = self._region(layout_plan.everyday)
+        for row in (lead, prices):
+            if row:
+                f.addWidget(row)
         if self._vat_enabled:
             self._add_tax_fields(f)
-        for row in self._region(layout_plan.everyday):
-            f.addWidget(row)
+        if everyday:
+            f.addWidget(everyday)
         extras = [k for k in layout_plan.folded if k != "notes"]
-        parts = self._region(extras) + self._region([k for k in layout_plan.folded if k == "notes"], columns=1)
+        parts = [p for p in (self._region(extras), self._region([k for k in layout_plan.folded if k == "notes"]))
+                 if p]
         if parts:
             folded = FoldedFields("إظهار المواصفات الإضافية (اختيارية)", "إخفاء المواصفات الإضافية", parts,
                                   expanded=any(self._value(k) not in ("", "0") for k in layout_plan.folded))

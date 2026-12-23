@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from morv.core import item_form
+from morv.ui import item_form
 from morv.infra import items
 from morv.infra.db import connection, migrator
 

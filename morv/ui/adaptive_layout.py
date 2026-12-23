@@ -487,6 +487,80 @@ class AdaptiveFields(QWidget):
         self.updateGeometry()
 
 
+class PackedFields(QWidget):
+    """Fields packed into rows by their own measured widths; compact ones (checkboxes) keep natural width."""
+
+    def __init__(self, fields, *, minimum_width=150, minimums=None, compact=()):
+        super().__init__()
+        self.fields = tuple(fields)
+        self.minimum_width = minimum_width
+        self._minimums = dict(minimums or {})
+        self._compact = frozenset(compact)
+        self._gap = LAYOUT["form_row_gap"]
+        self.placed_rows = ()
+        self.rows_layout = QVBoxLayout(self)
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(self._gap)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._reflow)
+        self._reflow()
+
+    def _need(self, widget) -> int:
+        natural = max(widget.minimumWidth(), widget.minimumSizeHint().width())
+        if widget in self._compact:
+            return natural
+        return max(self._minimums.get(widget, self.minimum_width), natural)
+
+    def _pack(self, cap: int) -> list:
+        rows, row, used = [], [], 0
+        for widget in self.fields:
+            need = self._need(widget)
+            extra = need + (self._gap if row else 0)
+            if row and (used + extra > self.width() or (cap and len(row) >= cap)):
+                rows.append(row)
+                row, used, extra = [], 0, need
+            row.append(widget)
+            used += extra
+        return rows + ([row] if row else [])
+
+    def minimumSizeHint(self):
+        return QSize(max((self._need(w) for w in self.fields), default=0), self.rows_layout.minimumSize().height())
+
+    def event(self, event):
+        if hasattr(self, "_timer") and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._timer.start(0)
+        return super().event(event)
+
+    def _reflow(self):
+        rows = self._pack(0)
+        if len(rows) > 1:
+            # Even rows read better than a full row followed by one stray field.
+            balanced = self._pack(-(-len(self.fields) // len(rows)))
+            rows = balanced if len(balanced) <= len(rows) else rows
+        placed = tuple(tuple(row) for row in rows)
+        if placed == self.placed_rows:
+            return
+        while self.rows_layout.count():
+            old = self.rows_layout.takeAt(0).layout()
+            while old.count():
+                old.takeAt(0)
+            old.deleteLater()
+        for row in rows:
+            line = QHBoxLayout()
+            line.setSpacing(self._gap)
+            for widget in row:
+                line.addWidget(widget, 0 if widget in self._compact else self._need(widget))
+            if all(widget in self._compact for widget in row):
+                line.addStretch(1)
+            self.rows_layout.addLayout(line)
+        self.placed_rows = placed
+        self.rows_layout.invalidate()
+        self.updateGeometry()
+
+
 class FoldedFields(QWidget):
     """A link toggle that reveals optional field regions; hiding never discards what was typed."""
 

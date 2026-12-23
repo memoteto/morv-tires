@@ -1,4 +1,4 @@
-"""Pure layout plan for the item card: required fields first, optional extras folded away."""
+"""Layout plan and input examples for the item card: required fields first, extras folded away."""
 from dataclasses import dataclass
 
 IDENTITY = ("name", "code")
@@ -6,11 +6,13 @@ PRICES = ("price_retail", "price_wholesale", "price_super")
 EVERYDAY = ("model", "barcode", "min_qty")
 LEAD = ("size", "volt", "cat", "ah", "brand")
 
-# Common-field examples that fit each kind; the stored example is tyre-flavoured.
+# Examples that fit each kind; price levels step down from retail so they read as one plausible set.
 EXAMPLES = {
-    "battery": {"brand": "Varta", "model": "Blue Dynamic", "price_retail": "4,200.00"},
-    "accessory": {"brand": "Bosch", "model": "", "price_retail": "350.00"},
-    "service": {"price_retail": "150.00"},
+    "battery": {"brand": "Varta", "model": "Blue Dynamic", "price_retail": "4,200.00",
+                "price_wholesale": "3,950.00", "price_super": "3,800.00"},
+    "accessory": {"brand": "Bosch", "model": "", "price_retail": "350.00",
+                  "price_wholesale": "320.00", "price_super": "300.00"},
+    "service": {"price_retail": "150.00", "price_wholesale": "", "price_super": ""},
 }
 
 

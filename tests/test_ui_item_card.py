@@ -33,7 +33,7 @@ class ItemCardTest(unittest.TestCase):
     def test_required_fields_open_the_form_and_fit_without_scrolling(self):
         from PySide6.QtWidgets import QCheckBox
 
-        from morv.core import item_form
+        from morv.ui import item_form
         from morv.infra import items
         from morv.ui import theme
 
@@ -92,10 +92,124 @@ class ItemCardTest(unittest.TestCase):
         self.assertTrue(brand.placeholderText().startswith("مثال:"))
         self.assertIn("Varta", brand.placeholderText())
         self.assertEqual(brand.text(), "")
+        for key, value in (("volt", "12V"), ("tech", "EFB"), ("pol", "الموجب يمين")):
+            dlg.widgets[key].setCurrentText(value)
+        for key, value in (("ah", "70"), ("cca", "640"), ("box", "L3"), ("dims", "278×175×190")):
+            dlg.widgets[key].setText(value)
         dlg.widgets["price_retail"].setText("4200")
         dlg.save()
-        self.assertIn("الجهد", dlg.notice.text())
+        self.assertIn("الماركة", dlg.notice.text())
         self.assertIsNone(dlg.saved)
+        self.assertEqual(brand.text(), "")
+
+    def test_price_examples_follow_the_kind(self):
+        from morv.ui import item_form
+
+        for kind in ("battery", "accessory", "service"):
+            retail = item_form.example(kind, "price_retail", "x")
+            wholesale = item_form.example(kind, "price_wholesale", "x")
+            if wholesale:
+                self.assertLess(float(wholesale.replace(",", "")), float(retail.replace(",", "")), kind)
+        self.assertEqual(item_form.example("service", "price_wholesale", "5,950.00"), "")
+
+    def make_required(self, kind, *keys, custom=()):
+        from morv.infra import items
+
+        for key in keys:
+            items.set_field(self.con, self.session.user, kind, key, required=True)
+        for label, ftype in custom:
+            key = items.add_custom_field(self.con, self.session.user, kind, label, ftype)
+            items.set_field(self.con, self.session.user, kind, key, required=True)
+
+    def test_required_fields_stay_visible_and_unclipped_when_settings_change(self):
+        from morv.infra import items
+
+        steps = (("rf",), ("tread", "tl"), ("xl", "pr", "season"), ())
+        custom = ((), (), (), (("حقل نصي مخصص", "text"), ("خيار مخصص", "bool")))
+        for step, extra in zip(steps, custom):
+            self.make_required("tire", *step, custom=extra)
+            for width, height in SIZES:
+                with self.subTest(step=step, extra=len(extra), size=(width, height)):
+                    dlg = self.card("tire", width, height)
+                    view = dlg.scroll.viewport()
+                    required = [f.key for f in items.visible_fields(self.con, "tire") if f.required]
+                    self.assertIn("rf", required)
+                    for key in required:
+                        editor = dlg.widgets[key]
+                        self.assertTrue(editor.isVisibleTo(dlg), key)
+                        left = editor.mapTo(view, editor.rect().topLeft()).x()
+                        self.assertGreaterEqual(left, 0, key)
+                        self.assertLessEqual(left + editor.width(), view.width(), key)
+                    price = dlg.widgets["price_retail"]
+                    right = price.mapTo(view, price.rect().topRight()).x()
+                    self.assertLessEqual(right, view.width())
+                    self.assertLessEqual(dlg.scroll.widget().width(), view.width())
+
+    def test_required_checkboxes_sit_together_beside_their_text_and_wrap_only_when_needed(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        self.make_required("tire", "xl", "rf", "tl", custom=[("خيار مخصص", "bool")])
+        dlg = self.card("tire", 1366, 768)
+        boxes = [dlg.widgets[k] for k in ("xl", "rf", "tl")] + [
+            w for k, w in dlg.widgets.items() if k.startswith("custom_") and isinstance(w, QCheckBox)]
+        self.assertEqual(len(boxes), 4)
+        view = dlg.scroll.viewport()
+        tops = {b.mapTo(view, b.rect().topLeft()).y() for b in boxes}
+        self.assertEqual(len(tops), 1, "four checkboxes that fit one row must share it")
+        ordered = sorted(boxes, key=lambda b: b.mapTo(view, b.rect().topLeft()).x())
+        for left, right in zip(ordered, ordered[1:]):
+            gap = right.mapTo(view, right.rect().topLeft()).x() - (left.mapTo(view, left.rect().topLeft()).x()
+                                                                     + left.width())
+            self.assertLessEqual(gap, 24)
+        for box in boxes:
+            self.assertLessEqual(box.width(), box.sizeHint().width() + 4)
+
+    def test_packed_fields_use_each_measured_width_and_wrap_only_when_a_field_does_not_fit(self):
+        from PySide6.QtWidgets import QCheckBox, QWidget
+
+        from morv.ui.adaptive_layout import PackedFields
+
+        boxes = [QCheckBox(text) for text in ("Run-Flat", "Tubeless", "XL", "Winter")]
+        host = own_widget(self, QWidget())
+        packed = PackedFields(boxes, compact=boxes)
+        packed.setParent(host)
+        need = sum(b.sizeHint().width() for b in boxes) + 3 * packed._gap
+        host.resize(need + 40, 200)
+        packed.setGeometry(0, 0, need + 40, 200)
+        host.show()
+        self.app.processEvents()
+        packed._reflow()
+        self.assertEqual(len(packed.placed_rows), 1)
+        packed.setGeometry(0, 0, need - 5, 200)
+        packed._reflow()
+        self.assertEqual(len(packed.placed_rows), 2)
+        for row in packed.placed_rows:
+            self.assertLessEqual(sum(packed._need(w) for w in row) + packed._gap * (len(row) - 1), packed.width())
+
+    def test_a_lone_required_checkbox_shares_its_row_with_other_fields(self):
+        from morv.ui.adaptive_layout import PackedFields
+
+        self.make_required("tire", "rf")
+        dlg = self.card("tire", 1366, 768)
+        rf = dlg.widgets["rf"]
+        for region in dlg.findChildren(PackedFields):
+            for row in region.placed_rows:
+                if any(w is rf or w.isAncestorOf(rf) for w in row):
+                    self.assertGreater(len(row), 1)
+                    return
+        self.fail("rf not placed")
+
+    def test_accessory_brand_shares_a_row_with_the_name(self):
+        from morv.ui.adaptive_layout import PackedFields
+
+        dlg = self.card("accessory", 1366, 768)
+        brand = dlg.widgets["brand"]
+        for region in dlg.findChildren(PackedFields):
+            for row in region.placed_rows:
+                if any(w.isAncestorOf(brand) for w in row):
+                    self.assertGreater(len(row), 1)
+                    return
+        self.fail("brand not placed")
 
     def test_accessory_has_no_tyre_or_battery_fields_and_saves_and_edits(self):
         from morv.infra import items
