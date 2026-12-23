@@ -328,8 +328,8 @@ class ItemCardTest(unittest.TestCase):
             None, "service", "KEEP-1", "خدمة", barcode="123456", price_retail=1000, price_wholesale=900,
             notes="ملاحظة", attrs={key: "خفيف"}))
         items.set_field(self.con, self.session.user, "service", key, show=False)
-        items.set_field(self.con, self.session.user, "service", "price_wholesale", show=False)
-        items.set_field(self.con, self.session.user, "service", "notes", show=False)
+        items.set_field(self.con, self.session.user, "common", "price_wholesale", show=False)
+        items.set_field(self.con, self.session.user, "common", "notes", show=False)
         dlg = self.card("service", 1366, 768, items.get(self.con, item.id))
         self.assertNotIn(key, dlg.widgets)
         dlg.widgets["name"].setText("خدمة بعد التعديل")

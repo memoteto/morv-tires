@@ -211,7 +211,6 @@ class ItemDialog(Modal):
         self._vat_editable = self._vat_enabled and users.is_active_manager(session.con, session.user)
         self.tax_treatment = self.tax_rate = None
         self._tax_exceptional = False
-        self._row_height = field("x", QLineEdit()).sizeHint().height()
         self.add_footer("حفظ", self.save)
         self.set_kind(it.kind if it else "tire")
         if it:
@@ -270,6 +269,8 @@ class ItemDialog(Modal):
             w = QLineEdit(current)
             w.setPlaceholderText(hint)
             w.textChanged.connect(self._suggest)
+        if not isinstance(w, QCheckBox):
+            w.setFixedHeight(tokens.LAYOUT["form_input_min_height"])      # one row height for every input
         if fld.key.startswith("price_") and not price_ok:
             w.setEnabled(False)
         if fld.key in ("name", "code"):
@@ -289,7 +290,6 @@ class ItemDialog(Modal):
                 lay.addStretch(1)
                 lay.addWidget(editor)
                 editor.setMinimumHeight(tokens.LAYOUT["form_input_min_height"])
-                cell.setMinimumHeight(self._row_height)
                 out.append((k, cell, True))
             else:
                 out.append((k, field(self._labels[k], editor), False))
@@ -331,6 +331,7 @@ class ItemDialog(Modal):
         width = self.width() - 54
         lead = self._cells([*layout_plan.specs, *layout_plan.identity])
         prices = self._cells(layout_plan.prices)
+        row_height = max((c.sizeHint().height() for _k, c, compact in lead + prices if not compact), default=0)
         used = self._rows(lead, width) + self._rows(prices, width)
         extras = self._cells([*layout_plan.everyday, *layout_plan.popular])
         shown = len(layout_plan.everyday)
@@ -339,6 +340,9 @@ class ItemDialog(Modal):
                 shown = count
                 break
         used += self._rows(extras[:shown], width)
+        for _k, cell, compact in lead + prices + extras:
+            if compact:
+                cell.setMinimumHeight(row_height)
         for region in (self._pack(lead), self._pack(prices), self._pack(extras[:shown])):
             if region:
                 f.addWidget(region)
@@ -356,7 +360,7 @@ class ItemDialog(Modal):
         # Rows the kind does not use stay empty so every kind opens at the same height; opening the extras
         # gives that room to them.
         pad = QWidget()
-        pad.setFixedHeight(max(0, item_form.ROW_BUDGET - used) * (self._row_height + tokens.LAYOUT["form_row_gap"]))
+        pad.setFixedHeight(max(0, item_form.ROW_BUDGET - used) * (row_height + tokens.LAYOUT["form_row_gap"]))
         f.addWidget(pad)
         if self.fold_toggle is not None:
             self.fold_toggle.toggled.connect(lambda expanded: pad.setVisible(not expanded))
