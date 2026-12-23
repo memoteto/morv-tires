@@ -52,8 +52,7 @@ class CatalogRulesTest(unittest.TestCase):
         self.assertIn("ميشلان", key("Michelin"))
         self.assertIn("ميشلان", key("ميشلان"))
         self.assertEqual(key("mich"), "mich")                                  # typed part matches by containment
-        for kind, typed, listed in (("battery", "Varta", "فارتا"), ("battery", "Bosch", "بوش"),
-                                    ("tire", "Michelin", "ميشلان"), ("tire", "mich", "ميشلان")):
+        for typed, listed in (("Varta", "فارتا"), ("Bosch", "بوش"), ("Michelin", "ميشلان"), ("mich", "ميشلان")):
             # The typed text is only normalised; the listed value carries its Latin spelling to be found by it.
             self.assertIn(norm_ar(typed), catalog.search_key(listed), (typed, listed))
         self.assertEqual(catalog.find("tire", "MICHELIN").brand, "ميشلان")

@@ -376,7 +376,7 @@ class ItemDialog(Modal):
         for _k, cell, compact in lead + group + prices + extras[:shown] + promoted + spare:
             if compact:
                 cell.setMinimumHeight(row_height)
-        for cells in (lead, group, prices, extras[:shown], promoted, main_notes):
+        for cells in (lead, prices, group, extras[:shown], promoted, main_notes):
             region = self._pack(cells)
             if region:
                 f.addWidget(region)

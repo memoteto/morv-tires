@@ -52,8 +52,10 @@ class ItemCardTest(unittest.TestCase):
                                     view=dlg.scroll.viewport().height())
                         self.assertTrue(required, info)
                         if optional:
-                            self.assertLess(max(self.top(dlg, shown[k]) for k in required),
-                                            min(self.top(dlg, shown[k]) for k in optional), info)
+                            # The brand shares its row with its optional countries, so equal tops are allowed;
+                            # an optional field never sits above a required one.
+                            self.assertLessEqual(max(self.top(dlg, shown[k]) for k in required),
+                                                 min(self.top(dlg, shown[k]) for k in optional), info)
                         for key in required:
                             editor = shown[key]
                             bottom = self.top(dlg, editor) + editor.height()
