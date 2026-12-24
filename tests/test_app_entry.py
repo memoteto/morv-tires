@@ -12,6 +12,7 @@ from tests.qt_app import require_qt
 
 ROOT = Path(__file__).resolve().parent.parent
 ADMIN_PASSWORD = "Admin12345"
+BACKUP_PASSWORD = "Fake-Backup-Pass-2026"
 
 
 class EntryArgumentsTest(unittest.TestCase):
@@ -128,11 +129,12 @@ class OlderProgramNewerDataTest(unittest.TestCase):
         self.assertIn("نسخة احتياطية", said)
 
 
-def make_fake_shop(folder: Path) -> None:
+def make_fake_shop(folder: Path, *, encrypted: bool = False) -> None:
     """A finished fake shop with one manager, so main() goes straight to the login screen."""
     from unittest import mock
 
-    from morv.infra import settings, setup, shop, users
+    from morv.core import security
+    from morv.infra import backup, settings, setup, shop, users
     from morv.infra.db.bootstrap import open_main_db
 
     with mock.patch.dict(os.environ, {"MORV_DATA_DIR": str(folder)}):
@@ -141,6 +143,8 @@ def make_fake_shop(folder: Path) -> None:
             admin = users.create_user(con, None, "admin", "مدير تجريبي", ADMIN_PASSWORD, "manager")
             shop.save(con, admin, shop.Shop(name="محل تجريبي", phone="01000000000"))
             settings.put(con, setup.COMPLETE_KEY, "2026-12-01 00:00:00")
+            if encrypted:
+                backup.setup_encryption(con, BACKUP_PASSWORD, security.new_recovery_key())
         finally:
             con.close()
 
@@ -161,7 +165,7 @@ def drive_main(scenario: str) -> None:
     from morv.ui import alert_feed, login, shell
     from morv.ui.backup_runner import BackupRunner
 
-    logouts = 1 if scenario in ("logout_cancel", "logout_during_backup") else 2
+    logouts = {"logout_cancel": 1, "logout_during_backup": 1, "failed_restore": 0}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -175,6 +179,43 @@ def drive_main(scenario: str) -> None:
         gc.collect()
         return [o for o in gc.get_objects() if isinstance(o, cls) and isValid(o)]
 
+    def failed_restore(window):
+        from morv.ui import widgets
+
+        started = []
+
+        class Recorder:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                started.append(1)
+
+            def wait(self, msecs=0):
+                return True
+
+        widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]))
+        shell.BackupRunner = Recorder
+        missing = os.path.join(os.environ["MORV_DATA_DIR"], "no-such-backup.mtb")
+        window.session.on_restore(missing, BACKUP_PASSWORD)
+        steps = {}
+        for name, step in (("health", window.refresh_health), ("theme", window.toggle_theme),
+                           ("sidebar", window.toggle_sidebar),
+                           ("backup_light", window.open_backup_from_led)):
+            try:
+                step()
+                steps[name] = "ok"
+            except Exception as error:
+                steps[name] = type(error).__name__
+        give_up(10, "still_running")
+        try:
+            window.close()
+            steps["close"] = "ok"
+        except Exception as error:
+            steps["close"] = type(error).__name__
+        steps["closing_backup"] = bool(started)
+        say("window", steps=steps)
+
     def signed_in(n):
         found = [w for w in QApplication.topLevelWidgets()
                  if isinstance(w, shell.MainWindow) and w.isVisible()]
@@ -184,6 +225,8 @@ def drive_main(scenario: str) -> None:
         elif n <= logouts:
             say("logout", n=n)
             found[0].session_panel.logout_button.click()
+        elif scenario == "failed_restore":
+            failed_restore(found[0])
         else:
             feeds = live(alert_feed.AlertFeed)
             say("settled", windows=len(live(shell.MainWindow)), feeds=len(feeds),
@@ -262,10 +305,10 @@ class ChildRun:
 class RealMainFlowTest(unittest.TestCase):
     """The real main() in a child process: scripted login, real event loop, fake shop only."""
 
-    def run_child(self, scenario) -> ChildRun:
+    def run_child(self, scenario, *, encrypted=False) -> ChildRun:
         folder = Path(tempfile.mkdtemp(prefix="morv_flow_"))
         self.addCleanup(shutil.rmtree, folder, True)
-        make_fake_shop(folder)
+        make_fake_shop(folder, encrypted=encrypted)
         env = {**os.environ, "MORV_DATA_DIR": str(folder), "QT_QPA_PLATFORM": "offscreen",
                "PYTHONIOENCODING": "utf-8"}
         code = f"from tests.test_app_entry import drive_main; drive_main({scenario!r})"
@@ -307,3 +350,64 @@ class RealMainFlowTest(unittest.TestCase):
                           "returned:0"], run.trace, run.report())
         self.assertEqual(0, run.code, run.report())
         self.assertNotIn("Destroyed while thread", run.stderr)
+
+    def test_a_failed_restore_leaves_a_working_window_that_still_takes_the_closing_backup(self):
+        run = self.run_child("failed_restore", encrypted=True)
+        self.assertEqual(["login#1:accepted", "message", "window", "returned:0"], run.trace,
+                         run.report())
+        self.assertEqual("الاستعادة", run.event("message")["title"])
+        self.assertEqual({"health": "ok", "theme": "ok", "sidebar": "ok", "backup_light": "ok",
+                          "close": "ok", "closing_backup": True}, run.event("window")["steps"],
+                         run.report())
+        self.assertNotRegex(run.stderr, r"Traceback|Error calling Python override", run.report())
+
+
+@require_qt()
+class WindowConnectionTest(unittest.TestCase):
+    """After a failed restore the session gets a new connection; the open window must follow it."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from morv.core import security
+        from morv.infra import backup, users
+        from morv.infra.db.bootstrap import open_main_db
+        from morv.ui.session import Session
+        from tests.qt_app import assert_no_widget_leaks, get_app
+
+        self.app = get_app()
+        assert_no_widget_leaks(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"MORV_DATA_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.db = Path(tmp.name) / "window-test.db"
+        self.con = open_main_db(self.db)
+        self.addCleanup(self.con.close)
+        admin = users.create_user(self.con, None, "admin", "مدير تجريبي", ADMIN_PASSWORD, "manager")
+        backup.setup_encryption(self.con, BACKUP_PASSWORD, security.new_recovery_key())
+        self.session = Session(self.con, admin)
+
+    def test_the_window_uses_the_connection_the_session_holds_now(self):
+        from unittest import mock
+
+        from morv.infra.db.bootstrap import open_main_db
+        from morv.ui import shell
+        from tests.qt_app import own_widget
+
+        win = own_widget(self, shell.MainWindow(self.session, self.app))
+        win.health_timer.stop()
+        self.con.close()        # what main.do_restore does when a restore fails: a new connection
+        self.session.con = open_main_db(self.db)
+        self.addCleanup(self.session.con.close)
+        for name in ("refresh_health", "toggle_theme", "toggle_sidebar"):
+            with self.subTest(name):
+                getattr(win, name)()
+        with self.subTest("backup light"), mock.patch.object(win, "open_backup") as opened:
+            win.open_backup_from_led()
+            opened.assert_called_once()
+        with self.subTest("closing backup"), mock.patch.object(shell, "BackupRunner") as runner:
+            runner.return_value.wait.return_value = True
+            win.close()
+            runner.return_value.start.assert_called_once()
