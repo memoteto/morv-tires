@@ -369,17 +369,35 @@ def backup_with_secret(con, secret: str, username: str | None = None) -> BackupR
 
 # ---------- Listing and retention ----------
 
-def list_backups(dest_dir=None) -> list[BackupInfo]:
+def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
+    """Reads a backup folder once: its dated copies, and files named like one but with no real date."""
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
-    out = []
-    for p in dest.iterdir() if dest.exists() else []:
+    found, odd = [], []
+    try:
+        names = sorted(dest.iterdir()) if dest.exists() else []
+    except OSError:
+        return found, odd
+    for p in names:
         m = _NAME.match(p.name)
         if not m:
             continue
-        at = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
-        out.append(BackupInfo(p, at, m.group(3), m.group(4) == "mtb", p.stat().st_size))
-    out.sort(key=lambda b: b.at, reverse=True)
-    return out
+        try:
+            at = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+            found.append(BackupInfo(p, at, m.group(3), m.group(4) == "mtb", p.stat().st_size))
+        except ValueError:                  # Month 13 and the like: never ranked, pruned, renamed or deleted
+            odd.append(p)
+        except OSError:                     # Gone or unreadable since the listing: left alone
+            continue
+    found.sort(key=lambda b: (b.at, b.path.name), reverse=True)   # The name carries microseconds: later wins a tie
+    return found, odd
+
+
+def list_backups(dest_dir=None) -> list[BackupInfo]:
+    return _scan(dest_dir)[0]
+
+
+def invalid_named_backups(dest_dir=None) -> list[Path]:
+    return _scan(dest_dir)[1]
 
 
 def _not_future(backups: list[BackupInfo]) -> list[BackupInfo]:
@@ -1051,4 +1069,8 @@ def health(con) -> tuple[str, str]:
         return "warn", off_text
     if not last_test:
         return "warn", "لم يُجرَ اختبار استعادة بعد"
+    odd = invalid_named_backups()
+    if odd:
+        more = f" (و{ltr(str(len(odd) - 1))} غيره)" if len(odd) > 1 else ""
+        return "warn", f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
     return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"
