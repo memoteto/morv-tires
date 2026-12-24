@@ -211,7 +211,7 @@ class CustomerDialog(SectionedFormModal):
         self.limit = ltr_edit("0 = لا يُسمح بالآجل")
         self.limit.setText(fmt(c.credit_limit) if c and c.credit_limit else "")
         self.days = QSpinBox()
-        self.days.setRange(0, 365)
+        self.days.setRange(0, max(365, c.credit_days if c else 0))
         self.days.setValue(c.credit_days if c else 0)
         self.limit.setEnabled(self.terms_editable)
         self.days.setEnabled(self.terms_editable)
