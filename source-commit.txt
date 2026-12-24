@@ -1,0 +1,5 @@
+source_ref=fix/month-end-contract-interest
+source_sha=7f80f4ee9f1c798b71621a5891d3b03aae9b6381
+checkout_sha=aa33727b51dcf2bd02f53adabd651638c0df7954
+run_id=51538264113
+run_attempt=1
