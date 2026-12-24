@@ -2,17 +2,18 @@
 
 Windows is not run here. What CI must confirm on Windows: the child is killed with os._exit, which stands in
 for TerminateProcess; deleting a superseded copy that another program holds open is only logged; the audit
-hook reports renames made through Path.replace as os.rename events.
+hook reports renames made through Path.replace as os.rename events; a flash pulled out mid-copy is simulated
+by moving its folder away (no handle is open then), so a real pull-out is still to be tried by hand.
 """
 import errno
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -82,7 +83,6 @@ def hook(event, args):
 sys.addaudithook(hook)
 con = open_db(data / "morv_tires.db")
 settings.put(con, "backup.usb_dir", str(flash))
-settings.put(con, "backup.last_usb_at", (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
 settings.put(con, "backup.last_test_at", (datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S"))
 armed = True
 backup.run_scheduled(con, "admin", closing=True)
@@ -99,21 +99,27 @@ class KillMatrixTest(test_backup_closing._Closing):
 
     def setUp(self):
         super().setUp()
-        self.assertIn("نسخة يومية", backup.run_scheduled(self.con))
-        customers.create(self.con, self.admin, customers.Customer(None, "Fake Afternoon Customer", "01099990001"))
-        self.con.close()
         self.base = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.flash0 = self.base / "flash0"
+        self.flash0.mkdir()
+        settings.put(self.con, "backup.usb_dir", str(self.flash0))
+        morning = backup.run_scheduled(self.con)                  # the morning: a daily and its flash copy
+        self.assertIn("نسخة يومية", morning)
+        self.assertIn("نسخة على الفلاشة", morning)
+        customers.create(self.con, self.admin, customers.Customer(None, "Fake Afternoon Customer", "01099990001"))
+        self.con.close()
         self.pristine = self.base / "pristine"
         shutil.copytree(self.dir, self.pristine)
         self.morning = next((self.pristine / "backups").glob("*.mtb")).name
         self.morning_print = _fingerprint(self.pristine / "backups" / self.morning)
+        self.assertEqual(self.morning_print, _fingerprint(self.flash0 / self.morning))
         self.con = open_db(self.dir / "morv_tires.db")        # the base class closes it again
 
     def _run(self, kill_at: int):
         case = self.base / f"case{kill_at}"
         shutil.copytree(self.pristine, case)
-        (case / "flash").mkdir()
+        shutil.copytree(self.flash0, case / "flash")
         (case / "tmp").mkdir()
         env = dict(os.environ, MORV_DATA_DIR=str(case), MORV_FLASH=str(case / "flash"), QT_QPA_PLATFORM="offscreen",
                    TMPDIR=str(case / "tmp"), TMP=str(case / "tmp"), TEMP=str(case / "tmp"))
@@ -127,19 +133,25 @@ class KillMatrixTest(test_backup_closing._Closing):
     def _temp_files(self, case: Path):
         found = [p.name for p in (case / "backups").iterdir() if backup._TEMP_NAME.match(p.name)]
         found += [p.name for p in (case / "flash").iterdir() if p.name.startswith(".")]
+        # A record whose half copy was never created is kept by design (the flash may just be absent)
+        found += [r.name for r in (case / "usb-staging").glob("*.json")
+                  if (case / "flash" / json.loads(r.read_text(encoding="utf-8"))["name"]).exists()]
         found += [p.name for p in case.glob("morv_tires.db.restore-new*")]
         found += [p.name for p in (case / "tmp").glob("morv_restore_test_*")]
         return sorted(found)
 
-    def _check_after_kill(self, case: Path, k: int) -> str:
+    def _check_after_kill(self, case: Path, k: int) -> tuple[str, str]:
         dek = backup.device_dek(self.con)
         mine = self._published(case / "backups")
+        flash = self._published(case / "flash")
         self.assertTrue(mine, f"kill {k}: no daily is left at all")
-        for path in mine + self._published(case / "flash"):
+        self.assertTrue(flash, f"kill {k}: the flash is left without a copy")
+        for path in mine + flash:
             self.assertTrue(vault.opens_with(path, dek), f"kill {k}: {path.name} is published but does not read back")
-        morning = case / "backups" / self.morning
-        if morning.exists():
-            self.assertEqual(self.morning_print, _fingerprint(morning), f"kill {k}: the morning copy was touched")
+        for folder in (case / "backups", case / "flash"):
+            morning = folder / self.morning
+            if morning.exists():
+                self.assertEqual(self.morning_print, _fingerprint(morning), f"kill {k}: the morning copy was touched")
         live = open_db(case / "morv_tires.db")
         try:
             self.assertEqual("ok", live.execute("PRAGMA integrity_check").fetchone()[0], f"kill {k}")
@@ -147,7 +159,11 @@ class KillMatrixTest(test_backup_closing._Closing):
                                              ("Fake Afternoon Customer",)).fetchone()[0], f"kill {k}: live work lost")
         finally:
             live.close()
-        names = {p.name for p in mine}
+        names, on_flash = {p.name for p in mine}, {p.name for p in flash}
+        self.assertLessEqual(on_flash - {self.morning}, names, f"kill {k}: the flash got a copy that is not published")
+        return self._state(names), self._state(on_flash)
+
+    def _state(self, names: set[str]) -> str:
         if names == {self.morning}:
             return "morning_only"
         return "new_only" if self.morning not in names else "both"
@@ -163,8 +179,11 @@ class KillMatrixTest(test_backup_closing._Closing):
             self.assertIn("Fake Afternoon Customer", self._names_in(today[0].path),
                           f"kill {k}: the day's newest copy must hold the shop as it is")
             self.assertLessEqual(len(today), 2, f"kill {k}")
-            for b in today + backup.list_backups(case / "flash"):
+            flash = [b for b in backup.list_backups(case / "flash") if b.kind == "daily"]
+            for b in today + flash:
                 self.assertTrue(vault.opens_with(b.path, dek), f"kill {k}: {b.path.name}")
+            self.assertEqual([today[0].path.name], [b.path.name for b in flash],
+                             f"kill {k}: the next closing leaves the flash with the day's newest copy only")
             self.assertEqual([], self._temp_files(case), f"kill {k}")
         finally:
             con.close()
@@ -174,16 +193,19 @@ class KillMatrixTest(test_backup_closing._Closing):
         self.assertEqual(0, counted.returncode, counted.stderr)
         total = int(counted.stdout.split("EVENTS")[1])
         self.assertGreater(total, 20, "the closing flow should have many write-side steps")
-        seen = set()
+        seen_here, seen_flash = set(), set()
         for k in range(1, total + 1):
             case, result = self._run(k)
             self.assertEqual(17, result.returncode, f"kill {k} did not happen: {result.stderr}")
             with mock.patch.dict(os.environ, {"MORV_DATA_DIR": str(case), "TMPDIR": str(case / "tmp")}), \
                     mock.patch.object(tempfile, "tempdir", str(case / "tmp")):
-                seen.add(self._check_after_kill(case, k))
+                here, flash = self._check_after_kill(case, k)
+                seen_here.add(here)
+                seen_flash.add(flash)
                 self._recover(case, k)
-        self.assertEqual({"morning_only", "both", "new_only"}, seen,
-                         "the matrix must pass through before, during and after the replacement")
+        states = {"morning_only", "both", "new_only"}
+        self.assertEqual(states, seen_here, "the matrix must pass through before, during and after the replacement")
+        self.assertEqual(states, seen_flash, "and the same on the flash")
 
 
 class FullDiskTest(test_backup_closing._Closing):
@@ -260,29 +282,46 @@ class FullDiskTest(test_backup_closing._Closing):
 class FlashFailureTest(test_backup_closing._Closing):
     """The off-device copy fails at each of its steps: the older flash copy stays, nothing half-made is left."""
 
-    def _flash_failing(self, fault):
+    def _flash_with_the_morning_copy(self):
         self._morning()
         usb = self.dir / "usb"
         usb.mkdir()
         settings.put(self.con, "backup.usb_dir", str(usb))
         self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
-        kept = {p.name: _fingerprint(p) for p in usb.glob("*.mtb")}
         self._work("Fake Work After The Morning")
-        settings.put(self.con, "backup.last_usb_at", (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
+        return usb, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")}
+
+    def _off_device(self):
+        with mock.patch.object(backup, "same_drive_as_data", return_value=False):
+            return backup.off_device_state(self.con)
+
+    def _hidden(self, folder: Path) -> list[str]:
+        return sorted(p.name for p in folder.iterdir() if p.name.startswith("."))
+
+    def _records(self) -> list[str]:
+        return sorted(p.name for p in (self.dir / "usb-staging").glob("*.json"))
+
+    def _flash_failing(self, fault):
+        usb, kept = self._flash_with_the_morning_copy()
         with fault, mock.patch.object(backup.log, "warning"):
             lines = backup.run_scheduled(self.con, closing=True)
         self.assertTrue(any(line.startswith("فشل النسخ إلى الفلاشة") for line in lines), lines)
         self.assertIn("نسخة الإغلاق", lines, "the local copy is still made")
         self.assertEqual(kept, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")}, "the old flash copy is untouched")
-        self.assertEqual([], sorted(p.name for p in usb.iterdir() if p.name.startswith(".")), "no staged half copy")
-        self.assertEqual([], sorted(p.name for p in (self.dir / "usb-staging").glob("*.json")), "no stale record")
-        with mock.patch.object(backup, "same_drive_as_data", return_value=False):
-            level, text = backup.off_device_state(self.con)
-        self.assertEqual("warn", level)
-        self.assertEqual(backup._USB_FAILED, text)
+        self.assertEqual([], self._hidden(usb), "no staged half copy")
+        self.assertEqual([], self._records(), "no stale record")
+        self.assertEqual(("warn", backup._USB_FAILED), self._off_device())
+        self.assertTrue(vault.opens_with(self._dailies()[0].path, backup.device_dek(self.con)))
 
     def test_the_flash_is_full_while_copying(self):
         self._flash_failing(mock.patch.object(backup.shutil, "copy2", side_effect=OSError(errno.ENOSPC, "No space left")))
+
+    def test_the_flash_fills_up_with_half_of_the_copy_written(self):
+        def half_then_full(src, dst):
+            Path(dst).write_bytes(Path(src).read_bytes()[:2000])
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        self._flash_failing(mock.patch.object(backup.shutil, "copy2", half_then_full))
 
     def test_the_flash_refuses_the_final_rename(self):
         real_replace = os.replace
@@ -299,3 +338,84 @@ class FlashFailureTest(test_backup_closing._Closing):
             raise OSError(errno.EIO, "The device is not ready")
 
         self._flash_failing(mock.patch.object(backup.shutil, "copy2", vanish))
+
+    def test_the_copy_on_the_flash_does_not_open(self):
+        usb = self.dir / "usb"
+        real = vault.opens_with
+        unreadable_on_flash = lambda path, dek: False if Path(path).parent == usb else real(path, dek)  # noqa: E731
+        self._flash_failing(mock.patch.object(vault, "opens_with", unreadable_on_flash))
+
+    def test_the_flash_keeps_a_torn_copy(self):
+        real_copy2 = shutil.copy2
+
+        def torn(src, dst):
+            real_copy2(src, dst)
+            raw = Path(dst).read_bytes()
+            Path(dst).write_bytes(raw[: len(raw) // 2])
+
+        self._flash_failing(mock.patch.object(backup.shutil, "copy2", torn))
+
+    def test_the_flash_returns_other_bytes_than_were_written(self):
+        real_copy2 = shutil.copy2
+
+        def flipped(src, dst):
+            real_copy2(src, dst)
+            raw = bytearray(Path(dst).read_bytes())
+            raw[len(raw) // 2] ^= 0xFF
+            Path(dst).write_bytes(bytes(raw))
+
+        self._flash_failing(mock.patch.object(backup.shutil, "copy2", flipped))
+
+    def test_the_flash_is_pulled_out_mid_copy_and_plugged_back_later(self):
+        usb, kept = self._flash_with_the_morning_copy()
+        away = self.dir / "usb-away"
+
+        def pulled(src, dst):
+            Path(dst).write_bytes(Path(src).read_bytes()[:2000])
+            usb.rename(away)                    # the half copy is closed: nothing holds the folder
+            raise OSError(errno.EIO, "The device is not ready")
+
+        with mock.patch.object(backup.shutil, "copy2", pulled), mock.patch.object(backup.log, "warning"):
+            lines = backup.run_scheduled(self.con, closing=True)
+        self.assertTrue(any(line.startswith("فشل النسخ إلى الفلاشة") for line in lines), lines)
+        self.assertIn("نسخة الإغلاق", lines)
+        self.assertEqual("warn", self._off_device()[0], "the folder is gone: the owner is told")
+        self.assertEqual(kept, {p.name: _fingerprint(p) for p in away.glob("*.mtb")}, "the old flash copy is untouched")
+        self.assertEqual(1, len(self._records()), "the half copy on the absent flash is still owned by a record")
+        away.rename(usb)                        # plugged back with the half copy still inside
+        self.assertEqual(1, len(self._hidden(usb)))
+        self.assertEqual(kept, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")})
+        self.assertEqual(("warn", backup._USB_FAILED), self._off_device())
+        self.assertTrue(any("تنظيف" in line for line in backup.run_scheduled(self.con)), "the next start sweeps it")
+        self.assertEqual([], self._hidden(usb))
+        self.assertEqual([], self._records())
+        self.assertEqual(kept, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")})
+        lines = backup.run_scheduled(self.con, closing=True)
+        self.assertIn("نسخة على الفلاشة", lines)
+        newest = self._dailies()[0]
+        self.assertEqual([newest.path.name], sorted(p.name for p in usb.glob("*.mtb")))
+        self.assertEqual(("ok", ""), self._off_device())
+
+    def test_the_superseded_flash_copy_is_held_open_by_another_program(self):
+        usb, kept = self._flash_with_the_morning_copy()
+        old = usb / next(iter(kept))
+        real_unlink = Path.unlink
+
+        def held(path, *args, **kwargs):
+            if path == old:
+                raise PermissionError(errno.EACCES, "The process cannot access the file")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", held), mock.patch.object(backup.log, "warning"):
+            lines = backup.run_scheduled(self.con, closing=True)
+        self.assertIn("نسخة على الفلاشة", lines)
+        newest = self._dailies()[0]
+        self.assertEqual(sorted([old.name, newest.path.name]), sorted(p.name for p in usb.glob("*.mtb")),
+                         "a second copy of the day is harmless")
+        self.assertEqual(kept[old.name], _fingerprint(old))
+        self.assertTrue(vault.opens_with(usb / newest.path.name, backup.device_dek(self.con)))
+        self.assertEqual(("ok", ""), self._off_device(), "the copy itself succeeded")
+        self._work("Fake Work Later")
+        self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con, closing=True))
+        self.assertEqual([self._dailies()[0].path.name], sorted(p.name for p in usb.glob("*.mtb")),
+                         "the next closing drops both superseded copies once it can")
