@@ -140,6 +140,17 @@ class StockTabsTest(unittest.TestCase):
         self.assertNotIn("القيمة", stock.count_label.text())
         self.assertIsNone(stock.match_btn, "matching is hidden without the cost permission")
 
+    def test_cost_is_for_purchase_posters_and_cost_viewers_only(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        self.assertFalse(self.cashier_session.can_see_cost())
+        for right in ("items.cost_view", "purchases.post"):
+            users.set_permission(self.con, self.admin, self.cashier.id, right, True)
+            self.assertTrue(Session(self.con, self.cashier).can_see_cost(), right)
+            users.set_permission(self.con, self.admin, self.cashier.id, right, False)
+        users.set_permission(self.con, self.admin, self.cashier.id, "reports.view", True)
+        self.assertFalse(Session(self.con, self.cashier).can_see_cost(), "reading reports is not seeing cost")
+
     def test_stock_summary_quantities_and_value(self):
         from morv.infra import inventory
         page = self.stock_page()

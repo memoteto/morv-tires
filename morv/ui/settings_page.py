@@ -281,7 +281,7 @@ class AppearanceTab(QWidget):
         self.size = QComboBox()
         for size in theme.FONT_SIZES:
             self.size.addItem(ltr(str(size)), size)
-        saved_size = int(settings.get(session.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        saved_size = theme.saved_font_size(settings.get(session.con, "ui.font_size"))
         self.size.setCurrentIndex(list(theme.FONT_SIZES).index(saved_size))
         inner.addWidget(field("نوع الخط", self.family))
         inner.addWidget(field("حجم الخط", self.size))
@@ -922,8 +922,7 @@ class BackupTab(QWidget):
                 return
         if not self._allow_sensitive():
             return
-        settings.put(self.session.con, "backup.usb_dir", folder)
-        users.audit(self.session.con, self.session.user, "settings.usb", None, None, folder)
+        backup.set_usb_dir(self.session.con, self.session.user, folder)
         self.notice.show_message("تم حفظ مجلد الفلاشة" + (" (على نفس القرص — مؤقتًا)" if folder and backup.same_drive_as_data(folder) else ""), "success")
         self.refresh()
         self.usb_dialog.accept()
@@ -937,11 +936,10 @@ class BackupTab(QWidget):
         if not self._allow_sensitive():
             return
         try:
-            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret)
+            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.password")
         self.notice.show_message("تم تغيير كلمة مرور النسخ. النسخ الجديدة تُفتح بها، والقديمة بالقديمة أو بمفتاح الاسترداد.", "success")
 
     def new_recovery_key(self) -> None:
@@ -954,11 +952,10 @@ class BackupTab(QWidget):
             return
         key = security.new_recovery_key()
         try:
-            backup.regenerate_recovery_key(self.session.con, dlg.secret, key)
+            backup.regenerate_recovery_key(self.session.con, dlg.secret, key, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.recovery_key")
         ShowKeyDialog(key, self).exec()
         self.notice.show_message("أُنشئ مفتاح استرداد جديد. المفتاح القديم يفتح النسخ القديمة فقط.", "success")
 
@@ -971,11 +968,10 @@ class BackupTab(QWidget):
         if self.session.readonly:
             return
         try:
-            backup.relink_device(self.session.con, dlg.secret)
+            backup.relink_device(self.session.con, dlg.secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.relink")
         self.notice.show_message("أُعيد ربط الجهاز، وعاد النسخ التلقائي يعمل", "success")
         self.refresh()
 

@@ -7,10 +7,12 @@ from morv.core.text import norm_ar
 from morv.core.email_policy import EmailError
 from morv.infra import email_contacts, whatsapp_consents
 from morv.infra.db.connection import transaction
-from morv.infra.users import audit, require
+from morv.infra.users import audit, is_active_manager, require
 
 TYPES = {"individual": "فرد", "workshop": "ورشة / مركز صيانة", "company": "شركة / أسطول", "trader": "تاجر"}
 LEVELS = {"retail": "قطاعي", "wholesale": "جملة", "super": "جملة الجملة"}
+_CREDIT_TERMS = ("credit_limit", "credit_days", "price_level")
+MAX_CREDIT_DAYS = 365
 
 
 class CustomerError(ValueError):
@@ -108,11 +110,40 @@ def _save_vehicles(con, customer_id: int, vehicles: list) -> None:
              v.tire_rear.strip().upper() or None, v.battery.strip() or None, v.odometer))
 
 
+def _guard_credit_terms(con, by, c: Customer, stored: Customer | None = None) -> None:
+    """Only an active manager changes credit terms; others keep the stored or default ones."""
+    if is_active_manager(con, by):
+        return
+    base = stored or Customer(None, "", "")
+    if any(getattr(c, name) != getattr(base, name) for name in _CREDIT_TERMS):
+        raise CustomerError("تحديد حد الآجل ومدته وفئة السعر من صلاحية المدير فقط")
+
+
+def _check_credit_days(c: Customer, stored: Customer | None = None) -> None:
+    """Refuse days above the ceiling unless they equal the stored value (older cards may exceed it)."""
+    if c.credit_days > MAX_CREDIT_DAYS and c.credit_days != (stored.credit_days if stored else 0):
+        raise CustomerError(f"مدة السداد لا تزيد على {MAX_CREDIT_DAYS} يومًا")
+
+
+def _terms_detail(old: Customer, new: Customer) -> str:
+    """Audit text for the credit terms that differ between two cards; the limit stays last."""
+    detail = ""
+    if old.price_level != new.price_level:
+        detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[new.price_level]}"
+    if old.credit_days != new.credit_days:
+        detail += f" · مدة السداد {old.credit_days} → {new.credit_days}"
+    if old.credit_limit != new.credit_limit:
+        detail += f" · حد الآجل {old.credit_limit} → {new.credit_limit}"
+    return detail
+
+
 def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
     require(con, by, "customers.manage", CustomerError)
     if type(whatsapp_consent) is bool:
         c.whatsapp_ok = whatsapp_consent
     _clean(c)
+    _guard_credit_terms(con, by, c)
+    _check_credit_days(c)
     dup = _duplicate(con, c.mobile, None)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
@@ -129,7 +160,8 @@ def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
             email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok, creating=True)
         except EmailError as e:
             raise CustomerError(str(e)) from e
-        audit(con, by, "customer.create", "customer", c.id, f"{c.name} · {c.mobile}")
+        audit(con, by, "customer.create", "customer", c.id,
+              f"{c.name} · {c.mobile}" + _terms_detail(Customer(None, "", ""), c))
         whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
@@ -141,6 +173,8 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
         c.whatsapp_ok = whatsapp_consent
     _clean(c)
     old = get(con, c.id)
+    _guard_credit_terms(con, by, c, old)
+    _check_credit_days(c, old)
     dup = _duplicate(con, c.mobile, c.id)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
@@ -158,10 +192,11 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
              c.tax_id.strip() or None, c.notes.strip() or None, int(c.whatsapp_ok), c.id))
         _save_vehicles(con, c.id, c.vehicles)
         detail = f"{c.name}"
-        if old.price_level != c.price_level:
-            detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[c.price_level]}"
-        if old.credit_limit != c.credit_limit:
-            detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
+        if old.mobile != c.mobile:
+            detail += f" · الموبايل {old.mobile} → {c.mobile}"
+        if old.national_id != c.national_id:
+            detail += " · تغيير الرقم القومي"
+        detail += _terms_detail(old, c)
         try:
             email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok,
                                  expected=expected_email, confirmed=email_confirmed)

@@ -219,6 +219,27 @@ class ShellTest(unittest.TestCase):
         self.assertIs(workspace.currentWidget(), form)
         self.assertEqual(form.note.text(), "مسودة محفوظة في الذاكرة")
 
+    def test_purchase_form_needs_the_posting_right_from_every_entry_point(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        actor = users.create_user(self.con, self.user, "clerk", "موظف", "Clerk12345", "cashier")
+        self.assertFalse(users.has_permission(self.con, actor, "purchases.post"))
+        self.session = Session(self.con, actor)
+        w = self.window()
+        w.go_key("home")
+        w.dashboard_navigate("purchases")
+        purchases = w.pages["purchases"]
+        self.assertIsNone(purchases.form_page, "the home tile opened the purchase form without the right")
+        purchases.open_form()
+        self.assertIsNone(purchases.form_page, "the page opened the purchase form without the right")
+        self.assertFalse(purchases.list_page.add_btn.isEnabled())
+        users.set_permission(self.con, self.user, actor.id, "purchases.post", True)
+        w.go_key("home")
+        w.dashboard_navigate("purchases")
+        self.assertIsNotNone(purchases.form_page)
+        self.assertIs(purchases.currentWidget(), purchases.form_page)
+
     def test_theme_persists(self):
         from morv.infra import settings
         w = self.window()

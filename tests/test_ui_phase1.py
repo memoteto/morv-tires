@@ -390,6 +390,125 @@ class SettingsTest(_Base):
                 operation.assert_not_called()
         self.assertEqual(users.audit_rows(self.con), audit_before)
 
+    def _fail_audit(self, action):
+        """Make the audit line of one action fail, as a full disk would."""
+        self.con.execute(
+            "CREATE TEMP TRIGGER fail_audit BEFORE INSERT ON audit_log "
+            f"WHEN NEW.action = '{action}' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END")
+
+    def _run_key_action(self, action, *, secret=PW_BACKUP, new_secret=""):
+        """Run one key action with its dialog answered; returns the mock of the key dialog."""
+        import sqlite3
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QDialog
+        with (
+            patch("morv.ui.settings_page.SecretDialog") as dialog,
+            patch("morv.ui.settings_page.ShowKeyDialog") as shown,
+        ):
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            dialog.return_value.secret = secret
+            dialog.return_value.new_secret = new_secret
+            try:
+                action()
+            except sqlite3.Error:
+                pass   # the screen does not report storage errors yet (a3-4); the stored state is the point
+        return shown
+
+    def test_a_failed_audit_line_leaves_the_recovery_key_unchanged(self):
+        import json
+        from morv.infra import settings, users, vault
+        from morv.ui.settings_page import BackupTab
+        self.make_admin()
+        tab = own_widget(self, BackupTab(self.session()))
+        before, audit_before = settings.get(self.con, "backup.keyring"), users.audit_rows(self.con)
+        self._fail_audit("backup.recovery_key")
+        shown = self._run_key_action(tab.new_recovery_key)
+        shown.assert_not_called()
+        self.assertEqual(settings.get(self.con, "backup.keyring"), before)
+        vault.unlock(json.loads(settings.get(self.con, "backup.keyring")), self.rk)   # the printed key still works
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_a_failed_audit_line_leaves_the_backup_password_unchanged(self):
+        import json
+        from morv.infra import settings, users, vault
+        from morv.ui.settings_page import BackupTab
+        self.make_admin()
+        tab = own_widget(self, BackupTab(self.session()))
+        before, audit_before = settings.get(self.con, "backup.keyring"), users.audit_rows(self.con)
+        self._fail_audit("backup.password")
+        self._run_key_action(tab.change_password, new_secret="FakeNewSecret2026")
+        self.assertEqual(settings.get(self.con, "backup.keyring"), before)
+        ring = json.loads(settings.get(self.con, "backup.keyring"))
+        vault.unlock(ring, PW_BACKUP)
+        with self.assertRaises(vault.VaultError):
+            vault.unlock(ring, "FakeNewSecret2026")
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_a_failed_audit_line_leaves_the_keyring_unlinked(self):
+        import json
+        from morv.infra import settings, users
+        from morv.ui.settings_page import BackupTab
+        self.make_admin()
+        ring = json.loads(settings.get(self.con, "backup.keyring"))
+        ring.pop("fp")   # an old keyring without its fingerprint: relinking is what adds it
+        settings.put(self.con, "backup.keyring", json.dumps(ring))
+        tab = own_widget(self, BackupTab(self.session()))
+        before, audit_before = settings.get(self.con, "backup.keyring"), users.audit_rows(self.con)
+        self._fail_audit("backup.relink")
+        self._run_key_action(tab.relink)
+        self.assertEqual(settings.get(self.con, "backup.keyring"), before)
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_a_failed_audit_line_leaves_the_usb_folder_unchanged(self):
+        import sqlite3
+        from unittest.mock import patch
+        from morv.infra import settings, users
+        from morv.ui.settings_page import BackupTab
+        self.make_admin()
+        tab = own_widget(self, BackupTab(self.session()))
+        audit_before = users.audit_rows(self.con)
+        self._fail_audit("settings.usb")
+        tab.usb_dir.setText(str(self.tmp / "fake-usb"))
+        with patch("morv.ui.settings_page.backup.same_drive_as_data", return_value=False):
+            try:
+                tab.save_usb()
+            except sqlite3.Error:
+                pass
+        self.assertEqual(settings.get(self.con, "backup.usb_dir", ""), "")
+        self.assertEqual(users.audit_rows(self.con), audit_before)
+
+    def test_backup_key_actions_each_write_their_audit_line(self):
+        import json
+        from unittest.mock import patch
+        from morv.infra import settings, vault
+        from morv.ui.settings_page import BackupTab
+        self.make_admin()
+        tab = own_widget(self, BackupTab(self.session()))
+
+        def lines(action):
+            return self.con.execute("SELECT username, detail FROM audit_log WHERE action=?", (action,)).fetchall()
+
+        def ring():
+            return json.loads(settings.get(self.con, "backup.keyring"))
+
+        self._run_key_action(tab.change_password, new_secret="FakeNewSecret2026")
+        vault.unlock(ring(), "FakeNewSecret2026")
+        self.assertEqual(lines("backup.password"), [("admin", None)])
+        shown = self._run_key_action(tab.new_recovery_key, secret="FakeNewSecret2026")
+        new_key = shown.call_args.args[0]
+        vault.unlock(ring(), new_key)
+        with self.assertRaises(vault.VaultError):
+            vault.unlock(ring(), self.rk)
+        self.assertEqual(lines("backup.recovery_key"), [("admin", None)])
+        self._run_key_action(tab.relink, secret="FakeNewSecret2026")
+        self.assertEqual(lines("backup.relink"), [("admin", None)])
+        folder = str(self.tmp / "fake-usb")
+        tab.usb_dir.setText(folder)
+        with patch("morv.ui.settings_page.backup.same_drive_as_data", return_value=False):
+            tab.save_usb()
+        self.assertEqual(settings.get(self.con, "backup.usb_dir"), folder)
+        self.assertEqual(lines("settings.usb"), [("admin", folder)])
+
     def test_existing_backup_tab_refuses_revoked_restore(self):
         from datetime import datetime
         from types import SimpleNamespace

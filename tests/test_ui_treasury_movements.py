@@ -417,6 +417,83 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(tab.model.index(0, 3).data(), "نشط")
         self.assertEqual(tab.active_btn.text(), "إيقاف الشريك")
 
+    def test_vat_and_supplier_figures_need_the_view_right_but_the_dialog_still_works(self):
+        from unittest import mock
+        from morv.infra import ledger, users
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "purchase_invoice", 7001, "اختبار",
+                              [("1520", 9000, 0), ("2110", 0, 9000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 7002, "اختبار",
+                              [("1110", 14000, 0), ("2350", 0, 14000)])
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        users.set_permission(self.con, self.session.user, self.cashier_session.user.id, "treasury.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.cashier_session.user, "treasury.view"))
+
+        def opened(session):
+            dlg = MovementDialog(session)
+            self.addCleanup(dispose, dlg, self.app)
+            dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+            dlg.vat_period.setText("2026-11-03")
+            vat = [dlg.vat_info.text(), dlg.vat_after.text()]
+            dlg.kind.setCurrentIndex(dlg.kind.findData("supplier_payment"))
+            dlg.supplier.setCurrentIndex(0)
+            with mock.patch("morv.ui.treasury_dialogs.treasury.supplier_owed", return_value=987600):
+                dlg._party_info()
+            return dlg, vat, dlg.supplier_info.text()
+
+        dlg, vat, supplier = opened(self.cashier_session)
+        self.assertEqual(vat[0], "")
+        for figure in ("90.00", "140.00", "50.00"):
+            self.assertNotIn(figure, " ".join(vat))
+        self.assertNotIn("9,876.00", supplier)
+        dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+        dlg.vat_period.setText("2026-11-03")
+        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertEqual(dlg.amount.text(), "90.00")             # the settlement amount is the operation itself
+        dlg.memo.setText("تسوية اختبار")
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+        _dlg, vat, supplier = opened(self.session)
+        self.assertIn("50.00", vat[0])                           # balances after the settlement just posted
+        self.assertIn("9,876.00", supplier)
+
+    def test_managing_without_the_view_right_shows_no_balances(self):
+        from morv.core.money import fmt
+        from morv.infra import treasury, treasury_view, users
+        from morv.ui.partners_tab import PartnersTab
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        admin = self.session.user
+        treasury.add_partner(self.con, admin, "شريك وهمي")
+        pid = treasury.list_partners(self.con)[0][0]
+        treasury.post_movement(self.con, admin, request_key="k-hide-balances-1", kind="partner_deposit",
+                               amount=1234500, memo="إيداع", money_account="1110", partner_id=pid)
+        cash = fmt(dict(treasury_view.balances(self.con))["1110"])
+        partner = fmt(treasury.partner_balance(self.con, pid))
+        users.set_permission(self.con, admin, self.cashier_session.user.id, "treasury.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.cashier_session.user, "treasury.view"))
+
+        def screens(session):
+            dlg = MovementDialog(session)
+            self.addCleanup(dispose, dlg, self.app)
+            dlg.kind.setCurrentIndex(dlg.kind.findData("partner_deposit"))
+            dlg._party_info()
+            tab = PartnersTab(session)
+            self.addCleanup(dispose, tab, self.app)
+            texts = [dlg.money.itemText(i) for i in range(dlg.money.count())] + [dlg.partner_info.text()]
+            texts += [str(tab.model.data(tab.model.index(0, c))) for c in range(tab.model.columnCount())]
+            return texts + [tab.balance_label.text()]
+
+        hidden = screens(self.cashier_session)
+        for figure in (cash, partner):
+            self.assertEqual([t for t in hidden if figure in t], [], f"{figure} shown without treasury.view")
+        shown = screens(self.session)
+        for figure in (cash, partner):
+            self.assertTrue([t for t in shown if figure in t], f"{figure} hidden from a treasury viewer")
+
     def test_settings_shows_partners_tab_only_to_treasury_managers(self):
         from morv.ui.settings_page import SettingsPage
         from morv.ui.widgets import dispose

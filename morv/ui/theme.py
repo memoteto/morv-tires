@@ -30,6 +30,15 @@ def load_bundled_fonts() -> None:
     _loaded = True
 
 
+def saved_font_size(text: str) -> int:
+    """The stored size when it is one the settings page offers; anything else is damaged data."""
+    try:
+        size = int(text)
+    except ValueError:
+        return DEFAULT_SIZE
+    return size if size in FONT_SIZES else DEFAULT_SIZE
+
+
 def available_fonts() -> list[str]:
     load_bundled_fonts()
     families = set(QFontDatabase.families())

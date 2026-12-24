@@ -6,11 +6,13 @@ import unittest
 from pathlib import Path
 
 from morv.core import tire_catalog, validate
+from morv.core.text import ltr
 from morv.infra import customers, items, suppliers, users
 from morv.infra.customers import Customer, Vehicle
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.items import Item
 from morv.infra.suppliers import Supplier
+from morv.ui.audit_display import detail_text
 
 
 class ValidateTest(unittest.TestCase):
@@ -127,6 +129,83 @@ class SuppliersTest(_Db):
         self.assertEqual(suppliers.update(self.con, self.admin, s).address, "طنطا")
         with self.assertRaises(suppliers.SupplierError):
             suppliers.create(self.con, self.admin, Supplier(None, "", "01111111112"))
+
+
+class UpdateAuditTest(_Db):
+    """An edit of a customer or supplier names what changed; national id and bank text stay out."""
+
+    def _detail(self, action):
+        return self.con.execute("SELECT detail FROM audit_log WHERE action=? ORDER BY id DESC", (action,)).fetchone()[0]
+
+    def _customer(self, **fields):
+        return customers.create(self.con, self.admin, Customer(None, "عميل وهمي", "01011112222", **fields))
+
+    def _supplier(self, **fields):
+        return suppliers.create(self.con, self.admin, Supplier(None, "مورد وهمي", "01111111111", **fields))
+
+    def test_customer_edit_names_each_changed_field(self):
+        c = self._customer(national_id="29001011201234")
+        c.mobile, c.national_id, c.credit_days = "01099998888", "", 365
+        customers.update(self.con, self.admin, c)
+        detail = self._detail("customer.update")
+        self.assertIn("الموبايل 01011112222 → 01099998888", detail)
+        self.assertIn("مدة السداد 0 → 365", detail)
+        self.assertIn("تغيير الرقم القومي", detail)
+        self.assertNotIn("29001011201234", detail)
+
+    def test_customer_national_id_is_named_but_never_stored(self):
+        c = self._customer()
+        for before, after in (("", "29001011201234"), ("29001011201234", "28505051201234"), ("28505051201234", "")):
+            with self.subTest(after=after):
+                c.national_id = after
+                customers.update(self.con, self.admin, c)
+                detail = self._detail("customer.update")
+                self.assertIn("تغيير الرقم القومي", detail)
+                for number in (before, after):
+                    if number:
+                        self.assertNotIn(number, detail)
+
+    def test_customer_credit_limit_stays_last_so_the_audit_screen_shows_it_as_money(self):
+        c = self._customer()
+        c.mobile, c.credit_days, c.credit_limit = "01099998888", 30, 200000
+        customers.update(self.con, self.admin, c)
+        detail = self._detail("customer.update")
+        self.assertTrue(detail.endswith("حد الآجل 0 → 200000"), detail)
+        self.assertEqual(detail_text("customer.update", detail).split(" · ")[-1],
+                         f"حد الآجل: من {ltr('0.00')} ج.م إلى {ltr('2,000.00')} ج.م")
+
+    def test_customer_edit_of_other_fields_stays_name_only(self):
+        c = self._customer(national_id="29001011201234", credit_days=30)
+        c.address = "طنطا"
+        customers.update(self.con, self.admin, c)
+        self.assertEqual(self._detail("customer.update"), "عميل وهمي")
+
+    def test_supplier_edit_names_each_changed_field(self):
+        s = self._supplier(bank_info="EG00 FAKE OLD ACCOUNT")
+        s.bank_info, s.payment_days, s.credit_limit = "EG99 FAKE NEW ACCOUNT", 45, 500000
+        suppliers.update(self.con, self.admin, s)
+        detail = self._detail("supplier.update")
+        self.assertIn("مدة السداد 0 → 45", detail)
+        self.assertIn("تغيير بيانات التحويل", detail)
+        self.assertTrue(detail.endswith("حد الائتمان 0 → 500000"), detail)
+        for text in ("EG00 FAKE OLD ACCOUNT", "EG99 FAKE NEW ACCOUNT"):
+            self.assertNotIn(text, detail)
+        self.assertEqual(detail_text("supplier.update", detail).split(" · ")[-1],
+                         f"حد الائتمان: من {ltr('0.00')} ج.م إلى {ltr('5,000.00')} ج.م")
+
+    def test_supplier_edit_of_other_fields_stays_name_only(self):
+        s = self._supplier(bank_info="EG00 FAKE OLD ACCOUNT", payment_days=45, credit_limit=500000)
+        s.address, s.bank_info = "طنطا", "  EG00 FAKE OLD ACCOUNT  "
+        suppliers.update(self.con, self.admin, s)
+        self.assertEqual(self._detail("supplier.update"), "مورد وهمي")
+
+    def test_supplier_edit_of_a_missing_record_writes_nothing(self):
+        s = self._supplier()
+        suppliers.delete(self.con, self.admin, s.id)
+        audit_before = users.audit_rows(self.con)
+        with self.assertRaises(suppliers.SupplierError):
+            suppliers.update(self.con, self.admin, s)
+        self.assertEqual(users.audit_rows(self.con), audit_before)
 
 
 class ItemsTest(_Db):
