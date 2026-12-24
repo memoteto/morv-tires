@@ -175,8 +175,11 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     before = con.execute("SELECT coalesce(sum(amount + reserve_amount), 0) FROM profit_distributions d "
                          "WHERE kind = 'distribution' AND NOT EXISTS "
                          "(SELECT 1 FROM profit_distributions r WHERE r.reverses_id = d.id)").fetchone()[0]
+    # An opening loss sits on 3200, outside the income statement, and is absorbed before any distribution.
+    retained = con.execute("SELECT coalesce(sum(amount), 0) FROM active_opening_lines "
+                           "WHERE kind = 'retained'").fetchone()[0]
     bp = reserve_bp(con)
-    available = max(cumulative - before, 0)
+    available = max(cumulative + min(retained, 0) - before, 0)
     reserve = min(profit_rules.reserve_for(period_net, bp), available)
     return Preview(from_date, through, period_net, cumulative, before, bp, reserve,
                    max(available - reserve, 0), effective[0], effective[2])

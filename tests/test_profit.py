@@ -5,9 +5,10 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
-from morv.infra import cash_closing, ledger, period_lock, profit, treasury, users
+from morv.infra import cash_closing, income_statement, ledger, opening_balances, period_lock, profit, treasury, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
+from morv.infra.opening_balances import OpeningLine
 from morv.infra.profit import ProfitError
 
 D = [(date.today() - timedelta(days=n)).isoformat() for n in range(0, 9)]
@@ -208,6 +209,112 @@ class ProfitTest(unittest.TestCase):
         with self.assertRaises(ProfitError):
             profit.set_reserve_bp(self.con, self.cashier, 100)
         self.assertEqual(profit.reserve_bp(self.con), 0)
+
+
+class ProfitOpeningLossTest(unittest.TestCase):
+    # The opening balance must be posted before any other document, so this class cannot reuse ProfitTest.setUp;
+    # it borrows the helpers without inheriting the tests.
+    key, post, close_and_lock, shares, dist = (ProfitTest.key, ProfitTest.post, ProfitTest.close_and_lock,
+                                               ProfitTest.shares, ProfitTest.dist)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.con = open_main_db(Path(self.tmp.name) / "morv_tires.db")
+        self.addCleanup(self.con.close)
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+        self.a = treasury.add_partner(self.con, self.admin, "أحمد").id
+        self.b = treasury.add_partner(self.con, self.admin, "بهاء").id
+        self.n = 0
+
+    def opening(self, retained):
+        lines = [OpeningLine("account", 100_000 + retained, account="1110"),
+                 OpeningLine("partner_capital", 100_000, partner_id=self.a)]
+        if retained:
+            lines.append(OpeningLine("retained", retained))
+        return opening_balances.post_opening(self.con, self.admin, request_key=self.key(), opening_date=D[8],
+                                             lines=lines)
+
+    def trade(self):
+        """Net result 50,000 (revenue 100,000, cost 40,000, rent 10,000), locked through D[6]."""
+        self.post(D[8], "1110", "4110", 100_000)
+        self.post(D[8], "5110", "1410", 40_000)
+        self.post(D[8], "5210", "1110", 10_000)
+        self.close_and_lock(D[8], D[6])
+        self.shares()
+
+    def accumulated(self):
+        """Retained earnings on 3200 plus the whole result; it must never be negative after a distribution."""
+        net = income_statement.build(self.con, profit.BEGINNING, D[0]).net_result
+        return net - ledger.account_balance(self.con, "3200")
+
+    def test_an_opening_loss_is_absorbed_before_the_ceiling(self):
+        self.opening(-20_000)
+        self.trade()
+        p = profit.preview(self.con, D[6])
+        self.assertEqual((p.period_net, p.cumulative_net, p.max_amount), (50_000, 50_000, 30_000))
+        with self.assertRaises(ProfitError):
+            self.dist(30_001)
+        self.dist(30_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 18_000)
+        self.assertEqual(self.accumulated(), 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_a_loss_larger_than_the_profit_blocks_distribution_until_later_profit(self):
+        self.opening(-60_000)
+        self.trade()
+        self.assertEqual(profit.preview(self.con, D[6]).max_amount, 0)
+        with self.assertRaises(ProfitError):
+            self.dist(1)
+        self.post(D[5], "1110", "4110", 26_000)
+        self.close_and_lock(D[5], D[4])
+        self.assertEqual(profit.preview(self.con, D[4]).max_amount, 16_000)      # 76,000 of results - 60,000 loss
+        with self.assertRaises(ProfitError):
+            self.dist(16_001, through=D[4])
+        self.dist(16_000, through=D[4])
+        self.assertEqual(self.accumulated(), 0)
+
+    def test_the_opening_loss_is_absorbed_once_across_periods(self):
+        self.opening(-20_000)
+        self.trade()
+        self.dist(10_000)                                             # 20,000 of the available 30,000 stays
+        self.post(D[5], "1110", "4110", 8_000)
+        self.close_and_lock(D[5], D[4])
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.from_date, p.period_net, p.distributed_before, p.max_amount), (D[5], 8_000, 10_000, 28_000))
+        self.dist(28_000, through=D[4])
+        self.assertEqual(self.accumulated(), 0)
+
+    def test_the_reserve_comes_out_of_what_is_left_after_the_loss(self):
+        self.opening(-20_000)
+        self.trade()
+        profit.set_reserve_bp(self.con, self.admin, 1000)             # 10% of the 50,000 period result
+        p = profit.preview(self.con, D[6])
+        self.assertEqual((p.reserve_amount, p.max_amount), (5_000, 25_000))
+        self.dist(25_000)
+        self.assertEqual(ledger.account_balance(self.con, "3250"), -5_000)
+        self.assertEqual(ledger.account_balance(self.con, "3200"), 50_000)
+        self.assertEqual(self.accumulated(), 0)
+
+    def test_the_reserve_never_exceeds_what_is_left_after_the_loss(self):
+        self.opening(-48_000)
+        self.trade()
+        profit.set_reserve_bp(self.con, self.admin, 1000)
+        p = profit.preview(self.con, D[6])
+        self.assertEqual((p.reserve_amount, p.max_amount), (2_000, 0))
+
+    def test_only_the_live_opening_counts(self):
+        first = self.opening(-20_000)
+        opening_balances.reverse_opening(self.con, self.admin, request_key=self.key(), opening_id=first.id,
+                                         reason="خطأ إدخال")
+        self.opening(-5_000)
+        self.trade()
+        self.assertEqual(profit.preview(self.con, D[6]).max_amount, 45_000)
+
+    def test_an_opening_profit_does_not_change_the_ceiling(self):
+        self.opening(20_000)
+        self.trade()
+        self.assertEqual(profit.preview(self.con, D[6]).max_amount, 50_000)
 
 
 if __name__ == "__main__":
