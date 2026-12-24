@@ -203,6 +203,11 @@ class InterestReviewTest(unittest.TestCase):
         self.assertEqual([(i.period, i.status) for i in items], [("2025-08", R.READY), ("2025-09", R.READY)])
         self.assertEqual(R.post_ready(self.con, self.admin, items).failed, ())
 
+    def test_month_before_the_contract_month_is_still_refused(self):
+        with self.assertRaisesRegex(interest_recognition.RecognitionError, "خارج مدة الفوائد"):
+            self.recognise("2025-06", "2025-06-30")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
