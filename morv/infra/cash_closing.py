@@ -46,12 +46,21 @@ def book_snapshot(con: sqlite3.Connection, account: str = CASH) -> tuple[int, in
     return cutoff, book
 
 
-def latest_closing(con: sqlite3.Connection) -> tuple | None:
-    """(id, number, closing date, actual time, difference) of the newest live closing."""
+def _live_closing(con: sqlite3.Connection, order: str) -> tuple | None:
+    """(id, number, closing date, actual time, difference) of the first live closing in the given order."""
     return con.execute(
         "SELECT id, number, closing_date, at, difference FROM cash_closings c WHERE kind = 'close' "
-        "AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = c.id) "
-        "ORDER BY closing_date DESC, id DESC LIMIT 1").fetchone()
+        f"AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = c.id) ORDER BY {order} LIMIT 1").fetchone()
+
+
+def latest_closing(con: sqlite3.Connection) -> tuple | None:
+    """The live closing with the latest date."""
+    return _live_closing(con, "closing_date DESC, id DESC")
+
+
+def newest_closing(con: sqlite3.Connection) -> tuple | None:
+    """The live closing made last, by creation not by date: the only one that can be cancelled."""
+    return _live_closing(con, "id DESC")
 
 
 def last_closed_date(con: sqlite3.Connection) -> str | None:
@@ -72,15 +81,20 @@ _HANDOVER_ENTRIES = (
     "AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = k.id)")
 
 
+def _live_closings(con: sqlite3.Connection) -> list[tuple[str, int]]:
+    """(closing date, cutoff line id) of every live closing."""
+    return con.execute(
+        "SELECT closing_date, cutoff_line_id FROM cash_closings c WHERE kind = 'close' "
+        "AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = c.id)").fetchall()
+
+
 def coverage(con: sqlite3.Connection, through: str) -> Coverage:
     """Review state of the till up to a date; the one rule behind the period lock and the dashboard count.
 
     Days are checked from the first live closing on, since that closing counted all cash before it.
     Closing differences and the handover posted with a live closing are part of the closing, not new activity.
     """
-    live = con.execute(
-        "SELECT closing_date, cutoff_line_id FROM cash_closings c WHERE kind = 'close' "
-        "AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = c.id)").fetchall()
+    live = _live_closings(con)
     first = min((d for d, _ in live), default="")
     days = [r[0] for r in con.execute(
         "SELECT DISTINCT e.entry_date FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
@@ -119,8 +133,23 @@ def refuse_locked(con: sqlite3.Connection, day: str, cancelling: str | None = No
         raise ClosingError(f"التاريخ داخل فترة مالية مقفلة حتى {locked}")
 
 
+def _require_stranded(con: sqlite3.Connection, day: str, last: str) -> None:
+    """A day before the last closing is closed late only when stranded: till movement, no live closing."""
+    from morv.infra import profit        # imported late: profit reaches this module through period_lock
+    dates = [d for d, _ in _live_closings(con)]
+    if day in dates:
+        raise ClosingError(f"التاريخ {day} مُقفل بالفعل")
+    if day < min(dates):
+        raise ClosingError(f"التاريخ يسبق أول إقفال معتمد ({min(dates)}) وقد عُدّ فيه")
+    if day not in coverage(con, last).missing_days:
+        raise ClosingError(f"لا حركة صندوق بتاريخ {day} فلا يحتاج إقفالًا")
+    distributed = profit.latest_distribution(con)
+    if distributed and day <= distributed[2]:
+        raise ClosingError(f"لا يُقفل تاريخ داخل فترة وُزّعت أرباحها (آخر توزيع حتى {distributed[2]})")
+
+
 def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, memo: str | None) -> Closed:
-    """Body of close_day; the caller owns the transaction."""
+    """Body of close_day (the caller owns the transaction); a day before the last closing must be stranded."""
     h = _digest("close", day, counted, expected_book, memo)
     old = con.execute("SELECT id, number, difference, payload_hash FROM cash_closings WHERE request_key=?",
                       (key,)).fetchone()
@@ -128,10 +157,11 @@ def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, m
         if old[3] != h:
             raise ClosingError("مفتاح الطلب سبق استخدامه لإقفال بمحتوى مختلف")
         return Closed(old[0], old[1], old[2], True)
-    last = last_closed_date(con)
-    if last and day <= last:
-        raise ClosingError(f"التاريخ يجب أن يلي آخر إقفال معتمد ({last})")
     refuse_locked(con, day)
+    last = last_closed_date(con)
+    late = bool(last) and day <= last
+    if late:
+        _require_stranded(con, day, last)
     cutoff, book = book_snapshot(con)
     if book != expected_book:
         raise ClosingError("تغيّر رصيد الصندوق الدفتري أثناء العدّ؛ أعد فتح الإقفال وعُدّ من جديد")
@@ -148,7 +178,8 @@ def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, m
         "INSERT INTO cash_closings (id, number, request_key, payload_hash, kind, closing_date, cutoff_line_id, "
         "book_balance, counted, difference, memo, journal_entry_id, user_id) VALUES (?,?,?,?,'close',?,?,?,?,?,?,?,?)",
         (closing_id, number, key, h, day, cutoff, book, counted, difference, memo, entry_id, by.id))
-    audit(con, by, "cash.close", "cash_closing", closing_id, f"{number} · فرق {difference}")
+    audit(con, by, "cash.close", "cash_closing", closing_id,
+          f"{number} · فرق {difference}" + (f" · إقفال متأخر لتاريخ {day}" if late else ""))
     return Closed(closing_id, number, difference, False)
 
 
@@ -195,8 +226,8 @@ def cancel_closing(con: sqlite3.Connection, by, *, request_key: str, closing_id:
             if old[3] != h:
                 raise ClosingError("مفتاح الطلب سبق استخدامه لإلغاء بمحتوى مختلف")
             return Closed(old[0], old[1], old[2], True)
-        latest = latest_closing(con)
-        if latest is None or latest[0] != closing_id:
+        newest = newest_closing(con)
+        if newest is None or newest[0] != closing_id:
             raise ClosingError("يُلغى آخر إقفال معتمد فقط")
         src = con.execute("SELECT number, closing_date, cutoff_line_id, book_balance, counted, difference, "
                           "journal_entry_id FROM cash_closings WHERE id=?", (closing_id,)).fetchone()

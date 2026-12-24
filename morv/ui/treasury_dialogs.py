@@ -281,7 +281,7 @@ class CloseDialog(Modal):
         self._key = uuid.uuid4().hex
         con = session.con
         _, self._book = cash_closing.book_snapshot(con)
-        last = cash_closing.latest_closing(con)
+        last = cash_closing.newest_closing(con)
         self._last = last
         self.body.addWidget(muted("عُدّ النقد في الدُّرج وأدخل المجموع. الفرق يحتاج سببًا، والبيع بعد الإقفال يدخل الدورة التالية."))
         self.body.addWidget(muted("آخر إقفال: " + (f"{ltr(last[1])} · {ltr(last[2])} · {ltr(last[3])}" if last else "لا يوجد")))
