@@ -1,0 +1,5 @@
+source_ref=fix/installment-collect-double-click
+source_sha=bf8a007d0c50ed64aa39bd3d3e074834e318b9af
+checkout_sha=04436d884d88c3e87329b33c3430f1db2a4adc90
+run_id=51538497273
+run_attempt=1
