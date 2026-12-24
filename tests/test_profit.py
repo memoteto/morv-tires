@@ -214,6 +214,95 @@ class ProfitTest(unittest.TestCase):
         return period_lock.unlock_period(self.con, self.admin, request_key=self.key(),
                                          lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
 
+    def lock(self, day):
+        return period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=day)
+
+    def test_new_shares_inside_the_range_refuse_until_the_range_is_split(self):
+        self.shares()                                                # 60/40 from D[8]
+        self.shares(a=5000, b=5000, day=D[5])                        # 50/50 from D[5], inside D[8]..D[4]
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[4])
+        self.assertIn(D[5], str(ctx.exception))                      # when the new shares start
+        self.assertIn(D[6], str(ctx.exception))                      # where to cut the range
+        with self.assertRaises(ProfitError):
+            self.dist(1_000, through=D[4])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM profit_distributions").fetchone()[0], 0)
+        self.dist(50_000, through=D[6])                              # the escape: everything before D[5], old shares
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.from_date, p.max_amount, [bp for _, _, bp in p.shares]), (D[5], 8_000, [5000, 5000]))
+        self.dist(8_000, through=D[4])                               # then the rest, new shares
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000 + 4_000)
+
+    def test_new_shares_from_the_first_day_of_the_range_are_not_inside_it(self):
+        self.shares()
+        self.dist(50_000)                                            # through D[6]; nothing is left over
+        self.shares(a=5000, b=5000, day=D[5])                        # D[5] is the first day of the next range
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        self.dist(8_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_000)
+
+    def test_new_shares_on_the_last_day_of_the_range_are_inside_it(self):
+        self.shares()
+        self.dist(50_000)
+        self.shares(a=5000, b=5000, day=D[4])
+        self.post(D[5], "1310", "4110", 8_000)
+        self.post(D[4], "1310", "4110", 2_000)
+        self.lock(D[4])
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[4])
+        self.assertIn(D[4], str(ctx.exception))
+        self.assertIn(D[5], str(ctx.exception))
+        self.dist(8_000, through=D[5])                               # D[5] by the old shares
+        self.dist(2_000, through=D[4])                               # the last day by the new ones
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_800 + 1_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000 + 3_200 + 1_000)
+
+    def test_new_shares_after_the_range_are_not_inside_it(self):
+        self.shares()
+        self.shares(a=5000, b=5000, day=D[3])
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.max_amount, [bp for _, _, bp in p.shares]), (58_000, [6000, 4000]))
+        self.dist(58_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 34_800)
+
+    def test_the_same_shares_approved_again_are_not_a_change(self):
+        self.shares()
+        self.shares(day=D[5])                                        # same percentages, new approval document
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        self.dist(58_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 34_800)
+
+    def test_new_shares_with_no_profit_before_them_warn_instead_of_refusing(self):
+        self.shares()
+        self.dist(50_000)                                            # through D[6]; D[5] has no result
+        self.shares(a=5000, b=5000, day=D[4])
+        self.post(D[4], "1310", "4110", 9_000)
+        self.lock(D[3])
+        p = profit.preview(self.con, D[3])                           # nothing to distribute before D[4]: no way out
+        self.assertEqual((p.from_date, p.max_amount), (D[5], 9_000))
+        self.assertIn(D[4], p.warning)
+        self.dist(9_000, through=D[3])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 5_400)     # the shares of D[5], as before
+
+    def test_a_split_that_cannot_be_posted_is_not_demanded(self):
+        from unittest import mock
+        self.shares()
+        self.shares(a=5000, b=5000, day=D[5])
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        real = period_lock.blockers
+        with mock.patch.object(period_lock, "blockers",
+                               side_effect=lambda con, day: ["مانع وهمي"] if day == D[6] else real(con, day)):
+            p = profit.preview(self.con, D[4])                       # D[6] cannot be distributed now: warn, do not strand
+        self.assertEqual((p.max_amount, p.warning != ""), (58_000, True))
+
     def test_a_lock_under_a_live_distribution_cannot_be_unlocked(self):
         self.shares()
         done = self.dist(10_000)

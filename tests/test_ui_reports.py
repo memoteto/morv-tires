@@ -1196,3 +1196,46 @@ class ProfitUiTest(unittest.TestCase):
         tab.reserve_edit.setText("5")
         tab.save_reserve()
         self.assertEqual(profit.reserve_bp(self.con), 500)
+
+    def test_distribution_dialog_shows_the_refusal_when_new_shares_start_inside_the_range(self):
+        from datetime import date, timedelta
+
+        from morv.infra import profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        by = self.session.user
+        profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
+                          shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
+        change = (date.fromisoformat(self.old) + timedelta(days=1)).isoformat()
+        profit.set_shares(self.con, by, request_key="ui-share-0002", effective_from=change,
+                          shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertIsNone(dd._preview)
+        self.assertFalse(dd.submit_btn.isEnabled())
+        self.assertIn(change, dd.info.text())
+        dd.through.setText(self.old)                                  # the way out: end the range before the change
+        self.assertIsNotNone(dd._preview)
+        dd.memo.setText("توزيع")
+        self.assertTrue(dd.submit_btn.isEnabled())
+
+    def test_distribution_dialog_shows_the_warning_and_repeats_it_in_the_confirmation(self):
+        import dataclasses
+        from unittest import mock
+
+        from morv.infra import ledger, profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        profit.set_shares(self.con, self.session.user, request_key="ui-share-0001", effective_from=self.old,
+                          shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
+        warned = dataclasses.replace(profit.preview(self.con, ledger.locked_through(self.con)),
+                                     warning="تنبيه: حصص جديدة داخل الفترة")
+        with mock.patch("morv.ui.profit_dialogs.profit.preview", return_value=warned):
+            dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertIn(warned.warning, dd.info.text())
+        dd.memo.setText("توزيع")
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=False) as asked:
+            dd.save()
+        self.assertIn(warned.warning, asked.call_args.args[2])
+        self.assertIsNone(dd.saved)

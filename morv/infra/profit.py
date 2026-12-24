@@ -32,6 +32,7 @@ class Preview:
     max_amount: int                # what may still go to partners after the reserve
     share_set_id: int
     shares: tuple[tuple[int, str, int], ...]     # (partner id, name, share bp)
+    warning: str = ""                            # shown with the preview; the user confirms before posting
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,20 @@ def set_shares(con: sqlite3.Connection, by, *, request_key: str, effective_from:
 
 # ---------- Distribution ----------
 
+def _share_lines(con: sqlite3.Connection, set_id: int) -> list[tuple[int, int]]:
+    rows = con.execute("SELECT partner_id, share_bp FROM profit_share_lines WHERE set_id = ? ORDER BY partner_id",
+                       (set_id,))
+    return [(pid, bp) for pid, bp in rows]
+
+
+def _split_day(con: sqlite3.Connection, set_id: int, from_date: str, through: str) -> str | None:
+    """First day after from_date, up to through, from which shares other than those of set_id apply."""
+    now = _share_lines(con, set_id)
+    later = con.execute("SELECT id, effective_from FROM profit_share_sets WHERE effective_from > ? "
+                        "AND effective_from <= ? ORDER BY effective_from, id", (from_date, through)).fetchall()
+    return next((day for sid, day in later if _share_lines(con, sid) != now), None)
+
+
 def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     """What a distribution through that date would be; raises ProfitError when it cannot be made."""
     try:
@@ -181,8 +196,24 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     bp = reserve_bp(con)
     available = max(cumulative + min(retained, 0) - before, 0)
     reserve = min(profit_rules.reserve_for(period_net, bp), available)
-    return Preview(from_date, through, period_net, cumulative, before, bp, reserve,
-                   max(available - reserve, 0), effective[0], effective[2])
+    max_amount = max(available - reserve, 0)
+    warning = ""
+    split = _split_day(con, effective[0], from_date, through) if max_amount else None
+    if split:
+        # One set of shares serves a whole range. Refuse only when the part before the change can be distributed
+        # now (the way out); otherwise warn, so that no profit is ever left without a way to distribute it.
+        cut = (date.fromisoformat(split) - timedelta(days=1)).isoformat()
+        try:
+            splittable = preview(con, cut).max_amount > 0
+        except ProfitError:
+            splittable = False
+        if splittable:
+            raise ProfitError(f"اعتُمدت حصص جديدة تسري من {split} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
+                              f"وزّع أولًا حتى {cut} كل الربح القابل للتوزيع ثم وزّع الباقي")
+        warning = (f"تنبيه: اعتُمدت حصص جديدة تسري من {split} داخل الفترة ولا يمكن توزيع ما قبلها منفصلًا الآن، "
+                   "فيُوزَّع المبلغ كله بحصص بداية الفترة")
+    return Preview(from_date, through, period_net, cumulative, before, bp, reserve, max_amount, effective[0],
+                   effective[2], warning)
 
 
 def distribute(con: sqlite3.Connection, by, *, request_key: str, through_date: str, amount: int,
