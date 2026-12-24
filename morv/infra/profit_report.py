@@ -92,6 +92,13 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
             f"SELECT {key_issue}, sum(si.cost_total{released}) FROM stock_issues si JOIN sales s ON s.id = si.source_id "
             f"WHERE si.source_type = 'sale' AND s.sale_date BETWEEN ? AND ? GROUP BY {key_issue}", (start, end)):
         slot(raw).cost += cost
+    if inventory.has_column(con, "defective_disposal_lines", "sale_line_id"):
+        # Defective units leave 1430 with no stock issue; their carried cost is what the ledger charged.
+        for raw, cost in con.execute(
+                f"SELECT {key_sale}, sum(dl.carried) FROM defective_disposal_lines dl "
+                "JOIN sale_lines sl ON sl.id = dl.sale_line_id JOIN sales s ON s.id = sl.sale_id "
+                f"WHERE s.sale_date BETWEEN ? AND ? GROUP BY {key_sale}", (start, end)):
+            slot(raw).cost += cost
     returned_release = " - rl.writedown_released" if inventory.has_column(con, "sale_return_lines",
                                                                           "writedown_released") else ""
     for raw, qty, value, cost in con.execute(

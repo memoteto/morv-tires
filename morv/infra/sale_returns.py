@@ -203,7 +203,7 @@ def _restores(con, shaped_line, day: str) -> list:
         return []
     out = []
     for layer_id, q, c, r in layer_take:
-        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if r else None
+        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if inventory.has_release(con) else None
         out.append(_Part(layer_id, q, c, r, inventory_nrv.restore_on_return(c, q, r, valuation),
                          "missing" if valuation is None else "stale"))
     return out
@@ -425,8 +425,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + cost - released
             allowance += restored
             pnl += released - restored
-        entry += [(a, v, 0) for a, v in sorted(stock_side.items())]
-        entry += [(a, 0, v) for a, v in sorted(cogs_side.items())]
+        entry += [(a, v, 0) for a, v in sorted(stock_side.items()) if v]
+        entry += [(a, 0, v) for a, v in sorted(cogs_side.items()) if v]
         if allowance:
             entry.append((inventory_writedowns.ALLOWANCE, 0, allowance))
         if pnl:

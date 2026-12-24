@@ -232,7 +232,7 @@ def unlink_gains(con, by, *, key: str, digest: str, day: str, reason: str, entry
                 "reverses_id, journal_entry_id, user_id) VALUES (?,?,?,?,'reversal',?,?,?,?,?)",
                 (adj_id, f"SA-{adj_id:06d}", key, digest, day, reason, orig[0], reversal_entry_id, by.id))
     for no, (line_id, item_id, qty, value) in enumerate(lines, start=1):
-        _remove_gain(con, by, adj_id, no, line_id, item_id, qty, value)
+        _remove_gain(con, by, adj_id, no, line_id, item_id, qty, value, day)
 
 
 def _write_loss(con, by, adj_id: int, no: int, p: Priced) -> None:
@@ -337,7 +337,7 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
             if direction == "loss":
                 _restore_loss(con, by, new_id, no, line_id, item_id, qty, value)
             else:
-                _remove_gain(con, by, new_id, no, line_id, item_id, qty, value)
+                _remove_gain(con, by, new_id, no, line_id, item_id, qty, value, today)
         audit(con, by, "stock.adjust.reverse", "stock_adjustment", new_id, f"{number} عكس {src[0]}")
     return PostedAdjustment(new_id, number, gain, loss, False)
 
@@ -373,7 +373,8 @@ def _restore_loss(con, by, new_id: int, no: int, orig_line: int, item_id: int, q
         inventory.consume_layer(con, layer_id, -q, -c, -w, "adjustment_line_id", line_id)
 
 
-def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int) -> None:
+def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int,
+                 day: str) -> None:
     lot = con.execute("SELECT id, qty_on_hand FROM stock_lots WHERE adjustment_line_id=?", (orig_line,)).fetchone()
     layer = con.execute("SELECT id, qty_remaining, cost_remaining FROM cost_layers WHERE adjustment_line_id=?",
                         (orig_line,)).fetchone()
@@ -388,6 +389,10 @@ def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qt
     refund = con.execute("SELECT writedown_remaining FROM cost_layers WHERE id=?", (layer[0],)).fetchone()[0] \
         if inventory.has_column(con, "cost_layers", "writedown_remaining") else 0
     inventory.consume_layer(con, layer[0], qty, value, refund, "adjustment_line_id", line_id)
+    try:
+        inventory.require_history(con, item_id, day)
+    except inventory.StockError as e:
+        raise StockAdjustError(str(e)) from e
 
 
 def stocked_items(con: sqlite3.Connection) -> list[tuple]:
