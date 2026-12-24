@@ -331,7 +331,7 @@ def _additional_detail(action, detail, parts):
             return " · ".join(_FIELD_CHANGES[change] for change in changes)
     if action in ("item.create", "item.update"):
         return _item_detail(action, parts)
-    if action in ("customer.update", "supplier.update"):
+    if action in ("customer.create", "customer.update", "supplier.update"):
         match = re.fullmatch(r"(حد الآجل|حد الائتمان) (\d+) → (\d+)", parts[-1])
         if len(parts) > 1 and match:
             return " · ".join([*parts[:-1], f"{match[1]}: من {_money(match[2])} إلى {_money(match[3])}"])
