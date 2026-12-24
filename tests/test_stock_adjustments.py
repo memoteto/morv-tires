@@ -72,6 +72,21 @@ class StockAdjustTest(unittest.TestCase):
         self.assertEqual(self.bal("4220"), -(200000 + 100000 + 120000))
         self.assertEqual(inventory.reconcile(self.con), [])
 
+    def test_gain_is_valued_at_the_layer_cost_not_the_entered_price(self):
+        discounted = self.item("TR-3")
+        purchasing.post_invoice(self.con, self.admin, request_key="k-buy-disc1", supplier_id=self.sup,
+                                supplier_invoice_no="S-disc1", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(discounted, 10, 114000, "2224", line_discount=570000)])
+        layer = self.con.execute("SELECT cost_total / qty_received FROM cost_layers WHERE item_id=?",
+                                 (discounted,)).fetchone()[0]
+        self.assertEqual(layer, 57000)
+        before = self.bal("1410")
+        by_dot = self.adjust([AdjustLine(discounted, "gain", 1, dot="2224")])
+        last = self.adjust([AdjustLine(discounted, "gain", 1)])
+        self.assertEqual((by_dot.gain_total, last.gain_total), (57000, 57000))
+        self.assertEqual(self.bal("1410") - before, 114000)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
     def test_gain_without_any_reference_needs_a_positive_manual_cost(self):
         for bad in (None, 0, -5):
             with self.assertRaisesRegex(StockAdjustError, "تكلفة"):
