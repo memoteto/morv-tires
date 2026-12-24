@@ -167,7 +167,7 @@ def drive_main(scenario: str) -> None:
 
     logouts = {"logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
                "logout_close_fails": 1, "login_build_fails": 1,
-               "failed_restore": 0}.get(scenario, 2)
+               "message_fails_too": 1, "failed_restore": 0}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -310,11 +310,15 @@ def drive_main(scenario: str) -> None:
             real_init(window, *args, **kwargs)
 
         shell.MainWindow.__init__ = init
-        widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]), text=str(args[2]),
-                                                   error=bool(kwargs.get("error")))
+        def info(*args, **kwargs):
+            if scenario == "message_fails_too":
+                raise RuntimeError("no message box")
+            say("message", title=str(args[1]), text=str(args[2]), error=bool(kwargs.get("error")))
+
+        widgets.info = info
 
     login.LoginDialog.exec = scripted_exec
-    if scenario == "login_build_fails":
+    if scenario in ("login_build_fails", "message_fails_too"):
         break_second_window()
     eir_worker.Preparer.start = lambda self: None       # no helper process in a test
     if scenario == "logout_during_backup":
@@ -437,6 +441,12 @@ class RealMainFlowTest(unittest.TestCase):
         self.assertTrue(run.event("message")["error"], run.report())
         self.assertEqual(1, run.code, run.report())
         self.assertIn("window build failed", run.event("message")["text"], run.report())
+
+    def test_the_program_still_ends_when_that_message_cannot_be_shown_either(self):
+        run = self.run_child("message_fails_too")
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:accepted", "returned:1"],
+                         run.trace, run.report())
+        self.assertEqual(1, run.code, run.report())
 
 
 @require_qt()
