@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, datetime
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QSpinBox,
@@ -415,6 +415,9 @@ class PosPage(QWidget):
         self.post_print_btn.setToolTip("اعتماد وطباعة (F10)")
         self.post_print_btn.clicked.connect(lambda: self.post(and_print=True))
         self.summary_footer.add_action(self.post_print_btn)
+        # Mouse approval must not settle and reprice the focused quantity ahead of post().
+        for button in (self.post_btn, self.post_print_btn):
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._on_method_changed()
 
     # ---------- Builders ----------
@@ -1190,11 +1193,26 @@ class PosPage(QWidget):
         if self.customer.pending:
             self._fail("اختر العميل من نتائج البحث أو اختر عميل نقدي قبل الاعتماد.")
             return
-        # A typed quantity may not have been committed yet. Refreshing the quote here would hide a rate change.
-        if any([self._settle(i, refresh=False) for i in dict.fromkeys(r["item_id"] for r in self._rows)]):
+        # The approval button retains the editor's focus on a mouse click. Validate pending text here.
+        for i, row in enumerate(self._rows, start=1):
+            spin = row["qty_spin"]
+            if not spin.hasAcceptableInput():
+                self._fail(f"السطر {i} ({row['name']}): تحقق من الكمية قبل الاعتماد.")
+                spin.setFocus()
+                return
+        quantity_changed = False
+        for row in self._rows:
+            spin = row["qty_spin"]
+            before = spin.value()
+            with QSignalBlocker(spin):
+                spin.interpretText()
+            quantity_changed = quantity_changed or spin.value() != before
+        # Refreshing the quote here would hide a rate change.
+        moved = any([self._settle(i, refresh=False) for i in dict.fromkeys(r["item_id"] for r in self._rows)])
+        if moved or quantity_changed:
             self._renumber()
             self._on_row_changed()
-            self._fail("تغيّر سعر أو توزيع الدفعات على بعض السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
+            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
             return
         lines, err = self._validate_lines()
         if err:

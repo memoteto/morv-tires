@@ -289,6 +289,248 @@ class PosStockFlowTest(PosFixture):
         self.assertIsNotNone(form.posted, form.notice.text())
         self.assertEqual(form.posted.total, 165000)
 
+    def _focused_qty(self, form, row):
+        from PySide6.QtWidgets import QApplication
+        from tests.qt_app import wait_until
+
+        QApplication.setActiveWindow(form)
+        self.assertTrue(wait_until(form.isActiveWindow))
+        row["qty_spin"].setFocus()
+        self.app.processEvents()
+        self.assertTrue(row["qty_spin"].hasFocus())
+
+    def _assert_mouse_price_review(self, kind, *, batch=False, vat=False, cancel=False):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import settings
+
+        form = self.page(height=768)
+        if vat:
+            settings.put(self.con, "tax.enabled", "1")
+            settings.put(self.con, "tax.rate", "1400")
+            form.refresh()
+            form.tax_inclusive.setChecked(False)
+        code, new_price = {"tire": ("TR-FLOW", 165000), "battery": ("BT-FLOW", 225000),
+                           "service": ("SV-FLOW", 30000)}[kind]
+        row = self.add_item(form, kind, code, 1)
+        form.pay1_received.setText("5000.00")
+        self._focused_qty(form, row)
+        shown = form.total_minor()
+        if batch:
+            lot_prices.set_prices(self.con, self.session.user, row["lot"], new_price, None, None)
+        else:
+            self.con.execute("UPDATE items SET price_retail=? WHERE id=?", (new_price, self.ids[kind]))
+        form.refresh()
+        before = self.snapshot()
+        if cancel:
+            QTest.mousePress(form.post_btn, Qt.MouseButton.LeftButton)
+            QTest.mouseMove(form.post_btn, QPoint(-5, -5))
+            QTest.mouseRelease(form.post_btn, Qt.MouseButton.LeftButton, pos=QPoint(-5, -5))
+            self.app.processEvents()
+            self.assertIsNone(form.posted)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(form.total_minor(), shown)
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(form.posted, "The first mouse click must not post the new price")
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("سعر", form.notice.text())
+        expected = new_price * 114 // 100 if vat else new_price
+        self.assertEqual(form.total_minor(), expected)
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, expected)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 1)
+        self.assert_balances({"1110": expected})
+
+    def test_mouse_approval_with_quantity_focus_rejects_changed_price(self):
+        self._assert_mouse_price_review("tire")
+
+    def test_canceled_mouse_approval_does_not_reprice(self):
+        self._assert_mouse_price_review("tire", cancel=True)
+
+    def test_mouse_approval_with_quantity_focus_rejects_changed_batch_price(self):
+        self._assert_mouse_price_review("tire", batch=True)
+
+    def test_mouse_approval_with_quantity_focus_rejects_changed_battery_price(self):
+        self._assert_mouse_price_review("battery")
+
+    def test_mouse_approval_with_quantity_focus_rejects_changed_service_price(self):
+        self._assert_mouse_price_review("service")
+
+    def test_mouse_approval_with_quantity_focus_rejects_changed_vat_total(self):
+        self._assert_mouse_price_review("tire", vat=True)
+
+    def test_mouse_approval_keeps_typed_price(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        row = self.add_item(form, "tire", "TR-FLOW", 1)
+        row["price_edit"].setText("1550.00")
+        form.pay1_received.setText("2000.00")
+        self._focused_qty(form, row)
+        self.con.execute("UPDATE items SET price_retail=165000 WHERE id=?", (self.ids["tire"],))
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 155000)
+        self.assert_balances({"1110": 155000})
+
+    def test_mouse_approval_refuses_incomplete_quantity_text(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        row = self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("500.00")
+        spin = row["qty_spin"]
+        self._focused_qty(form, row)
+        spin.selectAll()
+        QTest.keyClick(spin.lineEdit(), Qt.Key.Key_Backspace)
+        self.assertFalse(spin.hasAcceptableInput())
+        before = self.snapshot()
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("الكمية", form.notice.text())
+        QTest.keyClicks(spin.lineEdit(), "2")
+        self.assertTrue(spin.hasAcceptableInput())
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 50000)
+        self.assert_balances({"1110": 50000})
+
+    def test_mouse_approval_interprets_pending_valid_quantity_before_review(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        row = self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("500.00")
+        spin = row["qty_spin"]
+        # Recreate valid text which the spin box has not yet committed to its value.
+        spin.setKeyboardTracking(False)
+        self._focused_qty(form, row)
+        spin.selectAll()
+        QTest.keyClicks(spin.lineEdit(), "2")
+        self.assertTrue(spin.hasAcceptableInput())
+        self.assertEqual(spin.value(), 1)
+        before = self.snapshot()
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(spin.value(), 2)
+        self.assertEqual(form.total_minor(), 50000)
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 50000)
+        self.assert_balances({"1110": 50000})
+
+    def _assert_approval_path_reviews_price(self, method):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        row = self.add_item(form, "tire", "TR-FLOW", 1)
+        form.pay1_received.setText("2000.00")
+        self._focused_qty(form, row)
+        self.con.execute("UPDATE items SET price_retail=165000 WHERE id=?", (self.ids["tire"],))
+        before = self.snapshot()
+
+        def approve():
+            if method == "print_mouse":
+                QTest.mouseClick(form.post_print_btn, Qt.MouseButton.LeftButton)
+            else:
+                QTest.keyClick(row["qty_spin"].lineEdit(), getattr(Qt.Key, "Key_" + method))
+            self.app.processEvents()
+
+        with patch.object(form, "_print_posted") as print_posted:
+            approve()
+            self.assertIsNone(form.posted)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(form.total_minor(), 165000)
+            print_posted.assert_not_called()
+            approve()
+            self.assertIsNotNone(form.posted, form.notice.text())
+            self.assertEqual(form.posted.total, 165000)
+            if method in ("print_mouse", "F10"):
+                print_posted.assert_called_once_with(form.posted.id)
+            else:
+                print_posted.assert_not_called()
+        self.assert_balances({"1110": 165000})
+
+    def test_mouse_approval_print_path_reviews_price(self):
+        self._assert_approval_path_reviews_price("print_mouse")
+
+    def test_f9_approval_with_quantity_focus_reviews_price(self):
+        self._assert_approval_path_reviews_price("F9")
+
+    def test_f10_approval_with_quantity_focus_reviews_price(self):
+        self._assert_approval_path_reviews_price("F10")
+
+    def _assert_mouse_approval_reads_pending_discount(self, field_name):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        row = self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setText("300.00")
+        field = row["disc_edit"] if field_name == "line" else form.invoice_disc
+        field.setFocus()
+        field.selectAll()
+        QTest.keyClicks(field, "25.00")
+        self.assertTrue(field.hasFocus())
+        self.assertEqual(form.total_minor(), 22500)
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 22500)
+        self.assert_balances({"1110": 22500})
+
+    def test_mouse_approval_reads_pending_line_discount(self):
+        self._assert_mouse_approval_reads_pending_discount("line")
+
+    def test_mouse_approval_reads_pending_invoice_discount(self):
+        self._assert_mouse_approval_reads_pending_discount("invoice")
+
+    def test_mouse_approval_reads_cash_after_price_review(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        form = self.page(height=768)
+        self.add_item(form, "service", "SV-FLOW", 1)
+        form.pay1_received.setFocus()
+        QTest.keyClicks(form.pay1_received, "260.00")
+        self.assertEqual(form.total_minor(), 25000)
+        self.con.execute("UPDATE items SET price_retail=30000 WHERE id=?", (self.ids["service"],))
+        before = self.snapshot()
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(form.total_minor(), 30000)
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(form.posted, "Insufficient cash must still refuse the reviewed price")
+        self.assertEqual(self.snapshot(), before)
+        form.pay1_received.setFocus()
+        form.pay1_received.selectAll()
+        QTest.keyClicks(form.pay1_received, "350.00")
+        QTest.mouseClick(form.post_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 30000)
+        self.assertEqual(self.con.execute("SELECT amount,received FROM sale_payments").fetchone(),
+                         (30000, 35000))
+        self.assert_balances({"1110": 30000})
+
     def test_short_stock_rolls_back_prior_line_then_retry_posts_once(self):
         form = self.page()
         self.add_item(form, "tire", "TR-FLOW", 1)
