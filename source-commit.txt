@@ -1,0 +1,5 @@
+source_ref=fix/batchB-z1-profit-caps
+source_sha=aa9ab9c6f2aa038cf421a07aaaecbe204eec8032
+checkout_sha=6abc9bb1f069e909a2fc8d7235a31e8151c68f72
+run_id=51668595946
+run_attempt=1
