@@ -5,12 +5,14 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from morv.core.text import ltr
 from morv.infra import (business_alerts, cash_closing, dashboard_view, ledger, period_lock, profit, safe_count,
                         treasury, users)
 from morv.infra.cash_closing import ClosingError
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
 from morv.infra.period_lock import LockError
+from morv.ui.audit_display import detail_text
 from tests.qt_app import get_app, require_qt
 
 
@@ -232,6 +234,13 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
                                   (str(late.id),)).fetchone()[0]
         self.assertIn(f"إقفال متأخر لتاريخ {C}", detail)
         self.assertIn(late.number, detail)
+
+    def test_the_audit_screen_reads_a_late_closing_in_money(self):
+        late = self.close(C, counted=210_000, memo="عجز")
+        detail = self.con.execute("SELECT detail FROM audit_log WHERE action='cash.close' AND entity_id=?",
+                                  (str(late.id),)).fetchone()[0]
+        self.assertEqual(detail_text("cash.close", detail),
+                         f"{ltr(late.number)} · الفرق: {ltr('-50.00')} ج.م · إقفال متأخر لتاريخ {ltr(C)}")
 
     def test_replaying_a_late_closing_returns_the_same_document(self):
         first = self.close(C, key="late-replay-0001")

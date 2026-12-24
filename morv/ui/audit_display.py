@@ -391,9 +391,14 @@ def detail_text(action, detail):
     if action == "treasury.movement" and len(parts) == 3:
         if _DOCUMENT.fullmatch(parts[0]) and parts[1] in MOVEMENT_LABELS and _AMOUNT.fullmatch(parts[2]):
             return f"{ltr(parts[0])} · {MOVEMENT_LABELS[parts[1]]} · المبلغ: {_money(parts[2])}"
-    if action in ("cash.close", "safe.count", "bank.reconcile") and len(parts) == 2:
+    if action in ("cash.close", "safe.count", "bank.reconcile") and len(parts) in (2, 3):
         if _DOCUMENT.fullmatch(parts[0]) and parts[1].startswith("فرق ") and _AMOUNT.fullmatch(parts[1][4:]):
-            return f"{ltr(parts[0])} · الفرق: {_money(parts[1][4:])}"
+            shown = f"{ltr(parts[0])} · الفرق: {_money(parts[1][4:])}"
+            if len(parts) == 2:
+                return shown
+            belated = re.fullmatch(r"إقفال متأخر لتاريخ (\d{4}-\d{2}-\d{2})", parts[2])
+            if action == "cash.close" and belated:
+                return f"{shown} · إقفال متأخر لتاريخ {ltr(belated[1])}"
     if action == "stock.adjust" and len(parts) == 3 and _DOCUMENT.fullmatch(parts[0]):
         if parts[1].startswith("زيادة ") and parts[2].startswith("عجز "):
             gain, loss = parts[1][6:], parts[2][4:]
