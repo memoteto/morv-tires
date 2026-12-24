@@ -160,6 +160,13 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
         detail = f"{c.name}"
         if old.price_level != c.price_level:
             detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[c.price_level]}"
+        if old.mobile != c.mobile:
+            detail += f" · الموبايل {old.mobile} → {c.mobile}"
+        if old.national_id != c.national_id:
+            detail += " · تغيير الرقم القومي"
+        if old.credit_days != c.credit_days:
+            detail += f" · مدة السداد {old.credit_days} → {c.credit_days}"
+        # The credit limit stays the last part: the audit screen formats it as money from there
         if old.credit_limit != c.credit_limit:
             detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
         try:

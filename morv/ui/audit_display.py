@@ -331,10 +331,10 @@ def _additional_detail(action, detail, parts):
             return " · ".join(_FIELD_CHANGES[change] for change in changes)
     if action in ("item.create", "item.update"):
         return _item_detail(action, parts)
-    if action == "customer.update":
-        match = re.fullmatch(r"حد الآجل (\d+) → (\d+)", parts[-1])
+    if action in ("customer.update", "supplier.update"):
+        match = re.fullmatch(r"(حد الآجل|حد الائتمان) (\d+) → (\d+)", parts[-1])
         if len(parts) > 1 and match:
-            return " · ".join([*parts[:-1], f"حد الآجل: من {_money(match[1])} إلى {_money(match[2])}"])
+            return " · ".join([*parts[:-1], f"{match[1]}: من {_money(match[2])} إلى {_money(match[3])}"])
     if action == "profit.reserve" and _AMOUNT.fullmatch(detail):
         return f"نسبة الاحتياطي: {_percent(detail)}"
     if action == "inventory.defective.backfill" and len(parts) == 2 and all(_AMOUNT.fullmatch(v) for v in parts):
