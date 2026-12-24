@@ -70,7 +70,7 @@ def _shape(lines) -> list:
 
 
 def _layer_unit_cost(con, lot_id: int) -> int:
-    """What one unit of the lot really carries: its layer's cost (discount, freight, tax) per unit received."""
+    """Unit cost the lot's layer carries after discount, freight and tax."""
     total, qty = con.execute(
         "SELECT c.cost_total, c.qty_received FROM stock_lots l JOIN cost_layers c "
         "ON c.purchase_line_id IS l.purchase_line_id AND c.adjustment_line_id IS l.adjustment_line_id "
