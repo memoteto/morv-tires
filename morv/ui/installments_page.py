@@ -942,6 +942,7 @@ class CollectPage(QWidget):
             self._request_key = uuid.uuid4().hex   # a fresh key for the next collection on this screen
             self.notice.show_message("")
             self.reload()
+            self.amount.clear()     # no pre-filled amount: a double click must not collect the next instalment too
             notify(self, "تم التحصيل بنجاح")
             if print_after:
                 from morv.infra import shop

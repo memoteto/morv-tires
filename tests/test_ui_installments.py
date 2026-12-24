@@ -694,6 +694,32 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
                                           (cid,)).fetchone()[0], 4)
 
+    def test_double_click_on_collect_posts_one_payment(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        cid = form.posted.id
+        p.open_collect(cid)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        left = Qt.MouseButton.LeftButton
+        with patch("morv.ui.installments_page.notify"):
+            QTest.mousePress(page.collect_btn, left)
+            QTest.mouseRelease(page.collect_btn, left)
+            QTest.mouseDClick(page.collect_btn, left)      # the second press of one physical double click
+            QTest.mouseRelease(page.collect_btn, left)
+            self.app.processEvents()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payments WHERE contract_id=?",
+                                          (cid,)).fetchone()[0], 1)
+        self.assertEqual(page.amount.text(), "")
+        self.assertFalse(page.collect_btn.isEnabled())
+
     def test_collection_financial_rows_share_aligned_columns(self):
         from PySide6.QtCore import QEvent, QPoint, QRect, Qt
         from PySide6.QtWidgets import QLabel
