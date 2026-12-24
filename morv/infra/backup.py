@@ -380,6 +380,17 @@ def list_backups(dest_dir=None) -> list[BackupInfo]:
     return out
 
 
+def _not_future(backups: list[BackupInfo]) -> list[BackupInfo]:
+    """A backup dated after now comes from a clock that ran ahead: never the newest, never pruned."""
+    now = datetime.now()
+    return [b for b in backups if b.at <= now]
+
+
+def _newest_backup(dest_dir=None) -> BackupInfo | None:
+    recent = _not_future(list_backups(dest_dir))
+    return next((b for b in recent if b.kind in ("daily", "manual")), None)
+
+
 def sweep_leftovers(dest_dir=None) -> list[Path]:
     """Removes abandoned snapshot and part files; a claimed one is spared whatever its age."""
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
@@ -396,7 +407,7 @@ def sweep_leftovers(dest_dir=None) -> list[Path]:
 
 
 def prune(dest_dir=None) -> list[Path]:
-    backups = list_backups(dest_dir)
+    backups = _not_future(list_backups(dest_dir))
     keep = set()
     daily = [b for b in backups if b.kind == "daily"]
     keep.update(b.path for b in daily[:KEEP_DAILY])
@@ -473,6 +484,8 @@ def off_device_state(con) -> tuple[str, str]:
     last = _parse(settings.get(con, "backup.last_usb_at", ""))
     if last is None:
         return "danger", "لم تُنقل أي نسخة خارج الجهاز بعد"
+    if last > datetime.now():
+        return "danger", "تاريخ آخر نسخة خارج الجهاز في المستقبل؛ راجع تاريخ الجهاز وساعته"
     days = (datetime.now() - last).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
@@ -585,7 +598,7 @@ def copy_to_usb(con, username: str | None = None) -> BackupResult:
 def _copy_to_usb(con, username: str | None = None) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
-    latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
+    latest = _newest_backup()
     record = staged = None
     published = False
     try:
@@ -889,14 +902,20 @@ def _parse(ts: str) -> datetime | None:
     return datetime.strptime(ts, _TS) if ts else None
 
 
+def _parse_past(ts: str) -> datetime | None:
+    """A stamp from a clock that ran ahead counts as no stamp, so it never looks like a recent backup."""
+    when = _parse(ts)
+    return when if when is not None and when <= datetime.now() else None
+
+
 def _test_target(con) -> tuple[BackupInfo | None, str]:
     """Prefers the off-device copy: that is the one a shop restores from after losing the machine."""
     folder = usb_dir(con)
     if folder and folder.exists():
-        off = next((b for b in list_backups(folder) if b.kind in ("daily", "manual")), None)
+        off = _newest_backup(folder)
         if off:
             return off, "الفلاشة"
-    return next((b for b in list_backups() if b.kind in ("daily", "manual")), None), "الجهاز"
+    return _newest_backup(), "الجهاز"
 
 
 def run_scheduled(con, username: str | None = None) -> list[str]:
@@ -907,7 +926,7 @@ def run_scheduled(con, username: str | None = None) -> list[str]:
     if not is_encryption_ready(con):
         return ["التشفير غير مُعدّ؛ لا نسخ تلقائي"]
     today = datetime.now().date()
-    last = _parse(settings.get(con, "backup.last_daily_at", ""))
+    last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
     if last is None or last.date() < today:
         try:
             create_backup(con, "daily", username=username)
@@ -917,13 +936,14 @@ def run_scheduled(con, username: str | None = None) -> list[str]:
                 done.append(f"حُذفت نسخة قديمة {p.name}")
         except BackupError as e:
             done.append(f"فشلت النسخة اليومية: {e}")
-    if usb_available(con) and settings.get(con, "backup.last_usb_at", "")[:10] != today.isoformat():
+    last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
+    if usb_available(con) and (last_usb is None or last_usb.date() < today):
         try:
             copy_to_usb(con, username)
             done.append("نسخة على الفلاشة")
         except BackupError as e:
             done.append(f"فشل النسخ إلى الفلاشة: {e}")
-    last_test = _parse(settings.get(con, "backup.last_test_at", ""))
+    last_test = _parse_past(settings.get(con, "backup.last_test_at", ""))
     if last_test is None or (datetime.now() - last_test).days >= RESTORE_TEST_DAYS:
         latest, where = _test_target(con)
         if latest:
@@ -945,6 +965,8 @@ def health(con) -> tuple[str, str]:
     last_ok = _parse(settings.get(con, "backup.last_ok_at", ""))
     if last_ok is None:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
+    if last_ok > datetime.now():
+        return "danger", "تاريخ آخر نسخة مسجّلة في المستقبل؛ راجع تاريخ الجهاز وساعته"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
     local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
