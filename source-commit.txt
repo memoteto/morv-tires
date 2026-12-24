@@ -1,0 +1,5 @@
+source_ref=fix/batchB-z2-inventory-cost
+source_sha=d108091ec581b9b02527ebda3439ae3ec6150940
+checkout_sha=44e1d0a7f8be878b760c19bfb762f2af07301aa1
+run_id=51681906029
+run_attempt=1
