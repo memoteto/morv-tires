@@ -77,7 +77,7 @@ def coverage(con: sqlite3.Connection, through: str) -> Coverage:
     days = [r[0] for r in con.execute(
         "SELECT DISTINCT e.entry_date FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
         "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date >= ? AND e.entry_date <= ? "
-        "ORDER BY e.entry_date", (CASH, first, through))]
+        "AND e.source_type <> 'cash_closing' ORDER BY e.entry_date", (CASH, first, through))]
     closed_days = {d for d, _ in live}
     late = con.execute(
         "SELECT count(*) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "

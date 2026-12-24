@@ -160,6 +160,14 @@ class CashClosingTest(unittest.TestCase):
         self.close(YESTERDAY, counted=50_100)
         self.assertEqual(cash_closing.unclosed_days(self.con), 0)
 
+    def test_cancelled_difference_closing_leaves_no_phantom_day(self):
+        first = self.close(YESTERDAY, counted=49_000, memo="عجز")
+        cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=first.id, memo="عدّ خاطئ")
+        self.close(YESTERDAY)
+        covered = cash_closing.coverage(self.con, TODAY)       # the reversal entry is dated today, on the till
+        self.assertEqual((covered.never_closed, covered.missing_days, covered.late_lines), (False, (), 0))
+        self.assertEqual(cash_closing.unclosed_days(self.con), 0)
+
     def test_movement_dated_in_a_closed_period_needs_confirmation(self):
         self.close(TODAY)
         with self.assertRaises(treasury.NeedsConfirmation) as ctx:
