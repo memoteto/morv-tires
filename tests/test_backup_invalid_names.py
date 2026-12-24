@@ -41,6 +41,15 @@ class InvalidDateNameTest(test_backup_crypto._Device):
         self.assertEqual(1, text.count(self.BAD))
         self.assertIn("ملف نسخة باسم غير صالح", text)
 
+    def test_an_earlier_warning_does_not_hide_the_file_name(self):
+        self._plant()
+        backup.run_scheduled(self.con)
+        level, text = backup.health(self.con)                      # nothing is mocked: no flash, no restore test yet
+        self.assertEqual("warn", level)
+        self.assertIn("ملف نسخة باسم غير صالح", text)
+        self.assertIn(self.BAD, text)
+        self.assertIn("لا توجد نسخة خارج الجهاز", text, "the other warning is still told")
+
     def test_two_such_files_are_still_one_line(self):
         self._plant()
         self._plant("morv_tires_20260230_120000_2_manual.mtb")

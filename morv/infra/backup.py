@@ -1171,16 +1171,23 @@ def health(con) -> tuple[str, str]:
                             "ORDER BY id DESC LIMIT 1").fetchone()
     if last_test and last_test[0] == "failed":
         return "danger", "فشل آخر اختبار استعادة؛ راجع النسخة وأعد الاختبار"
-    if local_state != "ok":
-        return local_state, f"النسخة المحلية: {local_text}"
-    if key_state == "missing":
-        return "warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات"
-    if off_state == "warn":
-        return "warn", off_text
-    if not last_test:
-        return "warn", "لم يُجرَ اختبار استعادة بعد"
     odd = invalid_named_backups()
+    note = ""                                                  # Told beside any other warning, never hidden by it
     if odd:
         more = f" (و{ltr(str(len(odd) - 1))} غيره)" if len(odd) > 1 else ""
-        return "warn", f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
+        note = f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
+
+    def warned(level: str, text: str) -> tuple[str, str]:
+        return level, f"{text} · {note}" if note else text
+
+    if local_state != "ok":
+        return warned(local_state, f"النسخة المحلية: {local_text}")
+    if key_state == "missing":
+        return warned("warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات")
+    if off_state == "warn":
+        return warned("warn", off_text)
+    if not last_test:
+        return warned("warn", "لم يُجرَ اختبار استعادة بعد")
+    if note:
+        return "warn", note
     return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"
