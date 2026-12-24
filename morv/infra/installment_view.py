@@ -40,6 +40,7 @@ class ContractView:
     guarantor_nid: str = ""
     guarantor_relation: str = ""
     seller: dict | None = None
+    cancellation: tuple[str, str] | None = None     # (return number, return date) of a full return
 
     @property
     def instalments_due(self) -> int:
@@ -149,12 +150,16 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
         "coalesce(guarantor_nid,''), coalesce(guarantor_relation,'') FROM installment_contracts WHERE id=?",
         (contract_id,)).fetchone()
     snapshot = installment_clauses.decode(clauses)
+    cancelled = con.execute(
+        "SELECT r.number, r.return_date FROM installment_return_adjustments a JOIN sale_returns r ON r.id = a.return_id "
+        "JOIN installment_contracts c ON c.id = a.contract_id WHERE c.id=? AND a.principal >= c.cash_price",
+        (contract_id,)).fetchone()
     return ContractView(*head, rows=tuple(rows), interest_tax=tax,
                         tax_collection=collection or ("upfront" if tax else None),
                         clauses=snapshot.clauses if snapshot else None,
                         clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE,
                         guarantor_mobile=mobile, guarantor_nid=nid, guarantor_relation=relation,
-                        seller=installment_clauses.decode_seller(clauses))
+                        seller=installment_clauses.decode_seller(clauses), cancellation=cancelled)
 
 
 class ReceiptError(ValueError):
