@@ -93,6 +93,71 @@ class PeriodLockTest(unittest.TestCase):
             safe_count.count_safe(self.con, self.admin, request_key=self.key(), count_date=D[3], counted=0,
                                   expected_book=0)
 
+    def written(self):
+        return tuple(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                     for table in ("cash_closings", "safe_counts", "journal_entries", "audit_log"))
+
+    def test_cancelling_a_closing_inside_the_lock_is_refused(self):
+        self.close_till(D[4])
+        self.lock(D[3])
+        before, latest = self.written(), cash_closing.latest_closing(self.con)
+        with self.assertRaisesRegex(ClosingError, "مقفلة"):
+            cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=latest[0], memo="خطأ")
+        self.assertEqual((self.written(), cash_closing.latest_closing(self.con)), (before, latest))
+
+    def test_cancelling_a_closing_with_a_difference_inside_the_lock_is_refused(self):
+        book = cash_closing.book_snapshot(self.con)[1]
+        shortage = cash_closing.close_day(self.con, self.admin, request_key=self.key(), closing_date=D[4],
+                                          counted=book - 2_000, expected_book=book, memo="عجز")
+        self.lock(D[3])
+        before = self.written()
+        with self.assertRaisesRegex(ClosingError, "مقفلة"):
+            cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=shortage.id,
+                                        memo="خطأ")
+        self.assertEqual(self.written(), before)
+        self.assertEqual(ledger.account_balance(self.con, "5291"), 2_000)
+        covered = cash_closing.coverage(self.con, D[3])        # the closed day stays closed behind the lock
+        self.assertEqual((covered.never_closed, covered.missing_days), (False, ()))
+
+    def test_cancelling_a_safe_count_inside_the_lock_is_refused(self):
+        self.post(D[4], "1130", "1110", 5_000)
+        counted = safe_count.count_safe(self.con, self.admin, request_key=self.key(), count_date=D[4], counted=4_000,
+                                        expected_book=5_000, memo="نقص")
+        self.close_till(D[4])
+        self.lock(D[3])
+        before = self.written()
+        with self.assertRaisesRegex(ClosingError, "مقفلة"):
+            safe_count.cancel_count(self.con, self.admin, request_key=self.key(), count_id=counted.id, memo="خطأ")
+        self.assertEqual(self.written(), before)
+        self.assertEqual(safe_count.latest_count(self.con)[0], counted.id)
+        self.assertEqual(ledger.account_balance(self.con, "5292"), 1_000)
+
+    def test_cancelling_a_closing_or_count_dated_after_the_lock_still_works(self):
+        self.close_till(D[4])
+        self.lock(D[3])
+        self.close_till(D[2])
+        counted = safe_count.count_safe(self.con, self.admin, request_key=self.key(), count_date=D[2], counted=0,
+                                        expected_book=0)
+        newest = cash_closing.latest_closing(self.con)
+        cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=newest[0], memo="إعادة")
+        safe_count.cancel_count(self.con, self.admin, request_key=self.key(), count_id=counted.id, memo="إعادة")
+        self.assertEqual(cash_closing.last_closed_date(self.con), D[4])
+        self.assertIsNone(safe_count.latest_count(self.con))
+
+    def test_unlock_cancel_reclose_relock_path(self):
+        book = cash_closing.book_snapshot(self.con)[1]
+        shortage = cash_closing.close_day(self.con, self.admin, request_key=self.key(), closing_date=D[4],
+                                          counted=book - 2_000, expected_book=book, memo="عجز")
+        lock = self.lock(D[3])
+        with self.assertRaises(ClosingError):
+            cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=shortage.id,
+                                        memo="خطأ")
+        period_lock.unlock_period(self.con, self.admin, request_key=self.key(), lock_id=lock.id, memo="تصحيح")
+        cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=shortage.id, memo="خطأ")
+        self.close_till(D[4])
+        self.assertEqual(self.lock(D[3]).through_date, D[3])
+        self.assertEqual(ledger.account_balance(self.con, "5291"), 0)
+
     def test_lock_rules(self):
         self.close_till(D[4])
         with self.assertRaises(LockError):

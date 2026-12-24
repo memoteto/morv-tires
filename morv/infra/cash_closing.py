@@ -109,9 +109,13 @@ def _diff_lines(difference: int, reverse: bool = False) -> list:
     return [(acct, c, d) for acct, d, c in lines] if reverse else lines
 
 
-def refuse_locked(con: sqlite3.Connection, day: str) -> None:
+def refuse_locked(con: sqlite3.Connection, day: str, cancelling: str | None = None) -> None:
+    """Refuses a date inside a locked period, also when cancelling a document that is dated there."""
     locked = ledger.locked_through(con)
     if locked and day <= locked:
+        if cancelling:
+            raise ClosingError(f"{cancelling} بتاريخ {day} داخل فترة مالية مقفلة حتى {locked}؛ "
+                               "افتح آخر قفل أولًا ثم ألغِه")
         raise ClosingError(f"التاريخ داخل فترة مالية مقفلة حتى {locked}")
 
 
@@ -196,6 +200,7 @@ def cancel_closing(con: sqlite3.Connection, by, *, request_key: str, closing_id:
             raise ClosingError("يُلغى آخر إقفال معتمد فقط")
         src = con.execute("SELECT number, closing_date, cutoff_line_id, book_balance, counted, difference, "
                           "journal_entry_id FROM cash_closings WHERE id=?", (closing_id,)).fetchone()
+        refuse_locked(con, src[1], "هذا الإقفال")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM cash_closings").fetchone()[0]
         number = f"CC-{src[1][:4]}-{new_id:06d}"
         entry_id = None
