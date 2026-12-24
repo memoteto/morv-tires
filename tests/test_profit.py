@@ -266,9 +266,9 @@ class ProfitOpeningLossTest(unittest.TestCase):
         self.b = treasury.add_partner(self.con, self.admin, "بهاء").id
         self.n = 0
 
-    def opening(self, retained):
-        lines = [OpeningLine("account", 100_000 + retained, account="1110"),
-                 OpeningLine("partner_capital", 100_000, partner_id=self.a)]
+    def opening(self, retained, cap=100_000):
+        lines = [OpeningLine("account", cap + retained, account="1110"),
+                 OpeningLine("partner_capital", cap, partner_id=self.a)]
         if retained:
             lines.append(OpeningLine("retained", retained))
         return opening_balances.post_opening(self.con, self.admin, request_key=self.key(), opening_date=D[8],
@@ -354,6 +354,76 @@ class ProfitOpeningLossTest(unittest.TestCase):
         self.opening(20_000)
         self.trade()
         self.assertEqual(profit.preview(self.con, D[6]).max_amount, 50_000)
+
+    def balances(self):
+        """3200 and 3250 (debit minus credit), then what the shop owes each partner."""
+        return (ledger.account_balance(self.con, "3200"), ledger.account_balance(self.con, "3250"),
+                treasury.partner_balance(self.con, self.a), treasury.partner_balance(self.con, self.b))
+
+    def entry_lines(self, distribution_id):
+        rows = self.con.execute(
+            "SELECT l.account_code, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+            "WHERE e.source_type = 'profit_distribution' AND e.source_id = ? ORDER BY l.line_no", (distribution_id,))
+        return [tuple(r) for r in rows]
+
+    def test_reversals_never_count_profit_or_distributions_twice(self):
+        self.opening(-20_000)
+        self.trade()
+        profit.set_reserve_bp(self.con, self.admin, 1000)
+        first = self.dist(25_000)                                      # plus 5,000 of reserve
+        self.post(D[5], "1310", "4110", 8_000)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=D[4])
+        p = profit.preview(self.con, D[4])
+        # 58,000 of results - 20,000 opening loss - 30,000 already taken out
+        self.assertEqual((p.distributed_before, p.reserve_amount, p.max_amount), (30_000, 800, 7_200))
+        second = self.dist(7_200, through=D[4])
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=second.id,
+                                    memo="خطأ")
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.distributed_before, p.reserve_amount, p.max_amount), (30_000, 800, 7_200))
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
+                                    memo="خطأ")
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.from_date, p.distributed_before, p.reserve_amount, p.max_amount),
+                         (D[8], 0, 5_800, 32_200))                    # 58,000 - 20,000 - 5,800 of reserve
+        self.assertEqual(profit.preview(self.con, D[6]).max_amount, 25_000)
+        self.assertEqual(self.balances(), (20_000, 0, 0, 0))           # only the opening loss is left on 3200
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_a_period_without_a_result_has_nothing_left_after_a_full_distribution(self):
+        self.opening(-20_000)
+        self.trade()
+        self.dist(30_000)
+        self.post(D[5], "1310", "4110", 1_000)
+        self.post(D[5], "5210", "2110", 1_000)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=D[4])
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.period_net, p.max_amount), (0, 0))
+        with self.assertRaises(ProfitError):
+            self.dist(1, through=D[4])
+        self.assertEqual(self.accumulated(), 0)
+
+    def test_entries_and_balances_when_the_opening_loss_exceeds_the_first_profit(self):
+        self.opening(-5_000_000, cap=10_000_000)
+        self.post(D[8], "1110", "4110", 3_000_000)
+        self.close_and_lock(D[8], D[6])
+        self.shares()
+        p = profit.preview(self.con, D[6])
+        self.assertEqual((p.cumulative_net, p.max_amount), (3_000_000, 0))
+        with self.assertRaises(ProfitError):
+            self.dist(1)
+        journal = "SELECT count(*) FROM journal_entries WHERE source_type = 'profit_distribution'"
+        self.assertEqual(self.con.execute(journal).fetchone()[0], 0)
+        self.assertEqual(self.balances(), (5_000_000, 0, 0, 0))
+        self.post(D[5], "1310", "4110", 4_000_000)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key(), through_date=D[4])
+        self.assertEqual(profit.preview(self.con, D[4]).max_amount, 2_000_000)      # 7,000,000 - 5,000,000
+        done = self.dist(2_000_000, through=D[4])
+        accounts = dict(self.con.execute("SELECT id, current_account FROM partners"))
+        self.assertEqual(self.entry_lines(done.id), [("3200", 2_000_000, 0), (accounts[self.a], 0, 1_200_000),
+                                                     (accounts[self.b], 0, 800_000)])
+        self.assertEqual(self.balances(), (7_000_000, 0, 1_200_000, 800_000))
+        self.assertEqual(self.accumulated(), 0)
 
 
 if __name__ == "__main__":
