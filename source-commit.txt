@@ -1,0 +1,5 @@
+source_ref=fix/batchB-z4-cash-closing
+source_sha=2c99f41bfe4129b4130baa97a828f02bd8642353
+checkout_sha=64cecd87928038622ae0cfdae2d9647d9dbbf86d
+run_id=51676177509
+run_attempt=1
