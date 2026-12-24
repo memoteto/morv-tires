@@ -145,6 +145,7 @@ class RepairDialog(DocumentDraftDialog):
     def __init__(self, session, segment_id: int, parent=None):
         super().__init__("إصلاح القطعة وإعادتها للمخزون السليم", parent)
         self.session, self.segment_id, self.saved, self.previewed = session, segment_id, None, False
+        self.show_cost = session.can_see_cost()
         self.info = defective_view.origin(session.con, segment_id)
         self._key = uuid.uuid4().hex
         self.line: dd.RepairIn | None = None
@@ -199,17 +200,18 @@ class RepairDialog(DocumentDraftDialog):
             return
         cut = carried - kept
         self.line_model.reset_rows([(self.info["item"], ltr(self.info["dot"] or "—"), ltr(str(self.line.qty)),
-                                     ltr(fmt(carried)))])
+                                     ltr(fmt(carried)) if self.show_cost else "—")])
         self.columns.schedule()
-        for label, value in zip(self.total_labels, (kept, cut), strict=True):
-            label.setText(ltr(fmt(value)))
-        self.totals.show()
-        rows = [("المخزون السليم", ltr(fmt(kept)), "—")]
-        if cut:
-            rows.append(("خسارة انخفاض قيمة المخزون", ltr(fmt(cut)), "—"))
-        rows.append(("المخزون المعيب", "—", ltr(fmt(carried))))
-        self.journal_model.reset_rows(rows)
-        self.journal_table.columns.schedule()
+        if self.show_cost:
+            for label, value in zip(self.total_labels, (kept, cut), strict=True):
+                label.setText(ltr(fmt(value)))
+            self.totals.show()
+            rows = [("المخزون السليم", ltr(fmt(kept)), "—")]
+            if cut:
+                rows.append(("خسارة انخفاض قيمة المخزون", ltr(fmt(cut)), "—"))
+            rows.append(("المخزون المعيب", "—", ltr(fmt(carried))))
+            self.journal_model.reset_rows(rows)
+            self.journal_table.columns.schedule()
         self.summary.setText(f"جاهز للاعتماد · الكمية العائدة للمخزون السليم: {self.line.qty}")
         self.previewed = True
         self.post_btn.setEnabled(True)
@@ -329,8 +331,9 @@ class SupplierReturnDialog(_SegmentForm):
         except (PurchaseReturnError, ledger.LedgerError) as e:
             self.quote.setText(str(e))
             return
-        self.quote.setText(f"القيمة الدفترية: {ltr(fmt(q.book_total))} جنيه · التسوية المتوقعة مع المورد: "
-                           f"{ltr(fmt(q.default_settlement))} جنيه")
+        if self.session.can_see_cost():
+            self.quote.setText(f"القيمة الدفترية: {ltr(fmt(q.book_total))} جنيه · التسوية المتوقعة مع المورد: "
+                               f"{ltr(fmt(q.default_settlement))} جنيه")
 
     def save(self) -> None:
         line = self._line()

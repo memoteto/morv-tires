@@ -151,6 +151,46 @@ class DefectivePageTest(Stage1Base):
         _dialog, shown = opened(self.session)
         self.assertEqual(len(shown), 2)
 
+    def test_repair_dialog_hides_value_and_loss_without_the_cost_right_but_still_posts(self):
+        from morv.ui.defective_dialogs import RepairDialog
+        self.classify()
+
+        def reviewed(session):
+            dialog = self.keep(RepairDialog(session, self.seg))
+            self.fill(dialog)
+            dialog.qty.setText("1")
+            dialog.nrv.setText("1000.00")
+            dialog.review()
+            cells = [str(c) for row in dialog.line_model.rows + dialog.journal_model.rows for c in row]
+            return dialog, cells + [label.text() for label in dialog.total_labels]
+
+        dialog, cells = reviewed(self.reader("inventory.defective.dispose"))
+        self.assertFalse(dialog.session.can_see_cost())
+        self.assertEqual([c for c in cells if "." in c], [], "a cost figure is visible without the right")
+        self.assertTrue(dialog.totals.isHidden())
+        self.assertEqual(dialog.journal_model.rows, [])
+        self.assertTrue(dialog.post_btn.isEnabled())
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)                       # posting is unchanged
+        dialog, cells = reviewed(self.session)
+        self.assertTrue([c for c in cells if "." in c], "a cost viewer lost the figures")
+        self.assertFalse(dialog.totals.isHidden())
+        self.assertTrue(dialog.journal_model.rows)
+
+    def test_supplier_return_hides_value_and_settlement_without_the_cost_right(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from morv.ui.defective_dialogs import SupplierReturnDialog
+        quote = SimpleNamespace(book_total=95000, default_settlement=95000)
+        for session, visible in ((self.reader("inventory.defective.dispose"), False), (self.session, True)):
+            with self.subTest(visible=visible), mock.patch(
+                    "morv.ui.defective_dialogs.purchase_returns.preview_return", return_value=quote):
+                dialog = self.keep(SupplierReturnDialog(session, self.seg))
+                dialog.info = {**dialog.info, "supplier_id": 1}
+                dialog._update()
+                self.assertEqual("950.00" in dialog.quote.text(), visible)
+                self.assertEqual("التسوية المتوقعة" in dialog.quote.text(), visible)
+
     def test_filter_search_and_empty_state(self):
         page = self.page()
         page.set_filter("cosmetic")
