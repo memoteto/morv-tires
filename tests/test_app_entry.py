@@ -149,6 +149,7 @@ def drive_main(scenario: str) -> None:
     """Child process: run the real main() with its login screen scripted on the real event loop."""
     import gc
     import threading
+    import time
 
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
@@ -156,10 +157,11 @@ def drive_main(scenario: str) -> None:
     from shiboken6 import isValid
 
     from morv.app.main import main
-    from morv.infra import eir_worker
+    from morv.infra import backup_job, eir_worker
     from morv.ui import alert_feed, login, shell
+    from morv.ui.backup_runner import BackupRunner
 
-    logouts = 1 if scenario == "logout_cancel" else 2
+    logouts = 1 if scenario in ("logout_cancel", "logout_during_backup") else 2
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -176,7 +178,8 @@ def drive_main(scenario: str) -> None:
     def signed_in(n):
         found = [w for w in QApplication.topLevelWidgets()
                  if isinstance(w, shell.MainWindow) and w.isVisible()]
-        if not found:
+        backing_up = [r for r in found[0].findChildren(BackupRunner) if r.isRunning()] if found else []
+        if not found or (scenario == "logout_during_backup" and n == 1 and not backing_up):
             QTimer.singleShot(50, lambda: signed_in(n))
         elif n <= logouts:
             say("logout", n=n)
@@ -215,6 +218,8 @@ def drive_main(scenario: str) -> None:
 
     login.LoginDialog.exec = scripted_exec
     eir_worker.Preparer.start = lambda self: None       # no helper process in a test
+    if scenario == "logout_during_backup":
+        backup_job.run_scheduled_alone = lambda *args, **kwargs: (time.sleep(2.5), ["slow"])[1]
     give_up(120, "watchdog")
     code = main(["morv"])
     say("returned", code=code)
@@ -287,3 +292,18 @@ class RealMainFlowTest(unittest.TestCase):
         self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
                           "returned:0"], run.trace, run.report())
         self.assertEqual(0, run.code, run.report())
+
+    def test_every_log_out_releases_its_window_and_alert_feed(self):
+        run = self.run_child("logout")
+        settled = run.event("settled")
+        counts = {key: settled[key] for key in ("windows", "feeds", "timers")}
+        self.assertEqual({"windows": 1, "feeds": 1, "timers": 1}, counts, run.report())
+        self.assertNotRegex(run.stderr, r"Traceback|already deleted|Error calling Python override",
+                            run.report())
+
+    def test_logging_out_while_the_scheduled_backup_runs_waits_for_it(self):
+        run = self.run_child("logout_during_backup")
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:accepted", "settled",
+                          "returned:0"], run.trace, run.report())
+        self.assertEqual(0, run.code, run.report())
+        self.assertNotIn("Destroyed while thread", run.stderr)

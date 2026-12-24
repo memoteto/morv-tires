@@ -242,14 +242,16 @@ def _run(argv, license_gate) -> int:
     from PySide6.QtCore import QLocale, QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QDialog
+    from shiboken6 import isValid
 
     from morv import APP_NAME
     from morv.infra import backup, eir_cache, eir_worker, keystore, setup, users, vault
-    from morv.ui import theme
+    from morv.ui import theme, workers
     from morv.ui.login import LoginDialog
     from morv.ui.session import Session
     from morv.ui.setup_wizard import SetupWizard
     from morv.ui.shell import MainWindow
+    from morv.ui.widgets import dispose
     _mark(log, "imports_done")
 
     QLocale.setDefault(QLocale("en_US"))   # Latin digits whatever the system locale
@@ -348,7 +350,19 @@ def _run(argv, license_gate) -> int:
         app.setQuitOnLastWindowClosed(False)
         win.close()
         state["window"] = None
-        QTimer.singleShot(0, show_login)
+        QTimer.singleShot(0, lambda: back_to_login(win))
+
+    def release_window(window) -> None:
+        """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
+        runner = state.pop("runner", None)
+        if runner is not None and isValid(runner):
+            runner.wait()
+        workers.wait_all()
+        dispose(window, app)
+
+    def back_to_login(closed_window) -> None:
+        release_window(closed_window)       # runs outside the slot that asked to log out
+        show_login()
 
     def show_login() -> bool:
         """False when the login was cancelled; start-up then skips the event loop."""
@@ -373,6 +387,8 @@ def _run(argv, license_gate) -> int:
         return True
 
     def _scheduled(window, session) -> None:
+        if state["window"] is not window:       # logged out before the first scheduled backup
+            return
         from morv.ui.backup_runner import BackupRunner
         runner = BackupRunner(session.user.username, window, license_gate=license_gate)
         state["runner"] = runner
@@ -386,15 +402,7 @@ def _run(argv, license_gate) -> int:
             window.refresh_health()
 
     code = app.exec() if show_login() else 0
-    from morv.ui import workers
-    from morv.ui.widgets import dispose
-    runner = state.get("runner")
-    if runner is not None:
-        from shiboken6 import isValid
-        if isValid(runner):
-            runner.wait()
-    workers.wait_all()
-    dispose(state.get("window"), app)
+    release_window(state["window"])
     state["window"] = None
     state["eir"].stop()
     if state["con"]:
