@@ -121,6 +121,21 @@ class CustomerTermsDialogTest(unittest.TestCase):
         self.assertEqual(after.address, "عنوان جديد")
         self.assertEqual(terms(after), (12550, 400, "wholesale"))
 
+    def test_manager_editing_another_field_keeps_credit_days_above_the_box_default_range(self):
+        from PySide6.QtWidgets import QDialog
+
+        from morv.infra import customers, users
+
+        stored = self.stored(credit_days=400)
+        dlg = self.dialog(self.admin, stored)
+        self.assertEqual(dlg.days.value(), 400)
+        dlg.address.setText("عنوان جديد")
+        dlg.save()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(customers.get(self.con, stored.id).credit_days, 400)
+        detail = [r for r in users.audit_rows(self.con, 1000) if r[3] == "customer.update"][0][6]
+        self.assertNotIn("مدة السداد", detail)
+
     def test_cashier_creates_with_the_defaults_through_the_dialog(self):
         from PySide6.QtWidgets import QDialog
 

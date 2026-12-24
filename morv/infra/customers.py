@@ -118,16 +118,15 @@ def _guard_credit_terms(con, by, c: Customer, stored: Customer | None = None) ->
         raise CustomerError("تحديد حد الآجل ومدته وفئة السعر من صلاحية المدير فقط")
 
 
-def _new_terms_detail(c: Customer) -> str:
-    """Audit text for the credit terms a new card sets away from the defaults, limit last."""
-    base = Customer(None, "", "")
+def _terms_detail(old: Customer, new: Customer) -> str:
+    """Audit text for the credit terms that differ between two cards; the limit stays last."""
     detail = ""
-    if c.price_level != base.price_level:
-        detail += f" · فئة السعر {LEVELS[base.price_level]} → {LEVELS[c.price_level]}"
-    if c.credit_days != base.credit_days:
-        detail += f" · مدة السداد {base.credit_days} → {c.credit_days}"
-    if c.credit_limit != base.credit_limit:
-        detail += f" · حد الآجل {base.credit_limit} → {c.credit_limit}"
+    if old.price_level != new.price_level:
+        detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[new.price_level]}"
+    if old.credit_days != new.credit_days:
+        detail += f" · مدة السداد {old.credit_days} → {new.credit_days}"
+    if old.credit_limit != new.credit_limit:
+        detail += f" · حد الآجل {old.credit_limit} → {new.credit_limit}"
     return detail
 
 
@@ -154,7 +153,7 @@ def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
         except EmailError as e:
             raise CustomerError(str(e)) from e
         audit(con, by, "customer.create", "customer", c.id,
-              f"{c.name} · {c.mobile}" + _new_terms_detail(c))
+              f"{c.name} · {c.mobile}" + _terms_detail(Customer(None, "", ""), c))
         whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
@@ -184,17 +183,11 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
              c.tax_id.strip() or None, c.notes.strip() or None, int(c.whatsapp_ok), c.id))
         _save_vehicles(con, c.id, c.vehicles)
         detail = f"{c.name}"
-        if old.price_level != c.price_level:
-            detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[c.price_level]}"
         if old.mobile != c.mobile:
             detail += f" · الموبايل {old.mobile} → {c.mobile}"
         if old.national_id != c.national_id:
             detail += " · تغيير الرقم القومي"
-        if old.credit_days != c.credit_days:
-            detail += f" · مدة السداد {old.credit_days} → {c.credit_days}"
-        # The credit limit stays the last part: the audit screen formats it as money from there
-        if old.credit_limit != c.credit_limit:
-            detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
+        detail += _terms_detail(old, c)
         try:
             email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok,
                                  expected=expected_email, confirmed=email_confirmed)
