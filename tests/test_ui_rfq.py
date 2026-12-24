@@ -107,7 +107,7 @@ class RfqUiTest(unittest.TestCase):
             for label, target in (('field', editor), ('button', apply_button)):
                 with self.subTest(dialog=name, focus=label):
                     accepted = []
-                    child.accepted.connect(lambda: accepted.append(1))
+                    child.accepted.connect(lambda log=accepted: log.append(1))
                     child.setResult(0)
                     child.show()
                     child.activateWindow()
