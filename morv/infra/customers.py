@@ -7,10 +7,11 @@ from morv.core.text import norm_ar
 from morv.core.email_policy import EmailError
 from morv.infra import email_contacts, whatsapp_consents
 from morv.infra.db.connection import transaction
-from morv.infra.users import audit, require
+from morv.infra.users import audit, is_active_manager, require
 
 TYPES = {"individual": "فرد", "workshop": "ورشة / مركز صيانة", "company": "شركة / أسطول", "trader": "تاجر"}
 LEVELS = {"retail": "قطاعي", "wholesale": "جملة", "super": "جملة الجملة"}
+_CREDIT_TERMS = ("credit_limit", "credit_days", "price_level")
 
 
 class CustomerError(ValueError):
@@ -108,11 +109,34 @@ def _save_vehicles(con, customer_id: int, vehicles: list) -> None:
              v.tire_rear.strip().upper() or None, v.battery.strip() or None, v.odometer))
 
 
+def _guard_credit_terms(con, by, c: Customer, stored: Customer | None = None) -> None:
+    """Only an active manager changes credit terms; others keep the stored or default ones."""
+    if is_active_manager(con, by):
+        return
+    base = stored or Customer(None, "", "")
+    if any(getattr(c, name) != getattr(base, name) for name in _CREDIT_TERMS):
+        raise CustomerError("تحديد حد الآجل ومدته وفئة السعر من صلاحية المدير فقط")
+
+
+def _new_terms_detail(c: Customer) -> str:
+    """Audit text for the credit terms a new card sets away from the defaults, limit last."""
+    base = Customer(None, "", "")
+    detail = ""
+    if c.price_level != base.price_level:
+        detail += f" · فئة السعر {LEVELS[base.price_level]} → {LEVELS[c.price_level]}"
+    if c.credit_days != base.credit_days:
+        detail += f" · مدة الآجل {base.credit_days} → {c.credit_days}"
+    if c.credit_limit != base.credit_limit:
+        detail += f" · حد الآجل {base.credit_limit} → {c.credit_limit}"
+    return detail
+
+
 def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
     require(con, by, "customers.manage", CustomerError)
     if type(whatsapp_consent) is bool:
         c.whatsapp_ok = whatsapp_consent
     _clean(c)
+    _guard_credit_terms(con, by, c)
     dup = _duplicate(con, c.mobile, None)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
@@ -129,7 +153,8 @@ def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
             email_contacts.apply(con, by, "customer", c.id, c.email, c.email_ok, creating=True)
         except EmailError as e:
             raise CustomerError(str(e)) from e
-        audit(con, by, "customer.create", "customer", c.id, f"{c.name} · {c.mobile}")
+        audit(con, by, "customer.create", "customer", c.id,
+              f"{c.name} · {c.mobile}" + _new_terms_detail(c))
         whatsapp_consents.apply_card(con, by, "customer", c.id, whatsapp_consent)
     return get(con, c.id)
 
@@ -141,6 +166,7 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
         c.whatsapp_ok = whatsapp_consent
     _clean(c)
     old = get(con, c.id)
+    _guard_credit_terms(con, by, c, old)
     dup = _duplicate(con, c.mobile, c.id)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
@@ -160,6 +186,8 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
         detail = f"{c.name}"
         if old.price_level != c.price_level:
             detail += f" · فئة السعر {LEVELS[old.price_level]} → {LEVELS[c.price_level]}"
+        if old.credit_days != c.credit_days:
+            detail += f" · مدة الآجل {old.credit_days} → {c.credit_days}"
         if old.credit_limit != c.credit_limit:
             detail += f" · حد الآجل {old.credit_limit} → {c.credit_limit}"
         try:
