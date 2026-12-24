@@ -967,6 +967,17 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
         raise RestoreRecordError(f"استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: {e}") from e
 
 
+def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -> tuple[Path, bool]:
+    """Writes the safety copy of the live data and says whether it reads back as a faithful, usable copy."""
+    if encrypted:
+        safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
+        vault.seal(db, safety, dek, ring, {"kind": "safety"})
+        return safety, vault.opens_with(safety, dek)
+    safety = sdir / f"morv_tires_{stamp}_safety.db"
+    private_files.copy_plain(db, safety, metadata=True)
+    return safety, _sha256(safety) == _sha256(db)           # The way back, even if the live data are themselves damaged
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
                  *, license_gate: LicenseGate | None = None, by: User | None = None) -> Path | None:
     license_gate = resolve_license_gate(db_path, license_gate)
@@ -1005,15 +1016,11 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
                 _keep_damaged(db, stamp)
             elif _has_users(db):                           # A database with no users is a new device: no safety copy needed
                 sdir = private_files.directory(db.parent / "backups")
-                if encrypted:
-                    safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
-                    vault.seal(db, safety, dek, ring, {"kind": "safety"})
-                    sealed = vault.opens_with(safety, dek)
-                else:
-                    safety = sdir / f"morv_tires_{stamp}_safety.db"
-                    private_files.copy_plain(db, safety, metadata=True)
-                    sealed = verify_db_file(safety)[0]
-                if not sealed:                             # The way back must be readable before the live data are replaced
+                safety, sealed = _save_safety(db, sdir, stamp, encrypted, dek, ring)
+                if not sealed:                             # One fresh copy; both files stay for diagnosis
+                    safety, sealed = _save_safety(db, sdir, datetime.now().strftime("%Y%m%d_%H%M%S_%f"),
+                                                  encrypted, dek, ring)
+                if not sealed:
                     raise BackupError(_SAFETY_UNVERIFIED)
             for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
                 f.unlink(missing_ok=True)
