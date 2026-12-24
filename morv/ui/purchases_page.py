@@ -172,7 +172,7 @@ class PurchasesListPage(ListPage):
         self.reload(keep_id=self.current_id)
 
     def can_view(self, con=None) -> bool:
-        return self.session.can_read("purchases.post", con) or self.session.can("items.cost_view", con)
+        return self.session.can_see_cost(con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
