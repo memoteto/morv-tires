@@ -1,4 +1,6 @@
 """Stock valuation, expenses, collections, purchases and sale returns reports."""
+from datetime import date
+
 from morv.core.sales_rules import Payment
 from morv.infra import customer_receipts, ledger, reports, sale_returns
 from morv.infra.db.connection import transaction
@@ -70,7 +72,7 @@ class CollectionsTest(_Shop):
         self.assertIn("يطابق الدفتر", t.subtitle)
         customer_receipts.reverse_receipt(self.con, self.admin, request_key=self.key("rv"), receipt_id=first.id,
                                           reason="خطأ")
-        net = reports.collections(self.con, "2026-11-01", "2026-12-31")
+        net = reports.collections(self.con, "2026-11-01", date.today().isoformat())   # reversal is dated today
         self.assertEqual(net.rows[-1][1][4], 20000)
         self.assertIn("يطابق الدفتر", net.subtitle)
 
