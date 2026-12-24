@@ -6,6 +6,7 @@ import statistics
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -37,7 +38,7 @@ SCENARIOS = {
     "suspended": lambda r, c: r.build(c, "suspended", START, END),
     "vat": lambda r, c: r.build(c, "vat", START, END),
     "vat_differences": lambda r, c: r.build(c, "vat_differences", START, END),
-    "item_card": lambda r, c: r.build(c, "item_card", START, END, str(c.execute(
+    "item_card": lambda r, c: r.build(c, "item_card", START, date.today().isoformat(), str(c.execute(
         "SELECT item_id FROM stock_movements GROUP BY item_id ORDER BY count(*) DESC, item_id LIMIT 1").fetchone()[0])),
     "credit_aging": lambda r, c: r.build(c, "credit_aging", START, END),
     "aging": lambda r, c: r.build(c, "aging", START, "2026-12-05"),
