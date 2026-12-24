@@ -941,8 +941,16 @@ class CollectPage(QWidget):
         else:
             self._request_key = uuid.uuid4().hex   # a fresh key for the next collection on this screen
             self.notice.show_message("")
-            self.reload()
-            self.amount.clear()     # no pre-filled amount: a double click must not collect the next instalment too
+            self.view_data = None     # the previous balance is invalid after a committed collection
+            try:
+                self.reload()
+            except Exception as e:
+                self.view_data = None
+                self.notice.show_message(
+                    f"تم التحصيل؛ تعذّر تحديث الرصيد ({type(e).__name__}). ارجع للقائمة وأعد فتح العقد.", "warn")
+                return
+            finally:
+                self.amount.clear()     # a new collection requires deliberate input even if refresh failed
             notify(self, "تم التحصيل بنجاح")
             if print_after:
                 from morv.infra import shop

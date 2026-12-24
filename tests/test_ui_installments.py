@@ -720,6 +720,83 @@ class InstallmentsUiTest(unittest.TestCase):
         self.assertEqual(page.amount.text(), "")
         self.assertFalse(page.collect_btn.isEnabled())
 
+    def test_committed_collection_with_failed_refresh_cannot_be_repeated(self):
+        import sqlite3
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import installment_view
+
+        p, form = self.opened_form()
+        form.down.setText("2000.00")
+        form.national_id.setText(NID)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        cid = form.posted.id
+        p.open_collect(cid)
+        page = p.collect_page
+        p.show()
+        self.addCleanup(p.hide)
+        first = page.view_data.next_due[1]
+        before = page.view_data.remaining_total
+        left = Qt.MouseButton.LeftButton
+        real_view = installment_view.collection_view
+        refresh_failed = False
+
+        def refresh(*args, **kwargs):
+            nonlocal refresh_failed
+            if not refresh_failed:
+                refresh_failed = True
+                raise sqlite3.OperationalError("database is locked")
+            return real_view(*args, **kwargs)
+
+        with patch("morv.ui.installments_page.notify"), patch.object(
+                installment_view, "collection_view", side_effect=refresh):
+            QTest.mousePress(page.collect_btn, left)
+            QTest.mouseRelease(page.collect_btn, left)
+            QTest.mouseDClick(page.collect_btn, left)
+            QTest.mouseRelease(page.collect_btn, left)
+            self.app.processEvents()
+
+        def posted():
+            return [tuple(row) for row in self.con.execute(
+                "SELECT id, amount, journal_entry_id FROM installment_payments WHERE contract_id=? ORDER BY id",
+                (cid,))]
+
+        rows = posted()
+        self.assertEqual([row[1] for row in rows], [first])
+        self.assertIsNone(page.view_data)
+        self.assertEqual(page.amount.text(), "")
+        self.assertIn("تم التحصيل", page.notice.text())
+        self.assertIn("تعذّر تحديث الرصيد", page.notice.text())
+        self.assertFalse(page.collect_btn.isEnabled())
+        self.assertFalse(page.print_btn.isEnabled())
+        page.amount.setText("100.00")
+        self.assertFalse(page.collect_btn.isEnabled())
+        self.assertFalse(page.print_btn.isEnabled())
+        page.collect()
+        QTest.mouseClick(page.print_btn, left)
+        self.assertEqual(posted(), rows)
+
+        # Reopen via the normal screen route; an intentional new payment must still work.
+        p.back_to_list(keep_id=cid)
+        p.open_collect(cid)
+        page = p.collect_page
+        self.assertEqual(page.view_data.remaining_total, before - first)
+        page.amount.setText("100.00")
+        self.assertTrue(page.collect_btn.isEnabled())
+        with patch("morv.ui.installments_page.notify"):
+            QTest.mouseClick(page.collect_btn, left)
+        self.assertEqual([row[1] for row in posted()], [first, 10000])
+        self.assertEqual(page.view_data.remaining_total, before - first - 10000)
+        for payment_id, amount, journal_id in posted():
+            lines = self.con.execute(
+                "SELECT account_code,debit,credit FROM journal_lines WHERE entry_id=?", (journal_id,))
+            self.assertEqual({tuple(line) for line in lines}, {("1110", amount, 0), ("1320", 0, amount)})
+            self.assertEqual(self.con.execute(
+                "SELECT sum(amount) FROM installment_payment_lines WHERE payment_id=?", (payment_id,)).fetchone()[0],
+                amount)
+
     def test_collection_financial_rows_share_aligned_columns(self):
         from PySide6.QtCore import QEvent, QPoint, QRect, Qt
         from PySide6.QtWidgets import QLabel
