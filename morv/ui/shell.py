@@ -57,7 +57,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session, app: QApplication):
         super().__init__()
         self.session = session
-        con = self.con = session.con
+        con = session.con
         self.app = app
         self.dark = settings.get(con, "ui.theme", "light") == "dark"
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -116,6 +116,11 @@ class MainWindow(QMainWindow):
         self.alert_feed = feed_for(self.session, self)
         self.alert_feed.changed.connect(self._alert_count_changed)
         self.alert_feed.refresh()
+
+    @property
+    def con(self):
+        """A failed restore swaps the session's connection; a copy kept here would be closed."""
+        return self.session.con
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -537,7 +542,7 @@ class MainWindow(QMainWindow):
 
     def apply_theme(self) -> dict:
         family = settings.get(self.con, "ui.font_family", theme.DEFAULT_FONT)
-        size = int(settings.get(self.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        size = theme.saved_font_size(settings.get(self.con, "ui.font_size"))
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
