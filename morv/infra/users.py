@@ -151,6 +151,17 @@ def _guard_manager_scope(con, by: User, target: User | None = None, new_role: st
             _guard_permission_grant(con, by, perm)
 
 
+def _guard_password_reset(con, by: User, target: User) -> None:
+    """Refuse a reset for a user whose saved rights or caps exceed the acting delegate's own."""
+    if is_active_manager(con, by):
+        return
+    for perm in configured_permissions(con, target):
+        try:
+            _guard_permission_grant(con, by, perm, configured_permission_limit(con, target, perm))
+        except AuthError as error:
+            raise AuthError("لا يمكن تعيين كلمة مرور لمستخدم صلاحياته أعلى من صلاحياتك") from error
+
+
 def set_active(con, by: User, user_id: int, active: bool) -> None:
     with transaction(con):
         require(con, by, "users.manage", AuthError)
@@ -261,7 +272,9 @@ def set_password(con, by: User, user_id: int, new_password: str, must_change: bo
     with transaction(con):
         if by is None or by.id != user_id:
             require(con, by, "users.manage")
-            _guard_manager_scope(con, by, get_user(con, user_id))
+            target = get_user(con, user_id)
+            _guard_manager_scope(con, by, target)
+            _guard_password_reset(con, by, target)
         elif not get_user(con, by.id).active:
             raise AuthError("الحساب موقوف")
         con.execute("UPDATE users SET pw_hash=?, must_change_pw=?, failed_count=0, locked_until=NULL WHERE id=?",

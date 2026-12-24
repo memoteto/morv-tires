@@ -218,7 +218,12 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(self.invoices(), 0)
 
     def test_engine_permission_enforced_even_if_ui_bypassed(self):
-        dlg = self.dialog(self.cashier_session)
+        from morv.ui.purchases_page import PurchaseForm
+        stack = self.page(self.cashier_session)
+        stack.open_form()
+        self.assertIsNone(stack.form_page)             # the page itself refuses without the right
+        dlg = self.destroy_on_cleanup(PurchaseForm(self.cashier_session, stack))   # the bypass
+        dlg._pick_supplier(self.sup, "مورد وهمي", "01000000001")
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_no.setText("S-1")
         dlg.post()

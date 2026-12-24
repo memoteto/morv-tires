@@ -224,11 +224,33 @@ def save_print(con, by, data: Shop) -> Shop:
     return _save_section(con, by, data, _clean_print, _PRINT_TEXT, _PRINT_FLAGS, "printing")
 
 
-def save_logo(src_path) -> Path:
+def save_logo(con, by, src_path) -> Path:
+    """Copy to a temp name, commit the audit line, then swap: the shop never points at a half-written file."""
     dest = paths.data_dir() / LOGO_FILE
-    shutil.copyfile(src_path, dest)
+    temp = dest.with_name(dest.name + ".new")
+    try:
+        shutil.copyfile(src_path, temp)
+        with transaction(con):
+            require(con, by, "settings.edit", ShopError)
+            audit(con, by, "shop.logo", detail="تغيير الشعار")
+        temp.replace(dest)
+    finally:
+        temp.unlink(missing_ok=True)
     return dest
 
 
-def remove_logo() -> None:
-    (paths.data_dir() / LOGO_FILE).unlink(missing_ok=True)
+def remove_logo(con, by) -> None:
+    dest = paths.data_dir() / LOGO_FILE
+    parked = dest.with_name(dest.name + ".old")
+    try:
+        dest.replace(parked)
+    except FileNotFoundError:
+        return
+    try:
+        with transaction(con):
+            require(con, by, "settings.edit", ShopError)
+            audit(con, by, "shop.logo", detail="إزالة الشعار")
+    except BaseException:
+        parked.replace(dest)
+        raise
+    parked.unlink(missing_ok=True)

@@ -16,10 +16,6 @@ MOVE_LABELS = {"receipt": "استلام", "issue": "صرف", "return": "مرتج
                "opening_out": "عكس رصيد افتتاحي"}
 
 
-def _cost_ok(session, con=None) -> bool:
-    return session.can_read("purchases.post", con) or session.can("items.cost_view", con)
-
-
 class LotsPage(ListPage):
     cache_column_widths = True
     title = "الدفعات (DOT)"
@@ -45,7 +41,7 @@ class LotsPage(ListPage):
     def fetch(self, con, query, filter_key, offset):
         rows = stock_view.lots(con, query, in_stock_only=filter_key != "all", offset=offset,
                                old_only=filter_key == "old_dot")
-        if _cost_ok(self.session, con):
+        if self.session.can_see_cost(con):
             return rows
         return [r[:8] + (None,) for r in rows]
 
@@ -122,12 +118,12 @@ class StockPage(ListPage):
     ]
 
     def can_edit(self) -> bool:
-        return _cost_ok(self.session)
+        return self.session.can_see_cost()
 
     def extra_actions(self) -> list:
         self.match_btn = self.history_btn = None
         actions = []
-        if _cost_ok(self.session):
+        if self.session.can_see_cost():
             self.match_btn = QPushButton("تشغيل المطابقة")
             self.match_btn.clicked.connect(self.run_match)
             actions.append(self.match_btn)
@@ -139,14 +135,14 @@ class StockPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         rows = stock_view.summary(con, query, filter_key, offset=offset)
-        if _cost_ok(self.session, con):
+        if self.session.can_see_cost(con):
             return rows
         return [r[:6] + (None,) + r[7:] for r in rows]
 
     def total(self) -> str:
         qty, value = stock_view.totals(self.session.con)
         text = f"إجمالي الرصيد: {qty}"
-        return text + f" · القيمة الدفترية: {fmt(value)} جنيه" if _cost_ok(self.session) else text
+        return text + f" · القيمة الدفترية: {fmt(value)} جنيه" if self.session.can_see_cost() else text
 
     def build_preview(self, row_id: int) -> None:
         row = next(r for r in self.model.rows if r[0] == row_id)
@@ -158,7 +154,7 @@ class StockPage(ListPage):
         self.summary_section("تفاصيل الدفعات (LOT)", "tire")
         lots = [lot for lot in inventory.list_lots(self.session.con, row_id) if lot[5] > 0]
         if lots:
-            if _cost_ok(self.session):
+            if self.session.can_see_cost():
                 self.summary_table(
                     ["DOT / مرجع الدفعة", "المتبقي", "تكلفة الشراء"],
                     [(f"{ltr(dot) if dot else '—'}\n{ltr(ref)}",
