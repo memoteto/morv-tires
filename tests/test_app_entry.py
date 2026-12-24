@@ -249,7 +249,9 @@ def drive_main(scenario: str) -> None:
     def signed_in(n):
         found = [w for w in QApplication.topLevelWidgets()
                  if isinstance(w, shell.MainWindow) and w.isVisible()]
-        backing_up = [r for r in found[0].findChildren(BackupRunner) if r.isRunning()] if found else []
+        backing_up = []
+        if found:
+            backing_up = [r for r in found[0].findChildren(BackupRunner) if r.isRunning()]
         if not found or (scenario == "logout_during_backup" and n == 1 and not backing_up):
             QTimer.singleShot(50, lambda: signed_in(n))
         elif n <= logouts:
