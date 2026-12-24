@@ -51,7 +51,10 @@ class CustomerTermsDialogTest(unittest.TestCase):
         from morv.infra import customers
         from morv.infra.customers import Customer
 
+        days = terms.pop("credit_days", 0)
         made = customers.create(self.con, self.admin, Customer(None, "عميل وهمي", "01000000031", **terms))
+        # Older data may exceed the engine ceiling, so the value is written directly
+        self.con.execute("UPDATE customers SET credit_days=? WHERE id=?", (days, made.id))
         return customers.get(self.con, made.id)
 
     def test_the_three_fields_follow_the_manager_gate(self):
