@@ -5,6 +5,7 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
+from morv.core.text import ltr
 from morv.infra import cash_closing, income_statement, ledger, period_lock, safe_count, treasury, users
 from morv.infra.cash_closing import ClosingError
 from morv.infra.db.bootstrap import open_main_db
@@ -104,6 +105,14 @@ class PeriodLockTest(unittest.TestCase):
         with self.assertRaisesRegex(ClosingError, "مقفلة"):
             cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=latest[0], memo="خطأ")
         self.assertEqual((self.written(), cash_closing.latest_closing(self.con)), (before, latest))
+
+    def test_the_cancel_refusal_isolates_both_of_its_dates_for_a_right_to_left_label(self):
+        self.close_till(D[4])
+        self.lock(D[3])
+        latest = cash_closing.latest_closing(self.con)
+        with self.assertRaises(ClosingError) as refused:
+            cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=latest[0], memo="خطأ")
+        self.assertIn(f"بتاريخ {ltr(D[4])} داخل فترة مالية مقفلة حتى {ltr(D[3])}", str(refused.exception))
 
     def test_cancelling_a_closing_with_a_difference_inside_the_lock_is_refused(self):
         book = cash_closing.book_snapshot(self.con)[1]

@@ -1,11 +1,12 @@
 """Belated closing of a stranded till day: only there, with lock, sequence, earlier closings and audit intact."""
+import re
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from morv.core.text import ltr
+from morv.core.text import LRI, PDI, ltr
 from morv.infra import (business_alerts, cash_closing, dashboard_view, ledger, period_lock, profit, safe_count,
                         treasury, users)
 from morv.infra.cash_closing import ClosingError
@@ -23,6 +24,14 @@ def day(n: int) -> str:
 TODAY = day(0)
 # first closing, second closing, the stranded day, a quiet day, the newest closing by date
 A, B, C, H, E = day(9), day(8), day(7), day(6), day(5)
+
+
+def assert_dates_isolated(case, message: str, *dates: str) -> None:
+    """In a right-to-left label a bare ISO date reads reversed, so each must sit inside an isolate."""
+    for shown in dates:
+        case.assertIn(ltr(shown), message)
+    bare = re.sub(f"{LRI}[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}{PDI}", "", message)
+    case.assertEqual(re.findall("[0-9]{4}-[0-9]{2}-[0-9]{2}", bare), [], message)
 
 
 class BelatedFixture:
@@ -150,6 +159,17 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
                 with self.assertRaisesRegex(ClosingError, message):
                     self.close(when)
                 self.assertEqual(self.written(), before)
+
+    def test_dates_in_the_refusals_are_isolated_for_a_right_to_left_label(self):
+        for when, shown in ((B, B), (E, E), (day(10), A), (H, H)):
+            with self.subTest(when=when):
+                with self.assertRaises(ClosingError) as refused:
+                    self.close(when)
+                assert_dates_isolated(self, str(refused.exception), shown)
+        with patch.object(profit, "latest_distribution", return_value=(1, "PD-1", E, 100_000, 0)):
+            with self.assertRaises(ClosingError) as refused:
+                self.close(C)
+        assert_dates_isolated(self, str(refused.exception), E)
 
     def test_a_day_after_the_newest_closing_still_closes_in_the_ordinary_way(self):
         done = self.close(day(4))

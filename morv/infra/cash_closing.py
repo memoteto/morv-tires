@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from morv.core.text import ltr
 from morv.infra import ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -128,7 +129,7 @@ def refuse_locked(con: sqlite3.Connection, day: str, cancelling: str | None = No
     locked = ledger.locked_through(con)
     if locked and day <= locked:
         if cancelling:
-            raise ClosingError(f"{cancelling} بتاريخ {day} داخل فترة مالية مقفلة حتى {locked}؛ "
+            raise ClosingError(f"{cancelling} بتاريخ {ltr(day)} داخل فترة مالية مقفلة حتى {ltr(locked)}؛ "
                                "افتح آخر قفل أولًا ثم ألغِه")
         raise ClosingError(f"التاريخ داخل فترة مالية مقفلة حتى {locked}")
 
@@ -138,14 +139,14 @@ def _require_stranded(con: sqlite3.Connection, day: str, last: str) -> None:
     from morv.infra import profit        # imported late: profit reaches this module through period_lock
     dates = [d for d, _ in _live_closings(con)]
     if day in dates:
-        raise ClosingError(f"التاريخ {day} مُقفل بالفعل")
+        raise ClosingError(f"التاريخ {ltr(day)} مُقفل بالفعل")
     if day < min(dates):
-        raise ClosingError(f"التاريخ يسبق أول إقفال معتمد ({min(dates)}) وقد عُدّ فيه")
+        raise ClosingError(f"التاريخ يسبق أول إقفال معتمد ({ltr(min(dates))}) وقد عُدّ فيه")
     if day not in coverage(con, last).missing_days:
-        raise ClosingError(f"لا حركة صندوق بتاريخ {day} فلا يحتاج إقفالًا")
+        raise ClosingError(f"لا حركة صندوق بتاريخ {ltr(day)} فلا يحتاج إقفالًا")
     distributed = profit.latest_distribution(con)
     if distributed and day <= distributed[2]:
-        raise ClosingError(f"لا يُقفل تاريخ داخل فترة وُزّعت أرباحها (آخر توزيع حتى {distributed[2]})")
+        raise ClosingError(f"لا يُقفل تاريخ داخل فترة وُزّعت أرباحها (آخر توزيع حتى {ltr(distributed[2])})")
 
 
 def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, memo: str | None) -> Closed:
