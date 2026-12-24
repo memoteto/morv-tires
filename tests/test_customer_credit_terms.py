@@ -109,7 +109,7 @@ class CashierTermsTest(_Shop):
         self.assertEqual((after.address, after.notes), ("عنوان وهمي", "ملاحظة وهمية"))
         self.assertEqual(self.terms(stored.id), SET)
         detail = self.detail("customer.update", stored.id)
-        for label in ("فئة السعر", "مدة الآجل", "حد الآجل"):
+        for label in ("فئة السعر", "مدة السداد", "حد الآجل"):
             self.assertNotIn(label, detail)
 
     def test_no_other_permission_unlocks_the_terms(self):
@@ -143,7 +143,7 @@ class TermsAuditTest(_Shop):
         made = customers.create(self.con, self.admin, self.card())
         customers.update(self.con, self.admin, replace(made, **SET))
         detail = self.detail("customer.update", made.id)
-        self.assertIn("مدة الآجل 0 → 30", detail)
+        self.assertIn("مدة السداد 0 → 30", detail)
         self.assertIn("حد الآجل 0 → 250000", detail)
         self.assertIn("قطاعي → جملة", detail)
 
@@ -151,7 +151,7 @@ class TermsAuditTest(_Shop):
         made = customers.create(self.con, self.admin, self.card(**SET))
         customers.update(self.con, self.admin, replace(customers.get(self.con, made.id), credit_days=10))
         detail = self.detail("customer.update", made.id)
-        self.assertIn("مدة الآجل 30 → 10", detail)
+        self.assertIn("مدة السداد 30 → 10", detail)
         self.assertNotIn("حد الآجل", detail)
         self.assertNotIn("فئة السعر", detail)
 
@@ -167,12 +167,12 @@ class TermsAuditTest(_Shop):
     def test_create_audit_records_only_the_non_default_terms(self):
         days_only = customers.create(self.con, self.admin, self.card(credit_days=30))
         detail = self.detail("customer.create", days_only.id)
-        self.assertIn("مدة الآجل 0 → 30", detail)
+        self.assertIn("مدة السداد 0 → 30", detail)
         self.assertNotIn("حد الآجل", detail)
         self.assertNotIn("فئة السعر", detail)
         every = customers.create(self.con, self.admin, self.card(**SET))
         detail = self.detail("customer.create", every.id)
-        for part in ("فئة السعر قطاعي → جملة", "مدة الآجل 0 → 30", "حد الآجل 0 → 250000"):
+        for part in ("فئة السعر قطاعي → جملة", "مدة السداد 0 → 30", "حد الآجل 0 → 250000"):
             self.assertIn(part, detail)
         self.assertRegex(detail, r"حد الآجل \d+ → \d+$")
 
