@@ -1,4 +1,5 @@
 """Backup engine: encrypted copies, retention, USB, restore test and real restore."""
+import errno
 import hashlib
 import json
 import os
@@ -40,7 +41,13 @@ STALE_DAYS = 2
 OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machine
 OFF_DEVICE_LOST_DAYS = 14      # past this the shop counts as having no off-device copy at all
 _NAME = re.compile(r"^morv_tires_(\d{8})_(\d{6})_\d+_([a-z_]+)\.(db|mtb)$")
-_TEMP_NAME = re.compile(r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm)?|part)$")
+_TEMP_NAME = re.compile(
+    r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm)?|part(?:\.part)?)$")
+CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة السابقة باقية سليمة"
+CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
+CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
+_USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
+_MARK_SKIPPED = frozenset({"settings", "backup_runs"})   # Written by the backup itself, not by shop work
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
@@ -275,6 +282,38 @@ def _snapshot(con, dest: Path) -> None:
         target.close()
 
 
+def _data_mark(con) -> str:
+    """Digest of the highest row id of every table: any new document, movement or audit row changes it."""
+    names = [r[0] for r in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name")]
+    digest = hashlib.sha256()
+    for name in names:
+        if name in _MARK_SKIPPED:
+            continue
+        quoted = '"' + name.replace('"', '""') + '"'
+        # Signing in writes an audit row, but it is not shop work
+        top = "SELECT max(id) FROM audit_log WHERE action NOT LIKE 'login.%'" if name == "audit_log" \
+            else f"SELECT max(rowid) FROM {quoted}"
+        try:
+            value = con.execute(top).fetchone()[0]
+        except sqlite3.OperationalError:        # A WITHOUT ROWID table has no rowid to read
+            value = con.execute(f"SELECT count(*) FROM {quoted}").fetchone()[0]
+        digest.update(f"{name}={value}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _file_mark(path: Path) -> str:
+    """The mark of a database file, or an empty one when it cannot be read: a backup never fails over it."""
+    try:
+        ro = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
+        try:
+            return _data_mark(ro)
+        finally:
+            ro.close()
+    except sqlite3.Error:
+        return ""
+
+
 def _write_backup(con, kind, dest, key_material) -> BackupResult:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = key_material is not None
@@ -287,7 +326,7 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     tmp = snapshot_dir / f"{final.name}.snapshot"
     external_plain = not encrypted and snapshot_dir.resolve() != dest.resolve()
     part = vault.part_path(final)
-    mine = {tmp.resolve(), part.resolve()}
+    mine = {tmp.resolve(), part.resolve(), vault.part_path(part).resolve()}
     _in_flight.update(mine)
     try:
         _snapshot(con, tmp)
@@ -296,7 +335,11 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
             raise BackupError(detail)
         if encrypted:
             dek, ring = key_material()
-            vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
+            vault.seal(tmp, part, dek, ring, {"kind": kind, "db_detail": detail, "mark": _file_mark(tmp)})
+            if not vault.opens_with(part, dek):     # Only a copy that reads back whole is ever published
+                raise BackupError("تعذّر التحقق من النسخة المشفّرة بعد كتابتها")
+            part.replace(final)
+            _fsync_dir(dest)
             detail += " · مشفّرة"
         elif external_plain:
             # Publish privately on the destination volume; do not copy SQLite sidecars there.
@@ -308,13 +351,18 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
         return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
     finally:
         _discard(tmp)
-        if external_plain:
-            _discard(part)
+        _discard(part)
         _in_flight.difference_update(mine)
 
 
+def _disk_full(e: BaseException) -> bool:
+    if isinstance(e, OSError):
+        return e.errno in (errno.ENOSPC, errno.EDQUOT) or getattr(e, "winerror", None) in (39, 112)
+    return isinstance(e, sqlite3.OperationalError) and "disk is full" in str(e).lower()
+
+
 def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, username: str | None = None,
-                  plain: bool = False) -> BackupResult:
+                  plain: bool = False, *, closing: bool = False) -> BackupResult:
     if kind not in KINDS:
         raise BackupError(f"نوع نسخة غير معروف: {kind}")
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
@@ -330,13 +378,23 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     try:
         result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
-        result = BackupResult(False, None, 0, "", str(e))
+        if closing:                      # At closing the user is told in plain words; the cause goes to the log
+            log.warning("نسخة الإغلاق لم تكتمل: %s", e)
+            shown = CLOSING_DISK_FULL if _disk_full(e) else CLOSING_FAILED
+        else:
+            shown = str(e)
+        result = BackupResult(False, None, 0, "", shown)
         _record(con, "backup", kind, started, result, username)
-        raise BackupError(f"فشلت النسخة الاحتياطية: {e}") from e
+        raise BackupError(shown if closing else f"فشلت النسخة الاحتياطية: {e}") from e
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
     return result
+
+
+def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
+    """Puts a closing backup that did not finish on record, so the health check shows it."""
+    _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
@@ -548,6 +606,9 @@ def off_device_state(con) -> tuple[str, str]:
     copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
     if copy_state != "ok":
         return copy_state, copy_text
+    attempt = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
+    if attempt and attempt[0] == "failed":
+        return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if same_drive_as_data(folder):
@@ -1034,24 +1095,72 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
     return _newest_backup(), "الجهاز"
 
 
-def run_scheduled(con, username: str | None = None) -> list[str]:
+def _todays_dailies(today) -> list[BackupInfo]:
+    return [b for b in _not_future(list_backups()) if b.kind == "daily" and b.at.date() == today]
+
+
+def _daily_is_current(con, today) -> bool:
+    """True when today's newest daily holds the shop exactly as it is now (same mark, so no new work)."""
+    newest = next(iter(_todays_dailies(today)), None)
+    if newest is None:
+        return False
+    try:
+        mark = vault.read_header(newest.path).get("mark")
+        return bool(mark) and mark == _data_mark(con)
+    except (OSError, vault.VaultError, sqlite3.Error):     # Cannot tell: the safe answer is to take the copy
+        return False
+
+
+def _supersede(earlier: list[BackupInfo], result: BackupResult) -> None:
+    """Drops the earlier dailies of the day once their verified replacement is published and whole."""
+    try:
+        if not result.path.is_file() or result.path.stat().st_size != result.size_bytes:
+            return
+    except OSError:
+        return
+    for old in earlier:
+        if old.path == result.path:
+            continue
+        try:
+            old.path.unlink()
+        except OSError:                     # Held open on Windows: a second copy of the day is harmless
+            log.warning("تعذر حذف نسخة اليوم المستبدلة: %s", old.path.name)
+
+
+def _daily_step(con, username: str | None, closing: bool) -> list[str]:
+    today = datetime.now().date()
+    last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
+    first = last is None or last.date() < today
+    if not first and not (closing and not _daily_is_current(con, today)):
+        return []
+    earlier = [] if first else _todays_dailies(today)
+    done = []
+    try:
+        result = create_backup(con, "daily", username=username, closing=closing)
+        _put_backup_status(con, "backup.last_daily_at", _now_s())
+        done.append("نسخة يومية" if first else "نسخة الإغلاق")
+        _supersede(earlier, result)
+        for p in prune(dek=device_dek(con)):
+            done.append(f"حُذفت نسخة قديمة {p.name}")
+    except BackupError as e:
+        done.append(f"فشلت النسخة اليومية: {e}")
+    return done
+
+
+def run_scheduled(con, username: str | None = None, *, closing: bool = False, settled=None) -> list[str]:
+    """Closing also refreshes today's daily when the shop changed; settled is set once that is decided."""
     done = []
     stray = sweep_leftovers() + _sweep_restore_leftovers(con) + _sweep_usb_stages(con)
     if stray:
         done.append(f"تنظيف ملفات مؤقتة من عملية متوقفة: {ltr(str(len(stray)))}")
     if not is_encryption_ready(con):
+        if settled is not None:
+            settled.set()
         return ["التشفير غير مُعدّ؛ لا نسخ تلقائي"]
+    done.extend(_daily_step(con, username, closing))
+    if settled is not None:
+        settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
-    last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
-    if last is None or last.date() < today:
-        try:
-            create_backup(con, "daily", username=username)
-            _put_backup_status(con, "backup.last_daily_at", _now_s())
-            done.append("نسخة يومية")
-            for p in prune(dek=device_dek(con)):
-                done.append(f"حُذفت نسخة قديمة {p.name}")
-        except BackupError as e:
-            done.append(f"فشلت النسخة اليومية: {e}")
     last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
     if usb_available(con) and (last_usb is None or last_usb.date() < today):
         try:
