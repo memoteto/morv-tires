@@ -1200,6 +1200,7 @@ class ProfitUiTest(unittest.TestCase):
     def test_distribution_dialog_shows_the_refusal_when_new_shares_start_inside_the_range(self):
         from datetime import date, timedelta
 
+        from morv.core.text import ltr
         from morv.infra import profit
         from morv.ui.profit_dialogs import DistributionDialog
         from morv.ui.widgets import dispose
@@ -1213,7 +1214,7 @@ class ProfitUiTest(unittest.TestCase):
         self.addCleanup(dispose, dd, self.app)
         self.assertIsNone(dd._preview)
         self.assertFalse(dd.submit_btn.isEnabled())
-        self.assertIn(change, dd.info.text())
+        self.assertIn(ltr(change), dd.info.text())                    # the date reaches the label isolated
         dd.through.setText(self.old)                                  # the way out: end the range before the change
         self.assertIsNotNone(dd._preview)
         dd.memo.setText("توزيع")

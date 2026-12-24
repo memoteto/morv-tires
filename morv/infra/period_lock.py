@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
+from morv.core.text import ltr
 from morv.infra import bank_reconciliation, cash_closing, interest_review, inventory_writedowns, ledger, safe_count, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
@@ -212,7 +213,7 @@ def unlock_period(con: sqlite3.Connection, by, *, request_key: str, lock_id: int
             "AND l.id <> ? AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id = l.id)), '')",
             (lock_id,)).fetchone()[0]
         if held:
-            raise LockError(f"لا يُفتح قفل فترة وُزّعت أرباحها (آخر توزيع حتى {held})؛ اعكس التوزيع أولًا")
+            raise LockError(f"لا يُفتح قفل فترة وُزّعت أرباحها (آخر توزيع حتى {ltr(held)})؛ اعكس التوزيع أولًا")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM period_locks").fetchone()[0]
         number = f"PL-{latest[2][:4]}-{new_id:06d}"
         con.execute("INSERT INTO period_locks (id, number, request_key, payload_hash, kind, through_date, "

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.core import profit_rules
+from morv.core.text import ltr
 from morv.infra import income_statement, ledger, period_lock, settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -168,8 +169,10 @@ def _refuse_left_over_under_other_shares(con: sqlite3.Connection, last: tuple, e
     hint = ""
     if stopped:
         hint = f" (في الحصص السابقة شريك موقوف: {'، '.join(stopped)}؛ فعّله قبل العكس وأوقفه بعد إعادة التوزيع)"
-    raise ProfitError(f"بقي ربح غير موزَّع من التوزيع {last[1]} بحصص تختلف عن حصص هذه الفترة (تسري من {effective[1]}). "
-                      f"اعكس ذلك التوزيع ثم وزّع من جديد حتى {last[2]} كل الربح القابل للتوزيع، ثم وزّع هذه الفترة{hint}")
+    number, starts, through = ltr(last[1]), ltr(effective[1]), ltr(last[2])
+    raise ProfitError(f"بقي ربح غير موزَّع من التوزيع {number} بحصص تختلف عن حصص هذه الفترة (تسري من {starts}). "
+                      f"اعكس ذلك التوزيع ثم وزّع من جديد حتى {through} كل الربح القابل للتوزيع، "
+                      f"ثم وزّع هذه الفترة{hint}")
 
 
 def preview(con: sqlite3.Connection, through_date: str) -> Preview:
@@ -227,9 +230,9 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
         except ProfitError:
             splittable = False
         if splittable:
-            raise ProfitError(f"اعتُمدت حصص جديدة تسري من {split} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
-                              f"وزّع أولًا حتى {cut} كل الربح القابل للتوزيع ثم وزّع الباقي")
-        warning = (f"تنبيه: اعتُمدت حصص جديدة تسري من {split} داخل الفترة ولا يمكن توزيع ما قبلها منفصلًا الآن، "
+            raise ProfitError(f"اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
+                              f"وزّع أولًا حتى {ltr(cut)} كل الربح القابل للتوزيع ثم وزّع الباقي")
+        warning = (f"تنبيه: اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة ولا يمكن توزيع ما قبلها منفصلًا الآن، "
                    "فيُوزَّع المبلغ كله بحصص بداية الفترة")
     return Preview(from_date, through, period_net, cumulative, before, bp, reserve, max_amount, effective[0],
                    effective[2], warning)

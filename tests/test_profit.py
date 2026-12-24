@@ -1,10 +1,12 @@
 """Profit shares and distribution: locked-period rule, reserve, loss carry-forward, reversal, immutability."""
+import re
 import sqlite3
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
+from morv.core.text import ltr
 from morv.infra import cash_closing, income_statement, ledger, opening_balances, period_lock, profit, treasury, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.connection import transaction
@@ -12,6 +14,11 @@ from morv.infra.opening_balances import OpeningLine
 from morv.infra.profit import ProfitError
 
 D = [(date.today() - timedelta(days=n)).isoformat() for n in range(0, 9)]
+
+
+def raw_dates(text: str) -> list[str]:
+    """ISO dates in the text that do not sit inside a left-to-right isolate."""
+    return re.findall(r"\d{4}-\d{2}-\d{2}", re.sub(r"\u2066\d{4}-\d{2}-\d{2}\u2069", "", text))
 
 
 class ProfitTest(unittest.TestCase):
@@ -224,8 +231,9 @@ class ProfitTest(unittest.TestCase):
         self.lock(D[4])
         with self.assertRaises(ProfitError) as ctx:
             profit.preview(self.con, D[4])
-        self.assertIn(D[5], str(ctx.exception))                      # when the new shares start
-        self.assertIn(D[6], str(ctx.exception))                      # where to cut the range
+        self.assertIn(ltr(D[5]), str(ctx.exception))                 # when the new shares start
+        self.assertIn(ltr(D[6]), str(ctx.exception))                 # where to cut the range
+        self.assertEqual(raw_dates(str(ctx.exception)), [])
         with self.assertRaises(ProfitError):
             self.dist(1_000, through=D[4])
         self.assertEqual(self.con.execute("SELECT count(*) FROM profit_distributions").fetchone()[0], 0)
@@ -254,8 +262,9 @@ class ProfitTest(unittest.TestCase):
         self.lock(D[4])
         with self.assertRaises(ProfitError) as ctx:
             profit.preview(self.con, D[4])
-        self.assertIn(D[4], str(ctx.exception))
-        self.assertIn(D[5], str(ctx.exception))
+        self.assertIn(ltr(D[4]), str(ctx.exception))
+        self.assertIn(ltr(D[5]), str(ctx.exception))
+        self.assertEqual(raw_dates(str(ctx.exception)), [])
         self.dist(8_000, through=D[5])                               # D[5] by the old shares
         self.dist(2_000, through=D[4])                               # the last day by the new ones
         self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_800 + 1_000)
@@ -287,7 +296,8 @@ class ProfitTest(unittest.TestCase):
         self.lock(D[3])
         p = profit.preview(self.con, D[3])                           # nothing to distribute before D[4]: no way out
         self.assertEqual((p.from_date, p.max_amount), (D[5], 9_000))
-        self.assertIn(D[4], p.warning)
+        self.assertIn(ltr(D[4]), p.warning)
+        self.assertEqual(raw_dates(p.warning), [])
         self.dist(9_000, through=D[3])
         self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 5_400)     # the shares of D[5], as before
 
@@ -313,7 +323,8 @@ class ProfitTest(unittest.TestCase):
         with self.assertRaises(ProfitError) as ctx:
             profit.preview(self.con, D[4])
         for text in (D[5], D[6], first.number):                      # new shares date, last through date, document
-            self.assertIn(text, str(ctx.exception))
+            self.assertIn(ltr(text), str(ctx.exception))
+        self.assertEqual(raw_dates(str(ctx.exception)), [])
         with self.assertRaises(ProfitError):
             self.dist(1_000, through=D[4])
         self.assertEqual(self.con.execute("SELECT count(*) FROM profit_distributions").fetchone()[0], 1)
@@ -346,6 +357,7 @@ class ProfitTest(unittest.TestCase):
         with self.assertRaises(ProfitError) as ctx:
             profit.preview(self.con, D[4])
         self.assertIn("بهاء", str(ctx.exception))                    # says whom to switch on for the way out
+        self.assertEqual(raw_dates(str(ctx.exception)), [])
         treasury.set_partner_active(self.con, self.admin, self.b, True)      # even the reversal needs his accounts
         profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
                                     memo="إعادة")
@@ -378,8 +390,10 @@ class ProfitTest(unittest.TestCase):
         real = period_lock.blockers
         with mock.patch.object(period_lock, "blockers",
                                side_effect=lambda con, day: ["مانع وهمي"] if day == D[6] else real(con, day)):
-            p = profit.preview(self.con, D[4])                       # D[6] cannot be distributed now: warn, do not strand
+            p = profit.preview(self.con, D[4])                       # D[6] cannot be posted now: warn, do not strand
         self.assertEqual((p.max_amount, p.warning != ""), (58_000, True))
+        self.assertIn(ltr(D[5]), p.warning)
+        self.assertEqual(raw_dates(p.warning), [])
 
     def test_a_lock_under_a_live_distribution_cannot_be_unlocked(self):
         self.shares()
@@ -388,6 +402,8 @@ class ProfitTest(unittest.TestCase):
         with self.assertRaises(period_lock.LockError) as ctx:
             self.unlock_latest()
         self.assertIn("وُزّعت", str(ctx.exception))
+        self.assertIn(ltr(D[6]), str(ctx.exception))                 # the through date of the distribution
+        self.assertEqual(raw_dates(str(ctx.exception)), [])
         self.assertEqual(self.con.execute("SELECT count(*) FROM period_locks").fetchone()[0], rows)
         self.assertEqual(ledger.locked_through(self.con), D[6])
         with self.assertRaises(ledger.LedgerError):
