@@ -291,6 +291,84 @@ class ProfitTest(unittest.TestCase):
         self.dist(9_000, through=D[3])
         self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 5_400)     # the shares of D[5], as before
 
+    def left_over_under_other_shares(self, loss=0):
+        """60/40 distribution of 30,000 out of 50,000, then 50/50 shares from D[5] and 8,000 of new profit."""
+        self.shares()
+        first = self.dist(30_000)                                    # through D[6]; 20,000 stays undistributed
+        self.shares(a=5000, b=5000, day=D[5])
+        self.post(D[5], "1310", "4110", 8_000)
+        if loss:
+            self.post(D[5], "5210", "2110", loss)
+        self.lock(D[4])
+        return first
+
+    def redo_in_full(self, first):
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
+                                    memo="إعادة")
+        self.assertEqual(profit.preview(self.con, D[6]).max_amount, 50_000)
+        self.dist(50_000, through=D[6])
+
+    def test_profit_left_over_under_other_shares_refuses_until_it_is_distributed_with_them(self):
+        first = self.left_over_under_other_shares()
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[4])
+        for text in (D[5], D[6], first.number):                      # new shares date, last through date, document
+            self.assertIn(text, str(ctx.exception))
+        with self.assertRaises(ProfitError):
+            self.dist(1_000, through=D[4])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM profit_distributions").fetchone()[0], 1)
+        self.redo_in_full(first)                                     # the escape: reverse, distribute it all again
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.from_date, p.max_amount, [bp for _, _, bp in p.shares]), (D[5], 8_000, [5000, 5000]))
+        self.dist(8_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000 + 4_000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_the_way_out_still_works_after_a_partner_withdrew_his_share(self):
+        first = self.left_over_under_other_shares()
+        treasury.post_movement(self.con, self.admin, request_key=self.key(), kind="partner_withdrawal", amount=10_000,
+                               memo="سحب", money_account="1110", partner_id=self.a, movement_date=D[0], confirmed=True)
+        with self.assertRaises(ProfitError):
+            profit.preview(self.con, D[4])
+        self.redo_in_full(first)
+        self.dist(8_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_000 - 10_000)
+
+    def test_the_way_out_works_for_a_partner_who_left(self):
+        self.shares()
+        first = self.dist(30_000)
+        treasury.set_partner_active(self.con, self.admin, self.b, False)
+        profit.set_shares(self.con, self.admin, request_key=self.key(), effective_from=D[5], shares=[(self.a, 10_000)],
+                          memo="محضر خروج شريك")
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[4])
+        self.assertIn("بهاء", str(ctx.exception))                    # says whom to switch on for the way out
+        treasury.set_partner_active(self.con, self.admin, self.b, True)      # even the reversal needs his accounts
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
+                                    memo="إعادة")
+        self.dist(50_000, through=D[6])
+        treasury.set_partner_active(self.con, self.admin, self.b, False)
+        self.dist(8_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 8_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000)
+
+    def test_left_over_profit_with_the_same_shares_does_not_refuse(self):
+        self.shares()
+        self.dist(30_000)
+        self.shares(day=D[5])                                        # same percentages, new approval document
+        self.post(D[5], "1310", "4110", 8_000)
+        self.lock(D[4])
+        self.assertEqual(profit.preview(self.con, D[4]).max_amount, 28_000)
+
+    def test_left_over_profit_does_not_refuse_when_nothing_can_be_distributed_anyway(self):
+        first = self.left_over_under_other_shares(loss=30_000)       # the new period loses more than it earned
+        p = profit.preview(self.con, D[4])
+        self.assertEqual((p.period_net, p.max_amount), (-22_000, 0))
+        self.assertEqual(profit.latest_distribution(self.con)[0], first.id)
+
     def test_a_split_that_cannot_be_posted_is_not_demanded(self):
         from unittest import mock
         self.shares()

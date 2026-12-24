@@ -157,6 +157,21 @@ def _split_day(con: sqlite3.Connection, set_id: int, from_date: str, through: st
     return next((day for sid, day in later if _share_lines(con, sid) != now), None)
 
 
+def _refuse_left_over_under_other_shares(con: sqlite3.Connection, last: tuple, effective: tuple) -> None:
+    """Profit left over keeps the shares of the last distribution; the way out is to redo that one in full."""
+    used = con.execute("SELECT share_set_id FROM profit_distributions WHERE id = ?", (last[0],)).fetchone()[0]
+    if used == effective[0] or _share_lines(con, used) == _share_lines(con, effective[0]):
+        return
+    stopped = [name for name, active in con.execute(
+        "SELECT p.name, p.active FROM profit_share_lines l JOIN partners p ON p.id = l.partner_id "
+        "WHERE l.set_id = ? ORDER BY p.id", (used,)) if not active]
+    hint = ""
+    if stopped:
+        hint = f" (في الحصص السابقة شريك موقوف: {'، '.join(stopped)}؛ فعّله قبل العكس وأوقفه بعد إعادة التوزيع)"
+    raise ProfitError(f"بقي ربح غير موزَّع من التوزيع {last[1]} بحصص تختلف عن حصص هذه الفترة (تسري من {effective[1]}). "
+                      f"اعكس ذلك التوزيع ثم وزّع من جديد حتى {last[2]} كل الربح القابل للتوزيع، ثم وزّع هذه الفترة{hint}")
+
+
 def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     """What a distribution through that date would be; raises ProfitError when it cannot be made."""
     try:
@@ -194,9 +209,13 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     retained = con.execute("SELECT coalesce(sum(amount), 0) FROM active_opening_lines "
                            "WHERE kind = 'retained'").fetchone()[0]
     bp = reserve_bp(con)
-    available = max(cumulative + min(retained, 0) - before, 0)
+    pool = cumulative + min(retained, 0) - before
+    available = max(pool, 0)
     reserve = min(profit_rules.reserve_for(period_net, bp), available)
     max_amount = max(available - reserve, 0)
+    # A pool above the period result is profit left over from earlier ranges, distributed under earlier shares.
+    if max_amount and last and pool > period_net:
+        _refuse_left_over_under_other_shares(con, last, effective)
     warning = ""
     split = _split_day(con, effective[0], from_date, through) if max_amount else None
     if split:
