@@ -45,6 +45,38 @@ class ItemCentralDialogTest(unittest.TestCase):
                     self.assertLessEqual(dlg.scroll.widget().width(), dlg.scroll.viewport().width())
                     dlg.close()
 
+    def test_scanner_enter_in_the_barcode_field_keeps_a_complete_card_open_until_save(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        from morv.infra import items
+        from morv.ui.inventory_page import ItemDialog
+
+        dlg = own_widget(self, ItemDialog(self.session, None))
+        dlg.set_kind("battery")
+        dlg.show()
+        dlg.activateWindow()
+        for key, text in (("brand", "Varta"), ("ah", "70"), ("cca", "640"), ("box", "L3"),
+                          ("dims", "278x175x190"), ("price_retail", "4200")):
+            dlg.widgets[key].setText(text)
+        for key, text in (("volt", "12V"), ("tech", "EFB"), ("pol", "الموجب يمين")):
+            dlg.widgets[key].setCurrentText(text)
+        barcode = dlg.widgets["barcode"]
+        barcode.setFocus()
+        QTest.keyClicks(barcode, "6221234567890")
+        QTest.keyClick(barcode, Qt.Key.Key_Return)
+        self.app.processEvents()
+        self.assertIsNone(dlg.saved)
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(items.count(self.con), 0)
+        self.assertEqual((barcode.text(), dlg.widgets["brand"].text(), dlg.widgets["price_retail"].text()),
+                         ("6221234567890", "Varta", "4200"))
+        next(b for b in dlg.footer.findChildren(QPushButton) if b.text() == "حفظ").click()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(dlg.saved.barcode, "6221234567890")
+        self.assertEqual(items.count(self.con), 1)
+
     def test_custom_field_uses_central_size_and_fields(self):
         from PySide6.QtTest import QTest
 
