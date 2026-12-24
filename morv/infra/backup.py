@@ -31,6 +31,7 @@ KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "
 KEEP_DAILY = 14
 KEEP_MONTHLY = 12
 KEEP_OTHER = 5
+KEEP_SAFETY = 20          # A restore-safety copy may be the only holder of the work a restore replaced
 PROOF_CANDIDATES = 3      # How many old backups to try when proving the device key against an unmarked keyring
 _RELINK_HINT = "أعد ربط الجهاز بكلمة مرور النسخ من الإعدادات ← النسخ الاحتياطي"
 _BUSY = "قاعدة البيانات مفتوحة في نافذة أو برنامج آخر؛ أغلقه ثم أعد المحاولة"
@@ -426,24 +427,57 @@ def sweep_leftovers(dest_dir=None) -> list[Path]:
     return removed
 
 
-def prune(dest_dir=None) -> list[Path]:
+def _intact(b: BackupInfo, dek: bytes | None) -> bool:
+    """Whether a copy still reads back whole: the full check when the key is at hand, else its header."""
+    try:
+        if not b.encrypted:
+            return verify_db_file(b.path)[0]
+        if dek is not None:
+            return vault.opens_with(b.path, dek)
+        vault.read_header(b.path)
+        return b.size_bytes > 0
+    except (OSError, vault.VaultError):
+        return False
+
+
+def _safety_to_keep(backups: list[BackupInfo], dek: bytes | None) -> set[Path]:
+    """The newest KEEP_SAFETY safety copies, those newer than all other backups, and the last good one."""
+    safety = [b for b in backups if b.kind == "safety"]          # Newest first
+    keep = {b.path for b in safety[:max(KEEP_SAFETY, 1)]}        # The newest one stays whatever the cap
+    other = next((b for b in backups if b.kind != "safety"), None)
+    keep.update(b.path for b in safety if other is None or b.at > other.at)
+    if any(b.path not in keep for b in safety):                  # Only then can the cap cost the last good copy
+        good = next((b for b in safety if _intact(b, dek)), None)
+        if good is not None:
+            keep.add(good.path)
+    return keep
+
+
+def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
     backups = _not_future(list_backups(dest_dir))
     keep = set()
     daily = [b for b in backups if b.kind == "daily"]
-    keep.update(b.path for b in daily[:KEEP_DAILY])
+    days = sorted({b.at.date() for b in daily}, reverse=True)[:KEEP_DAILY]   # A day may hold two copies
+    keep.update(b.path for b in daily if b.at.date() in days)
     months = {}
     for b in daily:                       # Newest first, so a month's first appearance is its last backup
         months.setdefault(b.at.strftime("%Y-%m"), b)
     for key in sorted(months, reverse=True)[:KEEP_MONTHLY]:
         keep.add(months[key].path)
+    keep.update(_safety_to_keep(backups, dek))
     for kind in KINDS:
-        if kind != "daily":
+        if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])
     removed = []
     for b in backups:
-        if b.path not in keep:
+        if b.path in keep:
+            continue
+        try:
             b.path.unlink(missing_ok=True)
-            removed.append(b.path)
+        except OSError:                   # Held open on Windows: the next run tries again
+            log.warning("تعذر حذف نسخة قديمة: %s", b.path.name)
+            continue
+        removed.append(b.path)
     return removed
 
 
@@ -1014,7 +1048,7 @@ def run_scheduled(con, username: str | None = None) -> list[str]:
             create_backup(con, "daily", username=username)
             _put_backup_status(con, "backup.last_daily_at", _now_s())
             done.append("نسخة يومية")
-            for p in prune():
+            for p in prune(dek=device_dek(con)):
                 done.append(f"حُذفت نسخة قديمة {p.name}")
         except BackupError as e:
             done.append(f"فشلت النسخة اليومية: {e}")
