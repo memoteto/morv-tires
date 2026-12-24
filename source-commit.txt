@@ -1,0 +1,5 @@
+source_ref=fix/batchA-a2-backup-schedule
+source_sha=30634ba06b995e85cbc315b6f3c6b717078a83bc
+checkout_sha=03911877c070342c33e6ed1fa75f83474e6aff2c
+run_id=51667833414
+run_attempt=1
