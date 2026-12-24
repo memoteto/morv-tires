@@ -36,6 +36,7 @@ KEEP_SAFETY = 20          # A restore-safety copy may be the only holder of the 
 PROOF_CANDIDATES = 3      # How many old backups to try when proving the device key against an unmarked keyring
 _RELINK_HINT = "أعد ربط الجهاز بكلمة مرور النسخ من الإعدادات ← النسخ الاحتياطي"
 _BUSY = "قاعدة البيانات مفتوحة في نافذة أو برنامج آخر؛ أغلقه ثم أعد المحاولة"
+_SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان التي حُفظت قبل الاستعادة؛ بقيت للفحص في مجلد النسخ"
 RESTORE_TEST_DAYS = 7
 STALE_DAYS = 2
 OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machine
@@ -1007,9 +1008,13 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
                 if encrypted:
                     safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
                     vault.seal(db, safety, dek, ring, {"kind": "safety"})
+                    sealed = vault.opens_with(safety, dek)
                 else:
                     safety = sdir / f"morv_tires_{stamp}_safety.db"
                     private_files.copy_plain(db, safety, metadata=True)
+                    sealed = verify_db_file(safety)[0]
+                if not sealed:                             # The way back must be readable before the live data are replaced
+                    raise BackupError(_SAFETY_UNVERIFIED)
             for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
                 f.unlink(missing_ok=True)
         os.replace(staged, db)
