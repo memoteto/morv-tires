@@ -281,7 +281,7 @@ class AppearanceTab(QWidget):
         self.size = QComboBox()
         for size in theme.FONT_SIZES:
             self.size.addItem(ltr(str(size)), size)
-        saved_size = int(settings.get(session.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        saved_size = theme.saved_font_size(settings.get(session.con, "ui.font_size"))
         self.size.setCurrentIndex(list(theme.FONT_SIZES).index(saved_size))
         inner.addWidget(field("نوع الخط", self.family))
         inner.addWidget(field("حجم الخط", self.size))
