@@ -356,13 +356,17 @@ def _run(argv, license_gate) -> int:
 
     def do_logout() -> None:
         win = state["window"]
+        if win is None:         # a second request while the first one is still closing the window
+            return
+        state["window"] = None
         state["eir"].stop()
         win.health_timer.stop()
         # Qt quits when the last window closes; that quit would reject the login dialog shown next.
         app.setQuitOnLastWindowClosed(False)
-        win.close()
-        state["window"] = None
-        QTimer.singleShot(0, lambda: back_to_login(win))
+        try:
+            win.close()
+        finally:       # a failing closing backup must still lead back to the login screen
+            QTimer.singleShot(0, lambda: back_to_login(win))
 
     def release_window(window) -> None:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""

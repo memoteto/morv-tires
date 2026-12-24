@@ -165,13 +165,14 @@ def drive_main(scenario: str) -> None:
     from morv.ui import alert_feed, login, shell
     from morv.ui.backup_runner import BackupRunner
 
-    logouts = {"logout_cancel": 1, "logout_during_backup": 1, "failed_restore": 0}.get(scenario, 2)
+    logouts = {"logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
+               "logout_close_fails": 1, "failed_restore": 0}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
 
-    def give_up(seconds, kind):
-        timer = threading.Timer(seconds, lambda: (say(kind), os._exit(7)))
+    def give_up(seconds, kind, unless=lambda: False):
+        timer = threading.Timer(seconds, lambda: unless() or (say(kind), os._exit(7)))
         timer.daemon = True
         timer.start()
 
@@ -216,6 +217,35 @@ def drive_main(scenario: str) -> None:
         steps["closing_backup"] = bool(started)
         say("window", steps=steps)
 
+    def slow_closing_backup(window):
+        waits = []
+
+        class SlowRunner:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                say("closing_backup")
+
+            def wait(self, msecs=0):
+                waits.append(1)
+                if len(waits) == 1:
+                    QTimer.singleShot(0, window.logout)     # a second press while this one closes
+                return len(waits) >= 3
+
+        shell.BackupRunner = SlowRunner
+
+    def failing_closing_backup():
+        class FailingRunner:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("disk error")
+
+        shell.BackupRunner = FailingRunner
+        give_up(15, "no_login_screen", unless=lambda: len(opened) >= 2)
+
     def signed_in(n):
         found = [w for w in QApplication.topLevelWidgets()
                  if isinstance(w, shell.MainWindow) and w.isVisible()]
@@ -223,6 +253,10 @@ def drive_main(scenario: str) -> None:
         if not found or (scenario == "logout_during_backup" and n == 1 and not backing_up):
             QTimer.singleShot(50, lambda: signed_in(n))
         elif n <= logouts:
+            if scenario == "double_logout":
+                slow_closing_backup(found[0])
+            elif scenario == "logout_close_fails":
+                failing_closing_backup()
             say("logout", n=n)
             found[0].session_panel.logout_button.click()
         elif scenario == "failed_restore":
@@ -244,7 +278,7 @@ def drive_main(scenario: str) -> None:
             QTimer.singleShot(300, dialog.close)
         elif scenario == "startup_escape":
             QTimer.singleShot(300, lambda: QTest.keyClick(dialog, Qt.Key.Key_Escape))
-        elif scenario == "logout_cancel" and n == 2:
+        elif scenario in ("logout_cancel", "double_logout", "logout_close_fails") and n == 2:
             QTimer.singleShot(300, lambda: (say("shown", n=n, visible=dialog.isVisible()),
                                             dialog.close()))
         else:
@@ -360,6 +394,19 @@ class RealMainFlowTest(unittest.TestCase):
                           "close": "ok", "closing_backup": True}, run.event("window")["steps"],
                          run.report())
         self.assertNotRegex(run.stderr, r"Traceback|Error calling Python override", run.report())
+
+    def test_a_second_log_out_while_the_first_is_closing_the_window_is_ignored(self):
+        run = self.run_child("double_logout", encrypted=True)
+        self.assertEqual(["login#1:accepted", "logout#1", "closing_backup", "login#2:shown",
+                          "login#2:rejected", "returned:0"], run.trace, run.report())
+        self.assertNotRegex(run.stderr, r"Traceback|already deleted|Error calling Python override",
+                            run.report())
+
+    def test_a_log_out_whose_closing_backup_fails_still_returns_to_the_login_screen(self):
+        run = self.run_child("logout_close_fails", encrypted=True)
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
+                          "returned:0"], run.trace, run.report())
+        self.assertIn("disk error", run.stderr, "the failure must stay visible in the log")
 
 
 @require_qt()
