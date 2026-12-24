@@ -65,5 +65,32 @@ class ModalEnterTest(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
 
+    def test_enter_on_focused_danger_yes_still_rejects(self):
+        from PySide6.QtWidgets import QDialog, QPushButton
+        from morv.ui.modal import Confirm
+        dialog = self.shown(Confirm("حذف", "هل تريد المتابعة؟", danger=True))
+        yes = next(button for button in dialog.footer.findChildren(QPushButton) if button is not dialog.cancel_btn)
+        self.press_enter(yes)
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+
+    def test_enter_on_focused_in_form_button_activates_only_it(self):
+        from PySide6.QtWidgets import QPushButton
+        dialog, _field, hits = self.form()
+        button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "قطاع")
+        self.press_enter(button)
+        self.assertEqual(hits, ["segment"])
+
+    def test_esc_cancels_without_activating_primary(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog
+        dialog, field, hits = self.form()
+        field.setFocus()
+        QTest.keyClick(field, Qt.Key.Key_Escape)
+        self.app.processEvents()
+        self.assertEqual(hits, [])
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+        self.assertFalse(dialog.isVisible())
+
 if __name__ == "__main__":
     unittest.main()

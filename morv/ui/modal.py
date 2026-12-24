@@ -17,6 +17,22 @@ class _ContentFitFilter(QObject):
         return False
 
 
+class _FocusedEnterFilter(QObject):
+    def watch(self, button):
+        button.setAutoDefault(False)
+        button.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if (event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and watched.hasFocus() and watched.window() is self.parent() and not watched.autoDefault()):
+            # An explicit button choice must not become a click on the dialog's default action.
+            event.accept()
+            if not event.isAutoRepeat():
+                activate_button(watched)
+            return True
+        return False
+
+
 class Modal(QDialog):
     release_on_close = False
 
@@ -29,6 +45,7 @@ class Modal(QDialog):
         if size not in widths:
             raise ValueError(f"Unknown modal size: {size}")
         super().__init__(parent)
+        self._focused_enter_filter = _FocusedEnterFilter(self)
         self.table_mode = table_mode = table_mode or size in ("table", "print_preview")
         self._preferred_width = widths[size] if width is None else width
         height_key = "print_preview_height" if size == "print_preview" else "document_dialog_height"
@@ -188,7 +205,7 @@ class Modal(QDialog):
         btn.clicked.connect(on_primary)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=lambda: activate_button(btn))
         cancel = QPushButton(secondary_text)
-        cancel.setAutoDefault(False)       # Enter must not close the dialog; Esc and a click already do
+        self._focused_enter_filter.watch(cancel)
         self.cancel_btn = cancel
         cancel.clicked.connect(self.reject)
         self.footer_layout.insertWidget(0, btn)
@@ -281,9 +298,10 @@ class Modal(QDialog):
         super().mouseReleaseEvent(e)
 
     def showEvent(self, e) -> None:
-        for button in self.findChildren(QPushButton):     # Enter belongs to the footer, not to a button inside the form
-            if button.window() is self and not button.isDefault() and not self.footer.isAncestorOf(button):
-                button.setAutoDefault(False)
+        for button in self.findChildren(QPushButton):
+            if (button.window() is self and button.autoDefault() and not button.isDefault()
+                    and not self.footer.isAncestorOf(button)):
+                self._focused_enter_filter.watch(button)
         super().showEvent(e)
         self._screen_changed(self.screen())
         if not self._screen_connected and self.windowHandle():
