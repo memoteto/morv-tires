@@ -841,8 +841,8 @@ def close_and_hand_over(con: sqlite3.Connection, by, *, request_key: str, closin
     ckey, cday = cash_closing.prepare_close(con, by, request_key, closing_date, counted)
     # The closing key also derives the movement key, so a replay of the pair returns both unchanged.
     key, memo_h, reference, day, pid, sid = _prepare(
-        con, by, ckey + ":h", kind, handover, "تسليم فائض الصندوق بعد الإقفال", "1110", other, partner_id, None,
-        today, None)
+        con, by, ckey + cash_closing.HANDOVER_SUFFIX, kind, handover, "تسليم فائض الصندوق بعد الإقفال", "1110", other,
+        partner_id, None, today, None)
     memo = (memo or "").strip() or None
     with transaction(con):
         closed = cash_closing.close_in_tx(con, by, ckey, cday, counted, expected_book, memo)

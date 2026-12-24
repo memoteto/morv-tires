@@ -12,6 +12,7 @@ from morv.infra.users import audit, has_permission
 CASH = "1110"
 SHORTAGE = "5291"
 OVERAGE = "2320"
+HANDOVER_SUFFIX = ":h"     # the surplus handover of a closing is keyed by the closing key plus this suffix
 
 
 class ClosingError(ValueError):
@@ -65,10 +66,17 @@ class Coverage:
     late_lines: int               # till lines dated in range but posted after the newest closing's cutoff
 
 
+_HANDOVER_ENTRIES = (
+    "SELECT m.journal_entry_id FROM cash_closings k JOIN treasury_movements m "
+    f"ON m.request_key = k.request_key || '{HANDOVER_SUFFIX}' WHERE k.kind = 'close' "
+    "AND NOT EXISTS (SELECT 1 FROM cash_closings x WHERE x.cancels_id = k.id)")
+
+
 def coverage(con: sqlite3.Connection, through: str) -> Coverage:
     """Review state of the till up to a date; the one rule behind the period lock and the dashboard count.
 
     Days are checked from the first live closing on, since that closing counted all cash before it.
+    Closing differences and the handover posted with a live closing are part of the closing, not new activity.
     """
     live = con.execute(
         "SELECT closing_date, cutoff_line_id FROM cash_closings c WHERE kind = 'close' "
@@ -77,12 +85,14 @@ def coverage(con: sqlite3.Connection, through: str) -> Coverage:
     days = [r[0] for r in con.execute(
         "SELECT DISTINCT e.entry_date FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
         "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date >= ? AND e.entry_date <= ? "
-        "AND e.source_type <> 'cash_closing' ORDER BY e.entry_date", (CASH, first, through))]
+        f"AND e.source_type <> 'cash_closing' AND e.id NOT IN ({_HANDOVER_ENTRIES}) ORDER BY e.entry_date",
+        (CASH, first, through))]
     closed_days = {d for d, _ in live}
     late = con.execute(
         "SELECT count(*) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
         "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date <= ? AND e.source_type <> 'cash_closing' "
-        "AND l.id > ?", (CASH, through, max((c for _, c in live), default=0))).fetchone()[0]
+        f"AND e.id NOT IN ({_HANDOVER_ENTRIES}) AND l.id > ?",
+        (CASH, through, max((c for _, c in live), default=0))).fetchone()[0]
     return Coverage(not live and bool(days), tuple(d for d in days if d not in closed_days), late)
 
 

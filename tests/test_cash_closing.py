@@ -269,6 +269,28 @@ class HandoverTest(unittest.TestCase):
         self.assertEqual(again.id, first.id)
         self.assertEqual(self.con.execute("SELECT count(*) FROM treasury_movements").fetchone()[0], 1)
 
+    def test_handover_of_a_live_closing_is_not_a_late_line(self):
+        self.hand(bank_account="1130")
+        covered = cash_closing.coverage(self.con, TODAY)
+        self.assertEqual((covered.never_closed, covered.missing_days, covered.late_lines), (False, (), 0))
+
+    def test_handover_posted_today_for_an_earlier_closing_date_is_not_an_unclosed_day(self):
+        treasury.close_and_hand_over(self.con, self.admin, request_key=self.key(), closing_date=YESTERDAY,
+                                     counted=50_000, expected_book=50_000, memo=None, handover=40_000,
+                                     bank_account="1130")
+        covered = cash_closing.coverage(self.con, TODAY)       # the movement is dated today, the closing yesterday
+        self.assertEqual((covered.missing_days, covered.late_lines), ((), 0))
+
+    def test_handover_is_an_ordinary_line_after_cancellation(self):
+        cash_closing.close_day(self.con, self.admin, request_key=self.key(), closing_date=YESTERDAY,
+                               counted=50_000, expected_book=50_000)
+        self.cash(TODAY, 20_000)
+        second = self.hand(counted=70_000, handover=60_000, bank_account="1130")
+        self.assertEqual(cash_closing.coverage(self.con, TODAY).late_lines, 0)
+        cash_closing.cancel_closing(self.con, self.admin, request_key=self.key(), closing_id=second.id,
+                                    memo="إعادة العد")
+        self.assertEqual(cash_closing.coverage(self.con, TODAY).late_lines, 2)    # the sale and the handover
+
     def test_cashier_cannot_hand_over(self):
         with self.assertRaises(treasury.TreasuryError):
             treasury.close_and_hand_over(self.con, self.cashier, request_key=self.key(), closing_date=TODAY,
