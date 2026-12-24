@@ -23,7 +23,7 @@ from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
-from morv.ui.backup_runner import BackupRunner
+from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 
@@ -405,10 +405,11 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
-            runner.start()
-            # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
-            while not runner.wait(50):
+            job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
+            self.setEnabled(False)          # The pumped loop below must not run log out, restore or a second close
+            job.start()
+            # Pumping the loop keeps the window painting; the job's own time limit ends the wait
+            while not job.wait(0.05):
                 QApplication.processEvents()
         super().closeEvent(event)
 
