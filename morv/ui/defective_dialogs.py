@@ -51,8 +51,11 @@ class _SegmentForm(Modal):
         self.session, self.segment_id, self.saved = session, segment_id, None
         self.info = defective_view.origin(session.con, segment_id)
         self._key = uuid.uuid4().hex
-        self.body.addWidget(muted(f"{self.info['item']} · DOT {ltr(self.info['dot'] or '—')} · المتبقي "
-                                  f"{ltr(str(self.info['qty_left']))} · القيمة الدفترية {ltr(fmt(self.info['carried']))}"))
+        header = (f"{self.info['item']} · DOT {ltr(self.info['dot'] or '—')} · المتبقي "
+                  f"{ltr(str(self.info['qty_left']))}")
+        if session.can_see_cost():
+            header += f" · القيمة الدفترية {ltr(fmt(self.info['carried']))}"
+        self.body.addWidget(muted(header))
         self.date = _today_edit()
         self.reference = QLineEdit()
         self.reference.setPlaceholderText("مرجع الفحص أو المستند (إلزامي)")
@@ -362,9 +365,10 @@ class DefectiveHistoryDialog(HistoryDialog):
     """Disposals newest first; the selected one can be reversed where the engine allows it."""
 
     def __init__(self, session, parent=None):
+        self.show_cost = session.can_see_cost()
         super().__init__("سجل تصرفات المخزون المعيب", parent,
                          headings=("الرقم", "التاريخ", "النوع", "الكمية", "قيمة القيد", "المرجع", "الحالة"),
-                         money_columns=(4,), reverse_text="عكس المستند المحدد")
+                         money_columns=(4,) if self.show_cost else (), reverse_text="عكس المستند المحدد")
         self.session, self.changed = session, False
         self._fill()
 
@@ -380,10 +384,15 @@ class DefectiveHistoryDialog(HistoryDialog):
             reversible = kind in REVERSIBLE and not reversed_ and not is_reversal and allowed
             state = ("معكوس" if reversed_ else "مستند عكسي" if is_reversal else "غير معكوس" if reversible
                      else "يُعكس بمرتجع" if kind in ("sell", "supplier_return") else "لا يُعكس")
-            lines = "\n".join(f"{name} · DOT {dot or '—'} · الكمية {q} · القيمة الدفترية {fmt(v)}"
+            lines = "\n".join(f"{name} · DOT {dot or '—'} · الكمية {q}"
+                              + (f" · القيمة الدفترية {fmt(v)}" if self.show_cost else "")
                               for name, dot, q, v in defective_view.disposal_lines(con, did))
-            detail = lines + (f"\nمبلغ القيد المحاسبي: {fmt(amount)}" if entry_id else "\nبلا قيد محاسبي")
-            records.append(HistoryRecord(did, (number, day, label, qty, amount, reference, state), reversible, detail))
+            if not entry_id:
+                detail = lines + "\nبلا قيد محاسبي"
+            else:
+                detail = lines + (f"\nمبلغ القيد المحاسبي: {fmt(amount)}" if self.show_cost else "")
+            shown = amount if self.show_cost else "—"
+            records.append(HistoryRecord(did, (number, day, label, qty, shown, reference, state), reversible, detail))
         return records
 
     def reverse_selected(self) -> None:

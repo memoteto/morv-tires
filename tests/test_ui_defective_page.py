@@ -2,6 +2,7 @@
 import time
 
 from morv.infra import defective_disposals as dd
+from morv.infra.defective_disposals import SegmentIn
 from morv.infra import inventory, users
 from tests.defective_helpers import Stage1Base
 from tests.qt_app import get_app, require_qt
@@ -94,6 +95,41 @@ class DefectivePageTest(Stage1Base):
             for figure in (book, historic):
                 self.assertTrue([t for t in shown if figure in t], f"{figure} hidden from a cost viewer")
             self.assertIn("التكلفة التاريخية للكمية الداخلة", shown)
+
+    def history_texts(self, session):
+        from morv.ui.defective_dialogs import DefectiveHistoryDialog
+        history = self.keep(DefectiveHistoryDialog(session))
+        model = history.model
+        shown = [str(model.data(model.index(r, c))) for r in range(model.rowCount()) for c in range(model.columnCount())]
+        records = history._records(self.con)
+        return history, shown + [r.details for r in records] + [str(c) for r in records for c in r.cells]
+
+    def test_history_hides_the_cost_figures_from_a_reader_without_the_cost_right(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        self.classify()
+        dd.impair(self.con, self.admin, request_key="imp-u5-0001", lines=[SegmentIn(self.seg, 40000)],
+                  disposal_date=DAY, reason="تقييم", reference="فحص-2")
+        rows = defective_view.history(self.con)
+        figures = {fmt(v) for r in rows for v in (r[5],) if v} | {
+            fmt(v) for r in rows for _n, _d, _q, v in defective_view.disposal_lines(self.con, r[0]) if v}
+        self.assertTrue(figures)
+        history, shown = self.history_texts(self.reader("reports.view"))
+        self.assertEqual(history.model.rowCount(), len(rows))
+        for figure in figures:
+            self.assertEqual([t for t in shown if figure in t], [], f"{figure} is visible without the cost right")
+        _history, full = self.history_texts(self.reader("reports.view", "items.cost_view"))
+        for figure in figures:
+            self.assertTrue([t for t in full if figure in t], f"{figure} hidden from a cost viewer")
+
+    def test_segment_dialog_header_shows_book_value_only_with_the_cost_right(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.defective_dialogs import ClassifyDialog
+        for perms, visible in ((("inventory.defective.classify",), False),
+                               (("inventory.defective.classify", "items.cost_view"), True)):
+            with self.subTest(perms=perms):
+                texts = [w.text() for w in self.keep(ClassifyDialog(self.reader(*perms), self.seg)).findChildren(QLabel)]
+                self.assertEqual(any("القيمة الدفترية" in t for t in texts), visible)
 
     def test_filter_search_and_empty_state(self):
         page = self.page()
