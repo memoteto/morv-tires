@@ -241,6 +241,35 @@ def remaining_rows(con: sqlite3.Connection, contract_id: int) -> list[tuple]:
     return [r for r in rows if r[4] > 0]
 
 
+# Every entry that the contract's own documents posted; a cancelled contract nets to zero on each of its accounts.
+_CONTRACT_NET = (
+    "WITH docs(kind, id) AS ("
+    "SELECT 'sale', sale_id FROM installment_contracts WHERE id = :contract "
+    "UNION ALL SELECT 'installment_contract', id FROM installment_contracts WHERE id = :contract "
+    "UNION ALL SELECT 'installment_payment', id FROM installment_payments WHERE contract_id = :contract "
+    "UNION ALL SELECT 'interest_recognition', id FROM interest_recognitions WHERE contract_id = :contract "
+    "UNION ALL SELECT 'interest_recognition_reversal', v.id FROM interest_recognition_reversals v "
+    "JOIN interest_recognitions r ON r.id = v.recognition_id WHERE r.contract_id = :contract "
+    "UNION ALL SELECT 'sale_return', r.id FROM sale_returns r JOIN installment_contracts c ON c.sale_id = r.sale_id "
+    "WHERE c.id = :contract) "
+    "SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+    "JOIN docs d ON d.kind = e.source_type AND d.id = e.source_id "
+    "WHERE e.status = 'posted' AND l.account_code IN ('1320', '2410', '4140') "
+    "GROUP BY l.account_code HAVING sum(l.debit - l.credit) <> 0 LIMIT 1")
+
+
+def cancellation(con: sqlite3.Connection, contract_id: int) -> tuple[str, str] | None:
+    """(return number, date) of the one full return that settled the contract, if the ledger confirms it."""
+    settled = con.execute(
+        "SELECT r.number, r.return_date FROM installment_return_adjustments a JOIN sale_returns r ON r.id=a.return_id "
+        "JOIN installment_contracts c ON c.id = a.contract_id WHERE c.id = ? AND a.principal = c.cash_price "
+        "AND a.markup = c.markup AND (SELECT count(*) FROM installment_return_adjustments "
+        "WHERE contract_id = c.id) = 1", (contract_id,)).fetchone()
+    if settled is None or remaining_rows(con, contract_id):
+        return None
+    return None if con.execute(_CONTRACT_NET, {"contract": contract_id}).fetchone() else settled
+
+
 def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_id: int, amount: int, method: str,
                     payment_date: str | None = None, notes: str | None = None) -> PostedPayment:
     """Posts a payment against a contract's outstanding rows (oldest due first), or writes nothing at all."""
