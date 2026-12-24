@@ -39,7 +39,7 @@ class PartnersTab(QWidget):
         self.model = TupleModel([
             ("الشريك", lambda p: p[1]),
             ("الحساب", lambda p: ltr(p[2])),
-            ("رصيد الجاري", lambda p: ltr(fmt(p[4]))),
+            ("رصيد الجاري", lambda p: ltr(fmt(p[4])) if p[4] is not None else "—"),
             ("الحالة", lambda p: "نشط" if p[3] else "موقوف"),
         ])
         self.table = QTableView()
@@ -143,7 +143,7 @@ class PartnersTab(QWidget):
         cur = self._current()
         self.name_row.set_value(cur[1] if cur else "—")
         self.account_row.set_value(ltr(cur[2]) if cur else "—")
-        self.balance_row.set_value(ltr(fmt(cur[4])) if cur else "—")
+        self.balance_row.set_value(ltr(fmt(cur[4])) if cur and cur[4] is not None else "—")
         self.status_row.set_value(("نشط" if cur[3] else "موقوف") if cur else "—")
         if self.share_row is not None:
             effective = (profit.shares_effective(self.session.con, date.today().isoformat())
@@ -165,6 +165,8 @@ class PartnersTab(QWidget):
         self._loading = True
         try:
             self.partners = treasury.list_partners(self.session.con)
+            if not self.session.can("treasury.view"):
+                self.partners = [p[:4] + (None,) for p in self.partners]
             self.model.reset_rows(self.partners)
             if self.partners:
                 idx = next((i for i, p in enumerate(self.partners) if p[0] == select_id), 0)

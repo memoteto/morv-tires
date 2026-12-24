@@ -93,7 +93,9 @@ class ExpiredAccessTest(_ExpiredFixture, unittest.TestCase):
         self.assertEqual(list(self.con.iterdump()), before)
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertEqual(self.con.execute("SELECT sum(debit-credit) FROM journal_lines").fetchone()[0], 0)
-        settings.put_preference(self.con, "ui.theme", "dark")
+        settings.put_preference(self.con, "ui.theme", "dark", by=self.shop.admin)
+        self.assertEqual(self.con.execute("SELECT detail FROM audit_log WHERE action='ui.preference'").fetchall(),
+                         [("ui.theme - → dark",)])
         with self.assertRaises(ValueError):
             settings.put_preference(self.con, "tax.enabled", "0")
         with self.assertRaises(sqlite3.DatabaseError):

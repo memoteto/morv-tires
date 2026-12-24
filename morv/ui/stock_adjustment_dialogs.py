@@ -122,21 +122,23 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         except (StockAdjustError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
-        gain = sum(p.value for p in priced if p.line.direction == "gain")
-        loss = sum(p.value for p in priced if p.line.direction == "loss")
+        show_cost = self.session.can_see_cost()
         self.line_model.reset_rows([
             (self.names[p.line.item_id], ("زيادة" if p.line.direction == "gain" else "عجز") +
              (f" · {p.line.dot}" if p.line.dot else ""), p.line.qty,
-             f"{fmt(p.value)} · {SOURCE_TEXT[p.cost_source]}") for p in priced])
+             (f"{fmt(p.value)} · " if show_cost else "") + SOURCE_TEXT[p.cost_source]) for p in priced])
         self.columns.schedule()
-        for label, value in zip(self.total_labels, (gain, loss), strict=True):
-            label.setText(fmt(value))
-        self.totals.show()
         journal = []
-        if loss:
-            journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
-        if gain:
-            journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
+        if show_cost:
+            gain = sum(p.value for p in priced if p.line.direction == "gain")
+            loss = sum(p.value for p in priced if p.line.direction == "loss")
+            for label, value in zip(self.total_labels, (gain, loss), strict=True):
+                label.setText(fmt(value))
+            self.totals.show()
+            if loss:
+                journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
+            if gain:
+                journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
         self.journal_model.reset_rows(journal)
         self.journal_table.columns.schedule()
         self.summary.setText(f"جاهز للاعتماد · أسطر التسوية: {len(self.lines)}")
@@ -183,8 +185,9 @@ class AdjustmentsHistoryDialog(HistoryDialog):
     """Adjustments newest first; the selected one can be reversed."""
 
     def __init__(self, session, parent=None):
+        self.show_cost = session.can_see_cost()
         super().__init__("سجل تسويات الجرد", parent, headings=("الرقم", "التاريخ", "النوع", "الزيادة", "العجز", "الحالة"),
-                         money_columns=(3, 4), reverse_text="عكس التسوية المحددة")
+                         money_columns=(3, 4) if self.show_cost else (), reverse_text="عكس التسوية المحددة")
         self.session, self.changed = session, False
         self._fill()
 
@@ -199,6 +202,7 @@ class AdjustmentsHistoryDialog(HistoryDialog):
             label = "تسوية" if kind == "adjustment" else "عكس تسوية"
             reversible = kind == "adjustment" and not reversed_ and allowed
             state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
+            gain, loss = (gain, loss) if self.show_cost else ("—", "—")
             records.append(HistoryRecord(aid, (number, day, label, gain, loss, state), reversible, reason))
         return records
 

@@ -246,29 +246,37 @@ def _checked_device_dek(con) -> bytes:
     return dek
 
 
-def relink_device(con, secret: str) -> None:
+def relink_device(con, secret: str, *, by: User | None = None) -> None:
+    """The audit line is written with the change when `by` is given; the restore wizard has no user."""
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, secret)
     scheme = _save_device_key(dek)
     with transaction(con):
         store_keyring(con, vault.with_fingerprint(ring, dek), scheme)
+        if by is not None:
+            audit(con, by, "backup.relink")
 
 
-def change_backup_password(con, current_secret: str, new_password: str) -> None:
+def change_backup_password(con, current_secret: str, new_password: str, *, by: User | None = None) -> None:
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     scheme = _save_device_key(dek)
     with transaction(con):
         store_keyring(con, vault.rewrap_password(ring, dek, new_password), scheme)
+        if by is not None:
+            audit(con, by, "backup.password")
 
 
-def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str) -> None:
+def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str, *, by: User | None = None) -> None:
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
-    settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
+    with transaction(con):
+        settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
+        if by is not None:
+            audit(con, by, "backup.recovery_key")
 
 
 # ---------- Making backups ----------
@@ -512,6 +520,12 @@ def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
 def usb_dir(con) -> Path | None:
     v = settings.get(con, "backup.usb_dir", "")
     return Path(v) if v else None
+
+
+def set_usb_dir(con, by: User | None, folder: str) -> None:
+    with transaction(con):
+        settings.put(con, "backup.usb_dir", folder)
+        audit(con, by, "settings.usb", None, None, folder)
 
 
 def same_drive_as_data(folder) -> bool:

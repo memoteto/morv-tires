@@ -546,20 +546,20 @@ class MainWindow(QMainWindow):
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
-        settings.put_preference(self.con, "ui.font_family", family)
-        settings.put_preference(self.con, "ui.font_size", str(size))
+        settings.put_preference(self.con, "ui.font_family", family, by=self.session.user)
+        settings.put_preference(self.con, "ui.font_size", str(size), by=self.session.user)
         self.colors = self.apply_theme()
         self._refresh_icons()
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
         self.colors = self.apply_theme()
-        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light")
+        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light", by=self.session.user)
         self._refresh_icons()
 
     def toggle_sidebar(self) -> None:
         self.collapsed = not self.collapsed
-        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
+        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0", by=self.session.user)
         self._apply_collapse()
         self._refresh_icons()
 

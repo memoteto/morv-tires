@@ -103,6 +103,7 @@ def update(con, by, s: Supplier, *, whatsapp_consent=None, expected_consent=None
            email_confirmed=False) -> Supplier:
     require(con, by, "suppliers.manage", SupplierError)
     _clean(s)
+    old = get(con, s.id)
     dup = _duplicate(con, s.mobile, s.id)
     if dup:
         raise SupplierError(f"يوجد مورد مسجّل بنفس الرقم: {dup}")
@@ -125,7 +126,15 @@ def update(con, by, s: Supplier, *, whatsapp_consent=None, expected_consent=None
                                  expected=expected_email, confirmed=email_confirmed)
         except EmailError as e:
             raise SupplierError(str(e)) from e
-        audit(con, by, "supplier.update", "supplier", s.id, s.name)
+        detail = s.name
+        if old.payment_days != s.payment_days:
+            detail += f" · مدة السداد {old.payment_days} → {s.payment_days}"
+        if old.bank_info != s.bank_info.strip():
+            detail += " · تغيير بيانات التحويل"
+        # The credit limit stays the last part: the audit screen formats it as money from there
+        if old.credit_limit != s.credit_limit:
+            detail += f" · حد الائتمان {old.credit_limit} → {s.credit_limit}"
+        audit(con, by, "supplier.update", "supplier", s.id, detail)
         whatsapp_consents.apply_card(con, by, "supplier", s.id, whatsapp_consent)
     return get(con, s.id)
 
