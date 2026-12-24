@@ -58,6 +58,14 @@ def _cannot_open(argv, error) -> int:
                           "أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.")
 
 
+def _cannot_back_up(argv, error) -> int:
+    """A failed safety copy stops start-up before any data upgrade, and says why."""
+    return _startup_error(argv, "تعذّر فتح بيانات المحل",
+                          f"{error}\n\nتعذّر حفظ نسخة أمان قبل ترقية البيانات، فلم تبدأ الترقية "
+                          "ولم يتغيّر شيء في بياناتك. لا تحذف أي ملف من مجلد البيانات، "
+                          "وأبلغ الدعم الفني.")
+
+
 def _relaunch() -> None:
     if getattr(sys, "frozen", False):
         subprocess.Popen([sys.executable])
@@ -191,6 +199,7 @@ def _run(argv, license_gate) -> int:
 
     from morv.core.licensing import LicenseError
     from morv.infra import paths
+    from morv.infra.backup import BackupError
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
     from morv.infra.db.migrator import MigrationError
@@ -230,6 +239,9 @@ def _run(argv, license_gate) -> int:
         if selfcheck:
             return 1
         return _license_open_error(argv, e)
+    except BackupError as e:
+        log.exception("تعذّرت النسخة الاحتياطية قبل ترقية قاعدة البيانات")
+        return _cannot_back_up(argv, e)
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError, OSError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
         return _cannot_open(argv, e)

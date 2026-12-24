@@ -462,3 +462,52 @@ class DamagedFontSizeTest(ShellCase):
         win = own_widget(self, shell.MainWindow(self.session, self.app))
         win.health_timer.stop()
         self.assertEqual(17, win.colors["fs"])
+
+
+@require_qt()
+class PreUpgradeBackupFailureTest(unittest.TestCase):
+    """The safety copy before a data upgrade can fail: the owner must be told, not left stuck."""
+
+    def setUp(self):
+        import sqlite3
+        from unittest import mock
+
+        from morv.infra import instance_lock
+        from morv.infra.db import migrator
+        from morv.infra.db.connection import open_db
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"MORV_DATA_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(instance_lock.release_all)
+        self.db = Path(tmp.name) / "morv_tires.db"
+        con = open_db(self.db, create=True)
+        self.previous_schema = len(migrator.load_migrations()) - 1
+        migrator.migrate(con, migrator.load_migrations()[:-1])      # the previous release's data
+        con.close()
+        raw = sqlite3.connect(self.db)      # foreign keys are off here: a row pointing at no user
+        raw.execute("INSERT INTO audit_log (user_id, username, action) VALUES (999, 'ghost', 'x')")
+        raw.commit()
+        raw.close()
+
+    def test_it_tells_the_owner_why_and_leaves_the_data_as_it_was(self):
+        import sqlite3
+        from unittest import mock
+
+        from morv.app.main import main
+        from morv.infra.db import migrator
+        from morv.ui import widgets
+
+        with mock.patch.object(widgets, "info") as shown:
+            self.assertEqual(1, main(["morv"]))
+        shown.assert_called_once()
+        said = " ".join(str(a) for a in shown.call_args.args)
+        self.assertTrue(shown.call_args.kwargs["error"])
+        self.assertIn("audit_log", said)
+        self.assertIn("لم يتغيّر شيء", said)
+        self.assertIn("الدعم الفني", said)
+        con = sqlite3.connect(self.db)
+        self.addCleanup(con.close)
+        self.assertEqual(self.previous_schema, migrator.current_version(con))
