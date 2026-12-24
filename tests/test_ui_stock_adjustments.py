@@ -59,6 +59,59 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         dlg.save()
         self.assertEqual(dlg.saved.loss_total, 100000)
 
+    def test_review_without_the_cost_right_shows_no_cost_figure_but_still_posts(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        keeper = users.create_user(self.con, self.admin, "keeper", "أمين مخزن", "Keeper12345", "cashier")
+        users.set_permission(self.con, self.admin, keeper.id, "stock.adjust", True)
+        self.assertFalse(users.has_permission(self.con, keeper, "items.cost_view"))
+        self.assertFalse(users.has_permission(self.con, keeper, "purchases.post"))
+
+        def reviewed(session):
+            self.session = session
+            dlg = self.dialog(self.tire)
+            dlg.reason.setText("جرد شهري")
+            dlg.add_line()
+            dlg.review()
+            cells = [str(c) for row in dlg.line_model.rows + dlg.journal_model.rows for c in row]
+            return dlg, cells + [label.text() for label in dlg.total_labels]
+
+        dlg, cells = reviewed(Session(self.con, keeper))
+        self.assertEqual([c for c in cells if "1,000.00" in c], [], "the FIFO cost is visible without the right")
+        self.assertTrue(dlg.totals.isHidden())
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.save()
+        self.assertEqual(dlg.saved.loss_total, 100000)         # posting is unchanged, at the real cost
+        _dlg, cells = reviewed(Session(self.con, self.admin))
+        self.assertTrue([c for c in cells if "1,000.00" in c], "a cost viewer lost the figures")
+
+    def test_history_hides_the_cost_figures_from_a_user_without_the_cost_right(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog
+        from morv.ui.widgets import dispose
+        dlg = self.dialog(self.tire)
+        dlg.reason.setText("جرد شهري")
+        dlg.add_line()
+        dlg.review()
+        dlg.save()
+        keeper = users.create_user(self.con, self.admin, "keeper", "أمين مخزن", "Keeper12345", "cashier")
+        users.set_permission(self.con, self.admin, keeper.id, "stock.adjust", True)
+
+        def texts(session):
+            hist = AdjustmentsHistoryDialog(session)
+            self.addCleanup(dispose, hist, self.app)
+            model = hist.model
+            shown = [str(model.data(model.index(r, c))) for r in range(model.rowCount())
+                     for c in range(model.columnCount())]
+            return hist, shown + [r.details for r in hist._records(self.con)]
+
+        hist, shown = texts(Session(self.con, keeper))
+        self.assertEqual(hist.model.rowCount(), 1)
+        self.assertEqual([t for t in shown if "1,000.00" in t or "100000" in t], [], "the shortfall is visible")
+        _hist, full = texts(self.session)
+        self.assertTrue([t for t in full if "1,000.00" in t], "a cost viewer lost the figures")
+
     def test_a_gain_without_a_cost_reference_asks_for_a_manual_cost(self):
         dlg = self.dialog(self.fresh)
         dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))

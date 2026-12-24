@@ -179,6 +179,8 @@ class ShopSettingsTest(unittest.TestCase):
         self.assertIsNotNone(shop.Shop().logo_path)
         page.shop_tab.remove_logo()
         self.assertIsNone(shop.Shop().logo_path)
+        self.assertEqual([r[0] for r in self.con.execute("SELECT detail FROM audit_log WHERE action='shop.logo' ORDER BY id")],
+                         ["تغيير الشعار", "إزالة الشعار"])
 
     def test_geometry_and_fixed_save_at_reference_sizes(self):
         from itertools import combinations

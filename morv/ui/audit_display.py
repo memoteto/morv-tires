@@ -47,6 +47,7 @@ PURPOSES = {
     "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
 }
 EXTRA_ACTIONS = {
+    "shop.logo": "تغيير شعار المحل", "ui.preference": "تغيير مظهر البرنامج",
     "internal.recipient.change": "تغيير اعتماد المستلم الداخلي",
     "internal.recipient.restore": "إلغاء اعتماد المستلم الداخلي بعد الاستعادة",
     "purchase.request.save": "حفظ طلب شراء",
@@ -312,6 +313,13 @@ def _item_detail(action, parts):
     return " · ".join(rendered)
 
 
+_PREFERENCES = {
+    "ui.theme": ("المظهر", {"light": "فاتح", "dark": "داكن"}),
+    "ui.font_family": ("نوع الخط", {}), "ui.font_size": ("حجم الخط", {}),
+    "ui.sidebar_collapsed": ("الشريط الجانبي", {"1": "مطوي", "0": "مفتوح"}),
+}
+
+
 def _additional_detail(action, detail, parts):
     if action == "tax.settings.change":
         return _tax_settings_detail(detail)
@@ -331,10 +339,16 @@ def _additional_detail(action, detail, parts):
             return " · ".join(_FIELD_CHANGES[change] for change in changes)
     if action in ("item.create", "item.update"):
         return _item_detail(action, parts)
-    if action == "customer.update":
-        match = re.fullmatch(r"حد الآجل (\d+) → (\d+)", parts[-1])
+    if action in ("customer.create", "customer.update", "supplier.update"):
+        match = re.fullmatch(r"(حد الآجل|حد الائتمان) (\d+) → (\d+)", parts[-1])
         if len(parts) > 1 and match:
-            return " · ".join([*parts[:-1], f"حد الآجل: من {_money(match[1])} إلى {_money(match[2])}"])
+            return " · ".join([*parts[:-1], f"{match[1]}: من {_money(match[2])} إلى {_money(match[3])}"])
+    if action == "ui.preference":
+        match = re.fullmatch(r"(ui\.[a-z_]+) (.+) → (.+)", detail)
+        if match and match[1] in _PREFERENCES:
+            label, words = _PREFERENCES[match[1]]
+            old, new = (words.get(v, "غير محدد" if v == "-" else v) for v in match.group(2, 3))
+            return f"{label}: من {old} إلى {new}"
     if action == "profit.reserve" and _AMOUNT.fullmatch(detail):
         return f"نسبة الاحتياطي: {_percent(detail)}"
     if action == "inventory.defective.backfill" and len(parts) == 2 and all(_AMOUNT.fullmatch(v) for v in parts):

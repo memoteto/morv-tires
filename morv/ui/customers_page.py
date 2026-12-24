@@ -6,7 +6,7 @@ from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import customers
+from morv.infra import customers, users
 from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.listpage import ListPage
@@ -167,7 +167,8 @@ class CustomerDialog(SectionedFormModal):
         self.level = QComboBox()
         for k, v in customers.LEVELS.items():
             self.level.addItem(v, k)
-        self.level.setEnabled(session.can("items.prices"))
+        self.terms_editable = users.is_active_manager(session.con, session.user)
+        self.level.setEnabled(self.terms_editable)
         self.ctype = QComboBox()
         for k, v in customers.TYPES.items():
             self.ctype.addItem(v, k)
@@ -210,19 +211,21 @@ class CustomerDialog(SectionedFormModal):
         self.limit = ltr_edit("0 = لا يُسمح بالآجل")
         self.limit.setText(fmt(c.credit_limit) if c and c.credit_limit else "")
         self.days = QSpinBox()
-        self.days.setRange(0, 365)
+        self.days.setRange(0, max(365, c.credit_days if c else 0))
         self.days.setValue(c.credit_days if c else 0)
+        self.limit.setEnabled(self.terms_editable)
+        self.days.setEnabled(self.terms_editable)
         self.tax = ltr_edit("للشركات فقط")
         self.tax.setText(c.tax_id if c else "")
         mf.addWidget(field("الرقم القومي", self.national_id))
         hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.limit_field = field("حد البيع الآجل", self.limit)
+        self.limit_field = field("حد البيع الآجل", self.limit, locked=not self.terms_editable)
         self.limit.textChanged.connect(lambda: self.limit_field.set_error())
         mf.addWidget(AdaptiveFields([
             field("جهة العمل", self.work), field("هاتف إضافي", self.mobile2),
-            self.limit_field, field("مدة السداد (أيام)", self.days),
+            self.limit_field, field("مدة السداد (أيام)", self.days, locked=not self.terms_editable),
         ]))
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
         self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
@@ -249,18 +252,23 @@ class CustomerDialog(SectionedFormModal):
             self._refresh_vehicles()
 
     def save(self) -> None:
-        try:
-            limit = parse_money(self.limit.text()) if self.limit.text().strip() else 0
-        except MoneyError as e:
-            self.more.setChecked(True)
-            self.notice.show_message("")
-            self.limit_field.set_error(f"حد الآجل: {e}")
-            self.scroll.ensureWidgetVisible(self.limit_field)
-            return
+        # A locked box may not show the stored value (the days box stops at 365), so it is not read
+        stored = self.c or Customer(None, "", "")
+        limit, days, level = stored.credit_limit, stored.credit_days, stored.price_level
+        if self.terms_editable:
+            try:
+                limit = parse_money(self.limit.text()) if self.limit.text().strip() else 0
+            except MoneyError as e:
+                self.more.setChecked(True)
+                self.notice.show_message("")
+                self.limit_field.set_error(f"حد الآجل: {e}")
+                self.scroll.ensureWidgetVisible(self.limit_field)
+                return
+            days, level = self.days.value(), self.level.currentData()
         self.limit_field.set_error()
         c = Customer(self.c.id if self.c else None, self.name.text(), self.mobile.text(), self.mobile2.text(),
-                     self.national_id.text(), self.ctype.currentData(), self.level.currentData(), limit,
-                     self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
+                     self.national_id.text(), self.ctype.currentData(), level, limit,
+                     days, self.address.text(), self.work.text(), self.tax.text(),
                      self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
                      True, self.vehicles)
         c.email, c.email_ok = self.email_contact.values()
