@@ -203,7 +203,7 @@ def _restores(con, shaped_line, day: str) -> list:
         return []
     out = []
     for layer_id, q, c, r in layer_take:
-        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if r else None
+        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if inventory.has_release(con) else None
         out.append(_Part(layer_id, q, c, r, inventory_nrv.restore_on_return(c, q, r, valuation),
                          "missing" if valuation is None else "stale"))
     return out
