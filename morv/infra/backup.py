@@ -47,7 +47,6 @@ CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة الس�
 CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
 _USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
-_MARK_SKIPPED = frozenset({"settings", "backup_runs"})   # Written by the backup itself, not by shop work
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
@@ -282,38 +281,6 @@ def _snapshot(con, dest: Path) -> None:
         target.close()
 
 
-def _data_mark(con) -> str:
-    """Digest of the highest row id of every table: any new document, movement or audit row changes it."""
-    names = [r[0] for r in con.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name")]
-    digest = hashlib.sha256()
-    for name in names:
-        if name in _MARK_SKIPPED:
-            continue
-        quoted = '"' + name.replace('"', '""') + '"'
-        # Signing in writes an audit row, but it is not shop work
-        top = "SELECT max(id) FROM audit_log WHERE action NOT LIKE 'login.%'" if name == "audit_log" \
-            else f"SELECT max(rowid) FROM {quoted}"
-        try:
-            value = con.execute(top).fetchone()[0]
-        except sqlite3.OperationalError:        # A WITHOUT ROWID table has no rowid to read
-            value = con.execute(f"SELECT count(*) FROM {quoted}").fetchone()[0]
-        digest.update(f"{name}={value}\n".encode("utf-8"))
-    return digest.hexdigest()
-
-
-def _file_mark(path: Path) -> str:
-    """The mark of a database file, or an empty one when it cannot be read: a backup never fails over it."""
-    try:
-        ro = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
-        try:
-            return _data_mark(ro)
-        finally:
-            ro.close()
-    except sqlite3.Error:
-        return ""
-
-
 def _write_backup(con, kind, dest, key_material) -> BackupResult:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = key_material is not None
@@ -335,7 +302,7 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
             raise BackupError(detail)
         if encrypted:
             dek, ring = key_material()
-            vault.seal(tmp, part, dek, ring, {"kind": kind, "db_detail": detail, "mark": _file_mark(tmp)})
+            vault.seal(tmp, part, dek, ring, {"kind": kind, "db_detail": detail})
             if not vault.opens_with(part, dek):     # Only a copy that reads back whole is ever published
                 raise BackupError("تعذّر التحقق من النسخة المشفّرة بعد كتابتها")
             part.replace(final)
@@ -1099,18 +1066,6 @@ def _todays_dailies(today) -> list[BackupInfo]:
     return [b for b in _not_future(list_backups()) if b.kind == "daily" and b.at.date() == today]
 
 
-def _daily_is_current(con, today) -> bool:
-    """True when today's newest daily holds the shop exactly as it is now (same mark, so no new work)."""
-    newest = next(iter(_todays_dailies(today)), None)
-    if newest is None:
-        return False
-    try:
-        mark = vault.read_header(newest.path).get("mark")
-        return bool(mark) and mark == _data_mark(con)
-    except (OSError, vault.VaultError, sqlite3.Error):     # Cannot tell: the safe answer is to take the copy
-        return False
-
-
 def _supersede(earlier: list[BackupInfo], result: BackupResult) -> None:
     """Drops the earlier dailies of the day once their verified replacement is published and whole."""
     try:
@@ -1131,7 +1086,7 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
     today = datetime.now().date()
     last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
     first = last is None or last.date() < today
-    if not first and not (closing and not _daily_is_current(con, today)):
+    if not first and not closing:
         return []
     earlier = [] if first else _todays_dailies(today)
     done = []
@@ -1148,7 +1103,7 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
 
 
 def run_scheduled(con, username: str | None = None, *, closing: bool = False, settled=None) -> list[str]:
-    """Closing also refreshes today's daily when the shop changed; settled is set once that is decided."""
+    """Closing always takes a fresh daily as well; settled is set once that is decided."""
     done = []
     stray = sweep_leftovers() + _sweep_restore_leftovers(con) + _sweep_usb_stages(con)
     if stray:

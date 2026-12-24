@@ -94,7 +94,7 @@ def _fingerprint(path: Path) -> tuple:
     return (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-class KillMatrixTest(test_backup_crypto._Device):
+class KillMatrixTest(test_backup_closing._Closing):
     """Kills the closing backup at every write-side step; after each, the day's copies are whole."""
 
     def setUp(self):
@@ -158,10 +158,10 @@ class KillMatrixTest(test_backup_crypto._Device):
             backup.run_scheduled(con)                               # the next start
             self.assertEqual([], self._temp_files(case), f"kill {k}: the next start must sweep the leftovers")
             backup.run_scheduled(con, closing=True)                # and the next closing settles the day
-            self.assertTrue(backup._daily_is_current(con, backup.datetime.now().date()),
-                            f"kill {k}: the day's copy must hold the shop as it is")
             dek = backup.device_dek(con)
-            today = [b for b in backup.list_backups(case / "backups") if b.kind == "daily"]
+            today = self._dailies()                                 # newest first
+            self.assertIn("Fake Afternoon Customer", self._names_in(today[0].path),
+                          f"kill {k}: the day's newest copy must hold the shop as it is")
             self.assertLessEqual(len(today), 2, f"kill {k}")
             for b in today + backup.list_backups(case / "flash"):
                 self.assertTrue(vault.opens_with(b.path, dek), f"kill {k}: {b.path.name}")
@@ -239,19 +239,6 @@ class FullDiskTest(test_backup_closing._Closing):
 
     def test_the_new_copy_does_not_read_back(self):
         self._closing_with(mock.patch.object(vault, "opens_with", return_value=False), backup.CLOSING_FAILED)
-
-    def test_a_mark_that_cannot_be_read_still_gets_the_shop_its_copy(self):
-        morning = self._morning()
-        self._work("Fake Work After The Morning")
-        with mock.patch.object(backup, "_data_mark", side_effect=sqlite3.OperationalError("database is locked")), \
-                mock.patch.object(backup.log, "warning"):
-            lines = backup.run_scheduled(self.con, closing=True)
-        self.assertIn("نسخة الإغلاق", lines, "when it cannot be told whether the shop changed, the copy is taken")
-        now = self._dailies()
-        self.assertEqual(1, len(now))
-        self.assertNotEqual(morning.path, now[0].path)
-        self.assertTrue(vault.opens_with(now[0].path, backup.device_dek(self.con)))
-        self.assertNotEqual("danger", backup.health(self.con)[0])
 
     def test_an_unexpected_error_inside_the_daily_step_is_reported_by_the_real_job(self):
         morning = self._morning()

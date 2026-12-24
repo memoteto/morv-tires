@@ -1,4 +1,4 @@
-"""Closing backup: a changed shop gets a fresh verified daily; a failure leaves the old copy whole."""
+"""Closing backup: every closing takes a fresh verified daily; a failure leaves the old copy whole."""
 import errno
 import hashlib
 import sqlite3
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from morv.infra import backup, backup_job, customers, settings, users, vault
+from morv.infra import backup, backup_job, customers, settings, vault
 from tests import test_backup_crypto, test_ui_phase1
 from tests.qt_app import own_widget, require_qt
 from tests.test_backup_crypto import PW
@@ -46,7 +46,7 @@ class _Closing(test_backup_crypto._Device):
 
 
 class ClosingRefreshTest(_Closing):
-    def test_a_shop_that_worked_since_the_morning_copy_gets_a_fresh_daily_at_closing(self):
+    def test_closing_replaces_the_morning_daily_with_a_fresh_one_that_holds_the_afternoon_work(self):
         morning = self._morning()
         self._work("Fake Afternoon Customer")
         lines = backup.run_scheduled(self.con, closing=True)
@@ -58,26 +58,26 @@ class ClosingRefreshTest(_Closing):
         self.assertIn("Fake Afternoon Customer", self._names_in(now[0].path))
         self.assertTrue(vault.opens_with(now[0].path, backup.device_dek(self.con)))
 
-    def test_a_shop_that_did_not_change_takes_no_closing_copy(self):
+    def test_closing_takes_a_fresh_copy_even_when_nothing_changed(self):
         morning = self._morning()
-        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self.assertEqual([morning.path], [b.path for b in self._dailies()])
+        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
+        now = self._dailies()
+        self.assertEqual(1, len(now), "the fresh copy replaces the day's daily, it does not add one")
+        self.assertNotEqual(morning.path, now[0].path)
+        self.assertFalse(morning.path.exists())
+        self.assertTrue(vault.opens_with(now[0].path, backup.device_dek(self.con)))
 
-    def test_signing_in_alone_is_not_work(self):
-        morning = self._morning()
-        users.login(self.con, "admin", "Admin12345")          # writes a login audit row and nothing else
-        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self.assertEqual([morning.path], [b.path for b in self._dailies()])
-
-    def test_the_closing_copy_is_not_repeated_until_there_is_new_work(self):
+    def test_every_closing_of_the_day_replaces_the_copy_and_the_day_keeps_one_daily(self):
         self._morning()
-        self._work("Fake One")
-        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self._work("Fake Two")
-        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self.assertEqual(1, len(self._dailies()))
-        self.assertTrue({"Fake One", "Fake Two"} <= self._names_in(self._dailies()[0].path))
+        seen = []
+        for name in ("Fake One", "Fake Two", None):
+            if name:
+                self._work(name)
+            self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
+            self.assertEqual(1, len(self._dailies()))
+            seen.append(self._dailies()[0].path)
+        self.assertEqual(3, len(set(seen)), "each closing makes a new file")
+        self.assertTrue({"Fake One", "Fake Two"} <= self._names_in(seen[-1]))
 
     def test_the_retention_window_keeps_every_earlier_day(self):
         folder = self.dir / "backups"
@@ -95,13 +95,6 @@ class ClosingRefreshTest(_Closing):
         lines = backup.run_scheduled(self.con, closing=True)
         self.assertIn("نسخة يومية", lines)
         self.assertEqual(1, len(self._dailies()))
-
-    def test_a_copy_made_before_marks_existed_is_refreshed_once(self):
-        morning = self._morning()
-        header = {k: v for k, v in vault.read_header(morning.path).items() if k != "mark"}
-        with mock.patch.object(vault, "read_header", return_value=header):
-            self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
-        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
 
 
 class ClosingFailureTest(_Closing):
@@ -170,7 +163,8 @@ class ClosingFailureTest(_Closing):
         self.assertEqual(2, len(self._dailies()), "both copies stay; neither is lost")
         for b in self._dailies():
             self.assertTrue(vault.opens_with(b.path, backup.device_dek(self.con)))
-        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True), "nothing new since")
+        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
+        self.assertEqual(1, len(self._dailies()), "the next closing drops both superseded copies once it can")
 
 
 class ClosingFlashTest(_Closing):
@@ -327,7 +321,7 @@ class WindowCloseTest(test_ui_phase1._Base):
             for f in (out, Path(f"{out}-wal"), Path(f"{out}-shm")):
                 f.unlink(missing_ok=True)
 
-    def test_closing_the_window_takes_the_copy_a_changed_shop_is_owed(self):
+    def test_closing_the_window_takes_a_fresh_copy_that_holds_the_afternoon_work(self):
         w = self._window()
         backup.run_scheduled(self.con)                         # the copy made soon after signing in
         before = self._dailies()
@@ -346,12 +340,14 @@ class WindowCloseTest(test_ui_phase1._Base):
             w.close()
         runner.return_value.start.assert_called_once()
 
-    def test_closing_a_window_nothing_was_done_in_takes_no_copy(self):
+    def test_closing_a_window_nothing_was_done_in_still_takes_a_fresh_copy(self):
         w = self._window()
         backup.run_scheduled(self.con)
         before = [b.path for b in self._dailies()]
         w.close()
-        self.assertEqual(before, [b.path for b in self._dailies()])
+        after = [b.path for b in self._dailies()]
+        self.assertEqual(1, len(after))
+        self.assertNotEqual(before, after)
 
     def test_a_stuck_backup_cannot_keep_the_window_open(self):
         w = self._window()
