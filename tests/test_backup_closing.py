@@ -187,22 +187,100 @@ class ClosingFlashTest(_Closing):
         self.assertTrue(vault.opens_with(copied, backup.device_dek(self.con)))
         self.assertIn("Fake Work After The Morning", self._names_in(copied))
 
-    def test_a_flash_already_copied_today_is_not_copied_again_at_closing(self):
+    def test_a_flash_holding_the_morning_copy_is_updated_at_closing(self):
+        morning = self._morning()
+        usb = self._flash()
+        self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
+        self.assertEqual([morning.path.name], sorted(p.name for p in usb.glob("*.mtb")))
+        self._work("Fake Work After The Morning")
+        lines = backup.run_scheduled(self.con, closing=True)
+        self.assertIn("نسخة الإغلاق", lines)
+        self.assertIn("نسخة على الفلاشة", lines)
+        newest = self._dailies()[0]
+        self.assertEqual([newest.path.name], sorted(p.name for p in usb.glob("*.mtb")),
+                         "the flash holds the day's one daily: the closing copy")
+        self.assertEqual(_digest(newest.path), _digest(usb / newest.path.name))
+        self.assertTrue(vault.opens_with(usb / newest.path.name, backup.device_dek(self.con)))
+        self.assertIn("Fake Work After The Morning", self._names_in(usb / newest.path.name))
+        self.assertEqual([], sorted(p.name for p in usb.iterdir() if p.name.startswith(".")), "no staged file left")
+
+    def test_only_the_same_day_daily_on_the_flash_is_replaced(self):
+        self._morning()
+        usb = self._flash()
+        backup.run_scheduled(self.con)
+        yesterday = datetime.now() - timedelta(days=1)
+        kept = {
+            f"morv_tires_{yesterday:%Y%m%d_%H%M%S}_000001_daily.mtb": b"yesterday's daily",
+            f"morv_tires_{datetime.now():%Y%m%d_%H%M%S}_000002_manual.mtb": b"a manual copy of today",
+            "notes.txt": b"the owner's own file",
+            "morv_tires_20261399_000000_1_daily.mtb": b"a name with no real date",
+        }
+        for name, content in kept.items():
+            (usb / name).write_bytes(content)
+        self._work("Fake Work After The Morning")
+        backup.run_scheduled(self.con, closing=True)
+        for name, content in kept.items():
+            self.assertEqual(content, (usb / name).read_bytes(), f"{name} must stay as it was")
+        today = [b for b in backup.list_backups(usb) if b.kind == "daily" and b.at.date() == datetime.now().date()]
+        self.assertEqual([self._dailies()[0].path.name], [b.path.name for b in today], "only the closing copy is left")
+
+    def test_the_flash_copy_is_read_back_before_the_rename_and_the_old_one_goes_last(self):
+        morning = self._morning()
+        usb = self._flash()
+        backup.run_scheduled(self.con)
+        old = usb / morning.path.name
+        self._work("Fake Work After The Morning")
+        events = []
+        real_opens, real_replace, real_unlink = vault.opens_with, backup.os.replace, Path.unlink
+
+        def opens(path, dek):
+            if Path(path).parent == usb:
+                events.append(("read back", Path(path).name.endswith(".part")))
+            return real_opens(path, dek)
+
+        def replace(src, dst, **kw):
+            if Path(dst).parent == usb:
+                events.append(("rename", old.exists()))
+            return real_replace(src, dst, **kw)
+
+        def unlink(path, *a, **kw):
+            if Path(path) == old:
+                events.append(("remove old", any(p.name != old.name for p in usb.glob("*.mtb"))))
+            return real_unlink(path, *a, **kw)
+
+        with mock.patch.object(vault, "opens_with", opens), mock.patch.object(backup.os, "replace", replace), \
+                mock.patch.object(Path, "unlink", unlink):
+            backup.run_scheduled(self.con, closing=True)
+        self.assertEqual([("read back", True), ("rename", True), ("remove old", True)],
+                         [e for e in events if e[0] != "read back" or e[1]],
+                         "verify the staged file, rename it in, only then remove the old copy")
+
+    def test_a_same_day_flash_file_newer_than_the_copy_is_never_removed(self):
+        morning = self._morning()
+        usb = self._flash()
+        newer = usb / f"morv_tires_{morning.at:%Y%m%d_%H%M%S}_999999_daily.mtb"
+        newer.write_bytes(b"a later daily of the same day")
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            backup.run_scheduled(self.con, closing=True)           # the local copy fails; the flash gets the morning one
+        self.assertEqual(b"a later daily of the same day", newer.read_bytes())
+        self.assertTrue((usb / morning.path.name).exists())
+
+    def test_the_ordinary_scheduled_run_still_copies_to_the_flash_once_a_day(self):
         self._morning()
         usb = self._flash()
         self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
         kept = {p.name: _digest(p) for p in usb.glob("*.mtb")}
-        self._work("Fake Work After The Morning")
-        lines = backup.run_scheduled(self.con, closing=True)
-        self.assertIn("نسخة الإغلاق", lines)
-        self.assertNotIn("نسخة على الفلاشة", lines, "the flash is copied once a day, as the manual says")
+        self.assertNotIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
         self.assertEqual(kept, {p.name: _digest(p) for p in usb.glob("*.mtb")})
 
     def test_a_copy_that_failed_verification_never_reaches_the_flash(self):
         morning = self._morning()
         self._work("Fake Work After The Morning")
         usb = self._flash()
-        with mock.patch.object(vault, "opens_with", return_value=False), mock.patch.object(backup.log, "warning"):
+        real = vault.opens_with
+        local_fails = lambda path, dek: False if Path(path).parent == self.dir / "backups" else real(path, dek)  # noqa: E731
+        with mock.patch.object(vault, "opens_with", local_fails), mock.patch.object(backup.log, "warning"):
             lines = backup.run_scheduled(self.con, closing=True)
         self.assertNotIn("نسخة الإغلاق", lines)
         self.assertEqual([morning.path.name], sorted(p.name for p in usb.glob("*.mtb")),
@@ -215,7 +293,6 @@ class ClosingFlashTest(_Closing):
         self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
         kept = {p.name: _digest(p) for p in usb.glob("*.mtb")}
         self._work("Fake Work After The Morning")
-        settings.put(self.con, "backup.last_usb_at", (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
         with mock.patch.object(backup.shutil, "copy2", side_effect=OSError(errno.ENOSPC, "No space left on device")):
             lines = backup.run_scheduled(self.con, closing=True)
         self.assertTrue(any(line.startswith("فشل النسخ إلى الفلاشة") for line in lines), lines)

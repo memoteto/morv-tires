@@ -670,19 +670,20 @@ def _sweep_usb_stages(con) -> list[Path]:
     return removed
 
 
-def copy_to_usb(con, username: str | None = None) -> BackupResult:
+def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = False) -> BackupResult:
     with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
         if not locked:
             raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
-        return _copy_to_usb(con, username)
+        return _copy_to_usb(con, username, replace_same_day)
 
 
-def _copy_to_usb(con, username: str | None = None) -> BackupResult:
+def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
     latest = _newest_backup()
     record = staged = None
     published = False
+    earlier = []
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -695,12 +696,17 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
         target = d / latest.path.name
         if target.exists() and target.samefile(latest.path):
             raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
+        if replace_same_day and latest.kind == "daily":     # At closing the day's flash copy is replaced, not added to
+            earlier = [b for b in _todays_dailies(latest.at.date(), d)
+                       if (b.at, b.path.name) < (latest.at, latest.path.name)]
         # Only a completely written and verified sibling may replace the published copy.
         record, staged = _reserve_usb_stage(target)
         shutil.copy2(latest.path, staged)
         _fsync(staged)
         digest = _sha256(staged)
-        if digest != _sha256(latest.path):
+        dek = device_dek(con)
+        unreadable = replace_same_day and (dek is None or not vault.opens_with(staged, dek))
+        if digest != _sha256(latest.path) or unreadable:    # At closing the copy must open: it replaces one
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
         result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
         os.replace(staged, target)
@@ -718,6 +724,7 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
                 log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     _put_backup_status(con, "backup.last_usb_at", _now_s())
+    _supersede(earlier, result)
     return result
 
 
@@ -1062,8 +1069,8 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
     return _newest_backup(), "الجهاز"
 
 
-def _todays_dailies(today) -> list[BackupInfo]:
-    return [b for b in _not_future(list_backups()) if b.kind == "daily" and b.at.date() == today]
+def _todays_dailies(today, folder=None) -> list[BackupInfo]:
+    return [b for b in _not_future(list_backups(folder)) if b.kind == "daily" and b.at.date() == today]
 
 
 def _supersede(earlier: list[BackupInfo], result: BackupResult) -> None:
@@ -1103,7 +1110,7 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
 
 
 def run_scheduled(con, username: str | None = None, *, closing: bool = False, settled=None) -> list[str]:
-    """Closing always takes a fresh daily as well; settled is set once that is decided."""
+    """Closing also takes a fresh daily and updates a connected flash; settled follows the daily."""
     done = []
     stray = sweep_leftovers() + _sweep_restore_leftovers(con) + _sweep_usb_stages(con)
     if stray:
@@ -1117,9 +1124,9 @@ def run_scheduled(con, username: str | None = None, *, closing: bool = False, se
         settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
     last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
-    if usb_available(con) and (last_usb is None or last_usb.date() < today):
+    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today):
         try:
-            copy_to_usb(con, username)
+            copy_to_usb(con, username, replace_same_day=closing)
             done.append("نسخة على الفلاشة")
         except BackupError as e:
             done.append(f"فشل النسخ إلى الفلاشة: {e}")
