@@ -91,6 +91,20 @@ class RestoreGuardEdgeTest(RestorePermissionTest):
             con.close()
         self.assertEqual(uid, self.admin.id)
 
+    def test_restorer_missing_from_the_restored_data_leaves_no_dangling_user_and_backups_still_work(self):
+        con = open_main_db(self.db)
+        newer = users.create_user(con, self.admin, "newer", "مدير أحدث", "Newer12345", "manager")
+        con.close()
+        backup.restore_file(self.db, self.backup, secret=PW, by=newer)
+        con = open_main_db(self.db)
+        try:
+            row = con.execute("SELECT user_id, username FROM audit_log WHERE action='backup.restore'").fetchone()
+            self.assertEqual(row, (None, "newer"))
+            self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertTrue(backup.create_backup(con, "daily").ok)
+        finally:
+            con.close()
+
     def test_failed_audit_write_is_reported_after_the_restore_completed(self):
         with mock.patch.object(backup.users_db, "audit", side_effect=sqlite3.OperationalError("boom")):
             with self.assertRaises(backup.RestoreRecordError):
