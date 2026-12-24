@@ -1,0 +1,5 @@
+source_ref=fix/batchA-rights
+source_sha=c98ded4eb26706f3b0ae2e948625b08dc419db90
+checkout_sha=6670f6e5f01045409ecefb544f2774d3e043a2ea
+run_id=51667839312
+run_attempt=1
