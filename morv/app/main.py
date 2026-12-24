@@ -377,8 +377,17 @@ def _run(argv, license_gate) -> int:
         dispose(window, app)
 
     def back_to_login(closed_window) -> None:
-        release_window(closed_window)       # runs outside the slot that asked to log out
-        show_login()
+        try:
+            release_window(closed_window)       # runs outside the slot that asked to log out
+            show_login()
+        except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
+            log.exception("تعذّرت العودة إلى شاشة الدخول بعد تسجيل الخروج")
+            app.setQuitOnLastWindowClosed(True)
+            _startup_error(argv, "تعذّر فتح البرنامج",
+                           f"{e}\n\nتعذّر فتح شاشة الدخول بعد تسجيل الخروج، وسيُغلق البرنامج. "
+                           "لم يتغيّر شيء في بياناتك. شغّل البرنامج من جديد، "
+                           "وإن تكرر ذلك فأبلغ الدعم الفني.")
+            app.exit(1)
 
     def show_login() -> bool:
         """False when the login was cancelled; start-up then skips the event loop."""

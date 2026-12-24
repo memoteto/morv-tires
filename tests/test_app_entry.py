@@ -166,7 +166,8 @@ def drive_main(scenario: str) -> None:
     from morv.ui.backup_runner import BackupRunner
 
     logouts = {"logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
-               "logout_close_fails": 1, "failed_restore": 0}.get(scenario, 2)
+               "logout_close_fails": 1, "login_build_fails": 1,
+               "failed_restore": 0}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -295,7 +296,26 @@ def drive_main(scenario: str) -> None:
             give_up(10, "still_running")        # a cancelled login must let main() return
         return result
 
+    def break_second_window():
+        from morv.ui import widgets
+
+        real_init = shell.MainWindow.__init__
+        builds = []
+
+        def init(window, *args, **kwargs):
+            builds.append(1)
+            if len(builds) == 2:
+                give_up(15, "still_running")    # a failed window must not leave a running program
+                raise RuntimeError("window build failed")
+            real_init(window, *args, **kwargs)
+
+        shell.MainWindow.__init__ = init
+        widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]), text=str(args[2]),
+                                                   error=bool(kwargs.get("error")))
+
     login.LoginDialog.exec = scripted_exec
+    if scenario == "login_build_fails":
+        break_second_window()
     eir_worker.Preparer.start = lambda self: None       # no helper process in a test
     if scenario == "logout_during_backup":
         backup_job.run_scheduled_alone = lambda *args, **kwargs: (time.sleep(2.5), ["slow"])[1]
@@ -409,6 +429,14 @@ class RealMainFlowTest(unittest.TestCase):
         self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
                           "returned:0"], run.trace, run.report())
         self.assertIn("disk error", run.stderr, "the failure must stay visible in the log")
+
+    def test_a_window_that_cannot_be_built_after_a_log_out_ends_the_program_with_a_message(self):
+        run = self.run_child("login_build_fails")
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:accepted", "message",
+                          "returned:1"], run.trace, run.report())
+        self.assertTrue(run.event("message")["error"], run.report())
+        self.assertEqual(1, run.code, run.report())
+        self.assertIn("window build failed", run.event("message")["text"], run.report())
 
 
 @require_qt()
