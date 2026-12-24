@@ -40,6 +40,8 @@ OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machi
 OFF_DEVICE_LOST_DAYS = 14      # past this the shop counts as having no off-device copy at all
 _NAME = re.compile(r"^morv_tires_(\d{8})_(\d{6})_\d+_([a-z_]+)\.(db|mtb)$")
 _TEMP_NAME = re.compile(r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm)?|part)$")
+_RESTORE_TEST_FILES = frozenset(
+    {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
 _TS = "%Y-%m-%d %H:%M:%S"
 
@@ -641,11 +643,23 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
 
 # ---------- Restore test and real restore ----------
 
+def _restore_test_prefix(source: str) -> str:
+    """Names a restore test's scratch folder per shop and OS user, so a sweep never takes another's."""
+    if not source:
+        return "morv_restore_test_"
+    identity = os.path.normcase(str(Path(source).resolve()))
+    if os.name == "posix":
+        identity = f"{os.getuid()}:{identity}"
+    return f"morv_restore_test_{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:16]}_"
+
+
 def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret: str | None = None,
                  username: str | None = None) -> BackupResult:
     started = _now_s()
     src = Path(backup_path)
-    tmp = Path(tempfile.mkdtemp(prefix="morv_restore_test_"))
+    tmp = Path(tempfile.mkdtemp(prefix=_restore_test_prefix(db_path(con))))
+    claimed = tmp.resolve()
+    _in_flight.add(claimed)
     try:
         private_files.directory(tmp)
         if expected_sha256 and _sha256(src) != expected_sha256:
@@ -664,6 +678,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
         result = BackupResult(False, src, 0, "", str(e))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        _in_flight.discard(claimed)
     _record(con, "restore_test", "manual", started, result, username)
     if result.ok:
         _put_backup_status(con, "backup.last_test_at", _now_s())
@@ -680,6 +695,51 @@ def _discard(path: Path) -> None:
             f.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _is_restore_scratch(folder: Path) -> bool:
+    """A real folder of ours holding nothing but the files a restore test writes."""
+    info = folder.lstat()
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    if not stat.S_ISDIR(info.st_mode) or reparse:
+        return False
+    if os.name == "posix" and info.st_uid != os.getuid():
+        return False
+    return all(f.name in _RESTORE_TEST_FILES and stat.S_ISREG(f.lstat().st_mode)
+               for f in folder.iterdir())
+
+
+def _sweep_restore_leftovers(con) -> list[Path]:
+    """Removes the decrypted copies a killed restore or restore test left; claimed ones are spared."""
+    source = db_path(con)
+    if not source:
+        return []
+    staged = Path(source).with_name(Path(source).name + ".restore-new")
+    removed = []
+    for p in (staged, vault.part_path(staged), *_sidecars(staged)):
+        try:
+            if p.resolve() in _in_flight:
+                continue
+            p.unlink()
+        except OSError:                     # Absent, or still open on Windows: the next run retries
+            continue
+        removed.append(p)
+    pattern = re.compile(re.escape(_restore_test_prefix(source)) + r"[a-z0-9_]{8}")
+    try:
+        folders = [p for p in Path(tempfile.gettempdir()).iterdir() if pattern.fullmatch(p.name)]
+    except OSError:
+        return removed
+    for folder in folders:
+        try:
+            if folder.resolve() in _in_flight or not _is_restore_scratch(folder):
+                continue
+            for f in list(folder.iterdir()):
+                f.unlink()
+            folder.rmdir()
+        except OSError:
+            continue
+        removed.append(folder)
+    return removed
 
 
 def _fsync(path: Path) -> None:
@@ -828,6 +888,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
     staged = db.with_name(db.name + ".restore-new")
+    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged))}
+    _in_flight.update(mine)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     safety = None
     try:
@@ -869,6 +931,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         if isinstance(e, (OSError, sqlite3.Error)):
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
+    finally:
+        _in_flight.difference_update(mine)
     _fsync_dir(db.parent)
     if encrypted:
         try:
@@ -920,7 +984,7 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
 
 def run_scheduled(con, username: str | None = None) -> list[str]:
     done = []
-    stray = sweep_leftovers() + _sweep_usb_stages(con)
+    stray = sweep_leftovers() + _sweep_restore_leftovers(con) + _sweep_usb_stages(con)
     if stray:
         done.append(f"تنظيف ملفات مؤقتة من عملية متوقفة: {ltr(str(len(stray)))}")
     if not is_encryption_ready(con):
