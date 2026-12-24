@@ -277,7 +277,7 @@ class ItemDialog(Modal):
             w.setRange(0, 100000)
             w.setValue(int(current or 0))
         elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
-            w = ltr_edit(hint)
+            w = ltr_edit(hint, submit=fld.key == "barcode")     # a scanner's trailing Enter must not save the card
             w.setText(current)
             w.textChanged.connect(self._suggest)
         else:
