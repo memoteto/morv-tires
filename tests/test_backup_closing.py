@@ -338,6 +338,14 @@ class WindowCloseTest(test_ui_phase1._Base):
         self.assertNotEqual(before[0].path, after[0].path)
         self.assertIn("Fake Customer Of The Afternoon", self._names_in(after[0].path))
 
+    def test_the_window_starts_its_closing_backup_through_the_name_the_shell_exposes(self):
+        from morv.ui import shell
+        w = self._window()
+        with mock.patch.object(shell, "BackupRunner") as runner:
+            runner.return_value.wait.return_value = True
+            w.close()
+        runner.return_value.start.assert_called_once()
+
     def test_closing_a_window_nothing_was_done_in_takes_no_copy(self):
         w = self._window()
         backup.run_scheduled(self.con)
