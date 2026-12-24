@@ -8,7 +8,7 @@ import sqlite3
 import stat
 import tempfile
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -796,8 +796,10 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
     try:
         con = sqlite3.connect(db, isolation_level=None, timeout=10)
         try:
+            known = con.execute("SELECT 1 FROM users WHERE id=? AND username=?", (by.id, by.username)).fetchone()
+            actor = by if known else replace(by, id=None)       # a user missing from these data would leave a dangling id
             with transaction(con):
-                users_db.audit(con, by, "backup.restore", None, None, detail)
+                users_db.audit(con, actor, "backup.restore", None, None, detail)
         finally:
             con.close()
     except sqlite3.Error as e:
