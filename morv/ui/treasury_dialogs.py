@@ -35,7 +35,9 @@ class MovementDialog(Modal):
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         con = session.con
         self._names = treasury_view.account_names(con, treasury_view.ACCOUNTS)
-        self._balances = dict(treasury_view.balances(con))
+        # Managing movements is not the right to read balances.
+        self._show_balances = session.can("treasury.view")
+        self._balances = dict(treasury_view.balances(con)) if self._show_balances else {}
         self._partners = treasury.list_partners(con, active_only=True)
         self._suppliers = suppliers.search(con, "")
 
@@ -52,7 +54,8 @@ class MovementDialog(Modal):
         self._vat_position = None
         self.money = QComboBox()
         for code in treasury_view.ACCOUNTS:
-            self.money.addItem(f"{self._names[code]} ({fmt(self._balances[code])})", code)
+            balance = f" ({fmt(self._balances[code])})" if self._show_balances else ""
+            self.money.addItem(self._names[code] + balance, code)
         self.other = QComboBox()
         self.partner = QComboBox()
         for pid, name, _acc, _active, _bal in self._partners:
@@ -200,7 +203,7 @@ class MovementDialog(Modal):
             owed = treasury.supplier_owed(con, self.supplier.currentData())
             self.supplier_info.setText(f"المستحق للمورد الآن: {ltr(fmt(owed))}" if owed >= 0
                                        else f"دفعة مقدمة للمورد: {ltr(fmt(-owed))}")
-        if self.partner.currentData() is not None:
+        if self.partner.currentData() is not None and self._show_balances:
             bal = treasury.partner_balance(con, self.partner.currentData())
             self.partner_info.setText(f"رصيد جاري الشريك: {ltr(fmt(bal))}" + ("" if bal >= 0 else " (مدين للشركة)"))
 

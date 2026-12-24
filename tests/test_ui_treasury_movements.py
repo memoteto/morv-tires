@@ -417,6 +417,40 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(tab.model.index(0, 3).data(), "نشط")
         self.assertEqual(tab.active_btn.text(), "إيقاف الشريك")
 
+    def test_managing_without_the_view_right_shows_no_balances(self):
+        from morv.core.money import fmt
+        from morv.infra import treasury, treasury_view, users
+        from morv.ui.partners_tab import PartnersTab
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        admin = self.session.user
+        treasury.add_partner(self.con, admin, "شريك وهمي")
+        pid = treasury.list_partners(self.con)[0][0]
+        treasury.post_movement(self.con, admin, request_key="k-hide-balances-1", kind="partner_deposit",
+                               amount=1234500, memo="إيداع", money_account="1110", partner_id=pid)
+        cash = fmt(dict(treasury_view.balances(self.con))["1110"])
+        partner = fmt(treasury.partner_balance(self.con, pid))
+        users.set_permission(self.con, admin, self.cashier_session.user.id, "treasury.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.cashier_session.user, "treasury.view"))
+
+        def screens(session):
+            dlg = MovementDialog(session)
+            self.addCleanup(dispose, dlg, self.app)
+            dlg.kind.setCurrentIndex(dlg.kind.findData("partner_deposit"))
+            dlg._party_info()
+            tab = PartnersTab(session)
+            self.addCleanup(dispose, tab, self.app)
+            texts = [dlg.money.itemText(i) for i in range(dlg.money.count())] + [dlg.partner_info.text()]
+            texts += [str(tab.model.data(tab.model.index(0, c))) for c in range(tab.model.columnCount())]
+            return texts + [tab.balance_label.text()]
+
+        hidden = screens(self.cashier_session)
+        for figure in (cash, partner):
+            self.assertEqual([t for t in hidden if figure in t], [], f"{figure} shown without treasury.view")
+        shown = screens(self.session)
+        for figure in (cash, partner):
+            self.assertTrue([t for t in shown if figure in t], f"{figure} hidden from a treasury viewer")
+
     def test_settings_shows_partners_tab_only_to_treasury_managers(self):
         from morv.ui.settings_page import SettingsPage
         from morv.ui.widgets import dispose

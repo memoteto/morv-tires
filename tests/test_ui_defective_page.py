@@ -57,6 +57,44 @@ class DefectivePageTest(Stage1Base):
         self.assertIn("4", page._cards["pending"].text())
         self.assertIn("0", page._cards["safety"].text())
 
+    def reader(self, *perms):
+        from morv.ui.session import Session
+        for perm in perms:
+            users.set_permission(self.con, self.admin, self.cashier.id, perm, True)
+        return Session(self.con, self.cashier)
+
+    def figures(self, page):
+        from PySide6.QtWidgets import QLabel
+        page.show_preview_id(self.seg)
+        cells = [str(page.model.data(page.model.index(0, c))) for c in range(page.model.columnCount())]
+        return cells + [page._cards["value"].text()] + [w.text() for w in page.findChildren(QLabel)]
+
+    def test_reading_the_tab_without_the_cost_right_hides_every_cost_figure(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        book = fmt(defective_view.totals(self.con)["value"])
+        historic = fmt(defective_view.origin(self.con, self.seg)["hist_in"])
+        reader = self.reader("reports.view")
+        self.assertFalse(users.has_permission(self.con, self.cashier, "items.cost_view"))
+        page = self.page(reader)
+        self.assertEqual(page.model.rowCount(), 1)
+        shown = self.figures(page)
+        for figure in (book, historic):
+            self.assertEqual([t for t in shown if figure in t], [], f"{figure} is visible without the cost right")
+        self.assertNotIn("التكلفة التاريخية للكمية الداخلة", shown)
+        self.assertIn("4", page._cards["qty"].text())            # quantities are not cost
+
+    def test_a_cost_viewer_still_sees_the_figures(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        book = fmt(defective_view.totals(self.con)["value"])
+        historic = fmt(defective_view.origin(self.con, self.seg)["hist_in"])
+        for who in (self.session, self.reader("reports.view", "items.cost_view")):
+            shown = self.figures(self.page(who))
+            for figure in (book, historic):
+                self.assertTrue([t for t in shown if figure in t], f"{figure} hidden from a cost viewer")
+            self.assertIn("التكلفة التاريخية للكمية الداخلة", shown)
+
     def test_filter_search_and_empty_state(self):
         page = self.page()
         page.set_filter("cosmetic")

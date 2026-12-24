@@ -122,21 +122,23 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         except (StockAdjustError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
-        gain = sum(p.value for p in priced if p.line.direction == "gain")
-        loss = sum(p.value for p in priced if p.line.direction == "loss")
+        show_cost = self.session.can_see_cost()
         self.line_model.reset_rows([
             (self.names[p.line.item_id], ("زيادة" if p.line.direction == "gain" else "عجز") +
              (f" · {p.line.dot}" if p.line.dot else ""), p.line.qty,
-             f"{fmt(p.value)} · {SOURCE_TEXT[p.cost_source]}") for p in priced])
+             (f"{fmt(p.value)} · " if show_cost else "") + SOURCE_TEXT[p.cost_source]) for p in priced])
         self.columns.schedule()
-        for label, value in zip(self.total_labels, (gain, loss), strict=True):
-            label.setText(fmt(value))
-        self.totals.show()
         journal = []
-        if loss:
-            journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
-        if gain:
-            journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
+        if show_cost:
+            gain = sum(p.value for p in priced if p.line.direction == "gain")
+            loss = sum(p.value for p in priced if p.line.direction == "loss")
+            for label, value in zip(self.total_labels, (gain, loss), strict=True):
+                label.setText(fmt(value))
+            self.totals.show()
+            if loss:
+                journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
+            if gain:
+                journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
         self.journal_model.reset_rows(journal)
         self.journal_table.columns.schedule()
         self.summary.setText(f"جاهز للاعتماد · أسطر التسوية: {len(self.lines)}")
