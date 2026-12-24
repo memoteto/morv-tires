@@ -113,7 +113,7 @@ def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: 
     if schedule.markup != markup:
         raise RecognitionError("إجمالي فوائد EIR لا يطابق فوائد العقد")
     monthly = {m.period: m.interest for m in schedule.months}
-    if period not in monthly:
+    if period not in monthly and period >= min(monthly, default=period):
         raise RecognitionError("الشهر خارج مدة الفوائد التعاقدية")
     if any(amount < 0 for amount in monthly.values()):
         raise RecognitionError("توزيع الفوائد يتضمن مبلغًا سالبًا غير مدعوم")
@@ -130,7 +130,7 @@ def evaluate(con: sqlite3.Connection, contract_id: int, period: str, closed_on: 
         posted[older_period] = (rec_id, older_amount)
     for sim_period, sim_amount in (simulated or {}).items():
         posted[sim_period] = (None, sim_amount)
-    amount = monthly[period]
+    amount = monthly.get(period, 0)    # a contract dated on a month's last day has no days in its own month
     if period in posted:
         rec_id, prior_amount = posted[period]
         return ("posted", rec_id, prior_amount)
