@@ -282,7 +282,7 @@ class Modal(QDialog):
 
     def showEvent(self, e) -> None:
         for button in self.findChildren(QPushButton):     # Enter belongs to the footer, not to a button inside the form
-            if not button.isDefault() and not self.footer.isAncestorOf(button):
+            if button.window() is self and not button.isDefault() and not self.footer.isAncestorOf(button):
                 button.setAutoDefault(False)
         super().showEvent(e)
         self._screen_changed(self.screen())
