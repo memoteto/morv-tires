@@ -1,0 +1,5 @@
+source_ref=fix/batchA-a1-startup-session
+source_sha=99b30bae79132db0528d682b7204573d7ca1a91c
+checkout_sha=e2b4fbb626900b3db49ffb9427c74224c914b03a
+run_id=51667828291
+run_attempt=1
