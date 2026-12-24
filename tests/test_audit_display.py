@@ -125,6 +125,10 @@ class AuditDisplayTest(unittest.TestCase):
              f" إلى {ltr('5,000.00')} ج.م"),
             ("customer.create", "عميل · 01000000001 · مدة السداد 0 → 30 · حد الآجل 0 → 200000",
              f"عميل · 01000000001 · مدة السداد 0 → 30 · حد الآجل: من {ltr('0.00')} ج.م إلى {ltr('2,000.00')} ج.م"),
+            ("ui.preference", "ui.theme light → dark", "المظهر: من فاتح إلى داكن"),
+            ("ui.preference", "ui.theme - → dark", "المظهر: من غير محدد إلى داكن"),
+            ("ui.preference", "ui.sidebar_collapsed 0 → 1", "الشريط الجانبي: من مفتوح إلى مطوي"),
+            ("ui.preference", "ui.font_family Cairo → Tajawal", "نوع الخط: من Cairo إلى Tajawal"),
             ("item.create", "TR-1 · Michelin · ضريبة المخرجات: standard/None",
              "TR-1 · Michelin · ضريبة المخرجات: خاضع للضريبة (دون نسبة مخصصة)"),
             ("item.update", "TR-1 · الأسعار 100000/90000/80000 → 110000/95000/85000"
