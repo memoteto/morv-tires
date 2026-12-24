@@ -1,10 +1,17 @@
 """A shipped build must create no administrator of its own, whatever switch it is given."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 from tests.qt_app import require_qt
 
 ROOT = Path(__file__).resolve().parent.parent
+ADMIN_PASSWORD = "Admin12345"
 
 
 class EntryArgumentsTest(unittest.TestCase):
@@ -119,3 +126,164 @@ class OlderProgramNewerDataTest(unittest.TestCase):
         said = " ".join(str(a) for a in shown.call_args.args)
         self.assertIn("9999", said)
         self.assertIn("نسخة احتياطية", said)
+
+
+def make_fake_shop(folder: Path) -> None:
+    """A finished fake shop with one manager, so main() goes straight to the login screen."""
+    from unittest import mock
+
+    from morv.infra import settings, setup, shop, users
+    from morv.infra.db.bootstrap import open_main_db
+
+    with mock.patch.dict(os.environ, {"MORV_DATA_DIR": str(folder)}):
+        con = open_main_db(folder / "morv_tires.db")
+        try:
+            admin = users.create_user(con, None, "admin", "مدير تجريبي", ADMIN_PASSWORD, "manager")
+            shop.save(con, admin, shop.Shop(name="محل تجريبي", phone="01000000000"))
+            settings.put(con, setup.COMPLETE_KEY, "2026-12-01 00:00:00")
+        finally:
+            con.close()
+
+
+def drive_main(scenario: str) -> None:
+    """Child process: run the real main() with its login screen scripted on the real event loop."""
+    import gc
+    import threading
+
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QDialog
+    from shiboken6 import isValid
+
+    from morv.app.main import main
+    from morv.infra import eir_worker
+    from morv.ui import alert_feed, login, shell
+
+    logouts = 1 if scenario == "logout_cancel" else 2
+
+    def say(kind, **data):
+        print("EV " + json.dumps({"kind": kind, **data}), flush=True)
+
+    def give_up(seconds, kind):
+        timer = threading.Timer(seconds, lambda: (say(kind), os._exit(7)))
+        timer.daemon = True
+        timer.start()
+
+    def live(cls):
+        gc.collect()
+        return [o for o in gc.get_objects() if isinstance(o, cls) and isValid(o)]
+
+    def signed_in(n):
+        found = [w for w in QApplication.topLevelWidgets()
+                 if isinstance(w, shell.MainWindow) and w.isVisible()]
+        if not found:
+            QTimer.singleShot(50, lambda: signed_in(n))
+        elif n <= logouts:
+            say("logout", n=n)
+            found[0].session_panel.logout_button.click()
+        else:
+            feeds = live(alert_feed.AlertFeed)
+            say("settled", windows=len(live(shell.MainWindow)), feeds=len(feeds),
+                timers=sum(feed.timer.isActive() for feed in feeds))
+            give_up(10, "still_running")        # closing the last window must end the program
+            found[0].close()
+
+    opened = []
+    real_exec = login.LoginDialog.exec
+
+    def scripted_exec(dialog):
+        opened.append(1)
+        n = len(opened)
+        if scenario == "startup_close":
+            QTimer.singleShot(300, dialog.close)
+        elif scenario == "startup_escape":
+            QTimer.singleShot(300, lambda: QTest.keyClick(dialog, Qt.Key.Key_Escape))
+        elif scenario == "logout_cancel" and n == 2:
+            QTimer.singleShot(300, lambda: (say("shown", n=n, visible=dialog.isVisible()),
+                                            dialog.close()))
+        else:
+            QTimer.singleShot(200, lambda: (dialog.password.setText(ADMIN_PASSWORD),
+                                            dialog.login_btn.click()))
+        result = real_exec(dialog)
+        accepted = result == QDialog.DialogCode.Accepted
+        say("login", n=n, accepted=accepted)
+        if accepted:
+            QTimer.singleShot(0, lambda: signed_in(n))
+        else:
+            give_up(10, "still_running")        # a cancelled login must let main() return
+        return result
+
+    login.LoginDialog.exec = scripted_exec
+    eir_worker.Preparer.start = lambda self: None       # no helper process in a test
+    give_up(120, "watchdog")
+    code = main(["morv"])
+    say("returned", code=code)
+    sys.exit(code)
+
+
+class ChildRun:
+    """What a scripted child process printed, and how it ended."""
+
+    def __init__(self, result):
+        self.code = result.returncode
+        self.stderr = result.stderr
+        self.events = [json.loads(line[3:]) for line in result.stdout.splitlines()
+                       if line.startswith("EV ")]
+
+    @property
+    def trace(self):
+        steps = []
+        for event in self.events:
+            kind = event["kind"]
+            if kind == "login":
+                outcome = "accepted" if event["accepted"] else "rejected"
+                steps.append(f"login#{event['n']}:{outcome}")
+            elif kind == "logout":
+                steps.append(f"logout#{event['n']}")
+            elif kind == "shown":
+                steps.append(f"login#{event['n']}:{'shown' if event['visible'] else 'not-shown'}")
+            else:
+                steps.append(f"returned:{event['code']}" if kind == "returned" else kind)
+        return steps
+
+    def event(self, kind):
+        return next(e for e in self.events if e["kind"] == kind)
+
+    def report(self):
+        return f"exit {self.code}, trace {self.trace}\n{self.stderr[-1500:]}"
+
+
+@require_qt()
+class RealMainFlowTest(unittest.TestCase):
+    """The real main() in a child process: scripted login, real event loop, fake shop only."""
+
+    def run_child(self, scenario) -> ChildRun:
+        folder = Path(tempfile.mkdtemp(prefix="morv_flow_"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        make_fake_shop(folder)
+        env = {**os.environ, "MORV_DATA_DIR": str(folder), "QT_QPA_PLATFORM": "offscreen",
+               "PYTHONIOENCODING": "utf-8"}
+        code = f"from tests.test_app_entry import drive_main; drive_main({scenario!r})"
+        result = subprocess.run([sys.executable, "-B", "-u", "-X", "faulthandler", "-c", code],
+                                cwd=ROOT, env=env, capture_output=True, encoding="utf-8",
+                                errors="replace", timeout=240)
+        return ChildRun(result)
+
+    def test_closing_or_escaping_the_login_window_at_start_up_ends_the_program(self):
+        for how in ("close", "escape"):
+            with self.subTest(how):
+                run = self.run_child(f"startup_{how}")
+                self.assertEqual(["login#1:rejected", "returned:0"], run.trace, run.report())
+                self.assertEqual(0, run.code, run.report())
+
+    def test_logging_out_returns_to_the_login_screen_and_closing_still_ends_the_program(self):
+        run = self.run_child("logout")
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:accepted", "logout#2",
+                          "login#3:accepted", "settled", "returned:0"], run.trace, run.report())
+        self.assertEqual(0, run.code, run.report())
+
+    def test_cancelling_the_login_screen_after_a_log_out_ends_the_program(self):
+        run = self.run_child("logout_cancel")
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
+                          "returned:0"], run.trace, run.report())
+        self.assertEqual(0, run.code, run.report())

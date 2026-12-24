@@ -344,16 +344,19 @@ def _run(argv, license_gate) -> int:
         win = state["window"]
         state["eir"].stop()
         win.health_timer.stop()
+        # Qt quits when the last window closes; that quit would reject the login dialog shown next.
+        app.setQuitOnLastWindowClosed(False)
         win.close()
         state["window"] = None
         QTimer.singleShot(0, show_login)
 
-    def show_login() -> None:
+    def show_login() -> bool:
+        """False when the login was cancelled; start-up then skips the event loop."""
         dlg = LoginDialog(state["con"])
         _mark(log, "login_shown")
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            app.quit()
-            return
+            app.quit()      # no effect before the loop runs, so start-up checks the flag
+            return False
         user = dlg.user
         _mark(log, "login_accepted")
         session = Session(state["con"], user, on_logout=do_logout, on_restore=do_restore,
@@ -363,9 +366,11 @@ def _run(argv, license_gate) -> int:
         state["window"] = window
         window.showMaximized()
         _mark(log, "window_shown")
+        app.setQuitOnLastWindowClosed(True)     # closing this window ends the program again
         QTimer.singleShot(1500, lambda: _scheduled(window, session))
         eir_cache.enable()
         QTimer.singleShot(10_000, lambda: state["window"] is window and state["eir"].start())
+        return True
 
     def _scheduled(window, session) -> None:
         from morv.ui.backup_runner import BackupRunner
@@ -380,8 +385,7 @@ def _run(argv, license_gate) -> int:
         if state["window"] is window:
             window.refresh_health()
 
-    show_login()
-    code = app.exec()
+    code = app.exec() if show_login() else 0
     from morv.ui import workers
     from morv.ui.widgets import dispose
     runner = state.get("runner")
