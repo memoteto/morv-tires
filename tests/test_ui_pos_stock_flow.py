@@ -271,6 +271,24 @@ class PosStockFlowTest(PosFixture):
         self.assertFalse(form._rows)
         self.assertEqual(form.pay1_method.currentData(), "cash")
 
+    def test_price_changed_while_the_draft_is_open_is_shown_and_not_posted_silently(self):
+        form = self.page()
+        row = self.add_item(form, "tire", "TR-FLOW", 1)
+        self.assertEqual(row["price_edit"].text(), "1500.00")
+        form.pay1_received.setText("2000.00")
+        self.con.execute("UPDATE items SET price_retail=165000 WHERE id=?", (self.ids["tire"],))
+        form.refresh()
+        before = self.snapshot()
+        form.post_btn.click()
+        self.app.processEvents()
+        self.assertIsNone(form.posted)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(row["price_edit"].text(), "1650.00")
+        self.assertIn("سعر", form.notice.text())
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(form.posted.total, 165000)
+
     def test_short_stock_rolls_back_prior_line_then_retry_posts_once(self):
         form = self.page()
         self.add_item(form, "tire", "TR-FLOW", 1)

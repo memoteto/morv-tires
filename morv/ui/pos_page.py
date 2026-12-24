@@ -821,7 +821,7 @@ class PosPage(QWidget):
             if not tracked:
                 row["lot"] = None
                 self._show_dot(row, None, False)
-                self._apply_auto_price(row)
+                moved = self._apply_auto_price(row) or moved
                 continue
             if row["lot_id"] is not None and free.get(row["lot_id"], 0) <= 0:
                 row["lot_id"], row["reason"] = None, None
@@ -830,7 +830,7 @@ class PosPage(QWidget):
             if lot is None or qty > sum(free.values()):   # Short of stock: the engine refuses it at posting
                 row["lot"] = None
                 self._show_dot(row, None, True)
-                self._apply_auto_price(row)
+                moved = self._apply_auto_price(row) or moved
                 previous = None
                 moved = moved or old_lot is not None
                 continue
@@ -842,7 +842,7 @@ class PosPage(QWidget):
                 moved = True
             free[lot] -= take
             row["lot"] = lot
-            self._apply_auto_price(row)              # Before the merge test, which compares price texts
+            moved = self._apply_auto_price(row) or moved     # Before the merge test, which compares price texts
             moved = moved or old_lot != lot
             if (previous is not None and previous["lot"] == lot and row["lot_id"] is None
                     and previous["lot_id"] is None and not row["disc_edit"].text().strip()
@@ -896,15 +896,17 @@ class PosPage(QWidget):
         row["lot_id"], row["reason"] = chosen
         self._settle(row["item_id"])
 
-    def _apply_auto_price(self, row: dict) -> None:
-        """Follow the batch's price at this tier, but never overwrite a price the seller typed."""
+    def _apply_auto_price(self, row: dict) -> bool:
+        """Follow the batch's price at this tier, never over a typed price; True if the price shown changed."""
         if row["price_edit"].text() != row["auto_price"]:
-            return
+            return False
         cents = lot_prices.tier_price(self.session.con, row["item_id"], row["lot"], self.tier)
         if cents <= 0:
-            return
+            return False
+        shown = row["price_edit"].text()
         row["auto_price"] = f"{cents // 100}.{cents % 100:02d}"
         row["price_edit"].setText(row["auto_price"])
+        return row["auto_price"] != shown
 
     def _tier_price(self, retail, wholesale, super_price):
         return tier_price(self.tier, retail, wholesale, super_price)
@@ -1192,7 +1194,7 @@ class PosPage(QWidget):
         if any([self._settle(i, refresh=False) for i in dict.fromkeys(r["item_id"] for r in self._rows)]):
             self._renumber()
             self._on_row_changed()
-            self._fail("تغيّر توزيع الدفعات على السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
+            self._fail("تغيّر سعر أو توزيع الدفعات على بعض السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
             return
         lines, err = self._validate_lines()
         if err:
