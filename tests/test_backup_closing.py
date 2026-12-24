@@ -426,6 +426,36 @@ class WindowCloseTest(test_ui_phase1._Base):
         self.assertEqual(1, len(after))
         self.assertNotEqual(before, after)
 
+    def test_nothing_in_the_window_can_act_while_it_waits_for_the_closing_backup(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui import shell
+        w = self._window()
+        w.session.on_logout = mock.Mock()
+        polls, seen = [], []
+
+        class Poked:
+            def __init__(self, *a, **k):
+                pass
+
+            def start(self):
+                pass
+
+            def wait(self, seconds=0):
+                polls.append(1)
+                if len(polls) == 1:                    # the owner clicks around while the copy is being made
+                    w.session_panel.logout_button.click()
+                    QTest.keyClick(w, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
+                    QTest.keyClick(w, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
+                    seen.append(w.isEnabled())
+                return len(polls) >= 3
+
+        with mock.patch.object(shell, "BackupRunner", Poked):
+            w.close()
+        w.session.on_logout.assert_not_called()
+        self.assertEqual([False], seen, "the window is inert while it waits")
+        self.assertEqual(3, len(polls), "a second close must not start another wait")
+
     def test_a_stuck_backup_cannot_keep_the_window_open(self):
         w = self._window()
         backup.run_scheduled(self.con)

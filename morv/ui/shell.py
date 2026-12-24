@@ -401,6 +401,7 @@ class MainWindow(QMainWindow):
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
             job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
+            self.setEnabled(False)          # The pumped loop below must not run log out, restore or a second close
             job.start()
             # Pumping the loop keeps the window painting; the job's own time limit ends the wait
             while not job.wait(0.05):
