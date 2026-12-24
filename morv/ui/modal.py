@@ -188,6 +188,8 @@ class Modal(QDialog):
         btn.clicked.connect(on_primary)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=lambda: activate_button(btn))
         cancel = QPushButton(secondary_text)
+        cancel.setAutoDefault(False)       # Enter must not close the dialog; Esc and a click already do
+        self.cancel_btn = cancel
         cancel.clicked.connect(self.reject)
         self.footer_layout.insertWidget(0, btn)
         self.footer_layout.insertWidget(1, cancel)
@@ -279,6 +281,9 @@ class Modal(QDialog):
         super().mouseReleaseEvent(e)
 
     def showEvent(self, e) -> None:
+        for button in self.findChildren(QPushButton):     # Enter belongs to the footer, not to a button inside the form
+            if not button.isDefault() and not self.footer.isAncestorOf(button):
+                button.setAutoDefault(False)
         super().showEvent(e)
         self._screen_changed(self.screen())
         if not self._screen_connected and self.windowHandle():
@@ -333,7 +338,10 @@ class Confirm(Modal):
         # A wrapped label's sizeHint is shorter than its height at the real width (measured 84 vs 105 px).
         lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
-        self.add_footer(yes_text, self.accept, "لا", danger=danger)
+        yes = self.add_footer(yes_text, self.accept, "لا", danger=danger)
+        if danger:                         # Enter on a warned action cancels it, as in GuidanceDialog
+            yes.setAutoDefault(False)
+            self.cancel_btn.setAutoDefault(True)
 
 
 class Message(Modal):
