@@ -154,9 +154,10 @@ class MovementDialog(Modal):
             self.amount.setText("0.00")
         else:
             self._vat_position = position
-            self.vat_info.setText(
-                f"المدخلات: {ltr(fmt(position.input_balance))} · المخرجات: {ltr(fmt(position.output_balance))}\n"
-                f"المقاصة المتاحة: {ltr(fmt(position.offset))} · صافي المستحق: {ltr(fmt(position.payable))}")
+            if self._show_balances:
+                self.vat_info.setText(
+                    f"المدخلات: {ltr(fmt(position.input_balance))} · المخرجات: {ltr(fmt(position.output_balance))}\n"
+                    f"المقاصة المتاحة: {ltr(fmt(position.offset))} · صافي المستحق: {ltr(fmt(position.payable))}")
             self.amount.setText(fmt(position.offset if kind == "vat_settlement" else position.payable))
         self._vat_state()
         self.request_content_fit()
@@ -188,6 +189,8 @@ class MovementDialog(Modal):
             reason = "أدخل مرجع السداد"
         if reason:
             self.vat_after.setText(reason)
+        elif not self._show_balances:
+            self.vat_after.setText("لا حركة نقدية" if kind == "vat_settlement" else "")
         else:
             i = position.input_balance - amount if kind == "vat_settlement" else position.input_balance
             o = position.output_balance - amount
@@ -199,7 +202,7 @@ class MovementDialog(Modal):
 
     def _party_info(self) -> None:
         con = self.session.con
-        if self.supplier.currentData() is not None:
+        if self.supplier.currentData() is not None and self._show_balances:
             owed = treasury.supplier_owed(con, self.supplier.currentData())
             self.supplier_info.setText(f"المستحق للمورد الآن: {ltr(fmt(owed))}" if owed >= 0
                                        else f"دفعة مقدمة للمورد: {ltr(fmt(-owed))}")

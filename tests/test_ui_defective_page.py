@@ -131,6 +131,26 @@ class DefectivePageTest(Stage1Base):
                 texts = [w.text() for w in self.keep(ClassifyDialog(self.reader(*perms), self.seg)).findChildren(QLabel)]
                 self.assertEqual(any("القيمة الدفترية" in t for t in texts), visible)
 
+    def test_value_dialog_shows_limit_and_result_only_with_the_cost_right_but_still_posts(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.defective_dialogs import ValueDialog
+        self.classify()
+
+        def opened(session):
+            dialog = self.keep(ValueDialog(session, self.seg, "impair"))
+            self.fill(dialog, amount="100.00")
+            texts = [w.text() for w in dialog.findChildren(QLabel)]
+            return dialog, [t for t in texts if "الحد الأقصى" in t or "القيمة بعد العملية" in t]
+
+        dialog, shown = opened(self.reader("inventory.defective.dispose"))
+        self.assertFalse(dialog.session.can_see_cost())
+        self.assertEqual(shown, [])
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)                       # the operation itself still works
+        self.assertEqual(self.con.execute("SELECT carried_remaining FROM defective_stock").fetchone()[0], 370000)
+        _dialog, shown = opened(self.session)
+        self.assertEqual(len(shown), 2)
+
     def test_filter_search_and_empty_state(self):
         page = self.page()
         page.set_filter("cosmetic")

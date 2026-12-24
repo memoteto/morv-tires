@@ -417,6 +417,49 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(tab.model.index(0, 3).data(), "نشط")
         self.assertEqual(tab.active_btn.text(), "إيقاف الشريك")
 
+    def test_vat_and_supplier_figures_need_the_view_right_but_the_dialog_still_works(self):
+        from unittest import mock
+        from morv.infra import ledger, users
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "purchase_invoice", 7001, "اختبار",
+                              [("1520", 9000, 0), ("2110", 0, 9000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 7002, "اختبار",
+                              [("1110", 14000, 0), ("2350", 0, 14000)])
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        users.set_permission(self.con, self.session.user, self.cashier_session.user.id, "treasury.manage", True)
+        self.assertFalse(users.has_permission(self.con, self.cashier_session.user, "treasury.view"))
+
+        def opened(session):
+            dlg = MovementDialog(session)
+            self.addCleanup(dispose, dlg, self.app)
+            dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+            dlg.vat_period.setText("2026-11-03")
+            vat = [dlg.vat_info.text(), dlg.vat_after.text()]
+            dlg.kind.setCurrentIndex(dlg.kind.findData("supplier_payment"))
+            dlg.supplier.setCurrentIndex(0)
+            with mock.patch("morv.ui.treasury_dialogs.treasury.supplier_owed", return_value=987600):
+                dlg._party_info()
+            return dlg, vat, dlg.supplier_info.text()
+
+        dlg, vat, supplier = opened(self.cashier_session)
+        self.assertEqual(vat[0], "")
+        for figure in ("90.00", "140.00", "50.00"):
+            self.assertNotIn(figure, " ".join(vat))
+        self.assertNotIn("9,876.00", supplier)
+        dlg.kind.setCurrentIndex(dlg.kind.findData("vat_settlement"))
+        dlg.vat_period.setText("2026-11-03")
+        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertEqual(dlg.amount.text(), "90.00")             # the settlement amount is the operation itself
+        dlg.memo.setText("تسوية اختبار")
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+        _dlg, vat, supplier = opened(self.session)
+        self.assertIn("50.00", vat[0])                           # balances after the settlement just posted
+        self.assertIn("9,876.00", supplier)
+
     def test_managing_without_the_view_right_shows_no_balances(self):
         from morv.core.money import fmt
         from morv.infra import treasury, treasury_view, users

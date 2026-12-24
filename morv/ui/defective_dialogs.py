@@ -107,8 +107,10 @@ class ValueDialog(_SegmentForm):
         self.limit = limit
         self.amount = ltr_edit("0.00")
         self.after = muted("")
-        self.body.addWidget(muted(("الحد الأقصى للتخفيض: " if mode == "impair" else "الحد الأقصى للاسترداد: ")
-                                  + ltr(fmt(limit)) + " جنيه"))
+        self.show_cost = session.can_see_cost()
+        if self.show_cost:
+            self.body.addWidget(muted(("الحد الأقصى للتخفيض: " if mode == "impair" else "الحد الأقصى للاسترداد: ")
+                                      + ltr(fmt(limit)) + " جنيه"))
         self.body.addWidget(field("المبلغ *", self.amount))
         self.body.addWidget(self.after)
         self.common_fields()
@@ -121,6 +123,8 @@ class ValueDialog(_SegmentForm):
             value = parse_money(self.amount.text())
         except MoneyError:
             self.after.setText("")
+            return
+        if not self.show_cost:
             return
         sign = -1 if self.mode == "impair" else 1
         self.after.setText(f"القيمة بعد العملية: {ltr(fmt(self.info['carried'] + sign * value))} جنيه")
