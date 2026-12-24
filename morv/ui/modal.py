@@ -357,9 +357,19 @@ class Confirm(Modal):
         lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
         yes = self.add_footer(yes_text, self.accept, "لا", danger=danger)
-        if danger:                         # Enter on a warned action cancels it, as in GuidanceDialog
+        if danger:
             yes.setAutoDefault(False)
             self.cancel_btn.setAutoDefault(True)
+            for widget in (self, yes, self.cancel_btn, self.close_btn):
+                widget.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            # Native Qt may keep Yes as its default; Return must always reject a dangerous confirmation.
+            event.accept()
+            self.reject()
+            return True
+        return super().eventFilter(watched, event)
 
 
 class Message(Modal):
