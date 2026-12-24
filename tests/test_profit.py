@@ -210,6 +210,45 @@ class ProfitTest(unittest.TestCase):
             profit.set_reserve_bp(self.con, self.cashier, 100)
         self.assertEqual(profit.reserve_bp(self.con), 0)
 
+    def unlock_latest(self):
+        return period_lock.unlock_period(self.con, self.admin, request_key=self.key(),
+                                         lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
+
+    def test_a_lock_under_a_live_distribution_cannot_be_unlocked(self):
+        self.shares()
+        done = self.dist(10_000)
+        rows = self.con.execute("SELECT count(*) FROM period_locks").fetchone()[0]
+        with self.assertRaises(period_lock.LockError) as ctx:
+            self.unlock_latest()
+        self.assertIn("وُزّعت", str(ctx.exception))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM period_locks").fetchone()[0], rows)
+        self.assertEqual(ledger.locked_through(self.con), D[6])
+        with self.assertRaises(ledger.LedgerError):
+            self.post(D[6], "1110", "4110", 100)                     # the distributed period is still frozen
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=done.id,
+                                    memo="خطأ")
+        self.unlock_latest()
+        self.assertIsNone(ledger.locked_through(self.con))
+
+    def test_locks_open_in_step_with_the_distributions_they_rest_on(self):
+        self.shares()
+        first = self.dist(10_000)                                    # through D[6]
+        self.post(D[5], "1110", "4110", 1_000)
+        self.close_and_lock(D[5], D[4])
+        second = self.dist(1_000, through=D[4])
+        with self.assertRaises(period_lock.LockError):
+            self.unlock_latest()                                     # the D[4] lock carries the second one
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=second.id,
+                                    memo="خطأ")
+        self.unlock_latest()                                         # the first one still rests on D[6]
+        self.assertEqual(ledger.locked_through(self.con), D[6])
+        with self.assertRaises(period_lock.LockError):
+            self.unlock_latest()
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
+                                    memo="خطأ")
+        self.unlock_latest()
+        self.assertIsNone(ledger.locked_through(self.con))
+
 
 class ProfitOpeningLossTest(unittest.TestCase):
     # The opening balance must be posted before any other document, so this class cannot reuse ProfitTest.setUp;
