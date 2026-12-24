@@ -12,6 +12,7 @@ from morv.infra.users import audit, is_active_manager, require
 TYPES = {"individual": "فرد", "workshop": "ورشة / مركز صيانة", "company": "شركة / أسطول", "trader": "تاجر"}
 LEVELS = {"retail": "قطاعي", "wholesale": "جملة", "super": "جملة الجملة"}
 _CREDIT_TERMS = ("credit_limit", "credit_days", "price_level")
+MAX_CREDIT_DAYS = 365
 
 
 class CustomerError(ValueError):
@@ -118,6 +119,12 @@ def _guard_credit_terms(con, by, c: Customer, stored: Customer | None = None) ->
         raise CustomerError("تحديد حد الآجل ومدته وفئة السعر من صلاحية المدير فقط")
 
 
+def _check_credit_days(c: Customer, stored: Customer | None = None) -> None:
+    """Refuse days above the ceiling unless they equal the stored value (older cards may exceed it)."""
+    if c.credit_days > MAX_CREDIT_DAYS and c.credit_days != (stored.credit_days if stored else 0):
+        raise CustomerError(f"مدة السداد لا تزيد على {MAX_CREDIT_DAYS} يومًا")
+
+
 def _terms_detail(old: Customer, new: Customer) -> str:
     """Audit text for the credit terms that differ between two cards; the limit stays last."""
     detail = ""
@@ -136,6 +143,7 @@ def create(con, by, c: Customer, *, whatsapp_consent=None) -> Customer:
         c.whatsapp_ok = whatsapp_consent
     _clean(c)
     _guard_credit_terms(con, by, c)
+    _check_credit_days(c)
     dup = _duplicate(con, c.mobile, None)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")
@@ -166,6 +174,7 @@ def update(con, by, c: Customer, *, whatsapp_consent=None, expected_consent=None
     _clean(c)
     old = get(con, c.id)
     _guard_credit_terms(con, by, c, old)
+    _check_credit_days(c, old)
     dup = _duplicate(con, c.mobile, c.id)
     if dup:
         raise CustomerError(f"يوجد عميل مسجّل بنفس الرقم: {dup}")

@@ -138,6 +138,46 @@ class CashierTermsTest(_Shop):
         self.assertEqual(self.terms(stored.id), DEFAULTS)
 
 
+class CreditDaysCeilingTest(_Shop):
+    def legacy(self, days=400):
+        """A card that already holds more than the ceiling, as older data may."""
+        made = customers.create(self.con, self.admin, self.card())
+        self.con.execute("UPDATE customers SET credit_days=? WHERE id=?", (days, made.id))
+        return customers.get(self.con, made.id)
+
+    def test_create_above_the_ceiling_is_refused_and_the_ceiling_itself_is_allowed(self):
+        before = self.snapshot()
+        with self.assertRaisesRegex(CustomerError, "365"):
+            customers.create(self.con, self.admin, self.card(credit_days=366))
+        self.assertEqual(self.snapshot(), before)
+        made = customers.create(self.con, self.admin, self.card(credit_days=365))
+        self.assertEqual(self.terms(made.id)["credit_days"], 365)
+
+    def test_update_to_a_value_above_the_ceiling_is_refused(self):
+        made = customers.create(self.con, self.admin, self.card(credit_days=30))
+        with self.assertRaisesRegex(CustomerError, "365"):
+            customers.update(self.con, self.admin, replace(made, credit_days=366))
+        self.assertEqual(self.terms(made.id)["credit_days"], 30)
+
+    def test_stored_value_above_the_ceiling_is_kept_by_other_edits(self):
+        stored = self.legacy()
+        for who in (self.admin, self.cashier):
+            with self.subTest(who=who.username):
+                customers.update(self.con, who, replace(stored, address=f"عنوان {who.username}"))
+                self.assertEqual(self.terms(stored.id)["credit_days"], 400)
+
+    def test_lowering_is_allowed_and_raising_is_not(self):
+        stored = self.legacy()
+        with self.assertRaisesRegex(CustomerError, "365"):
+            customers.update(self.con, self.admin, replace(stored, credit_days=401))
+        self.assertEqual(self.terms(stored.id)["credit_days"], 400)
+        customers.update(self.con, self.admin, replace(stored, credit_days=365))
+        self.assertEqual(self.terms(stored.id)["credit_days"], 365)
+        self.con.execute("UPDATE customers SET credit_days=400 WHERE id=?", (stored.id,))
+        customers.update(self.con, self.admin, replace(customers.get(self.con, stored.id), credit_days=300))
+        self.assertEqual(self.terms(stored.id)["credit_days"], 300)
+
+
 class TermsAuditTest(_Shop):
     def test_update_audit_records_days_old_to_new_with_the_other_terms(self):
         made = customers.create(self.con, self.admin, self.card())
