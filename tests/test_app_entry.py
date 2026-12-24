@@ -363,8 +363,8 @@ class RealMainFlowTest(unittest.TestCase):
 
 
 @require_qt()
-class WindowConnectionTest(unittest.TestCase):
-    """After a failed restore the session gets a new connection; the open window must follow it."""
+class ShellCase(unittest.TestCase):
+    """A fake shop on disk with one manager, an encrypted-backup setup and a session on it."""
 
     def setUp(self):
         from unittest import mock
@@ -389,6 +389,10 @@ class WindowConnectionTest(unittest.TestCase):
         backup.setup_encryption(self.con, BACKUP_PASSWORD, security.new_recovery_key())
         self.session = Session(self.con, admin)
 
+
+class WindowConnectionTest(ShellCase):
+    """After a failed restore the session gets a new connection; the open window must follow it."""
+
     def test_the_window_uses_the_connection_the_session_holds_now(self):
         from unittest import mock
 
@@ -411,3 +415,50 @@ class WindowConnectionTest(unittest.TestCase):
             runner.return_value.wait.return_value = True
             win.close()
             runner.return_value.start.assert_called_once()
+
+
+class DamagedFontSizeTest(ShellCase):
+    """A damaged ui.font_size must not stop the main window or the appearance page from opening."""
+
+    DAMAGED = ("big", "", "14.5", "0", "-3", "20")
+
+    def test_the_main_window_opens_with_the_default_size_and_the_stored_value_stays(self):
+        from morv.infra import settings
+        from morv.ui import shell, theme
+        from tests.qt_app import own_widget
+
+        for stored in ("big", "", "14.5", "0"):
+            with self.subTest(stored):
+                settings.put(self.con, "ui.font_size", stored)
+                win = own_widget(self, shell.MainWindow(self.session, self.app))
+                win.health_timer.stop()
+                self.assertEqual(theme.DEFAULT_SIZE, win.colors["fs"])
+                self.assertEqual(stored, settings.get(self.con, "ui.font_size", "unset"))
+
+    def test_the_appearance_page_opens_on_the_default_size_and_the_stored_value_stays(self):
+        from morv.infra import settings
+        from morv.ui import theme
+        from morv.ui.settings_page import AppearanceTab
+        from tests.qt_app import own_widget
+
+        for stored in self.DAMAGED:
+            with self.subTest(stored):
+                settings.put(self.con, "ui.font_size", stored)
+                tab = own_widget(self, AppearanceTab(self.session))
+                self.assertEqual(theme.DEFAULT_SIZE, tab.size.currentData())
+                self.assertEqual(stored, settings.get(self.con, "ui.font_size", "unset"))
+
+    def test_an_offered_stored_size_is_still_used(self):
+        from morv.infra import settings
+        from morv.ui import shell, theme
+        from morv.ui.settings_page import AppearanceTab
+        from tests.qt_app import own_widget
+
+        for size in theme.FONT_SIZES:
+            self.assertEqual(size, theme.saved_font_size(str(size)))
+        self.assertEqual(15, theme.saved_font_size(" 15 "))
+        settings.put(self.con, "ui.font_size", "17")
+        self.assertEqual(17, own_widget(self, AppearanceTab(self.session)).size.currentData())
+        win = own_widget(self, shell.MainWindow(self.session, self.app))
+        win.health_timer.stop()
+        self.assertEqual(17, win.colors["fs"])

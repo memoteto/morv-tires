@@ -541,7 +541,7 @@ class MainWindow(QMainWindow):
 
     def apply_theme(self) -> dict:
         family = settings.get(self.con, "ui.font_family", theme.DEFAULT_FONT)
-        size = int(settings.get(self.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        size = theme.saved_font_size(settings.get(self.con, "ui.font_size"))
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
