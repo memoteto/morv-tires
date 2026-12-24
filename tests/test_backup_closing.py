@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+from morv.core import security
 from morv.infra import backup, backup_job, customers, settings, vault
 from tests import test_backup_crypto, test_ui_phase1
 from tests.qt_app import own_widget, require_qt
@@ -223,6 +224,26 @@ class ClosingFlashTest(_Closing):
             self.assertEqual(content, (usb / name).read_bytes(), f"{name} must stay as it was")
         today = [b for b in backup.list_backups(usb) if b.kind == "daily" and b.at.date() == datetime.now().date()]
         self.assertEqual([self._dailies()[0].path.name], [b.path.name for b in today], "only the closing copy is left")
+
+    def test_a_same_day_flash_file_that_is_not_ours_is_never_removed(self):
+        morning = self._morning()
+        usb = self._flash()
+        backup.run_scheduled(self.con)
+        day = f"{datetime.now():%Y%m%d}"
+        garbage = usb / f"morv_tires_{day}_000001_000001_daily.mtb"
+        garbage.write_bytes(b"MORVBK1\nnot a copy of this shop" * 100)
+        other_dek, other_ring = vault.new_keyring("Other-Shop-Pass-2026", security.new_recovery_key())
+        plain = self.dir / "other-shop.db"
+        plain.write_bytes(b"SQLite format 3\0" + b"x" * 4000)
+        foreign = usb / f"morv_tires_{day}_000002_000002_daily.mtb"
+        vault.seal(plain, foreign, other_dek, other_ring, {"kind": "daily"})
+        planted = {p_: p_.read_bytes() for p_ in (garbage, foreign)}
+        self._work("Fake Work After The Morning")
+        self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con, closing=True))
+        for path, content in planted.items():
+            self.assertEqual(content, path.read_bytes(), f"{path.name} is not ours: it must stay as it was")
+        self.assertFalse((usb / morning.path.name).exists(), "the shop's own morning copy is still replaced")
+        self.assertTrue((usb / self._dailies()[0].path.name).exists())
 
     def test_the_flash_copy_is_read_back_before_the_rename_and_the_old_one_goes_last(self):
         morning = self._morning()

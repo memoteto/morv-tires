@@ -725,7 +725,8 @@ def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = Fals
                 log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     _put_backup_status(con, "backup.last_usb_at", _now_s())
-    _supersede(earlier, result)
+    ours = [b for b in earlier if dek is not None and vault.opens_with(b.path, dek)]   # Never a file of another shop
+    _supersede(ours, result)
     return result
 
 
