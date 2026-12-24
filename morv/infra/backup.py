@@ -43,7 +43,7 @@ OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machi
 OFF_DEVICE_LOST_DAYS = 14      # past this the shop counts as having no off-device copy at all
 _NAME = re.compile(r"^morv_tires_(\d{8})_(\d{6})_\d+_([a-z_]+)\.(db|mtb)$")
 _TEMP_NAME = re.compile(
-    r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm)?|part(?:\.part)?)$")
+    r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm|-journal)?|part(?:\.part)?)$")
 CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة السابقة باقية سليمة"
 CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
@@ -294,7 +294,7 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     tmp = snapshot_dir / f"{final.name}.snapshot"
     external_plain = not encrypted and snapshot_dir.resolve() != dest.resolve()
     part = vault.part_path(final)
-    mine = {tmp.resolve(), part.resolve(), vault.part_path(part).resolve()}
+    mine = {tmp.resolve(), part.resolve(), vault.part_path(part).resolve(), *(f.resolve() for f in _sidecars(tmp))}
     _in_flight.update(mine)
     try:
         _snapshot(con, tmp)
@@ -774,7 +774,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
 
 
 def _sidecars(db: Path) -> list[Path]:
-    return [Path(str(db) + suffix) for suffix in ("-wal", "-shm")]
+    return [Path(str(db) + suffix) for suffix in ("-wal", "-shm", "-journal")]
 
 
 def _discard(path: Path) -> None:

@@ -53,6 +53,8 @@ def tear():
                 try:
                     with open(p, "r+b") as f:
                         f.truncate(p.stat().st_size // 2)
+                    if p.name.endswith(".snapshot"):       # SQLite's rollback journal of the interrupted write
+                        Path(str(p) + "-journal").write_bytes(b"journal")
                 except OSError:
                     pass
 

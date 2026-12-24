@@ -37,8 +37,8 @@ class CleanupProtectionTest(test_backup_crypto._Device):
     def _plant_leftovers(self) -> list[Path]:
         stem = "morv_tires_20261101_120000_000001_daily.mtb"
         planted = [self.backups / f"{stem}{suffix}"
-                   for suffix in (".part", ".part.part", ".snapshot", ".snapshot-wal", ".snapshot-shm")]
-        planted += [self.dir / f"morv_tires.db.restore-new{suffix}" for suffix in ("", ".part", "-wal", "-shm")]
+                   for suffix in (".part", ".part.part", ".snapshot", ".snapshot-wal", ".snapshot-shm", ".snapshot-journal")]
+        planted += [self.dir / f"morv_tires.db.restore-new{suffix}" for suffix in ("", ".part", "-wal", "-shm", "-journal")]
         for path in planted:
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(b"a leftover of a process that was killed")
@@ -133,3 +133,20 @@ class CleanupProtectionTest(test_backup_crypto._Device):
         backup._in_flight.add(claimed.resolve())
         self.addCleanup(backup._in_flight.discard, claimed.resolve())
         self._protect([claimed])
+
+    def test_the_sidecars_of_a_snapshot_being_taken_survive_a_cleanup_that_runs_meanwhile(self):
+        real = vault.seal
+        seen = []
+
+        def seal_after_a_sweep(plain, out, dek, ring, meta):
+            sidecars = [Path(f"{plain}{suffix}") for suffix in ("-wal", "-shm", "-journal")]
+            for path in sidecars:
+                path.write_bytes(b"a snapshot that is still being written")
+            backup.sweep_leftovers()
+            seen.extend(path.exists() for path in sidecars)
+            return real(plain, out, dek, ring, meta)
+
+        with mock.patch.object(vault, "seal", seal_after_a_sweep):
+            self.assertTrue(backup.create_backup(self.con, "manual").ok)
+        self.assertEqual([True, True, True], seen)
+        self.assertEqual([], sorted(p.name for p in self.backups.iterdir() if backup._TEMP_NAME.match(p.name)))
