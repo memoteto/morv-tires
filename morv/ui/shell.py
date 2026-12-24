@@ -23,7 +23,7 @@ from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
-from morv.ui.backup_runner import BackupRunner
+from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 
@@ -57,7 +57,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session, app: QApplication):
         super().__init__()
         self.session = session
-        con = self.con = session.con
+        con = session.con
         self.app = app
         self.dark = settings.get(con, "ui.theme", "light") == "dark"
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -116,6 +116,11 @@ class MainWindow(QMainWindow):
         self.alert_feed = feed_for(self.session, self)
         self.alert_feed.changed.connect(self._alert_count_changed)
         self.alert_feed.refresh()
+
+    @property
+    def con(self):
+        """A failed restore swaps the session's connection; a copy kept here would be closed."""
+        return self.session.con
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -400,10 +405,11 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
-            runner.start()
-            # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
-            while not runner.wait(50):
+            job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
+            self.setEnabled(False)          # The pumped loop below must not run log out, restore or a second close
+            job.start()
+            # Pumping the loop keeps the window painting; the job's own time limit ends the wait
+            while not job.wait(0.05):
                 QApplication.processEvents()
         super().closeEvent(event)
 
@@ -536,7 +542,7 @@ class MainWindow(QMainWindow):
 
     def apply_theme(self) -> dict:
         family = settings.get(self.con, "ui.font_family", theme.DEFAULT_FONT)
-        size = int(settings.get(self.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        size = theme.saved_font_size(settings.get(self.con, "ui.font_size"))
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
