@@ -143,6 +143,18 @@ class PartnerStatementTest(_Base):
         self.assertIn("أحمد", t.title)
         self.assertEqual(reports.param_choices(self.con, "partner"), [(partner.account, "أحمد")])
 
+    def test_the_capital_in_the_title_is_the_capital_at_the_end_of_the_period(self):
+        partner = treasury.add_partner(self.con, self.admin, "أحمد")
+        for day, amount in (("2026-11-06", 100_000), ("2026-12-10", 250_000)):      # the second is a later increase
+            self.n += 1
+            with transaction(self.con):
+                ledger.post_entry(self.con, self.admin, day, "test", 900 + self.n, "قيد وهمي",
+                                  [("1110", amount, 0), (partner.capital_account, 0, amount)])
+        past = reports.partner_statement(self.con, partner.account, "2026-11-01", "2026-11-30")
+        self.assertIn("رأس المال 1,000.00", past.subtitle)
+        later = reports.partner_statement(self.con, partner.account, "2026-11-01", "2026-12-31")
+        self.assertIn("رأس المال 3,500.00", later.subtitle)
+
     def test_unknown_partner_account_is_refused(self):
         with self.assertRaises(reports.ReportError):
             reports.partner_statement(self.con, "1110", "2026-11-01", "2026-11-30")

@@ -15,7 +15,7 @@ from morv.core.money import fmt
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
 from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
-                        deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
+                        deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 from morv.infra import item_kind_sql
 
@@ -590,7 +590,7 @@ def partner_statement(con, account: str, start: str, end: str) -> Table:
     if row is None:
         raise ReportError("اختر شريكًا")
     table = account_statement(con, account, start, end)
-    capital = -ledger.account_balance(con, row[1])
+    capital = -_balance_to(con, row[1], _range(start, end)[1])       # the capital when the period ended
     return Table("partner", f"كشف حساب الشريك {row[0]}",
                  f"{table.subtitle} · رأس المال {fmt(capital)} · الرصيد الموجب مستحق للشريك على المحل",
                  table.headers, table.kinds, table.rows, table.stretch)
