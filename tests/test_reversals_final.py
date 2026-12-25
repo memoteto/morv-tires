@@ -1,6 +1,14 @@
 """Final reversals batch: supplier-return gap end to end, opening reversal of stopped parties, new reversals."""
-from morv.infra import (customer_receipts, inventory, opening_balances, purchase_returns, purchase_view, reports,
-                        supplier_statement, treasury)
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from morv.infra import (customer_receipts, inventory, items, opening_balances, purchase_returns, purchase_view, reports,
+                        supplier_statement, treasury, users)
+from morv.infra.db.bootstrap import open_main_db
+from morv.infra.items import Item
 from morv.infra.opening_balances import OpeningLine
 from morv.infra.purchase_returns import ReturnLine
 from tests.test_opening_balances import OpeningBase
@@ -57,3 +65,40 @@ class OpeningReversalOfStoppedPartiesTest(OpeningBase):
         self.assertEqual((customer_receipts.customer_balance(self.con, self.cust),
                           treasury.supplier_owed(self.con, self.sup), inventory.on_hand(self.con, tire)), (0, 0, 0))
         self.assertIsNone(opening_balances.current(self.con))
+
+
+class LegacyCodeBarcodeTwinTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        os.environ["MORV_DATA_DIR"] = str(self.dir)
+        self.con = open_main_db(self.dir / "i.db")
+        self.admin = users.create_user(self.con, None, "admin", "المدير", "Admin12345", "manager")
+
+    def tearDown(self):
+        self.con.close()
+        os.environ.pop("MORV_DATA_DIR", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def make(self, code, barcode="", name="صنف وهمي"):
+        return items.create(self.con, self.admin,
+                            Item(None, "accessory", code, name, barcode=barcode, brand="G", price_retail=10000))
+
+    def test_a_legacy_code_barcode_twin_does_not_block_editing_other_fields(self):
+        first = self.make("AB-100", barcode="6221234567890")
+        second = self.make("OTHER-1", name="صنف ثان")
+        # a twin that predates the cross check: the second item's code equals the first item's barcode
+        self.con.execute("UPDATE items SET code='6221234567890' WHERE id=?", (second.id,))
+        edited = items.get(self.con, second.id)
+        edited.notes = "ملاحظة جديدة"
+        edited.price_retail = 12000
+        self.assertEqual(items.update(self.con, self.admin, edited).notes, "ملاحظة جديدة")
+        # setting a value that creates a twin is still refused
+        self.make("FOURTH-1", barcode="ZZ-9999", name="صنف رابع")
+        third = self.make("THIRD-1", name="صنف ثالث")
+        third.code = "ZZ-9999"
+        with self.assertRaisesRegex(items.ItemError, "الكود مطابق لباركود الصنف"):
+            items.update(self.con, self.admin, third)
+        first_again = items.get(self.con, first.id)
+        first_again.barcode = "THIRD-1"
+        with self.assertRaisesRegex(items.ItemError, "الباركود مطابق لكود الصنف"):
+            items.update(self.con, self.admin, first_again)

@@ -246,7 +246,8 @@ def _save_attrs(con, item_id: int, attrs: dict, shown=None) -> None:
                     [(item_id, k, v) for k, v in attrs.items()])
 
 
-def _unique_errors(con, it: Item) -> None:
+def _unique_errors(con, it: Item, old: Item | None = None) -> None:
+    """Code/barcode twins are refused only for a value being set now, so a legacy twin never blocks other edits."""
     r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?", (it.code, it.id)).fetchone()
     if r:
         raise ItemError(f"الكود مستخدم للصنف: {r[0]}")
@@ -256,9 +257,9 @@ def _unique_errors(con, it: Item) -> None:
             raise ItemError(f"الباركود مسجّل للصنف: {r[0]}")
     # A scan looks up barcode and code together, so neither may equal the other field of another item
     r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.code, it.id)).fetchone()
-    if r:
+    if r and (old is None or it.code != old.code):
         raise ItemError(f"الكود مطابق لباركود الصنف: {r[0]}")
-    if it.barcode:
+    if it.barcode and (old is None or it.barcode != old.barcode):
         r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?",
                         (it.barcode, it.id)).fetchone()
         if r:
@@ -316,7 +317,7 @@ def update(con, by, it: Item) -> Item:
         old = get(con, it.id)
         vat = _vat_change(con, by, it, (old.tax_treatment, old.tax_rate))
         _clean(con, it, old.attrs.get("cat", "") if old.kind == "tire" else "")
-        _unique_errors(con, it)
+        _unique_errors(con, it, old)
         if old.kind != it.kind and has_documents(con, it.id):
             raise ItemError("لا يمكن تغيير نوع صنف له حركات؛ أنشئ صنفًا جديدًا")
         if ((old.price_retail, old.price_wholesale, old.price_super) != (it.price_retail, it.price_wholesale, it.price_super)):
