@@ -55,7 +55,11 @@ class DamagedRestoreDialogTest(DamagedRestoreBase):
         dlg = self.dialog()
         self.assertEqual(1, dlg.model.rowCount())
         self.assertEqual(self.source, dlg.selected_path())
-        self.assertIn(self.source.name, dlg.chosen.text())
+        from morv.core.text import ltr
+        from morv.infra import vault
+        created = vault.read_header(self.source)["created_at"]
+        self.assertIn(ltr(self.source.name), dlg.chosen.text(), "the file name keeps its direction")
+        self.assertIn(ltr(created), dlg.chosen.text(), "so does the date")
 
     def test_a_wrong_secret_is_explained_and_nothing_changes(self):
         before = self.snapshot()
@@ -81,6 +85,21 @@ class DamagedRestoreDialogTest(DamagedRestoreBase):
         self.assertEqual(damaged, dlg.kept.read_bytes())
         self.assertEqual(["Fake Before"], self.customers())
         self.assertEqual("", dlg.secret.text(), "the secret is not kept")
+
+    def test_only_encrypted_copies_are_listed_and_a_plain_one_is_refused_in_plain_words(self):
+        from morv.infra import vault
+        plain = self.dir / "backups" / "morv_tires_20261224_090000_000001_manual.db"
+        vault.open_vault(self.source, plain, secret=PW)
+        dlg = self.dialog()
+        self.assertTrue(all(b.encrypted for b in dlg.model.items))
+        self.assertNotIn(plain, [b.path for b in dlg.model.items])
+        dlg.picked = plain
+        before = self.snapshot()
+        dlg.secret.edit.setText(PW)
+        dlg.restore_btn.click()
+        self.assertIn("المشفّرة", dlg.notice.text())
+        self.assertIsNone(dlg.kept)
+        self.assertEqual(before, self.snapshot())
 
     def test_a_copy_picked_from_a_file_is_used_instead_of_the_list(self):
         dlg = self.dialog()
@@ -129,3 +148,31 @@ class DamagedStartupTest(DamagedRestoreBase):
             cwd=ROOT, capture_output=True, timeout=60)
         self.assertEqual(0, done.returncode)
         self.assertEqual(self.device_key, keystore.load_dek())
+
+
+UNREADABLE_CHILD = """
+import json, os, sys, threading
+from morv.app import main as app_main
+from morv.ui import widgets
+
+said = []
+widgets.info = lambda *a, **k: said.append(str(a[2]))
+threading.Timer(100, lambda: os._exit(9)).start()
+code = app_main.main(["morv"])
+print("EV " + json.dumps({"code": code, "said": said}, ensure_ascii=False), flush=True)
+os._exit(code)
+"""
+
+
+@require_qt()
+class UnreadableIntentStartupTest(DamagedRestoreBase):
+    def test_a_marker_that_cannot_be_read_ends_start_up_with_a_message_and_opens_nothing(self):
+        backup._intent_path(self.live).write_text("{broken", encoding="utf-8")
+        before = self.snapshot()
+        env = dict(os.environ, MORV_DATA_DIR=str(self.dir), QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8")
+        done = subprocess.run([sys.executable, "-B", "-c", UNREADABLE_CHILD], cwd=ROOT, env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+        event = json.loads(next(line[3:] for line in done.stdout.splitlines() if line.startswith("EV ")))
+        self.assertEqual(1, event["code"])
+        self.assertIn("لم تُفتح القاعدة", event["said"][0])
+        self.assertEqual(before, self.snapshot(), "the database was not opened, so nothing was created or changed")

@@ -70,7 +70,7 @@ def _restore_damaged(argv, license_gate, reason) -> int:
     """Before login: offers the verified restore of a damaged database, then starts the program again."""
     from PySide6.QtWidgets import QApplication, QDialog
 
-    from morv.infra import backup, paths
+    from morv.infra import paths
     from morv.infra.logs import log
     from morv.ui import theme
     from morv.ui.damaged_restore import DamagedRestoreDialog
@@ -80,7 +80,6 @@ def _restore_damaged(argv, license_gate, reason) -> int:
     app = QApplication.instance() or QApplication(argv)
     theme.load_bundled_fonts()
     theme.apply(app)
-    backup.reinstate_log_files(paths.db_path())
     dlg = DamagedRestoreDialog(paths.db_path(), reason, license_gate)
     try:
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
@@ -227,7 +226,7 @@ def _run(argv, license_gate) -> int:
 
     from morv.core.licensing import LicenseError
     from morv.infra import paths
-    from morv.infra.backup import BackupError, database_damage
+    from morv.infra.backup import BackupError, database_damage, recover_interrupted_restore
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
     from morv.infra.db.migrator import MigrationError
@@ -244,6 +243,13 @@ def _run(argv, license_gate) -> int:
                               "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
                               "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
+    try:
+        recovered = recover_interrupted_restore(paths.db_path())
+    except BackupError as e:
+        log.exception("تعذّر إكمال استعادة منقطعة")
+        return _startup_error(argv, "استعادة غير مكتملة", f"{e}\n\nلم يتغيّر شيء في بياناتك.")
+    if recovered:
+        log.warning("استعادة انقطعت في المرة السابقة: %s", recovered)
     from morv.infra.license_state import trial_data_dir
 
     trial_demo = license_gate is not None and paths.data_dir().resolve() == trial_data_dir().resolve()
