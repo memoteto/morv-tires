@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
-from morv.core.text import ltr
+from morv.core.text import ltr, norm_ar
 from morv.infra import income_statement, internal_documents, ledger, reports, shop, users
 from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
@@ -36,6 +36,11 @@ def _cell_text(value, kind: str) -> str:
         return ltr(fmt(value))
     text = "" if value is None else str(value)
     return ltr(text) if kind in (CODE, DATE) and text else text
+
+
+def _searchable(text: str) -> str:
+    """Letters and digits folded like every other search, and no thousands commas."""
+    return norm_ar(text).replace(",", "")
 
 
 class ReportModel(TupleModel):
@@ -330,10 +335,12 @@ class ReportsPage(ListPage):
         except ReportError as e:
             rows.error = str(e)
             return rows
-        text = (query or "").strip()
+        text = _searchable(query or "")
         data = [(i, kind, cells) for i, (kind, cells) in enumerate(table.rows, start=1)]
         if text:
-            data = [r for r in data if r[1] != "line" or any(text in str(c) for c in r[2])]
+            # The search sees what the screen shows: 12,345.67 and not the stored piasters.
+            data = [r for r in data if r[1] != "line"
+                    or any(text in _searchable(_cell_text(r[2][i], k)) for i, k in enumerate(table.kinds))]
         rows.extend(data)
         rows.table = table
         rows.period = (start, end)
