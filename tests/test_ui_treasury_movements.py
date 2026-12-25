@@ -46,6 +46,19 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_every_source_that_reaches_the_cash_accounts_has_an_arabic_type(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        sources = ("old_goods_sale", "customer_deposit", "opening_balance", "purchase_return")
+        with transaction(self.con):
+            for number, source in enumerate(sources, start=1):
+                ledger.post_entry(self.con, self.session.user, "2026-11-02", source, number, "قيد وهمي",
+                                  [("1110", 1000, 0), ("4110", 0, 1000)])
+        page = self.page()
+        shown = {row[4]: page.columns[3][1](row) for row in page.model.rows}
+        for source in sources:
+            self.assertFalse(shown[source].isascii(), f"{source} is shown as {shown[source]!r}")
+
     def test_personal_claims_register_and_repay_from_treasury(self):
         from morv.infra import ledger, treasury
         from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalCreditorDialog, PersonalRepaymentDialog

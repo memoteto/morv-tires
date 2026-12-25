@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, internal_documents, safe_count, shared_documents, treasury, treasury_view
+from morv.infra import cash_closing, internal_documents, reports, safe_count, shared_documents, treasury, treasury_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
@@ -11,7 +11,7 @@ from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog,
 from morv.ui.widgets import danger_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
-SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+SOURCE_LABELS = {**reports.SOURCE_TEXT, "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                  "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
                  "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
                  "personal_funding": "مستحقات مسؤول"}
