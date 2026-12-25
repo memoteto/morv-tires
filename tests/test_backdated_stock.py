@@ -1,15 +1,18 @@
 """A stock-out dated before the stock existed, or one that starves a later-dated out, is refused (#138)."""
-from unittest import mock
-
 from morv.core.sales_rules import Payment
+from morv.core.text import ltr
 from morv.infra import defective_disposals as dd
-from morv.infra import inventory, period_lock, purchasing, sales, stock_adjustments, stock_asof
+from morv.infra import inventory, ledger, period_lock, purchasing, sale_returns, sales, stock_adjustments, stock_asof
+from morv.infra import inventory_writedowns as writedowns
 from morv.infra.defective_disposals import DefectiveError
 from morv.infra.purchasing import PurchaseLine
+from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from tests import test_reports_batch2 as base
 from tests.defective_helpers import Stage1Base
+from tests.nrv_helpers import NrvBase
+from tests.stock_guard import unguarded
 
 
 class _Stock(base._Base):
@@ -68,13 +71,122 @@ class BackdatedStockTest(_Stock):
         self.assertEqual(self.count("stock_adjustments"), 0)
 
 
+class EligibleLayerTest(_Stock):
+    """A backdated sale draws only on layers and lots that were in stock on its day (decision 101)."""
+
+    def layers(self):
+        return self.con.execute("SELECT received_date, qty_remaining, cost_remaining FROM cost_layers ORDER BY id").fetchall()
+
+    def cost_of_last_sale(self):
+        return self.con.execute("SELECT cost_total FROM stock_issues ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+    def dates_of_last_sale(self):
+        issue = self.con.execute("SELECT max(id) FROM stock_issues").fetchone()[0]
+        return [[d for d, in self.con.execute(sql, (issue,))] for sql in (
+            "SELECT l.received_date FROM cost_allocations a JOIN cost_layers l ON l.id = a.layer_id WHERE a.issue_id=? ORDER BY a.id",
+            "SELECT l.received_date FROM stock_movements m JOIN stock_lots l ON l.id = m.lot_id WHERE m.issue_id=? ORDER BY m.id")]
+
+    def test_a_late_entered_older_receipt_is_used_instead_of_the_newer_layer(self):
+        self.buy(5, "2026-11-20", 150000)                            # entered first, received later
+        self.buy(5, "2026-11-01", 100000)
+        self.sell(3, "2026-11-10")
+        self.assertEqual(self.dates_of_last_sale(), [["2026-11-01"], ["2026-11-01"]])
+        self.assertEqual(self.cost_of_last_sale(), 300000)
+        self.assertEqual(self.layers(), [("2026-11-20", 5, 750000), ("2026-11-01", 2, 200000)])
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_fifo_is_kept_among_the_eligible_layers(self):
+        self.buy(2, "2026-11-01", 100000)
+        self.buy(2, "2026-11-03", 110000)
+        self.buy(5, "2026-11-20", 150000)
+        self.sell(3, "2026-11-10")
+        self.assertEqual(self.cost_of_last_sale(), 2 * 100000 + 110000)
+        self.sell(2, "2026-11-21")
+        self.assertEqual(self.cost_of_last_sale(), 110000 + 150000)
+
+    def test_a_layer_used_up_by_a_later_sale_is_not_replaced_by_one_received_later(self):
+        self.buy(5, "2026-11-01", 100000)
+        self.buy(5, "2026-11-15", 150000)
+        self.sell(5, "2026-11-20")                                   # takes the whole first layer
+        before = (self.layers(), self.count("sales"), self.count("journal_entries"))
+        with self.assertRaises(SaleError) as ctx:
+            self.sell(3, "2026-11-10")
+        self.assertIn("2026-11-10", str(ctx.exception))
+        self.assertEqual((self.layers(), self.count("sales"), self.count("journal_entries")), before)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_units_returned_after_the_sale_date_are_not_eligible(self):
+        self.buy(5, "2026-11-01", 100000)
+        self.buy(5, "2026-11-03", 150000)
+        first = self.sell(5, "2026-11-05")
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (first.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=first.id,
+                                 lines=[ReturnLineIn(line, 2, "sound")], reason="سبب وهمي", refund_method="cash",
+                                 return_date="2026-11-20")
+        self.sell(5, "2026-11-10")
+        self.assertEqual(self.dates_of_last_sale(), [["2026-11-03"], ["2026-11-03"]])
+        self.assertEqual(self.cost_of_last_sale(), 750000)
+        self.sell(2, "2026-11-20")                                   # the returned units, on the day they came back
+        self.assertEqual(self.cost_of_last_sale(), 200000)
+
+    def test_a_picked_lot_that_arrived_later_is_refused(self):
+        self.buy(5, "2026-11-01")
+        self.buy(5, "2026-11-20")
+        later = self.con.execute("SELECT id FROM stock_lots WHERE received_date='2026-11-20'").fetchone()[0]
+        with self.assertRaisesRegex(SaleError, "2026-11-10"):
+            sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                            lines=[SaleLineIn(self.tire, 1, 200000, picks={later: 1}, pick_reason="اختيار وهمي")],
+                            payments=[Payment("cash", 200000, received=200000)], sale_date="2026-11-10")
+        self.assertEqual(self.count("sales"), 0)
+
+
+class BackdatedSaleAfterWritedownTest(NrvBase):
+    """A write-down describes the layer on its date, so no earlier-dated sale may draw on it afterwards."""
+
+    def value(self, day, layer):
+        doc = writedowns.prepare(self.con, self.admin, request_key=f"wd-key-{day}-{layer}", valuation_date=day,
+                                 reason="انخفاض وهمي", basis="عرض وهمي", lines=[writedowns.LineIn(layer, 100000, 0)])
+        writedowns.approve(self.con, self.admin, writedown_id=doc.id)
+
+    def state(self):
+        return ([self.layer(x) for x in self.layers], ledger.account_balance(self.con, "1490"),
+                ledger.account_balance(self.con, "5110"), self.con.execute("SELECT count(*) FROM sales").fetchone()[0])
+
+    def test_a_sale_dated_before_the_writedown_of_its_layer_is_refused(self):
+        self.value("2026-11-15", self.layers[0])
+        before = self.state()
+        with self.assertRaises(SaleError) as ctx:
+            self.sell(1, "sale-key-0001", day="2026-11-10")
+        self.assertIn(ltr("2026-11-15"), str(ctx.exception))
+        self.assertEqual(self.state(), before)
+
+    def test_a_sale_on_or_after_the_writedown_date_releases_its_share(self):
+        self.value("2026-11-15", self.layers[0])                      # 4 units: 480,000 -> 400,000
+        self.sell(1, "sale-key-0002", day="2026-11-15")
+        self.assertEqual(self.layer(self.layers[0]), (3, 360000, 60000))
+        self.assertEqual(ledger.account_balance(self.con, "5110"), 100000)
+        self.assertEqual(ledger.account_balance(self.con, "1490"), -60000)
+
+    def test_a_writedown_of_a_layer_the_sale_does_not_reach_changes_nothing(self):
+        self.value("2026-11-15", self.layers[1])
+        self.sell(4, "sale-key-0003", day="2026-11-10")
+        with self.assertRaises(SaleError):                            # FIFO now reaches the valued layer
+            self.sell(1, "sale-key-0004", day="2026-11-10")
+
+    def test_the_older_layer_is_not_skipped_for_a_newer_one_without_a_writedown(self):
+        self.value("2026-11-15", self.layers[0])
+        with self.assertRaises(SaleError):
+            self.sell(2, "sale-key-0005", day="2026-11-10")
+        self.assertEqual(self.layer(self.layers[1]), (2, 260000, 0))
+
+
 class LegacyBackdatedDataTest(_Stock):
     """Data posted before the guard existed: reconcile reports it and a period lock cannot stamp it."""
 
     def setUp(self):
         super().setUp()
         self.buy(10, "2026-11-20")
-        with mock.patch.object(inventory, "require_history"):
+        with unguarded():
             self.sell(4, "2026-11-15")
 
     def test_reconcile_names_the_item_and_the_first_negative_day(self):

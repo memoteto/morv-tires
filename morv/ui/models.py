@@ -37,6 +37,7 @@ class AuditModel(QAbstractTableModel):
         "installment.contract": "عقد تقسيط", "installment.payment": "تحصيل قسط",
         "installment.interest_recognise": "إثبات فوائد التقسيط",
         "installment.interest_reverse": "عكس إثبات فوائد التقسيط",
+        "installment.payment_reverse": "عكس تحصيل قسط", "old_goods.sale_reverse": "عكس بيع قديم",
         "stock.adjust": "تسوية مخزون", "stock.adjust.reverse": "عكس تسوية مخزون",
         "profit.reserve": "تعديل احتياطي الأرباح", "profit.shares": "تحديد نسب الأرباح",
         "profit.distribute": "توزيع أرباح", "profit.reverse": "عكس توزيع أرباح",

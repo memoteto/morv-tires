@@ -28,6 +28,15 @@ class StockRow:
 
 
 @dataclass(frozen=True)
+class PostedOldGoodsReversal:
+    id: int
+    number: str
+    sale_id: int
+    total: int
+    replayed: bool
+
+
+@dataclass(frozen=True)
 class PostedOldGoodsSale:
     id: int
     number: str
@@ -39,6 +48,10 @@ class PostedOldGoodsSale:
 def enabled(con: sqlite3.Connection) -> bool:
     """False on historical fixtures built before the old-goods migration."""
     return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sale_trade_ins'").fetchone() is not None
+
+
+def can_use(con, by) -> bool:
+    return by is not None and has_permission(con, by, PERMISSION)
 
 
 def require_permission(con, by) -> None:
@@ -60,7 +73,7 @@ def stock(con: sqlite3.Connection, category: str | None = None) -> list[StockRow
     rows = con.execute(
         "SELECT t.id, s.number, s.sale_date, t.category, t.description, t.qty - coalesce(sum(l.qty), 0), "
         "t.value - coalesce(sum(l.cost), 0) FROM sale_trade_ins t JOIN sales s ON s.id = t.sale_id "
-        "LEFT JOIN old_goods_sale_lines l ON l.trade_in_id = t.id "
+        "LEFT JOIN live_old_goods_sale_lines l ON l.trade_in_id = t.id "
         "WHERE NOT EXISTS (SELECT 1 FROM sale_return_trade_ins r WHERE r.sale_id = t.sale_id AND r.handling = 'item') "
         + ("AND t.category = ? " if category else "") +
         "GROUP BY t.id HAVING t.qty - coalesce(sum(l.qty), 0) > 0 ORDER BY s.sale_date, t.id",
@@ -69,7 +82,7 @@ def stock(con: sqlite3.Connection, category: str | None = None) -> list[StockRow
 
 
 def any_sold(con: sqlite3.Connection, sale_id: int) -> bool:
-    return con.execute("SELECT 1 FROM old_goods_sale_lines l JOIN sale_trade_ins t ON t.id = l.trade_in_id "
+    return con.execute("SELECT 1 FROM live_old_goods_sale_lines l JOIN sale_trade_ins t ON t.id = l.trade_in_id "
                        "WHERE t.sale_id = ?", (sale_id,)).fetchone() is not None
 
 
@@ -80,6 +93,12 @@ def stock_value(con: sqlite3.Connection) -> int:
 def _hash(day, method, reference, lines, inclusive) -> str:
     body = [day, method, reference, sorted(lines), inclusive]
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _latest_reversal_day(con, trade_in_id: int) -> str | None:
+    """Date of the newest reversed resale of one received line; None if never reversed."""
+    return con.execute("SELECT max(v.reversal_date) FROM old_goods_sale_reversals v JOIN old_goods_sale_lines l "
+                       "ON l.sale_id = v.sale_id WHERE l.trade_in_id=?", (trade_in_id,)).fetchone()[0]
 
 
 def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int, int, int]], method: str,
@@ -111,9 +130,6 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                 raise OldGoodsError("مفتاح الطلب سبق استخدامه لبيع بمحتوى مختلف")
             return PostedOldGoodsSale(old[0], old[1], old[2], old[3], True)
         held = {r.id: r for r in stock(con)}
-        original = {r[0]: r[1:] for r in con.execute(
-            "SELECT t.id, t.qty, t.value, coalesce((SELECT sum(qty) FROM old_goods_sale_lines WHERE trade_in_id=t.id), 0) "
-            "FROM sale_trade_ins t")}
         cost = price = 0
         costs = []
         for item_id, q, p in lines:
@@ -121,13 +137,16 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                 raise OldGoodsError("قديم غير متاح في المخزون (بِيع أو رُدّ للعميل)")
             if day < held[item_id].sale_date:
                 raise OldGoodsError("تاريخ البيع قبل تاريخ استلام القديم")
+            undone = _latest_reversal_day(con, item_id)
+            if undone is not None and day < undone:
+                raise OldGoodsError(f"تاريخ البيع يسبق تاريخ عكس بيع سابق لهذا القديم ({undone})")
             if type(q) is not int or q <= 0 or q > held[item_id].qty:
                 raise OldGoodsError("العدد المباع أكبر من المتاح من هذا القديم")
             if type(p) is not int or p <= 0:
                 raise OldGoodsError("سعر البيع عدد صحيح موجب بالقرش")
-            total_qty, value, sold = original[item_id]
-            # Cumulative split keeps the unit costs of one received line adding up to its recorded value.
-            c = value * (sold + q) // total_qty - value * sold // total_qty
+            # The cost is the share of what is still held, so after any reversal the live sales never take more than
+            # the recorded value and the last units take exactly what is left.
+            c = held[item_id].value * q // held[item_id].qty
             costs.append(c)
             cost += c
             price += p
@@ -206,3 +225,63 @@ def for_sale(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
         return []
     return con.execute("SELECT category, description, qty, value FROM sale_trade_ins WHERE sale_id=? ORDER BY line_no",
                        (sale_id,)).fetchall()
+
+
+def reverse_sale(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, reason: str) -> PostedOldGoodsReversal:
+    """Reverses one resale once with a mirrored entry dated today; its units return to the shelf."""
+    require_permission(con, by)
+    key = (request_key or "").strip()
+    if len(key) < 8:
+        raise OldGoodsError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise OldGoodsError("سبب العكس مطلوب (3 أحرف على الأقل)")
+    digest = hashlib.sha256(json.dumps([sale_id, reason], ensure_ascii=False).encode("utf-8")).hexdigest()
+    with transaction(con):
+        require_permission(con, by)
+        old = con.execute("SELECT v.id, v.number, v.sale_id, v.payload_hash, g.total FROM old_goods_sale_reversals v "
+                          "JOIN old_goods_sales g ON g.id = v.sale_id WHERE v.request_key=?", (key,)).fetchone()
+        if old:
+            if old[3] != digest:
+                raise OldGoodsError("مفتاح الطلب سبق استخدامه لعكس بمحتوى مختلف")
+            return PostedOldGoodsReversal(old[0], old[1], old[2], old[4], True)
+        sale = con.execute("SELECT number, total, journal_entry_id FROM old_goods_sales WHERE id=?",
+                           (sale_id,)).fetchone()
+        if sale is None:
+            raise OldGoodsError("بيع القديم غير موجود")
+        if con.execute("SELECT 1 FROM old_goods_sale_reversals WHERE sale_id=?", (sale_id,)).fetchone():
+            raise OldGoodsError("بيع القديم معكوس سابقًا")
+        mirror = [(account, credit, debit) for account, debit, credit in con.execute(
+            "SELECT account_code, debit, credit FROM journal_lines WHERE entry_id=? ORDER BY line_no", (sale[2],))]
+        day = date.today().isoformat()
+        rev_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM old_goods_sale_reversals").fetchone()[0]
+        number = f"OGR-{rev_id:06d}"
+        try:
+            entry_id = ledger.post_entry(con, by, day, "old_goods_sale_reversal", rev_id,
+                                         f"عكس بيع قديم {sale[0]} {number}: {reason}", mirror)
+        except ledger.LedgerError as e:
+            raise OldGoodsError(str(e)) from e
+        con.execute("INSERT INTO old_goods_sale_reversals (id, number, request_key, payload_hash, sale_id, "
+                    "reversal_date, reason, journal_entry_id, user_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (rev_id, number, key, digest, sale_id, day, reason, entry_id, by.id))
+        audit(con, by, "old_goods.sale_reverse", "old_goods_sale_reversal", rev_id,
+              f"{number} عكس {sale[0]} · {sale[1]}")
+    return PostedOldGoodsReversal(rev_id, number, sale_id, sale[1], False)
+
+
+def history(con: sqlite3.Connection) -> list[tuple]:
+    """Resales and their reversals, newest first, as rows for the history dialog."""
+    out = []
+    for gid, number, day, total, reference, reversed_ in con.execute(
+            "SELECT g.id, g.number, g.sale_date, g.total, coalesce(g.reference, ''), "
+            "EXISTS (SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id) FROM old_goods_sales g"):
+        lines = con.execute(
+            "SELECT t.description, l.qty, l.price FROM old_goods_sale_lines l JOIN sale_trade_ins t ON t.id = l.trade_in_id "
+            "WHERE l.sale_id = ? ORDER BY l.id", (gid,)).fetchall()
+        out.append(("sale", gid, number, day, total, reference, bool(reversed_),
+                    "\n".join(f"{d} · الكمية {q} · السعر {p}" for d, q, p in lines)))
+    for vid, number, day, total, original, reason in con.execute(
+            "SELECT v.id, v.number, v.reversal_date, g.total, g.number, v.reason FROM old_goods_sale_reversals v "
+            "JOIN old_goods_sales g ON g.id = v.sale_id"):
+        out.append(("reversal", vid, number, day, total, original, False, reason))
+    return sorted(out, key=lambda r: (r[3], r[2]), reverse=True)

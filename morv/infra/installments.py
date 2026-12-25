@@ -50,6 +50,15 @@ class PostedPayment:
     replayed: bool
 
 
+@dataclass(frozen=True)
+class PostedPaymentReversal:
+    id: int
+    number: str
+    payment_id: int
+    amount: int
+    replayed: bool
+
+
 COLLECT_METHODS = ("cash", "card", "transfer", "wallet")
 
 
@@ -241,7 +250,7 @@ def remaining_rows(con: sqlite3.Connection, contract_id: int) -> list[tuple]:
     """Unpaid/partly-paid rows, oldest due first: (row_id, no, due_date, amount, remaining)."""
     rows = con.execute(
         "SELECT r.id, r.no, r.due_date, r.amount + r.tax, "
-        "r.amount + r.tax - coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "r.amount + r.tax - coalesce((SELECT sum(l.amount) FROM installment_line_events l "
         "WHERE l.row_id=r.id),0) - coalesce((SELECT sum(a.amount) "
         "FROM installment_return_allocations a WHERE a.row_id=r.id),0) AS remaining "
         "FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)).fetchall()
@@ -254,6 +263,8 @@ _CONTRACT_NET = (
     "SELECT 'sale', sale_id FROM installment_contracts WHERE id = :contract "
     "UNION ALL SELECT 'installment_contract', id FROM installment_contracts WHERE id = :contract "
     "UNION ALL SELECT 'installment_payment', id FROM installment_payments WHERE contract_id = :contract "
+    "UNION ALL SELECT 'installment_payment_reversal', v.id FROM installment_payment_reversals v "
+    "JOIN installment_payments p ON p.id = v.payment_id WHERE p.contract_id = :contract "
     "UNION ALL SELECT 'interest_recognition', id FROM interest_recognitions WHERE contract_id = :contract "
     "UNION ALL SELECT 'interest_recognition_reversal', v.id FROM interest_recognition_reversals v "
     "JOIN interest_recognitions r ON r.id = v.recognition_id WHERE r.contract_id = :contract "
@@ -275,6 +286,15 @@ def cancellation(con: sqlite3.Connection, contract_id: int) -> tuple[str, str] |
     if settled is None or remaining_rows(con, contract_id):
         return None
     return None if con.execute(_CONTRACT_NET, {"contract": contract_id}).fetchone() else settled
+
+
+def _latest_reversal_day(con, contract_id: int) -> str | None:
+    """Date of the newest collection reversal on a contract; None if none or the table is absent."""
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='installment_payment_reversals'").fetchone() is None:
+        return None
+    return con.execute("SELECT max(v.reversal_date) FROM installment_payment_reversals v "
+                       "JOIN installment_payments p ON p.id = v.payment_id WHERE p.contract_id=?",
+                       (contract_id,)).fetchone()[0]
 
 
 def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_id: int, amount: int, method: str,
@@ -314,6 +334,9 @@ def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_i
             "SELECT max(payment_date) FROM installment_payments WHERE contract_id=?", (contract_id,)).fetchone()[0]
         if latest_payment is not None and day < latest_payment:
             raise ContractError("تاريخ التحصيل يسبق آخر تحصيل مسجل لهذا العقد")
+        undone = _latest_reversal_day(con, contract_id)
+        if undone is not None and day < undone:
+            raise ContractError(f"تاريخ التحصيل يسبق تاريخ عكس تحصيل سابق لهذا العقد ({undone})")
         due = remaining_rows(con, contract_id)
         if not due:
             raise ContractError("لا يوجد مبلغ مستحق على هذا العقد")
@@ -340,3 +363,51 @@ def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_i
             left -= take
         audit(con, by, "installment.payment", "installment_payment", payment_id, f"{number} · {amount}")
     return PostedPayment(payment_id, number, amount, False)
+
+
+def reverse_payment(con: sqlite3.Connection, by, *, request_key: str, payment_id: int, reason: str) -> PostedPaymentReversal:
+    """Reverses one collection once with a mirrored entry dated today; the receipt stays as posted."""
+    if by is None or not has_permission(con, by, "installments.manage"):
+        raise ContractError("لا تملك صلاحية عكس تحصيل أقساط التقسيط")
+    key = (request_key or "").strip()
+    if len(key) < 8:
+        raise ContractError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise ContractError("سبب العكس مطلوب (3 أحرف على الأقل)")
+    digest = hashlib.sha256(json.dumps([payment_id, reason], ensure_ascii=False).encode("utf-8")).hexdigest()
+    with transaction(con):
+        if not has_permission(con, by, "installments.manage"):
+            raise ContractError("لا تملك صلاحية عكس تحصيل أقساط التقسيط")
+        old = con.execute("SELECT v.id, v.number, v.payment_id, v.payload_hash, p.amount "
+                          "FROM installment_payment_reversals v JOIN installment_payments p ON p.id = v.payment_id "
+                          "WHERE v.request_key=?", (key,)).fetchone()
+        if old:
+            if old[3] != digest:
+                raise ContractError("مفتاح الطلب سبق استخدامه لعكس بمحتوى مختلف")
+            return PostedPaymentReversal(old[0], old[1], old[2], old[4], True)
+        pay = con.execute("SELECT p.number, p.method, p.amount, p.contract_id, c.number, c.sale_id "
+                          "FROM installment_payments p JOIN installment_contracts c ON c.id = p.contract_id "
+                          "WHERE p.id=?", (payment_id,)).fetchone()
+        if pay is None:
+            raise ContractError("التحصيل غير موجود")
+        if con.execute("SELECT 1 FROM installment_payment_reversals WHERE payment_id=?", (payment_id,)).fetchone():
+            raise ContractError("التحصيل معكوس سابقًا")
+        if con.execute("SELECT 1 FROM sale_returns WHERE sale_id=? LIMIT 1", (pay[5],)).fetchone() or con.execute(
+                "SELECT 1 FROM installment_return_adjustments WHERE contract_id=? LIMIT 1", (pay[3],)).fetchone():
+            raise ContractError("عكس التحصيل موقوف لعقد له مرتجع أو تسوية مديونية")
+        day = date.today().isoformat()
+        rev_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM installment_payment_reversals").fetchone()[0]
+        number = f"IPR-{day[:4]}-{rev_id:06d}"
+        try:
+            entry_id = ledger.post_entry(con, by, day, "installment_payment_reversal", rev_id,
+                                         f"عكس تحصيل قسط {pay[0]} على {pay[4]} {number}: {reason}",
+                                         [(RECEIVABLE_ACCOUNT, pay[2], 0), (PAYMENT_ACCOUNT[pay[1]], 0, pay[2])])
+        except ledger.LedgerError as e:
+            raise ContractError(str(e)) from e
+        con.execute("INSERT INTO installment_payment_reversals (id, number, request_key, payload_hash, payment_id, "
+                    "reversal_date, reason, journal_entry_id, user_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (rev_id, number, key, digest, payment_id, day, reason, entry_id, by.id))
+        audit(con, by, "installment.payment_reverse", "installment_payment_reversal", rev_id,
+              f"{number} عكس {pay[0]} · {pay[2]}")
+    return PostedPaymentReversal(rev_id, number, payment_id, pay[2], False)

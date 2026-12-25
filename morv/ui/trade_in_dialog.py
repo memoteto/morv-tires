@@ -13,6 +13,7 @@ from morv.core.text import ltr
 from morv.infra import ledger, old_goods, settings
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, ltr_edit, muted
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة"}
@@ -245,3 +246,52 @@ class OldGoodsSellDialog(Modal):
             self.notice.show_message(str(e))
             return
         self.accept()
+
+
+class ReverseOldGoodsSaleDialog(Modal):
+    def __init__(self, session, sale_id: int, parent=None):
+        super().__init__("عكس بيع قديم", parent, size="small")
+        self.session, self.sale_id, self.saved = session, sale_id, None
+        self._key = uuid.uuid4().hex
+        self.body.addWidget(muted("يُسجَّل مستند عكس بتاريخ اليوم ويعود القديم إلى مخزونه، ويبقى مستند البيع كما هو."))
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("اكتب السبب")
+        self.body.addWidget(field("سبب العكس *", self.reason))
+        self.add_footer("عكس البيع", self.save, danger=True)
+        self.reason.setFocus()
+
+    def save(self) -> None:
+        try:
+            self.saved = old_goods.reverse_sale(self.session.con, self.session.user, request_key=self._key,
+                                                sale_id=self.sale_id, reason=self.reason.text())
+        except (OldGoodsError, ledger.LedgerError) as e:
+            self.notice.show_message(str(e))
+            return
+        self.accept()
+
+
+class OldGoodsHistoryDialog(HistoryDialog):
+    """Resales of old goods newest first; an unreversed one can be reversed."""
+
+    def __init__(self, session, parent=None):
+        super().__init__("سجل بيع القديم", parent,
+                         headings=("الرقم", "التاريخ", "النوع", "الإجمالي", "المرجع", "الحالة"),
+                         money_columns=(3,), reverse_text="عكس البيع المحدد")
+        self.session, self.changed = session, False
+        self._fill()
+
+    def _fill(self) -> None:
+        self.reload_records(self._records, self.session.con, empty_text="لا توجد مبيعات للقديم.")
+
+    def _records(self, con):
+        allowed = old_goods.can_use(con, self.session.user)
+        records = []
+        for kind, key, number, day, total, reference, reversed_, detail in old_goods.history(con):
+            reversible = kind == "sale" and not reversed_ and allowed
+            label = "بيع قديم" if kind == "sale" else "عكس بيع قديم"
+            state = ("معكوس" if reversed_ else "مستند عكس" if kind == "reversal" else "غير معكوس")
+            records.append(HistoryRecord(key, (number, day, label, total, reference, state), reversible, detail))
+        return records
+
+    def reverse_selected(self) -> None:
+        self.reverse_with(lambda key: ReverseOldGoodsSaleDialog(self.session, key, self), "تم عكس بيع القديم")

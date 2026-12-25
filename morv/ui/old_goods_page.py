@@ -7,7 +7,7 @@ from morv.core.text import ltr
 from morv.infra import old_goods
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
-from morv.ui.trade_in_dialog import OldGoodsSellDialog
+from morv.ui.trade_in_dialog import OldGoodsHistoryDialog, OldGoodsSellDialog
 from morv.ui.widgets import kpi_tile
 
 CARDS = (("qty", "إجمالي القطع القديمة"), ("value", "القيمة الدفترية"), ("battery", "بطاريات قديمة"),
@@ -50,6 +50,18 @@ class OldGoodsPage(ListPage):
             self._cards[key] = value
             grid.addWidget(tile, 0, i)
         return box
+
+    def extra_actions(self) -> list:
+        if not self.session.can(old_goods.PERMISSION):
+            return []
+        return [self.header_feature_action("inventory.old_goods.history", "سجل بيع القديم", self.open_history,
+                                           "history")]
+
+    def open_history(self) -> None:
+        dialog = OldGoodsHistoryDialog(self.session, self)
+        dialog.exec()
+        if dialog.changed:
+            self.reload()
 
     def fetch(self, con, query, filter_key, offset):
         return old_goods.rows(con, query, filter_key, offset=offset)

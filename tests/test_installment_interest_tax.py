@@ -55,7 +55,7 @@ class CalculatorTest(unittest.TestCase):
 
 
 class TaxHelpers(_Fixture):
-    version = 44
+    version = 82
 
     def setUp(self):
         super().setUp()

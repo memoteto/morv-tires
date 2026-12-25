@@ -368,6 +368,8 @@ def _run(argv, license_gate) -> int:
             info(state["window"], "الاستعادة", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز أولًا من تبويب النسخ الاحتياطي", error=True)
             return
         win = state["window"]
+        if not win.confirm_leave(restore=True):     # The restart that follows would drop any unposted invoice
+            return
         restoring_user = win.session.user
         win.health_timer.stop()
         win.hide()

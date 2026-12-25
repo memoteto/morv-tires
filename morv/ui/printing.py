@@ -387,12 +387,17 @@ def receipt_document(receipt) -> print_doc.Document:
     info = [("العميل", receipt.customer_name), ("طريقة الدفع", METHOD_LABELS[receipt.method])]
     if receipt.contract_number:
         info.append(("رقم العقد", receipt.contract_number))
+    reversal = receipt.kind == "installment_receipt_reversal"
+    if reversal:
+        info += [("الإيصال الأصلي", receipt.original_number), ("سبب العكس", receipt.reason)]
+    title = {"customer_receipt": "سند قبض", "installment_receipt_reversal": "مستند عكس تحصيل قسط"}.get(
+        receipt.kind, "إيصال تحصيل قسط")
     return print_doc.Document(
-        title="سند قبض" if receipt.kind == "customer_receipt" else "إيصال تحصيل قسط",
-        number=receipt.number, date=receipt.day, info=info,
-        totals=[("المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
+        title=title, number=receipt.number, date=receipt.day, info=info,
+        totals=[("المبلغ المعكوس" if reversal else "المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
         payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
-        note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
+        note=("عكس تحصيل بتاريخ العكس؛ الإيصال الأصلي يبقى كما صدر." if reversal
+              else "إثبات تحصيل، وليس فاتورة ضريبية."), contact_in_header=True)
 
 
 def _cancellation_info(contract) -> list[tuple[str, str]]:

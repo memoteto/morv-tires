@@ -104,7 +104,7 @@ def _installment_settlement(con, sale_id: int, amount: int, day: str) -> Install
     ).fetchone():
         raise ReturnError("سُجلت تسوية أخرى لهذا العقد؛ لا يجوز تكرار الإلغاء")
     last_payment = con.execute(
-        "SELECT max(payment_date) FROM installment_payments WHERE contract_id=?", (cid,),
+        "SELECT max(event_date) FROM installment_payment_events WHERE contract_id=?", (cid,),
     ).fetchone()[0]
     last_interest = con.execute(
         "SELECT max(entry_date) FROM active_interest_recognitions WHERE contract_id=?", (cid,),
@@ -123,7 +123,7 @@ def _installment_settlement(con, sale_id: int, amount: int, day: str) -> Install
     if down:
         receipts[down_method] += down
     for method, paid in con.execute(
-        "SELECT method, sum(amount) FROM installment_payments "
+        "SELECT method, sum(amount) FROM installment_payment_events "
         "WHERE contract_id=? GROUP BY method", (cid,),
     ):
         receipts[method] += paid

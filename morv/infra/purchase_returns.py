@@ -169,7 +169,8 @@ def _defective_value(con, no: int, ln: ReturnLine, row, day: str) -> int:
 def returnable_defective(con: sqlite3.Connection, supplier_id: int) -> list[tuple]:
     """Defective segments of the supplier's lots, with quantity left and carried value."""
     return con.execute(
-        "SELECT s.id, pl.id, i.name, coalesce(l.dot, ''), s.qty_remaining, s.carried_remaining, s.status "
+        f"SELECT s.id, pl.id, {items.name_sql(con, 'purchase_lines', 'pl')}, coalesce(l.dot, ''), s.qty_remaining, "
+        "s.carried_remaining, s.status "
         "FROM defective_stock s JOIN cost_layers c ON c.id = s.layer_id JOIN purchase_lines pl ON pl.id = "
         "c.purchase_line_id JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN items i ON i.id = pl.item_id "
         "LEFT JOIN stock_lots l ON l.id = s.lot_id WHERE p.supplier_id = ? AND s.qty_remaining > 0 ORDER BY s.id",

@@ -181,10 +181,73 @@ class ClosingFailureTest(_Closing):
     def test_a_failure_row_that_cannot_be_written_still_leaves_the_retry_marker(self):
         self._morning()
         self._work("Fake Work After The Morning")
-        with mock.patch.object(backup, "_record", side_effect=sqlite3.OperationalError("locked")):
+        with mock.patch.object(backup, "_record_run", side_effect=sqlite3.OperationalError("locked")):
             with self.assertRaises(sqlite3.OperationalError):
                 backup.record_closing_failure(self.con)
         self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+
+    def _failed_rows(self):
+        return self.con.execute("SELECT count(*) FROM backup_runs WHERE status='failed'").fetchone()[0]
+
+    def test_an_interrupted_failure_note_keeps_the_retry_marker(self):
+        self._morning()
+        with mock.patch.object(backup, "_record_run", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertFalse(self.con.in_transaction)
+
+    def test_a_failure_note_writes_the_marker_and_its_row(self):
+        self._morning()
+        rows = self._failed_rows()
+        backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertEqual(rows + 1, self._failed_rows())
+
+    def test_a_failed_closing_copy_interrupted_while_noting_its_row_keeps_the_retry_marker(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup, "_record_run", side_effect=SystemExit), \
+                mock.patch.object(backup.log, "warning"):
+            with self.assertRaises(SystemExit):
+                backup.run_scheduled(self.con, closing=True)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self._assert_retried_at_start(morning)
+
+    def _cut_closing_at(self, owner, name, only_key=None):
+        """The program ends inside the closing copy at one step; the next start must still retake it."""
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        real = getattr(owner, name)
+
+        def cut(*args, **kwargs):
+            if only_key is not None and args[1:2] != (only_key,):
+                return real(*args, **kwargs)
+            raise SystemExit
+
+        with mock.patch.object(owner, name, cut), mock.patch.object(backup.log, "warning"):
+            with self.assertRaises(SystemExit):
+                backup.run_scheduled(self.con, closing=True)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        lines = backup.run_scheduled(self.con)
+        self.assertIn("نسخة الإغلاق", lines)
+        newest = self._dailies()[0]
+        self.assertIn("Fake Work After The Morning", self._names_in(newest.path))
+        self.assertNotEqual(morning.path, newest.path)
+        self.assertEqual("", settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+
+    def test_a_closing_cut_off_before_the_snapshot_is_retried(self):
+        self._cut_closing_at(backup, "_snapshot")
+
+    def test_a_closing_cut_off_while_sealing_is_retried(self):
+        self._cut_closing_at(vault, "seal")
+
+    def test_a_closing_cut_off_after_the_copy_was_published_is_retried(self):
+        self._cut_closing_at(backup, "_record")
+
+    def test_a_closing_cut_off_before_the_day_is_marked_done_is_retried(self):
+        self._cut_closing_at(backup, "_put_backup_status", "backup.last_daily_at")
 
     def test_a_retry_that_fails_again_is_tried_again_at_the_next_start(self):
         morning = self._failed_closing()

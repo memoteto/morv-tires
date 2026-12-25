@@ -10,6 +10,7 @@ from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine
 from tests import test_reports_batch2 as base
+from tests.stock_guard import unguarded
 
 DAYS = [f"2026-11-{d:02d}" for d in range(1, 29)]
 
@@ -46,7 +47,7 @@ class ItemFilterTest(base._Base):
                                             lines=[PurchaseLine(item, qty + 2, rnd.choice((90000, 100000, 120000)), "2124")])
                 elif kind == "sell":
                     # The guard is bypassed on purpose so histories with real shortfalls are compared too.
-                    with mock.patch.object(inventory, "require_history"):
+                    with unguarded():
                         sale_ids.append(sales.post_sale(
                             self.con, self.admin, request_key=self.key("sale"), customer_id=None,
                             lines=[SaleLineIn(item, qty, 200000)],

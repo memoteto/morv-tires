@@ -12,7 +12,7 @@ from tests.test_sale_output_vat import _Fixture
 
 
 class SaleReturnVatTest(_Fixture, unittest.TestCase):
-    version = 44
+    version = 82          # the instalment readers need the event views of migration 0082
 
     def enable(self):
         settings.put(self.con, "tax.enabled", "1")

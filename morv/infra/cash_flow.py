@@ -9,6 +9,7 @@ UNCLASSIFIED = "unclassified"
 SOURCE_NAMES = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                 "purchase_return": "مرتجع شراء", "customer_receipt": "سند قبض", "customer_deposit": "عربون",
                 "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
+                "installment_payment_reversal": "عكس تحصيل قسط", "old_goods_sale_reversal": "عكس بيع قديم",
                 "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
                 "opening_balance": "أرصدة افتتاحية", "profit_distribution": "توزيع أرباح",
                 "personal_funding": "مستحقات المسؤولين"}

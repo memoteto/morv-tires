@@ -167,7 +167,7 @@ def drive_main(scenario: str) -> None:
 
     logouts = {"logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
                "logout_close_fails": 1, "login_build_fails": 1,
-               "message_fails_too": 1, "failed_restore": 0}.get(scenario, 2)
+               "message_fails_too": 1, "failed_restore": 0, "restore_with_draft": 0}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -218,6 +218,35 @@ def drive_main(scenario: str) -> None:
         steps["closing_backup"] = bool(started)
         say("window", steps=steps)
 
+    def restore_with_draft(window):
+        from morv.ui import widgets
+
+        asked = []
+
+        class Recorder:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+            def wait(self, msecs=0):
+                return True
+
+        def decline_once(parent, **kwargs):
+            asked.append(kwargs)
+            say("asked", restore=bool(kwargs.get("restore")))
+            return len(asked) > 1               # the restore question is declined, the closing one accepted
+
+        widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]))
+        shell.BackupRunner = Recorder
+        shell.confirm_discard_invoice = decline_once
+        missing = os.path.join(os.environ["MORV_DATA_DIR"], "no-such-backup.mtb")
+        window.session.on_restore(missing, BACKUP_PASSWORD)
+        say("window", visible=window.isVisible(), connected=bool(window.session.con.execute("SELECT 1").fetchone()))
+        give_up(10, "still_running")
+        window.close()
+
     def slow_closing_backup(window):
         waits = []
 
@@ -264,6 +293,8 @@ def drive_main(scenario: str) -> None:
             found[0].session_panel.logout_button.click()
         elif scenario == "failed_restore":
             failed_restore(found[0])
+        elif scenario == "restore_with_draft":
+            restore_with_draft(found[0])
         else:
             feeds = live(alert_feed.AlertFeed)
             say("settled", windows=len(live(shell.MainWindow)), feeds=len(feeds),
@@ -420,6 +451,12 @@ class RealMainFlowTest(unittest.TestCase):
                           "close": "ok", "closing_backup": True}, run.event("window")["steps"],
                          run.report())
         self.assertNotRegex(run.stderr, r"Traceback|Error calling Python override", run.report())
+
+    def test_a_restore_declined_at_the_unposted_invoice_question_changes_nothing(self):
+        run = self.run_child("restore_with_draft", encrypted=True)
+        self.assertEqual(["login#1:accepted", "asked", "window", "asked", "returned:0"], run.trace, run.report())
+        self.assertTrue(run.event("asked")["restore"], run.report())
+        self.assertTrue(run.event("window")["visible"] and run.event("window")["connected"], run.report())
 
     def test_a_second_log_out_while_the_first_is_closing_the_window_is_ignored(self):
         run = self.run_child("double_logout", encrypted=True)

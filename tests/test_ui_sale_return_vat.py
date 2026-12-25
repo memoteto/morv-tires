@@ -12,7 +12,7 @@ from tests.test_sale_output_vat import _Fixture
 
 @require_qt()
 class SaleReturnUiTest(_Fixture, unittest.TestCase):
-    version = 44
+    version = 82          # the instalment readers need the event views of migration 0082
 
     def setUp(self):
         super().setUp()

@@ -76,16 +76,17 @@ class ReverseInterestDialog(HistoryDialog):
 
     def _records(self, con):
         allowed = users.has_permission(con, self.session.user, "installments.manage")
-        records = [HistoryRecord(rec_id, (number, period, amount, entry_date),
-                                 allowed)
-                   for rec_id, number, period, amount, entry_date
-                   in interest_reversal.reversible(con)]
+        records = []
+        for rec_id, number, period, amount, entry_date in interest_reversal.reversible(con):
+            refusal = interest_reversal.lock_refusal(con, period)       # a locked month stays listed with its reason
+            records.append(HistoryRecord(rec_id, (number, period, amount, entry_date), allowed and not refusal,
+                                         refusal or ""))
         return records
 
     def set_records(self, records, **kwargs):
         super().set_records(records, **kwargs)
         if hasattr(self, "reason_field"):
-            self.reason_field.setVisible(bool(records))
+            self.reason_field.setVisible(any(record.reversible for record in records))
             self._apply_screen_limits(self.screen())
 
     def reverse_selected(self):

@@ -53,23 +53,54 @@ def per_item(con, end: str) -> dict[int, tuple[int, int]]:
     return {i: (q, c) for i, (q, c) in stock.items() if q > 0}
 
 
-def _negative_days(con, item_id: int | None = None) -> list[tuple[int, str, int]]:
-    """(item, date, running quantity) for every event date on which an item's quantity is below zero."""
+def _negative_days(con, item_id: int | None = None, taking: tuple[str, int] | None = None) -> list[tuple[int, str, int]]:
+    """(item, date, running quantity) for every event date on which an item's quantity is below zero.
+
+    taking is a (day, quantity) of the one item about to leave, counted as if it already had.
+    """
     joins, event_date = _paths(con, "a")
     # The item filter sits inside both branches so one item never scans the whole shop's history.
     own_layer, own_alloc = ("WHERE item_id = ?", "WHERE l.item_id = ?") if item_id is not None else ("", "")
+    ids = (item_id, item_id) if item_id is not None else ()
+    planned = "UNION ALL SELECT ?, ?, ? " if taking else ""
     return con.execute(
         "WITH ev AS (SELECT item_id, d, sum(q) q FROM ("
         f"SELECT item_id, received_date AS d, qty_received AS q FROM cost_layers {own_layer} "
         f"UNION ALL SELECT l.item_id, {event_date} AS d, -a.qty FROM cost_allocations a "
-        f"JOIN cost_layers l ON l.id = a.layer_id {joins} {own_alloc}) WHERE d IS NOT NULL "
+        f"JOIN cost_layers l ON l.id = a.layer_id {joins} {own_alloc} {planned}) WHERE d IS NOT NULL "
         "GROUP BY item_id, d), run AS (SELECT item_id, d, sum(q) OVER (PARTITION BY item_id ORDER BY d) r FROM ev) "
-        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", (item_id, item_id) if item_id is not None else ()).fetchall()
+        "SELECT item_id, d, r FROM run WHERE r < 0 ORDER BY item_id, d", ids + ((item_id, taking[0], -taking[1]) if taking else ())).fetchall()
 
 
-def first_shortfall(con, item_id: int, from_day: str) -> tuple[str, int] | None:
-    """First date on/after from_day where the item's running quantity is negative, with it."""
-    return next(((d, r) for _i, d, r in _negative_days(con, item_id) if d >= from_day), None)
+def first_shortfall(con, item_id: int, from_day: str, taking: int = 0) -> tuple[str, int] | None:
+    """First date on/after from_day where the running quantity, less `taking` from that day, is negative."""
+    planned = (from_day, taking) if taking else None
+    return next(((d, r) for _i, d, r in _negative_days(con, item_id, planned) if d >= from_day), None)
+
+
+def free_on(con, item_id: int, day: str, *, lots: bool = False) -> dict[int, int]:
+    """Open layer (or lot) id -> most that may leave it that day: held then, not used up afterwards."""
+    if lots:
+        joins, event_date = _paths(con, "m")
+        rows = con.execute(
+            f"SELECT m.lot_id, coalesce({event_date}, t.received_date) AS d, sum(m.qty) FROM stock_movements m "
+            f"JOIN stock_lots t ON t.id = m.lot_id {joins} WHERE m.item_id = ? AND t.qty_on_hand > 0 "
+            "GROUP BY m.lot_id, d ORDER BY m.lot_id, d", (item_id,))
+    else:
+        joins, event_date = _paths(con, "a")
+        # An allocation without any date still left the layer, so it counts from the beginning.
+        rows = con.execute(
+            "SELECT id, d, sum(q) FROM (SELECT id, received_date AS d, qty_received AS q FROM cost_layers "
+            "WHERE item_id = ? AND qty_remaining > 0 "
+            f"UNION ALL SELECT a.layer_id, coalesce({event_date}, ''), -a.qty FROM cost_allocations a "
+            f"JOIN cost_layers l ON l.id = a.layer_id {joins} WHERE l.item_id = ? AND l.qty_remaining > 0) "
+            "GROUP BY id, d ORDER BY id, d", (item_id, item_id))
+    held: dict[int, int] = {}
+    free: dict[int, int] = {}
+    for key, d, qty in rows:
+        held[key] = held.get(key, 0) + qty
+        free[key] = held[key] if d <= day else min(free.get(key, 0), held[key])
+    return {key: max(0, qty) for key, qty in free.items()}
 
 
 def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:
