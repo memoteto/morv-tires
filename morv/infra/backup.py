@@ -110,7 +110,7 @@ def verify_db_file(path) -> tuple:
             row = con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
             if not row or row[0] != APP_ID:
                 return False, "ليست نسخة من قاعدة Morv Tires"
-            broken = con.execute("PRAGMA foreign_key_check").fetchall()
+            broken = migrator.foreign_key_problems(con)
             if broken:
                 where = "، ".join(sorted({str(r[0]) for r in broken})[:3])
                 return False, f"علاقات مكسورة في {ltr(str(len(broken)))} سطرًا ({where})"
@@ -125,6 +125,12 @@ def verify_db_file(path) -> tuple:
             con.close()
     except sqlite3.DatabaseError as e:
         return False, f"الملف تالف أو ليس قاعدة SQLite: {e}"
+
+
+def dangling_audit_rows(con) -> int:
+    """Old audit rows whose user is absent from the data: reported only, the trail is never rewritten."""
+    return con.execute("SELECT count(*) FROM audit_log a WHERE a.user_id IS NOT NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id)").fetchone()[0]
 
 
 def _record(con, action, kind, started, result: BackupResult, username=None) -> None:
@@ -1230,6 +1236,11 @@ def health(con) -> tuple[str, str]:
     if odd:
         more = f" (و{ltr(str(len(odd) - 1))} غيره)" if len(odd) > 1 else ""
         note = f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
+
+    dangling = dangling_audit_rows(con)
+    if dangling:
+        note += (" · " if note else "") + (f"سجل العمليات فيه {ltr(str(dangling))} سطرًا لمستخدم غير موجود في البيانات؛ "
+                                           "بقي كما كُتب ولا يمنع النسخ")
 
     def warned(level: str, text: str) -> tuple[str, str]:
         return level, f"{text} · {note}" if note else text
