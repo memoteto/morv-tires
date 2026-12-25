@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import costing, inventory_nrv, item_kinds
-from morv.infra import defective_disposals, inventory, inventory_writedowns, ledger
+from morv.infra import defective_disposals, inventory, inventory_writedowns, items, ledger
 from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -94,6 +94,31 @@ def _key(request_key: str) -> str:
     return key
 
 
+def _line_name(con, purchase_line_id: int) -> str | None:
+    """Item name a new return line carries: the one its purchase line shows."""
+    if not items.has_name_snapshot(con, "purchase_return_lines"):
+        return None
+    return items.line_name(con, "purchase_lines", purchase_line_id)
+
+
+def _original_name(con, original_line_pk: int, purchase_line_id: int) -> str | None:
+    """A reversal line repeats the name of the return line it undoes, else what its purchase line shows."""
+    if not items.has_name_snapshot(con, "purchase_return_lines"):
+        return None
+    kept = con.execute("SELECT item_name FROM purchase_return_lines WHERE id=?", (original_line_pk,)).fetchone()[0]
+    return kept or _line_name(con, purchase_line_id)
+
+
+def _insert_line(con, extra_columns: str, values: tuple, name: str | None) -> int:
+    """Insert a return line; values start with return, line number, purchase line, quantity and value."""
+    columns = "return_id, line_no, purchase_line_id, qty, value, " + extra_columns
+    if items.has_name_snapshot(con, "purchase_return_lines"):
+        columns += ", item_name"
+        values += (name,)
+    return con.execute(f"INSERT INTO purchase_return_lines ({columns}) VALUES ({','.join('?' * len(values))})",
+                       values).lastrowid
+
+
 def _stock_row(con, purchase_line_id: int, supplier_id: int):
     """Joined purchase line, lot and cost layer: item, kind, cost, date, lot, layer, quantities, and the
     layer's own cost_total and recorded net allocations (an integrity check independent of unit cost)."""
@@ -118,7 +143,8 @@ def returnable_details(con: sqlite3.Connection, supplier_id: int,
                        invoice_id: int | None = None) -> list[ReturnableLot]:
     """Original lot and invoice metadata; optionally restrict to one invoice."""
     rows = con.execute(
-        "SELECT pl.id, l.ref_no, i.name, coalesce(l.dot, ''), min(l.qty_on_hand, c.qty_remaining), "
+        f"SELECT pl.id, l.ref_no, {items.name_sql(con, 'purchase_lines', 'pl')}, coalesce(l.dot, ''), "
+        "min(l.qty_on_hand, c.qty_remaining), "
         "pl.unit_cost, pl.tax_amount, p.id, p.number, p.supplier_invoice_no, p.invoice_date, p.total "
         "FROM purchase_lines pl JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN items i ON i.id = pl.item_id "
         "JOIN stock_lots l ON l.purchase_line_id = pl.id JOIN cost_layers c ON c.purchase_line_id = pl.id "
@@ -349,21 +375,21 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
         for (no, ln, row, value), vat, refund in zip(shaped, quote.lines, refunds, strict=True):
             if ln.segment_id:
                 carried, hist, first = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)
-                line_pk = con.execute(
-                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, tax_allocated, "
-                    "tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                line_pk = _insert_line(
+                    con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id",
                     (return_id, no, ln.purchase_line_id, ln.qty, value, vat.allocated, vat.tax_amount,
-                     vat.deductible_amount, "manual" if vat.manual else "auto", ln.segment_id)).lastrowid
+                     vat.deductible_amount, "manual" if vat.manual else "auto", ln.segment_id),
+                    _line_name(con, ln.purchase_line_id))
                 moved.append((ln.segment_id, first, ln.qty, carried, hist, line_pk))
                 continue
             issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
             con.execute("INSERT INTO stock_issues (id, item_id, qty, cost_total, source_type, source_id, source_line_id, "
                         "journal_entry_id, user_id) VALUES (?,?,?,?,'purchase_return',?,?,?,?)",
                         (issue_id, row[0], ln.qty, value, return_id, no, entry_id, by.id))
-            con.execute("INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, issue_id, "
-                        "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (return_id, no, ln.purchase_line_id, ln.qty, value, issue_id,
-                         vat.allocated, vat.tax_amount, vat.deductible_amount, "manual" if vat.manual else "auto"))
+            _insert_line(con, "issue_id, tax_allocated, tax_amount, deductible_tax_amount, tax_mode",
+                         (return_id, no, ln.purchase_line_id, ln.qty, value, issue_id, vat.allocated, vat.tax_amount,
+                          vat.deductible_amount, "manual" if vat.manual else "auto"),
+                         _line_name(con, ln.purchase_line_id))
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand - ? WHERE id=?", (ln.qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, user_id) "
                         "VALUES (?,?,'issue',?,?,?)", (row[0], row[4], -ln.qty, issue_id, by.id))
@@ -467,16 +493,14 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                                     "WHERE purchase_return_line_id=?", (original_pk,)).fetchone()
                 if defective_disposals.has_later(con, segment_id, taken[0]):
                     raise PurchaseReturnError(f"قطعة المعيب {segment_id}: جرى عليها تصرف بعد المرتجع؛ اعكسه أولًا")
-                line_pk = con.execute(
-                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
-                    "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (new_id, no, line_id, qty, value, allocated, tax, deductible, mode, segment_id)).lastrowid
+                line_pk = _insert_line(con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id",
+                                       (new_id, no, line_id, qty, value, allocated, tax, deductible, mode, segment_id),
+                                       _original_name(con, original_pk, line_id))
                 restored.append((segment_id, taken[1], qty, taken[2], taken[3], line_pk))
                 continue
-            line_pk = con.execute(
-                "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
-                "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?)",
-                (new_id, no, line_id, qty, value, allocated, tax, deductible, mode)).lastrowid
+            line_pk = _insert_line(con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode",
+                                   (new_id, no, line_id, qty, value, allocated, tax, deductible, mode),
+                                   _original_name(con, original_pk, line_id))
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, purchase_return_line_id, user_id) "
                         "VALUES (?,?,'restock',?,?,?)", (row[0], row[4], qty, line_pk, by.id))

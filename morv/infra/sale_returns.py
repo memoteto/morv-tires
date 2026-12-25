@@ -11,7 +11,7 @@ from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
                         inventory_writedowns, ledger)
-from morv.infra import document_seals, old_goods
+from morv.infra import document_seals, items, old_goods
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -482,6 +482,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 line_columns += ", tax_amount"
                 line_values += (tax,)
             parts = restores[id(ln)]
+            if items.has_name_snapshot(con, "sale_return_lines"):
+                line_columns += ", item_name"
+                line_values += (items.line_name(con, "sale_lines", ln.sale_line_id),)
             if inventory.has_column(con, "sale_return_lines", "writedown_released"):
                 line_columns += ", writedown_released"
                 line_values += (sum(p.released for p in parts) + (

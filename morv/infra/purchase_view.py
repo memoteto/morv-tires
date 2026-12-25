@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from morv.core.text import norm_ar
+from morv.infra import items
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def get_invoice(con, invoice_id: int) -> InvoiceView:
     if not h:
         raise KeyError(invoice_id)
     lines = [InvoiceLine(*r) for r in con.execute(
-        "SELECT l.line_no, i.name, i.code, l.dot, l.qty, l.unit_cost, l.line_total, "
+        f"SELECT l.line_no, {items.name_sql(con, 'purchase_lines', 'l')}, i.code, l.dot, l.qty, l.unit_cost, l.line_total, "
         "l.line_discount, l.invoice_share, l.freight_share, l.net_total, l.tax_amount "
         "FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ? ORDER BY l.line_no",
         (invoice_id,))]

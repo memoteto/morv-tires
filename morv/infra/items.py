@@ -14,6 +14,31 @@ FIXED_KEYS = {"name", "code", "barcode", "brand", "model", "price_retail", "pric
               "min_qty", "notes"}
 
 
+LINE_TABLES = ("sale_lines", "purchase_lines", "sale_return_lines", "purchase_return_lines")
+
+
+def has_name_snapshot(con: sqlite3.Connection, table: str) -> bool:
+    """False on schemas before the item-name snapshot, which tests still use to seed old documents."""
+    return table in LINE_TABLES and bool(con.execute(
+        "SELECT 1 FROM pragma_table_info(?) WHERE name='item_name'", (table,)).fetchone())
+
+
+def name_sql(con: sqlite3.Connection, table: str, line: str, item: str = "i") -> str:
+    """SQL for a document line's name: its snapshot, else the live item name only when there is none."""
+    return f"coalesce({line}.item_name, {item}.name)" if has_name_snapshot(con, table) else f"{item}.name"
+
+
+def live_name(con: sqlite3.Connection, item_id: int) -> str:
+    return con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
+
+
+def line_name(con: sqlite3.Connection, table: str, line_id: int) -> str:
+    """Name a document line shows: its own snapshot, and only when it has none the live item name."""
+    return con.execute(
+        f"SELECT coalesce(l.item_name, i.name) FROM {table} l JOIN items i ON i.id = l.item_id WHERE l.id=?",
+        (line_id,)).fetchone()[0]
+
+
 class ItemError(ValueError):
     """Item data refused, with a message fit to show."""
 
