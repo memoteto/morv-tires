@@ -1175,14 +1175,17 @@ def run_scheduled(con, username: str | None = None, *, closing: bool = False, se
         if settled is not None:
             settled.set()
         return ["التشفير غير مُعدّ؛ لا نسخ تلقائي"]
+    pending = bool(settings.get(con, _CLOSING_FAILED_AT, ""))
     done.extend(_daily_step(con, username, closing))
+    retried = pending and not settings.get(con, _CLOSING_FAILED_AT, "")      # the closing copy was retaken just now
     if settled is not None:
         settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
     last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
-    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today or usb_attempt_failed(con)):
+    if usb_available(con) and (closing or retried or last_usb is None or last_usb.date() < today
+                               or usb_attempt_failed(con)):
         try:
-            copy_to_usb(con, username, replace_same_day=closing)
+            copy_to_usb(con, username, replace_same_day=closing or retried)
             done.append("نسخة على الفلاشة")
         except BackupError as e:
             done.append(f"فشل النسخ إلى الفلاشة: {e}")

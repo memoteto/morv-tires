@@ -464,6 +464,19 @@ class ClosingFlashFailureTest(_Closing):
         self.assertEqual(_digest(newest.path), _digest(self.usb / newest.path.name))
         self.assertNotIn("نسخة على الفلاشة", backup.run_scheduled(self.con), "a retry that worked is not repeated")
 
+    def test_a_closing_retaken_at_the_next_start_also_refreshes_the_flash(self):
+        self._morning_on_flash()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            backup.run_scheduled(self.con, closing=True)       # the local copy fails; the flash gets the morning one again
+        lines = backup.run_scheduled(self.con)                  # the program is started again the same day
+        self.assertIn("نسخة الإغلاق", lines)
+        self.assertIn("نسخة على الفلاشة", lines)
+        newest = self._dailies()[0]
+        self.assertEqual(_digest(newest.path), _digest(self.usb / newest.path.name))
+        self.assertEqual(1, len(list(self.usb.glob("*.mtb"))), "the flash keeps one copy of the day")
+
     def test_a_flash_retry_that_fails_again_is_tried_again_at_the_next_start(self):
         self._morning_on_flash()
         with mock.patch.object(backup.shutil, "copy2", side_effect=OSError(errno.ENOSPC, "No space left on device")):
