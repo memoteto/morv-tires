@@ -29,6 +29,7 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self._key = uuid.uuid4().hex
         self.lines: list[OpeningLine] = []
         self._draft_rows = []
+        self._added_entry = None
         self.form.addWidget(muted("الأصول − الالتزامات = حقوق الملكية"))
         self.kind = QComboBox()
         for key, label in TYPES:
@@ -83,6 +84,12 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self.columns.schedule()
         self.summary.setText(f"أسطر الأرصدة: {len(self.lines)}" if self.lines else "لم تُضف أسطر بعد.")
 
+    def _entry(self) -> tuple:
+        """What the entry fields hold now: kind, target and the value fields that apply to the kind."""
+        kind = self.kind.currentData()
+        editors = (self.qty, self.unit_cost, self.dot) if kind == "inventory" else (self.amount,)
+        return kind, self.target.currentData(), *(editor.text().strip() for editor in editors)
+
     def add_line(self) -> None:
         kind, key = self.kind.currentData(), self.target.currentData()
         if key is None and kind != "retained":
@@ -109,6 +116,7 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self.field_error(self.unit_cost if kind == "inventory" else self.amount, str(e))
             return
         self.lines.append(line)
+        self._added_entry = self._entry()
         amount = line.qty * line.unit_cost if kind == "inventory" else line.amount
         detail = (f"{line.qty} × {fmt(line.unit_cost)} · DOT {line.dot or '—'}"
                   if kind == "inventory" else "—")
@@ -125,6 +133,12 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self._invalidate()
 
     def review(self) -> None:
+        entry = self._entry()
+        if self.lines and any(entry[2:]) and entry != self._added_entry:
+            self._invalidate()      # a line that was typed but never added must not be left out unnoticed
+            self.notice.show_message("في الحقول سطر مكتوب لم يُضف إلى الأرصدة؛ اضغط «إضافة السطر» لتضمينه "
+                                     "أو امسح قيمته ثم عاين")
+            return
         if not self.lines:
             self.add_line()
         if not self.lines:
