@@ -222,6 +222,15 @@ def _unique_errors(con, it: Item) -> None:
         r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.barcode, it.id)).fetchone()
         if r:
             raise ItemError(f"الباركود مسجّل للصنف: {r[0]}")
+    # A scan looks up barcode and code together, so neither may equal the other field of another item
+    r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.code, it.id)).fetchone()
+    if r:
+        raise ItemError(f"الكود مطابق لباركود الصنف: {r[0]}")
+    if it.barcode:
+        r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?",
+                        (it.barcode, it.id)).fetchone()
+        if r:
+            raise ItemError(f"الباركود مطابق لكود الصنف: {r[0]}")
 
 
 def _vat_change(con, by, it: Item, previous: tuple) -> tuple | None:

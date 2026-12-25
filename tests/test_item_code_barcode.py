@@ -35,3 +35,17 @@ class ItemCodeBarcodeTest(unittest.TestCase):
         self.assertEqual(items.by_barcode(self.con, "\u20666221234567890\u2069").id, saved.id)
         stored = self.con.execute("SELECT code, barcode FROM items WHERE id=?", (saved.id,)).fetchone()
         self.assertEqual(tuple(stored), ("ABC-1", "6221234567890"))
+
+    def test_one_scan_never_matches_two_items(self):
+        first = self.make("AB-100", barcode="6221234567890")
+        with self.assertRaisesRegex(items.ItemError, "الباركود مطابق لكود الصنف"):
+            self.make("OTHER-1", barcode="ab-100", name="صنف ثان")      # its barcode is the first item's code
+        with self.assertRaisesRegex(items.ItemError, "الكود مطابق لباركود الصنف"):
+            self.make("6221234567890", name="صنف ثالث")                 # its code is the first item's barcode
+        self.assertEqual(items.count(self.con), 1)
+        self.assertEqual(items.by_barcode(self.con, "6221234567890", unique=True).id, first.id)
+        self.assertEqual(items.by_barcode(self.con, "AB-100", unique=True).id, first.id)
+        first.barcode = "AB-100"                                          # an item may use its own code as barcode
+        self.assertEqual(items.update(self.con, self.admin, first).barcode, "AB-100")
+        second = self.make("CD-200", barcode="CD-200", name="صنف رابع")
+        self.assertEqual(items.by_barcode(self.con, "CD-200", unique=True).id, second.id)
