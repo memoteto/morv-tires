@@ -253,8 +253,8 @@ def require(con, by, perm: str, error=AuthError) -> None:
 def _permission_limit(con, user: User, perm: str, effective: bool) -> int | None:
     row = con.execute(
         "SELECT u.role, u.active, p.limit_value, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
-        "ON p.user_id=u.id AND p.perm=? AND p.allowed=1 WHERE u.id=?",
-        (perm, user.id)).fetchone()
+        "ON p.user_id=u.id AND p.perm=? AND (p.allowed=1 OR ?=0) WHERE u.id=?",
+        (perm, int(effective), user.id)).fetchone()
     if not row or (effective and (not row[1] or row[3])):
         return 0
     return None if row[0] == "manager" else (row[2] or 0)
@@ -266,7 +266,7 @@ def permission_limit(con, user: User, perm: str) -> int | None:
 
 
 def configured_permission_limit(con, user: User, perm: str) -> int | None:
-    """Display the saved cap even for an inactive account."""
+    """Display the saved cap even for an inactive account or a disabled right."""
     return _permission_limit(con, user, perm, effective=False)
 
 

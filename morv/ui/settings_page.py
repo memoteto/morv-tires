@@ -469,10 +469,9 @@ class UsersTab(QWidget):
                                            else QSpinBox.ButtonSymbols.UpDownArrows)
         self.discount_cap.setSpecialValueText("غير محدود" if u.is_manager else "")
         self.discount_cap.setValue(users.configured_permission_limit(self.session.con, u, "sales.discount") or 0)
-        self.discount_cap.setEnabled(editable and not u.is_manager)
         cap = users.configured_permission_limit(self.session.con, u, "sales.trade_in")
         self.trade_in_cap.setText("غير محدود" if u.is_manager else fmt(cap) if cap else "")
-        self.trade_in_cap.setEnabled(editable and not u.is_manager)
+        self._sync_caps()
         self.active_btn.setText("إيقاف الحساب" if u.active else "تفعيل الحساب")
         self.active_btn.setEnabled(editable and u.id != self.session.user.id)
         self.notice.show_message("")
@@ -508,6 +507,14 @@ class UsersTab(QWidget):
             return
         if self.current.id == self.session.user.id:
             self.reload(self.current.id)
+        else:
+            self._sync_caps()
+
+    def _sync_caps(self) -> None:
+        """Grey a cap while its right is off; the stored cap stays shown and grants nothing."""
+        usable = bool(self.current) and self.session.can("users.manage") and not self.current.is_manager
+        for key, edit in (("sales.discount", self.discount_cap), ("sales.trade_in", self.trade_in_cap)):
+            edit.setEnabled(usable and self.checks[key].isChecked())
 
     def _trade_in_cap_value(self) -> int:
         """Return the typed old-goods cap in piasters; empty means zero (manager only)."""
