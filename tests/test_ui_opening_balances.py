@@ -78,6 +78,35 @@ class OpeningBalancesUiTest(unittest.TestCase):
         dlg.review()
         self.assertEqual(len(dlg.lines), 3)
 
+    def test_a_line_typed_after_the_review_is_never_posted_silently_dropped(self):
+        from unittest import mock
+        from morv.infra import opening_balances
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.kind.setCurrentIndex(dlg.kind.findData("retained"))
+        dlg.amount.setText("700")                       # typed after the review, the add button never pressed
+        self.assertFalse(dlg.post_btn.isEnabled(), "any edit after the review withdraws the approval")
+        with mock.patch.object(opening_balances, "post_opening") as post:
+            dlg.previewed = True                        # even a stale approval must not get through
+            dlg.save()
+        post.assert_not_called()
+        self.assertIsNone(dlg.saved)
+        self.assertIn("إضافة السطر", dlg.notice.text())
+        self.assertEqual(len(dlg.lines), 2)
+
+    def test_editing_the_entry_after_a_review_withdraws_the_approval(self):
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.amount.setText("5001")
+        self.assertFalse(dlg.post_btn.isEnabled())
+        self.assertFalse(dlg.previewed)
+
     def test_review_is_unaffected_when_the_form_shows_the_last_added_line_or_is_empty(self):
         dlg = self.dialog()
         self.add(dlg, "account", "5000")

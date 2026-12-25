@@ -57,6 +57,10 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         ])
         self.add_totals(["الأصول", "الالتزامات", "حقوق الملكية", "الفرق"])
         self.kind.currentIndexChanged.connect(self._fill_targets)
+        for editor in (self.amount, self.qty, self.unit_cost, self.dot):
+            editor.textChanged.connect(self._entry_edited)
+        for combo in (self.kind, self.target):
+            combo.currentIndexChanged.connect(self._entry_edited)
         self.undo_button = icon_button("حذف آخر سطر", "fa6-trash-can")
         self.undo_button.clicked.connect(self.remove_last)
         self.line_actions.addWidget(self.undo_button)
@@ -132,12 +136,22 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self._draft_rows.pop()
             self._invalidate()
 
-    def review(self) -> None:
+    def _refuse_unadded_line(self) -> bool:
+        """A line typed but never added would be left out of the review or the posting: stop and say so."""
         entry = self._entry()
-        if self.lines and any(entry[2:]) and entry != self._added_entry:
-            self._invalidate()      # a line that was typed but never added must not be left out unnoticed
-            self.notice.show_message("في الحقول سطر مكتوب لم يُضف إلى الأرصدة؛ اضغط «إضافة السطر» لتضمينه "
-                                     "أو امسح قيمته ثم عاين")
+        if not (self.lines and any(entry[2:]) and entry != self._added_entry):
+            return False
+        self._invalidate()
+        self.notice.show_message("في الحقول سطر مكتوب لم يُضف إلى الأرصدة؛ اضغط «إضافة السطر» لتضمينه "
+                                 "أو امسح قيمته ثم عاين")
+        return True
+
+    def _entry_edited(self, *_args) -> None:
+        if self.previewed:
+            self._invalidate()
+
+    def review(self) -> None:
+        if self._refuse_unadded_line():
             return
         if not self.lines:
             self.add_line()
@@ -163,6 +177,8 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self.post_btn.setEnabled(self.previewed)
 
     def save(self) -> None:
+        if self._refuse_unadded_line():
+            return
         if not self.previewed:
             self.notice.show_message("عاين القيود وتأكد من التوازن أولًا")
             return
