@@ -149,6 +149,81 @@ class ClosingFailureTest(_Closing):
         self.assertNotEqual("danger", backup.health(self.con)[0])
         self.assertEqual(1, len(self._dailies()))
 
+    def _failed_closing(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            backup.run_scheduled(self.con, closing=True)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        return morning
+
+    def _assert_retried_at_start(self, morning):
+        lines = backup.run_scheduled(self.con)             # the program is started again the same day
+        self.assertIn("نسخة الإغلاق", lines)
+        self.assertNotEqual("danger", backup.health(self.con)[0])
+        now = self._dailies()
+        self.assertEqual(1, len(now), "the retried copy replaces the day's daily, it does not add one")
+        self.assertNotEqual(morning.path, now[0].path)
+        self.assertFalse(morning.path.exists())
+        self.assertIn("Fake Work After The Morning", self._names_in(now[0].path))
+        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con), "a retry that worked is not repeated")
+        self.assertEqual(1, len(self._dailies()))
+
+    def test_a_failed_closing_is_retried_at_the_next_start_of_the_same_day(self):
+        morning = self._failed_closing()
+        self._assert_retried_at_start(morning)
+
+    def test_a_retry_that_fails_again_is_tried_again_at_the_next_start(self):
+        morning = self._failed_closing()
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            lines = backup.run_scheduled(self.con)
+        self.assertTrue(any(line.startswith("فشلت النسخة اليومية") for line in lines), lines)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self.assertEqual([morning.path], [b.path for b in self._dailies()])
+        self._assert_retried_at_start(morning)
+
+    def test_a_closing_cut_off_at_its_limit_is_retried_at_the_next_start(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        release = threading.Event()
+        self.addCleanup(ClosingJobTest._join_job, self)
+        self.addCleanup(release.set)
+
+        def stuck(con, username=None, *, closing=False, settled=None):
+            release.wait(20)
+            return []
+
+        with mock.patch.object(backup, "run_scheduled", stuck):
+            job = backup_job.ClosingBackup("admin", limit=0.2)
+            job.start()
+            began = time.monotonic()
+            while not job.wait(0.02):
+                self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self._assert_retried_at_start(morning)
+
+    def test_a_closing_job_that_crashed_is_retried_at_the_next_start(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(backup, "run_scheduled", side_effect=RuntimeError("boom internal detail")), \
+                mock.patch.object(backup_job.log, "warning"):
+            job = backup_job.ClosingBackup("admin", limit=5)
+            job.start()
+            job._done.wait(5)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self._assert_retried_at_start(morning)
+
+    def test_a_start_after_a_good_closing_takes_no_second_copy(self):
+        self._morning()
+        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
+        kept = [b.path for b in self._dailies()]
+        lines = backup.run_scheduled(self.con)
+        self.assertNotIn("نسخة الإغلاق", lines)
+        self.assertNotIn("نسخة يومية", lines)
+        self.assertEqual(kept, [b.path for b in self._dailies()])
+
     def test_an_old_copy_that_cannot_be_deleted_is_harmless(self):
         morning = self._morning()
         self._work("Fake Work After The Morning")

@@ -48,6 +48,9 @@ CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة الس�
 CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
 _USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
+_CLOSING_FAILED_AT = "backup.closing_failed_at"     # Set while a closing copy awaits its retry; empty once one worked
+_STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at",
+                _CLOSING_FAILED_AT)
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
@@ -148,7 +151,7 @@ def _record_run(con, action, kind, started, result: BackupResult, username=None)
 
 
 def _put_backup_status(con, key: str, value: str) -> None:
-    if key not in ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at"):
+    if key not in _STATUS_KEYS:
         raise ValueError("not a backup status key")
     with _license_maintenance(con, "backup_setting"):
         settings.put(con, key, value)
@@ -369,8 +372,9 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
 
 
 def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
-    """Puts a closing backup that did not finish on record, so the health check shows it."""
+    """Records an unfinished closing backup: the health check shows it and the next start retries."""
     _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
+    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
@@ -1120,19 +1124,24 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
     today = datetime.now().date()
     last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
     first = last is None or last.date() < today
-    if not first and not closing:
+    retry = bool(settings.get(con, _CLOSING_FAILED_AT, ""))     # The morning copy does not make the day done
+    if not first and not closing and not retry:
         return []
     earlier = [] if first else _todays_dailies(today)
     done = []
     try:
-        result = create_backup(con, "daily", username=username, closing=closing)
+        result = create_backup(con, "daily", username=username, closing=closing or retry)
         _put_backup_status(con, "backup.last_daily_at", _now_s())
+        if retry:
+            _put_backup_status(con, _CLOSING_FAILED_AT, "")
         done.append("نسخة يومية" if first else "نسخة الإغلاق")
         _supersede(earlier, result)
         for p in prune(dek=device_dek(con)):
             done.append(f"حُذفت نسخة قديمة {p.name}")
     except BackupError as e:
         done.append(f"فشلت النسخة اليومية: {e}")
+        if closing:
+            _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
     return done
 
 
