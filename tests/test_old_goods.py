@@ -272,6 +272,16 @@ class OldGoodsTest(unittest.TestCase):
         self.assertIn(("ضريبة بيع القديم", 280), [r[1] for r in table.rows if r[0] == "line"])
         self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
 
+    def test_the_search_ignores_hamza_and_final_letter_shapes_like_every_other_search(self):
+        self.sell(trade=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+        self.sell(trade=[TradeIn("tire", "إطار قديم", 4, 1000)], cash=9000)
+        for typed, found in (("بطاريه", ["بطارية قديمة"]), ("اطار", ["إطار قديم"]), ("إطار", ["إطار قديم"]),
+                             ("قديمه", ["بطارية قديمة"]), ("قديم", ["بطارية قديمة", "إطار قديم"]), ("BAT", [])):
+            with self.subTest(typed=typed):
+                self.assertEqual(sorted(r[1] for r in old_goods.rows(self.con, typed)), sorted(found))
+        number = old_goods.rows(self.con)[0][5]
+        self.assertEqual(len(old_goods.rows(self.con, number.lower())), 1)
+
     def test_stock_view_helpers_for_the_tab_the_preview_and_the_return_choice(self):
         self.sell(trade=[TradeIn("tire", "إطار قديم", 4, 1000)], cash=9000)
         self.sell(trade=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
