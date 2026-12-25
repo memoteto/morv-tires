@@ -65,11 +65,55 @@ class TradeInCapScreenTest(unittest.TestCase):
         self.type_cap("1500")
         self.tab.checks[PERM].setChecked(False)
         self.assertEqual(self.stored(), 150000)             # kept on the row while the right is off
-        self.assertEqual(self.cap(), 0)                      # but a disabled right never allows anything
+        from morv.infra import users
+        self.assertEqual(users.permission_limit(self.con, self.cashier, PERM), 0)   # the effective cap is zero
         self.tab.checks[PERM].setChecked(True)
         self.assertEqual(self.cap(), 150000)
         self.tab.checks["sales.post"].setChecked(False)         # another right never touches the cap
         self.assertEqual(self.cap(), 150000)
+
+    def test_a_disabled_right_shows_its_stored_cap_greyed_and_re_enabling_restores_it(self):
+        self.type_cap("1500")
+        self.tab.discount_cap.setValue(7)
+        self.tab.checks[PERM].setChecked(False)
+        self.assertFalse(self.tab.trade_in_cap.isEnabled())
+        self.tab.reload(self.cashier.id)                      # reopen the screen with the right off
+        self.assertEqual(self.tab.trade_in_cap.text(), "1,500.00")
+        self.assertFalse(self.tab.trade_in_cap.isEnabled())
+        self.assertFalse(self.tab.checks[PERM].isChecked())
+        self.tab.checks[PERM].setChecked(True)
+        self.assertTrue(self.tab.trade_in_cap.isEnabled())
+        self.assertEqual(self.cap(), 150000)
+        details = [r[0] for r in self.con.execute(
+            "SELECT detail FROM audit_log WHERE action='user.permission' AND detail LIKE ? ORDER BY id",
+            (f"{PERM}=%",))]
+        self.assertEqual(details, [f"{PERM}=1 · الحد 0 → 150000", f"{PERM}=0", f"{PERM}=1"])
+        self.tab.checks["sales.discount"].setChecked(False)
+        self.tab.reload(self.cashier.id)
+        self.assertEqual((self.tab.discount_cap.value(), self.tab.discount_cap.isEnabled()), (7, False))
+
+    def test_a_cashier_with_the_right_off_and_a_stored_cap_cannot_value_old_goods(self):
+        from morv.core.old_goods import TradeIn
+        from morv.core.sales_rules import Payment
+        from morv.infra import items, purchasing, sales, users
+        from morv.infra.purchasing import PurchaseLine
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        item = items.create(self.con, self.admin, items.Item(
+            None, "accessory", "AC-001", "دعاسة أرضية", brand="Generic", price_retail=1000000,
+            price_wholesale=900000, price_super=800000)).id
+        purchasing.post_invoice(self.con, self.admin, request_key="buy-key-0001", supplier_id=sup,
+                                supplier_invoice_no="S-1", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(item, 5, 600000)])
+        self.type_cap("1000")
+        self.tab.checks[PERM].setChecked(False)
+        self.assertEqual(self.stored(), 100000)
+        self.assertEqual(users.permission_limit(self.con, self.cashier, PERM), 0)
+        with self.assertRaises(sales.SaleError):
+            sales.post_sale(
+                self.con, self.cashier, request_key="off-000000001", customer_id=None, sale_date="2026-11-10",
+                lines=[sales.SaleLineIn(item, 1, 1000000)], payments=[Payment("cash", 990000, received=990000)],
+                trade_ins=[TradeIn("battery", "بطارية وهمية", 1, 10000)])
 
     def test_toggling_the_discount_right_keeps_the_trade_in_cap_and_the_reverse(self):
         self.tab.discount_cap.setValue(7)
