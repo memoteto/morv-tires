@@ -118,5 +118,54 @@ class SecondPhoneSearchTest(_Shop):
         self.assertEqual(customers.search(self.con, "01299999999"), [])
 
 
+class SecondPhoneDuplicateTest(_Shop):
+    def _first(self):
+        from morv.infra import customers
+        from morv.infra.customers import Customer
+        return customers.create(self.con, self.admin, Customer(None, "أحمد الأول", "01012345678", "01155555555"))
+
+    def test_the_clash_names_every_other_customer_using_the_number_either_way(self):
+        from morv.infra import customers
+        from morv.infra.customers import Customer
+        first = self._first()
+        second = customers.create(self.con, self.admin, Customer(None, "سامي الثاني", "01199999999"))
+        self.assertEqual(customers.second_phone_clash(self.con, "01012345678", second.id), ["أحمد الأول"])
+        self.assertEqual(customers.second_phone_clash(self.con, "٠١١٥٥٥٥٥٥٥٥", second.id), ["أحمد الأول"])
+        self.assertEqual(customers.second_phone_clash(self.con, "01155555555", first.id), [])
+        self.assertEqual(customers.second_phone_clash(self.con, "", second.id), [])
+        self.assertEqual(customers.second_phone_clash(self.con, "غير رقم", None), [])
+
+    @require_qt()
+    def test_the_dialog_warns_on_a_taken_second_phone_but_still_saves(self):
+        from morv.infra import customers
+        from morv.ui.customers_page import CustomerDialog
+        get_app()
+        self._first()
+        dialog = own_widget(self, CustomerDialog(self.session, None))
+        dialog.name.setText("خالد الثالث")
+        dialog.mobile.setText("01233333333")
+        dialog.mobile2.setText("01155555555")
+        dialog.mobile2.editingFinished.emit()
+        self.assertIn("أحمد الأول", dialog.notice.text())
+        self.assertEqual(dialog.notice.objectName(), "noticeWarn")
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)
+        self.assertEqual(customers.get(self.con, dialog.saved.id).mobile2, "01155555555")
+
+    @require_qt()
+    def test_an_existing_card_with_a_shared_second_phone_warns_when_opened(self):
+        from morv.infra import customers
+        from morv.infra.customers import Customer
+        from morv.ui.customers_page import CustomerDialog
+        get_app()
+        self._first()
+        shared = customers.create(self.con, self.admin, Customer(None, "ليلى", "01277777777", "01012345678"))
+        dialog = own_widget(self, CustomerDialog(self.session, customers.get(self.con, shared.id)))
+        self.assertIn("أحمد الأول", dialog.notice.text())
+        dialog.mobile2.setText("01388888888")
+        dialog.mobile2.editingFinished.emit()
+        self.assertEqual(dialog.notice.text(), "")
+
+
 if __name__ == "__main__":
     unittest.main()

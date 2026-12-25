@@ -230,9 +230,19 @@ class CustomerDialog(SectionedFormModal):
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
         self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
                                                  c.tax_id)))
+        self._phone_warning = ""
+        self.mobile2.editingFinished.connect(self._warn_second_phone)
+        self._warn_second_phone()
 
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
+
+    def _warn_second_phone(self) -> None:
+        names = customers.second_phone_clash(self.session.con, self.mobile2.text(), self.c.id if self.c else None)
+        warning = ("الهاتف الإضافي مسجّل لعميل آخر: " + "، ".join(names) + "؛ يمكنك الحفظ مع ذلك") if names else ""
+        if warning or self.notice.text() == self._phone_warning:
+            self.notice.show_message(warning, "warn")
+        self._phone_warning = warning
 
     def _refresh_vehicles(self) -> None:
         self.vlist.clear()
