@@ -574,6 +574,32 @@ def _capture_sale_print_old_goods(win, session, app, out, tag, report, screen_h)
             _settle(app)
 
 
+def _capture_reversals(win, session, app, out, tag, report, screen_h):
+    """Old-goods resale history with its reverse dialog, and the instalment receipt reversal dialog."""
+    from morv.infra import old_goods
+    from morv.ui.receipt_dialogs import ReverseInstallmentReceiptDialog
+    from morv.ui.trade_in_dialog import OldGoodsHistoryDialog, ReverseOldGoodsSaleDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    held = old_goods.stock(con)
+    if not held:
+        raise RuntimeError("audit: no held old goods to resell")
+    done = old_goods.sell(con, session.user, request_key=f"audit-og-resale-{tag}", lines=[(held[0].id, 1, 90000)],
+                          method="cash")
+    payment = con.execute("SELECT coalesce(max(id), 1) FROM installment_payments").fetchone()[0]
+    for slug, make in (("history", lambda: OldGoodsHistoryDialog(session, win)),
+                       ("reverse", lambda: ReverseOldGoodsSaleDialog(session, done.id, win)),
+                       ("instalment_reverse", lambda: ReverseInstallmentReceiptDialog(session, payment, win))):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_reversal_{slug}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+
+
 def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
     """The return dialog of an invoice that took old goods: the extra choice, whole-invoice and partial."""
     from morv.infra import sale_view
@@ -2265,6 +2291,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
