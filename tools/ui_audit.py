@@ -2079,7 +2079,7 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
     items = [backup.BackupInfo(folder / f"morv_tires_20261224_09{n}000_000001_{kind}.mtb",
                                datetime(2026, 12, 24, 9, n), kind, True, 4_200_000 + n)
              for n, kind in ((30, "daily"), (15, "manual"), (0, "pre_migration"))]
-    for state in ("list", "error", "empty"):
+    for state in ("list", "error", "identity", "empty"):
         dlg = DamagedRestoreDialog(folder / "morv_tires.db", "الملف ليس قاعدة بيانات سليمة")
         try:
             dlg.model.beginResetModel()
@@ -2090,6 +2090,9 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
                                f"{ltr(first.name)} · نسخة من {ltr('2026-12-24 09:30:00')} · سليمة · ترقية 80 · 99 جدول")
             if state == "error":
                 dlg.notice.show_message("لم تتم الاستعادة ولم يتغيّر شيء في بياناتك: كلمة المرور أو مفتاح الاسترداد غير صحيح")
+            if state == "identity":     # The unmatched-identity warning and the second explicit button
+                dlg.identity_warning.show_message(backup.IDENTITY_UNMATCHED, "warn")
+                dlg.restore_btn.setText(dlg.CONFIRM_TEXT)
             dlg.show()
             _capture_checked(dlg, app, out, f"dlg_damaged_restore_{state}_{tag}", report, dialog=True, screen_h=height)
         finally:
@@ -2342,7 +2345,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
         if not documents_only:
             for state in ("normal", "error"):
                 required.add(f"dlg_login_{state}_{tag}")
-            for state in ("list", "error", "empty"):
+            for state in ("list", "error", "identity", "empty"):
                 required.add(f"dlg_damaged_restore_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
