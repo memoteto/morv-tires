@@ -122,6 +122,18 @@ class AgingTest(_Base):
         _t, after = self.buckets("2025-09-20")
         self.assertEqual(after[-1], 115000 * 9)
 
+    def test_an_instalment_invoice_still_without_a_contract_is_named_in_the_subtitle(self):
+        self.assertNotIn("بانتظار استكمال العقد", reports.installment_aging(self.con, "2025-09-20").subtitle)
+        customer = self.con.execute("SELECT id FROM customers").fetchone()[0]
+        service = self.item("service", "IR-SVC2")
+        sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=customer,
+                        lines=[SaleLineIn(service, 1, 700000)], payments=[Payment("installment", 700000)],
+                        sale_date="2025-08-01")
+        after = reports.installment_aging(self.con, "2025-09-20")
+        self.assertIn("1 فواتير تقسيط بانتظار استكمال العقد", after.subtitle)
+        self.assertEqual(after.rows[-1][1][-1], 115000 * 10)                  # the report's figures do not change
+        self.assertNotIn("بانتظار استكمال العقد", reports.installment_aging(self.con, "2025-07-20").subtitle)
+
     def test_nothing_before_the_contract_exists(self):
         t = reports.installment_aging(self.con, "2025-07-01")
         self.assertEqual([k for k, _c in t.rows], ["grand"])

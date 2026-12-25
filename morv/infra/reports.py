@@ -15,7 +15,7 @@ from morv.core import item_kinds, report_access
 from morv.core.money import fmt
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
-from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 from morv.infra import item_kind_sql
@@ -427,7 +427,9 @@ def installment_aging(con, end: str) -> Table:
     rows = [("line", (number, name, *buckets, sum(buckets))) for number, (name, buckets) in per.items()]
     column_totals = [sum(r[1][2 + i] for r in rows) for i in range(len(BUCKETS) + 1)]
     rows.append(("grand", ("", "الإجمالي", *column_totals)))
-    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق",
+    waiting = sum(1 for invoice in installment_view.invoices_without_contract(con) if invoice[3] <= end)
+    note = f" · {waiting} فواتير تقسيط بانتظار استكمال العقد غير مشمولة هنا" if waiting else ""
+    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق{note}",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
 
