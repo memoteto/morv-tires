@@ -465,6 +465,7 @@ class ListPage(QWidget):
             return
         if rows is None and not err:
             return
+        self.offset = 0    # a "load more" pressed while this reload was in flight advanced it
         if err:
             self.empty_label.setText("تعذّر تحميل البيانات")
             self.empty_label.setVisible(True)
