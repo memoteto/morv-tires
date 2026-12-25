@@ -252,10 +252,12 @@ def get_search_row(con, customer_id: int) -> tuple | None:
 
 
 def search(con, query: str = "", level: str | None = None, include_inactive: bool = False,
-           limit: int = 300, offset: int = 0) -> list[tuple]:
+           limit: int = 300, offset: int = 0, *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("c.active=0")
+    elif not include_inactive:
         where.append("c.active=1")
     if level:
         where.append("c.price_level=?")

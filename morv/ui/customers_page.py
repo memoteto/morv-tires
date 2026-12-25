@@ -41,7 +41,7 @@ class CustomersPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         level = filter_key if filter_key in ("wholesale", "super") else None
-        return customers.search(con, query, level=level, include_inactive=filter_key == "inactive",
+        return customers.search(con, query, level=level, only_inactive=filter_key == "inactive",
                                 offset=offset)
 
     def total(self) -> str:
