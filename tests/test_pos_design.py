@@ -84,7 +84,7 @@ class PosDesignV1Test(unittest.TestCase):
         self.assertNotIn("الصنف المختار", SOURCE)
         self.assertIn("self.item_search = ItemSearch(", SOURCE)
         shared = (ROOT / "morv/ui/item_search.py").read_text(encoding="utf-8")
-        self.assertIn("class _ItemPopup(QFrame)", shared)
+        self.assertIn("class _ItemPopup(PressTracking, QFrame)", shared)
         self.assertIn("self.popup = _ItemPopup(self)", shared)
         self.assertIn("self.form._add_row(", shared)
         self.assertIn("_add_row", SOURCE)
