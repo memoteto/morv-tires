@@ -428,7 +428,9 @@ def installment_aging(con, end: str) -> Table:
     column_totals = [sum(r[1][2 + i] for r in rows) for i in range(len(BUCKETS) + 1)]
     rows.append(("grand", ("", "الإجمالي", *column_totals)))
     waiting = sum(1 for invoice in installment_view.invoices_without_contract(con) if invoice[3] <= end)
-    note = f" · {waiting} فواتير تقسيط بانتظار استكمال العقد غير مشمولة هنا" if waiting else ""
+    count_text = {1: "فاتورة تقسيط واحدة", 2: "فاتورتا تقسيط"}.get(waiting, f"{waiting} فواتير تقسيط")
+    note = (f" · {count_text} بانتظار استكمال العقد غير {'مشمولة' if waiting != 2 else 'مشمولتين'} هنا"
+            if waiting else "")
     return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق{note}",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)

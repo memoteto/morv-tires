@@ -186,5 +186,48 @@ class ReportPageFooterTest(unittest.TestCase):
         self.assertTrue(all(call.args[4] == table.title for call in footer.call_args_list))
 
 
+@require_qt()
+class EarlierPrintFixesStayFixedTest(unittest.TestCase):
+    """Regression guards for a8-3, a8-4 and a8-6 of the documents audit."""
+
+    def setUp(self):
+        get_app()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.enterContext(patch.dict(os.environ, {"MORV_DATA_DIR": str(self.tmp)}))
+
+    def test_shop_text_with_angle_brackets_prints_as_typed(self):
+        from morv.ui import print_doc
+        shop = _shop(policy="<14 يومًا بشرط إحضار الفاتورة", thanks="شكرًا <3", show_policy=True)
+        for key in ("a4", "r80"):
+            text = print_doc.render(shop, print_doc.sample_document(), print_doc.SHAPES[key]).toPlainText()
+            self.assertIn("<14 يومًا بشرط إحضار الفاتورة", text.replace("\u202a", "").replace("\u202c", ""), key)
+            self.assertIn("شكرًا <3", text, key)
+
+    def test_an_untaxed_discounted_line_shows_quantity_times_price_not_a_mixed_figure(self):
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui import printing
+        line = SaleLineView(1, "إطار", 2, 500, 100, 0, 900)
+        doc = printing.sale_document(_sale(lines=(line,), subtotal=1000, line_discount=100, total=900,
+                                           payments=(("cash", 900, 900, None),)), _shop())
+        self.assertEqual(1000, doc.lines[0].total)
+        totals = dict(doc.totals)
+        self.assertEqual("10.00", totals["الإجمالي"])
+        self.assertEqual("1.00", totals["الخصم"])
+
+    def test_a_party_name_with_markup_is_plain_text_in_the_confirmation_and_the_party_line(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.modal import Confirm
+        from morv.ui.widgets import muted
+        from tests.qt_app import own_widget
+        name = "<b>شركة</b> <img src='file:///etc/hostname'>"
+        box = own_widget(self, Confirm("تأكيد", f"إرسال إلى {name}؟"))
+        labels = [w for w in box.findChildren(QLabel) if name in w.text()]
+        self.assertTrue(labels)
+        self.assertTrue(all(w.textFormat() == Qt.TextFormat.PlainText for w in labels))
+        self.assertEqual(Qt.TextFormat.PlainText, muted(name, plain=True).textFormat())
+
+
 if __name__ == "__main__":
     unittest.main()
