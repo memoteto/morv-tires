@@ -132,11 +132,12 @@ class AdvisoryMixin:
         visibility = {
             'شروط العرض المحدد': selected is not None,
             'تعديل عرض المورد المحدد': selected is not None and self.session.can('purchases.rfq.quotes'),
-            'الأصناف المشتركة والمطلوبة': any(entry['item_id'] not in common and not (
+            'الأصناف المشتركة والمطلوبة': self.focus_item is None and any(entry['item_id'] not in common and not (
                 entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
                 for entry in self.entries),
-            'كل الأصناف المعروضة': bool(appearances.keys() - current),
-            'ربط البدائل': bool(self.alternative_source_ids()),
+            'كل الأصناف المعروضة': self.focus_item is None and bool(appearances.keys() - current),
+            'إضافة صنف': self.focus_item is None,
+            'ربط البدائل': self.focus_item is None and bool(self.alternative_source_ids()),
             'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
             'تفاصيل التنبيهات': self.advisory_alert,
         }
