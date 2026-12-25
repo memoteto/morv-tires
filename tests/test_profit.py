@@ -233,6 +233,7 @@ class ProfitTest(unittest.TestCase):
             profit.preview(self.con, D[4])
         self.assertIn(ltr(D[5]), str(ctx.exception))                 # when the new shares start
         self.assertIn(ltr(D[6]), str(ctx.exception))                 # where to cut the range
+        self.assertIn("وزّع أولًا حتى", str(ctx.exception))          # what to do first
         self.assertEqual(raw_dates(str(ctx.exception)), [])
         with self.assertRaises(ProfitError):
             self.dist(1_000, through=D[4])
