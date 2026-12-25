@@ -1253,15 +1253,12 @@ class ProfitUiTest(unittest.TestCase):
         dd.memo.setText("توزيع")
         self.assertTrue(dd.submit_btn.isEnabled())
 
-    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+    def loss_then_new_shares(self, loss, gain):
+        """60/40 earned 1,000.00, then `loss`; 50/50 earned `gain`. Returns the last old day and the first new one."""
         from datetime import date, timedelta
-        from unittest import mock
 
-        from morv.core.text import ltr
         from morv.infra import ledger, period_lock, profit
         from morv.infra.db.connection import transaction
-        from morv.ui.profit_dialogs import DistributionDialog
-        from morv.ui.widgets import dispose
         by = self.session.user
         profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
                           shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
@@ -1271,10 +1268,31 @@ class ProfitUiTest(unittest.TestCase):
                           shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
         period_lock.unlock_period(self.con, by, request_key="ui-unlock-0001",
                                   lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
-        with transaction(self.con):                  # the loss before the change takes all of the earlier profit
-            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", 100000, 0), ("2110", 0, 100000)])
-            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", 5000, 0), ("4110", 0, 5000)])
+        with transaction(self.con):
+            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", loss, 0), ("2110", 0, loss)])
+            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", gain, 0), ("4110", 0, gain)])
         period_lock.lock_period(self.con, by, request_key="ui-lock-0002", through_date=change)
+        return first, change
+
+    def test_distribution_dialog_names_the_shares_that_earned_the_whole_profit(self):
+        from morv.core.text import ltr
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(100000, 5000)      # nothing is left under the old shares
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertEqual((dd._preview.max_amount, dd._preview.shares_from), (5000, change))
+        self.assertIn(f"السارية من {ltr(change)}", dd.info.text())
+        self.assertEqual([row[1] for row in dd.share_model.rows], ["50%", "50%"])
+
+    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(110000, 15000)     # 100.00 of loss is left under the old shares
         dd = DistributionDialog(self.session)
         self.addCleanup(dispose, dd, self.app)
         self.assertIsNone(dd._preview)               # the old rule warned here and offered 5,000.00 by the old shares
