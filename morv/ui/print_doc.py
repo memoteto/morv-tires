@@ -103,7 +103,7 @@ def _pt(shape: Shape, size: float) -> str:
 
 def _ltr(text: str) -> str:
     """Isolates a Latin or numeric value so an RTL paragraph cannot reorder its digits."""
-    return f"<span dir='ltr'>{text}</span>"
+    return f"<span dir='ltr'>{escape(text)}</span>"
 
 
 _ARABIC = re.compile(r"[\u0600-\u06FF]")
@@ -160,7 +160,7 @@ def _logo_cell(shop, size: int) -> str:
         return f"<img src='{LOGO_URL}' width='{size}' height='{size}'>"
     return (f"<table width='{size}' cellspacing='0' cellpadding='0' bgcolor='{BLUE}'><tr>"
             f"<td align='center' style='color:#FFFFFF;font-weight:bold;font-size:{size * 3 // 5}pt'>"
-            f"{shop.initial}</td></tr></table>")
+            f"{escape(shop.initial)}</td></tr></table>")
 
 
 def _header_contact(shop, shape: Shape, align: str) -> str:
@@ -169,7 +169,7 @@ def _header_contact(shop, shape: Shape, align: str) -> str:
     rows = []
     if phones:
         rows.append(f"{_icon('phone', size)}&nbsp;" + " &nbsp; / &nbsp; ".join(
-            _ltr(escape(phone)) for phone in phones))
+            _ltr(phone) for phone in phones))
     if shop.address:
         rows.append(f"{_icon('pin', size)}&nbsp;{escape(shop.address)}")
     return "".join(f"<div align='{align}' dir='rtl' style='color:{INK};"
@@ -196,8 +196,8 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
         logo = f"<td width='42' valign='middle' align='left'>{_logo_cell(shop, 38)}</td>"
     name = (f"<td valign='middle' align='right' dir='rtl' style='padding-right:10px'>"
             f"<div align='right' style='font-size:{_pt(shape, 14)};font-weight:bold;color:{INK}'>"
-            f"{shop.name}</div>"
-            f"<div align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{shop.activity}</div>"
+            f"{escape(shop.name)}</div>"
+            f"<div align='right' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{escape(shop.activity)}</div>"
             f"{tax}{_header_contact(shop, shape, 'right') if doc.contact_in_header else ''}</td>")
     title = _document_title(doc, shape)
     doc_block = (f"<td width='32%' valign='middle' align='left' dir='ltr'>"
@@ -362,17 +362,17 @@ def _sheet_tail(shop, doc: Document, shape: Shape) -> str:
     out = ""
     if doc.note:
         out += _gap(5) + (f"<div dir='rtl' style='color:{INK};font-size:{_pt(shape, 9.5)}'>"
-                          f"{doc.note}</div>")
+                          f"{escape(doc.note)}</div>")
     if doc.remarks:
         out += _gap(5) + (f"<div dir='rtl' style='font-size:{_pt(shape, 9)}'>"
                           f"ملاحظات: {escape(doc.remarks).replace(chr(10), '<br>')}</div>")
     if shop.thanks:
         out += _gap(7) + (f"<div align='center' style='color:{BLUE};font-weight:bold;"
-                          f"font-size:{_pt(shape, 10)}'>{shop.thanks}</div>")
+                          f"font-size:{_pt(shape, 10)}'>{escape(shop.thanks)}</div>")
     if shop.show_policy and shop.policy:
         out += _gap(6) + _band(DASH) + _gap(3) + (
             f"<div dir='rtl' style='color:{MUTED};font-size:{_pt(shape, 8)}'>"
-            f"{shop.policy.replace(chr(10), '<br>')}</div>")
+            f"{escape(shop.policy).replace(chr(10), '<br>')}</div>")
     return out
 
 
@@ -380,14 +380,14 @@ def _contact_bar(shop, shape: Shape, *, contact_in_header=False) -> str:
     items = []
     if not contact_in_header:
         if shop.address:
-            items.append(("pin", shop.address))
+            items.append(("pin", escape(shop.address)))
         for phone in (shop.phone, shop.phone2):
             if phone:
                 items.append(("phone", _ltr(phone)))
     if shop.show_whatsapp and shop.whatsapp:
         items.append(("chat", _ltr(shop.whatsapp)))
     if shop.show_hours and shop.hours:
-        items.append(("clock", shop.hours))
+        items.append(("clock", escape(shop.hours)))
     if not items:
         return ""
     size = max(10, round(12 * shape.scale))
@@ -407,9 +407,9 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
                 f"<td align='left' dir='rtl' style='{weight}font-size:{size}'>{value}</td>"
                 f"<td align='right' dir='rtl' style='{weight}font-size:{size}'>{label}</td></tr></table>")
 
-    out = f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 13)};color:{INK}'>{shop.name}</div>"
+    out = f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 13)};color:{INK}'>{escape(shop.name)}</div>"
     if shop.activity:
-        out += f"<div align='center' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{shop.activity}</div>"
+        out += f"<div align='center' style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{escape(shop.activity)}</div>"
     if doc.contact_in_header:
         out += _header_contact(shop, shape, "center")
     elif shop.phone:
@@ -455,18 +455,18 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
             out += row(escape(label), escape(value))
     if doc.note:
         out += rule()
-        out += f"<div dir='rtl' style='font-size:{_pt(shape, 9.5)}'>{doc.note}</div>"
+        out += f"<div dir='rtl' style='font-size:{_pt(shape, 9.5)}'>{escape(doc.note)}</div>"
     if doc.remarks:
         out += rule()
         out += f"<div dir='rtl'>ملاحظات: {escape(doc.remarks).replace(chr(10), '<br>')}</div>"
     if shop.thanks:
         out += rule()
-        out += f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 9.5)}'>{shop.thanks}</div>"
+        out += f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 9.5)}'>{escape(shop.thanks)}</div>"
     if shop.show_policy and shop.policy:
         out += _gap(3) + (f"<div align='center' dir='rtl' style='color:{MUTED};"
-                          f"font-size:{_pt(shape, 8)}'>{shop.policy.replace(chr(10), '<br>')}</div>")
+                          f"font-size:{_pt(shape, 8)}'>{escape(shop.policy).replace(chr(10), '<br>')}</div>")
     if shop.show_hours and shop.hours:
-        out += _gap(3) + f"<div align='center' style='font-size:{_pt(shape, 8.5)}'>{shop.hours}</div>"
+        out += _gap(3) + f"<div align='center' style='font-size:{_pt(shape, 8.5)}'>{escape(shop.hours)}</div>"
     return out
 
 
