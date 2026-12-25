@@ -1,6 +1,7 @@
 """Report catalog: each report builds one uniform read-only Table from posted ledger data."""
 import csv
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -1623,11 +1624,14 @@ def _cell(value, kind: str) -> str:
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+_NEGATIVE_NUMBER = re.compile(r"-[0-9]+(\.[0-9]+)?")
 
 
 def _safe(text: str) -> str:
     """Neutralise spreadsheet formulas: a text cell starting with =+-@ would run when opened in Excel."""
-    return "'" + text if text.startswith(_FORMULA_LEAD) else text
+    if text.startswith(_FORMULA_LEAD) and not _NEGATIVE_NUMBER.fullmatch(text):     # a plain number is no formula
+        return "'" + text
+    return text
 
 
 def _csv_row(cells, kinds) -> list[str]:
