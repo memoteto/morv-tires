@@ -1,0 +1,198 @@
+[
+  {
+    "tag": "1920x1080_light",
+    "count": 14,
+    "badge": "14",
+    "rows": [
+      {
+        "title": "النسخ الاحتياطي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مطابقات البنك والمحافظ",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط متأخرة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "عقود تقسيط ناقصة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "قفل الفترة المالية",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "عدم تطابق الأرصدة المعلقة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط اليوم",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "الإقفال اليومي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مديونيات العملاء",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مراجعة فوائد التقسيط",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "نقص المخزون",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "إطارات قديمة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "جرد الخزنة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مستحقات الموردين",
+        "icon_right": true,
+        "arrow_left": true
+      }
+    ],
+    "fits_screen": true,
+    "horizontal_scroll": false,
+    "vertical_scroll": true,
+    "header_visible": true,
+    "footer_visible": false,
+    "groups": [
+      "bad",
+      "warn"
+    ],
+    "open_ms": 103.11,
+    "refresh_ms": 14.66,
+    "popup": [
+      22,
+      52,
+      460,
+      1028
+    ],
+    "bell": [
+      22,
+      14
+    ]
+  },
+  {
+    "tag": "1920x1080_dark",
+    "count": 14,
+    "badge": "14",
+    "rows": [
+      {
+        "title": "النسخ الاحتياطي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مطابقات البنك والمحافظ",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط متأخرة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "عقود تقسيط ناقصة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "قفل الفترة المالية",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "عدم تطابق الأرصدة المعلقة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "أقساط اليوم",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "الإقفال اليومي",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مديونيات العملاء",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مراجعة فوائد التقسيط",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "نقص المخزون",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "إطارات قديمة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "جرد الخزنة",
+        "icon_right": true,
+        "arrow_left": true
+      },
+      {
+        "title": "مستحقات الموردين",
+        "icon_right": true,
+        "arrow_left": true
+      }
+    ],
+    "fits_screen": true,
+    "horizontal_scroll": false,
+    "vertical_scroll": true,
+    "header_visible": true,
+    "footer_visible": false,
+    "groups": [
+      "bad",
+      "warn"
+    ],
+    "open_ms": 99.07,
+    "refresh_ms": 14.5,
+    "popup": [
+      22,
+      52,
+      460,
+      1028
+    ],
+    "bell": [
+      22,
+      14
+    ]
+  }
+]
