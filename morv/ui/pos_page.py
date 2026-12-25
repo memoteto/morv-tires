@@ -65,7 +65,9 @@ class PosPage(QWidget):
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
         self._kind = None
-        self._can_trade_in = session.can(old_goods.PERMISSION)
+        # A cap of 0 leaves valuing old goods to a manager, so the entry is not offered to that user
+        self._can_trade_in = (session.can(old_goods.PERMISSION)
+                              and users.permission_limit(session.con, session.user, old_goods.PERMISSION) != 0)
         self._last_cash_due = 0
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
@@ -658,7 +660,15 @@ class PosPage(QWidget):
         self._customer = row
         self.customer.commit_text(row[1] if row[0] is not None else "")
         self._on_customer_changed()
-        self.notice.show_message("")
+        self.notice.show_message(self._customer_note(row[0]), "warn")
+
+    def _customer_note(self, customer_id) -> str:
+        """The customer card promises its note to the cashier when the customer is picked."""
+        try:
+            note = customers.get(self.session.con, customer_id).notes if customer_id is not None else ""
+        except customers.CustomerError:
+            return ""
+        return f"ملاحظة على العميل: {note}" if note else ""
 
     def _unresolved_customer(self, query, has_matches):
         message = ("اختر العميل من نتائج البحث." if has_matches else
@@ -813,7 +823,9 @@ class PosPage(QWidget):
         lots = self._lots_for(item_id)
         free = {lot[0]: lot[4] for lot in lots}
         dots = {lot[0]: lot[2] for lot in lots}
-        tracked = any(dots.values())                 # Only DOT-tracked stock is split per batch
+        has_dot = any(dots.values())
+        # A batch is named on the row when it has a DOT or its own price, so the row sells at that batch's price
+        tracked = has_dot or any(any(lot_prices.get(self.session.con, lot_id)) for lot_id in free)
         notes, moved, previous, i = [], False, None, 0
         while i < len(self._rows):
             row = self._rows[i]
@@ -856,7 +868,7 @@ class PosPage(QWidget):
                 moved = True
                 continue
             previous = row
-            self._show_dot(row, lot, True, dots.get(lot))
+            self._show_dot(row, lot, has_dot, dots.get(lot))
         if refresh:
             self._renumber()
             self._on_row_changed()

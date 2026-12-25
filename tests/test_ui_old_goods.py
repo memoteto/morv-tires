@@ -123,6 +123,24 @@ class OldGoodsUiTest(unittest.TestCase):
             page.trade_in.remove()
         self.assertTrue(page.trade_in.isHidden())
 
+    def test_pos_offers_the_old_goods_entry_only_to_a_user_who_may_value_them(self):
+        from morv.infra import users
+        from morv.ui.pos_page import PosPage
+        from morv.ui.session import Session
+        cashier = users.create_user(self.con, self.admin, "cash1", "كاشير", "Cash12345", "cashier")
+
+        def offered(session):
+            page = PosPage(session)
+            own_widget(self, page)
+            page.item_search.setText("قديم")
+            page.item_search.search()
+            return page.item_search.popup._result_count
+        self.assertTrue(users.has_permission(self.con, cashier, self.old_goods.PERMISSION))
+        self.assertEqual(offered(Session(self.con, cashier)), 0)
+        self.assertGreaterEqual(offered(self.session), 1)
+        users.set_permission(self.con, self.admin, cashier.id, self.old_goods.PERMISSION, True, 150000)
+        self.assertGreaterEqual(offered(Session(self.con, cashier)), 1)
+
     def test_declining_credit_keeps_split_amounts_and_old_goods_and_accepting_clears_them(self):
         from unittest import mock
         from morv.core.old_goods import TradeIn

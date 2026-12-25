@@ -566,7 +566,7 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
             entry[2] -= take
             left -= take
     rows = []
-    for name, entries in sorted(invoices.values()):
+    for name, entries in sorted(invoices.values(), key=lambda customer: customer[0]):
         buckets = [0] * len(BUCKETS)
         for _sid, due, remaining in entries:
             if remaining > 0 and (not due_only or due <= end):

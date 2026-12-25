@@ -112,32 +112,40 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
         self.lock(E)
         self.assertEqual(ledger.locked_through(self.con), E)
 
-    def test_a_shortage_is_posted_on_the_stranded_day_and_the_lock_still_succeeds(self):
-        done = self.close(C, counted=214_000, memo="عجز")
-        self.assertEqual(done.difference, -1000)
-        posted = self.con.execute("SELECT entry_date FROM journal_entries WHERE source_type='cash_closing' "
-                                  "AND source_id=?", (done.id,)).fetchone()
-        self.assertEqual(posted[0], C)
-        self.assertEqual(ledger.account_balance(self.con, "1110"), 214_000)
-        self.assertEqual(ledger.account_balance(self.con, "5291"), 1000)
-        self.assertEqual(ledger.unbalanced_entries(self.con), [])
-        self.assertEqual(self.cover(), (False, (), 0))
-        self.lock(E)
+    def test_a_real_difference_is_refused_for_the_stranded_day_and_nothing_is_written(self):
+        for counted, memo in ((214_000, "عجز"), (217_500, "زيادة"), (214_000, None)):
+            with self.subTest(counted=counted, memo=memo):
+                before = self.written()
+                with self.assertRaises(ClosingError) as refused:
+                    self.close(C, counted=counted, memo=memo)
+                message = str(refused.exception)
+                assert_dates_isolated(self, message, C)
+                self.assertIn("بفرق صفر", message)
+                self.assertIn("إقفال اليوم الحالي", message)
+                self.assertEqual(self.written(), before)
+                self.assertEqual(self.cover(), (False, (C,), 1))
+        self.assertEqual((ledger.account_balance(self.con, "5291"), ledger.account_balance(self.con, "2320")), (0, 0))
 
-    def test_an_overage_goes_to_the_liability_on_the_stranded_day(self):
-        done = self.close(C, counted=217_500, memo="زيادة")
-        self.assertEqual(ledger.account_balance(self.con, "1110"), 217_500)
-        self.assertEqual(ledger.account_balance(self.con, "2320"), -2500)
-        posted = self.con.execute("SELECT entry_date FROM journal_entries WHERE source_type='cash_closing' "
-                                  "AND source_id=?", (done.id,)).fetchone()
-        self.assertEqual(posted[0], C)
+    def test_the_day_closes_with_a_zero_difference_and_the_real_one_goes_to_the_current_day(self):
+        done = self.close(C)
+        self.assertEqual(done.difference, 0)
+        self.assertEqual(self.con.execute("SELECT book_balance, counted, difference FROM cash_closings WHERE id=?",
+                                          (done.id,)).fetchone(), (215_000, 215_000, 0))
         self.lock(E)
+        today = self.close(TODAY, counted=214_000, memo="عجز")
+        self.assertEqual(today.difference, -1000)
+        posted = self.con.execute("SELECT entry_date FROM journal_entries WHERE source_type='cash_closing' "
+                                  "AND source_id=?", (today.id,)).fetchone()
+        self.assertEqual(posted[0], TODAY)
+        self.assertEqual(ledger.account_balance(self.con, "5291"), 1000)
+        self.assertEqual(self.cover(TODAY), (False, (), 0))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
 
     def test_earlier_closings_and_their_balances_are_not_touched(self):
         closings = self.con.execute("SELECT * FROM cash_closings ORDER BY id").fetchall()
         entries = self.con.execute("SELECT * FROM journal_entries ORDER BY id").fetchall()
         lines = self.con.execute("SELECT * FROM journal_lines ORDER BY id").fetchall()
-        done = self.close(C, counted=214_000, memo="عجز")
+        done = self.close(C)
         after = self.con.execute("SELECT * FROM cash_closings ORDER BY id").fetchall()
         self.assertEqual(after[:len(closings)], closings)
         self.assertEqual(len(after), len(closings) + 1)
@@ -201,11 +209,11 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
     def test_two_stranded_days_are_closed_one_by_one_and_the_lock_follows(self):
         self.expense(H, 2_000)
         self.assertEqual(self.cover(), (False, (C, H), 2))
-        self.close(H, counted=212_500, memo="عجز")
+        self.close(H)
         self.assertEqual(self.cover(), (False, (C,), 0))
         with self.assertRaisesRegex(LockError, "يوم بحركة صندوق بلا إقفال"):
             self.lock(E)
-        self.assertEqual(self.close(C).difference, 0)         # the first count already settled the book
+        self.assertEqual(self.close(C).difference, 0)         # the book is the same, so no difference either
         self.assertEqual(self.cover(), (False, (), 0))
         self.lock(E)
 
@@ -221,7 +229,7 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
 
     def test_a_late_closing_is_cancelled_by_creation_order_and_the_day_is_stranded_again(self):
         by_date = cash_closing.latest_closing(self.con)
-        late = self.close(C, counted=214_000, memo="عجز")
+        late = self.close(C)
         self.assertEqual(cash_closing.latest_closing(self.con)[0], by_date[0])
         self.assertEqual(cash_closing.newest_closing(self.con)[0], late.id)
         before = self.written()
@@ -229,8 +237,7 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
             self.cancel(by_date[0])                               # the newest by date is not the last made
         self.assertEqual(self.written(), before)
         cancelled = self.cancel(late.id)
-        self.assertEqual(cancelled.difference, -1000)
-        self.assertEqual(ledger.account_balance(self.con, "5291"), 0)
+        self.assertEqual(cancelled.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "1110"), 215_000)
         self.assertEqual(self.cover(TODAY), (False, (C,), 1))     # as before the closing; the reversal adds no day
         self.assertEqual(cash_closing.newest_closing(self.con)[0], by_date[0])
@@ -256,10 +263,13 @@ class BelatedClosingTest(BelatedFixture, unittest.TestCase):
         self.assertIn(late.number, detail)
 
     def test_the_audit_screen_reads_a_late_closing_in_money(self):
-        late = self.close(C, counted=210_000, memo="عجز")
+        late = self.close(C)
         detail = self.con.execute("SELECT detail FROM audit_log WHERE action='cash.close' AND entity_id=?",
                                   (str(late.id),)).fetchone()[0]
         self.assertEqual(detail_text("cash.close", detail),
+                         f"{ltr(late.number)} · الفرق: {ltr('0.00')} ج.م · إقفال متأخر لتاريخ {ltr(C)}")
+        older = f"{late.number} · فرق -5000 · إقفال متأخر لتاريخ {C}"       # a closing made before the zero rule
+        self.assertEqual(detail_text("cash.close", older),
                          f"{ltr(late.number)} · الفرق: {ltr('-50.00')} ج.م · إقفال متأخر لتاريخ {ltr(C)}")
 
     def test_replaying_a_late_closing_returns_the_same_document(self):
@@ -315,7 +325,7 @@ class BelatedHandoverTest(BelatedFixture, unittest.TestCase):
 
     def test_the_safe_is_not_touched_by_a_late_closing_without_a_handover(self):
         safe = (ledger.account_balance(self.con, "1130"), safe_count.gap(self.con, E))
-        self.close(C, counted=214_000, memo="عجز")
+        self.close(C)
         self.assertEqual((ledger.account_balance(self.con, "1130"), safe_count.gap(self.con, E)), safe)
 
 

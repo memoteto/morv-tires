@@ -247,6 +247,22 @@ def _defective_sale_parts(con, line_id: int):
             [(r[1], r[2], 0) for r in rows] if lots[0] is not None else [])
 
 
+def settles_on_account(con: sqlite3.Connection, sale_id: int, total: int, method: str, day: str) -> int:
+    """Part of a return that is taken off the customer's account; the rest goes back in the chosen method."""
+    if method == "credit":
+        return total
+    kinds = {r[0] for r in con.execute("SELECT method FROM sale_payments WHERE sale_id=?", (sale_id,))}
+    if "credit" not in kinds or "installment" in kinds:
+        return 0
+    owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]
+    # Money goes back only up to what was paid in money or collected; the rest settles on the account
+    room = customer_receipts.sale_money_room(con, sale_id) + max(
+        0, customer_receipts.collected_unrefunded(con, owner, day))
+    if min(total, room) <= 0:
+        raise ReturnError("لا يوجد مبلغ مدفوع أو محصَّل يُرَدّ نقدًا؛ اختر الرد على حساب العميل")
+    return total - min(total, room)
+
+
 def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, lines: list, reason: str,
                 refund_method: str | None = None, return_date: str | None = None,
                 notes: str | None = None,
@@ -364,17 +380,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if total <= 0 and cost_total <= 0:
             raise ReturnError("المرتجع بلا قيمة ولا تكلفة")
         owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]
-        kinds = {r[0] for r in con.execute("SELECT method FROM sale_payments WHERE sale_id=?", (sale_id,))}
-        credit_part = 0
-        if method == "credit":
-            credit_part = total
-        elif "credit" in kinds and "installment" not in kinds:
-            # Money goes back only up to what was paid in money or collected; the rest settles on the account
-            room = customer_receipts.sale_money_room(con, sale_id) + max(
-                0, customer_receipts.collected_unrefunded(con, owner, day))
-            if min(total, room) <= 0:
-                raise ReturnError("لا يوجد مبلغ مدفوع أو محصَّل يُرَدّ نقدًا؛ اختر الرد على حساب العميل")
-            credit_part = total - min(total, room)
+        credit_part = settles_on_account(con, sale_id, total, method, day)
         if credit_part and credit_part > customer_receipts.customer_balance(con, owner):
             raise ReturnError("الرد على الحساب أكبر من دين العميل الآجل المتبقي؛ لا يُترك رصيد دائن للعميل")
         if (credit_part and day < date.today().isoformat()
