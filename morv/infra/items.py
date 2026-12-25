@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from morv.core import brand_catalog, item_kinds, tax, tire_catalog, validate
 from morv.core.money import MoneyError
-from morv.core.text import norm_ar, scanner_fix
+from morv.core.text import norm_ar, scanner_fix, strip_marks
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, is_active_manager, require
 
@@ -151,8 +151,8 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
     if it.kind not in KINDS:
         raise ItemError("نوع الصنف غير معروف")
     it.name = (it.name or "").strip()
-    it.code = validate.to_latin((it.code or "").strip()).upper()
-    it.barcode = scanner_fix(validate.to_latin((it.barcode or "").strip()))
+    it.code = validate.to_latin(strip_marks(it.code).strip()).upper()
+    it.barcode = scanner_fix(it.barcode)
     it.brand = (it.brand or "").strip()
     it.model = (it.model or "").strip()
     if not it.name:
@@ -341,7 +341,7 @@ def get(con, item_id: int) -> Item:
 
 
 def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
-    c = scanner_fix(validate.to_latin((code or "").strip()))
+    c = scanner_fix(code)
     rows = con.execute(
         "SELECT id FROM items WHERE active=1 AND (barcode=? OR code=? COLLATE NOCASE)",
         (c, c),
