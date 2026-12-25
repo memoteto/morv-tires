@@ -44,6 +44,7 @@ class ListPage(QWidget):
         self.filter_key = self.filters[0][0] if self.filters else None
         self.offset = 0
         self._fetch_gen = 0
+        self._opened = 0    # previews opened or closed so far: a late reload tells if the user moved on
         root = QVBoxLayout(self)
         root.setContentsMargins(LAYOUT["page_margin"], 16, LAYOUT["page_margin"], 16)
         root.setSpacing(LAYOUT["pane_gap"])
@@ -438,6 +439,7 @@ class ListPage(QWidget):
         gen = self._fetch_gen
         query = self.search.text()
         filter_key = self.filter_key
+        opened = self._opened
 
         def fetch_rows(con):
             try:
@@ -456,7 +458,8 @@ class ListPage(QWidget):
                 self.empty_label.setText("السجل غير متاح أو تغيرت صلاحية الاطلاع.")
                 self.empty_label.show()
                 return
-            self._on_fetch_done(rows, err, keep_id, gen)
+            # A preview opened or closed while this ran is the user's newer choice, so it beats keep_id.
+            self._on_fetch_done(rows, err, keep_id if self._opened == opened else None, gen)
 
         run_async(fetch_rows, deliver, self, getattr(self.session, "con", None))
 
@@ -499,6 +502,7 @@ class ListPage(QWidget):
 
     def show_preview_id(self, row_id: int) -> None:
         self.current_id = row_id
+        self._opened += 1
         while self.preview_layout.count():
             item = self.preview_layout.takeAt(0)
             if item.widget():
@@ -522,6 +526,7 @@ class ListPage(QWidget):
 
     def hide_preview(self) -> None:
         self.current_id = None
+        self._opened += 1
         self.preview.hide()
         self.list_panel.show()
         self._update_responsive_layout()

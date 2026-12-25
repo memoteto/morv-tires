@@ -53,6 +53,44 @@ class ListPageRaceTest(unittest.TestCase):
         ids = [row[0] for row in page.model.rows]
         self.assertEqual((len(ids), ids[size], ids[-1]), (2 * size, size, 2 * size - 1))
 
+    def test_a_refresh_landing_after_another_row_was_clicked_keeps_the_newer_row(self):
+        deferred, page, _size = self._page()
+        page.show_preview_id(86)
+        page.refresh()
+        page.show_preview_id(299)
+        deferred.land()
+        self.assertEqual(page.current_id, 299)
+
+    def test_a_refresh_still_redraws_the_record_that_stayed_open(self):
+        deferred, page, _size = self._page()
+        page.show_preview_id(86)
+        with mock.patch.object(type(page), "build_preview", autospec=True) as build:
+            page.refresh()
+            deferred.land()
+        build.assert_called_once_with(page, 86)
+        self.assertEqual(page.current_id, 86)
+
+    def test_a_search_result_still_opens_its_record_when_the_list_lands(self):
+        deferred, page, _size = self._page()
+        page.open_search_record(150, lambda: True)
+        deferred.land()
+        self.assertEqual(page.current_id, 150)
+
+    def test_a_refresh_landing_after_the_preview_was_closed_keeps_it_closed(self):
+        deferred, page, _size = self._page()
+        page.show_preview_id(86)
+        page.refresh()
+        page.hide_preview()
+        deferred.land()
+        self.assertIsNone(page.current_id)
+
+    def test_a_reload_asked_to_keep_another_record_still_opens_it(self):
+        deferred, page, _size = self._page()
+        page.show_preview_id(86)
+        page.reload(keep_id=150)
+        deferred.land()
+        self.assertEqual(page.current_id, 150)
+
 
 if __name__ == "__main__":
     unittest.main()
