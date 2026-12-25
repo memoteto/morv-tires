@@ -59,7 +59,7 @@ def summary(con, query: str = "", filter_key: str = "all", limit: int = 300, off
     if filter_key == "stock":
         where.append("coalesce(l.q, 0) > 0")
     elif filter_key == "low":
-        where.append("i.min_qty > 0 AND coalesce(l.q, 0) < i.min_qty")
+        where.append("i.active = 1 AND i.min_qty > 0 AND coalesce(l.q, 0) < i.min_qty")     # as the reorder report
     if (query or "").strip():
         name_like, lat = _like(query)
         where.append("(i.name_norm LIKE ? OR i.code LIKE ?)")

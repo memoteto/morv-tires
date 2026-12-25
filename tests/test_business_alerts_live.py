@@ -137,6 +137,17 @@ class LiveAlertsTest(_Base):
         self.buy(self.day, 10000)
         self.assertNotIn('low_stock', self.alerts())
 
+    def test_a_stopped_item_is_not_a_low_stock_alert_like_the_reorder_report(self):
+        from morv.infra import inventory_report, stock_view
+        self.buy(self.day, 10000)                                   # one tire on hand
+        self.con.execute('UPDATE items SET min_qty=4 WHERE id=?', (self.tire,))
+        self.assertEqual(self.alerts()['low_stock'].count, len(inventory_report.reorder_rows(self.con)))
+        self.assertEqual(len(stock_view.summary(self.con, filter_key='low')), 1)
+        self.con.execute('UPDATE items SET active=0 WHERE id=?', (self.tire,))
+        self.assertEqual(inventory_report.reorder_rows(self.con), [])
+        self.assertNotIn('low_stock', self.alerts())
+        self.assertEqual(stock_view.summary(self.con, filter_key='low'), [])
+
     def test_denied_sources_are_not_computed_and_rechecks_permissions(self):
         cashier = users.create_user(self.con, self.admin, 'cashier', 'كاشير', 'Cashier123', 'cashier')
         with patch.object(interest_review, 'review', side_effect=AssertionError('private review')):
