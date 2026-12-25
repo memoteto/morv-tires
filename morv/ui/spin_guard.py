@@ -1,7 +1,7 @@
-"""One application filter for value boxes: no wheel edits while unfocused, Arabic digits as Latin."""
+"""One application filter for input boxes: safe wheel, Arabic digits as Latin, Tab leaves text boxes."""
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QKeyEvent, QKeySequence
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QLineEdit
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit
 
 _BOXES = (QAbstractSpinBox, QComboBox)
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -18,6 +18,9 @@ class SpinGuard(QObject):
         kind = event.type()
         if kind == QEvent.Type.KeyPress:
             return self._latin_digits(watched, event)
+        if kind == QEvent.Type.Polish and isinstance(watched, (QPlainTextEdit, QTextEdit)):
+            # A note box that swallows Tab traps the keyboard user; no form here needs a tab character.
+            watched.setTabChangesFocus(True)
         if not isinstance(watched, _BOXES):
             return False
         if kind == QEvent.Type.Polish:

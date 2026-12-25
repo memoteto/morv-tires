@@ -1,4 +1,4 @@
-"""Value boxes: the wheel never edits an unfocused one and Arabic digits are read as Latin."""
+"""Input boxes: safe wheel, Arabic digits read as Latin, and Tab leaves a note box."""
 import unittest
 
 from tests.qt_app import get_app, own_widget, require_qt, wait_until
@@ -118,6 +118,30 @@ class SpinGuardTest(unittest.TestCase):
         QTest.keyClick(edit, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
         self.spin.interpretText()
         self.assertEqual(self.spin.value(), 12)
+
+
+@require_qt()
+class NoteBoxTabTest(unittest.TestCase):
+    def test_tab_leaves_a_note_box_instead_of_typing_a_tab(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+        from morv.ui import theme
+        theme.apply(get_app())
+        host = own_widget(self, QWidget())
+        layout = QVBoxLayout(host)
+        notes = QPlainTextEdit()
+        save = QPushButton("حفظ")
+        layout.addWidget(notes)
+        layout.addWidget(save)
+        host.show()
+        host.activateWindow()
+        wait_until(host.isVisible)
+        notes.setFocus()
+        wait_until(notes.hasFocus)
+        QTest.keyClick(notes, Qt.Key.Key_Tab)
+        self.assertTrue(wait_until(save.hasFocus))
+        self.assertEqual(notes.toPlainText(), "")
 
 
 if __name__ == "__main__":
