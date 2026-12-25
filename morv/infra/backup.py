@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import threading
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -54,6 +55,7 @@ _STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
+_usb_copying = threading.Event()   # Set while this process copies to the flash: a cut-off then leaves it unfinished
 _TS = "%Y-%m-%d %H:%M:%S"
 
 
@@ -574,6 +576,21 @@ def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
     return "ok", ""
 
 
+def usb_attempt_failed(con) -> bool:
+    """The last flash copy attempt failed or was cut off: the copy shown on the flash is not the latest."""
+    row = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
+    return bool(row) and row[0] == "failed"
+
+
+def usb_copy_running() -> bool:
+    return _usb_copying.is_set()
+
+
+def record_usb_failure(con, username: str | None = None) -> None:
+    """Records a flash copy that did not finish: the health check shows it and the next start retries."""
+    _record(con, "usb_copy", "manual", _now_s(), BackupResult(False, None, 0, "", _USB_FAILED), username)
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -592,8 +609,7 @@ def off_device_state(con) -> tuple[str, str]:
     copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
     if copy_state != "ok":
         return copy_state, copy_text
-    attempt = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
-    if attempt and attempt[0] == "failed":
+    if usb_attempt_failed(con):
         return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
@@ -693,7 +709,11 @@ def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = Fa
     with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
         if not locked:
             raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
-        return _copy_to_usb(con, username, replace_same_day)
+        _usb_copying.set()
+        try:
+            return _copy_to_usb(con, username, replace_same_day)
+        finally:
+            _usb_copying.clear()
 
 
 def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
@@ -1160,7 +1180,7 @@ def run_scheduled(con, username: str | None = None, *, closing: bool = False, se
         settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
     last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
-    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today):
+    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today or usb_attempt_failed(con)):
         try:
             copy_to_usb(con, username, replace_same_day=closing)
             done.append("نسخة على الفلاشة")
