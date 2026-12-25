@@ -149,6 +149,17 @@ def _require_stranded(con: sqlite3.Connection, day: str, last: str) -> None:
         raise ClosingError(f"لا يُقفل تاريخ داخل فترة وُزّعت أرباحها (آخر توزيع حتى {ltr(distributed[2])})")
 
 
+def _belated_difference_message(day: str) -> str:
+    return (f"التاريخ {ltr(day)} سابق لآخر إقفال: لا يُرحَّل إليه فرق العدّ الحالي بلا مستند يثبت أنه يخصّه. "
+            "أقفله بفرق صفر (اجعل العدّ مساويًا للرصيد الدفتري) ثم سجّل الفرق الفعلي بإقفال اليوم الحالي")
+
+
+def belated_difference_refusal(con: sqlite3.Connection, day: str, difference: int) -> str | None:
+    """The engine's refusal of a difference on a day at or before the last closing, so a UI can ask nothing first."""
+    last = last_closed_date(con)
+    return _belated_difference_message(day) if difference and last and day <= last else None
+
+
 def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, memo: str | None) -> Closed:
     """Body of close_day (the caller owns the transaction); a day before the last closing must be stranded."""
     h = _digest("close", day, counted, expected_book, memo)
@@ -169,8 +180,7 @@ def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, m
     difference = counted - book
     # The drawer is counted now, so no document proves that a difference belongs to the stranded day.
     if late and difference:
-        raise ClosingError(f"التاريخ {ltr(day)} سابق لآخر إقفال: لا يُرحَّل إليه فرق العدّ الحالي بلا مستند يثبت أنه يخصّه. "
-                           "أقفله بفرق صفر (اجعل العدّ مساويًا للرصيد الدفتري) ثم سجّل الفرق الفعلي بإقفال اليوم الحالي")
+        raise ClosingError(_belated_difference_message(day))
     if difference and not memo:
         raise ClosingError("سبب الفرق مطلوب")
     closing_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM cash_closings").fetchone()[0]
