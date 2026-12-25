@@ -180,10 +180,13 @@ def get(con, supplier_id: int) -> Supplier:
                     vat_deductible=None if r["vat_deductible"] is None else bool(r["vat_deductible"]))
 
 
-def search(con, query: str = "", include_inactive: bool = False, limit: int = 300, offset: int = 0) -> list[tuple]:
+def search(con, query: str = "", include_inactive: bool = False, limit: int = 300, offset: int = 0,
+           *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("active=0")
+    elif not include_inactive:
         where.append("active=1")
     if q:
         digits = "".join(ch for ch in validate.to_latin(q) if ch.isdigit())

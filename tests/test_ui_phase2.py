@@ -92,6 +92,18 @@ class SuppliersPageTest(_Base):
         self.assertFalse(cashier_page.add_btn.isEnabled())
         self.assertTrue(admin_page.add_btn.isEnabled())
 
+    def test_the_stopped_filter_lists_only_stopped_suppliers(self):
+        from morv.infra import suppliers
+        from morv.infra.suppliers import Supplier
+        from morv.ui.suppliers_page import SuppliersPage
+        active = suppliers.create(self.con, self.admin, Supplier(None, "مورد نشط", "01222222221"))
+        stopped = suppliers.create(self.con, self.admin, Supplier(None, "مورد موقوف", "01222222222"))
+        suppliers.set_active(self.con, self.admin, stopped.id, False)
+        page = self.destroy_on_cleanup(SuppliersPage(self.session))
+        self.assertEqual([r[0] for r in page.model.rows], [active.id])
+        page.set_filter("inactive")
+        self.assertEqual([r[0] for r in page.model.rows], [stopped.id])
+
     def test_dialog_saves(self):
         from morv.ui.suppliers_page import SupplierDialog
         dlg = self.destroy_on_cleanup(SupplierDialog(self.session, None))
