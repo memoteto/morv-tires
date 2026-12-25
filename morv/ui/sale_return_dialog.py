@@ -10,9 +10,10 @@ from morv.ui.guidance_dialog import refuse
 from morv.core import return_rules
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import old_goods
+from morv.infra import ledger, old_goods
 from morv.infra.logs import log
-from morv.infra.sale_returns import ReturnError, ReturnLineIn, post_return, preview_installment_refund
+from morv.infra.sale_returns import (ReturnError, ReturnLineIn, post_return, preview_installment_refund,
+                                     settles_on_account)
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.widgets import DateEdit, ltr_edit, muted
 
@@ -235,6 +236,7 @@ class SaleReturnDialog(DocumentTableDialog):
                 self.old_goods.setCurrentIndex(0)
         if self.refund.currentData() != "installment":
             text = f"عدد الأصناف المرتجعة: {ltr(str(len(amounts)))}\nطريقة الرد: {self.refund.currentText()}"
+            text += self._account_split(total)
             if self.old_goods is not None and amounts:
                 back = self.old_goods.currentData() == "item"
                 text += (f"\nقيمة القديم في هذا المرتجع: {ltr(fmt(share))} — "
@@ -261,6 +263,21 @@ class SaleReturnDialog(DocumentTableDialog):
             f"الفوائد المؤجلة: {ltr(fmt(preview.deferred_reversal))}، "
             f"الفوائد المعترف بها سابقًا: {ltr(fmt(preview.recognized_reversal))} جنيه.")
         self.post_btn.setEnabled(not self._busy)
+
+    def _account_split(self, total: int) -> str:
+        """What goes back in the chosen method and what is taken off the account of a mixed invoice."""
+        method = self.refund.currentData()
+        if not total or method == "credit":
+            return ""
+        try:
+            day = ledger.valid_date(self.return_date.text().strip(), "تاريخ المرتجع")
+            on_account = settles_on_account(self.session.con, self.sale.id, total, method, day)
+        except (ReturnError, ledger.LedgerError) as exc:
+            return f"\n{exc}"
+        if not on_account:
+            return ""
+        return (f"\nالمبلغ الذي سيُرد للعميل: {ltr(fmt(total - on_account))} ج.م"
+                f"\nيُخصم من مديونية العميل على حسابه: {ltr(fmt(on_account))} ج.م")
 
     def post(self):
         if self._busy:
