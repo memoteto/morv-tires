@@ -1,0 +1,5 @@
+source_ref=fix/batchD-all
+source_sha=922ba3cf9d2dec683cd08e411585f376e6e4c496
+checkout_sha=aa9f0677411a7b797a160dbc6362c96bb847fedc
+run_id=51737783028
+run_attempt=1
