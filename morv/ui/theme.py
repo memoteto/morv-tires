@@ -391,6 +391,7 @@ QWidget#invoiceSummaryBody QLineEdit:disabled {{
 }}
 QFrame#payBox {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:10px; }}
 QFrame#tradeInRow {{ background:{t['warn_soft']}; border:1px solid {t['border']}; border-radius:10px; }}
+QFrame#oldBatteryRow {{ background:{t['warn_soft']}; border:0; border-radius:8px; }}
 QFrame#changeBox {{ background:{t['success_soft']}; border:0; border-radius:8px; }}
 QLabel#changeLabel {{ color:{t['success']}; font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#changeValue {{ color:{t['success']}; font-size:{t['fs']+4}px; font-weight:700; }}

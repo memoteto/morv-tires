@@ -505,6 +505,60 @@ def _capture_pos_accessory(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _audit_battery(con, admin) -> tuple:
+    """The audit battery with stock, created once: (id, kind, name)."""
+    from morv.core.text import norm_ar
+    from morv.infra import purchasing
+
+    row = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-BAT-1'").fetchone()
+    if row:
+        return row
+    name = "بطارية تجريبية 65 أمبير"
+    item_id = con.execute(
+        "INSERT INTO items (kind, code, name, name_norm, brand, price_retail, price_wholesale, price_super, min_qty) "
+        "VALUES ('battery','AUDIT-BAT-1',?,?, 'Generic', 300000, 290000, 280000, 2)", (name, norm_ar(name))).lastrowid
+    supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+    purchasing.post_invoice(con, admin, request_key="audit-battery-stock", supplier_id=supplier_id,
+                            supplier_invoice_no="AUDIT-BAT", invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 10, 200000)])
+    return item_id, "battery", name
+
+
+def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h):
+    """The old-battery receipt row, empty and filled, and the forgotten-battery question."""
+    from morv.ui.trade_in_dialog import ForgottenOldBatteryDialog
+
+    if page._rows:
+        raise RuntimeError("audit: POS old-battery row requires an empty audit draft")
+    item_id, kind, name = _audit_battery(session.con, session.user)
+    try:
+        page._add_row(item_id, kind, name)
+        _settle(app)
+        if page.old_battery.isHidden() or not page.old_battery.isVisible():
+            raise RuntimeError("audit: old-battery row is not shown under the battery line")
+        _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
+        page.old_battery.qty.setValue(2)
+        page.old_battery.unit_value.setText("150")
+        page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+        _settle(app)
+        _capture_checked(win, app, out, f"page_pos_old_battery_filled_{tag}", report)
+        page.old_battery.clear()
+        dlg = ForgottenOldBatteryDialog(win)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_forgotten_old_battery_{tag}", report, dialog=True,
+                             screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+    finally:
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+
+
 def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
     """Capture the POS old-goods control, valuation dialog and seeded stock."""
     from morv.core.old_goods import TradeIn
@@ -2178,6 +2232,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_old_battery(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
