@@ -198,10 +198,16 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
         _guard_manager_scope(con, by, get_user(con, user_id))
         if allowed:
             _guard_permission_grant(con, by, perm, limit_value)
+        old = con.execute("SELECT limit_value FROM user_permissions WHERE user_id=? AND perm=?",
+                          (user_id, perm)).fetchone()
         con.execute("INSERT INTO user_permissions (user_id, perm, allowed, limit_value) VALUES (?,?,?,?) "
                     "ON CONFLICT(user_id, perm) DO UPDATE SET allowed=excluded.allowed, limit_value=excluded.limit_value",
                     (user_id, perm, int(allowed), limit_value))
-        audit(con, by, "user.permission", "user", user_id, f"{perm}={'1' if allowed else '0'}")
+        detail = f"{perm}={'1' if allowed else '0'}"
+        before, after = (old[0] if old else 0) or 0, limit_value or 0
+        if before != after:   # a cap change keeps its old and new value in the same audit row
+            detail += f" · الحد {before} → {after}"
+        audit(con, by, "user.permission", "user", user_id, detail)
 
 
 def _permission_rows(con, user: User):
