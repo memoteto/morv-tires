@@ -4,8 +4,11 @@ from datetime import date
 
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
+from morv.core.guidance import UNEXPECTED_POST_FAILURE
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.infra import ledger, stock_adjustments, users
+from morv.infra.db.connection import DatabaseFailure
+from morv.infra.logs import log
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from morv.ui.document_table import DocumentDraftDialog, HistoryDialog, HistoryRecord
 from morv.ui.table_model import TupleModel
@@ -166,6 +169,10 @@ class StockAdjustmentDialog(DocumentDraftDialog):
                 reason=self.reason.text(), lines=self.lines)
         except (StockAdjustError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
+            return
+        except DatabaseFailure:
+            log.exception("Stock adjustment posting failed unexpectedly")
+            self.notice.show_message(UNEXPECTED_POST_FAILURE)       # the same key makes a retry safe
             return
         self.accept()
 

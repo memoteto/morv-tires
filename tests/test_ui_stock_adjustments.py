@@ -117,6 +117,26 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         dlg.save()
         self.assertEqual((dlg.saved.loss_total, dlg.saved.gain_total), (100000, 100000))
 
+    def test_a_database_failure_while_saving_shows_a_notice_and_a_retry_posts_once(self):
+        import sqlite3
+        from unittest import mock
+
+        from morv.infra import stock_adjustments
+        dlg = self.dialog(self.tire)
+        dlg.reason.setText("جرد شهري")
+        dlg.add_line()
+        dlg.review()
+        with mock.patch.object(stock_adjustments, "post_adjustment",
+                               side_effect=sqlite3.OperationalError("database is locked")):
+            dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertIn("لم يُحفظ شيء", dlg.notice.text())
+        self.assertTrue(dlg.post_btn.isEnabled(), "the review is still valid for a retry")
+        dlg.save()
+        dlg.save()
+        count = self.con.execute("SELECT count(*) FROM stock_adjustments").fetchone()[0]
+        self.assertEqual(count, 1)
+
     def test_review_without_the_cost_right_shows_no_cost_figure_but_still_posts(self):
         from morv.infra import users
         from morv.ui.session import Session
