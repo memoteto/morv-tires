@@ -14,7 +14,7 @@ from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui.document_table import DocumentDraftDialog, HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import DateEdit, field, ltr_edit, muted
+from morv.ui.widgets import int_edit, DateEdit, field, ltr_edit, muted
 
 ENGINE_ERRORS = (dd.DefectiveError, ledger.LedgerError, SaleError, PurchaseReturnError)
 REVERSIBLE = ("classify", "impair", "recover", "scrap_loss", "repair")
@@ -151,7 +151,7 @@ class RepairDialog(DocumentDraftDialog):
         self.line: dd.RepairIn | None = None
         self.form.addWidget(muted("تكلفة الإصلاح تبقى مصروفًا ولا تُضاف للقيمة. تعود القطع بالأقل من قيمتها الدفترية "
                                   "وصافي القيمة القابلة للتحقق، والفرق خسارة انخفاض."))
-        self.qty = ltr_edit("1")
+        self.qty = int_edit("1")
         self.qty.setText(str(self.info["qty_left"]))
         self.nrv = ltr_edit("0.00")
         self.nrv.setPlaceholderText("إجمالي صافي القيمة للكمية بعد الإصلاح")
@@ -235,7 +235,7 @@ class SellDialog(_SegmentForm):
 
     def __init__(self, session, segment_id: int, parent=None):
         super().__init__("بيع قطع معيبة", session, segment_id, parent)
-        self.qty = ltr_edit("1")
+        self.qty = int_edit("1")
         self.qty.setText("1")
         self.price = ltr_edit("0.00")
         self.note = QLineEdit()
@@ -298,7 +298,7 @@ class SupplierReturnDialog(_SegmentForm):
 
     def __init__(self, session, segment_id: int, parent=None):
         super().__init__("إرجاع معيب للمورد", session, segment_id, parent)
-        self.qty = ltr_edit("1")
+        self.qty = int_edit("1")
         self.qty.setText(str(self.info["qty_left"]))
         self.credit_ref = QLineEdit()
         self.credit_ref.setPlaceholderText("مرجع إشعار دائن المورد (اختياري)")

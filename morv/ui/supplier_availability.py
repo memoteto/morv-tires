@@ -7,7 +7,7 @@ from morv.core.rfq import RfqError
 from morv.core.text import ltr
 from morv.infra import rfq_identity, supplier_offers
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, ltr_edit, muted
+from morv.ui.widgets import field, int_edit, muted
 
 
 class AvailabilityDialog(Modal):
@@ -26,7 +26,7 @@ class AvailabilityDialog(Modal):
         self.mode = QComboBox()
         self.mode.addItem('تحديد المتاح الآن','balance')
         self.mode.addItem('إضافة كمية جديدة','add')
-        self.quantity = ltr_edit()
+        self.quantity = int_edit()
         self.reason = QLineEdit()
         self.confirmed = QCheckBox('أكد المورد الكمية المدخلة')
         self.status = muted('')

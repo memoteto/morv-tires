@@ -160,6 +160,7 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.save_btn = self.add_footer("حفظ الطلب", self.save)
         self.save_btn.setAutoDefault(False)
         self.add_footer_widget(self.notes_toggle, trailing=True)
+        self._focused_enter_filter.watch(self.notes_toggle)      # Enter elsewhere must not toggle the notes
         for signal in (self.model.dataChanged, self.model.rowsInserted, self.model.rowsRemoved):
             signal.connect(self.refresh_save)
         for signal in (self.model.rowsInserted, self.model.rowsRemoved):

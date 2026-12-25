@@ -1,6 +1,6 @@
 """Small shared UI pieces, so screens stay consistent."""
-from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
+from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QRegularExpression, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QRegularExpressionValidator, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QMenu, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
                                QWidget)
@@ -387,6 +387,13 @@ def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
     e.setPlaceholderText(placeholder)
     # The value is Latin so the field alone runs LTR: field content, not layout
     e.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
+    return e
+
+
+def int_edit(placeholder: str = "") -> QLineEdit:
+    """Whole-number box (quantities): '.', '-' and any non-digit keystroke is dropped as typed."""
+    e = ltr_edit(placeholder)
+    e.setValidator(QRegularExpressionValidator(QRegularExpression("[0-9\u0660-\u0669]*"), e))
     return e
 
 

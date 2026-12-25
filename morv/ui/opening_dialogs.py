@@ -13,7 +13,7 @@ from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields
 from morv.ui.document_table import DocumentDraftDialog
 from morv.ui.modal import Modal
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import (DateEdit, Notice, action_row, card, danger_button, field, icon_button, ltr_edit, muted,
+from morv.ui.widgets import (int_edit, DateEdit, Notice, action_row, card, danger_button, field, icon_button, ltr_edit, muted,
                              primary_button, section_card)
 
 TYPES = [("account", "نقدية أو بنك أو أصل أو التزام"), ("customer", "رصيد عميل"), ("supplier", "رصيد مورد"),
@@ -36,7 +36,7 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self.kind.addItem(label, key)
         self.target = QComboBox()
         self.amount = ltr_edit("0.00")
-        self.qty = ltr_edit("الكمية للمخزون")
+        self.qty = int_edit("الكمية للمخزون")
         self.unit_cost = ltr_edit("تكلفة الوحدة للمخزون")
         self.dot = ltr_edit("DOT مثل 2024")
         self.date = DateEdit()
