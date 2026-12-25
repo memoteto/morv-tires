@@ -25,6 +25,21 @@ class AuditDisplayTest(unittest.TestCase):
         self.assertEqual(detail_text("sale.return", "SR-000001 · 130000 · طلب العميل · 11111"),
                          f"{ltr('SR-000001')} · إجمالي المرتجع: {ltr('1,300.00')} ج.م · طلب العميل · 11111")
 
+    def test_belated_closing_detail_shows_the_difference_in_money(self):
+        late = "إقفال متأخر لتاريخ"
+        for piasters, money in (("-5000", "-50.00"), ("0", "0.00"), ("1250", "12.50")):
+            with self.subTest(difference=piasters):
+                self.assertEqual(detail_text("cash.close", f"CC-2026-000003 · فرق {piasters} · {late} 2026-01-03"),
+                                 f"{ltr('CC-2026-000003')} · الفرق: {ltr(money)} ج.م · {late} {ltr('2026-01-03')}")
+
+    def test_only_the_closing_writes_a_belated_suffix_with_a_real_date(self):
+        late = "إقفال متأخر لتاريخ"
+        for action, detail in (("safe.count", f"SC-2026-000003 · فرق -5000 · {late} 2026-01-03"),
+                               ("cash.close", f"CC-2026-000003 · فرق -5000 · {late} 3/1/2026"),
+                               ("cash.close", "CC-2026-000003 · فرق -5000 · ملاحظة أخرى")):
+            with self.subTest(action=action, detail=detail):
+                self.assertEqual(detail_text(action, detail), detail)
+
     def test_unknown_and_malformed_payloads_are_preserved(self):
         for action, detail in (("unknown.event", "100000 · 2"), ("sale.post", "SI-000007 · unknown"),
                                ("journal.post", "legacy_source#3"), ("supplier.create", "مورد · 01000000000"),
