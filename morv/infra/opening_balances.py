@@ -69,13 +69,13 @@ def _entry(account: str, amount: int, natural: str) -> tuple:
     return ((account, n, 0), (CLEARING, 0, n)) if debit_side else ((account, 0, n), (CLEARING, n, 0))
 
 
-def _plan_inventory(con, i: int, ln: OpeningLine) -> Planned:
+def _plan_inventory(con, i: int, ln: OpeningLine, live: bool = True) -> Planned:
     if type(ln.qty) is not int or ln.qty <= 0:
         raise OpeningError(f"السطر {i}: الكمية عدد صحيح موجب")
     if type(ln.unit_cost) is not int or ln.unit_cost <= 0:
         raise OpeningError(f"السطر {i}: تكلفة الوحدة بالقرش عدد صحيح أكبر من صفر")
     row = con.execute("SELECT name, kind, active FROM items WHERE id=?", (ln.item_id,)).fetchone()
-    if not row or not row[2] or row[1] not in item_kinds.STOCKED:
+    if not row or (live and not row[2]) or row[1] not in item_kinds.STOCKED:
         raise OpeningError(f"السطر {i}: الصنف غير موجود أو موقوف أو غير مخزّن")
     if ln.dot and not item_kinds.BY_KEY[row[1]].allows_dot:
         raise OpeningError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
@@ -89,9 +89,10 @@ def _plan_inventory(con, i: int, ln: OpeningLine) -> Planned:
     return Planned(replace(ln, amount=amount, dot=d), f"مخزون {row[0]}", "asset", _entry(INVENTORY, amount, "debit"))
 
 
-def _plan_line(con, i: int, ln: OpeningLine) -> Planned:
+def _plan_line(con, i: int, ln: OpeningLine, live: bool = True) -> Planned:
+    """live=False re-plans a posted line for its reversal: a party stopped since then must not block it."""
     if ln.kind == "inventory":
-        return _plan_inventory(con, i, ln)
+        return _plan_inventory(con, i, ln, live)
     if type(ln.amount) is not int or ln.amount == 0:
         raise OpeningError(f"السطر {i}: المبلغ عدد صحيح بالقرش لا يساوي صفرًا")
     if ln.kind == "account":
@@ -105,7 +106,7 @@ def _plan_line(con, i: int, ln: OpeningLine) -> Planned:
             raise OpeningError(f"السطر {i}: رصيد العميل أو المورد الافتتاحي موجب")
         table, pid = ("customers", ln.customer_id) if ln.kind == "customer" else ("suppliers", ln.supplier_id)
         row = con.execute(f"SELECT name, active FROM {table} WHERE id=?", (pid,)).fetchone()
-        if not row or not row[1]:
+        if not row or (live and not row[1]):
             raise OpeningError(f"السطر {i}: العميل أو المورد غير موجود أو موقوف")
         if ln.kind == "customer":
             return Planned(ln, f"عميل {row[0]}", "asset", _entry(CUSTOMERS, ln.amount, "debit"))
@@ -117,7 +118,7 @@ def _plan_line(con, i: int, ln: OpeningLine) -> Planned:
             raise OpeningError(f"السطر {i}: رأس المال موجب")
         row = con.execute("SELECT name, active, capital_account, current_account FROM partners WHERE id=?",
                           (ln.partner_id,)).fetchone()
-        if not row or not row[1]:
+        if not row or (live and not row[1]):
             raise OpeningError(f"السطر {i}: الشريك غير موجود أو موقوف")
         if ln.kind == "partner_capital":
             return Planned(ln, f"رأس مال {row[0]}", "equity", _entry(row[2], ln.amount, "credit"))
@@ -140,9 +141,9 @@ def _shape(lines) -> list:
     return list(lines)
 
 
-def plan(con: sqlite3.Connection, lines: list) -> Preview:
+def plan(con: sqlite3.Connection, lines: list, live: bool = True) -> Preview:
     """Entries and the balance check, with no write; the difference must be zero before it can post."""
-    planned = tuple(_plan_line(con, i, ln) for i, ln in enumerate(_shape(lines), start=1))
+    planned = tuple(_plan_line(con, i, ln, live) for i, ln in enumerate(_shape(lines), start=1))
 
     def total(side):
         return sum(p.line.amount for p in planned if p.side == side)
@@ -292,7 +293,7 @@ def reverse_opening(con: sqlite3.Connection, by, *, request_key: str, opening_id
         originals = [OpeningLine(*r[1:]) for r in rows]
         today = date.today().isoformat()
         new_id, number = _header(con, by, key, digest, "reversal", today, reason, opening_id)
-        planned = plan(con, originals).planned
+        planned = plan(con, originals, live=False).planned
         new_ids = _write(con, by, new_id, number, today, planned, mirror=True)
         for row, new_line, p in zip(rows, new_ids, planned, strict=True):
             if p.line.kind == "inventory":
