@@ -65,7 +65,9 @@ class PosPage(QWidget):
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
         self._kind = None
-        self._can_trade_in = session.can(old_goods.PERMISSION)
+        # A cap of 0 leaves valuing old goods to a manager, so the entry is not offered to that user
+        self._can_trade_in = (session.can(old_goods.PERMISSION)
+                              and users.permission_limit(session.con, session.user, old_goods.PERMISSION) != 0)
         self._last_cash_due = 0
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
