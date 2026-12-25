@@ -1,4 +1,5 @@
-"""A list page stays consistent when a reload lands after the user has already acted."""
+"""A list page stays consistent when a reload lands late and honest when its query fails."""
+import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -90,6 +91,51 @@ class ListPageRaceTest(unittest.TestCase):
         page.reload(keep_id=150)
         deferred.land()
         self.assertEqual(page.current_id, 150)
+
+
+@require_qt()
+class ListPageFailureTest(unittest.TestCase):
+    def _page(self):
+        from morv.ui.listpage import ListPage
+
+        class Numbers(ListPage):
+            columns = ["الرقم", "الاسم"]
+            add_label = None
+            failure = None
+
+            def fetch(self, con, query, filter_key, offset):
+                if self.failure is not None:
+                    return self.failure()
+                return [(n, f"سجل {n}") for n in range(5)]
+
+            def build_preview(self, row_id):
+                self.heading(f"سجل {row_id}")
+
+        get_app()
+        page = own_widget(self, Numbers(SimpleNamespace(con=None)))
+        self.assertEqual(page.model.rowCount(), 5)
+        return page
+
+    def test_a_programming_error_in_the_query_is_shown_not_swallowed(self):
+        page = self._page()
+
+        def broken():
+            raise sqlite3.ProgrammingError("Incorrect number of bindings supplied.")
+
+        page.failure = broken
+        page.reload()
+        self.assertEqual(page.empty_label.text(), "تعذّر تحميل البيانات")
+        self.assertFalse(page.empty_label.isHidden())
+        self.assertEqual(page.model.rowCount(), 0)
+
+    def test_a_really_closed_database_stays_silent_and_keeps_the_rows(self):
+        page = self._page()
+        closed = sqlite3.connect(":memory:")
+        closed.close()
+        page.failure = lambda: closed.execute("SELECT 1").fetchall()
+        page.reload()
+        self.assertTrue(page.empty_label.isHidden())
+        self.assertEqual(page.model.rowCount(), 5)
 
 
 if __name__ == "__main__":

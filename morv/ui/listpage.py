@@ -444,7 +444,9 @@ class ListPage(QWidget):
         def fetch_rows(con):
             try:
                 return self.fetch(con, query, filter_key, 0)
-            except ClosedDatabase:
+            except ClosedDatabase as error:
+                if "closed" not in str(error):
+                    raise    # a wrong binding or thread is a bug, not a shutdown
                 return None
 
         def deliver(rows, err):
