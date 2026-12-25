@@ -59,6 +59,17 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         for source in sources:
             self.assertFalse(shown[source].isascii(), f"{source} is shown as {shown[source]!r}")
 
+    def test_the_movement_dialog_offers_every_active_supplier_not_only_the_first_300(self):
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            self.con.executemany("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?, ?, ?)",
+                                 [(f"مورد {n:03d}", f"مورد {n:03d}", f"010{n:08d}") for n in range(305)])
+        dlg = MovementDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        self.assertEqual(dlg.supplier.count(), 305)
+
     def test_personal_claims_register_and_repay_from_treasury(self):
         from morv.infra import ledger, treasury
         from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalCreditorDialog, PersonalRepaymentDialog
