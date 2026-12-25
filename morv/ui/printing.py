@@ -328,6 +328,7 @@ def sale_document(sale, shop) -> print_doc.Document:
         ("الكاشير", sale.cashier_name),
         ("الموبايل", sale.customer_mobile),
         ("طريقة الدفع", paid or "—"),
+        ("أسعار الأصناف", sale.tax_basis_label if sale.tax_enabled else ""),
         ("عنوان العميل", sale.customer_address),
         ("رقم العميل الضريبي", sale.customer_tax_id),
         ("المركبة", sale.vehicle_plate),
@@ -339,7 +340,17 @@ def sale_document(sale, shop) -> print_doc.Document:
     # Only attach the time when it belongs to the displayed invoice date.
     if sale.recorded_at.startswith(date + " "):
         date += " " + sale.recorded_at[len(date) + 1:len(date) + 6]
+    on_account = sum(amount for method, amount, _r, _x in sale.payments if method in ("credit", "installment"))
+    # Paid, remaining and old goods come first, then how the money was paid.
     payment_details = []
+    if sale.old_goods or on_account:
+        payment_details.append(("المبلغ المسدد",
+                                fmt(sale.total - sale.old_goods_value - on_account)))
+    if on_account:
+        payment_details.append(("المتبقي عند الفاتورة", fmt(on_account)))
+    if sale.old_goods:
+        # Old goods settle part of the due; the invoice total above is unchanged.
+        payment_details.append(("قديم مستلم (من المستحق)", fmt(sale.old_goods_value)))
     for method, amount, received, reference in sale.payments:
         label = PRINT_PAYMENT_LABELS.get(method, method)
         if len(sale.payments) > 1 or sale.returned or sale.old_goods:
@@ -350,10 +361,6 @@ def sale_document(sale, shop) -> print_doc.Document:
                 payment_details.append(("الباقي للعميل", fmt(received - amount)))
         if reference:
             payment_details.append((f"مرجع {label}", reference))
-    if sale.old_goods:
-        # Old goods settle part of the due; the invoice total above is unchanged.
-        payment_details.insert(0, ("قديم مستلم (يُسدَّد من المستحق)", fmt(sale.old_goods_value)))
-        payment_details.insert(1, ("المبلغ المسدد نقدًا أو بوسائل الدفع", fmt(sale.total - sale.old_goods_value)))
     lines = []
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
@@ -364,7 +371,7 @@ def sale_document(sale, shop) -> print_doc.Document:
             tax_amount=line.tax_amount if sale.tax_enabled else None))
     totals = [("الإجمالي قبل الخصم" if sale.tax_enabled else "الإجمالي", fmt(sale.subtotal))]
     discount = sale.line_discount + sale.invoice_discount
-    if discount or sale.tax_enabled:
+    if discount:
         totals.append(("الخصم", fmt(discount)))
     if sale.tax_enabled:
         totals.extend([

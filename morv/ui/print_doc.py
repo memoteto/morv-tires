@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from html import escape
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
-from PySide6.QtGui import QFont, QImage, QPageLayout, QPageSize, QPainter, QTextDocument
+from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPageLayout, QPageSize, QPainter, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 
 from morv.core.money import fmt
@@ -273,9 +273,9 @@ def _info_box(doc: Document, shape: Shape, *, compact_widths=None) -> str:
                       f"dir='ltr'>{rows}</table>")
 
 
-_COLS = (("الإجمالي", "11%"), ("السعر", "11%"), ("الكمية", "8%"), ("الصنف", "64%"), ("م", "6%"))
-_VAT_COLS = (("الإجمالي", "15%"), ("الضريبة", "13%"), ("الخصم", "12%"),
-             ("السعر", "14%"), ("الكمية", "7%"), ("الصنف", "34%"), ("م", "5%"))
+_COLS = (("الإجمالي", "12%"), ("السعر", "13%"), ("الكمية", "9%"), ("الصنف", "60%"), ("م", "6%"))
+_VAT_COLS = (("الإجمالي", "14%"), ("الضريبة", "11%"), ("الخصم", "11%"),
+             ("السعر", "13%"), ("الكمية", "8%"), ("الصنف", "38%"), ("م", "5%"))
 
 
 def _has_vat_lines(doc: Document) -> bool:
@@ -302,6 +302,12 @@ def _grid_table(grid: DocumentGrid, shape: Shape) -> str:
     return _sheet_table(head, body, shape)
 
 
+def _money_cell(value: int | None, *, align="left") -> str:
+    """An amount never splits over two lines, and an absent or zero adjustment prints as a dash."""
+    text = fmt(value) if value else "—"
+    return f"<td align='{align}' dir='ltr' style='padding:4px;white-space:nowrap'>{text}</td>"
+
+
 def _lines_table(doc: Document, shape: Shape) -> str:
     if doc.grid is not None:
         return _grid_table(doc.grid, shape)
@@ -316,15 +322,11 @@ def _lines_table(doc: Document, shape: Shape) -> str:
         name = escape(line.name) + (f" <span style='color:{MUTED}'>&#183; {escape(line.detail)}</span>" if line.detail else "")
         adjustments = ""
         if vat:
-            for value in (line.tax_amount, line.discount):
-                adjustments += (f"<td align='left' dir='ltr' style='padding:4px'>"
-                                f"{fmt(value) if value is not None else '—'}</td>")
+            adjustments = _money_cell(line.tax_amount) + _money_cell(line.discount)
         amounts = "" if doc.quantity_only else (
-            f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.total)}</td>"
-            f"{adjustments}"
-            f"<td align='left' dir='ltr' style='padding:4px'>{fmt(line.price)}</td>")
+            _money_cell(line.total) + adjustments + _money_cell(line.price, align="center"))
         body += (f"<tr>{amounts}"
-                 f"<td align='center' dir='ltr' style='padding:4px'>{escape(line.qty)}</td>"
+                 f"<td align='center' dir='ltr' style='padding:4px;white-space:nowrap'>{escape(line.qty)}</td>"
                  f"<td dir='rtl' style='padding:4px'>{name}</td>"
                  f"<td align='center' dir='ltr' style='padding:4px;color:{MUTED}'>{i}</td></tr>")
     # Columns are emitted in visual left-to-right order inside an LTR table: Qt then puts
@@ -335,8 +337,12 @@ def _lines_table(doc: Document, shape: Shape) -> str:
 def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
     if compact_widths is not None:
         return _compact_field_table(doc.totals, shape, compact_widths, emphasize_last=True)
-    if not doc.totals:
+    if not doc.totals and not doc.payment_details:
         return ""
+    available = int(content_px(shape)[0])
+    widths = [max(pair) for pair in zip(_field_widths(doc.totals, shape, emphasize_last=True),
+                                        _field_widths(doc.payment_details, shape), strict=True)]
+    box = min(sum(widths) + 8, available)
     rows = ""
     for i, (label, value) in enumerate(doc.totals):
         last = i == len(doc.totals) - 1
@@ -344,19 +350,23 @@ def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
                  else f"color:{INK};font-size:{_pt(shape, 9.5)}")
         if last:
             rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
-        # The value keeps the paragraph's own direction so a currency word stays where the design puts it
-        rows += (f"<tr><td align='left' dir='rtl' style='padding:2px 4px;{style}'>{escape(value)}</td>"
-                 f"<td align='right' dir='rtl' style='padding:2px 4px;{style}'>{escape(label)}</td></tr>")
+        rows += _total_row(label, value, widths, style)
     if doc.payment_details:
         rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
         for label, value in doc.payment_details:
-            style = f"color:{MUTED};font-size:{_pt(shape, 9)}"
-            rows += (f"<tr><td align='left' dir='rtl' style='padding:2px 4px;{style}'>{escape(value)}</td>"
-                     f"<td align='right' dir='rtl' style='padding:2px 4px;{style}'>{escape(label)}</td></tr>")
+            rows += _total_row(label, value, widths, f"color:{MUTED};font-size:{_pt(shape, 9)}")
     inner = f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'>{rows}</table>"
-    width = 68 if _has_vat_lines(doc) else 48
     return _gap(5) + (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
-                      f"<td width='{width}%'>{inner}</td><td width='{100 - width}%'></td></tr></table>")
+                      f"<td width='{box}'>{inner}</td><td></td></tr></table>")
+
+
+def _total_row(label, value, widths, style) -> str:
+    """Label and value sit in adjacent columns measured to their content, with no wide gap."""
+    label_width, value_width = widths
+    return (f"<tr><td width='{value_width}' align='right' dir='rtl' style='padding:2px 4px;{style};"
+            f"white-space:nowrap'>{escape(value)}</td>"
+            f"<td width='{label_width}' align='right' dir='rtl' style='padding:2px 4px;{style}'>"
+            f"{escape(label)}</td></tr>")
 
 
 def _sheet_tail(shop, doc: Document, shape: Shape) -> str:
@@ -397,13 +407,28 @@ def _contact_bar(shop, shape: Shape, *, contact_in_header=False) -> str:
                                         f"font-size:{_pt(shape, 8.5)}'>{cells}</div>")
 
 
+def _text_px(shape: Shape, text: str, pt: float, bold: bool = False) -> float:
+    plain = re.sub(r"<[^>]+>|&[#\w]+;", "", text)
+    font = print_font(shape)
+    font.setPointSizeF(pt * shape.scale)
+    font.setBold(bold)
+    return QFontMetricsF(font).horizontalAdvance(plain)
+
+
 def _roll(shop, doc: Document, shape: Shape) -> str:
     def rule() -> str:
         return _band(DASH)
 
+    available = content_px(shape)[0]
+
     def row(label: str, value: str, strong: bool = False) -> str:
         weight = "font-weight:bold;" if strong else ""
         size = _pt(shape, 12) if strong else _pt(shape, 9.5)
+        if _text_px(shape, label, 12 if strong else 9.5, strong) + _text_px(shape, value, 12 if strong else 9.5,
+                                                                            strong) + 12 > available:
+            # A long pair would wrap inside its own cells and lose the pairing; the value takes its own line.
+            return (f"<div dir='rtl' style='color:{MUTED};font-size:{size}'>{label}</div>"
+                    f"<div dir='rtl' style='{weight}font-size:{size}'>{value}</div>")
         return (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
                 f"<td align='left' dir='rtl' style='{weight}font-size:{size}'>{value}</td>"
                 f"<td align='right' dir='rtl' style='{weight}font-size:{size}'>{label}</td></tr></table>")
@@ -442,9 +467,9 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
                 out += row("الكمية", escape(line.qty))
             else:
                 out += row(f"{escape(line.qty)} &#215; {fmt(line.price)}", fmt(line.total))
-                if line.discount is not None:
+                if line.discount:
                     out += row("الخصم", fmt(line.discount))
-                if line.tax_amount is not None:
+                if line.tax_amount:
                     out += row("الضريبة", fmt(line.tax_amount))
     if doc.totals:
         out += rule()
@@ -647,9 +672,23 @@ def _page_number_document(shop, doc, shape, width_px, index, pages):
     # Use the same logical 96-DPI document layout as the rest of the sheet.
     # QPainter point-sized fonts on a high-resolution printer are device-DPI sized
     # before the existing painter scale and would scale a second time.
-    text = escape(f"{doc.number}  |  {index + 1} / {pages}")
+    text = escape(f"{doc.number}  |  صفحة {index + 1} من {pages}")
     html = _shell(f"<div dir='ltr' align='center' style='font-size:{_pt(shape, 8.5)};"
                   f"color:{MUTED}'>{text}</div>")
+    return _layout(html, shop, shape, width_px)
+
+
+def _continuation_head(shop, doc, shape, width_px):
+    """Pages after the first carry a compact header: shop, document title, number and date."""
+    shop = _agreement_identity(shop, doc)
+    html = _shell(
+        f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'><tr>"
+        f"<td align='left' valign='middle' dir='rtl' style='color:{BLUE};font-weight:bold;"
+        f"font-size:{_pt(shape, 10)}'>{escape(doc.title)} "
+        f"<span style='color:{INK}'>{escape(doc.number)}</span> "
+        f"<span style='color:{MUTED};font-size:{_pt(shape, 8.5)}'>{escape(doc.date)}</span></td>"
+        f"<td align='right' valign='middle' dir='rtl' style='font-weight:bold;color:{INK};"
+        f"font-size:{_pt(shape, 10)}'>{escape(shop.name)}</td></tr></table>" + _band(BLUE, 1.0) + _gap(4))
     return _layout(html, shop, shape, width_px)
 
 
@@ -683,7 +722,9 @@ def _page_documents(shop, doc, shape, width_px, height_px):
     body = page_body(body_h)
     if not shape.roll and body.pageCount() > 1:
         numbering = _page_number_document(shop, doc, shape, width_px, 0, body.pageCount())
-        body_h = max(60.0, body_h - numbering.size().height() - 4)
+        head = _continuation_head(shop, doc, shape, width_px)
+        # Every page reserves the continuation header, so pagination is the same whichever page draws it.
+        body_h = max(60.0, body_h - numbering.size().height() - 4 - head.size().height())
         body = page_body(body_h)
     return body, foot, body_h
 
@@ -694,14 +735,21 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
     body, foot, body_h = _page_documents(shop, doc, shape, width_px, height_px)
     pages = max(1, body.pageCount())
     indices = range(pages) if page_index is None else range(page_index, min(page_index + 1, pages))
+    head = _continuation_head(shop, doc, shape, width_px) if pages > 1 and not shape.roll else None
+    head_h = head.size().height() if head else 0
     for index in indices:
         if index and new_page and page_index is None:
             new_page()
         painter.save()
-        painter.setClipRect(QRectF(0, 0, width_px, body_h))
-        painter.translate(0, -index * body_h)
+        top = head_h if index else 0
+        painter.setClipRect(QRectF(0, top, width_px, body_h))
+        painter.translate(0, top - index * body_h)
         body.drawContents(painter, QRectF(0, index * body_h, width_px, body_h))
         painter.restore()
+        if head and index:
+            painter.save()
+            head.drawContents(painter)
+            painter.restore()
         if foot:
             painter.save()
             painter.translate(0, height_px - foot.size().height())
@@ -710,7 +758,7 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
         if not shape.roll and pages > 1:
             painter.save()
             numbering = _page_number_document(shop, doc, shape, width_px, index, pages)
-            painter.translate(0, body_h + 2)
+            painter.translate(0, head_h + body_h + 2)
             numbering.drawContents(painter)
             painter.restore()
     return pages

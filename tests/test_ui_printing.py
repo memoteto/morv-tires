@@ -325,7 +325,7 @@ class SaleDocumentTest(unittest.TestCase):
                 body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
                 self.assertEqual(body.pageCount(), pages)
                 self.assertLessEqual(footer.size().height() + 2, height - body_h)
-                self.assertIn(f"{index + 1} / {pages}", footer.toPlainText())
+                self.assertIn(f"صفحة {index + 1} من {pages}", footer.toPlainText())
                 self.assertFalse(print_doc.preview_image(_shop(), doc, shape, page_index=index).isNull())
 
     def test_every_page_of_a_long_invoice_carries_the_number_page_count_and_column_headings(self):

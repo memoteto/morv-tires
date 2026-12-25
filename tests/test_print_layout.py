@@ -1,0 +1,165 @@
+"""Printed sale layout: tax basis, totals order, hidden zero rows, adjacent totals, continuation header."""
+import os
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests.qt_app import get_app, require_qt
+
+
+def _shop(**kw):
+    from morv.infra.shop import Shop
+    base = dict(name="مورف للإطارات", phone="01000000000", address="المنصورة", paper="a4")
+    base.update(kw)
+    return Shop(**base)
+
+
+def _sale(**kw):
+    from morv.infra.sale_view import SaleLineView, SaleView
+    base = dict(id=1, number="S-2026-000154", customer_name="أحمد محمود", sale_date="2026-11-23",
+                subtotal=2000, line_discount=0, invoice_discount=0, total=2000, odometer=None,
+                vehicle_plate="", payments=(("cash", 2000, 2000, None),),
+                lines=(SaleLineView(1, "إطار", 2, 1000, 0, 0, 2000),), returned=0, returns=(),
+                recorded_at="2026-11-23 10:00:00")
+    base.update(kw)
+    return SaleView(**base)
+
+
+def _taxed(**kw):
+    from morv.infra.sale_view import SaleLineView
+    line = SaleLineView(1, "إطار", 1, 1000, 0, 0, 1000, "standard", 1400, 123, True)
+    base = dict(tax_enabled=True, prices_tax_inclusive=True, tax_total=123, lines=(line,), subtotal=1000,
+                total=1000, payments=(("cash", 1000, 1000, None),))
+    base.update(kw)
+    return _sale(**base)
+
+
+def _labels(doc):
+    return [label for label, _ in doc.totals], [label for label, _ in doc.payment_details]
+
+
+@require_qt()
+class SaleDocumentFiguresTest(unittest.TestCase):
+    def setUp(self):
+        get_app()
+
+    def test_a_tax_invoice_states_whether_prices_include_tax(self):
+        from morv.ui import printing
+        info = dict(printing.sale_document(_taxed(), _shop()).info)
+        self.assertEqual("شامل الضريبة", info["أسعار الأصناف"])
+        info = dict(printing.sale_document(_taxed(prices_tax_inclusive=False), _shop()).info)
+        self.assertEqual("غير شامل الضريبة", info["أسعار الأصناف"])
+        self.assertNotIn("أسعار الأصناف", dict(printing.sale_document(_sale(), _shop()).info))
+
+    def test_a_zero_discount_row_is_hidden_with_or_without_tax(self):
+        from morv.ui import printing
+        for sale in (_sale(), _taxed()):
+            totals, _ = _labels(printing.sale_document(sale, _shop()))
+            self.assertNotIn("الخصم", totals)
+        totals, _ = _labels(printing.sale_document(_sale(invoice_discount=100, total=1900), _shop()))
+        self.assertIn("الخصم", totals)
+
+    def test_tax_totals_run_before_discount_then_base_then_vat_then_final(self):
+        from morv.ui import printing
+        sale = _taxed(invoice_discount=100, total=900, tax_total=110)
+        totals, _ = _labels(printing.sale_document(sale, _shop()))
+        self.assertEqual(["الإجمالي قبل الخصم", "الخصم", "الإجمالي قبل الضريبة", "ضريبة القيمة المضافة",
+                          "الإجمالي شامل القيمة المضافة"], totals)
+
+    def test_paid_then_remaining_then_old_goods_then_the_methods(self):
+        from morv.ui import printing
+        old = (("battery", "بطارية قديمة", 1, 300),)
+        _, payments = _labels(printing.sale_document(
+            _sale(payments=(("cash", 1700, 1700, None),), old_goods=old), _shop()))
+        self.assertEqual(["المبلغ المسدد", "قديم مستلم (من المستحق)", "نقدي"], payments)
+        _, payments = _labels(printing.sale_document(
+            _sale(payments=(("cash", 1200, 1200, None), ("credit", 800, None, None))), _shop()))
+        self.assertEqual(["المبلغ المسدد", "المتبقي عند الفاتورة"], payments[:2])
+        doc = printing.sale_document(_sale(payments=(("cash", 1200, 1200, None), ("credit", 800, None, None))),
+                                     _shop())
+        self.assertEqual("12.00", dict(doc.payment_details)["المبلغ المسدد"])
+        self.assertEqual("8.00", dict(doc.payment_details)["المتبقي عند الفاتورة"])
+
+    def test_a_plain_cash_sale_shows_no_old_goods_or_remaining_rows(self):
+        from morv.ui import printing
+        _, payments = _labels(printing.sale_document(_sale(), _shop()))
+        self.assertEqual([], payments)
+
+
+@require_qt()
+class SheetAndRollLayoutTest(unittest.TestCase):
+    def setUp(self):
+        get_app()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.enterContext(patch.dict(os.environ, {"MORV_DATA_DIR": str(self.tmp)}))
+
+    def doc(self, **kw):
+        from morv.ui import printing
+        return printing.sale_document(_taxed(**kw), _shop())
+
+    def test_price_and_quantity_sit_centred_under_their_headings_and_amounts_never_split(self):
+        from morv.ui import print_doc
+        html = print_doc._lines_table(self.doc(), print_doc.SHAPES["a4"])
+        cells = re.findall(r"<td align='(\w+)' dir='ltr' style='padding:4px(;white-space:nowrap)?'>([^<]*)</td>",
+                           html)
+        by_text = {text: (align, bool(nowrap)) for align, nowrap, text in cells}
+        self.assertEqual(("center", True), by_text["10.00"])
+        self.assertEqual(("center", True), by_text["1"])
+        self.assertTrue(by_text["1.23"][1], "a tax amount may not wrap")
+
+    def test_a_zero_adjustment_prints_as_a_dash_in_the_tax_columns(self):
+        from morv.ui import print_doc
+        html = print_doc._lines_table(self.doc(), print_doc.SHAPES["a4"])
+        self.assertIn(">—<", html)
+        self.assertNotIn(">0.00<", html)
+
+    def test_the_totals_block_is_as_wide_as_its_content_not_half_the_page(self):
+        from morv.ui import print_doc
+        shape = print_doc.SHAPES["a4"]
+        html = print_doc._totals_block(self.doc(), shape)
+        box = int(re.search(r"<td width='(\d+)'><table", html).group(1))
+        self.assertLess(box, print_doc.content_px(shape)[0] * 0.55)
+
+    def test_a_roll_hides_a_zero_discount_and_stacks_a_long_value_under_its_label(self):
+        from morv.ui import print_doc
+        long_name = "شركة النيل الكبرى للنقل والتوزيع وخدمات الأسطول فرع المنصورة الجديدة"
+        doc = self.doc(customer_name=long_name)
+        html = print_doc.body_html(_shop(), doc, print_doc.SHAPES["r58"])
+        self.assertNotIn(">الخصم<", html)
+        self.assertNotIn("الخصم</td>", html.replace("الإجمالي قبل الخصم</td>", ""))
+        self.assertRegex(html, r"<div dir='rtl' style='color:#4B5563;font-size:[\d.]+pt'>العميل</div>"
+                               r"<div dir='rtl' style='font-size:[\d.]+pt'>" + long_name)
+
+    def test_a_long_sheet_carries_a_compact_header_and_page_x_of_y_on_each_continuation_page(self):
+        from morv.ui import print_doc, printing
+        from morv.infra.sale_view import SaleLineView
+        lines = tuple(SaleLineView(n, f"صنف رقم {n}", 1, 100, 0, 0, 100) for n in range(1, 90))
+        doc = printing.sale_document(_sale(lines=lines, subtotal=8900, total=8900,
+                                           payments=(("cash", 8900, 8900, None),)), _shop())
+        shape = print_doc.SHAPES["a4"]
+        width, height = print_doc.content_px(shape)
+        body, _foot, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+        head = print_doc._continuation_head(_shop(), doc, shape, width)
+        text = head.toPlainText()
+        for part in ("فاتورة بيع", doc.number, "مورف للإطارات"):
+            self.assertIn(part, text)
+        pages = body.pageCount()
+        self.assertGreater(pages, 1)
+        self.assertLessEqual(body_h + head.size().height(), height)
+        self.assertIn("<thead>", print_doc._lines_table(doc, shape))
+        first = print_doc.preview_image(_shop(), doc, shape, page_index=0)
+        second = print_doc.preview_image(_shop(), doc, shape, page_index=1)
+
+        def ink_rows(image, rows):
+            return sum(1 for y in range(rows) for x in range(0, image.width(), 2)
+                       if image.pixelColor(x, y).lightness() < 200)
+        self.assertGreater(ink_rows(second, int(head.size().height())), 50)
+        self.assertGreater(ink_rows(first, 40), 50)
+
+
+if __name__ == "__main__":
+    unittest.main()
