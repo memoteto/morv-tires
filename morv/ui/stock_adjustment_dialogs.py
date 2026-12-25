@@ -31,7 +31,10 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         for iid, code, name, on_hand in stock_adjustments.stocked_items(session.con):
             self.names[iid] = name
             self.item.addItem(f"{name} · {code} · الرصيد {on_hand}", iid)
-        if item_id is not None and self.item.findData(item_id) >= 0:
+        stopped = item_id is not None and self.item.findData(item_id) < 0
+        if stopped:
+            self.item.clear()       # an item that cannot be listed never turns into the first one left
+        elif item_id is not None:
             self.item.setCurrentIndex(self.item.findData(item_id))
         self.direction = QComboBox()
         self.direction.addItem("عجز أو تلف", "loss")
@@ -65,7 +68,9 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self.post_btn.setEnabled(False)
         self.date.textChanged.connect(self._invalidate)
         self.reason.textChanged.connect(self._invalidate)
-        if not self.item.count():
+        if stopped:
+            self.notice.show_message("الصنف موقوف؛ فعّله أولًا من الأصناف ثم أعد تسوية جرده")
+        elif not self.item.count():
             self.notice.show_message("لا توجد أصناف مخزّنة.")
 
     def _direction_changed(self):

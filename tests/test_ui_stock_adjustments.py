@@ -59,6 +59,21 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         dlg.save()
         self.assertEqual(dlg.saved.loss_total, 100000)
 
+    def test_a_stopped_item_never_opens_the_dialog_on_another_item(self):
+        from morv.infra import items
+        items.set_active(self.con, self.admin, self.tire, False)         # stopping an item with stock is allowed
+        dlg = self.dialog(self.tire)
+        self.assertIsNone(dlg.item.currentData())                          # not the first item that is left
+        self.assertIn("موقوف", dlg.notice.text())
+        dlg.reason.setText("جرد شهري")
+        dlg.add_line()
+        dlg.review()
+        self.assertEqual(dlg.lines, [])
+        self.assertFalse(dlg.post_btn.isEnabled())
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM stock_adjustments").fetchone()[0], 0)
+
     def test_review_without_the_cost_right_shows_no_cost_figure_but_still_posts(self):
         from morv.infra import users
         from morv.ui.session import Session
