@@ -2,9 +2,13 @@
 import os
 import shutil
 import tempfile
+import sqlite3
 import unittest
+import unittest.mock
+from datetime import date
 from pathlib import Path
 
+from morv.core import eir
 from morv.infra import (customer_receipts, inventory, items, opening_balances, purchase_returns, purchase_view, reports,
                         supplier_statement, treasury, users)
 from morv.infra.db.bootstrap import open_main_db
@@ -102,3 +106,207 @@ class LegacyCodeBarcodeTwinTest(unittest.TestCase):
         first_again.barcode = "THIRD-1"
         with self.assertRaisesRegex(items.ItemError, "الباركود مطابق لكود الصنف"):
             items.update(self.con, self.admin, first_again)
+
+
+from morv.core.old_goods import OldGoodsError
+from morv.infra import (dashboard_view, installment_report, installment_view, installments, interest_review, ledger, old_goods,
+                        party_account, settings)
+from morv.infra.installments import ContractError
+from tests import test_defective_stage2b, test_installment_payments, test_old_goods
+
+
+class _InstalmentBase(unittest.TestCase):
+    PaymentTest = test_installment_payments.PaymentTest
+    setUp, tearDown, pay, balance = PaymentTest.setUp, PaymentTest.tearDown, PaymentTest.pay, PaymentTest.balance
+
+    def reverse(self, payment, key="rev-ip-0001", reason="خطأ في الإدخال", by=None):
+        return installments.reverse_payment(self.con, by or self.admin, request_key=key, payment_id=payment.id,
+                                            reason=reason)
+
+
+class InstalmentCollectionReversalTest(_InstalmentBase):
+    def paid_total(self):
+        return sum(r[0] for r in self.con.execute("SELECT sum(amount) FROM installment_line_events GROUP BY row_id"))
+
+    def test_the_reversal_undoes_the_collection_without_touching_the_receipt(self):
+        first = self.pay()
+        receipt = tuple(self.con.execute("SELECT * FROM installment_payments WHERE id=?", (first.id,)).fetchone())
+        cash, receivable = self.balance("1110"), self.balance("1320")
+        done = self.reverse(first)
+        self.assertEqual((self.balance("1110"), self.balance("1320")), (cash - first.amount, receivable + first.amount))
+        self.assertEqual(tuple(self.con.execute("SELECT * FROM installment_payments WHERE id=?", (first.id,)).fetchone()),
+                         receipt)
+        self.assertEqual(sum(r[4] for r in installments.remaining_rows(self.con, self.contract.id)),
+                         sum(r[2] for r in self.rows) + self.con.execute(
+                             "SELECT coalesce(sum(tax), 0) FROM installment_rows WHERE contract_id=?",
+                             (self.contract.id,)).fetchone()[0])
+        view = installment_view.collection_view(self.con, self.contract.id, "2026-11-14")
+        self.assertEqual(sum(r.paid for r in view.rows), 0)
+        self.assertEqual(self.paid_total(), 0)
+        self.assertTrue(done.number.startswith("IPR-"))
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("DELETE FROM installment_payment_reversals")
+
+    def test_a_second_reversal_a_changed_replay_and_a_missing_right_are_refused(self):
+        first = self.pay()
+        self.reverse(first)
+        with self.assertRaisesRegex(ContractError, "معكوس سابقًا"):
+            self.reverse(first, key="rev-ip-0002")
+        self.assertTrue(self.reverse(first).replayed)
+        with self.assertRaisesRegex(ContractError, "بمحتوى مختلف"):
+            self.reverse(first, reason="سبب آخر")
+        second = self.pay()
+        with self.assertRaisesRegex(ContractError, "صلاحية"):
+            self.reverse(second, key="rev-ip-0003", by=self.cashier)
+        with self.assertRaisesRegex(ContractError, "سبب"):
+            self.reverse(second, key="rev-ip-0004", reason=" ")
+        with self.assertRaisesRegex(ContractError, "غير موجود"):
+            installments.reverse_payment(self.con, self.admin, request_key="rev-ip-0005", payment_id=999,
+                                         reason="خطأ")
+
+    def test_an_earlier_collection_can_be_reversed_while_a_later_one_stays(self):
+        first = self.pay()
+        second = self.pay(amount=self.rows[1][2], payment_date="2026-11-20")
+        self.reverse(first)
+        left = {r[1]: r[4] for r in installments.remaining_rows(self.con, self.contract.id)}
+        self.assertIn(1, left)
+        self.assertNotIn(2, left)
+        self.assertEqual(second.amount, self.rows[1][2])
+
+    def test_a_collection_whose_cash_has_left_the_drawer_is_refused_and_writes_nothing(self):
+        first = self.pay()
+        expense = self.con.execute("SELECT code FROM accounts WHERE code LIKE '5%' AND postable=1 ORDER BY code LIMIT 1").fetchone()[0]
+        self.con.execute("BEGIN")
+        ledger.post_entry(self.con, self.admin, "2026-11-15", "treasury_movement", 990, "سحب وهمي",
+                          [(expense, self.balance("1110"), 0), ("1110", 0, self.balance("1110"))])
+        self.con.execute("COMMIT")
+        before = self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0]
+        with self.assertRaisesRegex(ContractError, "رصيد الحساب"):
+            self.reverse(first)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0], before)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_payment_reversals").fetchone()[0], 0)
+
+    def test_reports_and_the_account_follow_the_reversal_on_its_own_date(self):
+        first = self.pay()
+        today = date.today().isoformat()
+        self.reverse(first)
+        aging = reports.installment_aging
+        self.assertLess(aging(self.con, "2026-11-30").rows[-1][1][-1], aging(self.con, today).rows[-1][1][-1])
+        collections = reports.collections(self.con, "2026-11-01", today)
+        self.assertIn("يطابق الدفتر", collections.subtitle)
+        by_day = {row[0]: row[2] for kind, row in collections.rows if kind == "line"}
+        self.assertEqual((by_day["2026-11-14"], by_day[today]), (first.amount, -first.amount))
+        efficiency = installment_report.efficiency(self.con, "2026-11-01", today)
+        self.assertEqual(efficiency.all_paid, 0)
+        self.assertIn("يطابق الدفتر", reports.installment_efficiency(self.con, "2026-11-01", today).subtitle)
+        page = party_account.page(self.con, self.admin, "customer", self.cust)
+        self.assertEqual(page.metrics[1], self.balance("1320"))
+        kinds = {r.kind: r for r in page.records}
+        self.assertTrue(kinds["installment_receipt"].reversed)
+        self.assertEqual(kinds["installment_receipt_reversal"].variant, "reversal")
+        self.assertEqual(customer_receipts.installment_balance(self.con, self.cust), self.balance("1320"))
+
+    def test_a_reversed_receipt_is_not_offered_for_sending(self):
+        first = self.pay()
+        self.pay()
+        self.reverse(first)
+        listed = installment_view.payment_receipts(self.con, self.admin, self.contract.id)
+        self.assertEqual([r.id for r in listed], [first.id + 1])
+
+
+class OldGoodsSaleReversalTest(unittest.TestCase):
+    OldGoodsTest = test_old_goods.OldGoodsTest
+    setUp, tearDown, bal, sell = OldGoodsTest.setUp, OldGoodsTest.tearDown, OldGoodsTest.bal, OldGoodsTest.sell
+
+    def resell(self, price=2500, key="og-sale-0001"):
+        self.sell()
+        held = old_goods.stock(self.con)[0]
+        return held, old_goods.sell(self.con, self.admin, request_key=key, lines=[(held.id, 1, price)], method="cash",
+                                    sale_date="2026-11-15")
+
+    def test_the_reversal_mirrors_the_entry_and_puts_the_item_back_on_the_shelf(self):
+        held, done = self.resell()
+        stock_before_sale = (self.bal("1420"), old_goods.totals(self.con)["value"])
+        self.assertEqual(old_goods.stock(self.con), [])
+        cash = self.bal("1110")
+        rev = old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0001", sale_id=done.id, reason="خطأ")
+        self.assertEqual((self.bal("4150"), self.bal("5130"), self.bal("1420"), self.bal("1110")),
+                         (0, 0, held.value, cash - done.total))
+        shelf = old_goods.stock(self.con)
+        self.assertEqual([(r.id, r.qty, r.value) for r in shelf], [(held.id, held.qty, held.value)])
+        self.assertTrue(rev.number.startswith("OGR-"))
+        self.assertEqual(stock_before_sale[0], 0)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("UPDATE old_goods_sale_reversals SET reason='x'")
+
+    def test_a_second_reversal_and_a_changed_replay_are_refused_and_it_can_be_resold_once(self):
+        held, done = self.resell()
+        old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0001", sale_id=done.id, reason="خطأ")
+        with self.assertRaisesRegex(OldGoodsError, "معكوس سابقًا"):
+            old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0002", sale_id=done.id, reason="خطأ")
+        self.assertTrue(old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0001", sale_id=done.id,
+                                               reason="خطأ").replayed)
+        with self.assertRaisesRegex(OldGoodsError, "بمحتوى مختلف"):
+            old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0001", sale_id=done.id, reason="غيره")
+        again = old_goods.sell(self.con, self.admin, request_key="og-sale-0009", lines=[(held.id, 1, 2600)],
+                               method="cash", sale_date="2026-11-16")
+        self.assertEqual((again.total, again.cost_total), (2600, held.value))
+        self.assertEqual(old_goods.stock(self.con), [])
+
+    def test_rights_and_missing_documents_are_checked(self):
+        _held, done = self.resell()
+        with self.assertRaisesRegex(OldGoodsError, "صلاحية"):
+            old_goods.reverse_sale(self.con, None, request_key="og-rev-0003", sale_id=done.id, reason="خطأ")
+        with self.assertRaisesRegex(OldGoodsError, "غير موجود"):
+            old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0004", sale_id=999, reason="خطأ")
+        with self.assertRaisesRegex(OldGoodsError, "سبب"):
+            old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0005", sale_id=done.id, reason="")
+
+    def test_the_old_item_can_be_given_back_to_the_customer_once_its_resale_is_reversed(self):
+        held, done = self.resell()
+        sale_id = self.con.execute("SELECT sale_id FROM sale_trade_ins WHERE id=?", (held.id,)).fetchone()[0]
+        self.assertFalse(old_goods.return_choice(self.con, sale_id)[1])
+        old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0006", sale_id=done.id, reason="خطأ")
+        self.assertTrue(old_goods.return_choice(self.con, sale_id)[1])
+
+    def test_vat_and_the_dashboard_follow_the_reversal(self):
+        self.sell()
+        settings.put(self.con, "tax.enabled", "1")
+        held = old_goods.stock(self.con)[0]
+        done = old_goods.sell(self.con, self.admin, request_key="og-sale-0003", lines=[(held.id, 1, 2280)],
+                              method="cash", sale_date="2026-11-15")
+        today = date.today().isoformat()
+        old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0007", sale_id=done.id, reason="خطأ")
+        self.assertEqual(self.bal("2350"), 0)
+        table = reports.vat(self.con, "2026-11-01", today)
+        lines = {row[0]: row[1] for kind, row in table.rows if kind == "line"}
+        self.assertEqual(lines["ضريبة بيع القديم"], 0)
+        self.assertNotIn("لا يطابق", table.subtitle)
+        days = dashboard_view._sales_days(self.con, "2026-11-15", today)
+        self.assertEqual((sum(v[0] for v in days.values()), sum(v[1] for v in days.values())), (0, 0))
+        self.assertEqual(days["2026-11-15"], (2280, 1))
+
+
+class DefectiveReturnListNameTest(test_defective_stage2b.Base):
+    def test_the_supplier_return_list_names_the_item_as_the_purchase_line_did(self):
+        before = purchase_returns.returnable_defective(self.con, self.sup)[0][2]
+        self.con.execute("UPDATE items SET name = 'اسم جديد بعد الترحيل'")
+        after = purchase_returns.returnable_defective(self.con, self.sup)[0][2]
+        self.assertEqual(after, before)
+        self.assertNotEqual(after, "اسم جديد بعد الترحيل")
+
+
+class UnpriceableContractStaysBlockedTest(_InstalmentBase):
+    def test_a_contract_whose_interest_cannot_be_computed_is_blocked_with_a_reason_and_never_posted(self):
+        today = date.today().isoformat()
+        with unittest.mock.patch.object(eir, "calculate", side_effect=eir.EirError("جدول لا يُحتسب")):
+            items = interest_review.review(self.con, today)
+            blocked = [i for i in items if i.contract_id == self.contract.id]
+            self.assertTrue(blocked)
+            self.assertTrue(all(i.status == interest_review.BLOCKED and i.amount is None and i.reason
+                                for i in blocked))
+            result = interest_review.post_ready(self.con, self.admin, items)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
+        self.assertEqual(result.posted, 0)

@@ -100,7 +100,7 @@ def collection_view(con: sqlite3.Connection, contract_id: int, today: str | None
         raise LookupError("العقد غير موجود")
     number, sale_number, cust_name, cust_mobile, nid, months, instalments_total = head
     raw = con.execute(
-        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_line_events l "
         "WHERE l.row_id = r.id), 0), coalesce((SELECT sum(a.amount) FROM installment_return_allocations a "
         "WHERE a.row_id=r.id),0) FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)
     ).fetchall()
@@ -221,7 +221,8 @@ def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
             raise ReceiptError("نطاق سجل التحصيل غير صالح")
         from morv.infra.party_ledger import _dates
         start, end = _dates(start, end)
-        where, params = ["contract_id=?"], [contract_id]
+        where, params = ["contract_id=?", "NOT EXISTS (SELECT 1 FROM installment_payment_reversals v "
+                         "WHERE v.payment_id=installment_payments.id)"], [contract_id]
         if start:
             where.append("payment_date>=?")
             params.append(start)
@@ -294,7 +295,7 @@ _NET = "(r.amount + r.tax - coalesce(canc.amt, 0) - coalesce(paid.amt, 0))"
 _DUE = "(r.amount + r.tax - coalesce(canc.amt, 0))"
 
 _AGG_CTE = f"""
-WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_payment_lines GROUP BY row_id),
+WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_line_events GROUP BY row_id),
 canc AS (SELECT row_id, sum(amount) AS amt FROM installment_return_allocations GROUP BY row_id),
 back AS (SELECT contract_id, sum(principal) AS principal
          FROM installment_return_adjustments GROUP BY contract_id),

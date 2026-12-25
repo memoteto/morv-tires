@@ -62,6 +62,10 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 if doc.party_id != party_id:
                     raise ValueError("المستند لا يخص هذا الحساب")
                 return return_table(doc), print_doc.a4_identity(shop_data)
+            if kind == "installment_receipt_reversal":
+                raise ValueError("مستند عكس التحصيل يُعرض من سجل الحساب؛ افتح الإيصال الأصلي")
+            if kind == "installment_receipt" and record.reversed:
+                raise ValueError("التحصيل معكوس؛ لا يُعرض إيصاله كمستند ساري")
             if kind == "installment_receipt":
                 doc = installment_view.payment_receipt(session.con, session.user, identity)
                 if doc.customer_id != party_id:

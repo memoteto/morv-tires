@@ -113,6 +113,7 @@ FEATURE_SLOT = {
     "inventory.defective.sell": "record_actions",
     "inventory.defective.supplier_return": "record_actions",
     "inventory.old_goods.sell": "record_actions",
+    "inventory.old_goods.history": "page_actions",
     "pos.trade_in.receive": "invoice_fields",
     "sale.return.old_goods": "dialog_fields",
 }

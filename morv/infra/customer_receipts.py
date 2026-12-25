@@ -60,12 +60,20 @@ def customer_balance(con: sqlite3.Connection, customer_id: int) -> int:
 
 def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
     """Instalment receivable the customer owes on 1320, attributed from each ledger line's source document."""
+    # Historical fixtures built before the reversal tables have no reversal entries to attribute.
+    reversals = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='installment_payment_reversals'").fetchone() is not None
+    reversal_join = ("LEFT JOIN installment_payment_reversals pv ON e.source_type = 'installment_payment_reversal' "
+                     "AND pv.id = e.source_id LEFT JOIN installment_payments pp ON pp.id = pv.payment_id "
+                     if reversals else "")
+    contract = "coalesce(p.contract_id, pp.contract_id)" if reversals else "p.contract_id"
     return con.execute(
         "SELECT coalesce(sum(l.debit - l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
         "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
         "LEFT JOIN installment_contracts c ON e.source_type = 'installment_contract' AND c.id = e.source_id "
         "LEFT JOIN installment_payments p ON e.source_type = 'installment_payment' AND p.id = e.source_id "
-        "LEFT JOIN installment_contracts pc ON pc.id = p.contract_id "
+        + reversal_join +
+        "LEFT JOIN installment_contracts pc ON pc.id = " + contract + " "
         "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
         "LEFT JOIN sales rs ON rs.id = r.sale_id "
         "WHERE l.account_code = '1320' AND e.status = 'posted' "
