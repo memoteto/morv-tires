@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from morv.core import eir
 from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
@@ -136,6 +137,12 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
             raise ContractError(str(e)) from e
         if terms.rows[0].due_date < day:
             raise ContractError("تاريخ أول قسط قبل تاريخ العقد")
+        # A schedule the interest engine cannot price would be accepted here and blocked for ever there.
+        try:
+            eir.calculate(terms.financed, day, [(row.due_date, row.amount) for row in terms.rows])
+        except eir.EirError as e:
+            raise ContractError("لا تُحسب الفائدة الفعلية لهذا الجدول: القسط الأول بتاريخ العقد يغطي المبلغ الممول كله؛ "
+                                "أجّل أول قسط أو عدّل المقدم أو النسبة أو عدد الأشهر") from e
         customer = con.execute("SELECT active,national_id,address,work_place,credit_limit FROM customers WHERE id=?",
                                (sale[4],)).fetchone()
         if not customer or not customer[0]:
