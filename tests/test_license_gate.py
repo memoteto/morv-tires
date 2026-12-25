@@ -106,11 +106,25 @@ class LicenseWriteGateTest(unittest.TestCase):
             open_db(missing_db, create=True, license_gate=self.gate)
         self.assertFalse(missing_db.exists())
 
+    def test_failure_scope_writes_only_the_marker_and_the_run_row_after_expiry(self):
+        from morv.infra import backup, settings
+        from morv.infra.db.connection import _license_maintenance, transaction
+        self.expire()
+        backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertEqual(1, self.con.execute("SELECT count(*) FROM backup_runs WHERE status='failed'").fetchone()[0])
+        with _license_maintenance(self.con, "backup_failure"):
+            with transaction(self.con):
+                for sql in ("UPDATE items SET price_retail=0", "INSERT INTO audit_log (action) VALUES ('x')",
+                            "UPDATE backup_runs SET status='ok'", "DELETE FROM backup_runs"):
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        self.con.execute(sql)
+
     def test_maintenance_cannot_admit_business_transaction(self):
         from morv.infra.db.connection import NestedTransaction, _license_maintenance
         before = list(self.con.iterdump())
         self.expire()
-        for scope in ("login", "password", "backup_record", "backup_setting", "preference"):
+        for scope in ("login", "password", "backup_record", "backup_setting", "backup_failure", "preference"):
             with _license_maintenance(self.con, scope):
                 with self.assertRaises(sqlite3.DatabaseError):
                     self.con.execute("UPDATE items SET price_retail=0")

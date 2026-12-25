@@ -395,7 +395,10 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
         else:
             shown = str(e)
         result = BackupResult(False, None, 0, "", shown)
-        _record(con, "backup", kind, started, result, username)
+        if closing:
+            _record_closing_failure(con, kind, started, result, username)
+        else:
+            _record(con, "backup", kind, started, result, username)
         raise BackupError(shown if closing else f"فشلت النسخة الاحتياطية: {e}") from e
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
@@ -403,10 +406,21 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     return result
 
 
+def _record_closing_failure(con, kind, started, result: BackupResult, username=None) -> None:
+    """The failed row and the retry marker commit together; if the pair fails the marker alone still lands."""
+    try:
+        with _license_maintenance(con, "backup_failure"):
+            with transaction(con):
+                settings.put(con, _CLOSING_FAILED_AT, _now_s())
+                _record_run(con, "backup", kind, started, result, username)
+    except sqlite3.Error:
+        _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())      # The retry must survive a failed row
+        raise
+
+
 def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
     """Records an unfinished closing backup: the health check shows it and the next start retries."""
-    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())  # First: the retry must survive a failed row
-    _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
+    _record_closing_failure(con, "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:

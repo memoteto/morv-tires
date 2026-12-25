@@ -18,7 +18,8 @@ _READ_NO_ARGUMENT = frozenset(("database_list", "user_version", "schema_version"
 
 
 # Fixed infrastructure statements only; no business table is admitted.
-MAINTENANCE_SCOPES = frozenset(("login", "password", "backup_record", "backup_setting", "preference"))
+MAINTENANCE_SCOPES = frozenset(("login", "password", "backup_record", "backup_setting", "backup_failure",
+                                "preference"))
 
 
 def _maintenance_authorize(scope, action, table, column, database, source) -> int:
@@ -34,9 +35,11 @@ def _maintenance_authorize(scope, action, table, column, database, source) -> in
                    or (action == sqlite3.SQLITE_INSERT and table == "audit_log"))
     elif scope == "backup_record":
         allowed = action == sqlite3.SQLITE_INSERT and table == "backup_runs"
-    elif scope in ("backup_setting", "preference"):
+    elif scope in ("backup_setting", "backup_failure", "preference"):
         allowed = table == "settings" and (action == sqlite3.SQLITE_INSERT or
                                            (action == sqlite3.SQLITE_UPDATE and column in ("value", "updated_at")))
+        # A failed closing copy and its retry marker are one unit, so the run row may join the setting write
+        allowed = allowed or (scope == "backup_failure" and action == sqlite3.SQLITE_INSERT and table == "backup_runs")
         # A preference change is audited with the setting; nothing else may be written to the trail here
         allowed = allowed or (scope == "preference" and action == sqlite3.SQLITE_INSERT and table == "audit_log")
     return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY

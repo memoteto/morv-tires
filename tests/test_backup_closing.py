@@ -181,9 +181,41 @@ class ClosingFailureTest(_Closing):
     def test_a_failure_row_that_cannot_be_written_still_leaves_the_retry_marker(self):
         self._morning()
         self._work("Fake Work After The Morning")
-        with mock.patch.object(backup, "_record", side_effect=sqlite3.OperationalError("locked")):
+        with mock.patch.object(backup, "_record_run", side_effect=sqlite3.OperationalError("locked")):
             with self.assertRaises(sqlite3.OperationalError):
                 backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+
+    def _failed_rows(self):
+        return self.con.execute("SELECT count(*) FROM backup_runs WHERE status='failed'").fetchone()[0]
+
+    def test_an_interrupted_failure_note_leaves_neither_the_marker_nor_a_half_row(self):
+        self._morning()
+        rows = self._failed_rows()
+        with mock.patch.object(backup, "_record_run", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                backup.record_closing_failure(self.con)
+        self.assertEqual("", settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertEqual(rows, self._failed_rows())
+        self.assertFalse(self.con.in_transaction)
+
+    def test_a_failure_note_writes_the_marker_and_its_row_together(self):
+        self._morning()
+        rows = self._failed_rows()
+        backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertEqual(rows + 1, self._failed_rows())
+
+    def test_a_failed_closing_copy_cannot_leave_its_row_without_the_retry_marker(self):
+        self._morning()
+        self._work("Fake Work After The Morning")
+        rows = self._failed_rows()
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup, "_put_backup_status", side_effect=SystemExit), \
+                mock.patch.object(backup.log, "warning"):
+            with self.assertRaises(SystemExit):
+                backup.run_scheduled(self.con, closing=True)
+        self.assertEqual(rows + 1, self._failed_rows())
         self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
 
     def test_a_retry_that_fails_again_is_tried_again_at_the_next_start(self):
