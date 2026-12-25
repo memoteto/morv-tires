@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from morv.core import security
-from morv.infra import backup, backup_job, customers, settings, vault
+from morv.infra import backup, backup_job, backup_status, customers, settings, vault
 from tests import test_backup_crypto, test_ui_phase1
 from tests.qt_app import own_widget, require_qt
 from tests.test_backup_crypto import PW
@@ -17,6 +17,10 @@ from tests.test_backup_crypto import PW
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _program_ends(*args, **kwargs):
+    raise SystemExit                    # a thread that ends this way writes nothing more, like a program that exits
 
 
 class _Closing(test_backup_crypto._Device):
@@ -148,6 +152,81 @@ class ClosingFailureTest(_Closing):
         self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
         self.assertNotEqual("danger", backup.health(self.con)[0])
         self.assertEqual(1, len(self._dailies()))
+
+    def _failed_closing(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            backup.run_scheduled(self.con, closing=True)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        return morning
+
+    def _assert_retried_at_start(self, morning):
+        lines = backup.run_scheduled(self.con)             # the program is started again the same day
+        self.assertIn("نسخة الإغلاق", lines)
+        self.assertNotEqual("danger", backup.health(self.con)[0])
+        now = self._dailies()
+        self.assertEqual(1, len(now), "the retried copy replaces the day's daily, it does not add one")
+        self.assertNotEqual(morning.path, now[0].path)
+        self.assertFalse(morning.path.exists())
+        self.assertIn("Fake Work After The Morning", self._names_in(now[0].path))
+        self.assertNotIn("نسخة الإغلاق", backup.run_scheduled(self.con), "a retry that worked is not repeated")
+        self.assertEqual(1, len(self._dailies()))
+
+    def test_a_failed_closing_is_retried_at_the_next_start_of_the_same_day(self):
+        morning = self._failed_closing()
+        self._assert_retried_at_start(morning)
+
+    def test_a_retry_that_fails_again_is_tried_again_at_the_next_start(self):
+        morning = self._failed_closing()
+        with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+                mock.patch.object(backup.log, "warning"):
+            lines = backup.run_scheduled(self.con)
+        self.assertTrue(any(line.startswith("فشلت النسخة اليومية") for line in lines), lines)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self.assertEqual([morning.path], [b.path for b in self._dailies()])
+        self._assert_retried_at_start(morning)
+
+    def test_a_closing_cut_off_at_its_limit_is_retried_at_the_next_start(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        release = threading.Event()
+        self.addCleanup(ClosingJobTest._join_job, self)
+        self.addCleanup(release.set)
+
+        def stuck(con, username=None, *, closing=False, settled=None):
+            release.wait(20)
+            return []
+
+        with mock.patch.object(backup, "run_scheduled", stuck):
+            job = backup_job.ClosingBackup("admin", limit=0.2)
+            job.start()
+            began = time.monotonic()
+            while not job.wait(0.02):
+                self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self._assert_retried_at_start(morning)
+
+    def test_a_closing_job_that_crashed_is_retried_at_the_next_start(self):
+        morning = self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(backup, "run_scheduled", side_effect=RuntimeError("boom internal detail")), \
+                mock.patch.object(backup_job.log, "warning"):
+            job = backup_job.ClosingBackup("admin", limit=5)
+            job.start()
+            job._done.wait(5)
+        self.assertEqual("danger", backup.health(self.con)[0])
+        self._assert_retried_at_start(morning)
+
+    def test_a_start_after_a_good_closing_takes_no_second_copy(self):
+        self._morning()
+        self.assertIn("نسخة الإغلاق", backup.run_scheduled(self.con, closing=True))
+        kept = [b.path for b in self._dailies()]
+        lines = backup.run_scheduled(self.con)
+        self.assertNotIn("نسخة الإغلاق", lines)
+        self.assertNotIn("نسخة يومية", lines)
+        self.assertEqual(kept, [b.path for b in self._dailies()])
 
     def test_an_old_copy_that_cannot_be_deleted_is_harmless(self):
         morning = self._morning()
@@ -323,6 +402,119 @@ class ClosingFlashTest(_Closing):
             level, text = backup.off_device_state(self.con)
         self.assertEqual("warn", level)
         self.assertNotIn("No space", text)
+
+
+class ClosingFlashFailureTest(_Closing):
+    def setUp(self):
+        super().setUp()
+        drive = mock.patch.object(backup, "same_drive_as_data", return_value=False)
+        drive.start()
+        self.addCleanup(drive.stop)
+        self.usb = self.dir / "usb"
+        self.usb.mkdir()
+        settings.put(self.con, "backup.usb_dir", str(self.usb))
+        self.addCleanup(ClosingJobTest._join_job, self)
+
+    def _morning_on_flash(self):
+        self._morning()                                     # the first start of the day also copies to the flash
+        self.assertEqual(("ok", ""), backup.off_device_state(self.con))
+        self.assertEqual(1, len(list(self.usb.glob("*.mtb"))))
+
+    def _assert_shown_as_failed(self):
+        self.assertEqual(("warn", backup._USB_FAILED), backup.off_device_state(self.con))
+        self.assertEqual("warn", backup.health(self.con)[0])
+        lines = backup_status.snapshot(self.con).lines
+        self.assertIn("النسخ الخارجي: " + backup._USB_FAILED, lines)
+        self.assertNotIn("النسخ الخارجي: النسخة المسجّلة موجودة", lines)
+
+    def _hold(self, then):
+        """A stand-in that stays inside the closing job until released; `then` says how it goes on."""
+        entered, release = threading.Event(), threading.Event()
+
+        def held(*args, **kwargs):
+            entered.set()
+            release.wait(20)
+            return then(*args, **kwargs)
+
+        self.addCleanup(release.set)
+        return entered, release, held
+
+    def _closing_cut_off_in(self, entered):
+        job = backup_job.ClosingBackup("admin", limit=30)
+        job.start()
+        self.assertTrue(entered.wait(10), "the job must reach the step under test")
+        job._limit = 0.0                                    # the limit ends while that step is still running
+        began = time.monotonic()
+        while not job.wait(0.02):
+            self.assertLess(time.monotonic() - began, 5, "the wait must end by itself")
+        self.assertTrue(job.timed_out)
+        return job
+
+    def test_a_failed_flash_copy_at_closing_is_retried_at_the_next_start(self):
+        self._morning_on_flash()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(backup.shutil, "copy2", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            lines = backup.run_scheduled(self.con, closing=True)
+        self.assertTrue(any(line.startswith("فشل النسخ إلى الفلاشة") for line in lines), lines)
+        self._assert_shown_as_failed()
+        lines = backup.run_scheduled(self.con)                     # the program is started again the same day
+        self.assertIn("نسخة على الفلاشة", lines)
+        self.assertEqual(("ok", ""), backup.off_device_state(self.con))
+        newest = self._dailies()[0]
+        self.assertEqual(_digest(newest.path), _digest(self.usb / newest.path.name))
+        self.assertNotIn("نسخة على الفلاشة", backup.run_scheduled(self.con), "a retry that worked is not repeated")
+
+    def test_a_flash_retry_that_fails_again_is_tried_again_at_the_next_start(self):
+        self._morning_on_flash()
+        with mock.patch.object(backup.shutil, "copy2", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            backup.run_scheduled(self.con, closing=True)
+            lines = backup.run_scheduled(self.con)
+        self.assertTrue(any(line.startswith("فشل النسخ إلى الفلاشة") for line in lines), lines)
+        self._assert_shown_as_failed()
+        self.assertIn("نسخة على الفلاشة", backup.run_scheduled(self.con))
+        self.assertEqual(("ok", ""), backup.off_device_state(self.con))
+
+    def test_the_closing_limit_ending_during_the_flash_copy_goes_on_record_and_is_retried(self):
+        self._morning_on_flash()
+        self._work("Fake Work After The Morning")
+        entered, release, held = self._hold(_program_ends)
+        with mock.patch.object(backup.shutil, "copy2", held), \
+                mock.patch.object(threading, "excepthook", lambda args: None):
+            job = self._closing_cut_off_in(entered)
+            self._assert_shown_as_failed()
+            release.set()                                   # the program is gone: the copy never finishes
+            self.assertTrue(job._done.wait(10))
+        self._assert_shown_as_failed()
+        lines = backup.run_scheduled(self.con)              # the next start
+        self.assertIn("نسخة على الفلاشة", lines)
+        self.assertEqual(("ok", ""), backup.off_device_state(self.con))
+        newest = self._dailies()[0]
+        self.assertEqual(_digest(newest.path), _digest(self.usb / newest.path.name))
+
+    def test_a_flash_copy_that_still_finishes_after_the_limit_is_not_left_marked_failed(self):
+        self._morning_on_flash()
+        self._work("Fake Work After The Morning")
+        real = backup.shutil.copy2
+        entered, release, held = self._hold(real)
+        with mock.patch.object(backup.shutil, "copy2", held):
+            job = self._closing_cut_off_in(entered)
+            self._assert_shown_as_failed()
+            release.set()
+            self.assertTrue(job._done.wait(10))
+        self.assertEqual(("ok", ""), backup.off_device_state(self.con))
+        newest = self._dailies()[0]
+        self.assertEqual(_digest(newest.path), _digest(self.usb / newest.path.name))
+
+    def test_a_job_still_testing_the_restore_at_the_limit_does_not_blame_the_flash(self):
+        self._morning_on_flash()
+        self._work("Fake Work After The Morning")
+        settings.put(self.con, "backup.last_test_at", "")           # the restore test is due after the flash copy
+        entered, release, held = self._hold(lambda *a, **k: backup.BackupResult(True, None, 0, "", ""))
+        with mock.patch.object(backup, "restore_test", held):
+            job = self._closing_cut_off_in(entered)
+            self.assertEqual(("ok", ""), backup.off_device_state(self.con), "the flash copy was whole already")
+            release.set()
+            self.assertTrue(job._done.wait(10))
 
 
 class ClosingJobTest(_Closing):

@@ -358,7 +358,8 @@ def sale_document(sale, shop) -> print_doc.Document:
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
         lines.append(print_doc.Line(
-            line.item_name, detail, str(line.qty), line.unit_price, line.net_total,
+            line.item_name, detail, str(line.qty), line.unit_price,
+            line.net_total if sale.tax_enabled else line.qty * line.unit_price,
             discount=line.line_discount + line.invoice_share if sale.tax_enabled else None,
             tax_amount=line.tax_amount if sale.tax_enabled else None))
     totals = [("الإجمالي قبل الخصم" if sale.tax_enabled else "الإجمالي", fmt(sale.subtotal))]

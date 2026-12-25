@@ -38,6 +38,39 @@ class ReportsPageTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_report_search_matches_the_text_the_screen_shows(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+
+        def lines(query):
+            page.search.setText(query)
+            page._debounce.stop()
+            page.reload()
+            return sum(1 for row in page.model.rows if row[1] == "line")
+
+        self.assertEqual(lines(""), 2)
+        self.assertEqual(lines("1,000.00"), 2)
+        self.assertEqual(lines("1000.00"), 2)
+        self.assertEqual(lines("١٠٠٠"), 2)
+        self.assertEqual(lines("100000"), 0)
+        self.assertEqual(lines("اطارات"), 1)
+        self.assertEqual(lines("الإطارات"), 1)
+        self.assertEqual(lines("الصندوق"), 1)
+
+    def test_a_filtered_report_says_its_totals_are_for_the_whole_report(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+        note = "الإجماليات للتقرير كاملًا"
+        self.assertNotIn(note, page.count_label.text())
+        page.search.setText("الصندوق")
+        page._debounce.stop()
+        page.reload()
+        self.assertIn(note, page.count_label.text())
+        page.search.setText("")
+        page._debounce.stop()
+        page.reload()
+        self.assertNotIn(note, page.count_label.text())
+
     def test_report_column_sizing_reuses_schema_and_preserves_native_fallback(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QHeaderView

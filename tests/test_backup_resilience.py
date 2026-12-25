@@ -388,10 +388,15 @@ class FlashFailureTest(test_backup_closing._Closing):
         self.assertEqual(1, len(self._hidden(usb)))
         self.assertEqual(kept, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")})
         self.assertEqual(("warn", backup._USB_FAILED), self._off_device())
-        self.assertTrue(any("تنظيف" in line for line in backup.run_scheduled(self.con)), "the next start sweeps it")
+        lines = backup.run_scheduled(self.con)
+        self.assertTrue(any("تنظيف" in line for line in lines), "the next start sweeps it")
+        self.assertIn("نسخة على الفلاشة", lines, "and retries the copy that failed")
         self.assertEqual([], self._hidden(usb))
         self.assertEqual([], self._records())
-        self.assertEqual(kept, {p.name: _fingerprint(p) for p in usb.glob("*.mtb")})
+        retried = self._dailies()[0]
+        self.assertEqual({**kept, retried.path.name: _fingerprint(retried.path)},
+                         {p.name: _fingerprint(p) for p in usb.glob("*.mtb")}, "the old flash copy is untouched")
+        self.assertEqual(("ok", ""), self._off_device())
         lines = backup.run_scheduled(self.con, closing=True)
         self.assertIn("نسخة على الفلاشة", lines)
         newest = self._dailies()[0]

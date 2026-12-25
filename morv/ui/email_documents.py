@@ -85,7 +85,7 @@ class EmailComposeDialog(Modal):
         self.pdf = None
         self.busy = False
         self._finished_send = False
-        self.body.addWidget(muted(f"{data.label} · {ltr(data.number)} · {data.name}"))
+        self.body.addWidget(muted(f"{data.label} · {ltr(data.number)} · {data.name}", plain=True))
         self.recipient = ltr_edit()
         self.recipient.setReadOnly(True)
         self.recipient.setText(data.recipient)

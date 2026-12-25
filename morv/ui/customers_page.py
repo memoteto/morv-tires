@@ -41,7 +41,7 @@ class CustomersPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         level = filter_key if filter_key in ("wholesale", "super") else None
-        return customers.search(con, query, level=level, include_inactive=filter_key == "inactive",
+        return customers.search(con, query, level=level, only_inactive=filter_key == "inactive",
                                 offset=offset)
 
     def total(self) -> str:
@@ -314,6 +314,11 @@ class VehicleDialog(Modal):
         odo = validate.to_latin(self.odo.text().strip()).replace(",", "")
         if (year and not year.isdigit()) or (odo and not odo.isdigit()):
             self.notice.show_message("السنة والعداد أرقام فقط")
+            return
+        try:
+            customers.check_vehicle_year(int(year) if year else None)
+        except customers.CustomerError as e:
+            self.notice.show_message(str(e))
             return
         self.vehicle = Vehicle(self.make.text(), self.model.text(), int(year) if year else None, self.plate.text(),
                                self.tire_f.text(), self.tire_r.text(), self.battery.text(), int(odo) if odo else None)

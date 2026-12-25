@@ -74,6 +74,14 @@ def _from_row(r) -> Customer:
                     email=email_contacts.row_values(r)[0], email_ok=email_contacts.row_values(r)[1])
 
 
+VEHICLE_YEARS = (1950, 2100)      # the same limits as the CHECK on customer_vehicles.year
+
+
+def check_vehicle_year(year: int | None) -> None:
+    if year is not None and not VEHICLE_YEARS[0] <= year <= VEHICLE_YEARS[1]:
+        raise CustomerError(f"سنة المركبة بين {VEHICLE_YEARS[0]} و{VEHICLE_YEARS[1]}")
+
+
 def _clean(c: Customer) -> Customer:
     c.name = (c.name or "").strip()
     if not c.name:
@@ -88,6 +96,8 @@ def _clean(c: Customer) -> Customer:
         raise CustomerError("نوع العميل أو فئة السعر غير معروفة")
     if c.credit_limit < 0 or c.credit_days < 0:
         raise CustomerError("حد الآجل ومدته لا يكونان سالبين")
+    for vehicle in c.vehicles:
+        check_vehicle_year(vehicle.year)
     return c
 
 
@@ -252,10 +262,12 @@ def get_search_row(con, customer_id: int) -> tuple | None:
 
 
 def search(con, query: str = "", level: str | None = None, include_inactive: bool = False,
-           limit: int = 300, offset: int = 0) -> list[tuple]:
+           limit: int = 300, offset: int = 0, *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("c.active=0")
+    elif not include_inactive:
         where.append("c.active=1")
     if level:
         where.append("c.price_level=?")
@@ -263,9 +275,9 @@ def search(con, query: str = "", level: str | None = None, include_inactive: boo
     if q:
         nq = f"%{norm_ar(q)}%"
         digits = "".join(ch for ch in validate.to_latin(q) if ch.isdigit())
-        where.append("(c.name_norm LIKE ? OR (? <> '' AND c.mobile LIKE ?) OR EXISTS "
+        where.append("(c.name_norm LIKE ? OR (? <> '' AND (c.mobile LIKE ? OR c.mobile2 LIKE ?)) OR EXISTS "
                      "(SELECT 1 FROM customer_vehicles v WHERE v.customer_id=c.id AND v.plate_norm LIKE ?))")
-        params += [nq, digits, f"%{digits}%", f"%{norm_ar(q).replace(' ', '')}%"]
+        params += [nq, digits, f"%{digits}%", f"%{digits}%", f"%{norm_ar(q).replace(' ', '')}%"]
     sql = (_PARTY_ROW_SQL + (" WHERE " + " AND ".join(where) if where else "") +
            " ORDER BY c.name_norm LIMIT ? OFFSET ?")
     return con.execute(sql, (*params, limit, offset)).fetchall()

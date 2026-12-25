@@ -88,6 +88,41 @@ class DateEditTest(unittest.TestCase):
         w.clear()
         self.assertEqual(w.text(), "")
 
+    def test_delete_or_backspace_over_the_whole_text_empties_an_optional_field(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        for key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            with self.subTest(key=key):
+                w = self.make(optional=True)
+                w.show()
+                w.setText("2026-11-10")
+                w.setFocus()
+                w.lineEdit().selectAll()
+                QTest.keyClick(w, key)
+                self.assertEqual(w.text(), "")
+
+    def test_delete_inside_one_section_still_edits_that_section_of_an_optional_field(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = self.make(optional=True)
+        w.show()
+        w.setText("2026-11-10")
+        w.setFocus()
+        w.setSelectedSection(w.Section.DaySection)
+        QTest.keyClick(w, Qt.Key.Key_Delete)
+        self.assertNotEqual(w.text(), "", "a section edit is not a request to empty the field")
+
+    def test_delete_over_the_whole_text_of_a_required_field_keeps_a_date(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = self.make()
+        w.show()
+        w.setText("2026-11-10")
+        w.setFocus()
+        w.lineEdit().selectAll()
+        QTest.keyClick(w, Qt.Key.Key_Delete)
+        self.assertEqual(w.text(), "2026-11-10")
+
     def test_blank_optional_field_opens_its_calendar_on_this_month(self):
         w = self.make(optional=True)
         cal = w.calendarWidget()

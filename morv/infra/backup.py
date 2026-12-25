@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import threading
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -48,9 +49,13 @@ CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة الس�
 CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
 _USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
+_CLOSING_FAILED_AT = "backup.closing_failed_at"     # Set while a closing copy awaits its retry; empty once one worked
+_STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at",
+                _CLOSING_FAILED_AT)
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
+_usb_copying = threading.Event()   # Set while this process copies to the flash: a cut-off then leaves it unfinished
 _TS = "%Y-%m-%d %H:%M:%S"
 
 
@@ -148,7 +153,7 @@ def _record_run(con, action, kind, started, result: BackupResult, username=None)
 
 
 def _put_backup_status(con, key: str, value: str) -> None:
-    if key not in ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at"):
+    if key not in _STATUS_KEYS:
         raise ValueError("not a backup status key")
     with _license_maintenance(con, "backup_setting"):
         settings.put(con, key, value)
@@ -369,8 +374,9 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
 
 
 def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
-    """Puts a closing backup that did not finish on record, so the health check shows it."""
+    """Records an unfinished closing backup: the health check shows it and the next start retries."""
     _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
+    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
@@ -570,6 +576,21 @@ def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
     return "ok", ""
 
 
+def usb_attempt_failed(con) -> bool:
+    """The last flash copy attempt failed or was cut off: the copy shown on the flash is not the latest."""
+    row = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
+    return bool(row) and row[0] == "failed"
+
+
+def usb_copy_running() -> bool:
+    return _usb_copying.is_set()
+
+
+def record_usb_failure(con, username: str | None = None) -> None:
+    """Records a flash copy that did not finish: the health check shows it and the next start retries."""
+    _record(con, "usb_copy", "manual", _now_s(), BackupResult(False, None, 0, "", _USB_FAILED), username)
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -588,8 +609,7 @@ def off_device_state(con) -> tuple[str, str]:
     copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
     if copy_state != "ok":
         return copy_state, copy_text
-    attempt = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
-    if attempt and attempt[0] == "failed":
+    if usb_attempt_failed(con):
         return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
@@ -689,7 +709,11 @@ def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = Fa
     with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
         if not locked:
             raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
-        return _copy_to_usb(con, username, replace_same_day)
+        _usb_copying.set()
+        try:
+            return _copy_to_usb(con, username, replace_same_day)
+        finally:
+            _usb_copying.clear()
 
 
 def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
@@ -1120,19 +1144,24 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
     today = datetime.now().date()
     last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
     first = last is None or last.date() < today
-    if not first and not closing:
+    retry = bool(settings.get(con, _CLOSING_FAILED_AT, ""))     # The morning copy does not make the day done
+    if not first and not closing and not retry:
         return []
     earlier = [] if first else _todays_dailies(today)
     done = []
     try:
-        result = create_backup(con, "daily", username=username, closing=closing)
+        result = create_backup(con, "daily", username=username, closing=closing or retry)
         _put_backup_status(con, "backup.last_daily_at", _now_s())
+        if retry:
+            _put_backup_status(con, _CLOSING_FAILED_AT, "")
         done.append("نسخة يومية" if first else "نسخة الإغلاق")
         _supersede(earlier, result)
         for p in prune(dek=device_dek(con)):
             done.append(f"حُذفت نسخة قديمة {p.name}")
     except BackupError as e:
         done.append(f"فشلت النسخة اليومية: {e}")
+        if closing:
+            _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
     return done
 
 
@@ -1151,7 +1180,7 @@ def run_scheduled(con, username: str | None = None, *, closing: bool = False, se
         settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
     last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
-    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today):
+    if usb_available(con) and (closing or last_usb is None or last_usb.date() < today or usb_attempt_failed(con)):
         try:
             copy_to_usb(con, username, replace_same_day=closing)
             done.append("نسخة على الفلاشة")
