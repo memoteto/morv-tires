@@ -42,6 +42,8 @@ _SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان الت�
 _RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
 _OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
                "اختر نسخة هذا المحل")
+PLAIN_REFUSED = ("الاستعادة قبل الدخول تقبل النسخ المشفّرة (.mtb) فقط، لأن النسخة غير المشفّرة لا يمكن التحقق "
+                  "أنها من هذا المحل. اختر نسخة مشفّرة؛ لم يتغيّر شيء في بياناتك")
 _NOT_DAMAGED = "قاعدة بيانات المحل سليمة؛ لا حاجة للاستعادة قبل الدخول"
 _ASIDE = ".restore-aside"
 _INTENT = ".restore-intent"
@@ -1082,10 +1084,25 @@ def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -
     return safety, _sha256(safety) == _sha256(db)           # The way back, even if the live data are themselves damaged
 
 
-def _require_same_shop(dek: bytes) -> None:
-    """A copy sealed with another key than this device's belongs to another shop."""
+def _shop_fingerprint(db: Path) -> str | None:
+    """The key fingerprint kept in the live data, when its settings can still be read."""
+    try:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            raw = settings.get(con, "backup.keyring", "")
+        return json.loads(raw).get("fp") if raw else None
+    except (sqlite3.Error, ValueError, AttributeError, OSError):
+        return None
+
+
+def _require_same_shop(dek: bytes, db: Path) -> None:
+    """A copy sealed with another key than this shop's (device key, else the live keyring) is refused."""
     device = keystore.load_dek()
-    if device is not None and not hmac.compare_digest(device, dek):
+    if device is not None:
+        same = hmac.compare_digest(device, dek)
+    else:
+        known = _shop_fingerprint(db)
+        same = known is None or hmac.compare_digest(known, vault.fingerprint(dek))
+    if not same:
         raise BackupError(_OTHER_SHOP)
 
 
@@ -1199,6 +1216,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         _require_restore_permission(db, by)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
+    if recovery and not encrypted:
+        raise BackupError(PLAIN_REFUSED)
     staged = db.with_name(db.name + ".restore-new")
     mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged),
                                   *(f.with_name(f.name + _ASIDE) for f in _sidecars(db)))}
@@ -1214,7 +1233,7 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             if dek is None:
                 dek = vault.unlock(ring, secret)
             if recovery:
-                _require_same_shop(dek)
+                _require_same_shop(dek, db)
         else:
             private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)

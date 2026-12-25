@@ -82,6 +82,21 @@ class DamagedRestoreDialogTest(DamagedRestoreBase):
         self.assertEqual(["Fake Before"], self.customers())
         self.assertEqual("", dlg.secret.text(), "the secret is not kept")
 
+    def test_only_encrypted_copies_are_listed_and_a_plain_one_is_refused_in_plain_words(self):
+        from morv.infra import vault
+        plain = self.dir / "backups" / "morv_tires_20261224_090000_000001_manual.db"
+        vault.open_vault(self.source, plain, secret=PW)
+        dlg = self.dialog()
+        self.assertTrue(all(b.encrypted for b in dlg.model.items))
+        self.assertNotIn(plain, [b.path for b in dlg.model.items])
+        dlg.picked = plain
+        before = self.snapshot()
+        dlg.secret.edit.setText(PW)
+        dlg.restore_btn.click()
+        self.assertIn("المشفّرة", dlg.notice.text())
+        self.assertIsNone(dlg.kept)
+        self.assertEqual(before, self.snapshot())
+
     def test_a_copy_picked_from_a_file_is_used_instead_of_the_list(self):
         dlg = self.dialog()
         other = self.dir / "from-flash.mtb"

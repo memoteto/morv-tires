@@ -164,12 +164,17 @@ class RestoreDamagedTest(DamagedRestoreBase):
         backup.restore_damaged(self.live, self.source, self.rk)
         self.assertEqual(["Fake Before"], self.customers())
 
-    def test_restore_from_a_plain_copy_needs_no_secret(self):
+    def test_a_plain_copy_is_refused_before_login_whatever_the_secret(self):
         plain = self.dir / "plain.db"
         vault.open_vault(self.source, plain, secret=PW)
         self.damage_header()
-        backup.restore_damaged(self.live, plain, "")
-        self.assertEqual(["Fake Before"], self.customers())
+        before = self.snapshot()
+        for secret in ("", PW):
+            with self.assertRaises(backup.BackupError) as raised:
+                backup.restore_damaged(self.live, plain, secret)
+            self.assertEqual(backup.PLAIN_REFUSED, str(raised.exception))
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual([], list((self.dir / "backups").glob("damaged_*")))
 
     def test_a_readable_database_that_fails_its_checks_needs_no_logged_in_user(self):
         self.damage_page()
@@ -209,9 +214,9 @@ class RestoreDamagedTest(DamagedRestoreBase):
         self._refused(bad, PW)
 
     def test_a_copy_that_is_not_a_database_changes_nothing(self):
-        bad = self.dir / "junk.db"
+        bad = self.dir / "junk.mtb"
         bad.write_bytes(b"not a database" * 50)
-        self._refused(bad, "")
+        self._refused(bad, PW)
 
     def test_a_copy_of_another_shop_changes_nothing(self):
         other = Path(tempfile.mkdtemp())
@@ -230,6 +235,29 @@ class RestoreDamagedTest(DamagedRestoreBase):
         shutil.rmtree(other, ignore_errors=True)
         error = self._refused(kept, "Other-Shop-Pass-9")
         self.assertIn("محلًّا آخر", str(error))
+
+    def test_without_a_device_key_the_live_keyring_still_tells_another_shop_apart(self):
+        other = Path(tempfile.mkdtemp())
+        mine = os.environ["MORV_DATA_DIR"]
+        try:
+            os.environ["MORV_DATA_DIR"] = str(other)
+            con = open_main_db(other / "morv_tires.db")
+            users.create_user(con, None, "admin", "x", "Admin12345", "manager")
+            backup.setup_encryption(con, "Other-Shop-Pass-9", security.new_recovery_key())
+            foreign = backup.create_backup(con, "manual").path
+            con.close()
+        finally:
+            os.environ["MORV_DATA_DIR"] = mine
+        kept = self.dir / "foreign.mtb"
+        shutil.copy(foreign, kept)
+        shutil.rmtree(other, ignore_errors=True)
+        keystore.forget_dek()
+        self.damage_page()
+        before = self.snapshot()
+        with self.assertRaises(backup.BackupError) as raised:
+            backup.restore_damaged(self.live, kept, "Other-Shop-Pass-9")
+        self.assertIn("محلًّا آخر", str(raised.exception))
+        self.assertEqual(before, self.snapshot())
 
     def test_a_missing_device_key_does_not_stop_a_restore_and_the_key_is_set_again(self):
         keystore.forget_dek()

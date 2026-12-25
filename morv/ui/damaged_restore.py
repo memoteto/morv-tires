@@ -10,7 +10,7 @@ from morv.ui.models import BackupsModel
 from morv.ui.modal import Modal
 from morv.ui.widgets import Notice, PasswordEdit, field, muted
 
-PICK_FILTER = "نسخة Morv Tires (*.mtb *.db)"
+PICK_FILTER = "نسخة مشفّرة من Morv Tires (*.mtb)"
 
 
 class DamagedRestoreDialog(Modal):
@@ -25,10 +25,13 @@ class DamagedRestoreDialog(Modal):
         lay = self.body
         warn = Notice()
         warn.show_message(f"ملف بيانات المحل تالف ولا يمكن فتحه ({reason}). لم يُحذف ولم يتغيّر شيء. "
-                          "اختر نسخة احتياطية واكتب كلمة مرور النسخ أو مفتاح الاسترداد؛ تُفحص النسخة أولًا، "
+                          "اختر نسخة احتياطية مشفّرة واكتب كلمة مرور النسخ أو مفتاح الاسترداد؛ تُفحص النسخة أولًا، "
                           "وتُحفظ نسخة من الملف التالف للفحص ثم يُعاد تشغيل البرنامج.", "warn")
         lay.addWidget(warn)
         self.model = BackupsModel()
+        self.model.beginResetModel()
+        self.model.items = [b for b in self.model.items if b.encrypted]      # Only a copy that proves its shop
+        self.model.endResetModel()
         self.view = self._table(self.model)
         lay.addWidget(self.view)
         self.pick_btn = QPushButton("اختيار ملف نسخة من مكان آخر (فلاشة)")
@@ -43,7 +46,7 @@ class DamagedRestoreDialog(Modal):
         if self.model.items:
             self._describe(self.selected_path())
         else:
-            self.chosen.setText("لا توجد نسخ في مجلد النسخ؛ اختر ملف نسخة من الفلاشة")
+            self.chosen.setText("لا توجد نسخ مشفّرة في مجلد النسخ؛ اختر ملف نسخة من الفلاشة")
 
     @staticmethod
     def _table(model) -> QTableView:
@@ -102,7 +105,10 @@ class DamagedRestoreDialog(Modal):
         if path is None:
             self.notice.show_message("اختر نسخة من القائمة أو من ملف")
             return
-        if path.suffix == vault.EXT and not self.secret.text():
+        if path.suffix != vault.EXT:
+            self.notice.show_message(backup.PLAIN_REFUSED)
+            return
+        if not self.secret.text():
             self.notice.show_message("اكتب كلمة مرور النسخ أو مفتاح الاسترداد")
             return
         self.restore_btn.setEnabled(False)
