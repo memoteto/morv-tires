@@ -328,6 +328,27 @@ class SaleDocumentTest(unittest.TestCase):
                 self.assertIn(f"{index + 1} / {pages}", footer.toPlainText())
                 self.assertFalse(print_doc.preview_image(_shop(), doc, shape, page_index=index).isNull())
 
+    def test_every_page_of_a_long_invoice_carries_the_number_page_count_and_column_headings(self):
+        from unittest.mock import patch
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui import print_doc
+        from morv.ui.printing import sale_document
+        shape = print_doc.SHAPES["a4"]
+        rows = tuple(SaleLineView(n, f"خدمة رقم {n}", 1, 10000, 0, 0, 10000) for n in range(1, 91))
+        long_doc = sale_document(_sale(lines=rows, subtotal=900000, total=900000), _shop())
+        short_doc = sale_document(_sale(), _shop())
+        pages = print_doc.preview_page_count(_shop(), long_doc, shape)
+        self.assertGreater(pages, 1)
+        self.assertIn("<thead>", print_doc._lines_table(long_doc, shape))
+        with patch.object(print_doc, "_page_number_document",
+                          wraps=print_doc._page_number_document) as numbering:
+            for index in range(pages):
+                print_doc.preview_image(_shop(), long_doc, shape, page_index=index)
+            self.assertGreaterEqual(numbering.call_count, pages)
+            numbering.reset_mock()
+            print_doc.preview_image(_shop(), short_doc, shape)
+            numbering.assert_not_called()
+
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(), _shop())

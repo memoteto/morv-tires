@@ -284,7 +284,7 @@ def _has_vat_lines(doc: Document) -> bool:
 def _sheet_table(head: str, body: str, shape: Shape) -> str:
     return _gap(5) + (f"<table width='100%' cellspacing='0' cellpadding='0' border='1' dir='ltr'"
                       f" style='border-color:{LINE};font-size:{_pt(shape, 9.5)}'>"
-                      f"<tr bgcolor='{FILL}'>{head}</tr>{body}</table>")
+                      f"<thead><tr bgcolor='{FILL}'>{head}</tr></thead>{body}</table>")
 
 
 def _grid_table(grid: DocumentGrid, shape: Shape) -> str:
@@ -682,7 +682,7 @@ def _page_documents(shop, doc, shape, width_px, height_px):
         return result
 
     body = page_body(body_h)
-    if doc.agreement and not shape.roll and body.pageCount() > 1:
+    if not shape.roll and body.pageCount() > 1:
         numbering = _page_number_document(shop, doc, shape, width_px, 0, body.pageCount())
         body_h = max(60.0, body_h - numbering.size().height() - 4)
         body = page_body(body_h)
@@ -708,7 +708,7 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
             painter.translate(0, height_px - foot.size().height())
             foot.drawContents(painter)
             painter.restore()
-        if doc.agreement and not shape.roll and pages > 1:
+        if not shape.roll and pages > 1:
             painter.save()
             numbering = _page_number_document(shop, doc, shape, width_px, index, pages)
             painter.translate(0, body_h + 2)
