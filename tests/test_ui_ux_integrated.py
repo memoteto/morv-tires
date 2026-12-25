@@ -32,6 +32,8 @@ class IntegratedUxTest(unittest.TestCase):
         theme.load_bundled_fonts()
         theme.apply(self.app)
         self.refusals = capture_refusals(self)
+        # No old battery is received in this keyboard/stock journey.
+        self.enterContext(patch("morv.ui.pos_page.ask_forgotten_old_battery", return_value="none"))
         self.win = own_widget(self, MainWindow(self.session, self.app))
         self.win.health_timer.stop()
         self.win.alert_feed.timer.stop()

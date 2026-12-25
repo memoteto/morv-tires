@@ -11,6 +11,8 @@ class PosStockFlowTest(PosFixture):
     def setUp(self):
         from unittest import mock
         super().setUp()
+        # These stock/price scenarios sell without receiving old batteries.
+        self.enterContext(mock.patch("morv.ui.pos_page.ask_forgotten_old_battery", return_value="none"))
         # A real refusal dialog would block the test run in exec(); tests read what it was asked to show.
         shown = mock.patch("morv.ui.pos_page.show_guidance", return_value=False)
         self.guidance_shown = shown.start()

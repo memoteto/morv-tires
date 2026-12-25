@@ -62,6 +62,23 @@ class OldBatteryRowTest(unittest.TestCase):
     def answer(self, choice):
         return mock.patch("morv.ui.pos_page.ask_forgotten_old_battery", return_value=choice)
 
+    def test_real_question_buttons_return_all_three_choices(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.modal import Modal
+        from morv.ui.trade_in_dialog import ForgottenOldBatteryDialog
+
+        for label, expected in (("نعم، تسجيل القديم", "register"),
+                                ("لا يوجد قديم", "none"), ("إلغاء", "cancel")):
+            with self.subTest(choice=expected):
+                dialog = own_widget(self, ForgottenOldBatteryDialog())
+                buttons = [b for b in dialog.findChildren(QPushButton) if b.text() == label]
+                self.assertEqual(len(buttons), 1)
+                QTimer.singleShot(0, buttons[0].click)
+                with mock.patch.object(ForgottenOldBatteryDialog, "exec", Modal.exec):
+                    dialog.exec()
+                self.assertEqual(dialog.choice, expected)
+
     def test_row_is_a_table_row_right_under_the_battery_line_and_empty_by_default(self):
         page = self.page()
         container = page._rows_container
