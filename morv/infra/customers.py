@@ -275,9 +275,9 @@ def search(con, query: str = "", level: str | None = None, include_inactive: boo
     if q:
         nq = f"%{norm_ar(q)}%"
         digits = "".join(ch for ch in validate.to_latin(q) if ch.isdigit())
-        where.append("(c.name_norm LIKE ? OR (? <> '' AND c.mobile LIKE ?) OR EXISTS "
+        where.append("(c.name_norm LIKE ? OR (? <> '' AND (c.mobile LIKE ? OR c.mobile2 LIKE ?)) OR EXISTS "
                      "(SELECT 1 FROM customer_vehicles v WHERE v.customer_id=c.id AND v.plate_norm LIKE ?))")
-        params += [nq, digits, f"%{digits}%", f"%{norm_ar(q).replace(' ', '')}%"]
+        params += [nq, digits, f"%{digits}%", f"%{digits}%", f"%{norm_ar(q).replace(' ', '')}%"]
     sql = (_PARTY_ROW_SQL + (" WHERE " + " AND ".join(where) if where else "") +
            " ORDER BY c.name_norm LIMIT ? OFFSET ?")
     return con.execute(sql, (*params, limit, offset)).fetchall()

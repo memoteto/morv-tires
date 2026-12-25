@@ -107,5 +107,16 @@ class VehicleYearTest(_Shop):
         self.assertEqual(customers.count(self.con), 0)
 
 
+class SecondPhoneSearchTest(_Shop):
+    def test_a_customer_is_found_by_the_second_phone_in_any_digits(self):
+        from morv.infra import customers
+        from morv.infra.customers import Customer
+        saved = customers.create(self.con, self.admin, Customer(None, "أحمد", "01012345678", "01155555555"))
+        for query in ("01155555555", "٠١١٥٥٥٥٥٥٥٥", "0115555"):
+            with self.subTest(query=query):
+                self.assertEqual([r[0] for r in customers.search(self.con, query)], [saved.id])
+        self.assertEqual(customers.search(self.con, "01299999999"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
