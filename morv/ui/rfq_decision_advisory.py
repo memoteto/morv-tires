@@ -137,7 +137,7 @@ class AdvisoryMixin:
                 for entry in self.entries),
             'كل الأصناف المعروضة': self.focus_item is None and bool(appearances.keys() - current),
             'إضافة صنف': self.focus_item is None,
-            'ربط البدائل': bool(self.alternative_source_ids()),
+            'ربط البدائل': self.focus_item is None and bool(self.alternative_source_ids()),
             'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
             'تفاصيل التنبيهات': self.advisory_alert,
         }

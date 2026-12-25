@@ -40,7 +40,7 @@ class OfferItemCompareTest(unittest.TestCase):
 
     def offer(self, n, supplier=None, reference=None, items=None, price=None):
         lines = tuple(QuoteLine(None, f"lot{k}", 5, price or (PRICES[n] if k == 0 else 100000 + 7000 * k + n),
-                                offered_item_id=self.items[k]) for k in (items if items is not None else range(5)))
+                                offered_item_id=self.items[k], conformity="match") for k in (items if items is not None else range(5)))
         return rfq.save_quote(
             self.con, self.by, request_key=f"item-compare-{self.f.seq}-{n}-{reference}", rfq_revision_id=None,
             supplier_id=self.f.suppliers[n if supplier is None else supplier], reference=reference or f"R-{n}",
@@ -224,6 +224,42 @@ class OfferItemCompareTest(unittest.TestCase):
             self.app.processEvents()
             self.assertTrue(wait_until(lambda: info.called))
         self.assertEqual(opened, [])
+
+    def pirelli_line(self):
+        return self.con.execute("SELECT min(id) FROM supplier_quote_lines WHERE offered_item_id=?",
+                                (self.items[1],)).fetchone()[0]
+
+    def test_a_confirmed_other_item_can_never_be_linked_into_the_item_comparison(self):
+        from PySide6.QtCore import Qt
+        from morv.core.rfq import RfqError
+        from morv.infra import rfq_comparison
+
+        selection = supplier_offers.offers_for_item(self.con, self.by, self.items[0])
+        need, link = [(self.items[0], 4, None)], [(self.pirelli_line(), 1)]
+        # The ordinary comparison still lets a confirmed alternative be linked, and that lowers the total.
+        linked = rfq_comparison.load(self.con, self.by, selection, need, link, advisory=True)
+        self.assertIn(self.pirelli_line(), linked.sources)
+        # The one-item comparison refuses the link and holds no line of any other item.
+        with self.assertRaises(RfqError):
+            rfq_comparison.load(self.con, self.by, selection, need, link, advisory=True, only_item=self.items[0])
+        alone = rfq_comparison.load(self.con, self.by, selection, need, advisory=True, only_item=self.items[0])
+        self.assertEqual({v["item"]["id"] for v in alone.sources.values()}, {self.items[0]})
+        window = self.dialog()
+        self.assertEqual({v["item"]["id"] for v in window.data.sources.values()}, {self.items[0]})
+        self.assertTrue(window.matrix.setData(window.matrix.index(0, 0), 4, Qt.ItemDataRole.EditRole))
+        self.assertTrue(wait_until(lambda: window.ready_serial == window.serial))
+        self.assertEqual(window.plan.payable, 4 * min(PRICES))
+        self.assertEqual(window.alternative_source_ids(), set())
+        window.update_advisory_options()
+        self.assertFalse(window.advisory_actions["ربط البدائل"].isVisible())
+        with mock.patch("morv.ui.rfq_decision_options.DocumentTableDialog") as links:
+            from morv.ui.rfq_decision_options import edit_matches
+            edit_matches(window)
+        links.assert_not_called()
+        window.matches = {self.pirelli_line(): 1}      # even a forced link cannot reach another item's price
+        window.invalidate("suggestion")
+        self.assertTrue(wait_until(lambda: not window.running and window.ready_serial != window.serial or window.plan is None))
+        self.assertTrue(window.plan is None or window.plan.payable == 4 * min(PRICES))
 
     def test_the_whole_offers_comparison_is_unchanged(self):
         from morv.ui.rfq_decision import DecisionDialog

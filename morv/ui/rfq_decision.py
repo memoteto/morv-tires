@@ -283,7 +283,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.running = True
         serial, wanted, matches = self.serial, self.wanted(), tuple(sorted(self.matches.items()))
         operation, picks, direct_choice = self.operation, dict(self.picks), self.direct_choice
-        selection, user = self.selection, self.session.user
+        selection, user, only_item = self.selection, self.session.user, self.focus_item
         origins = self.need_origins()
         cancelled = lambda:self._closed or self.serial!=serial
         for button in (self.best_button,self.suggest_button,self.reload_button):
@@ -291,7 +291,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
 
         def load(con):
             advisory = self.advisory
-            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory)
+            data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory,
+                                       only_item=only_item)
             return (data, *decide(data,operation=operation,picks=picks,wanted=wanted,selection=selection,
                                   advisory=advisory,price=price_basket,cancelled=cancelled,direct_choice=direct_choice))
 
