@@ -161,5 +161,30 @@ class SheetAndRollLayoutTest(unittest.TestCase):
         self.assertGreater(ink_rows(first, 40), 50)
 
 
+@require_qt()
+class ReportPageFooterTest(unittest.TestCase):
+    def setUp(self):
+        get_app()
+
+    def test_every_report_page_names_its_document_and_the_page_in_the_same_words_as_a_sheet(self):
+        from PySide6.QtGui import QTextDocument
+        from morv.infra.reports import MONEY, TEXT, Table
+        from morv.ui import report_export
+        html = report_export._footer_html("2026-12-01 10:00", "مدير", 2, 3, "بيان فاتورة شراء P-2026-000007")
+        doc = QTextDocument()
+        doc.setHtml(html)
+        text = re.sub("[\u202a-\u202e\u200e\u200f]", "", doc.toPlainText())
+        self.assertIn("بيان فاتورة شراء P-2026-000007", text)
+        self.assertIn("صفحة 2 من 3", text)
+        table = Table("t", "بيان فاتورة شراء P-2026-000007", "", ("البيان", "المبلغ"), (TEXT, MONEY),
+                      tuple(("line", (f"بند {n}", n)) for n in range(200)))
+        shop = _shop()
+        layouts = list(report_export._layout_parts(table, shop, "2026-12-01 10:00", "", 700, 900))
+        self.assertTrue(layouts and layouts[0].pages > 1)
+        with patch.object(report_export, "_footer_html", wraps=report_export._footer_html) as footer:
+            report_export.preview_image(table, shop=shop, printed_at="2026-12-01 10:00", page_index=1)
+        self.assertTrue(all(call.args[4] == table.title for call in footer.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()

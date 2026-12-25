@@ -251,3 +251,20 @@ class PurchaseViewVatGapOnceTest(VatBase):
         self.assertEqual((inv.total, v.returned_book, v.returned, v.settlement_difference),
                          (228000, 228000, 220000, -8000))
         self.assertEqual((v.total - v.returned, treasury.supplier_owed(self.con, self.sup)), (8000, 8000))
+
+
+class PurchaseDocumentRowsTest(Base):
+    """The supplier-statement document separates line amount from discount and drops empty optional rows."""
+
+    def test_the_line_amount_is_its_own_column_and_zero_optional_rows_are_dropped(self):
+        inv = self.buy(self.tire, 4, 100000)
+        table = purchase_view.invoice_document(self.con, inv.id)[2]
+        self.assertEqual(("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "الخصم", "المبلغ"), table.headers)
+        kind, line = table.rows[0]
+        self.assertEqual("line", kind)
+        self.assertEqual((400000, None), (line[5], line[4]), "a zero discount is blank, never the line amount")
+        labels = [cells[0] for _k, cells in table.rows]
+        for label in ("خصم الأصناف", "خصم الفاتورة", "الشحن المثبت", "ضريبة الفاتورة"):
+            self.assertNotIn(label, labels)
+        self.assertEqual(["إجمالي الأصناف قبل الخصم", "إجمالي المستند المرحّل"], labels[1:])
+        self.assertEqual(400000, table.rows[-1][1][-1])

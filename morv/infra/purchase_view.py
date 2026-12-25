@@ -138,28 +138,31 @@ def invoice_document(con, identity, *, include_returns=False):
                     "JOIN journal_lines l ON l.entry_id=e.id AND l.account_code='2110' WHERE p.id=?", (identity,)).fetchone()
     if payable != inv.total or not inv.lines:
         raise ValueError("قيمة الفاتورة لا تطابق القيد المرحّل")
-    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount))
+    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount or None, ln.line_total))
             for ln in inv.lines]
-    rows += [("total", ("إجمالي الأصناف قبل الخصم", "", "", None, sum(ln.line_total for ln in inv.lines))),
-             ("total", ("خصم الأصناف", "", "", None, sum(ln.line_discount for ln in inv.lines))),
-             ("total", ("خصم الفاتورة", "", "", None, inv.invoice_discount)),
-             ("total", ("الشحن المثبت", "", "", None, inv.freight_amount)),
-             ("total", ("ضريبة الفاتورة", "", "", None, inv.tax_total)),
-             ("grand", ("إجمالي المستند المرحّل", "", "", None, payable))]
+    rows.append(("total", ("إجمالي الأصناف قبل الخصم", "", "", None, None, sum(ln.line_total for ln in inv.lines))))
+    # Optional rows print only when they carry a value; the document total always prints.
+    for label, amount in (("خصم الأصناف", sum(ln.line_discount for ln in inv.lines)),
+                          ("خصم الفاتورة", inv.invoice_discount), ("الشحن المثبت", inv.freight_amount),
+                          ("ضريبة الفاتورة", inv.tax_total)):
+        if amount:
+            rows.append(("total", (label, "", "", None, None, amount)))
+    rows.append(("grand", ("إجمالي المستند المرحّل", "", "", None, None, payable)))
     if inv.returned or inv.returned_book:
-        rows.append(("total", ("إجمالي المرتجعات المثبتة", "", "", None, inv.returned_book)))
+        rows.append(("total", ("إجمالي المرتجعات المثبتة", "", "", None, None, inv.returned_book)))
         if inv.settlement_difference:
-            rows += [("total", ("فرق التسوية عن القيمة الدفترية", "", "", None, inv.settlement_difference)),
-                     ("total", ("اعتماد المورد الفعلي", "", "", None, inv.returned))]
+            rows += [("total", ("فرق التسوية عن القيمة الدفترية", "", "", None, None, inv.settlement_difference)),
+                     ("total", ("اعتماد المورد الفعلي", "", "", None, None, inv.returned))]
         if inv.unallocated_difference:
-            rows.append(("total", ("فرق تسوية مرتجع يشمل فواتير أخرى غير موزع على الفواتير", "", "", None,
+            rows.append(("total", ("فرق تسوية مرتجع يشمل فواتير أخرى غير موزع على الفواتير", "", "", None, None,
                                    inv.unallocated_difference)))
-        rows.append(("grand", ("الصافي بعد المرتجعات", "", "", None, inv.total - inv.returned)))
+        rows.append(("grand", ("الصافي بعد المرتجعات", "", "", None, None, inv.total - inv.returned)))
     table = reports.Table("email_purchase", f"بيان فاتورة شراء {inv.number}",
                    f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"
                    f" · الاستلام {inv.received_date} · "
                    + ("الأسعار شاملة الضريبة" if inv.prices_tax_inclusive else "الأسعار غير شاملة الضريبة")
                    + " · ليس فاتورة ضريبية صادرة من المحل",
-                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "المبلغ / الخصم"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY), tuple(rows))
+                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "الخصم", "المبلغ"),
+                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY, reports.MONEY),
+                   tuple(rows))
     return inv.supplier_id, inv.number, table

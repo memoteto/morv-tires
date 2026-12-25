@@ -112,12 +112,14 @@ def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
     return _shell("".join(out))
 
 
-def _footer_html(printed_at: str, operator: str, page: int, pages: int) -> str:
+def _footer_html(printed_at: str, operator: str, page: int, pages: int, title: str = "") -> str:
     user = f" · بواسطة: {operator}" if operator else ""
     right = _rich(f"تاريخ ووقت الطباعة: {printed_at}{user}")
-    left = _rich(f"صفحة {page} من {pages}")
+    # The title carries the document number, so a loose later page still says which document it belongs to.
+    left = _rich(f"{title} · صفحة {page} من {pages}" if title else f"صفحة {page} من {pages}")
     return _shell("<table dir='ltr' width='100%' cellspacing='0' cellpadding='0'><tr>"
-                  f"<td dir='rtl' align='left' width='25%' style='font-size:8pt;color:{LIGHT['muted']}'>{left}</td>"
+                  f"<td dir='rtl' align='left' width='{50 if title else 25}%' "
+                  f"style='font-size:8pt;color:{LIGHT['muted']}'>{left}</td>"
                   f"<td dir='rtl' align='right' style='font-size:8pt;color:{LIGHT['muted']}'>{right}</td>"
                   "</tr></table>")
 
@@ -228,7 +230,7 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
                                        for value in columns])
         grid.setFormat(fmt)
     # Reserve the footer before paginating. Long user names may wrap rather than overlap the data.
-    footer = _document(_footer_html(printed_at, operator, 999999, 999999), width)
+    footer = _document(_footer_html(printed_at, operator, 999999, 999999, table.title), width)
     footer_height = footer.size().height()
     body_height = height - footer_height - 10
     body.setPageSize(QSizeF(width, body_height))
@@ -319,7 +321,7 @@ def _draw_page(painter, part, width, height, index, absolute, pages, printed_at,
     painter.translate(0, -index * body_height)
     body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
     painter.restore()
-    foot = _document(_footer_html(printed_at, operator, absolute + 1, pages), width)
+    foot = _document(_footer_html(printed_at, operator, absolute + 1, pages, part.table.title), width)
     painter.save()
     painter.setPen(QColor(LIGHT["border_strong"]))
     painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
