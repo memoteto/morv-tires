@@ -9,10 +9,12 @@ from unittest import mock
 
 from morv.core.sales_rules import Payment
 from morv.infra import (cash_closing, customer_deposits, customer_receipts, installments, interest_recognition,
-                        opening_balances, sale_returns, sales, users)
+                        opening_balances, sale_returns, sales, treasury, users)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleError, SaleLineIn
 from tests.test_opening_balances import OpeningBase
+from tests.test_sale_output_vat import _Fixture
+from tests.test_vat_treasury import VatTreasuryTest
 from tests.test_purchasing import Base
 
 NID = "29001011201234"
@@ -226,6 +228,20 @@ class DelegationTest(_Shop):
             users.set_permission(self.con, delegate, clerk.id, "sales.discount", True, 501)
         users.set_permission(self.con, delegate, clerk.id, "sales.discount", True, 500)
         self.assertEqual(users.permission_limit(self.con, clerk, "sales.discount"), 500)
+
+
+class VatPaymentCapTest(_Fixture, unittest.TestCase):
+    version = 43
+    seed, pos, move = VatTreasuryTest.seed, VatTreasuryTest.pos, VatTreasuryTest.move
+
+    def test_a_vat_payment_cannot_exceed_what_is_still_payable(self):
+        self.seed()
+        self.move("vat_settlement", 7000, "vat-settle-01")
+        self.move("vat_payment", 3000, "vat-payment-01", money_account="1110", reference="RECEIPT-1")
+        with self.assertRaisesRegex(treasury.TreasuryError, "أكبر من الضريبة المستحقة القابلة للسداد"):
+            self.move("vat_payment", 4001, "vat-payment-03", money_account="1110", reference="RECEIPT-2",
+                      confirmed=True)
+        self.move("vat_payment", 4000, "vat-payment-04", money_account="1110", reference="RECEIPT-2")
 
 
 if __name__ == "__main__":
