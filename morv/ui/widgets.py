@@ -335,8 +335,34 @@ class _SubmitLineEdit(QLineEdit):
         super().keyPressEvent(event)
 
 
+class PressTracking:
+    """Mixin for a suggestion list window: knows whether a mouse button is held down on one of its rows."""
+    pressing = False
+
+    def track_press(self, button) -> None:
+        button.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress:
+            self.pressing = True
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self.pressing = False
+        return super().eventFilter(watched, event)
+
+    def hideEvent(self, event) -> None:
+        self.pressing = False
+        super().hideEvent(event)
+
+
 class PopupEscape:
-    """Mixin for a line edit that owns `popup`: Esc closes an open list before the dialog's own Esc."""
+    """Mixin for a line edit with `popup` and `close_timer`: Esc closes an open list first."""
+
+    def close_unless_pressed(self) -> None:
+        """Focus leaving never hides the list under a held button: the click ends at its release."""
+        if self.popup.pressing:
+            self.close_timer.start()
+            return
+        self.popup.hide()
 
     def event(self, event):
         if (event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape
