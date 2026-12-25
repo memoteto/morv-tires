@@ -42,6 +42,9 @@ _SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان الت�
 _RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
 _OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
                "اختر نسخة هذا المحل")
+IDENTITY_UNMATCHED = ("تحذير: تعذّر التأكد أن هذه النسخة تخص هذا المحل، لأن مفتاح الجهاز مفقود وبيانات المحل الحالية "
+                      "لا يمكن قراءتها. كلمة المرور صحيحة لكن لا دليل آخر على المحل. "
+                      "لا تتابع إلا إن كنت متأكدًا أنها نسخة هذا المحل؛ يُحفظ الملف التالف كما هو")
 RESTORE_HELD = ("تعذّر الوصول إلى ملف البيانات أو سجله لأن برنامجًا آخر يستخدمه (كمضاد الفيروسات أو نسخة أخرى "
                 "من البرنامج)؛ أغلقه ثم أعد المحاولة. لم يتغيّر شيء في بياناتك")
 SWAP_PENDING = ("تعذّر إكمال آخر خطوة من الاستعادة الآن وبياناتك محفوظة؛ أغلق ما يحتجز الملفات وأعد تشغيل "
@@ -1105,21 +1108,32 @@ def _shop_fingerprint(db: Path) -> str | None:
         return None
 
 
-def _require_same_shop(dek: bytes, db: Path) -> None:
-    """A copy sealed with another key than this shop's (device key, else the live keyring) is refused."""
+class IdentityUnmatched(BackupError):
+    """The secret is right but nothing left can prove the copy belongs to this shop: confirm to go on."""
+
+
+def _require_same_shop(dek: bytes, db: Path, confirmed: bool = False) -> bool:
+    """Refuses another shop's copy; False means the identity was unmatched and the user confirmed it."""
     device = keystore.load_dek()
     if device is not None:
         same = hmac.compare_digest(device, dek)
     else:
         known = _shop_fingerprint(db)
-        same = known is None or hmac.compare_digest(known, vault.fingerprint(dek))
+        if known is None:
+            if not confirmed:
+                raise IdentityUnmatched(IDENTITY_UNMATCHED)
+            return False
+        same = hmac.compare_digest(known, vault.fingerprint(dek))
     if not same:
         raise BackupError(_OTHER_SHOP)
+    return True
 
 
-def _record_recovery(staged: Path, src: Path, kept: Path) -> None:
+def _record_recovery(staged: Path, src: Path, kept: Path, matched: bool = True) -> None:
     """The restore's audit row goes into the staged copy, so the swap carries it atomically."""
     detail = f"استعادة قاعدة تالفة قبل الدخول من {src.name} (نسخة الفحص: {kept.name})"
+    if not matched:
+        detail += " - لم تُطابَق هوية المحل وأكّد المستخدم المتابعة"
     with closing(open_db(staged)) as con:
         with transaction(con):
             users_db.audit(con, None, "backup.restore", None, None, detail)
@@ -1224,7 +1238,7 @@ def _swap_in(db: Path, staged: Path) -> None:
 
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
                  *, license_gate: LicenseGate | None = None, by: User | None = None,
-                 recovery: bool = False) -> Path | None:
+                 recovery: bool = False, identity_confirmed: bool = False) -> Path | None:
     """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
@@ -1245,13 +1259,14 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
     try:
         _discard(staged)                                   # Leftovers of an interrupted attempt
         ring = None
+        matched = True
         if encrypted:
             header = vault.open_vault(src, staged, dek=dek, secret=secret)
             ring = header["keyring"]
             if dek is None:
                 dek = vault.unlock(ring, secret)
             if recovery:
-                _require_same_shop(dek, db)
+                matched = _require_same_shop(dek, db, identity_confirmed)
         else:
             private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)
@@ -1266,7 +1281,7 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         if recovery:
             if db.exists():
                 safety = _keep_damaged(db, stamp)
-                _record_recovery(staged, src, safety)
+                _record_recovery(staged, src, safety, matched)
                 for f in _sidecars(staged):
                     f.unlink(missing_ok=True)
         elif db.exists():
@@ -1304,7 +1319,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
     return safety
 
 
-def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None) -> Path:
+def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None,
+                    identity_confirmed: bool = False) -> Path:
     """Swaps a damaged shop database for a verified copy and returns the kept damaged copy."""
     if database_damage(db_path) is None:
         try:
@@ -1313,7 +1329,8 @@ def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseG
             if _held(e):
                 raise BackupError(RESTORE_HELD) from e
         raise BackupError(_NOT_DAMAGED)
-    kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate, recovery=True)
+    kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate,
+                        recovery=True, identity_confirmed=identity_confirmed)
     if kept is None:
         raise BackupError(_NOT_DAMAGED)
     return kept

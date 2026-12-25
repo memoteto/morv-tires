@@ -259,11 +259,57 @@ class RestoreDamagedTest(DamagedRestoreBase):
         self.assertIn("محلًّا آخر", str(raised.exception))
         self.assertEqual(before, self.snapshot())
 
-    def test_a_missing_device_key_does_not_stop_a_restore_and_the_key_is_set_again(self):
+    def test_without_a_device_key_and_a_readable_live_keyring_the_identity_is_matched_silently(self):
+        keystore.forget_dek()
+        self.damage_page()
+        backup.restore_damaged(self.live, self.source, PW)
+        self.assertEqual(["Fake Before"], self.customers())
+        self.assertNotIn("هوية المحل", self.restore_audit_detail())
+
+    def test_an_unmatched_identity_is_refused_until_the_user_confirms_it(self):
         keystore.forget_dek()
         self.damage_header()
-        backup.restore_damaged(self.live, self.source, PW)
+        before = self.snapshot()
+        with self.assertRaises(backup.IdentityUnmatched) as raised:
+            backup.restore_damaged(self.live, self.source, PW)
+        self.assertIn("تعذّر التأكد", str(raised.exception))
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual([], list((self.dir / "backups").glob("damaged_*")))
+
+    def test_a_wrong_secret_is_still_a_plain_refusal_when_the_identity_is_unmatched(self):
+        keystore.forget_dek()
+        self.damage_header()
+        before = self.snapshot()
+        with self.assertRaises(Exception) as raised:
+            backup.restore_damaged(self.live, self.source, "Wrong-Pass-123", identity_confirmed=True)
+        self.assertNotIsInstance(raised.exception, backup.IdentityUnmatched)
+        self.assertEqual(before, self.snapshot())
+
+    def test_a_confirmed_unmatched_identity_restores_keeps_the_original_and_notes_it(self):
+        keystore.forget_dek()
+        self.damage_header()
+        damaged = self.live.read_bytes()
+        backup.restore_damaged(self.live, self.source, PW, identity_confirmed=True)
         self.assertEqual(self.device_key, keystore.load_dek())
+        self.assertEqual(["Fake Before"], self.customers())
+        kept = [p for p in (self.dir / "backups").glob("damaged_*") if p.suffix == ".db"]
+        self.assertEqual([damaged], [p.read_bytes() for p in kept])
+        self.assertIn("لم تُطابَق هوية المحل", self.restore_audit_detail())
+
+    def test_a_confirmation_never_lets_another_shops_copy_through(self):
+        keystore.forget_dek()
+        self.damage_page()
+        with mock.patch.object(backup, "_shop_fingerprint", return_value="0" * 16):
+            with self.assertRaises(backup.BackupError) as raised:
+                backup.restore_damaged(self.live, self.source, PW, identity_confirmed=True)
+        self.assertIn("محلًّا آخر", str(raised.exception))
+
+    def restore_audit_detail(self):
+        con = sqlite3.connect(self.live)
+        try:
+            return con.execute("SELECT detail FROM audit_log WHERE action='backup.restore'").fetchone()[0]
+        finally:
+            con.close()
 
     def test_a_full_disk_while_staging_is_refused_in_plain_words(self):
         self.damage_header()

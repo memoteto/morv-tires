@@ -101,6 +101,51 @@ class DamagedRestoreDialogTest(DamagedRestoreBase):
         self.assertIsNone(dlg.kept)
         self.assertEqual(before, self.snapshot())
 
+    def test_an_unmatched_identity_shows_a_warning_and_needs_a_second_explicit_click(self):
+        keystore.forget_dek()
+        dlg = self.dialog()
+        dlg.secret.edit.setText(PW)
+        before = self.snapshot()
+        dlg.restore_btn.click()
+        self.assertFalse(dlg.identity_warning.isHidden())
+        self.assertIn("تعذّر التأكد", dlg.identity_warning.text())
+        self.assertEqual(dlg.CONFIRM_TEXT, dlg.restore_btn.text())
+        self.assertIsNone(dlg.kept)
+        self.assertEqual(before, self.snapshot())
+        dlg.restore_btn.click()
+        self.assertIsNotNone(dlg.kept)
+        self.assertEqual(["Fake Before"], self.customers())
+
+    def test_changing_the_secret_or_the_copy_withdraws_the_confirmation(self):
+        keystore.forget_dek()
+        dlg = self.dialog()
+        dlg.secret.edit.setText(PW)
+        dlg.restore_btn.click()
+        dlg.secret.edit.setText(PW + "x")
+        self.assertTrue(dlg.identity_warning.isHidden())
+        self.assertEqual(dlg.RESTORE_TEXT, dlg.restore_btn.text())
+        dlg.secret.edit.setText(PW)
+        dlg.restore_btn.click()
+        self.assertEqual(dlg.CONFIRM_TEXT, dlg.restore_btn.text())
+
+    def test_a_wrong_secret_never_reaches_the_identity_warning(self):
+        keystore.forget_dek()
+        dlg = self.dialog()
+        dlg.secret.edit.setText("Wrong-Pass-123")
+        before = self.snapshot()
+        dlg.restore_btn.click()
+        self.assertTrue(dlg.identity_warning.isHidden())
+        self.assertEqual(dlg.RESTORE_TEXT, dlg.restore_btn.text())
+        self.assertIsNone(dlg.kept)
+        self.assertEqual(before, self.snapshot())
+
+    def test_a_matched_identity_shows_no_warning_and_restores_in_one_click(self):
+        dlg = self.dialog()
+        dlg.secret.edit.setText(PW)
+        dlg.restore_btn.click()
+        self.assertTrue(dlg.identity_warning.isHidden())
+        self.assertIsNotNone(dlg.kept)
+
     def test_a_copy_picked_from_a_file_is_used_instead_of_the_list(self):
         dlg = self.dialog()
         other = self.dir / "from-flash.mtb"
