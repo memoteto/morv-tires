@@ -1,4 +1,5 @@
 """Builds every printed document from the approved design in design/Shop.dc.html, for sheet and roll."""
+import math
 import re
 from dataclasses import dataclass, field, replace
 from html import escape
@@ -202,8 +203,8 @@ def _sheet_head(shop, doc: Document, shape: Shape) -> str:
     title = _document_title(doc, shape)
     doc_block = (f"<td width='32%' valign='middle' align='left' dir='ltr'>"
                  f"{title}"
-                 f"<div align='left' style='color:{INK};font-size:{_pt(shape, 9.5)}'>{doc.number}</div>"
-                 f"<div align='left' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{doc.date}</div></td>")
+                 f"<div align='left' style='color:{INK};font-size:{_pt(shape, 9.5)}'>{escape(doc.number)}</div>"
+                 f"<div align='left' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{escape(doc.date)}</div></td>")
     # The wrapper runs LTR so the cells land where the design puts them whatever Qt does with RTL tables.
     return (f"<table width='100%' cellspacing='0' cellpadding='2' dir='ltr'>"
             f"<tr>{doc_block}{name}{logo}</tr></table>"
@@ -344,8 +345,8 @@ def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
         if last:
             rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
         # The value keeps the paragraph's own direction so a currency word stays where the design puts it
-        rows += (f"<tr><td align='left' dir='rtl' style='padding:2px 4px;{style}'>{value}</td>"
-                 f"<td align='right' dir='rtl' style='padding:2px 4px;{style}'>{label}</td></tr>")
+        rows += (f"<tr><td align='left' dir='rtl' style='padding:2px 4px;{style}'>{escape(value)}</td>"
+                 f"<td align='right' dir='rtl' style='padding:2px 4px;{style}'>{escape(label)}</td></tr>")
     if doc.payment_details:
         rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
         for label, value in doc.payment_details:
@@ -418,9 +419,9 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
         out += (f"<div align='center' style='color:{MUTED};font-size:{_pt(shape, 8)}'>"
                 f"رقم التسجيل الضريبي: {_ltr(shop.tax_id)}</div>")
     out += rule()
-    out += f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 10.5)}'>{doc.title}</div>"
-    out += f"<div align='center' dir='ltr' style='font-size:{_pt(shape, 9)}'>{doc.number}</div>"
-    out += f"<div align='center' dir='ltr' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{doc.date}</div>"
+    out += f"<div align='center' style='font-weight:bold;font-size:{_pt(shape, 10.5)}'>{escape(doc.title)}</div>"
+    out += f"<div align='center' dir='ltr' style='font-size:{_pt(shape, 9)}'>{escape(doc.number)}</div>"
+    out += f"<div align='center' dir='ltr' style='color:{MUTED};font-size:{_pt(shape, 9)}'>{escape(doc.date)}</div>"
     if doc.intro:
         out += rule() + f"<div dir='rtl'>{escape(doc.intro)}</div>"
     if doc.info:
@@ -440,7 +441,7 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
             if doc.quantity_only:
                 out += row("الكمية", escape(line.qty))
             else:
-                out += row(f"{line.qty} &#215; {fmt(line.price)}", fmt(line.total))
+                out += row(f"{escape(line.qty)} &#215; {fmt(line.price)}", fmt(line.total))
                 if line.discount is not None:
                     out += row("الخصم", fmt(line.discount))
                 if line.tax_amount is not None:
@@ -448,7 +449,7 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
     if doc.totals:
         out += rule()
         for i, (label, value) in enumerate(doc.totals):
-            out += row(label, value, strong=i == len(doc.totals) - 1)
+            out += row(escape(label), escape(value), strong=i == len(doc.totals) - 1)
     if doc.payment_details:
         out += rule()
         for label, value in doc.payment_details:
@@ -465,8 +466,6 @@ def _roll(shop, doc: Document, shape: Shape) -> str:
     if shop.show_policy and shop.policy:
         out += _gap(3) + (f"<div align='center' dir='rtl' style='color:{MUTED};"
                           f"font-size:{_pt(shape, 8)}'>{escape(shop.policy).replace(chr(10), '<br>')}</div>")
-    if shop.show_hours and shop.hours:
-        out += _gap(3) + f"<div align='center' style='font-size:{_pt(shape, 8.5)}'>{escape(shop.hours)}</div>"
     return out
 
 
@@ -600,8 +599,8 @@ def print_font(shape: Shape) -> QFont:
     return font
 
 
-def page_layout(shape: Shape) -> QPageLayout:
-    size = QPageSize(QSizeF(shape.width_mm, shape.height_mm), QPageSize.Unit.Millimeter, shape.label,
+def page_layout(shape: Shape, height_mm: float | None = None) -> QPageLayout:
+    size = QPageSize(QSizeF(shape.width_mm, height_mm or shape.height_mm), QPageSize.Unit.Millimeter, shape.label,
                      QPageSize.SizeMatchPolicy.FuzzyMatch)
     margin = QMarginsF(shape.margin_mm, shape.margin_mm, shape.margin_mm, shape.margin_mm)
     return QPageLayout(size, QPageLayout.Orientation.Portrait, margin, QPageLayout.Unit.Millimeter)
@@ -717,11 +716,23 @@ def paint(shop, doc: Document, shape: Shape, painter: QPainter, width_px: float,
     return pages
 
 
+_ROLL_PAD_PX = 6     # the device rounds paper size to points; this keeps the last line on the page
+
+
+def roll_height_px(shop, doc: Document, shape: Shape) -> int:
+    """A roll has no page end: it is as long as its content, for preview, PDF and printer alike."""
+    width, _ = content_px(shape)
+    return math.ceil(_layout(body_html(shop, doc, shape), shop, shape, width).size().height()) + _ROLL_PAD_PX
+
+
+def roll_height_mm(height_px: int, shape: Shape) -> float:
+    return height_px * 25.4 / 96 + 2 * shape.margin_mm
+
+
 def _preview_size(shop, doc, shape):
     real_w, real_h = content_px(shape)
     if shape.roll:
-        # A roll has no page end, so it is as long as the document.
-        real_h = max(1.0, _layout(body_html(shop, doc, shape), shop, shape, real_w).size().height())
+        real_h = float(roll_height_px(shop, doc, shape))
     return real_w, real_h
 
 
@@ -759,17 +770,37 @@ def sample_document() -> Document:
                 ("الصافي", f"{fmt(4275000)} ج.م")], contact_in_header=True)
 
 
+class PrintFailure(OSError):
+    """The device refused or abandoned the job; nothing may be reported as printed."""
+
+
 def to_printer(shop, doc: Document, printer: QPrinter, shape: Shape) -> None:
-    printer.setPageLayout(page_layout(shape))
+    layout = page_layout(shape)
+    if shape.roll:
+        height_mm = roll_height_mm(roll_height_px(shop, doc, shape), shape)
+        # A driver that refuses a custom length keeps its own page and the content paginates instead.
+        if printer.setPageLayout(page_layout(shape, height_mm)):
+            layout = None
+    if layout is not None:
+        printer.setPageLayout(layout)
     rect = printer.pageLayout().paintRectPixels(printer.resolution())
     width_px, _ = content_px(shape)
     scale = rect.width() / width_px
     painter = QPainter(printer)
     if not painter.isActive():
-        raise RuntimeError("تعذّر بدء مهمة الطباعة؛ تأكد من اتصال الطابعة أو من مسار الملف")
-    painter.scale(scale, scale)
-    paint(shop, doc, shape, painter, width_px, rect.height() / scale, printer.newPage)
-    painter.end()
+        raise PrintFailure("تعذّر بدء مهمة الطباعة؛ تأكد من اتصال الطابعة أو من مسار الملف")
+
+    def next_page():
+        if not printer.newPage():
+            raise PrintFailure("تعذّر إضافة صفحة إلى مهمة الطباعة")
+
+    try:
+        painter.scale(scale, scale)
+        paint(shop, doc, shape, painter, width_px, rect.height() / scale, next_page)
+    finally:
+        ended = painter.end()
+    if not ended or printer.printerState() in (QPrinter.PrinterState.Error, QPrinter.PrinterState.Aborted):
+        raise PrintFailure("تعذّر إكمال مهمة الطباعة")
 
 
 def write_pdf(shop, doc: Document, path: str, shape_key: str = "a4") -> None:

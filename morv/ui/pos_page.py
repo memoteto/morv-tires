@@ -1314,7 +1314,7 @@ class PosPage(QWidget):
         except (printing.PrintError, LookupError) as e:
             self.notice.show_message(f"رُحِّلت الفاتورة ولم تُطبع: {e}")
             return
-        notify(self, "تم البيع والطباعة بنجاح", f"رقم الفاتورة: {saved.number} · {where}")
+        notify(self, "تم البيع وأُرسلت الفاتورة إلى الطابعة", f"رقم الفاتورة: {saved.number} · {where}")
 
     def _reset_after_post(self) -> None:
         self._request_key = uuid.uuid4().hex

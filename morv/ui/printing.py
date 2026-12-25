@@ -965,13 +965,13 @@ class PrintPreview(_PagedPreview):
             self._review_current()
             send(self.shop, self.doc)
         except (ValueError, LookupError, DatabaseFailure, PrintError) as e:
-            self.print_btn.setText(str(e))
+            self.notice.show_message(str(e))
             return
         self.printed = True
         if self.close_after_print:
             self.accept()
         else:
-            self.notice.show_message("تمت طباعة المستند", "success")
+            self.notice.show_message("أُرسل المستند إلى الطابعة", "success")
 
 
 class ReviewedDocumentVariants(PrintPreview):
@@ -1202,7 +1202,7 @@ class AccountReportActionsMixin:
     def print_statement(self):
         try:
             if self.statement_report_actions().print_document():
-                self.notify("تمت طباعة المستند")
+                self.notify("أُرسل المستند إلى الطابعة")
         except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
             self.notice.show_message(str(error))
 
