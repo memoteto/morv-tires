@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from morv.core.rfq import (QuoteLine, QuoteTerms, RequestLine, RfqError, decode_line, decode_terms,
-                           encode, integer, period, text)
+                           encode, integer, period, quote_line_payload, text)
 from morv.core import item_kinds
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -233,15 +233,17 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         raise RfqError("العرض بلا أسطر")
     for line in lines:
         line.validate()
+    if rfq_revision_id is not None and any(not line.quantity_known for line in lines):
+        raise RfqError("الكمية غير المحددة تخص عروض الموردين المستقلة فقط")
     integer(sum(sum(q * p for q, p in ln.parts(ln.available_qty)) for ln in lines
                 if ln.unit_price is not None and ln.available_qty), "قيمة أسطر العرض")
     if len({(ln.request_line_id, ln.lot_key) for ln in lines}) != len(lines):
         raise RfqError("دفعة عرض مكررة")
     digest = _hash(rfq_revision_id, supplier_id, reference, issued, expires, asdict(terms),
-                   [asdict(x) for x in lines], expected_quote, reason)
+                   [quote_line_payload(x) for x in lines], expected_quote, reason)
     if rfq_revision_id is None:
         digest = _hash('incoming', supplier_id, reference, issued, expires, asdict(terms),
-                       [asdict(x) for x in lines], expected_quote, reason, offer_id, independence_reference)
+                       [quote_line_payload(x) for x in lines], expected_quote, reason, offer_id, independence_reference)
         if any(ln.request_line_id is not None or ln.offered_item_id is None for ln in lines):
             raise RfqError('العرض المستقل يحتاج أصنافًا فعلية دون أسطر طلب مصطنع')
     elif offer_id is not None or independence_reference is not None:
@@ -304,6 +306,8 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         identity = rfq_identity.enabled(con)
         commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests,
             existing_quote=offer_id, independence_reference=independence_reference) if identity else (None, [])
+        if identity and rfq_revision_id is None:
+            rfq_identity.require_quantity_confirmations(con, lines, lots, availability_updates)
         quote_id = con.execute(
             "INSERT INTO supplier_quote_revisions(rfq_revision_id,supplier_id,revision_no,previous_id,request_key,"
             f"payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id{',quote_id' if identity else ''}) "

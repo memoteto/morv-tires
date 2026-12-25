@@ -179,6 +179,8 @@ class QuoteAmounts:
 
 def quote_amounts(lines, terms, quantities):
     """Read-only payable preview; unknown deduction never becomes an approved cost."""
+    if any(not line.quantity_known for line in lines):
+        raise RfqError("كمية العرض غير محددة؛ لا يمكن حساب إجمالي العرض")
     unresolved = terms.price_mode in ('inclusive', 'exclusive') and any(
         qty and line.deductible is None for line, qty in zip(lines, quantities, strict=True))
     # Payable and VAT do not depend on deduction; never expose the provisional economic cost.

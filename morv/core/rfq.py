@@ -102,6 +102,7 @@ class QuoteLine:
     tiers: tuple[QuantityPrice, ...] = ()
     freight_share: int | None = None
     notes: str = ""
+    quantity_known: bool = True
 
     def validate(self):
         if self.request_line_id is not None:
@@ -110,6 +111,8 @@ class QuoteLine:
             integer(self.offered_item_id, "الصنف في العرض الوارد", 1)
         text(self.lot_key, "هوية الدفعة", required=True, maximum=100)
         integer(self.available_qty, "الكمية المتاحة")
+        if type(self.quantity_known) is not bool or (not self.quantity_known and self.available_qty):
+            raise RfqError("حالة كمية العرض غير صالحة")
         if self.unit_price is not None:
             integer(self.unit_price, "سعر الوحدة", 1)
         if self.offered_item_id is not None:
@@ -234,8 +237,27 @@ class QuoteTerms:
             text(getattr(self, name), name)
 
 
+def quote_line_payload(line):
+    """Keep the existing serialized bytes and request digests for known quantities."""
+    result = asdict(line)
+    if line.quantity_known is True:
+        result.pop("quantity_known")
+    return result
+
+
 def encode(value):
-    return json.dumps(asdict(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    data = quote_line_payload(value) if isinstance(value, QuoteLine) else asdict(value)
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def offer_content_key(terms, lines):
+    """Identity-independent commercial content for duplicate warnings, not authorization."""
+    payloads = []
+    for line in lines:
+        payload = quote_line_payload(line)
+        payload.pop("lot_key")
+        payloads.append(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    return encode(terms), tuple(sorted(payloads))
 
 
 def decode_terms(value):

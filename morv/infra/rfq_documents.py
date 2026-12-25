@@ -70,12 +70,14 @@ def offer_table(con, by, offer_id, *, revision_id=None):
             details += ' · ' + line.notes
         if line.freight_share is not None:
             details += f' · حصة شحن يدوية {fmt(line.freight_share)} ج.م'
-        rows.append(('line', (detail['item']['name'], line.available_qty,
+        rows.append(('line', (detail['item']['name'], line.available_qty if line.quantity_known else 'غير محددة',
             'غير مقدم' if line.unit_price is None else fmt(line.unit_price), line.dot or 'غير محدد', details)))
     subtitle = (f"{quote['supplier_name']} · عرض {offer_id} · إصدار {quote['revision_no']} · "
         f"{quote['reference']} · {quote['issued']} حتى {quote['expires']} · " +
         ('مسحوب' if quote['state'] == 'withdrawn' else 'محفوظ') + ' · ' + _terms(quote['terms']))
     try:
+        if any(not line.quantity_known for line in quote['lines']):
+            raise RfqError('كمية العرض غير محددة')
         price = price_basket(quote['lines'], quote['terms'], tuple(l.available_qty for l in quote['lines']))
         subtitle += f' · كميات العرض: المستحق {fmt(price.payable)} ج.م، الاقتصادي {fmt(price.economic)} ج.م'
     except RfqError as error:
@@ -193,7 +195,7 @@ def _external_offer(con, by, offer_id, revision_id):
             price = quote_amounts(lines, terms, quantities)
         except RfqError:
             pass
-    rows = tuple(("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
+    rows = tuple(("line", (detail["item"]["name"], line.dot or "", str(line.available_qty) if line.quantity_known else 'غير محددة',
                           line.unit_price, "" if line.tax_rate_bp is None else fmt(line.tax_rate_bp) + "%",
                           None if price is None else price.line_payables[index]))
                  for index, (line, detail) in enumerate(zip(lines, quote["line_details"], strict=True)))
@@ -203,7 +205,7 @@ def _external_offer(con, by, offer_id, revision_id):
         ("الإصدار", str(quote["revision_no"])), ("الأسعار", BASIS[terms.price_mode]))
     note = "تأكيد بيانات العرض فقط؛ ليس قبولًا أو طلب شراء."
     totals = (("عدد الأصناف", str(len({line.offered_item_id or line.request_line_id for line in lines}))),
-              ("إجمالي الكمية المعروضة", str(sum(quantities))))
+              ("إجمالي الكمية المعروضة", str(sum(quantities)) if all(line.quantity_known for line in lines) else 'غير محددة'))
     if price is None:
         totals += (("الإجمالي التقديري", "غير مكتمل"),)
         note += " لم يكتمل التسعير أو الشروط؛ لا يوجد إجمالي مالي مؤكد."

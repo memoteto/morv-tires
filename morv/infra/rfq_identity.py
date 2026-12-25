@@ -1,5 +1,5 @@
 """Stable offer identities, shared quantity ceilings and atomic supplier availability confirmations."""
-from morv.core.rfq import RfqError, integer, text
+from morv.core.rfq import RfqError, decode_line, integer, text
 from morv.infra.db.connection import transaction
 from morv.infra.rfq import _hash, _json, _key, _require
 from morv.infra.users import audit
@@ -54,17 +54,28 @@ def prepare(con, by, revision_id, supplier_id, lines, items, *, independence_ref
         lot = found[0] if found else con.execute(
             'INSERT INTO supplier_quote_lots(quote_id,group_id,item_id,source_key) VALUES(?,?,?,?)',
             (quote, group, item, source)).lastrowid
-        lots.append((lot, group, line.available_qty))
-        quantities[group] = quantities.get(group, 0) + line.available_qty
-    for lot, group, qty in lots:
-        if con.execute('SELECT 1 FROM supplier_availability_changes WHERE lot_id=?', (lot,)).fetchone():
+        lots.append((lot, group, line.available_qty, line.quantity_known, bool(found)))
+        if line.quantity_known:
+            quantities[group] = quantities.get(group, 0) + line.available_qty
+    for lot, group, qty, known, existing in lots:
+        if not known or existing:
             continue
         previous = con.execute('SELECT group_ceiling,verified FROM supplier_availability_changes WHERE group_id=? ORDER BY id DESC LIMIT 1', (group,)).fetchone()
         ceiling, verified = previous if previous else (quantities[group], 1)
         con.execute('INSERT INTO supplier_availability_changes(lot_id,group_id,mode,quantity,lot_ceiling,group_ceiling,verified,request_key,payload_hash,reason,user_id) '
                     "VALUES(?,?,'initial',?,?,?,?,?,?,'Initial recorded offer availability',?)",
                     (lot, group, qty, qty, ceiling, verified, f'rfq-initial-lot-{lot}', _hash(lot, qty), by.id))
-    return quote, [lot for lot, _, _ in lots]
+    return quote, [lot for lot, *_ in lots]
+
+
+def require_quantity_confirmations(con, lines, lots, updates):
+    """A previously unknown quantity cannot acquire confirmed stock from an edited number alone."""
+    confirmed = {lot for lot, _, _ in updates}
+    for line, lot in zip(lines, lots, strict=True):
+        previous = con.execute('SELECT data_json FROM supplier_quote_lines WHERE lot_id=? '
+                               'ORDER BY quote_revision_id DESC LIMIT 1', (lot,)).fetchone()
+        if line.quantity_known and previous and not decode_line(previous[0]).quantity_known and lot not in confirmed:
+            raise RfqError('أكد الكمية مع المورد عند حفظ إصدار العرض')
 
 
 def balance(con, by, lot_id):
@@ -115,6 +126,11 @@ def _confirm_in_transaction(con, by, *, lot_id, mode, quantity, expected_token, 
             (lot_id, expected_revision)).fetchone()
         if pinned is None:
             raise RfqError('تغير إصدار العرض أو سُحب؛ افتح العرض الحالي من جديد')
+    latest_line = con.execute(
+        'SELECT l.data_json FROM supplier_quote_lines l JOIN supplier_quote_revisions q ON q.id=l.quote_revision_id '
+        'WHERE l.lot_id=? AND q.sealed=1 ORDER BY q.revision_no DESC LIMIT 1', (lot_id,)).fetchone()
+    if latest_line and not decode_line(latest_line[0]).quantity_known:
+        raise RfqError('حدد الكمية في إصدار جديد من العرض أولًا')
     current = balance(con, by, lot_id)
     if current['token'] != expected_token:
         raise RfqError('تغير رصيد المجموعة المشتركة؛ أعد تحميله')
@@ -141,9 +157,9 @@ def confirm_revision_quantities(con, by, *, previous, revision, updates, request
         if con.execute('SELECT 1 FROM supplier_quote_lines WHERE quote_revision_id=? AND lot_id=?',
                        (previous, lot)).fetchone() is None:
             raise RfqError('الكمية المؤكدة لا تخص الإصدار السابق')
-        current = con.execute('SELECT available_qty FROM supplier_quote_lines WHERE quote_revision_id=? AND lot_id=?',
+        current = con.execute('SELECT data_json FROM supplier_quote_lines WHERE quote_revision_id=? AND lot_id=?',
                               (revision, lot)).fetchone()
-        if current is None or current[0] != quantity:
+        if current is None or not (line := decode_line(current[0])).quantity_known or line.available_qty != quantity:
             raise RfqError('الكمية المؤكدة لا تطابق السطر المحفوظ')
         snapshot = balance(con, by, lot)
         if snapshot['token'] != token:

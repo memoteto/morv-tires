@@ -29,7 +29,7 @@ class PricePoint:
     day: str
     supplier: str
     item: str
-    qty: int
+    qty: int | None
     unit_price: int | None
     basis: str
     dot: str
@@ -89,8 +89,9 @@ def _point(r, today):
         status = {"returned": "فيه مرتجع", "rfq": "من اعتماد عروض", "": "فاتورة"}[r[6]]
         return PricePoint("invoice", r[1], r[2], r[3], r[4], r[5], basis, r[9] or "", status, r[10])
     status = "مسحوب" if r[6] == "withdrawn" else "منتهٍ" if r[7] < today else "ساري"
-    return PricePoint("quote", r[1], r[2], r[3], r[4], r[5], BASIS[decode_terms(r[8]).price_mode],
-                      json.loads(r[9]).get("dot") or "", status, r[10])
+    line = json.loads(r[9])
+    return PricePoint("quote", r[1], r[2], r[3], r[4] if line.get('quantity_known', True) else None, r[5],
+                      BASIS[decode_terms(r[8]).price_mode], line.get("dot") or "", status, r[10])
 
 
 @dataclass(frozen=True)
