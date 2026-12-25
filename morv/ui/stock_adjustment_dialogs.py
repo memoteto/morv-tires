@@ -119,6 +119,12 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self._invalidate()
 
     def review(self) -> None:
+        typed = self.item.currentData()
+        if self.lines and typed is not None and all(line.item_id != typed for line in self.lines):
+            self._invalidate()      # a line that was typed but never added must not be left out unnoticed
+            self.notice.show_message(f"الصنف «{self.names[typed]}» مكتوب في الحقول ولم يُضف إلى التسوية؛ "
+                                     "اضغط «إضافة السطر» لتضمينه أو أعد اختيار صنف مضاف ثم عاين")
+            return
         if not self.lines:
             self.add_line()
         if not self.lines:

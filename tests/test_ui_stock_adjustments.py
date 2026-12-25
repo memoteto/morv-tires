@@ -96,6 +96,27 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
                                  for code, debit, credit in posted})
         self.assertEqual((shown["5270"], shown["1490"]), (("800.00", "—"), ("200.00", "—")))
 
+    def test_a_typed_item_that_was_not_added_is_not_left_out_of_the_review_unnoticed(self):
+        dlg = self.dialog(self.tire)
+        dlg.reason.setText("جرد شهري")
+        dlg.add_line()
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.item.setCurrentIndex(dlg.item.findData(self.fresh))        # typed, but the add button was not pressed
+        dlg.direction.setCurrentIndex(dlg.direction.findData("gain"))
+        dlg.qty.setText("2")
+        dlg.cost.setText("500.00")
+        dlg.review()
+        self.assertEqual([x.item_id for x in dlg.lines], [self.tire])
+        self.assertFalse(dlg.post_btn.isEnabled(), "an old review must not stay approvable")
+        self.assertIn("لم يُضف", dlg.notice.text())
+        dlg.add_line()
+        dlg.review()
+        self.assertEqual([x.item_id for x in dlg.lines], [self.tire, self.fresh])
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.save()
+        self.assertEqual((dlg.saved.loss_total, dlg.saved.gain_total), (100000, 100000))
+
     def test_review_without_the_cost_right_shows_no_cost_figure_but_still_posts(self):
         from morv.infra import users
         from morv.ui.session import Session
