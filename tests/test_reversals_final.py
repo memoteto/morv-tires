@@ -367,8 +367,10 @@ class DefectiveReturnListNameTest(test_defective_stage2b.Base):
 class UnpriceableContractStaysBlockedTest(_InstalmentBase):
     def test_a_contract_whose_interest_cannot_be_computed_is_blocked_with_a_reason_and_never_posted(self):
         today = date.today().isoformat()
-        with unittest.mock.patch.object(eir, "calculate", side_effect=eir.EirError("جدول لا يُحتسب")):
-            items = interest_review.review(self.con, today)
+        with unittest.mock.patch.object(eir, "calculate", side_effect=eir.EirError("جدول لا يُحتسب")) as calculate:
+            # A previous test may have cached this same schedule, bypassing the injected failure.
+            items = interest_review.review(self.con, today, schedule_cache={})
+            calculate.assert_called()
             blocked = [i for i in items if i.contract_id == self.contract.id]
             self.assertTrue(blocked)
             self.assertTrue(all(i.status == interest_review.BLOCKED and i.amount is None and i.reason
