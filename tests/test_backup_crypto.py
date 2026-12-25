@@ -1,4 +1,5 @@
 """Encrypted backup tests: vault, device key, both locks, tampering, USB, retention."""
+import json
 import os
 import shutil
 import sqlite3
@@ -103,6 +104,60 @@ class KeysTest(_Device):
             backup.create_backup(self.con, "manual")
         backup.relink_device(self.con, self.rk)
         self.assertTrue(backup.create_backup(self.con, "manual").ok)
+
+
+class KeyAuditTest(_Device):
+    """A key or folder change and its audit line commit together or not at all."""
+    ACTIONS = ("backup.password", "backup.recovery_key", "backup.relink", "settings.usb")
+
+    def _lines(self, action):
+        return self.con.execute("SELECT username, detail FROM audit_log WHERE action=?", (action,)).fetchall()
+
+    def _fail_audit(self):
+        names = ", ".join(f"'{a}'" for a in self.ACTIONS)
+        self.con.execute("CREATE TEMP TRIGGER fail_audit BEFORE INSERT ON audit_log "
+                         f"WHEN NEW.action IN ({names}) BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END")
+
+    def test_each_change_writes_its_audit_line_with_the_change(self):
+        folder = str(self.dir / "usb")
+        backup.change_backup_password(self.con, PW, "New-Password-77", by=self.admin)
+        rk2 = security.new_recovery_key()
+        backup.regenerate_recovery_key(self.con, "New-Password-77", rk2, by=self.admin)
+        backup.relink_device(self.con, rk2, by=self.admin)
+        backup.set_usb_dir(self.con, self.admin, folder)
+        self.assertEqual(settings.get(self.con, "backup.usb_dir"), folder)
+        for action in self.ACTIONS:
+            with self.subTest(action):
+                self.assertEqual(self._lines(action), [("admin", folder if action == "settings.usb" else None)])
+
+    def test_a_failed_audit_line_rolls_the_change_back(self):
+        keys = ("backup.keyring", "backup.keystore_scheme", "backup.usb_dir")
+        before = {k: settings.get(self.con, k) for k in keys}
+        calls = (
+            lambda: backup.change_backup_password(self.con, PW, "New-Password-77", by=self.admin),
+            lambda: backup.regenerate_recovery_key(self.con, PW, security.new_recovery_key(), by=self.admin),
+            lambda: backup.relink_device(self.con, PW, by=self.admin),
+            lambda: backup.set_usb_dir(self.con, self.admin, str(self.dir / "usb")),
+        )
+        self._fail_audit()
+        for action, call in zip(self.ACTIONS, calls, strict=True):
+            with self.subTest(action):
+                with self.assertRaises(sqlite3.Error):
+                    call()
+                self.assertFalse(self.con.in_transaction)
+                self.assertEqual({k: settings.get(self.con, k) for k in keys}, before)
+                self.assertEqual(self._lines(action), [])
+        ring = json.loads(settings.get(self.con, "backup.keyring"))
+        vault.unlock(ring, PW)
+        vault.unlock(ring, self.rk)
+
+    def test_without_a_user_the_change_is_made_and_nothing_is_audited(self):
+        backup.change_backup_password(self.con, PW, "New-Password-77")
+        backup.regenerate_recovery_key(self.con, "New-Password-77", security.new_recovery_key())
+        backup.relink_device(self.con, "New-Password-77")
+        for action in self.ACTIONS:
+            with self.subTest(action):
+                self.assertEqual(self._lines(action), [])
 
 
 class ScheduleTest(_Device):

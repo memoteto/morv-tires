@@ -175,6 +175,17 @@ class TurnoverTest(_Rep03):
         t = self.turn("0001-01-01", "2026-11-30")
         self.assertEqual((t.opening, t.closing), (0, 740000))
 
+    def test_days_before_the_books_began_are_not_days_of_holding_stock(self):
+        self.sell(3, "turn-sale-0004", day="2026-11-10")
+        first = self.con.execute("SELECT min(entry_date) FROM journal_entries WHERE status = 'posted'").fetchone()[0]
+        everything, from_the_start = self.turn("0001-01-01", "2026-11-30"), self.turn(first, "2026-11-30")
+        self.assertEqual(everything.days, from_the_start.days)
+        self.assertEqual(everything.days_in_stock, from_the_start.days_in_stock)
+        self.assertLess(everything.days_in_stock, 365)
+        table = reports.build(self.con, "inventory_turnover", "0001-01-01", "2026-11-30")
+        self.assertEqual(table.rows[-1][1][2], str(from_the_start.days_in_stock))
+        self.assertIn(f"{from_the_start.days} يومًا", table.subtitle)
+
     def test_needs_view_and_cost_rights_and_exports_do_not_fail_on_blank_amounts(self):
         self.assertIn("inventory_turnover", reports.report_access.DENIED_WITHOUT_COST)
         args = ("inventory_turnover", "2026-11-05", "2026-11-30")

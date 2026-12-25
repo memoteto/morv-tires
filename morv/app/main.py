@@ -58,6 +58,41 @@ def _cannot_open(argv, error) -> int:
                           "أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.")
 
 
+def _cannot_back_up(argv, error) -> int:
+    """A failed safety copy stops start-up before any data upgrade, and says why."""
+    return _startup_error(argv, "تعذّر فتح بيانات المحل",
+                          f"{error}\n\nتعذّر حفظ نسخة أمان قبل ترقية البيانات، فلم تبدأ الترقية "
+                          "ولم يتغيّر شيء في بياناتك. لا تحذف أي ملف من مجلد البيانات، "
+                          "وأبلغ الدعم الفني.")
+
+
+def _restore_damaged(argv, license_gate, reason) -> int:
+    """Before login: offers the verified restore of a damaged database, then starts the program again."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from morv.infra import paths
+    from morv.infra.logs import log
+    from morv.ui import theme
+    from morv.ui.damaged_restore import DamagedRestoreDialog
+    from morv.ui.widgets import dispose
+
+    log.error("قاعدة بيانات المحل تالفة: %s", reason)
+    app = QApplication.instance() or QApplication(argv)
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    dlg = DamagedRestoreDialog(paths.db_path(), reason, license_gate)
+    try:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        kept = dlg.kept
+    finally:
+        dispose(dlg, app)
+    if not accepted:
+        return 1
+    log.info("استُعيدت بيانات تالفة؛ نسخة الفحص: %s", kept)
+    _relaunch()
+    return 0
+
+
 def _relaunch() -> None:
     if getattr(sys, "frozen", False):
         subprocess.Popen([sys.executable])
@@ -191,6 +226,7 @@ def _run(argv, license_gate) -> int:
 
     from morv.core.licensing import LicenseError
     from morv.infra import paths
+    from morv.infra.backup import BackupError, database_damage, recover_interrupted_restore
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
     from morv.infra.db.migrator import MigrationError
@@ -207,6 +243,13 @@ def _run(argv, license_gate) -> int:
                               "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
                               "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
+    try:
+        recovered = recover_interrupted_restore(paths.db_path())
+    except BackupError as e:
+        log.exception("تعذّر إكمال استعادة منقطعة")
+        return _startup_error(argv, "استعادة غير مكتملة", f"{e}\n\nلم يتغيّر شيء في بياناتك.")
+    if recovered:
+        log.warning("استعادة انقطعت في المرة السابقة: %s", recovered)
     from morv.infra.license_state import trial_data_dir
 
     trial_demo = license_gate is not None and paths.data_dir().resolve() == trial_data_dir().resolve()
@@ -224,14 +267,24 @@ def _run(argv, license_gate) -> int:
             log.info("Abandoned WhatsApp PDF staging folders removed: %s", removed)
     except WhatsAppError:
         log.warning("تعذر تنظيف بعض ملفات واتساب المؤقتة؛ لم تُمس ملفات المستخدم")
+    offer_restore = not selfcheck and not trial_demo
+    damage = database_damage(paths.db_path()) if offer_restore else None
+    if damage:
+        return _restore_damaged(argv, license_gate, damage)
     try:
         con = open_main_db(license_gate=license_gate)
     except LicenseError as e:
         if selfcheck:
             return 1
         return _license_open_error(argv, e)
+    except BackupError as e:
+        log.exception("تعذّرت النسخة الاحتياطية قبل ترقية قاعدة البيانات")
+        return _cannot_back_up(argv, e)
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError, OSError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
+        damage = database_damage(paths.db_path()) if offer_restore else None
+        if damage:
+            return _restore_damaged(argv, license_gate, damage)
         return _cannot_open(argv, e)
     _mark(log, "db_opened")
     if selfcheck:
@@ -242,14 +295,16 @@ def _run(argv, license_gate) -> int:
     from PySide6.QtCore import QLocale, QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QDialog
+    from shiboken6 import isValid
 
     from morv import APP_NAME
     from morv.infra import backup, eir_cache, eir_worker, keystore, setup, users, vault
-    from morv.ui import theme
+    from morv.ui import theme, workers
     from morv.ui.login import LoginDialog
     from morv.ui.session import Session
     from morv.ui.setup_wizard import SetupWizard
     from morv.ui.shell import MainWindow
+    from morv.ui.widgets import dispose
     _mark(log, "imports_done")
 
     QLocale.setDefault(QLocale("en_US"))   # Latin digits whatever the system locale
@@ -342,18 +397,48 @@ def _run(argv, license_gate) -> int:
 
     def do_logout() -> None:
         win = state["window"]
+        if win is None:         # a second request while the first one is still closing the window
+            return
+        state["window"] = None
         state["eir"].stop()
         win.health_timer.stop()
-        win.close()
-        state["window"] = None
-        QTimer.singleShot(0, show_login)
+        # Qt quits when the last window closes; that quit would reject the login dialog shown next.
+        app.setQuitOnLastWindowClosed(False)
+        try:
+            win.close()
+        finally:       # a failing closing backup must still lead back to the login screen
+            QTimer.singleShot(0, lambda: back_to_login(win))
 
-    def show_login() -> None:
+    def release_window(window) -> None:
+        """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
+        runner = state.pop("runner", None)
+        if runner is not None and isValid(runner):
+            runner.wait()
+        workers.wait_all()
+        dispose(window, app)
+
+    def back_to_login(closed_window) -> None:
+        try:
+            release_window(closed_window)       # runs outside the slot that asked to log out
+            show_login()
+        except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
+            log.exception("تعذّرت العودة إلى شاشة الدخول بعد تسجيل الخروج")
+            app.setQuitOnLastWindowClosed(True)
+            try:
+                _startup_error(argv, "تعذّر فتح البرنامج",
+                               f"{e}\n\nتعذّر فتح شاشة الدخول بعد تسجيل الخروج، وسيُغلق البرنامج. "
+                               "لم يتغيّر شيء في بياناتك. شغّل البرنامج من جديد، "
+                               "وإن تكرر ذلك فأبلغ الدعم الفني.")
+            finally:        # the program must end even when the message cannot be shown
+                app.exit(1)
+
+    def show_login() -> bool:
+        """False when the login was cancelled; start-up then skips the event loop."""
         dlg = LoginDialog(state["con"])
         _mark(log, "login_shown")
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            app.quit()
-            return
+            app.quit()      # no effect before the loop runs, so start-up checks the flag
+            return False
         user = dlg.user
         _mark(log, "login_accepted")
         session = Session(state["con"], user, on_logout=do_logout, on_restore=do_restore,
@@ -363,11 +448,15 @@ def _run(argv, license_gate) -> int:
         state["window"] = window
         window.showMaximized()
         _mark(log, "window_shown")
+        app.setQuitOnLastWindowClosed(True)     # closing this window ends the program again
         QTimer.singleShot(1500, lambda: _scheduled(window, session))
         eir_cache.enable()
         QTimer.singleShot(10_000, lambda: state["window"] is window and state["eir"].start())
+        return True
 
     def _scheduled(window, session) -> None:
+        if state["window"] is not window:       # logged out before the first scheduled backup
+            return
         from morv.ui.backup_runner import BackupRunner
         runner = BackupRunner(session.user.username, window, license_gate=license_gate)
         state["runner"] = runner
@@ -380,17 +469,8 @@ def _run(argv, license_gate) -> int:
         if state["window"] is window:
             window.refresh_health()
 
-    show_login()
-    code = app.exec()
-    from morv.ui import workers
-    from morv.ui.widgets import dispose
-    runner = state.get("runner")
-    if runner is not None:
-        from shiboken6 import isValid
-        if isValid(runner):
-            runner.wait()
-    workers.wait_all()
-    dispose(state.get("window"), app)
+    code = app.exec() if show_login() else 0
+    release_window(state["window"])
     state["window"] = None
     state["eir"].stop()
     if state["con"]:

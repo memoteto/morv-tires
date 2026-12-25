@@ -11,7 +11,7 @@ from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
                         inventory_writedowns, ledger)
-from morv.infra import document_seals, old_goods
+from morv.infra import document_seals, items, old_goods
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -203,7 +203,7 @@ def _restores(con, shaped_line, day: str) -> list:
         return []
     out = []
     for layer_id, q, c, r in layer_take:
-        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if r else None
+        valuation = inventory_writedowns.latest_valuation(con, layer_id, day) if inventory.has_release(con) else None
         out.append(_Part(layer_id, q, c, r, inventory_nrv.restore_on_return(c, q, r, valuation),
                          "missing" if valuation is None else "stale"))
     return out
@@ -245,6 +245,22 @@ def _defective_sale_parts(con, line_id: int):
         raise ReturnError("سطر بيع معيب يخلط دفعات بتاريخ إنتاج وأخرى بلا؛ غير مدعوم في المرتجع")
     return ([(r[0], r[2], r[3], r[3] - r[4]) for r in rows],
             [(r[1], r[2], 0) for r in rows] if lots[0] is not None else [])
+
+
+def settles_on_account(con: sqlite3.Connection, sale_id: int, total: int, method: str, day: str) -> int:
+    """Part of a return that is taken off the customer's account; the rest goes back in the chosen method."""
+    if method == "credit":
+        return total
+    kinds = {r[0] for r in con.execute("SELECT method FROM sale_payments WHERE sale_id=?", (sale_id,))}
+    if "credit" not in kinds or "installment" in kinds:
+        return 0
+    owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]
+    # Money goes back only up to what was paid in money or collected; the rest settles on the account
+    room = customer_receipts.sale_money_room(con, sale_id) + max(
+        0, customer_receipts.collected_unrefunded(con, owner, day))
+    if min(total, room) <= 0:
+        raise ReturnError("لا يوجد مبلغ مدفوع أو محصَّل يُرَدّ نقدًا؛ اختر الرد على حساب العميل")
+    return total - min(total, room)
 
 
 def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, lines: list, reason: str,
@@ -364,17 +380,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if total <= 0 and cost_total <= 0:
             raise ReturnError("المرتجع بلا قيمة ولا تكلفة")
         owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]
-        kinds = {r[0] for r in con.execute("SELECT method FROM sale_payments WHERE sale_id=?", (sale_id,))}
-        credit_part = 0
-        if method == "credit":
-            credit_part = total
-        elif "credit" in kinds and "installment" not in kinds:
-            # Money goes back only up to what was paid in money or collected; the rest settles on the account
-            room = customer_receipts.sale_money_room(con, sale_id) + max(
-                0, customer_receipts.collected_unrefunded(con, owner, day))
-            if min(total, room) <= 0:
-                raise ReturnError("لا يوجد مبلغ مدفوع أو محصَّل يُرَدّ نقدًا؛ اختر الرد على حساب العميل")
-            credit_part = total - min(total, room)
+        credit_part = settles_on_account(con, sale_id, total, method, day)
         if credit_part and credit_part > customer_receipts.customer_balance(con, owner):
             raise ReturnError("الرد على الحساب أكبر من دين العميل الآجل المتبقي؛ لا يُترك رصيد دائن للعميل")
         if (credit_part and day < date.today().isoformat()
@@ -425,8 +431,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             cogs_side[COGS_ACCOUNTS[kind]] = cogs_side.get(COGS_ACCOUNTS[kind], 0) + cost - released
             allowance += restored
             pnl += released - restored
-        entry += [(a, v, 0) for a, v in sorted(stock_side.items())]
-        entry += [(a, 0, v) for a, v in sorted(cogs_side.items())]
+        entry += [(a, v, 0) for a, v in sorted(stock_side.items()) if v]
+        entry += [(a, 0, v) for a, v in sorted(cogs_side.items()) if v]
         if allowance:
             entry.append((inventory_writedowns.ALLOWANCE, 0, allowance))
         if pnl:
@@ -476,6 +482,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 line_columns += ", tax_amount"
                 line_values += (tax,)
             parts = restores[id(ln)]
+            if items.has_name_snapshot(con, "sale_return_lines"):
+                line_columns += ", item_name"
+                line_values += (items.line_name(con, "sale_lines", ln.sale_line_id),)
             if inventory.has_column(con, "sale_return_lines", "writedown_released"):
                 line_columns += ", writedown_released"
                 line_values += (sum(p.released for p in parts) + (

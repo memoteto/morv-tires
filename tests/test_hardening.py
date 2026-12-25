@@ -54,6 +54,21 @@ class CsvInjectionTest(unittest.TestCase):
         self.assertEqual(rows[5], ["عادي", "0.05"])
 
 
+    def test_a_plain_negative_number_is_not_treated_as_a_formula(self):
+        t = reports.Table("k", "تقرير", "", ("الصنف", "الكمية"), (reports.TEXT, reports.CODE),
+                          [("row", ["مرتجع", "-3"]), ("row", ["-2+3", "-1.5"]), ("row", ["-cmd", "-3x"])], (0,))
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            path = str(tmp / "r.csv")
+            reports.to_csv(t, path)
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(rows[3], ["مرتجع", "-3"])
+        self.assertEqual(rows[4], ["'-2+3", "-1.5"])
+        self.assertEqual(rows[5], ["'-cmd", "'-3x"])
+
 class InstanceLockTest(unittest.TestCase):
     def test_second_acquire_is_refused_until_release(self):
         tmp = Path(tempfile.mkdtemp())

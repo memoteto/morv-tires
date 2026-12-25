@@ -218,7 +218,12 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(self.invoices(), 0)
 
     def test_engine_permission_enforced_even_if_ui_bypassed(self):
-        dlg = self.dialog(self.cashier_session)
+        from morv.ui.purchases_page import PurchaseForm
+        stack = self.page(self.cashier_session)
+        stack.open_form()
+        self.assertIsNone(stack.form_page)             # the page itself refuses without the right
+        dlg = self.destroy_on_cleanup(PurchaseForm(self.cashier_session, stack))   # the bypass
+        dlg._pick_supplier(self.sup, "مورد وهمي", "01000000001")
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_no.setText("S-1")
         dlg.post()
@@ -376,6 +381,27 @@ class PurchasesUiTest(unittest.TestCase):
         page.search.setText("غير موجود")
         page.reload()
         self.assertEqual(page.model.rowCount(), 0)
+
+    def test_a_return_with_zero_settlement_is_visible_in_list_and_preview(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.infra import purchase_returns
+        from morv.infra.purchase_returns import ReturnLine
+        dlg = self.dialog()
+        self.add_row(dlg, self.tire, 4, "500", "2324")
+        dlg.inv_no.setText("S-88")
+        dlg.post()
+        line = self.con.execute("SELECT id FROM purchase_lines").fetchone()[0]
+        purchase_returns.post_return(self.con, self.admin, request_key="ui-zero-ret-1", supplier_id=self.sup,
+                                     lines=[ReturnLine(line, 4)], reason="مرتجع بلا اعتماد",
+                                     settlement_amount=0, settlement_reason="لا اعتماد")
+        page = self.page().list_page
+        page.reload()
+        row = page.model.rows[0]
+        self.assertNotEqual(page.columns[5][1](row), "—")        # the column is the returned amount
+        page.show_preview(row)
+        texts = [x.text() for x in page.preview.findChildren(QLabel)]
+        self.assertTrue(any("المرتجع" in t for t in texts))
+        self.assertTrue(any("فرق التسوية" in t for t in texts))
 
     def test_cashier_cannot_post_or_view(self):
         dlg = self.dialog()

@@ -53,12 +53,38 @@ class OldGoodsTest(unittest.TestCase):
     def line_id(self, sale_id):
         return self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale_id,)).fetchone()[0]
 
-    def give_back(self, sale_id, handling, method=None):
+    def give_back(self, sale_id, handling, method=None, by=None):
         self.n += 1
         return sale_returns.post_return(
-            self.con, self.admin, request_key=f"ret-key-{self.n:04d}", sale_id=sale_id,
+            self.con, by or self.admin, request_key=f"ret-key-{self.n:04d}", sale_id=sale_id,
             lines=[ReturnLineIn(self.line_id(sale_id), 1, "sound")], reason="إرجاع", return_date="2026-11-12",
             old_goods_handling=handling)
+
+    def big_item(self):
+        """A 10,000.00 item with stock, so the audited a2-F9 amounts can be used as they are."""
+        item = items.create(self.con, self.admin, items.Item(
+            None, "accessory", "AC-BIG", "طقم وهمي", brand="Generic", price_retail=1000000,
+            price_wholesale=1000000, price_super=1000000)).id
+        sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        purchasing.post_invoice(self.con, self.admin, request_key="buy-key-0002", supplier_id=sup,
+                                supplier_invoice_no="S-2", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(item, 4, 600000)])
+        return item
+
+    def sell_big(self, by, item, value, key=None):
+        """One 10,000.00 invoice paid by the old goods valuation plus cash for the rest."""
+        self.n += 1
+        return sales.post_sale(
+            self.con, by, request_key=key or f"big-key-{self.n:04d}", customer_id=None,
+            sale_date="2026-11-10", lines=[SaleLineIn(item, 1, 1000000)],
+            payments=[Payment("cash", 1000000 - value, received=1000000 - value)],
+            trade_ins=[TradeIn("battery", "بطارية وهمية", 1, value)])
+
+    def row_counts(self):
+        """Row count of every table, to prove that a refused invoice wrote nothing at all."""
+        names = [r[0] for r in self.con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        return {name: self.con.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0] for name in names}
 
     def test_old_value_settles_the_due_without_touching_revenue(self):
         sale = self.sell()
@@ -91,6 +117,7 @@ class OldGoodsTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 0)
 
     def test_manager_and_cashier_value_and_the_valuation_is_audited(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", True, 1500)
         self.sell(by=self.cashier, trade=[TradeIn("tire", "إطار قديم 15", 2, 1500)], cash=8500)
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", False)
         with self.assertRaisesRegex(SaleError, "صلاحية"):
@@ -100,6 +127,85 @@ class OldGoodsTest(unittest.TestCase):
                                 ).fetchall()
         self.assertEqual(len(rows), 2)
         self.assertIn("1500", rows[0][1])
+
+    def test_a_cashier_without_a_cap_cannot_value_old_goods(self):
+        big = self.big_item()
+        stored = self.con.execute("SELECT allowed, limit_value FROM user_permissions WHERE user_id=? "
+                                  "AND perm='sales.trade_in'", (self.cashier.id,)).fetchone()
+        self.assertEqual(stored, (1, None))          # the role template, as every upgraded cashier holds it
+        self.assertTrue(users.has_permission(self.con, self.cashier, "sales.trade_in"))
+        self.assertEqual(users.permission_limit(self.con, self.cashier, "sales.trade_in"), 0)
+        self.assertIsNone(users.permission_limit(self.con, self.admin, "sales.trade_in"))
+        before = self.row_counts()
+        with self.assertRaisesRegex(SaleError, "للمدير فقط"):
+            self.sell_big(self.cashier, big, 999900)
+        with self.assertRaisesRegex(SaleError, "للمدير فقط"):
+            self.sell(by=self.cashier)
+        self.assertEqual(self.row_counts(), before)
+        self.assertEqual((self.bal("1110"), self.bal("1420")), (0, 0))
+
+    def test_a_cashier_cap_limits_the_valuation_of_one_invoice(self):
+        big = self.big_item()
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", True, 150000)
+        self.sell_big(self.cashier, big, 150000)
+        self.assertEqual(self.bal("1420"), 150000)
+        before = self.row_counts()
+        with self.assertRaisesRegex(SaleError, "حدك المسموح"):
+            self.sell_big(self.cashier, big, 150001)
+        with self.assertRaisesRegex(SaleError, "حدك المسموح"):      # the cap counts every line of the invoice
+            sales.post_sale(
+                self.con, self.cashier, request_key="big-lines-01", customer_id=None, sale_date="2026-11-10",
+                lines=[SaleLineIn(big, 1, 1000000)], payments=[Payment("cash", 800000, received=800000)],
+                trade_ins=[TradeIn("battery", "بطارية وهمية", 1, 100000),
+                           TradeIn("tire", "إطار وهمي", 1, 100000)])
+        self.assertEqual(self.row_counts(), before)
+        self.assertEqual(self.bal("1420"), 150000)
+
+    def test_a_manager_values_old_goods_without_a_cap(self):
+        big = self.big_item()
+        self.sell_big(self.admin, big, 999900)
+        self.assertEqual((self.bal("1110"), self.bal("1420")), (100, 999900))
+        self.assertEqual(old_goods.stock_value(self.con), 999900)
+
+    def test_replaying_a_posted_old_goods_invoice_survives_a_lower_cap(self):
+        big = self.big_item()
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", True, 150000)
+        first = self.sell_big(self.cashier, big, 150000, key="big-replay-01")
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", True)
+        again = self.sell_big(self.cashier, big, 150000, key="big-replay-01")
+        self.assertTrue(again.replayed and again.id == first.id)
+        self.assertEqual(self.bal("1420"), 150000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 1)
+
+    def test_the_cap_follows_the_current_role_not_a_stale_user_object(self):
+        big = self.big_item()
+        users.set_role(self.con, self.admin, self.cashier.id, "manager")
+        self.sell_big(self.cashier, big, 999900)          # self.cashier still carries the old role
+        self.assertEqual(self.bal("1420"), 999900)
+        users.set_role(self.con, self.admin, self.cashier.id, "cashier")
+        before = self.row_counts()
+        with self.assertRaisesRegex(SaleError, "للمدير فقط"):
+            self.sell_big(self.cashier, big, 100)
+        self.assertEqual(self.row_counts(), before)
+
+    def test_a_cashier_still_sells_and_resells_old_goods_a_manager_valued(self):
+        self.sell(by=self.admin)
+        item = old_goods.stock(self.con)[0]
+        self.sell(by=self.cashier, trade=[], cash=10000)
+        with self.assertRaisesRegex(OldGoodsError, "أقل من تكلفة"):
+            old_goods.sell(self.con, self.cashier, request_key="og-cash-0001", lines=[(item.id, 1, 1500)],
+                           method="cash", sale_date="2026-11-15")
+        done = old_goods.sell(self.con, self.cashier, request_key="og-cash-0002", lines=[(item.id, 1, 2500)],
+                              method="cash", sale_date="2026-11-15")
+        self.assertEqual((done.total, done.cost_total), (2500, 2000))
+        self.assertEqual((self.bal("1420"), old_goods.stock(self.con)), (0, []))
+
+    def test_a_cashier_with_the_return_right_still_returns_an_invoice_with_old_goods(self):
+        users.set_permission(self.con, self.admin, self.cashier.id, "sales.return", True)
+        self.sell(trade=[], cash=10000)          # funds the drawer so a full refund can be paid
+        sale = self.sell()
+        self.give_back(sale.id, "value", by=self.cashier)
+        self.assertEqual((self.bal("1110"), self.bal("1420")), (8000, 2000))
 
     def test_replay_returns_the_same_invoice_and_changed_old_goods_are_refused(self):
         first = self.sell(request_key=None) if False else None
@@ -271,6 +377,16 @@ class OldGoodsTest(unittest.TestCase):
         table = reports.vat(self.con, "2026-11-01", "2026-11-30")
         self.assertIn(("ضريبة بيع القديم", 280), [r[1] for r in table.rows if r[0] == "line"])
         self.assertEqual(reports.vat_differences(self.con, "2026-11-01", "2026-11-30").rows, ())
+
+    def test_the_search_ignores_hamza_and_final_letter_shapes_like_every_other_search(self):
+        self.sell(trade=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+        self.sell(trade=[TradeIn("tire", "إطار قديم", 4, 1000)], cash=9000)
+        for typed, found in (("بطاريه", ["بطارية قديمة"]), ("اطار", ["إطار قديم"]), ("إطار", ["إطار قديم"]),
+                             ("قديمه", ["بطارية قديمة"]), ("قديم", ["بطارية قديمة", "إطار قديم"]), ("BAT", [])):
+            with self.subTest(typed=typed):
+                self.assertEqual(sorted(r[1] for r in old_goods.rows(self.con, typed)), sorted(found))
+        number = old_goods.rows(self.con)[0][5]
+        self.assertEqual(len(old_goods.rows(self.con, number.lower())), 1)
 
     def test_stock_view_helpers_for_the_tab_the_preview_and_the_return_choice(self):
         self.sell(trade=[TradeIn("tire", "إطار قديم", 4, 1000)], cash=9000)

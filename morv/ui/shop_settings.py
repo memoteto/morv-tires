@@ -161,7 +161,7 @@ class ShopTab(FormBody):
             self._require()
             if QPixmap(path).isNull():
                 raise shop.ShopError("تعذر قراءة صورة الشعار")
-            shop.save_logo(path)
+            shop.save_logo(self.session.con, self.session.user, path)
         except (shop.ShopError, OSError) as error:
             self.notice.show_message(str(error))
             return
@@ -172,7 +172,7 @@ class ShopTab(FormBody):
     def remove_logo(self):
         try:
             self._require()
-            shop.remove_logo()
+            shop.remove_logo(self.session.con, self.session.user)
         except (shop.ShopError, OSError) as error:
             self.notice.show_message(str(error))
             return
@@ -355,7 +355,11 @@ class PrintingTab(FormBody):
             return
         printer = QPrinter(chosen, QPrinter.PrinterMode.HighResolution)
         identity, doc, shape = self._preview_document()
-        print_doc.to_printer(identity, doc, printer, shape)
+        try:
+            print_doc.to_printer(identity, doc, printer, shape)
+        except RuntimeError as error:
+            self.notice.show_message(str(error))
+            return
         self.notify_success("أُرسلت صفحة تجريبية", chosen.printerName())
 
     def save(self):

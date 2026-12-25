@@ -28,6 +28,23 @@ class WorkspaceTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def settle(self, table):
+        """Pump events until the table's fit passes stop changing its range and geometry."""
+        bar = table.view.horizontalScrollBar()
+
+        def state():
+            return bar.maximum(), table.fixed.geometry(), table.view.geometry()
+
+        stable, last = 0, None
+        for _ in range(500):
+            self.app.processEvents()
+            now = state()
+            stable = stable + 1 if now == last and not table._fit_timer.isActive() else 0
+            if stable >= 5:
+                return
+            last = now
+        self.fail("the table never settled")
+
     def assert_no_workspace_approval(self, window):
         from PySide6.QtWidgets import QAbstractButton
         self.assertFalse(hasattr(window, 'approve_button'))
@@ -108,6 +125,7 @@ class WorkspaceTest(unittest.TestCase):
         window.totals.load(many_lines, rows, {})
         table = window.table
         self.assertTrue(wait_until(lambda: table.view.horizontalScrollBar().maximum() > 0 and not table._fit_timer.isActive()))
+        self.settle(table)
         before = table.fixed.geometry()
         table.view.horizontalScrollBar().setValue(table.view.horizontalScrollBar().maximum())
         self.app.processEvents()
@@ -132,6 +150,7 @@ class WorkspaceTest(unittest.TestCase):
         table = window.table
         bar = table.view.horizontalScrollBar()
         self.assertTrue(wait_until(lambda: bar.maximum() > 0 and not table._fit_timer.isActive()))
+        self.settle(table)  # the scroll bar appearing re-fits the table once more; under load that was late
         before, maximum = table.fixed.geometry(), bar.maximum()
         for fraction in (0, 25, 50, 75, 100, 50, 0):
             with self.subTest(fraction=fraction):

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, 
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import cash_closing, ledger, safe_count, suppliers, treasury, treasury_view
+from morv.infra import cash_closing, ledger, safe_count, treasury, treasury_view
 from morv.infra.cash_closing import ClosingError
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
 from morv.ui import guidance_dialog
@@ -35,9 +35,11 @@ class MovementDialog(Modal):
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         con = session.con
         self._names = treasury_view.account_names(con, treasury_view.ACCOUNTS)
-        self._balances = dict(treasury_view.balances(con))
+        # Managing movements is not the right to read balances.
+        self._show_balances = session.can("treasury.view")
+        self._balances = dict(treasury_view.balances(con)) if self._show_balances else {}
         self._partners = treasury.list_partners(con, active_only=True)
-        self._suppliers = suppliers.search(con, "")
+        self._suppliers = treasury.payable_suppliers(con, limit=-1)   # active ones and stopped ones still owed
 
         f = form()
         self.kind = QComboBox()
@@ -52,14 +54,15 @@ class MovementDialog(Modal):
         self._vat_position = None
         self.money = QComboBox()
         for code in treasury_view.ACCOUNTS:
-            self.money.addItem(f"{self._names[code]} ({fmt(self._balances[code])})", code)
+            balance = f" ({ltr(fmt(self._balances[code]))})" if self._show_balances else ""
+            self.money.addItem(self._names[code] + balance, code)
         self.other = QComboBox()
         self.partner = QComboBox()
         for pid, name, _acc, _active, _bal in self._partners:
             self.partner.addItem(name, pid)
         self.supplier = QComboBox()
         for row in self._suppliers:
-            self.supplier.addItem(row[1], row[0])
+            self.supplier.addItem(row[1] if row[4] else f"{row[1]} (موقوف)", row[0])
         self.supplier_info = muted("")
         self.partner_info = muted("")
         self.amount = ltr_edit("0.00")
@@ -151,9 +154,10 @@ class MovementDialog(Modal):
             self.amount.setText("0.00")
         else:
             self._vat_position = position
-            self.vat_info.setText(
-                f"المدخلات: {ltr(fmt(position.input_balance))} · المخرجات: {ltr(fmt(position.output_balance))}\n"
-                f"المقاصة المتاحة: {ltr(fmt(position.offset))} · صافي المستحق: {ltr(fmt(position.payable))}")
+            if self._show_balances:
+                self.vat_info.setText(
+                    f"المدخلات: {ltr(fmt(position.input_balance))} · المخرجات: {ltr(fmt(position.output_balance))}\n"
+                    f"المقاصة المتاحة: {ltr(fmt(position.offset))} · صافي المستحق: {ltr(fmt(position.payable))}")
             self.amount.setText(fmt(position.offset if kind == "vat_settlement" else position.payable))
         self._vat_state()
         self.request_content_fit()
@@ -185,6 +189,8 @@ class MovementDialog(Modal):
             reason = "أدخل مرجع السداد"
         if reason:
             self.vat_after.setText(reason)
+        elif not self._show_balances:
+            self.vat_after.setText("لا حركة نقدية" if kind == "vat_settlement" else "")
         else:
             i = position.input_balance - amount if kind == "vat_settlement" else position.input_balance
             o = position.output_balance - amount
@@ -196,11 +202,11 @@ class MovementDialog(Modal):
 
     def _party_info(self) -> None:
         con = self.session.con
-        if self.supplier.currentData() is not None:
+        if self.supplier.currentData() is not None and self._show_balances:
             owed = treasury.supplier_owed(con, self.supplier.currentData())
             self.supplier_info.setText(f"المستحق للمورد الآن: {ltr(fmt(owed))}" if owed >= 0
                                        else f"دفعة مقدمة للمورد: {ltr(fmt(-owed))}")
-        if self.partner.currentData() is not None:
+        if self.partner.currentData() is not None and self._show_balances:
             bal = treasury.partner_balance(con, self.partner.currentData())
             self.partner_info.setText(f"رصيد جاري الشريك: {ltr(fmt(bal))}" + ("" if bal >= 0 else " (مدين للشركة)"))
 
@@ -281,7 +287,7 @@ class CloseDialog(Modal):
         self._key = uuid.uuid4().hex
         con = session.con
         _, self._book = cash_closing.book_snapshot(con)
-        last = cash_closing.latest_closing(con)
+        last = cash_closing.newest_closing(con)
         self._last = last
         self.body.addWidget(muted("عُدّ النقد في الدُّرج وأدخل المجموع. الفرق يحتاج سببًا، والبيع بعد الإقفال يدخل الدورة التالية."))
         self.body.addWidget(muted("آخر إقفال: " + (f"{ltr(last[1])} · {ltr(last[2])} · {ltr(last[3])}" if last else "لا يوجد")))
@@ -342,7 +348,7 @@ class CloseDialog(Modal):
             self.notice.show_message(f"العد الفعلي: {e}")
             return
         diff = counted - self._book
-        if diff and not ask(self, "تأكيد الفرق", f"الفرق {fmt(diff)} سيُرحَّل على حساب "
+        if diff and not ask(self, "تأكيد الفرق", f"الفرق {ltr(fmt(diff))} سيُرحَّل على حساب "
                             + ("عجز الصندوق" if diff < 0 else "زيادة الصندوق قيد التحقيق") + ". المتابعة؟", danger=True):
             return
         try:
@@ -464,7 +470,7 @@ class SafeCountDialog(Modal):
             self.notice.show_message(f"العد الفعلي: {e}")
             return
         diff = counted - self._book
-        if diff and not ask(self, "تأكيد الفرق", f"الفرق {fmt(diff)} سيُرحَّل على حساب "
+        if diff and not ask(self, "تأكيد الفرق", f"الفرق {ltr(fmt(diff))} سيُرحَّل على حساب "
                             + ("عجز الخزنة" if diff < 0 else "زيادة الخزنة قيد التحقيق") + ". المتابعة؟", danger=True):
             return
         try:

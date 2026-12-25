@@ -9,7 +9,7 @@ from morv.core import item_kinds, old_goods as old_rules, sales_rules as rules, 
 from morv.core.guidance import Guidance, GuidedError
 from morv.core.money import MoneyError
 from morv.core.sales_rules import Payment, SaleRuleError
-from morv.infra import customer_receipts, defective_disposals, inventory, ledger, lot_prices, settings
+from morv.infra import customer_receipts, defective_disposals, inventory, items, ledger, lot_prices, settings
 from morv.infra import document_seals, old_goods
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, permission_limit
@@ -290,6 +290,11 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                 trade_value = old_rules.check_trade_ins(trade_ins, total)
             except old_rules.OldGoodsError as e:
                 raise SaleError(str(e)) from e
+            # The cap on one invoice's old-goods value is limit_value; the default 0 leaves valuing to a manager.
+            cap = permission_limit(con, by, old_goods.PERMISSION)
+            if cap is not None and trade_value > cap:
+                raise SaleError("تقييم القديم للمدير فقط" if cap == 0
+                                else "قيمة القديم تتجاوز حدك المسموح؛ يلزم مدير")
         try:
             rules.check_payments(total - trade_value, payments)
         except SaleRuleError as e:
@@ -328,10 +333,14 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
         document_seals.prepare(con, "sale", sale_id, len(shaped), len(payments))
         con.execute(f"INSERT INTO sales ({columns}) VALUES ({','.join('?' for _ in values)})", values)
         defect_rows, defect_cogs = [], {}
+        named = items.has_name_snapshot(con, "sale_lines")
         for no, (ln, amounts) in enumerate(zip(shaped, totals.lines, strict=True), start=1):
             columns = ("sale_id, line_no, item_id, qty, unit_price, line_discount, invoice_share, net_total")
             values = (sale_id, no, ln.item_id, ln.qty, ln.unit_price, ln.line_discount,
                       amounts.invoice_share, amounts.payable)
+            if named:
+                columns += ", item_name"
+                values += (items.live_name(con, ln.item_id),)
             if totals.tax_enabled:
                 columns += ", tax_treatment, tax_rate, tax_amount, prices_tax_inclusive"
                 values += (amounts.tax_treatment, amounts.tax_rate, amounts.tax_amount,

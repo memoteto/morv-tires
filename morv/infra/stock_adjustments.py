@@ -7,7 +7,7 @@ from datetime import date
 
 from morv.core import costing, item_kinds
 from morv.core import dot as dotmod
-from morv.infra import inventory, inventory_writedowns, ledger, purchasing
+from morv.infra import inventory, inventory_writedowns, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, require
 from morv.infra import item_kind_sql
@@ -69,28 +69,38 @@ def _shape(lines) -> list:
     return list(lines)
 
 
+def _layer_unit_cost(con, lot_id: int) -> int:
+    """Unit cost the lot's layer carries after discount, freight and tax."""
+    total, qty = con.execute(
+        "SELECT c.cost_total, c.qty_received FROM stock_lots l JOIN cost_layers c "
+        "ON c.purchase_line_id IS l.purchase_line_id AND c.adjustment_line_id IS l.adjustment_line_id "
+        "AND c.opening_line_id IS l.opening_line_id WHERE l.id=?", (lot_id,)).fetchone()
+    return max(1, (total + qty // 2) // qty)
+
+
 def _gain_cost(con, i: int, ln: AdjustLine) -> tuple:
     """Recorded cost first (source lot, then last purchase); a manual cost only when no record exists."""
     ref = None
     if ln.source_lot_id is not None:
-        ref = con.execute("SELECT purchase_unit_cost FROM stock_lots WHERE id=? AND item_id=?",
+        ref = con.execute("SELECT id FROM stock_lots WHERE id=? AND item_id=?",
                           (ln.source_lot_id, ln.item_id)).fetchone()
         if not ref:
             raise StockAdjustError(f"السطر {i}: الدفعة المصدر لا تتبع هذا الصنف")
         source = ("source_lot", ln.source_lot_id)
     elif ln.dot:
-        ref = con.execute("SELECT purchase_unit_cost, id FROM stock_lots WHERE item_id=? AND dot=? "
+        ref = con.execute("SELECT id FROM stock_lots WHERE item_id=? AND dot=? "
                           "AND adjustment_line_id IS NULL ORDER BY id DESC LIMIT 1", (ln.item_id, ln.dot)).fetchone()
-        source = ("source_lot", ref[1] if ref else None)
+        source = ("source_lot", ref[0] if ref else None)
     if ref:
         if ln.manual_unit_cost is not None:
             raise StockAdjustError(f"السطر {i}: يوجد مرجع تكلفة مسجّل؛ لا تُدخل تكلفة يدوية")
-        return ref[0], source[0], source[1]
-    last = purchasing.last_cost(con, ln.item_id)
+        return _layer_unit_cost(con, ref[0]), source[0], source[1]
+    last = con.execute("SELECT id FROM stock_lots WHERE item_id=? AND adjustment_line_id IS NULL "
+                       "ORDER BY id DESC LIMIT 1", (ln.item_id,)).fetchone()
     if last is not None:
         if ln.manual_unit_cost is not None:
             raise StockAdjustError(f"السطر {i}: يوجد مرجع تكلفة مسجّل؛ لا تُدخل تكلفة يدوية")
-        return last, "last_purchase", None
+        return _layer_unit_cost(con, last[0]), "last_purchase", None
     if type(ln.manual_unit_cost) is not int or ln.manual_unit_cost <= 0:
         raise StockAdjustError(f"السطر {i}: لا مرجع لتكلفة الصنف؛ أدخل تكلفة يدوية أكبر من صفر")
     return ln.manual_unit_cost, "manual", None
@@ -133,6 +143,19 @@ def _digest(kind, day, reason, lines) -> str:
     body = [kind, day, reason, [[x.item_id, x.direction, x.qty, sorted((x.picks or {}).items()), x.dot,
                                  x.source_lot_id, x.manual_unit_cost] for x in lines]]
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _amounts(priced: list) -> tuple[int, int, int]:
+    """(gain, loss, writedown released by the losses) of the priced lines."""
+    gain = sum(p.value for p in priced if p.line.direction == "gain")
+    loss = sum(p.value for p in priced if p.line.direction == "loss")
+    released = sum(sum(p.released) for p in priced if p.line.direction == "loss")
+    return gain, loss, released
+
+
+def entry_preview(priced: list) -> list:
+    """The (account, debit, credit) lines a post of these priced lines books, in the order it books them."""
+    return _entry_lines(*_amounts(priced))
 
 
 def _entry_lines(gain: int, loss: int, released: int = 0) -> list:
@@ -222,7 +245,7 @@ def unlink_gains(con, by, *, key: str, digest: str, day: str, reason: str, entry
                 "reverses_id, journal_entry_id, user_id) VALUES (?,?,?,?,'reversal',?,?,?,?,?)",
                 (adj_id, f"SA-{adj_id:06d}", key, digest, day, reason, orig[0], reversal_entry_id, by.id))
     for no, (line_id, item_id, qty, value) in enumerate(lines, start=1):
-        _remove_gain(con, by, adj_id, no, line_id, item_id, qty, value)
+        _remove_gain(con, by, adj_id, no, line_id, item_id, qty, value, day)
 
 
 def _write_loss(con, by, adj_id: int, no: int, p: Priced) -> None:
@@ -262,9 +285,7 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
             g, lo = _totals(con, old[0])
             return PostedAdjustment(old[0], old[1], g, lo, True)
         priced = [_price(con, i, ln) for i, ln in enumerate(shaped, start=1)]
-        gain = sum(p.value for p in priced if p.line.direction == "gain")
-        loss = sum(p.value for p in priced if p.line.direction == "loss")
-        released = sum(sum(p.released) for p in priced if p.line.direction == "loss")
+        gain, loss, released = _amounts(priced)
         adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss,
                                      released)
         for no, p in enumerate(priced, start=1):
@@ -327,7 +348,7 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
             if direction == "loss":
                 _restore_loss(con, by, new_id, no, line_id, item_id, qty, value)
             else:
-                _remove_gain(con, by, new_id, no, line_id, item_id, qty, value)
+                _remove_gain(con, by, new_id, no, line_id, item_id, qty, value, today)
         audit(con, by, "stock.adjust.reverse", "stock_adjustment", new_id, f"{number} عكس {src[0]}")
     return PostedAdjustment(new_id, number, gain, loss, False)
 
@@ -363,7 +384,8 @@ def _restore_loss(con, by, new_id: int, no: int, orig_line: int, item_id: int, q
         inventory.consume_layer(con, layer_id, -q, -c, -w, "adjustment_line_id", line_id)
 
 
-def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int) -> None:
+def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qty: int, value: int,
+                 day: str) -> None:
     lot = con.execute("SELECT id, qty_on_hand FROM stock_lots WHERE adjustment_line_id=?", (orig_line,)).fetchone()
     layer = con.execute("SELECT id, qty_remaining, cost_remaining FROM cost_layers WHERE adjustment_line_id=?",
                         (orig_line,)).fetchone()
@@ -378,6 +400,10 @@ def _remove_gain(con, by, new_id: int, no: int, orig_line: int, item_id: int, qt
     refund = con.execute("SELECT writedown_remaining FROM cost_layers WHERE id=?", (layer[0],)).fetchone()[0] \
         if inventory.has_column(con, "cost_layers", "writedown_remaining") else 0
     inventory.consume_layer(con, layer[0], qty, value, refund, "adjustment_line_id", line_id)
+    try:
+        inventory.require_history(con, item_id, day)
+    except inventory.StockError as e:
+        raise StockAdjustError(str(e)) from e
 
 
 def stocked_items(con: sqlite3.Connection) -> list[tuple]:

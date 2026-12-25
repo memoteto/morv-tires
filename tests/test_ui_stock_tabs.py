@@ -140,6 +140,17 @@ class StockTabsTest(unittest.TestCase):
         self.assertNotIn("القيمة", stock.count_label.text())
         self.assertIsNone(stock.match_btn, "matching is hidden without the cost permission")
 
+    def test_cost_is_for_purchase_posters_and_cost_viewers_only(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        self.assertFalse(self.cashier_session.can_see_cost())
+        for right in ("items.cost_view", "purchases.post"):
+            users.set_permission(self.con, self.admin, self.cashier.id, right, True)
+            self.assertTrue(Session(self.con, self.cashier).can_see_cost(), right)
+            users.set_permission(self.con, self.admin, self.cashier.id, right, False)
+        users.set_permission(self.con, self.admin, self.cashier.id, "reports.view", True)
+        self.assertFalse(Session(self.con, self.cashier).can_see_cost(), "reading reports is not seeing cost")
+
     def test_stock_summary_quantities_and_value(self):
         from morv.infra import inventory
         page = self.stock_page()
@@ -157,6 +168,41 @@ class StockTabsTest(unittest.TestCase):
         self.assertEqual({r[2] for r in page.model.rows}, {"TR-1", "BT-1"})
         page.set_filter("low")
         self.assertEqual([r[2] for r in page.model.rows], ["TR-1"])
+
+    def test_a_posted_adjustment_that_takes_the_row_off_the_filter_closes_the_preview(self):
+        from unittest import mock
+
+        from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
+        page = self.stock_page()
+        page.set_filter("stock")
+        page.show_preview_id(self.battery)
+
+        def post_the_shortage(dialog):
+            dialog.reason.setText("جرد وهمي")
+            dialog.qty.setText("3")
+            dialog.review()
+            dialog.save()
+            return dialog.result()
+
+        with mock.patch.object(StockAdjustmentDialog, "exec", post_the_shortage):
+            page.open_adjustment(self.battery)         # all three leave the shelf: the row leaves the filter
+        self.assertEqual({r[2] for r in page.model.rows}, {"TR-1"})
+        self.assertIsNone(page.current_id)
+        self.assertTrue(page.preview.isHidden())
+
+    def test_a_preview_asked_for_a_row_that_is_not_listed_is_closed_instead_of_failing(self):
+        from morv.infra import inventory
+        lots = self.lots_page()
+        gone = next(r[0] for r in lots.model.rows if r[4] == "2024")
+        inventory.issue(self.con, self.admin, self.tire, 1, source_type="t", source_id=2, source_line_id=1)
+        lots.reload(keep_id=gone)                      # the exhausted lot is not in the default filter
+        self.assertNotIn(gone, [r[0] for r in lots.model.rows])
+        self.assertIsNone(lots.current_id)
+        stock = self.stock_page()
+        stock.set_filter("stock")
+        stock.reload(keep_id=self.tire2)               # no stock, so not in this filter
+        self.assertIsNone(stock.current_id)
+        self.assertTrue(stock.preview.isHidden())
 
     def test_reconcile_button_reports_ok_and_problems(self):
         from morv.ui import stock_pages

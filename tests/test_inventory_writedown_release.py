@@ -76,6 +76,16 @@ class ReleaseTest(NrvBase):
         self.assertEqual(adj.loss_total, 120000)
         self.assertEqual(inventory.reconcile(self.con), [])
 
+    def test_the_entry_shown_before_posting_is_the_entry_posted(self):
+        self.writedown([self.layers[0]], 95000)
+        found = self.item("TR-FOUND")
+        lines = [sa.AdjustLine(self.tire, "loss", 1), sa.AdjustLine(found, "gain", 2, manual_unit_cost=5000)]
+        shown = sa.entry_preview(sa.preview(self.con, self.admin, lines))
+        sa.post_adjustment(self.con, self.admin, request_key="adj-rel-0009", adjust_date="2026-11-12",
+                           reason="جرد وهمي", lines=lines)
+        self.assertEqual(shown, self.entry("stock_adjustment"))
+        self.assertEqual([code for code, _debit, _credit in shown], ["5270", "1490", "1410", "1410", "4220"])
+
     def test_sales_profit_report_uses_net_cost_and_below_cost_guard_uses_net(self):
         self.writedown([self.layers[0]], 95000)
         self.sell(1, "sale-rel-0004", "2026-11-10")

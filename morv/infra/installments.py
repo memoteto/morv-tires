@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from morv.core import eir
 from morv.core import installments as calc
 from morv.core import validate
 from morv.core.sales_rules import PAYMENT_ACCOUNT
@@ -136,6 +137,12 @@ def post_contract(con: sqlite3.Connection, by, *, request_key: str, sale_id: int
             raise ContractError(str(e)) from e
         if terms.rows[0].due_date < day:
             raise ContractError("تاريخ أول قسط قبل تاريخ العقد")
+        # A schedule the interest engine cannot price would be accepted here and blocked for ever there.
+        try:
+            eir.calculate(terms.financed, day, [(row.due_date, row.amount) for row in terms.rows])
+        except eir.EirError as e:
+            raise ContractError("لا تُحسب الفائدة الفعلية لهذا الجدول: القسط الأول بتاريخ العقد يغطي المبلغ الممول كله؛ "
+                                "أجّل أول قسط أو عدّل المقدم أو النسبة أو عدد الأشهر") from e
         customer = con.execute("SELECT active,national_id,address,work_place,credit_limit FROM customers WHERE id=?",
                                (sale[4],)).fetchone()
         if not customer or not customer[0]:
@@ -239,6 +246,35 @@ def remaining_rows(con: sqlite3.Connection, contract_id: int) -> list[tuple]:
         "FROM installment_return_allocations a WHERE a.row_id=r.id),0) AS remaining "
         "FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)).fetchall()
     return [r for r in rows if r[4] > 0]
+
+
+# Every entry that the contract's own documents posted; a cancelled contract nets to zero on each of its accounts.
+_CONTRACT_NET = (
+    "WITH docs(kind, id) AS ("
+    "SELECT 'sale', sale_id FROM installment_contracts WHERE id = :contract "
+    "UNION ALL SELECT 'installment_contract', id FROM installment_contracts WHERE id = :contract "
+    "UNION ALL SELECT 'installment_payment', id FROM installment_payments WHERE contract_id = :contract "
+    "UNION ALL SELECT 'interest_recognition', id FROM interest_recognitions WHERE contract_id = :contract "
+    "UNION ALL SELECT 'interest_recognition_reversal', v.id FROM interest_recognition_reversals v "
+    "JOIN interest_recognitions r ON r.id = v.recognition_id WHERE r.contract_id = :contract "
+    "UNION ALL SELECT 'sale_return', r.id FROM sale_returns r JOIN installment_contracts c ON c.sale_id = r.sale_id "
+    "WHERE c.id = :contract) "
+    "SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+    "JOIN docs d ON d.kind = e.source_type AND d.id = e.source_id "
+    "WHERE e.status = 'posted' AND l.account_code IN ('1320', '2410', '4140') "
+    "GROUP BY l.account_code HAVING sum(l.debit - l.credit) <> 0 LIMIT 1")
+
+
+def cancellation(con: sqlite3.Connection, contract_id: int) -> tuple[str, str] | None:
+    """(return number, date) of the one full return that settled the contract, if the ledger confirms it."""
+    settled = con.execute(
+        "SELECT r.number, r.return_date FROM installment_return_adjustments a JOIN sale_returns r ON r.id=a.return_id "
+        "JOIN installment_contracts c ON c.id = a.contract_id WHERE c.id = ? AND a.principal = c.cash_price "
+        "AND a.markup = c.markup AND (SELECT count(*) FROM installment_return_adjustments "
+        "WHERE contract_id = c.id) = 1", (contract_id,)).fetchone()
+    if settled is None or remaining_rows(con, contract_id):
+        return None
+    return None if con.execute(_CONTRACT_NET, {"contract": contract_id}).fetchone() else settled
 
 
 def collect_payment(con: sqlite3.Connection, by, *, request_key: str, contract_id: int, amount: int, method: str,

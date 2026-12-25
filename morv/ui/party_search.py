@@ -12,14 +12,15 @@ from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
-from morv.ui.widgets import ICON_MUTED, field, kbd, ltr_edit, muted
+from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, field, kbd, ltr_edit,
+                             more_results_hint, muted)
 
 
 def phone_query(text):
     return to_latin(text).replace(" ", "").replace("-", "")
 
 
-class PartyPopup(QFrame):
+class PartyPopup(PressTracking, QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("card")
@@ -38,7 +39,8 @@ class PartyPopup(QFrame):
             widget.deleteLater()
         self.buttons = []
         self.selected = -1
-        for row in rows:
+        self.pressing = False
+        for row in rows[:SEARCH_RESULTS]:
             button = self._button("", lambda _checked=False, r=row: pick(r))
             layout = QHBoxLayout(button)
             layout.setContentsMargins(8, 4, 8, 4)
@@ -50,6 +52,8 @@ class PartyPopup(QFrame):
                 label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 layout.addWidget(label)
             layout.addStretch(1)
+        if len(rows) > SEARCH_RESULTS:
+            self._layout.addWidget(more_results_hint())
         if cash is not None:
             self._button(cash_label, cash)
         if new is not None:
@@ -66,6 +70,7 @@ class PartyPopup(QFrame):
         button.setMinimumHeight(44)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.clicked.connect(callback)
+        self.track_press(button)
         self._layout.addWidget(button)
         self.buttons.append(button)
         return button
@@ -86,7 +91,7 @@ class PartyPopup(QFrame):
         return True
 
 
-class PartySearch(QLineEdit):
+class PartySearch(PopupEscape, QLineEdit):
     def __init__(self, parent, *, label, lookup, pick, new, can_new,
                  cash=None, unresolved=None, default_empty=False, cash_label="عميل نقدي"):
         super().__init__(parent)
@@ -109,7 +114,7 @@ class PartySearch(QLineEdit):
         self.timer = QTimer(self, singleShot=True, interval=200)
         self.timer.timeout.connect(self.search)
         self.close_timer = QTimer(self, singleShot=True, interval=150)
-        self.close_timer.timeout.connect(self.close_results)
+        self.close_timer.timeout.connect(self.close_unless_pressed)
         self.textChanged.connect(self._changed)
 
     def _changed(self, text):
@@ -167,7 +172,7 @@ class PartySearch(QLineEdit):
         if not self.isVisible():
             return
         query = self._query()
-        rows = self.lookup(query, 8)
+        rows = self.lookup(query, SEARCH_RESULTS + 1)
         new = None
         if self.can_new() and (not query or not rows):
             label = f"إضافة {self.label.removeprefix('ال')} جديد"

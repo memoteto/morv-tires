@@ -1,6 +1,7 @@
 """Report catalog: each report builds one uniform read-only Table from posted ledger data."""
 import csv
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -14,8 +15,8 @@ from morv.core import item_kinds, report_access
 from morv.core.money import fmt
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
-from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
-                        deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
+from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+                        deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
 from morv.infra import item_kind_sql
 
@@ -426,7 +427,9 @@ def installment_aging(con, end: str) -> Table:
     rows = [("line", (number, name, *buckets, sum(buckets))) for number, (name, buckets) in per.items()]
     column_totals = [sum(r[1][2 + i] for r in rows) for i in range(len(BUCKETS) + 1)]
     rows.append(("grand", ("", "الإجمالي", *column_totals)))
-    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق",
+    waiting = sum(1 for invoice in installment_view.invoices_without_contract(con) if invoice[3] <= end)
+    note = f" · {waiting} فواتير تقسيط بانتظار استكمال العقد غير مشمولة هنا" if waiting else ""
+    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق{note}",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
 
@@ -563,7 +566,7 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
             entry[2] -= take
             left -= take
     rows = []
-    for name, entries in sorted(invoices.values()):
+    for name, entries in sorted(invoices.values(), key=lambda customer: customer[0]):
         buckets = [0] * len(BUCKETS)
         for _sid, due, remaining in entries:
             if remaining > 0 and (not due_only or due <= end):
@@ -590,7 +593,7 @@ def partner_statement(con, account: str, start: str, end: str) -> Table:
     if row is None:
         raise ReportError("اختر شريكًا")
     table = account_statement(con, account, start, end)
-    capital = -ledger.account_balance(con, row[1])
+    capital = -_balance_to(con, row[1], _range(start, end)[1])       # the capital when the period ended
     return Table("partner", f"كشف حساب الشريك {row[0]}",
                  f"{table.subtitle} · رأس المال {fmt(capital)} · الرصيد الموجب مستحق للشريك على المحل",
                  table.headers, table.kinds, table.rows, table.stretch)
@@ -1623,11 +1626,14 @@ def _cell(value, kind: str) -> str:
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+_NEGATIVE_NUMBER = re.compile(r"-[0-9]+(\.[0-9]+)?")
 
 
 def _safe(text: str) -> str:
     """Neutralise spreadsheet formulas: a text cell starting with =+-@ would run when opened in Excel."""
-    return "'" + text if text.startswith(_FORMULA_LEAD) else text
+    if text.startswith(_FORMULA_LEAD) and not _NEGATIVE_NUMBER.fullmatch(text):     # a plain number is no formula
+        return "'" + text
+    return text
 
 
 def _csv_row(cells, kinds) -> list[str]:

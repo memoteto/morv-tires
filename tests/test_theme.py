@@ -22,6 +22,31 @@ def qss_text(t: dict) -> str:
     return eval('f"""' + body + '"""', {"t": t, "LAYOUT": LAYOUT})
 
 
+SURFACES = ("surface", "surface2", "bg")
+TEXT_PAIRS = (
+    [(fg, bg) for fg in ("text", "muted", "total_text", "danger", "success", "warn") for bg in SURFACES]
+    + [("on_primary", bg) for bg in ("primary", "primary_hover", "primary_pressed")]
+    + [("danger", "danger_soft"), ("success", "success_soft"), ("warn", "warn_soft"),
+       ("total_text", "primary_soft"), ("side_text", "side"), ("text", "select"), ("muted", "select"),
+       ("muted", "border")]
+)
+
+
+class TokenContrastTest(unittest.TestCase):
+    def test_every_text_pair_reaches_aa_in_both_themes(self):
+        from morv.ui.tokens import DARK, LIGHT
+        for name, t in (("light", LIGHT), ("dark", DARK)):
+            low = [(f"{fg} on {bg}", round(contrast(t[fg], t[bg]), 2)) for fg, bg in TEXT_PAIRS
+                   if contrast(t[fg], t[bg]) < 4.5]
+            self.assertEqual(low, [], f"{name}: text pairs below 4.5")
+
+    def test_text_never_uses_the_primary_brand_fill(self):
+        from morv.ui.tokens import LIGHT
+        css = qss_text({**LIGHT, "primary": "#010203", "fs": 14})
+        used = [line.strip()[:60] for line in css.splitlines() if re.search(r"(?<![-\w])color:\s*#010203", line)]
+        self.assertEqual(used, [], "text in the primary fill; use total_text")
+
+
 class TooltipTest(unittest.TestCase):
     def test_tooltip_styled_and_readable(self):
         from morv.ui.tokens import DARK, LIGHT

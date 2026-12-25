@@ -2,11 +2,14 @@
 from unittest import mock
 
 from morv.core.sales_rules import Payment
+from morv.infra import defective_disposals as dd
 from morv.infra import inventory, period_lock, purchasing, sales, stock_adjustments, stock_asof
+from morv.infra.defective_disposals import DefectiveError
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from tests import test_reports_batch2 as base
+from tests.defective_helpers import Stage1Base
 
 
 class _Stock(base._Base):
@@ -86,3 +89,41 @@ class LegacyBackdatedDataTest(_Stock):
 
     def test_clean_history_reports_nothing(self):
         self.assertEqual(stock_asof.negative_history(self.con, "2026-11-10"), [])
+
+
+class BackdatedRepairReversalTest(Stage1Base):
+    """Reversing a repair takes the repaired unit out on the reversal date, so it obeys the history guard."""
+
+    def setUp(self):
+        super().setUp()
+        self.rp = self.item("RP-1")
+        self.buy(self.rp, 1, 100000, "2024", "rpbuy-0001")
+        sale, line = self.sell(1, "rpsale-0001", "2026-11-02", item=self.rp)
+        self.defect(sale, line, 1, "rpret-0001", day="2026-11-03")
+        seg = self.con.execute("SELECT id FROM defective_stock WHERE item_id=?", (self.rp,)).fetchone()[0]
+        dd.classify(self.con, self.admin, request_key="rpcls-0001", segment_ids=[seg], status="cosmetic",
+                    disposal_date="2026-11-04", reason="فحص", reference="فحص-1")
+        self.repair = dd.repair(self.con, self.admin, request_key="rprep-0001", lines=[dd.RepairIn(seg, 1, 90000)],
+                                disposal_date="2026-11-10", reason="إصلاح", reference="عرض-1")
+        resale, reline = self.sell(1, "rpsale-0002", "2026-11-12", item=self.rp)       # sells the repaired unit
+        self.give_back(resale, reline, 1, "rpret-0002", "2026-11-20")
+
+    def undo(self, day, key):
+        return dd.reverse(self.con, self.admin, request_key=key, disposal_id=self.repair.id, reverse_date=day,
+                          reason="إصلاح خاطئ")
+
+    def rows(self):
+        tables = ("defective_disposals", "stock_adjustments", "stock_adjustment_lines", "journal_entries",
+                  "cost_allocations", "stock_movements")
+        return [self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables]
+
+    def test_reversal_dated_before_a_later_sale_of_the_repaired_unit_is_refused_and_leaves_nothing(self):
+        before = self.rows()
+        with self.assertRaisesRegex(DefectiveError, "2026-11-12"):
+            self.undo("2026-11-11", "rprev-0001")
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_reversal_dated_after_the_unit_came_back_still_posts(self):
+        self.undo("2026-11-21", "rprev-0002")
+        self.assertEqual(inventory.reconcile(self.con), [])

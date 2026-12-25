@@ -37,6 +37,8 @@ def _maintenance_authorize(scope, action, table, column, database, source) -> in
     elif scope in ("backup_setting", "preference"):
         allowed = table == "settings" and (action == sqlite3.SQLITE_INSERT or
                                            (action == sqlite3.SQLITE_UPDATE and column in ("value", "updated_at")))
+        # A preference change is audited with the setting; nothing else may be written to the trail here
+        allowed = allowed or (scope == "preference" and action == sqlite3.SQLITE_INSERT and table == "audit_log")
     return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY
 
 

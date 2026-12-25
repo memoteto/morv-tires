@@ -62,6 +62,11 @@ def load_migrations(folder: Path = MIGRATIONS_DIR) -> list:
     return found
 
 
+def foreign_key_problems(con: sqlite3.Connection) -> list:
+    """Broken links except old audit rows of an absent user, which stay as written."""
+    return [r for r in con.execute("PRAGMA foreign_key_check") if not (r[0] == "audit_log" and r[2] == "users")]
+
+
 def applied(con: sqlite3.Connection) -> dict:
     has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").fetchone()
     if not has:
@@ -115,7 +120,7 @@ def migrate(con: sqlite3.Connection, migrations=None, before_apply=None) -> list
             con.executescript(script)
             # A table rebuild can leave rows pointing at what is gone without SQLite objecting;
             # the check before COMMIT turns that into a rollback instead of corrupt data.
-            broken = con.execute("PRAGMA foreign_key_check").fetchall()
+            broken = foreign_key_problems(con)
             if broken:
                 tables = "، ".join(sorted({r[0] for r in broken}))
                 raise MigrationError(f"الترقية {mig.version:04d}_{mig.name} تترك {len(broken)} ارتباطًا مكسورًا في: {tables}")

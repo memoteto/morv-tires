@@ -5,13 +5,38 @@ from dataclasses import dataclass, field
 
 from morv.core import brand_catalog, item_kinds, tax, tire_catalog, validate
 from morv.core.money import MoneyError
-from morv.core.text import norm_ar, scanner_fix
+from morv.core.text import norm_ar, scanner_fix, strip_marks
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, is_active_manager, require
 
 KINDS = item_kinds.LABELS
 FIXED_KEYS = {"name", "code", "barcode", "brand", "model", "price_retail", "price_wholesale", "price_super",
               "min_qty", "notes"}
+
+
+LINE_TABLES = ("sale_lines", "purchase_lines", "sale_return_lines", "purchase_return_lines")
+
+
+def has_name_snapshot(con: sqlite3.Connection, table: str) -> bool:
+    """False on schemas before the item-name snapshot, which tests still use to seed old documents."""
+    return table in LINE_TABLES and bool(con.execute(
+        "SELECT 1 FROM pragma_table_info(?) WHERE name='item_name'", (table,)).fetchone())
+
+
+def name_sql(con: sqlite3.Connection, table: str, line: str, item: str = "i") -> str:
+    """SQL for a document line's name: its snapshot, else the live item name only when there is none."""
+    return f"coalesce({line}.item_name, {item}.name)" if has_name_snapshot(con, table) else f"{item}.name"
+
+
+def live_name(con: sqlite3.Connection, item_id: int) -> str:
+    return con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
+
+
+def line_name(con: sqlite3.Connection, table: str, line_id: int) -> str:
+    """Name a document line shows: its own snapshot, and only when it has none the live item name."""
+    return con.execute(
+        f"SELECT coalesce(l.item_name, i.name) FROM {table} l JOIN items i ON i.id = l.item_id WHERE l.id=?",
+        (line_id,)).fetchone()[0]
 
 
 class ItemError(ValueError):
@@ -145,14 +170,15 @@ def add_custom_field(con, by, kind: str, label: str, ftype: str, options: list |
 # ---------- Items ----------
 
 _PLAIN_NUMBER = re.compile(r"[+-]?(\d{1,15}(\.\d{0,15})?|\.\d{1,15})")   # keeps every plain decimal float() took; no nan, inf or exponent
+_GROUPED_NUMBER = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")      # a comma only separates thousands
 
 
 def _clean(con, it: Item, previous_category: str = "") -> Item:
     if it.kind not in KINDS:
         raise ItemError("نوع الصنف غير معروف")
     it.name = (it.name or "").strip()
-    it.code = validate.to_latin((it.code or "").strip()).upper()
-    it.barcode = scanner_fix(validate.to_latin((it.barcode or "").strip()))
+    it.code = validate.to_latin(strip_marks(it.code).strip()).upper()
+    it.barcode = scanner_fix(it.barcode)
     it.brand = (it.brand or "").strip()
     it.model = (it.model or "").strip()
     if not it.name:
@@ -182,9 +208,15 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
             except validate.ValidationError as e:
                 raise ItemError(str(e)) from e
         if f.ftype == "num" and val:
-            val = validate.to_latin(val).replace(",", "")
+            val = validate.to_latin(val)
+            if "," in val:
+                if not _GROUPED_NUMBER.fullmatch(val):      # 62,5 is a decimal comma: never read it as 625
+                    raise ItemError(f"«{f.label}» يجب أن يكون رقمًا؛ اكتب الكسر بنقطة (62.5) واستعمل الفاصلة للآلاف فقط")
+                val = val.replace(",", "")
             if not _PLAIN_NUMBER.fullmatch(val):
                 raise ItemError(f"«{f.label}» يجب أن يكون رقمًا")
+            if val.startswith("-") and not f.key.startswith("custom_"):
+                raise ItemError(f"«{f.label}» لا يكون سالبًا")
         if f.ftype == "sel" and val and val not in f.options:
             legacy = ((f.kind, f.key) == ("tire", "cat") and val == previous_category
                       and val in tire_catalog.LEGACY_CATEGORIES)
@@ -222,6 +254,15 @@ def _unique_errors(con, it: Item) -> None:
         r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.barcode, it.id)).fetchone()
         if r:
             raise ItemError(f"الباركود مسجّل للصنف: {r[0]}")
+    # A scan looks up barcode and code together, so neither may equal the other field of another item
+    r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.code, it.id)).fetchone()
+    if r:
+        raise ItemError(f"الكود مطابق لباركود الصنف: {r[0]}")
+    if it.barcode:
+        r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?",
+                        (it.barcode, it.id)).fetchone()
+        if r:
+            raise ItemError(f"الباركود مطابق لكود الصنف: {r[0]}")
 
 
 def _vat_change(con, by, it: Item, previous: tuple) -> tuple | None:
@@ -341,7 +382,7 @@ def get(con, item_id: int) -> Item:
 
 
 def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
-    c = scanner_fix(validate.to_latin((code or "").strip()))
+    c = scanner_fix(code)
     rows = con.execute(
         "SELECT id FROM items WHERE active=1 AND (barcode=? OR code=? COLLATE NOCASE)",
         (c, c),
@@ -389,10 +430,12 @@ def next_seq(con, kind: str) -> int:
 
 
 def search(con, query: str = "", kind: str | None = None, include_inactive: bool = False,
-           limit: int = 300, offset: int = 0) -> list[tuple]:
+           limit: int = 300, offset: int = 0, *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("i.active=0")
+    elif not include_inactive:
         where.append("i.active=1")
     if kind:
         where.append("i.kind=?")

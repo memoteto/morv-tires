@@ -117,7 +117,7 @@ class ItemsPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         kind = filter_key if filter_key in items.KINDS else None
-        return items.search(con, query, kind=kind, include_inactive=filter_key == "inactive", offset=offset)
+        return items.search(con, query, kind=kind, only_inactive=filter_key == "inactive", offset=offset)
 
     def total(self) -> str:
         return f"{items.count(self.session.con)} صنف نشط"
@@ -133,7 +133,7 @@ class ItemsPage(ListPage):
         if it.kind != "service":
             metrics = [("الرصيد", ltr(str(inventory.on_hand(self.session.con, it.id)))),
                        ("حد الطلب", ltr(str(it.min_qty)))]
-            if self.session.can_read("purchases.post") or self.session.can("items.cost_view"):
+            if self.session.can_see_cost():
                 metrics.append(("القيمة الدفترية", ltr(fmt(inventory.book_value(self.session.con, it.id)))))
             self.summary_metrics(metrics)
         self.summary_section("الأسعار", "cash")
@@ -277,7 +277,7 @@ class ItemDialog(Modal):
             w.setRange(0, 100000)
             w.setValue(int(current or 0))
         elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
-            w = ltr_edit(hint)
+            w = ltr_edit(hint, submit=fld.key == "barcode")     # a scanner's trailing Enter must not save the card
             w.setText(current)
             w.textChanged.connect(self._suggest)
         else:

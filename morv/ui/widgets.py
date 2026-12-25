@@ -216,11 +216,23 @@ def trail_icon(edit: QLineEdit, name: str) -> None:
     edit.addAction(icons.icon(name, ICON_MUTED, 16), QLineEdit.ActionPosition.TrailingPosition)
 
 
-def muted(text: str) -> QLabel:
+def muted(text: str, *, plain: bool = False) -> QLabel:
+    """Pass plain=True for stored text such as a party name, which must never be read as markup."""
     lbl = QLabel(text)
     lbl.setObjectName("muted")
     lbl.setWordWrap(True)
+    if plain:
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
     return lbl
+
+
+SEARCH_RESULTS = 8     # rows a suggestion list shows; one more is fetched to know whether it hides any
+
+
+def more_results_hint() -> QLabel:
+    label = muted("توجد نتائج أخرى؛ اكتب المزيد لتضييق البحث")
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    return label
 
 
 def kpi_tile(title: str, *, danger: bool = False, clickable: bool = False, sub: bool = True,
@@ -321,6 +333,43 @@ class _SubmitLineEdit(QLineEdit):
             event.accept()
             return
         super().keyPressEvent(event)
+
+
+class PressTracking:
+    """Mixin for a suggestion list window: knows whether a mouse button is held down on one of its rows."""
+    pressing = False
+
+    def track_press(self, button) -> None:
+        button.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress:
+            self.pressing = True
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self.pressing = False
+        return super().eventFilter(watched, event)
+
+    def hideEvent(self, event) -> None:
+        self.pressing = False
+        super().hideEvent(event)
+
+
+class PopupEscape:
+    """Mixin for a line edit with `popup` and `close_timer`: Esc closes an open list first."""
+
+    def close_unless_pressed(self) -> None:
+        """Focus leaving never hides the list under a held button: the click ends at its release."""
+        if self.popup.pressing:
+            self.close_timer.start()
+            return
+        self.popup.hide()
+
+    def event(self, event):
+        if (event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape
+                and self.popup.isVisible()):
+            event.accept()                  # A window-level shortcut would otherwise take this Esc first
+            return True
+        return super().event(event)
 
 
 def rtl_message_edit(text: str = "") -> QPlainTextEdit:
@@ -597,6 +646,16 @@ class DateEdit(QDateEdit):
             today = QDate.currentDate()
             obj.setCurrentPage(today.year(), today.month())
         return super().eventFilter(obj, e)
+
+    def keyPressEvent(self, e) -> None:
+        # Qt keeps the last valid date when the text is wiped, so an optional field could never be emptied
+        edit = self.lineEdit()
+        if (self.optional and e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+                and edit.hasSelectedText() and edit.selectedText() == edit.text()):
+            self.setDate(self._BLANK)
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
     def stepBy(self, steps: int) -> None:
         if self.text() == "":      # arrows or the wheel on an empty field start from today, not year 2000

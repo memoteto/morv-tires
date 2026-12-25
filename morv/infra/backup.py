@@ -1,5 +1,7 @@
 """Backup engine: encrypted copies, retention, USB, restore test and real restore."""
+import errno
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -7,8 +9,9 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import threading
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -31,16 +34,45 @@ KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "
 KEEP_DAILY = 14
 KEEP_MONTHLY = 12
 KEEP_OTHER = 5
+KEEP_SAFETY = 20          # A restore-safety copy may be the only holder of the work a restore replaced
 PROOF_CANDIDATES = 3      # How many old backups to try when proving the device key against an unmarked keyring
 _RELINK_HINT = "أعد ربط الجهاز بكلمة مرور النسخ من الإعدادات ← النسخ الاحتياطي"
 _BUSY = "قاعدة البيانات مفتوحة في نافذة أو برنامج آخر؛ أغلقه ثم أعد المحاولة"
+_SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان التي حُفظت قبل الاستعادة؛ بقيت للفحص في مجلد النسخ"
+_RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
+_OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
+               "اختر نسخة هذا المحل")
+IDENTITY_UNMATCHED = ("تحذير: تعذّر التأكد أن هذه النسخة تخص هذا المحل، لأن مفتاح الجهاز مفقود وبيانات المحل الحالية "
+                      "لا يمكن قراءتها. كلمة المرور صحيحة لكن لا دليل آخر على المحل. "
+                      "لا تتابع إلا إن كنت متأكدًا أنها نسخة هذا المحل؛ يُحفظ الملف التالف كما هو")
+RESTORE_HELD = ("تعذّر الوصول إلى ملف البيانات أو سجله لأن برنامجًا آخر يستخدمه (كمضاد الفيروسات أو نسخة أخرى "
+                "من البرنامج)؛ أغلقه ثم أعد المحاولة. لم يتغيّر شيء في بياناتك")
+SWAP_PENDING = ("تعذّر إكمال آخر خطوة من الاستعادة الآن وبياناتك محفوظة؛ أغلق ما يحتجز الملفات وأعد تشغيل "
+                "البرنامج فيُكمل ما بقي تلقائيًا")
+PLAIN_REFUSED = ("الاستعادة قبل الدخول تقبل النسخ المشفّرة (.mtb) فقط، لأن النسخة غير المشفّرة لا يمكن التحقق "
+                  "أنها من هذا المحل. اختر نسخة مشفّرة؛ لم يتغيّر شيء في بياناتك")
+_NOT_DAMAGED = "قاعدة بيانات المحل سليمة؛ لا حاجة للاستعادة قبل الدخول"
+_ASIDE = ".restore-aside"
+_INTENT = ".restore-intent"
+_INTENT_UNREADABLE = "تعذّر إكمال استعادة انقطعت أو التراجع عنها؛ لم تُفتح القاعدة. أبلغ الدعم الفني"
 RESTORE_TEST_DAYS = 7
 STALE_DAYS = 2
 OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machine
 OFF_DEVICE_LOST_DAYS = 14      # past this the shop counts as having no off-device copy at all
 _NAME = re.compile(r"^morv_tires_(\d{8})_(\d{6})_\d+_([a-z_]+)\.(db|mtb)$")
-_TEMP_NAME = re.compile(r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm)?|part)$")
+_TEMP_NAME = re.compile(
+    r"^morv_tires_\d{8}_\d{6}_\d+_[a-z_]+\.(?:db|mtb)\.(?:snapshot(?:-wal|-shm|-journal)?|part(?:\.part)?)$")
+CLOSING_FAILED = "لم تكتمل نسخة الإغلاق؛ النسخة السابقة باقية سليمة"
+CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلاق؛ النسخة السابقة باقية سليمة"
+CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
+_USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
+_CLOSING_FAILED_AT = "backup.closing_failed_at"     # Set while a closing copy awaits its retry; empty once one worked
+_STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at",
+                _CLOSING_FAILED_AT)
+_RESTORE_TEST_FILES = frozenset(
+    {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
+_usb_copying = threading.Event()   # Set while this process copies to the flash: a cut-off then leaves it unfinished
 _TS = "%Y-%m-%d %H:%M:%S"
 
 
@@ -95,7 +127,7 @@ def verify_db_file(path) -> tuple:
             row = con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
             if not row or row[0] != APP_ID:
                 return False, "ليست نسخة من قاعدة Morv Tires"
-            broken = con.execute("PRAGMA foreign_key_check").fetchall()
+            broken = migrator.foreign_key_problems(con)
             if broken:
                 where = "، ".join(sorted({str(r[0]) for r in broken})[:3])
                 return False, f"علاقات مكسورة في {ltr(str(len(broken)))} سطرًا ({where})"
@@ -110,6 +142,12 @@ def verify_db_file(path) -> tuple:
             con.close()
     except sqlite3.DatabaseError as e:
         return False, f"الملف تالف أو ليس قاعدة SQLite: {e}"
+
+
+def dangling_audit_rows(con) -> int:
+    """Old audit rows whose user is absent from the data: reported only, the trail is never rewritten."""
+    return con.execute("SELECT count(*) FROM audit_log a WHERE a.user_id IS NOT NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id)").fetchone()[0]
 
 
 def _record(con, action, kind, started, result: BackupResult, username=None) -> None:
@@ -138,7 +176,7 @@ def _record_run(con, action, kind, started, result: BackupResult, username=None)
 
 
 def _put_backup_status(con, key: str, value: str) -> None:
-    if key not in ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at"):
+    if key not in _STATUS_KEYS:
         raise ValueError("not a backup status key")
     with _license_maintenance(con, "backup_setting"):
         settings.put(con, key, value)
@@ -236,29 +274,37 @@ def _checked_device_dek(con) -> bytes:
     return dek
 
 
-def relink_device(con, secret: str) -> None:
+def relink_device(con, secret: str, *, by: User | None = None) -> None:
+    """The audit line is written with the change when `by` is given; the restore wizard has no user."""
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, secret)
     scheme = _save_device_key(dek)
     with transaction(con):
         store_keyring(con, vault.with_fingerprint(ring, dek), scheme)
+        if by is not None:
+            audit(con, by, "backup.relink")
 
 
-def change_backup_password(con, current_secret: str, new_password: str) -> None:
+def change_backup_password(con, current_secret: str, new_password: str, *, by: User | None = None) -> None:
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
     scheme = _save_device_key(dek)
     with transaction(con):
         store_keyring(con, vault.rewrap_password(ring, dek, new_password), scheme)
+        if by is not None:
+            audit(con, by, "backup.password")
 
 
-def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str) -> None:
+def regenerate_recovery_key(con, current_secret: str, new_recovery_key: str, *, by: User | None = None) -> None:
     _require_key_change(con)
     ring = _keyring(con)
     dek = vault.unlock(ring, current_secret)
-    settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
+    with transaction(con):
+        settings.put(con, "backup.keyring", json.dumps(vault.rewrap_recovery(ring, dek, new_recovery_key)))
+        if by is not None:
+            audit(con, by, "backup.recovery_key")
 
 
 # ---------- Making backups ----------
@@ -284,7 +330,7 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     tmp = snapshot_dir / f"{final.name}.snapshot"
     external_plain = not encrypted and snapshot_dir.resolve() != dest.resolve()
     part = vault.part_path(final)
-    mine = {tmp.resolve(), part.resolve()}
+    mine = {tmp.resolve(), part.resolve(), vault.part_path(part).resolve(), *(f.resolve() for f in _sidecars(tmp))}
     _in_flight.update(mine)
     try:
         _snapshot(con, tmp)
@@ -293,7 +339,11 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
             raise BackupError(detail)
         if encrypted:
             dek, ring = key_material()
-            vault.seal(tmp, final, dek, ring, {"kind": kind, "db_detail": detail})
+            vault.seal(tmp, part, dek, ring, {"kind": kind, "db_detail": detail})
+            if not vault.opens_with(part, dek):     # Only a copy that reads back whole is ever published
+                raise BackupError("تعذّر التحقق من النسخة المشفّرة بعد كتابتها")
+            part.replace(final)
+            _fsync_dir(dest)
             detail += " · مشفّرة"
         elif external_plain:
             # Publish privately on the destination volume; do not copy SQLite sidecars there.
@@ -305,13 +355,25 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
         return BackupResult(True, final, final.stat().st_size, _sha256(final), detail)
     finally:
         _discard(tmp)
-        if external_plain:
-            _discard(part)
+        _discard(part)
         _in_flight.difference_update(mine)
 
 
+def _held(e: BaseException) -> bool:
+    """A file another program holds open without sharing: Windows sharing violation, or no access."""
+    return isinstance(e, PermissionError) or (
+        isinstance(e, OSError) and (e.errno in (errno.EACCES, errno.EPERM, errno.EBUSY)
+                                    or getattr(e, "winerror", None) in (5, 32, 33)))
+
+
+def _disk_full(e: BaseException) -> bool:
+    if isinstance(e, OSError):
+        return e.errno in (errno.ENOSPC, errno.EDQUOT) or getattr(e, "winerror", None) in (39, 112)
+    return isinstance(e, sqlite3.OperationalError) and "disk is full" in str(e).lower()
+
+
 def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, username: str | None = None,
-                  plain: bool = False) -> BackupResult:
+                  plain: bool = False, *, closing: bool = False) -> BackupResult:
     if kind not in KINDS:
         raise BackupError(f"نوع نسخة غير معروف: {kind}")
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
@@ -327,13 +389,24 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     try:
         result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
-        result = BackupResult(False, None, 0, "", str(e))
+        if closing:                      # At closing the user is told in plain words; the cause goes to the log
+            log.warning("نسخة الإغلاق لم تكتمل: %s", e)
+            shown = CLOSING_DISK_FULL if _disk_full(e) else CLOSING_FAILED
+        else:
+            shown = str(e)
+        result = BackupResult(False, None, 0, "", shown)
         _record(con, "backup", kind, started, result, username)
-        raise BackupError(f"فشلت النسخة الاحتياطية: {e}") from e
+        raise BackupError(shown if closing else f"فشلت النسخة الاحتياطية: {e}") from e
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
     return result
+
+
+def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
+    """Records an unfinished closing backup: the health check shows it and the next start retries."""
+    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())  # First: the retry must survive a failed row
+    _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
@@ -367,17 +440,46 @@ def backup_with_secret(con, secret: str, username: str | None = None) -> BackupR
 
 # ---------- Listing and retention ----------
 
-def list_backups(dest_dir=None) -> list[BackupInfo]:
+def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
+    """Reads a backup folder once: its dated copies, and files named like one but with no real date."""
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
-    out = []
-    for p in dest.iterdir() if dest.exists() else []:
+    found, odd = [], []
+    try:
+        names = sorted(dest.iterdir()) if dest.exists() else []
+    except OSError:
+        return found, odd
+    for p in names:
         m = _NAME.match(p.name)
         if not m:
             continue
-        at = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
-        out.append(BackupInfo(p, at, m.group(3), m.group(4) == "mtb", p.stat().st_size))
-    out.sort(key=lambda b: b.at, reverse=True)
-    return out
+        try:
+            at = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+            found.append(BackupInfo(p, at, m.group(3), m.group(4) == "mtb", p.stat().st_size))
+        except ValueError:                  # Month 13 and the like: never ranked, pruned, renamed or deleted
+            odd.append(p)
+        except OSError:                     # Gone or unreadable since the listing: left alone
+            continue
+    found.sort(key=lambda b: (b.at, b.path.name), reverse=True)   # The name carries microseconds: later wins a tie
+    return found, odd
+
+
+def list_backups(dest_dir=None) -> list[BackupInfo]:
+    return _scan(dest_dir)[0]
+
+
+def invalid_named_backups(dest_dir=None) -> list[Path]:
+    return _scan(dest_dir)[1]
+
+
+def _not_future(backups: list[BackupInfo]) -> list[BackupInfo]:
+    """A backup dated after now comes from a clock that ran ahead: never the newest, never pruned."""
+    now = datetime.now()
+    return [b for b in backups if b.at <= now]
+
+
+def _newest_backup(dest_dir=None) -> BackupInfo | None:
+    recent = _not_future(list_backups(dest_dir))
+    return next((b for b in recent if b.kind in ("daily", "manual")), None)
 
 
 def sweep_leftovers(dest_dir=None) -> list[Path]:
@@ -395,24 +497,57 @@ def sweep_leftovers(dest_dir=None) -> list[Path]:
     return removed
 
 
-def prune(dest_dir=None) -> list[Path]:
-    backups = list_backups(dest_dir)
+def _intact(b: BackupInfo, dek: bytes | None) -> bool:
+    """Whether a copy still reads back whole: the full check when the key is at hand, else its header."""
+    try:
+        if not b.encrypted:
+            return verify_db_file(b.path)[0]
+        if dek is not None:
+            return vault.opens_with(b.path, dek)
+        vault.read_header(b.path)
+        return b.size_bytes > 0
+    except (OSError, vault.VaultError):
+        return False
+
+
+def _safety_to_keep(backups: list[BackupInfo], dek: bytes | None) -> set[Path]:
+    """The newest KEEP_SAFETY safety copies, those newer than all other backups, and the last good one."""
+    safety = [b for b in backups if b.kind == "safety"]          # Newest first
+    keep = {b.path for b in safety[:max(KEEP_SAFETY, 1)]}        # The newest one stays whatever the cap
+    other = next((b for b in backups if b.kind != "safety"), None)
+    keep.update(b.path for b in safety if other is None or b.at > other.at)
+    if any(b.path not in keep for b in safety):                  # Only then can the cap cost the last good copy
+        good = next((b for b in safety if _intact(b, dek)), None)
+        if good is not None:
+            keep.add(good.path)
+    return keep
+
+
+def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
+    backups = _not_future(list_backups(dest_dir))
     keep = set()
     daily = [b for b in backups if b.kind == "daily"]
-    keep.update(b.path for b in daily[:KEEP_DAILY])
+    days = sorted({b.at.date() for b in daily}, reverse=True)[:KEEP_DAILY]   # A day may hold two copies
+    keep.update(b.path for b in daily if b.at.date() in days)
     months = {}
     for b in daily:                       # Newest first, so a month's first appearance is its last backup
         months.setdefault(b.at.strftime("%Y-%m"), b)
     for key in sorted(months, reverse=True)[:KEEP_MONTHLY]:
         keep.add(months[key].path)
+    keep.update(_safety_to_keep(backups, dek))
     for kind in KINDS:
-        if kind != "daily":
+        if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])
     removed = []
     for b in backups:
-        if b.path not in keep:
+        if b.path in keep:
+            continue
+        try:
             b.path.unlink(missing_ok=True)
-            removed.append(b.path)
+        except OSError:                   # Held open on Windows: the next run tries again
+            log.warning("تعذر حذف نسخة قديمة: %s", b.path.name)
+            continue
+        removed.append(b.path)
     return removed
 
 
@@ -421,6 +556,12 @@ def prune(dest_dir=None) -> list[Path]:
 def usb_dir(con) -> Path | None:
     v = settings.get(con, "backup.usb_dir", "")
     return Path(v) if v else None
+
+
+def set_usb_dir(con, by: User | None, folder: str) -> None:
+    with transaction(con):
+        settings.put(con, "backup.usb_dir", folder)
+        audit(con, by, "settings.usb", None, None, folder)
 
 
 def same_drive_as_data(folder) -> bool:
@@ -465,6 +606,21 @@ def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
     return "ok", ""
 
 
+def usb_attempt_failed(con) -> bool:
+    """The last flash copy attempt failed or was cut off: the copy shown on the flash is not the latest."""
+    row = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
+    return bool(row) and row[0] == "failed"
+
+
+def usb_copy_running() -> bool:
+    return _usb_copying.is_set()
+
+
+def record_usb_failure(con, username: str | None = None) -> None:
+    """Records a flash copy that did not finish: the health check shows it and the next start retries."""
+    _record(con, "usb_copy", "manual", _now_s(), BackupResult(False, None, 0, "", _USB_FAILED), username)
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -473,6 +629,8 @@ def off_device_state(con) -> tuple[str, str]:
     last = _parse(settings.get(con, "backup.last_usb_at", ""))
     if last is None:
         return "danger", "لم تُنقل أي نسخة خارج الجهاز بعد"
+    if last > datetime.now():
+        return "danger", "تاريخ آخر نسخة خارج الجهاز في المستقبل؛ راجع تاريخ الجهاز وساعته"
     days = (datetime.now() - last).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
@@ -481,6 +639,8 @@ def off_device_state(con) -> tuple[str, str]:
     copy_state, copy_text = _recorded_copy_state(con, "usb_copy", folder)
     if copy_state != "ok":
         return copy_state, copy_text
+    if usb_attempt_failed(con):
+        return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if same_drive_as_data(folder):
@@ -575,19 +735,24 @@ def _sweep_usb_stages(con) -> list[Path]:
     return removed
 
 
-def copy_to_usb(con, username: str | None = None) -> BackupResult:
+def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = False) -> BackupResult:
     with instance_lock.scoped_lock(paths.data_dir(), _USB_STAGE_LOCK) as locked:
         if not locked:
             raise BackupError("هناك عملية نسخ خارجي جارية؛ أعد المحاولة لاحقًا")
-        return _copy_to_usb(con, username)
+        _usb_copying.set()
+        try:
+            return _copy_to_usb(con, username, replace_same_day)
+        finally:
+            _usb_copying.clear()
 
 
-def _copy_to_usb(con, username: str | None = None) -> BackupResult:
+def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
-    latest = next((b for b in list_backups() if b.kind in ("daily", "manual")), None)
+    latest = _newest_backup()
     record = staged = None
     published = False
+    earlier = []
     try:
         if not d:
             raise BackupError("لم يُحدَّد مجلد الفلاشة في الإعدادات")
@@ -600,12 +765,17 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
         target = d / latest.path.name
         if target.exists() and target.samefile(latest.path):
             raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
+        if replace_same_day and latest.kind == "daily":     # At closing the day's flash copy is replaced, not added to
+            earlier = [b for b in _todays_dailies(latest.at.date(), d)
+                       if (b.at, b.path.name) < (latest.at, latest.path.name)]
         # Only a completely written and verified sibling may replace the published copy.
         record, staged = _reserve_usb_stage(target)
         shutil.copy2(latest.path, staged)
         _fsync(staged)
         digest = _sha256(staged)
-        if digest != _sha256(latest.path):
+        dek = device_dek(con)
+        unreadable = replace_same_day and (dek is None or not vault.opens_with(staged, dek))
+        if digest != _sha256(latest.path) or unreadable:    # At closing the copy must open: it replaces one
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
         result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
         os.replace(staged, target)
@@ -623,16 +793,30 @@ def _copy_to_usb(con, username: str | None = None) -> BackupResult:
                 log.warning("تعذر حذف ملف النسخ المؤقت: %s", staged)
     _record(con, "usb_copy", "manual", started, result, username)
     _put_backup_status(con, "backup.last_usb_at", _now_s())
+    ours = [b for b in earlier if dek is not None and vault.opens_with(b.path, dek)]   # Never a file of another shop
+    _supersede(ours, result)
     return result
 
 
 # ---------- Restore test and real restore ----------
 
+def _restore_test_prefix(source: str) -> str:
+    """Names a restore test's scratch folder per shop and OS user, so a sweep never takes another's."""
+    if not source:
+        return "morv_restore_test_"
+    identity = os.path.normcase(str(Path(source).resolve()))
+    if os.name == "posix":
+        identity = f"{os.getuid()}:{identity}"
+    return f"morv_restore_test_{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:16]}_"
+
+
 def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret: str | None = None,
                  username: str | None = None) -> BackupResult:
     started = _now_s()
     src = Path(backup_path)
-    tmp = Path(tempfile.mkdtemp(prefix="morv_restore_test_"))
+    tmp = Path(tempfile.mkdtemp(prefix=_restore_test_prefix(db_path(con))))
+    claimed = tmp.resolve()
+    _in_flight.add(claimed)
     try:
         private_files.directory(tmp)
         if expected_sha256 and _sha256(src) != expected_sha256:
@@ -651,6 +835,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
         result = BackupResult(False, src, 0, "", str(e))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        _in_flight.discard(claimed)
     _record(con, "restore_test", "manual", started, result, username)
     if result.ok:
         _put_backup_status(con, "backup.last_test_at", _now_s())
@@ -658,7 +843,7 @@ def restore_test(con, backup_path, expected_sha256: str | None = None, *, secret
 
 
 def _sidecars(db: Path) -> list[Path]:
-    return [Path(str(db) + suffix) for suffix in ("-wal", "-shm")]
+    return [Path(str(db) + suffix) for suffix in ("-wal", "-shm", "-journal")]
 
 
 def _discard(path: Path) -> None:
@@ -667,6 +852,52 @@ def _discard(path: Path) -> None:
             f.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _is_restore_scratch(folder: Path) -> bool:
+    """A real folder of ours holding nothing but the files a restore test writes."""
+    info = folder.lstat()
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    if not stat.S_ISDIR(info.st_mode) or reparse:
+        return False
+    if os.name == "posix" and info.st_uid != os.getuid():
+        return False
+    return all(f.name in _RESTORE_TEST_FILES and stat.S_ISREG(f.lstat().st_mode)
+               for f in folder.iterdir())
+
+
+def _sweep_restore_leftovers(con) -> list[Path]:
+    """Removes the decrypted copies a killed restore or restore test left; claimed ones are spared."""
+    source = db_path(con)
+    if not source:
+        return []
+    staged = Path(source).with_name(Path(source).name + ".restore-new")
+    removed = []
+    asides = [f.with_name(f.name + _ASIDE) for f in _sidecars(Path(source))]
+    for p in (staged, vault.part_path(staged), *_sidecars(staged), *asides):
+        try:
+            if p.resolve() in _in_flight:
+                continue
+            p.unlink()
+        except OSError:                     # Absent, or still open on Windows: the next run retries
+            continue
+        removed.append(p)
+    pattern = re.compile(re.escape(_restore_test_prefix(source)) + r"[a-z0-9_]{8}")
+    try:
+        folders = [p for p in Path(tempfile.gettempdir()).iterdir() if pattern.fullmatch(p.name)]
+    except OSError:
+        return removed
+    for folder in folders:
+        try:
+            if folder.resolve() in _in_flight or not _is_restore_scratch(folder):
+                continue
+            for f in list(folder.iterdir()):
+                f.unlink()
+            folder.rmdir()
+        except OSError:
+            continue
+        removed.append(folder)
+    return removed
 
 
 def _fsync(path: Path) -> None:
@@ -706,11 +937,61 @@ def _settle_live_db(db: Path) -> bool:
     return True
 
 
-def _keep_damaged(db: Path, stamp: str) -> None:
+def database_damage(db) -> str | None:
+    """Why the shop database cannot be trusted; None when whole, absent, or another program's file."""
+    path = Path(db)
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return None
+        with open(path, "rb") as f:
+            header = f.read(16)
+        if header != b"SQLite format 3\x00":
+            return "الملف ليس قاعدة بيانات سليمة"
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            check = con.execute("PRAGMA quick_check").fetchone()[0]
+            if check != "ok":
+                return f"فحص السلامة فشل: {check}"
+            con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
+    except sqlite3.OperationalError as e:
+        return None if _locked_or_foreign(e) else f"الملف تالف: {e}"
+    except sqlite3.DatabaseError as e:
+        return f"الملف تالف: {e}"
+    except OSError:
+        return None
+    return None
+
+
+def _locked_or_foreign(e: sqlite3.OperationalError) -> bool:
+    """A busy file, or a database with no Morv tables, is not proof of damage."""
+    text = str(e).lower()
+    return any(word in text for word in ("locked", "busy", "no such table", "unable to open", "disk i/o"))
+
+
+def _discard_partial(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _keep_damaged(db: Path, stamp: str) -> Path:
+    """Copies the damaged files into backups and reads each back; one retry, then the restore stops."""
     sdir = private_files.directory(db.parent / "backups")
-    for f in (db, *_sidecars(db)):
-        if f.exists():
-            private_files.copy_plain(f, sdir / f"damaged_{stamp}_{f.name}", metadata=True)
+    for attempt in (stamp, datetime.now().strftime("%Y%m%d_%H%M%S_%f")):
+        whole = True
+        for f in (db, *_sidecars(db)):
+            if not f.exists():
+                continue
+            out = sdir / f"damaged_{attempt}_{f.name}"
+            try:
+                private_files.copy_plain(f, out, metadata=True)
+            except BaseException:                          # A half copy would only fill the disk further
+                _discard_partial(out)
+                raise
+            whole = whole and _sha256(out) == _sha256(f)
+        if whole:
+            return sdir / f"damaged_{attempt}_{db.name}"
+    raise BackupError(_SAFETY_UNVERIFIED)
 
 
 def _protect_restored_consents(staged: Path) -> None:
@@ -796,33 +1077,196 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
     try:
         con = sqlite3.connect(db, isolation_level=None, timeout=10)
         try:
+            known = con.execute("SELECT 1 FROM users WHERE id=? AND username=?", (by.id, by.username)).fetchone()
+            actor = by if known else replace(by, id=None)       # a user missing from these data would leave a dangling id
             with transaction(con):
-                users_db.audit(con, by, "backup.restore", None, None, detail)
+                users_db.audit(con, actor, "backup.restore", None, None, detail)
         finally:
             con.close()
     except sqlite3.Error as e:
         raise RestoreRecordError(f"استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: {e}") from e
 
 
+def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -> tuple[Path, bool]:
+    """Writes the safety copy of the live data and says whether it reads back as a faithful, usable copy."""
+    if encrypted:
+        safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
+        vault.seal(db, safety, dek, ring, {"kind": "safety"})
+        return safety, vault.opens_with(safety, dek)
+    safety = sdir / f"morv_tires_{stamp}_safety.db"
+    private_files.copy_plain(db, safety, metadata=True)
+    return safety, _sha256(safety) == _sha256(db)           # The way back, even if the live data are themselves damaged
+
+
+def _shop_fingerprint(db: Path) -> str | None:
+    """The key fingerprint kept in the live data, when its settings can still be read."""
+    try:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            raw = settings.get(con, "backup.keyring", "")
+        return json.loads(raw).get("fp") if raw else None
+    except (sqlite3.Error, ValueError, AttributeError, OSError):
+        return None
+
+
+class IdentityUnmatched(BackupError):
+    """The secret is right but nothing left can prove the copy belongs to this shop: confirm to go on."""
+
+
+def _require_same_shop(dek: bytes, db: Path, confirmed: bool = False) -> bool:
+    """Refuses another shop's copy; False means the identity was unmatched and the user confirmed it."""
+    device = keystore.load_dek()
+    if device is not None:
+        same = hmac.compare_digest(device, dek)
+    else:
+        known = _shop_fingerprint(db)
+        if known is None:
+            if not confirmed:
+                raise IdentityUnmatched(IDENTITY_UNMATCHED)
+            return False
+        same = hmac.compare_digest(known, vault.fingerprint(dek))
+    if not same:
+        raise BackupError(_OTHER_SHOP)
+    return True
+
+
+def _record_recovery(staged: Path, src: Path, kept: Path, matched: bool = True) -> None:
+    """The restore's audit row goes into the staged copy, so the swap carries it atomically."""
+    detail = f"استعادة قاعدة تالفة قبل الدخول من {src.name} (نسخة الفحص: {kept.name})"
+    if not matched:
+        detail += " - لم تُطابَق هوية المحل وأكّد المستخدم المتابعة"
+    with closing(open_db(staged)) as con:
+        with transaction(con):
+            users_db.audit(con, None, "backup.restore", None, None, detail)
+    if not _settle_live_db(staged):
+        raise BackupError("تعذّر تثبيت سجل الاستعادة في النسخة المستعادة")
+    ok, why = verify_db_file(staged)
+    if not ok:
+        raise BackupError(why)
+
+
+def _intent_path(db: Path) -> Path:
+    return db.with_name(db.name + _INTENT)
+
+
+def _write_intent(db: Path, digest: str, names: list[str]) -> None:
+    """The durable note, written before any live file moves, that lets start-up finish or undo a swap."""
+    marker = _intent_path(db)
+    part = marker.with_name(marker.name + ".part")
+    try:
+        with private_files.open_output(part, "w", encoding="utf-8") as out:
+            json.dump({"sha256": digest, "aside": names}, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(part, marker)
+    except BaseException:
+        _discard_partial(part)
+        raise
+    _fsync_dir(db.parent)
+
+
+def _forget_intent(db: Path) -> None:
+    _intent_path(db).unlink(missing_ok=True)
+    _fsync_dir(db.parent)
+
+
+def _finish_swap(db: Path) -> None:
+    """After the swap: no log file of the old database may stay beside the new one, then the note goes."""
+    for f in _sidecars(db):
+        f.unlink(missing_ok=True)
+        f.with_name(f.name + _ASIDE).unlink(missing_ok=True)
+    _fsync_dir(db.parent)
+    _forget_intent(db)
+
+
+def _undo_swap(db: Path) -> None:
+    for f in _sidecars(db):
+        aside = f.with_name(f.name + _ASIDE)
+        if aside.exists():
+            os.replace(aside, f)               # The old log wins over anything created since
+    _fsync_dir(db.parent)
+    _discard(db.with_name(db.name + ".restore-new"))
+    _forget_intent(db)
+
+
+def recover_interrupted_restore(db) -> str | None:
+    """Finishes or undoes a swap a stop interrupted; runs before anything opens the database."""
+    db = Path(db)
+    marker = _intent_path(db)
+    if not marker.exists():
+        return None
+    try:
+        digest = json.loads(marker.read_text(encoding="utf-8"))["sha256"]
+        if not isinstance(digest, str):
+            raise ValueError("digest")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise BackupError(_INTENT_UNREADABLE) from e
+    staged = db.with_name(db.name + ".restore-new")
+    done = not staged.exists() and db.is_file() and _sha256(db) == digest
+    try:
+        if done:
+            _finish_swap(db)
+        else:
+            _undo_swap(db)
+    except OSError as e:
+        raise BackupError(f"{_INTENT_UNREADABLE}: {e}") from e
+    return "completed" if done else "rolled_back"
+
+
+def _swap_in(db: Path, staged: Path) -> None:
+    """Journals the swap, sets the log files aside, swaps the file in; a failure undoes or finishes it."""
+    present = [f for f in _sidecars(db) if f.exists()]
+    _write_intent(db, _sha256(staged), [f.name for f in present])
+    swapped = False
+    try:
+        for f in present:
+            os.replace(f, f.with_name(f.name + _ASIDE))
+        _fsync_dir(db.parent)
+        os.replace(staged, db)
+        swapped = True
+        _fsync_dir(db.parent)
+    except BaseException:
+        try:
+            if swapped:
+                _finish_swap(db)
+            else:
+                _undo_swap(db)
+        except OSError as stuck:                 # The note stays, so the next start completes it
+            raise BackupError(SWAP_PENDING) from stuck
+        raise
+    _finish_swap(db)
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
-                 *, license_gate: LicenseGate | None = None, by: User | None = None) -> Path | None:
+                 *, license_gate: LicenseGate | None = None, by: User | None = None,
+                 recovery: bool = False, identity_confirmed: bool = False) -> Path | None:
+    """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
     db = Path(db_path)
-    _require_restore_permission(db, by)
+    recover_interrupted_restore(db)
+    if not recovery:
+        _require_restore_permission(db, by)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
+    if recovery and not encrypted:
+        raise BackupError(PLAIN_REFUSED)
     staged = db.with_name(db.name + ".restore-new")
+    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged),
+                                  *(f.with_name(f.name + _ASIDE) for f in _sidecars(db)))}
+    _in_flight.update(mine)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     safety = None
     try:
         _discard(staged)                                   # Leftovers of an interrupted attempt
         ring = None
+        matched = True
         if encrypted:
             header = vault.open_vault(src, staged, dek=dek, secret=secret)
             ring = header["keyring"]
             if dek is None:
                 dek = vault.unlock(ring, secret)
+            if recovery:
+                matched = _require_same_shop(dek, db, identity_confirmed)
         else:
             private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)
@@ -832,36 +1276,64 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         _protect_restored_email(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
-        _fsync(staged)
         # Admit the replacement before touching live files; once admitted, complete it atomically.
         _require_restore_license(license_gate)
-        if db.exists():
+        if recovery:
+            if db.exists():
+                safety = _keep_damaged(db, stamp)
+                _record_recovery(staged, src, safety, matched)
+                for f in _sidecars(staged):
+                    f.unlink(missing_ok=True)
+        elif db.exists():
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)
             elif _has_users(db):                           # A database with no users is a new device: no safety copy needed
                 sdir = private_files.directory(db.parent / "backups")
-                if encrypted:
-                    safety = sdir / f"morv_tires_{stamp}_safety{vault.EXT}"
-                    vault.seal(db, safety, dek, ring, {"kind": "safety"})
-                else:
-                    safety = sdir / f"morv_tires_{stamp}_safety.db"
-                    private_files.copy_plain(db, safety, metadata=True)
-            for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
-                f.unlink(missing_ok=True)
-        os.replace(staged, db)
+                safety, sealed = _save_safety(db, sdir, stamp, encrypted, dek, ring)
+                if not sealed:                             # One fresh copy; both files stay for diagnosis
+                    safety, sealed = _save_safety(db, sdir, datetime.now().strftime("%Y%m%d_%H%M%S_%f"),
+                                                  encrypted, dek, ring)
+                if not sealed:
+                    raise BackupError(_SAFETY_UNVERIFIED)
+        _fsync(staged)
+        _swap_in(db, staged)
     except BaseException as e:
         _discard(staged)
+        if _disk_full(e):
+            raise BackupError(_RESTORE_DISK_FULL) from e
+        if _held(e):
+            raise BackupError(RESTORE_HELD) from e
         if isinstance(e, (OSError, sqlite3.Error)):
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
+    finally:
+        _in_flight.difference_update(mine)
     _fsync_dir(db.parent)
     if encrypted:
         try:
             _save_device_key(dek)
         except BackupError as e:
             log.warning("استُعيدت البيانات لكن تعذّر حفظ مفتاح الجهاز: %s", e)
-    _record_restore(db, by, src, safety)                   # Last: its failure is reported only after the restore is whole
+    if not recovery:
+        _record_restore(db, by, src, safety)               # Last: its failure is reported only after the restore is whole
     return safety
+
+
+def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None,
+                    identity_confirmed: bool = False) -> Path:
+    """Swaps a damaged shop database for a verified copy and returns the kept damaged copy."""
+    if database_damage(db_path) is None:
+        try:
+            open(db_path, "rb").close()          # A file held without sharing cannot be diagnosed: not "healthy"
+        except OSError as e:
+            if _held(e):
+                raise BackupError(RESTORE_HELD) from e
+        raise BackupError(_NOT_DAMAGED)
+    kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate,
+                        recovery=True, identity_confirmed=identity_confirmed)
+    if kept is None:
+        raise BackupError(_NOT_DAMAGED)
+    return kept
 
 
 def _has_users(db_path) -> bool:
@@ -887,41 +1359,92 @@ def _parse(ts: str) -> datetime | None:
     return datetime.strptime(ts, _TS) if ts else None
 
 
+def _parse_past(ts: str) -> datetime | None:
+    """A stamp from a clock that ran ahead counts as no stamp, so it never looks like a recent backup."""
+    when = _parse(ts)
+    return when if when is not None and when <= datetime.now() else None
+
+
 def _test_target(con) -> tuple[BackupInfo | None, str]:
     """Prefers the off-device copy: that is the one a shop restores from after losing the machine."""
     folder = usb_dir(con)
     if folder and folder.exists():
-        off = next((b for b in list_backups(folder) if b.kind in ("daily", "manual")), None)
+        off = _newest_backup(folder)
         if off:
             return off, "الفلاشة"
-    return next((b for b in list_backups() if b.kind in ("daily", "manual")), None), "الجهاز"
+    return _newest_backup(), "الجهاز"
 
 
-def run_scheduled(con, username: str | None = None) -> list[str]:
+def _todays_dailies(today, folder=None) -> list[BackupInfo]:
+    return [b for b in _not_future(list_backups(folder)) if b.kind == "daily" and b.at.date() == today]
+
+
+def _supersede(earlier: list[BackupInfo], result: BackupResult) -> None:
+    """Drops the earlier dailies of the day once their verified replacement is published and whole."""
+    try:
+        if not result.path.is_file() or result.path.stat().st_size != result.size_bytes:
+            return
+    except OSError:
+        return
+    for old in earlier:
+        if old.path == result.path:
+            continue
+        try:
+            old.path.unlink()
+        except OSError:                     # Held open on Windows: a second copy of the day is harmless
+            log.warning("تعذر حذف نسخة اليوم المستبدلة: %s", old.path.name)
+
+
+def _daily_step(con, username: str | None, closing: bool) -> list[str]:
+    today = datetime.now().date()
+    last = _parse_past(settings.get(con, "backup.last_daily_at", ""))
+    first = last is None or last.date() < today
+    retry = bool(settings.get(con, _CLOSING_FAILED_AT, ""))     # The morning copy does not make the day done
+    if not first and not closing and not retry:
+        return []
+    earlier = [] if first else _todays_dailies(today)
     done = []
-    stray = sweep_leftovers() + _sweep_usb_stages(con)
+    try:
+        result = create_backup(con, "daily", username=username, closing=closing or retry)
+        _put_backup_status(con, "backup.last_daily_at", _now_s())
+        if retry:
+            _put_backup_status(con, _CLOSING_FAILED_AT, "")
+        done.append("نسخة يومية" if first else "نسخة الإغلاق")
+        _supersede(earlier, result)
+        for p in prune(dek=device_dek(con)):
+            done.append(f"حُذفت نسخة قديمة {p.name}")
+    except BackupError as e:
+        done.append(f"فشلت النسخة اليومية: {e}")
+        if closing:
+            _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
+    return done
+
+
+def run_scheduled(con, username: str | None = None, *, closing: bool = False, settled=None) -> list[str]:
+    """Closing also takes a fresh daily and updates a connected flash; settled follows the daily."""
+    done = []
+    stray = sweep_leftovers() + _sweep_restore_leftovers(con) + _sweep_usb_stages(con)
     if stray:
         done.append(f"تنظيف ملفات مؤقتة من عملية متوقفة: {ltr(str(len(stray)))}")
     if not is_encryption_ready(con):
+        if settled is not None:
+            settled.set()
         return ["التشفير غير مُعدّ؛ لا نسخ تلقائي"]
+    pending = bool(settings.get(con, _CLOSING_FAILED_AT, ""))
+    done.extend(_daily_step(con, username, closing))
+    retried = pending and not settings.get(con, _CLOSING_FAILED_AT, "")      # the closing copy was retaken just now
+    if settled is not None:
+        settled.set()               # Not on an unexpected error: the job must report that one
     today = datetime.now().date()
-    last = _parse(settings.get(con, "backup.last_daily_at", ""))
-    if last is None or last.date() < today:
+    last_usb = _parse_past(settings.get(con, "backup.last_usb_at", ""))
+    if usb_available(con) and (closing or retried or last_usb is None or last_usb.date() < today
+                               or usb_attempt_failed(con)):
         try:
-            create_backup(con, "daily", username=username)
-            _put_backup_status(con, "backup.last_daily_at", _now_s())
-            done.append("نسخة يومية")
-            for p in prune():
-                done.append(f"حُذفت نسخة قديمة {p.name}")
-        except BackupError as e:
-            done.append(f"فشلت النسخة اليومية: {e}")
-    if usb_available(con) and settings.get(con, "backup.last_usb_at", "")[:10] != today.isoformat():
-        try:
-            copy_to_usb(con, username)
+            copy_to_usb(con, username, replace_same_day=closing or retried)
             done.append("نسخة على الفلاشة")
         except BackupError as e:
             done.append(f"فشل النسخ إلى الفلاشة: {e}")
-    last_test = _parse(settings.get(con, "backup.last_test_at", ""))
+    last_test = _parse_past(settings.get(con, "backup.last_test_at", ""))
     if last_test is None or (datetime.now() - last_test).days >= RESTORE_TEST_DAYS:
         latest, where = _test_target(con)
         if latest:
@@ -943,6 +1466,8 @@ def health(con) -> tuple[str, str]:
     last_ok = _parse(settings.get(con, "backup.last_ok_at", ""))
     if last_ok is None:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
+    if last_ok > datetime.now():
+        return "danger", "تاريخ آخر نسخة مسجّلة في المستقبل؛ راجع تاريخ الجهاز وساعته"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
     local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
@@ -955,12 +1480,28 @@ def health(con) -> tuple[str, str]:
                             "ORDER BY id DESC LIMIT 1").fetchone()
     if last_test and last_test[0] == "failed":
         return "danger", "فشل آخر اختبار استعادة؛ راجع النسخة وأعد الاختبار"
+    odd = invalid_named_backups()
+    note = ""                                                  # Told beside any other warning, never hidden by it
+    if odd:
+        more = f" (و{ltr(str(len(odd) - 1))} غيره)" if len(odd) > 1 else ""
+        note = f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
+
+    dangling = dangling_audit_rows(con)
+    if dangling:
+        note += (" · " if note else "") + (f"سجل العمليات فيه {ltr(str(dangling))} سطرًا لمستخدم غير موجود في البيانات؛ "
+                                           "بقي كما كُتب ولا يمنع النسخ")
+
+    def warned(level: str, text: str) -> tuple[str, str]:
+        return level, f"{text} · {note}" if note else text
+
     if local_state != "ok":
-        return local_state, f"النسخة المحلية: {local_text}"
+        return warned(local_state, f"النسخة المحلية: {local_text}")
     if key_state == "missing":
-        return "warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات"
+        return warned("warn", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز من الإعدادات")
     if off_state == "warn":
-        return "warn", off_text
+        return warned("warn", off_text)
     if not last_test:
-        return "warn", "لم يُجرَ اختبار استعادة بعد"
+        return warned("warn", "لم يُجرَ اختبار استعادة بعد")
+    if note:
+        return "warn", note
     return "ok", f"آخر نسخة مسجّلة {ltr(last_ok.strftime('%Y-%m-%d %H:%M'))}"

@@ -174,7 +174,8 @@ class DistributionDialog(Modal):
         except MoneyError as e:
             self.notice.show_message(f"المبلغ: {e}")
             return
-        if not ask(self, "تأكيد التوزيع", f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟",
+        if not ask(self, "تأكيد التوزيع",
+                   f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟",
                    danger=True):
             return
         try:

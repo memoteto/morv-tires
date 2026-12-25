@@ -224,11 +224,56 @@ def save_print(con, by, data: Shop) -> Shop:
     return _save_section(con, by, data, _clean_print, _PRINT_TEXT, _PRINT_FLAGS, "printing")
 
 
-def save_logo(src_path) -> Path:
+def _park(dest: Path, parked: Path) -> bool:
+    try:
+        dest.replace(parked)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def save_logo(con, by, src_path) -> Path:
+    """Swaps the file in before the commit: a failed swap or commit keeps the old logo and no audit line."""
     dest = paths.data_dir() / LOGO_FILE
-    shutil.copyfile(src_path, dest)
+    temp = dest.with_name(dest.name + ".new")
+    parked = dest.with_name(dest.name + ".old")
+    parked_old = installed = False
+    try:
+        shutil.copyfile(src_path, temp)
+        try:
+            with transaction(con):
+                require(con, by, "settings.edit", ShopError)
+                audit(con, by, "shop.logo", detail="تغيير الشعار")
+                parked_old = _park(dest, parked)
+                temp.replace(dest)
+                installed = True
+        except BaseException:
+            if parked_old:
+                parked.replace(dest)
+            elif installed:
+                dest.unlink(missing_ok=True)
+            raise
+        try:
+            parked.unlink(missing_ok=True)
+        except OSError:                     # The change is done and audited; the next change replaces the leftover
+            pass
+    finally:
+        temp.unlink(missing_ok=True)
     return dest
 
 
-def remove_logo() -> None:
-    (paths.data_dir() / LOGO_FILE).unlink(missing_ok=True)
+def remove_logo(con, by) -> None:
+    dest = paths.data_dir() / LOGO_FILE
+    parked = dest.with_name(dest.name + ".old")
+    try:
+        dest.replace(parked)
+    except FileNotFoundError:
+        return
+    try:
+        with transaction(con):
+            require(con, by, "settings.edit", ShopError)
+            audit(con, by, "shop.logo", detail="إزالة الشعار")
+    except BaseException:
+        parked.replace(dest)
+        raise
+    parked.unlink(missing_ok=True)

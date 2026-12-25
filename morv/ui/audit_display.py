@@ -47,6 +47,7 @@ PURPOSES = {
     "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
 }
 EXTRA_ACTIONS = {
+    "shop.logo": "تغيير شعار المحل", "ui.preference": "تغيير مظهر البرنامج",
     "internal.recipient.change": "تغيير اعتماد المستلم الداخلي",
     "internal.recipient.restore": "إلغاء اعتماد المستلم الداخلي بعد الاستعادة",
     "purchase.request.save": "حفظ طلب شراء",
@@ -312,6 +313,13 @@ def _item_detail(action, parts):
     return " · ".join(rendered)
 
 
+_PREFERENCES = {
+    "ui.theme": ("المظهر", {"light": "فاتح", "dark": "داكن"}),
+    "ui.font_family": ("نوع الخط", {}), "ui.font_size": ("حجم الخط", {}),
+    "ui.sidebar_collapsed": ("الشريط الجانبي", {"1": "مطوي", "0": "مفتوح"}),
+}
+
+
 def _additional_detail(action, detail, parts):
     if action == "tax.settings.change":
         return _tax_settings_detail(detail)
@@ -331,10 +339,16 @@ def _additional_detail(action, detail, parts):
             return " · ".join(_FIELD_CHANGES[change] for change in changes)
     if action in ("item.create", "item.update"):
         return _item_detail(action, parts)
-    if action == "customer.update":
-        match = re.fullmatch(r"حد الآجل (\d+) → (\d+)", parts[-1])
+    if action in ("customer.create", "customer.update", "supplier.update"):
+        match = re.fullmatch(r"(حد الآجل|حد الائتمان) (\d+) → (\d+)", parts[-1])
         if len(parts) > 1 and match:
-            return " · ".join([*parts[:-1], f"حد الآجل: من {_money(match[1])} إلى {_money(match[2])}"])
+            return " · ".join([*parts[:-1], f"{match[1]}: من {_money(match[2])} إلى {_money(match[3])}"])
+    if action == "ui.preference":
+        match = re.fullmatch(r"(ui\.[a-z_]+) (.+) → (.+)", detail)
+        if match and match[1] in _PREFERENCES:
+            label, words = _PREFERENCES[match[1]]
+            old, new = (words.get(v, "غير محدد" if v == "-" else v) for v in match.group(2, 3))
+            return f"{label}: من {old} إلى {new}"
     if action == "profit.reserve" and _AMOUNT.fullmatch(detail):
         return f"نسبة الاحتياطي: {_percent(detail)}"
     if action == "inventory.defective.backfill" and len(parts) == 2 and all(_AMOUNT.fullmatch(v) for v in parts):
@@ -377,18 +391,29 @@ def detail_text(action, detail):
     if action == "treasury.movement" and len(parts) == 3:
         if _DOCUMENT.fullmatch(parts[0]) and parts[1] in MOVEMENT_LABELS and _AMOUNT.fullmatch(parts[2]):
             return f"{ltr(parts[0])} · {MOVEMENT_LABELS[parts[1]]} · المبلغ: {_money(parts[2])}"
-    if action in ("cash.close", "safe.count", "bank.reconcile") and len(parts) == 2:
+    if action in ("cash.close", "safe.count", "bank.reconcile") and len(parts) in (2, 3):
         if _DOCUMENT.fullmatch(parts[0]) and parts[1].startswith("فرق ") and _AMOUNT.fullmatch(parts[1][4:]):
-            return f"{ltr(parts[0])} · الفرق: {_money(parts[1][4:])}"
+            shown = f"{ltr(parts[0])} · الفرق: {_money(parts[1][4:])}"
+            if len(parts) == 2:
+                return shown
+            belated = re.fullmatch(r"إقفال متأخر لتاريخ (\d{4}-\d{2}-\d{2})", parts[2])
+            if action == "cash.close" and belated:
+                return f"{shown} · إقفال متأخر لتاريخ {ltr(belated[1])}"
     if action == "stock.adjust" and len(parts) == 3 and _DOCUMENT.fullmatch(parts[0]):
         if parts[1].startswith("زيادة ") and parts[2].startswith("عجز "):
             gain, loss = parts[1][6:], parts[2][4:]
             if _AMOUNT.fullmatch(gain) and _AMOUNT.fullmatch(loss):
                 return f"{ltr(parts[0])} · زيادة: {_money(gain)} · عجز: {_money(loss)}"
     if action == "user.permission":
-        permission, sep, allowed = detail.partition("=")
-        if sep and permission in PERMISSIONS and allowed in ("0", "1"):
-            return f"{PERMISSIONS[permission]}: {'سماح' if allowed == '1' else 'منع'}"
+        permission, sep, allowed = parts[0].partition("=")
+        if sep and permission in PERMISSIONS and allowed in ("0", "1") and len(parts) <= 2:
+            shown = f"{PERMISSIONS[permission]}: {'سماح' if allowed == '1' else 'منع'}"
+            cap = re.fullmatch(r"الحد (\d+) → (\d+)", parts[1]) if len(parts) == 2 else None
+            if cap:
+                unit = (lambda v: f"{ltr(v)}٪") if permission == "sales.discount" else _money
+                return f"{shown} · الحد: من {unit(cap[1])} إلى {unit(cap[2])}"
+            if len(parts) == 1:
+                return shown
     if action in ("whatsapp.consent.grant", "whatsapp.consent.revoke") and len(parts) == 2:
         if parts[0] in PURPOSES and parts[1].startswith("consent "):
             return f"{PURPOSES[parts[0]]} · مرجع الموافقة {ltr(parts[1][8:])}"
