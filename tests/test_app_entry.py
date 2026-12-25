@@ -575,7 +575,7 @@ class PreUpgradeBackupFailureTest(unittest.TestCase):
         migrator.migrate(con, migrator.load_migrations()[:-1])      # the previous release's data
         con.close()
         raw = sqlite3.connect(self.db)      # foreign keys are off here: a row pointing at no user
-        raw.execute("INSERT INTO audit_log (user_id, username, action) VALUES (999, 'ghost', 'x')")
+        raw.execute("INSERT INTO user_permissions (user_id, perm, allowed) VALUES (999, 'ghost.perm', 1)")
         raw.commit()
         raw.close()
 
@@ -592,7 +592,7 @@ class PreUpgradeBackupFailureTest(unittest.TestCase):
         shown.assert_called_once()
         said = " ".join(str(a) for a in shown.call_args.args)
         self.assertTrue(shown.call_args.kwargs["error"])
-        self.assertIn("audit_log", said)
+        self.assertIn("user_permissions", said)
         self.assertIn("لم يتغيّر شيء", said)
         self.assertIn("الدعم الفني", said)
         con = sqlite3.connect(self.db)
