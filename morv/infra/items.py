@@ -247,7 +247,7 @@ def _save_attrs(con, item_id: int, attrs: dict, shown=None) -> None:
 
 
 def _unique_errors(con, it: Item, old: Item | None = None) -> None:
-    """Code/barcode twins are refused only for a value being set now, so a legacy twin never blocks other edits."""
+    """A code/barcode twin is refused only for a value set now, so a legacy twin never blocks other edits."""
     r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?", (it.code, it.id)).fetchone()
     if r:
         raise ItemError(f"الكود مستخدم للصنف: {r[0]}")
