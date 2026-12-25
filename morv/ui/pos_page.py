@@ -815,7 +815,9 @@ class PosPage(QWidget):
         lots = self._lots_for(item_id)
         free = {lot[0]: lot[4] for lot in lots}
         dots = {lot[0]: lot[2] for lot in lots}
-        tracked = any(dots.values())                 # Only DOT-tracked stock is split per batch
+        has_dot = any(dots.values())
+        # A batch is named on the row when it has a DOT or its own price, so the row sells at that batch's price
+        tracked = has_dot or any(any(lot_prices.get(self.session.con, lot_id)) for lot_id in free)
         notes, moved, previous, i = [], False, None, 0
         while i < len(self._rows):
             row = self._rows[i]
@@ -858,7 +860,7 @@ class PosPage(QWidget):
                 moved = True
                 continue
             previous = row
-            self._show_dot(row, lot, True, dots.get(lot))
+            self._show_dot(row, lot, has_dot, dots.get(lot))
         if refresh:
             self._renumber()
             self._on_row_changed()
