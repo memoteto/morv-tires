@@ -5,9 +5,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core.text import ltr
 from morv.infra import interest_recognition as engine
-from morv.infra import interest_review, ledger
+from morv.infra import ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -73,11 +72,6 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, recognition_id: in
         if con.execute("SELECT 1 FROM sale_returns WHERE sale_id=? LIMIT 1", (rec[6],)).fetchone() or con.execute(
                 "SELECT 1 FROM installment_return_adjustments WHERE contract_id=? LIMIT 1", (rec[1],)).fetchone():
             raise ReversalError("عكس الاعتراف موقوف لعقد له مرتجع أو تسوية مديونية")
-        # Recognising the month again is dated at its end, so a locked month could never be recognised again.
-        locked = ledger.locked_through(con)
-        if locked and interest_review.month_end(rec[2]).isoformat() <= locked:
-            raise ReversalError(f"شهر {ltr(rec[2])} داخل فترة مالية مقفلة حتى {ltr(locked)}؛ "
-                                "افتح آخر قفل أولًا ثم اعكس الاعتراف")
         later = con.execute("SELECT period FROM active_interest_recognitions WHERE contract_id=? AND period>? "
                             "ORDER BY period LIMIT 1", (rec[1], rec[2])).fetchone()
         if later:

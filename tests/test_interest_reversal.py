@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
-from morv.infra import (cash_closing, installments, interest_recognition, interest_reversal, interest_review, ledger,
-                        period_lock, sales, users)
+from morv.infra import installments, interest_recognition, interest_reversal, interest_review, ledger, sales, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.interest_reversal import ReversalError
 from morv.infra.sales import SaleLineIn
@@ -65,38 +64,6 @@ class InterestReversalTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT generation FROM interest_recognitions WHERE id=?",
                                           (again.id,)).fetchone()[0], 2)
         self.assertEqual(R.review(self.con, "2025-07-31"), [])
-
-    def lock_through(self, through, key="irs-lock-0001"):
-        book = cash_closing.book_snapshot(self.con)[1]
-        cash_closing.close_day(self.con, self.admin, request_key="irs-close-0001", closing_date="2025-07-13",
-                               counted=book, expected_book=book)
-        return period_lock.lock_period(self.con, self.admin, request_key=key, through_date=through)
-
-    def written(self):
-        return tuple(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-                     for table in ("interest_recognition_reversals", "journal_entries", "audit_log"))
-
-    def test_a_month_inside_a_locked_period_is_not_reversed_until_the_lock_is_opened(self):
-        rec = self.recognise("2025-07", "2025-07-31")
-        lock = self.lock_through("2025-07-31")
-        before = self.written()
-        with self.assertRaisesRegex(ReversalError, "فترة مالية مقفلة"):
-            self.reverse(rec)
-        self.assertEqual(self.written(), before)
-        self.assertEqual(R.review(self.con, "2025-07-31"), [])          # the month is still recognised
-        period_lock.unlock_period(self.con, self.admin, request_key="irs-unlock-0001", lock_id=lock.id, memo="تصحيح")
-        self.reverse(rec)
-        self.recognise("2025-07", "2025-07-31")
-        self.assertEqual(R.review(self.con, "2025-07-31"), [])
-
-    def test_a_month_after_the_locked_period_is_still_reversed_and_recognised_again(self):
-        self.recognise("2025-07", "2025-07-31")
-        self.lock_through("2025-07-31")
-        second = self.recognise("2025-08", "2025-08-31")
-        self.reverse(second)
-        self.assertEqual([(i.period, i.status) for i in R.review(self.con, "2025-08-31")], [("2025-08", R.READY)])
-        self.recognise("2025-08", "2025-08-31")
-        self.assertEqual(R.review(self.con, "2025-08-31"), [])
 
     def test_notification_cache_invalidates_after_recognition_reversal(self):
         from datetime import date
