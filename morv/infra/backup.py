@@ -42,6 +42,10 @@ _SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان الت�
 _RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
 _OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
                "اختر نسخة هذا المحل")
+RESTORE_HELD = ("تعذّر الوصول إلى ملف البيانات أو سجله لأن برنامجًا آخر يستخدمه (كمضاد الفيروسات أو نسخة أخرى "
+                "من البرنامج)؛ أغلقه ثم أعد المحاولة. لم يتغيّر شيء في بياناتك")
+SWAP_PENDING = ("تعذّر إكمال آخر خطوة من الاستعادة الآن وبياناتك محفوظة؛ أغلق ما يحتجز الملفات وأعد تشغيل "
+                "البرنامج فيُكمل ما بقي تلقائيًا")
 PLAIN_REFUSED = ("الاستعادة قبل الدخول تقبل النسخ المشفّرة (.mtb) فقط، لأن النسخة غير المشفّرة لا يمكن التحقق "
                   "أنها من هذا المحل. اختر نسخة مشفّرة؛ لم يتغيّر شيء في بياناتك")
 _NOT_DAMAGED = "قاعدة بيانات المحل سليمة؛ لا حاجة للاستعادة قبل الدخول"
@@ -350,6 +354,13 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
         _discard(tmp)
         _discard(part)
         _in_flight.difference_update(mine)
+
+
+def _held(e: BaseException) -> bool:
+    """A file another program holds open without sharing: Windows sharing violation, or no access."""
+    return isinstance(e, PermissionError) or (
+        isinstance(e, OSError) and (e.errno in (errno.EACCES, errno.EPERM, errno.EBUSY)
+                                    or getattr(e, "winerror", None) in (5, 32, 33)))
 
 
 def _disk_full(e: BaseException) -> bool:
@@ -1127,11 +1138,15 @@ def _write_intent(db: Path, digest: str, names: list[str]) -> None:
     """The durable note, written before any live file moves, that lets start-up finish or undo a swap."""
     marker = _intent_path(db)
     part = marker.with_name(marker.name + ".part")
-    with private_files.open_output(part, "w", encoding="utf-8") as out:
-        json.dump({"sha256": digest, "aside": names}, out)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(part, marker)
+    try:
+        with private_files.open_output(part, "w", encoding="utf-8") as out:
+            json.dump({"sha256": digest, "aside": names}, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(part, marker)
+    except BaseException:
+        _discard_partial(part)
+        raise
     _fsync_dir(db.parent)
 
 
@@ -1196,10 +1211,13 @@ def _swap_in(db: Path, staged: Path) -> None:
         swapped = True
         _fsync_dir(db.parent)
     except BaseException:
-        if swapped:
-            _finish_swap(db)
-        else:
-            _undo_swap(db)
+        try:
+            if swapped:
+                _finish_swap(db)
+            else:
+                _undo_swap(db)
+        except OSError as stuck:                 # The note stays, so the next start completes it
+            raise BackupError(SWAP_PENDING) from stuck
         raise
     _finish_swap(db)
 
@@ -1268,6 +1286,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         _discard(staged)
         if _disk_full(e):
             raise BackupError(_RESTORE_DISK_FULL) from e
+        if _held(e):
+            raise BackupError(RESTORE_HELD) from e
         if isinstance(e, (OSError, sqlite3.Error)):
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
@@ -1287,6 +1307,11 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
 def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None) -> Path:
     """Swaps a damaged shop database for a verified copy and returns the kept damaged copy."""
     if database_damage(db_path) is None:
+        try:
+            open(db_path, "rb").close()          # A file held without sharing cannot be diagnosed: not "healthy"
+        except OSError as e:
+            if _held(e):
+                raise BackupError(RESTORE_HELD) from e
         raise BackupError(_NOT_DAMAGED)
     kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate, recovery=True)
     if kept is None:

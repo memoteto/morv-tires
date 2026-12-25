@@ -1993,6 +1993,37 @@ def _capture_license(win, app, out, tag, report, height):
                 dispose(dlg, app)
 
 
+def _capture_damaged_restore(win, app, out, tag, report, height):
+    from datetime import datetime
+
+    from morv.core.text import ltr
+    from morv.infra import backup
+    from morv.ui.damaged_restore import DamagedRestoreDialog
+    from morv.ui.widgets import dispose
+
+    folder = Path(tempfile.mkdtemp(prefix="morv-audit-restore-"))
+    items = [backup.BackupInfo(folder / f"morv_tires_20261224_09{n}000_000001_{kind}.mtb",
+                               datetime(2026, 12, 24, 9, n), kind, True, 4_200_000 + n)
+             for n, kind in ((30, "daily"), (15, "manual"), (0, "pre_migration"))]
+    for state in ("list", "error", "empty"):
+        dlg = DamagedRestoreDialog(folder / "morv_tires.db", "الملف ليس قاعدة بيانات سليمة")
+        try:
+            dlg.model.beginResetModel()
+            dlg.model.items = items if state != "empty" else []
+            dlg.model.endResetModel()
+            first = dlg.selected_path()
+            dlg.chosen.setText("" if first is None else
+                               f"{ltr(first.name)} · نسخة من {ltr('2026-12-24 09:30:00')} · سليمة · ترقية 80 · 99 جدول")
+            if state == "error":
+                dlg.notice.show_message("لم تتم الاستعادة ولم يتغيّر شيء في بياناتك: كلمة المرور أو مفتاح الاسترداد غير صحيح")
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_damaged_restore_{state}_{tag}", report, dialog=True, screen_h=height)
+        finally:
+            dlg.close()
+            dispose(dlg, app)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _close_audit_window(win, app) -> None:
     from morv.ui.widgets import dispose
 
@@ -2151,6 +2182,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     if not documents_only:
                         _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_damaged_restore(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_item_cards(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -2235,6 +2267,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
         if not documents_only:
             for state in ("normal", "error"):
                 required.add(f"dlg_login_{state}_{tag}")
+            for state in ("list", "error", "empty"):
+                required.add(f"dlg_damaged_restore_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for state in ("empty", "one", "many", "end"):
