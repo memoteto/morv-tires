@@ -390,7 +390,9 @@ class ReportsPage(ListPage):
         locked = ledger.locked_through(self.session.con)
         note = f"الفترة مقفلة حتى {ltr(locked)}" if locked else "لا توجد فترة مقفلة"
         head = f"{self.table.title} · {self.table.subtitle} · " if self.table else ""
-        return f"{head}{note} · من القيود المرحّلة فقط"
+        # Search hides lines only; the section and total rows keep the amounts of the whole report.
+        searching = " · الإجماليات للتقرير كاملًا لا لنتائج البحث" if self.search.text().strip() else ""
+        return f"{head}{note} · من القيود المرحّلة فقط{searching}"
 
     def show_preview_id(self, row_id: int) -> None:
         if not self._covers(self.table):
