@@ -148,7 +148,7 @@ class PurchasesListPage(ListPage):
         ("المورد", lambda r: r[2]),
         ("رقم فاتورة المورد", lambda r: ltr(r[3])),
         ("الإجمالي", lambda r: ltr(fmt(r[5]))),
-        ("المرتجع", lambda r: ltr(fmt(r[6])) if r[6] else "—"),
+        ("المرتجع", lambda r: ltr(fmt(r[7])) if r[7] else "—"),
     ]
 
     def __init__(self, session, stack=None):
@@ -204,8 +204,13 @@ class PurchasesListPage(ListPage):
         if inv.freight_amount:
             basis_label = {"qty": "كمية", "value": "قيمة", "manual": "يدوي"}[inv.freight_basis]
             metrics.append((f"نقل وتحميل (أساس {basis_label})", ltr(fmt(inv.freight_amount))))
-        if inv.returned:
-            metrics += [("المرتجع", ltr(fmt(inv.returned))), ("الصافي", ltr(fmt(inv.total - inv.returned)))]
+        if inv.returned or inv.returned_book:
+            metrics.append(("المرتجع", ltr(fmt(inv.returned_book))))
+            if inv.settlement_difference:
+                metrics.append(("فرق التسوية", ltr(fmt(inv.settlement_difference))))
+            if inv.unallocated_difference:
+                metrics.append(("فرق غير موزع (مرتجع متعدد الفواتير)", ltr(fmt(inv.unallocated_difference))))
+            metrics.append(("الصافي", ltr(fmt(inv.total - inv.returned))))
         self.summary_metrics(metrics)
         self.summary_section("تفاصيل الأصناف", "tire")
         self.summary_records(
