@@ -765,6 +765,8 @@ def to_printer(shop, doc: Document, printer: QPrinter, shape: Shape) -> None:
     width_px, _ = content_px(shape)
     scale = rect.width() / width_px
     painter = QPainter(printer)
+    if not painter.isActive():
+        raise RuntimeError("تعذّر بدء مهمة الطباعة؛ تأكد من اتصال الطابعة أو من مسار الملف")
     painter.scale(scale, scale)
     paint(shop, doc, shape, painter, width_px, rect.height() / scale, printer.newPage)
     painter.end()

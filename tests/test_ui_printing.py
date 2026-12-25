@@ -869,6 +869,26 @@ class SaleDocumentTest(unittest.TestCase):
                 printing.send(_shop(), printing.sale_document(_sale(), _shop()))
         self.assertIn("لا توجد طابعة", str(caught.exception))
 
+    def test_a_print_job_that_cannot_start_is_not_reported_as_printed(self):
+        from unittest import mock
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.ui import printing
+        from tests.qt_app import own_widget
+
+        def broken_printer(_shop=None):
+            printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName("/nonexistent-folder/job.pdf")
+            return printer
+
+        doc = printing.sale_document(_sale(), _shop())
+        with mock.patch.object(printing, "printer_for", broken_printer):
+            with self.assertRaises(printing.PrintError):
+                printing.send(_shop(), doc)
+            preview = own_widget(self, printing.PrintPreview(None, _shop(), doc))
+            preview._print()
+        self.assertFalse(preview.printed)
+
 
 def _shop_with(paper: str):
     from morv.infra.shop import Shop
