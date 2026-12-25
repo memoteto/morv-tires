@@ -14,7 +14,7 @@ from morv.infra import inventory, items
 from morv.ui import icons
 from morv.ui.inventory_page import ItemDialog
 from morv.ui.invoice_lines import wrapping_line_label
-from morv.ui.widgets import ICON_MUTED, chip, muted, trail_icon
+from morv.ui.widgets import ICON_MUTED, PopupEscape, chip, muted, trail_icon
 
 KIND_ICON = {key: key for key in item_kinds.KEYS}
 
@@ -223,7 +223,7 @@ class _ItemPopup(QFrame):
         return True
 
 
-class ItemSearch(QLineEdit):
+class ItemSearch(PopupEscape, QLineEdit):
     def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None):
         super().__init__(form)
         self.extra = extra         # (keyword, label, callback) for a non-item result such as old goods

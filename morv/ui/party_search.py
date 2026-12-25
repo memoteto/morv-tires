@@ -12,7 +12,7 @@ from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
-from morv.ui.widgets import ICON_MUTED, field, kbd, ltr_edit, muted
+from morv.ui.widgets import ICON_MUTED, PopupEscape, field, kbd, ltr_edit, muted
 
 
 def phone_query(text):
@@ -86,7 +86,7 @@ class PartyPopup(QFrame):
         return True
 
 
-class PartySearch(QLineEdit):
+class PartySearch(PopupEscape, QLineEdit):
     def __init__(self, parent, *, label, lookup, pick, new, can_new,
                  cash=None, unresolved=None, default_empty=False, cash_label="عميل نقدي"):
         super().__init__(parent)

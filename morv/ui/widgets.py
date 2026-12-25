@@ -323,6 +323,17 @@ class _SubmitLineEdit(QLineEdit):
         super().keyPressEvent(event)
 
 
+class PopupEscape:
+    """Mixin for a line edit that owns `popup`: Esc closes an open list before the dialog's own Esc."""
+
+    def event(self, event):
+        if (event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape
+                and self.popup.isVisible()):
+            event.accept()                  # A window-level shortcut would otherwise take this Esc first
+            return True
+        return super().event(event)
+
+
 def rtl_message_edit(text: str = "") -> QPlainTextEdit:
     edit = QPlainTextEdit()
     option = edit.document().defaultTextOption()
