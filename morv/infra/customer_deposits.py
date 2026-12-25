@@ -85,10 +85,11 @@ def _replay(con, key: str, digest: str) -> PostedDeposit | None:
 
 
 def _check_backing(con, customer_id: int, held_after: int) -> None:
-    """A deposit that backs credit cannot leave while the debt exceeds the limit plus what stays held."""
+    """A deposit cannot leave while credit and instalment exposure exceeds the limit plus what stays."""
     limit = con.execute("SELECT credit_limit FROM customers WHERE id=?", (customer_id,)).fetchone()[0]
-    if customer_receipts.customer_balance(con, customer_id) > limit + max(0, held_after):
-        raise DepositError("العربون يغطي دينًا آجلًا يتجاوز حد العميل؛ سوِّ الدين أولًا")
+    if customer_receipts.credit_exposure(con, customer_id) > limit + max(0, held_after):
+        raise DepositError("العربون يغطي دينًا آجلًا أو أقساطًا قائمة تتجاوز حد ائتمان العميل؛ "
+                           "سدّد الدين أو الأقساط أولًا ثم أعد المحاولة")
 
 
 def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id: int, kind: str, amount: int,

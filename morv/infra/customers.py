@@ -106,6 +106,19 @@ def _duplicate(con, mobile: str, excluding: int | None) -> str | None:
     return r[0] if r else None
 
 
+def second_phone_clash(con, mobile2: str, excluding: int | None = None) -> list[str]:
+    """Other customers using this number as mobile or second phone: a warning, never a refusal."""
+    try:
+        number = validate.mobile(mobile2, required=False)
+    except validate.ValidationError:
+        return []
+    if not number:
+        return []
+    return [r[0] for r in con.execute(
+        "SELECT name FROM customers WHERE (mobile=? OR mobile2=?) AND id IS NOT ? ORDER BY id",
+        (number, number, excluding))]
+
+
 def _save_vehicles(con, customer_id: int, vehicles: list) -> None:
     con.execute("DELETE FROM customer_vehicles WHERE customer_id=?", (customer_id,))
     for v in vehicles:

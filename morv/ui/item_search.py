@@ -1,7 +1,7 @@
 """Shared invoice item lookup and keyboard selection."""
 import re
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -49,6 +49,19 @@ class _ItemPopup(QFrame):
         self._layout.setContentsMargins(6, 6, 6, 6)
         self._layout.setSpacing(2)
         self._result_count = 0
+        self.pressing = False
+
+    def eventFilter(self, watched, event) -> bool:
+        """Remember that a mouse button is down on a row: the list must live until it is released."""
+        if event.type() == QEvent.Type.MouseButtonPress:
+            self.pressing = True
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self.pressing = False
+        return False
+
+    def hideEvent(self, event) -> None:
+        self.pressing = False
+        super().hideEvent(event)
 
     def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None,
                      extra=None) -> None:
@@ -56,9 +69,12 @@ class _ItemPopup(QFrame):
             item = self._layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        self.pressing = False
         price_labels, stock_labels = [], []
         if extra is not None:
-            self._layout.addWidget(self._extra_button(*extra))
+            extra_button = self._extra_button(*extra)
+            extra_button.installEventFilter(self)
+            self._layout.addWidget(extra_button)
         for row in rows[:SEARCH_RESULTS]:
             item_id, kind, _code, name = row[0], row[1], row[2], row[3]
             spec = _extra_spec(name, row[4])
@@ -98,6 +114,7 @@ class _ItemPopup(QFrame):
                 inner.addWidget(stock, 0, Qt.AlignmentFlag.AlignVCenter)
                 inner.addWidget(price, 0, Qt.AlignmentFlag.AlignVCenter)
             btn.clicked.connect(lambda _, iid=item_id, ik=kind, iname=name: on_pick(iid, ik, iname))
+            btn.installEventFilter(self)
             self._layout.addWidget(btn)
         for labels in (price_labels, stock_labels):
             for label in labels:
@@ -114,6 +131,7 @@ class _ItemPopup(QFrame):
             new_btn.setFlat(True)
             new_btn.setFixedHeight(38)
             new_btn.clicked.connect(on_new)
+            new_btn.installEventFilter(self)
             self._layout.addWidget(new_btn)
         self.selected = -1
 
@@ -244,8 +262,15 @@ class ItemSearch(PopupEscape, QLineEdit):
         self.timer = QTimer(self, singleShot=True, interval=200)
         self.timer.timeout.connect(self.search)
         self.close_timer = QTimer(self, singleShot=True, interval=150)
-        self.close_timer.timeout.connect(self.popup.hide)
+        self.close_timer.timeout.connect(self._close_unless_pressed)
         self.textChanged.connect(self._changed)
+
+    def _close_unless_pressed(self):
+        """Focus leaving never hides the list under a held button: the click ends at its release."""
+        if self.popup.pressing:
+            self.close_timer.start()
+            return
+        self.popup.hide()
 
     def _changed(self, text):
         self.close_results()

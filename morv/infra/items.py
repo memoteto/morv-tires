@@ -430,10 +430,12 @@ def next_seq(con, kind: str) -> int:
 
 
 def search(con, query: str = "", kind: str | None = None, include_inactive: bool = False,
-           limit: int = 300, offset: int = 0) -> list[tuple]:
+           limit: int = 300, offset: int = 0, *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("i.active=0")
+    elif not include_inactive:
         where.append("i.active=1")
     if kind:
         where.append("i.kind=?")
